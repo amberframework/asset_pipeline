@@ -115,6 +115,9 @@ module UI
     extend self
 
     {% if flag?(:macos) || flag?(:ios) %}
+      # From objc_bridge_app_shell.o in libasset_pipeline_bridge.a.
+      @[Link(framework: {{ flag?(:macos) ? "AppKit" : "UIKit" }})]
+      @[Link(framework: "Foundation")]
       lib LibObjCBridge
         fun ap_menu_bar_install(payload : UInt8*) : Int32
         fun ap_menu_bar_clear : Void

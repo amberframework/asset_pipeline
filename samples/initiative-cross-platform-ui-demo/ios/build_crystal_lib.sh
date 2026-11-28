@@ -61,13 +61,19 @@ info "Bridge source  : $BRIDGE_SRC"
 mkdir -p "$BUILD_DIR"
 
 # Step 1: asset_pipeline ObjC bridge.
+# The bridge is split by feature (objc_bridge.m plus objc_bridge_*.m);
+# every source is compiled and packed so the linker pulls what it needs.
 AP_BRIDGE_SRC="$PROJECT_ROOT/src/ui/native/objc_bridge.m"
-AP_BRIDGE_OBJ="$BUILD_DIR/objc_bridge_ios.o"
+AP_BRIDGE_OBJS=""
 if [[ -f "$AP_BRIDGE_SRC" ]]; then
     info "Compiling asset_pipeline ObjC bridge for $BUILD_TARGET..."
-    "$CLANG" -c "$AP_BRIDGE_SRC" -o "$AP_BRIDGE_OBJ" \
-        -target "$LLVM_TARGET" -isysroot "$SDK_PATH" \
-        -mios-version-min=$MIN_IOS_VER -fno-objc-arc
+    for bridge_src in "$PROJECT_ROOT"/src/ui/native/objc_bridge*.m; do
+        bridge_obj="$BUILD_DIR/$(basename "$bridge_src" .m)_ios.o"
+        "$CLANG" -c "$bridge_src" -o "$bridge_obj" \
+            -target "$LLVM_TARGET" -isysroot "$SDK_PATH" \
+            -mios-version-min=$MIN_IOS_VER -fno-objc-arc
+        AP_BRIDGE_OBJS="$AP_BRIDGE_OBJS $bridge_obj"
+    done
     ok "ObjC bridge compiled"
 fi
 
@@ -112,7 +118,7 @@ fi
 # Step 5: pack into static library.
 info "Creating static library..."
 OBJ_FILES="$BRIDGE_BASE.o"
-[[ -f "$AP_BRIDGE_OBJ" ]] && OBJ_FILES="$OBJ_FILES $AP_BRIDGE_OBJ"
+[[ -n "$AP_BRIDGE_OBJS" ]] && OBJ_FILES="$OBJ_FILES$AP_BRIDGE_OBJS"
 [[ -f "$SWIFTKIT_BRIDGE_OBJ" ]] && OBJ_FILES="$OBJ_FILES $SWIFTKIT_BRIDGE_OBJ"
 ar rcs "$OUTPUT_LIB" $OBJ_FILES
 ok "Static library created: $OUTPUT_LIB"

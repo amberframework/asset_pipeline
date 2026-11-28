@@ -22,6 +22,14 @@
     # CGRect/CGPoint/CGSize are Homogeneous Floating-point Aggregates (HFA)
     # on ARM64. They are passed/returned in d0-d3 (CGRect), d0-d1 (CGPoint,
     # CGSize), NOT on the stack.
+    #
+    # Frameworks of the core bridge member, objc_bridge.o in
+    # libasset_pipeline_bridge.a (see scripts/build_native_bridge.rb).
+    # libobjc comes from LibObjCRuntime, which NativeHandle always uses.
+    @[Link(framework: "UIKit")]
+    @[Link(framework: "QuartzCore")]
+    @[Link(framework: "CoreGraphics")]
+    @[Link(framework: "Foundation")]
     lib LibObjCBridge
       struct CGRect
         x : Float64
@@ -101,11 +109,6 @@
       fun uislider_build_synthetic_track(value_fraction : Float64, filled_color : Void*, unfilled_color : Void*, slider_ptr : Void*) : Void*
       fun nsimageview_make_symbol(symbol_name : UInt8*, tint_color : Void*, size_pts : Float64) : Void*
       fun uiview_install_amber_gradient_layer(view : Void*) : Void
-      fun wkwebview_new(url : UInt8*, html : UInt8*, base_url : UInt8*, title : UInt8*, allows_navigation : Int32, allows_scripts : Int32) : Void*
-      fun wkwebview_set_callback_tags(web_view : Void*, policy_tag : UInt64, start_tag : UInt64, finish_tag : UInt64, allows_navigation : Int32) : Void
-      fun mkmapview_new(latitude : Float64, longitude : Float64, latitude_delta : Float64, longitude_delta : Float64, map_type : Int64, shows_user_location : Int32) : Void*
-      fun mkmapview_add_annotation(map_view : Void*, latitude : Float64, longitude : Float64, title : UInt8*, subtitle : UInt8*) : Void
-      fun video_player_view_new(url : UInt8*, shows_controls : Int32, auto_play : Int32, muted : Int32, loop : Int32) : Void*
       fun ap_ring_view_new(width : Float64, height : Float64, center_x : Float64, center_y : Float64, radius : Float64, track_start_angle : Float64, track_end_angle : Float64, progress_start_angle : Float64, progress_end_angle : Float64, line_width : Float64, track_r : Float64, track_g : Float64, track_b : Float64, track_a : Float64, progress_r : Float64, progress_g : Float64, progress_b : Float64, progress_a : Float64) : Void*
       fun ap_activity_rings_view_new(size : Float64, thickness : Float64, gap : Float64, move_progress : Float64, exercise_progress : Float64, stand_progress : Float64) : Void*
       fun uiactivityview_present(anchor_view : Void*, text : UInt8*, url : UInt8*, subject : UInt8*) : Void
@@ -113,6 +116,34 @@
       # --- ObjC runtime ---
       fun sel_registerName(name : UInt8*) : Void*
       fun objc_getClass(name : UInt8*) : Void*
+    end
+
+    # WKWebView factory, from objc_bridge_web_view.o.
+    @[Link(framework: "WebKit")]
+    @[Link(framework: "UIKit")]
+    @[Link(framework: "Foundation")]
+    lib LibWebViewBridge
+      fun wkwebview_new(url : UInt8*, html : UInt8*, base_url : UInt8*, title : UInt8*, allows_navigation : Int32, allows_scripts : Int32) : Void*
+      fun wkwebview_set_callback_tags(web_view : Void*, policy_tag : UInt64, start_tag : UInt64, finish_tag : UInt64, allows_navigation : Int32) : Void
+    end
+
+    # MKMapView factory, from objc_bridge_map_view.o.
+    @[Link(framework: "MapKit")]
+    @[Link(framework: "CoreLocation")]
+    @[Link(framework: "UIKit")]
+    @[Link(framework: "Foundation")]
+    lib LibMapViewBridge
+      fun mkmapview_new(latitude : Float64, longitude : Float64, latitude_delta : Float64, longitude_delta : Float64, map_type : Int64, shows_user_location : Int32) : Void*
+      fun mkmapview_add_annotation(map_view : Void*, latitude : Float64, longitude : Float64, title : UInt8*, subtitle : UInt8*) : Void
+    end
+
+    # AVPlayer-backed video view, from objc_bridge_video_player.o.
+    @[Link(framework: "AVKit")]
+    @[Link(framework: "AVFoundation")]
+    @[Link(framework: "UIKit")]
+    @[Link(framework: "Foundation")]
+    lib LibVideoPlayerBridge
+      fun video_player_view_new(url : UInt8*, shows_controls : Int32, auto_play : Int32, muted : Int32, loop : Int32) : Void*
     end
 
     # Renders a UI::View tree to native UIKit views via the ObjC bridge.
@@ -2607,7 +2638,7 @@
 
       def visit(view : UI::MapView)
         span_delta = map_span_delta(view.zoom_level)
-        ptr = LibObjCBridge.mkmapview_new(
+        ptr = LibMapViewBridge.mkmapview_new(
           view.latitude,
           view.longitude,
           span_delta,
@@ -2620,7 +2651,7 @@
         view.annotations.each do |map_annotation|
           subtitle = map_annotation.subtitle
           subtitle_ptr = subtitle ? subtitle.to_unsafe : Pointer(UInt8).null
-          LibObjCBridge.mkmapview_add_annotation(
+          LibMapViewBridge.mkmapview_add_annotation(
             ptr,
             map_annotation.latitude,
             map_annotation.longitude,
@@ -2931,7 +2962,7 @@
         title = view.title
         title_ptr = title ? title.to_unsafe : Pointer(UInt8).null
 
-        ptr = LibObjCBridge.wkwebview_new(
+        ptr = LibWebViewBridge.wkwebview_new(
           url_ptr,
           html_ptr,
           base_url_ptr,
@@ -2973,7 +3004,7 @@
           finish_tag = native.track_callback_id(UI::CallbackRegistry.register_string(handler))
         end
 
-        LibObjCBridge.wkwebview_set_callback_tags(
+        LibWebViewBridge.wkwebview_set_callback_tags(
           ptr,
           policy_tag,
           start_tag,
@@ -3009,7 +3040,7 @@
 
       def visit(view : UI::VideoPlayer)
         url_ptr = view.url.empty? ? Pointer(UInt8).null : view.url.to_unsafe
-        ptr = LibObjCBridge.video_player_view_new(
+        ptr = LibVideoPlayerBridge.video_player_view_new(
           url_ptr,
           view.shows_controls ? 1 : 0,
           view.auto_play ? 1 : 0,

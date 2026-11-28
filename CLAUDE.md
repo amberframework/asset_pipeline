@@ -291,17 +291,19 @@ Without the flag, the build will silently use the Web renderer even on macOS.
 
 **ObjC bridge compilation (required for macOS/iOS):**
 
-The AppKit and UIKit renderers use typed C wrappers for ARM64-safe `objc_msgSend` calls. You must compile the bridge before linking:
+The AppKit and UIKit renderers use typed C wrappers for ARM64-safe `objc_msgSend` calls. The bridge is split by feature (`objc_bridge.m` for the core views, `objc_bridge_web_view.m`, `_map_view`, `_video_player`, `_notifications`, `_app_shell`). Build all of it for one platform into a static archive:
 ```bash
-clang -c lib/asset_pipeline/src/ui/native/objc_bridge.m \
-  -o lib/asset_pipeline/src/ui/native/objc_bridge.o -fno-objc-arc
+/usr/bin/ruby lib/asset_pipeline/scripts/build_native_bridge.rb \
+  --platform macos --minimum-os 26.0 --output build/native/macos --swiftkit
 ```
 
-Then include the `.o` in your link flags:
+The script's last line is the `--link-flags` value. Pass only that; every
+framework comes from the `@[Link(framework: ...)]` annotations on the bridge
+`lib` blocks, and the linker pulls only the archive members the app calls:
 ```bash
-crystal-alpha build src/app.cr -o bin/app -Dmacos \
-  --link-flags="lib/asset_pipeline/src/ui/native/objc_bridge.o \
-    -framework AppKit -framework Foundation -lobjc"
+MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha build src/app.cr -o bin/app -Dmacos \
+  --link-flags="build/native/macos/libasset_pipeline_bridge.a \
+    -Wl,-force_load,build/native/macos/libAssetPipelineSwiftKit.a"
 ```
 
 **Example (minimal macOS native app):**

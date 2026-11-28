@@ -38,6 +38,13 @@ cosmetic follow-up.
 
 ## macOS — `attempted-blocked` (one-line spec fix path)
 
+> **Current flow (2026-11-28).** `make test-macos` now links one static archive,
+> `libasset_pipeline_bridge.a`, built by `scripts/build_native_bridge.rb` from
+> every `objc_bridge*.m` source plus `swiftkit_bridge.m`. The bridge is split by
+> feature, each `lib` block carries its own `@[Link(framework: ...)]`
+> annotations, and the linker pulls only the members a binary calls, so no
+> framework list is passed. The commands below are the historical record.
+
 ### Command attempted
 
 ```bash

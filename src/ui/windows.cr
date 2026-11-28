@@ -86,6 +86,9 @@ module UI
     extend self
 
     {% if flag?(:macos) || flag?(:ios) %}
+      # From objc_bridge_app_shell.o in libasset_pipeline_bridge.a.
+      @[Link(framework: {{ flag?(:macos) ? "AppKit" : "UIKit" }})]
+      @[Link(framework: "Foundation")]
       lib LibObjCBridge
         fun ap_window_apply_configuration(title : UInt8*, subtitle : UInt8*, width : Float64, height : Float64, min_width : Float64, min_height : Float64, max_width : Float64, max_height : Float64, titlebar_style : Int64, shows_titlebar : Int32, shows_toolbar : Int32, allows_full_screen : Int32, resizable : Int32) : Int32
       end
