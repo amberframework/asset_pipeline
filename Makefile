@@ -40,6 +40,11 @@ SK_BRIDGE_SRC := src/ui/native/swiftkit_bridge.m
 
 SWIFTKIT_DIR  := swift/AssetPipelineSwiftKit
 SWIFTKIT_LIB  := $(SWIFTKIT_DIR)/.build/release/libAssetPipelineSwiftKit.a
+# Extra `swift build` flags. The tap-latency status check passes
+# --disable-sandbox --disable-keychain: it already runs the build inside its
+# own sandbox, which denies keychain lookups, and macOS does not nest
+# sandboxes, so SwiftPM's manifest sandbox would fail.
+SWIFT_BUILD_FLAGS ?=
 
 MACOS_FRAMEWORKS := \
 	-framework AppKit -framework Foundation \
@@ -133,7 +138,7 @@ $(SK_BRIDGE_OBJ): $(SK_BRIDGE_SRC)
 $(SWIFTKIT_LIB): $(wildcard $(SWIFTKIT_DIR)/Sources/AssetPipelineSwiftKit/*.swift) \
                  $(wildcard $(SWIFTKIT_DIR)/Sources/AssetPipelineSwiftKit/**/*.swift) \
                  $(SWIFTKIT_DIR)/Package.swift
-	swift build -c release --package-path $(SWIFTKIT_DIR)
+	swift build -c release --package-path $(SWIFTKIT_DIR) $(SWIFT_BUILD_FLAGS)
 
 clean-bridges:
 	rm -f $(AP_BRIDGE_OBJ) $(SK_BRIDGE_OBJ)

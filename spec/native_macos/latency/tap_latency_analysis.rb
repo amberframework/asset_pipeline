@@ -26,6 +26,7 @@ class TapLatencyAnalysis
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
+  MISSING_PRESS_MS = 1000.0
 
   attr_reader :out_dir, :label
 
@@ -82,6 +83,15 @@ class TapLatencyAnalysis
     self.class.ms(ns)
   end
 
+  # Pairs each start mark with the first end mark at or after it, so one
+  # missing mark cannot shift every later pair.
+  def spans(start_kind, end_kind)
+    times(start_kind).map do |start|
+      finish = first_after(end_kind, start)
+      [start, finish] if finish
+    end.compact
+  end
+
   def collections
     @collections ||= times(GC_START).map do |start|
       finish = first_after(GC_END, start)
@@ -90,11 +100,11 @@ class TapLatencyAnalysis
   end
 
   def renders
-    @renders ||= times(RENDER_START).zip(times(RENDER_END)).select { |start, finish| start && finish && finish >= start }
+    @renders ||= spans(RENDER_START, RENDER_END)
   end
 
   def actions
-    @actions ||= times(ACTION_START).zip(times(ACTION_END)).select { |start, finish| start && finish && finish >= start }
+    @actions ||= spans(ACTION_START, ACTION_END)
   end
 
   def build_taps
@@ -119,6 +129,7 @@ class TapLatencyAnalysis
         "press_commit_from_dispatch_ms" => press_commit && ms(press_commit - down_dispatched),
         "press_glass_from_dispatch_ms" => press_vsync && ms(press_vsync - down_dispatched),
         "press_pixels_from_dispatch_ms" => press_pixels && ms(press_pixels - down_dispatched),
+        "press_pixels_from_post_ms" => press_pixels && ms(press_pixels - down_posted),
         "mouseup_queue_ms" => ms(up_dispatched - up_posted),
         "action_start_after_up_ms" => ms(action[0] - up_posted),
         "action_ms" => ms(action[1] - action[0]),
@@ -160,7 +171,10 @@ class TapLatencyAnalysis
     frame_ms, dropped = dropped_frames
     pick = ->(key) { taps.map { |tap| tap[key] } }
     within_budget = ->(key) { taps.count { |tap| (tap[key] || Float::INFINITY) <= FRAME_BUDGET_MS } }
-    pressed_within = within_budget.("press_commit_from_dispatch_ms")
+    # The gate: the pressed look is on screen (the target view's pixels changed)
+    # within 16 ms of the click being posted, so the time a click waits behind a
+    # busy main thread or a collection counts. A tap with no pixel change fails.
+    pressed_within = within_budget.("press_pixels_from_post_ms")
     {
       "label" => label,
       "taps" => taps.size,
@@ -169,10 +183,15 @@ class TapLatencyAnalysis
       "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
       "press_glass_from_dispatch_ms" => self.class.stat(pick.("press_glass_from_dispatch_ms")),
       "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
-      "pressed_commit_within_16ms_taps" => pressed_within,
+      "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),
+      "pressed_within_16ms_taps" => pressed_within,
+      # A tap whose pressed look never appeared counts as 1000 ms here.
+      "pressed_p95_ms" => self.class.stat(taps.map { |tap| tap["press_pixels_from_post_ms"] || MISSING_PRESS_MS }).fetch("p95", 0.0),
+      "pressed_commit_within_16ms_taps" => within_budget.("press_commit_from_dispatch_ms"),
       "pressed_within_16ms_percent" => taps.empty? ? 0.0 : (100.0 * pressed_within / taps.size).round(1),
       "pressed_on_glass_within_16ms_taps" => within_budget.("press_glass_from_dispatch_ms"),
       "action_start_after_up_ms" => self.class.stat(pick.("action_start_after_up_ms")),
+      "action_start_p95_ms" => self.class.stat(pick.("action_start_after_up_ms")).fetch("p95", 0.0),
       "action_ms" => self.class.stat(pick.("action_ms")),
       "first_change_after_up_ms" => self.class.stat(pick.("first_change_after_up_ms")),
       "final_view_after_up_ms" => self.class.stat(pick.("final_view_after_up_ms")),

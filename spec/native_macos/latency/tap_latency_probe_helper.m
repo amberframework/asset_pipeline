@@ -8,14 +8,15 @@
 //     ordered after Core Animation's commit observer),
 //   * display-link ticks on the main thread (one per vsync while the main
 //     thread is free; a missing tick is a dropped frame),
-//   * synthetic mouse-down / mouse-up: the time a background thread posted
+//   * synthetic mouse-down / mouse-up: the time the click thread stamped
 //     it and the time AppKit dispatched it on the main thread,
-//   * the first time the pressed pixels of the target view differ from rest,
+//   * the first time the pressed pixels of the target view differ from rest
+//     (rest is read at mouse-down dispatch, so it is the look just before the press),
 //   * marks written by Crystal (action start/end, rerender start/end, GC).
 //
-// Synthetic clicks are posted from a background thread at fixed wall-clock
-// times, so a busy main thread shows up as queued input latency, the way a
-// person's real click would wait.
+// Synthetic clicks are stamped by a background thread at fixed wall-clock
+// times and posted from the main queue, so a busy main thread shows up as
+// queued input latency, the way a person's real click would wait.
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <mach/mach_time.h>
@@ -25,7 +26,7 @@
 enum {
   K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3,
   K_MD_POST = 10, K_MD_DISPATCH = 11, K_MU_POST = 12, K_MU_DISPATCH = 13,
-  K_PRESS_PIXELS = 14, K_RELEASE_PIXELS = 15,
+  K_PRESS_PIXELS = 14,
   // 20..39 reserved for Crystal marks
 };
 
@@ -49,7 +50,7 @@ void probe_mark(int32_t kind, int64_t v) {
 static NSWindow *g_win;
 static NSView *g_target;          // the view the clicks land on
 static NSPoint g_click_pt;        // window coordinates
-static int g_pixel_watch = 0;     // 1 = watch for pressed pixels, 2 = release
+static int g_pixel_watch = 0;     // 1 = watching for the pressed pixels
 static double g_rest_luma = -1;
 
 static double view_luma(NSView *v) {
@@ -87,8 +88,6 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       double l = view_luma(g_target);
       if (g_pixel_watch == 1 && fabs(l - g_rest_luma) > 1.0) {
         probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
-      } else if (g_pixel_watch == 2 && fabs(l - g_rest_luma) <= 1.0) {
-        probe_mark(K_RELEASE_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
       }
     }
   }
@@ -143,13 +142,24 @@ int probe_target_nth_hosting(int n) {
 // After every rerender the target view is replaced, so re-resolve it.
 void probe_retarget(int n) { probe_target_nth_hosting(n); }
 
+// Records the click time on the background thread (the moment a person
+// clicks), then posts the event from the main queue. A post from a
+// background thread is not dequeued until the main run loop next wakes for
+// another reason (up to one display-link tick on an idle app), a harness
+// delay a real click does not have; posting on the main queue wakes the loop
+// at once when it is idle, and waits behind whatever holds the main thread
+// when it is busy, which is the wait a real click sees.
 static void post_mouse(NSEventType type) {
-  NSEvent *e = [NSEvent mouseEventWithType:type location:g_click_pt modifierFlags:0
-                                 timestamp:[[NSProcessInfo processInfo] systemUptime]
-                              windowNumber:[g_win windowNumber] context:nil
-                               eventNumber:0 clickCount:1 pressure:(type == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
   probe_mark(type == NSEventTypeLeftMouseDown ? K_MD_POST : K_MU_POST, 0);
-  [NSApp postEvent:e atStart:NO];
+  NSPoint point = g_click_pt;
+  NSInteger window_number = [g_win windowNumber];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSEvent *e = [NSEvent mouseEventWithType:type location:point modifierFlags:0
+                                   timestamp:[[NSProcessInfo processInfo] systemUptime]
+                                windowNumber:window_number context:nil
+                                 eventNumber:0 clickCount:1 pressure:(type == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
+    [NSApp postEvent:e atStart:NO];
+  });
 }
 
 typedef struct { int count; double interval_ms; double hold_ms; double start_delay_ms; } ClickPlan;
@@ -188,11 +198,10 @@ void probe_start(int count, double interval_ms, double hold_ms, int watch_pixels
                                         handler:^NSEvent *(NSEvent *e) {
     probe_mark(e.type == NSEventTypeLeftMouseDown ? K_MD_DISPATCH : K_MU_DISPATCH, 0);
     if (watch_pixels) {
-      if (g_rest_luma < 0 || e.type == NSEventTypeLeftMouseDown) {
-        if (e.type == NSEventTypeLeftMouseDown) { g_rest_luma = view_luma(g_target); g_pixel_watch = 1; }
-      } else {
-        g_pixel_watch = 2;
-      }
+      // Watch from mouse-down until the pressed pixels appear; mouse-up ends
+      // the watch, so a press that never shows is recorded as no pixel change.
+      if (e.type == NSEventTypeLeftMouseDown) { g_rest_luma = view_luma(g_target); g_pixel_watch = 1; }
+      else { g_pixel_watch = 0; }
     }
     return e;
   }];

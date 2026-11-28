@@ -72,12 +72,6 @@ module TapLatencyProbe
       )
     end
 
-    # The press and gc scenarios never rebuild, so the pressed pixels of the
-    # target can be watched across the tap.
-    def watches_pressed_pixels? : Bool
-      {"press", "gc"}.includes?(scenario)
-    end
-
     # The gc scenario adds a background thread that allocates continuously.
     def runs_background_allocation? : Bool
       scenario == "gc"
@@ -173,9 +167,12 @@ module TapLatencyProbe
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
     mount_screen
-    watch_pixels = SETTINGS.watches_pressed_pixels? ? 1 : 0
+    # Every row watches the pressed pixels: the pressed gate counts a tap only
+    # when the target view visibly changed. After a rebuild, mount_screen
+    # retargets the new view and the helper reads its rest look at the next
+    # mouse-down.
     LibTapLatencyProbe.probe_start(SETTINGS.tap_count, SETTINGS.interval_ms, SETTINGS.hold_ms,
-      watch_pixels, -> { TapLatencyProbe.finish })
+      1, -> { TapLatencyProbe.finish })
     LibTapLatencyProbe.probe_run_app
   end
 end

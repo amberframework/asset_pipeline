@@ -8,8 +8,9 @@
 #     --record-baseline    write the baseline from several runs (no gating)
 #     --baseline PATH      compare against this baseline (default: beside this file)
 #     --baseline-runs N    runs to take the worst value from when recording (default 3)
-#     --report-only        print both tables but exit 0 unless a probe fails (hosts
-#                          whose timing is not steady enough to gate)
+#     --report-only        print both tables and never fail on timing; still exit 2
+#                          when a probe does not finish (hosts whose timing is not
+#                          steady enough to gate)
 require "json"
 require "yaml"
 require "optparse"
@@ -24,10 +25,12 @@ class RunTapLatencyLane
 
   GATE_LABELS = {
     "taps_analyzed" => "taps that reached the handler",
-    "pressed_within_16ms_percent" => "pressed look within 16 ms (% of taps)",
+    "pressed_within_16ms_percent" => "pressed look on screen within 16 ms of the click (% of taps)",
+    "pressed_p95_ms" => "pressed look after the click, p95 (ms)",
     "stall_count" => "main-thread stalls over 16 ms",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
     "collection_pause_p95_ms" => "collection pause, p95 (ms)",
+    "action_start_p95_ms" => "action start after mouse-up, p95 (ms)",
   }.freeze
 
   def initialize(argv)
@@ -74,7 +77,7 @@ class RunTapLatencyLane
       probe_failures.each { |failure| puts "probe failed: #{failure}" }
       puts "tap-latency lane: REPORT ONLY (#{crossed.size} of #{results.size} gates would be crossed, " \
            "#{probe_failures.size} probe runs did not finish; timing on this host is not gated)"
-      return 0
+      return probe_failures.empty? ? 0 : EXIT_PROBE_FAILED
     end
     abort_with(EXIT_PROBE_FAILED, probe_failures) unless probe_failures.empty?
     if crossed.empty?
@@ -144,6 +147,7 @@ class RunTapLatencyLane
   # Runs one probe under a deadline; a hung probe is sampled, then killed.
   def run_row(name, row, out_dir)
     row_out_dir = File.join(out_dir, name)
+    FileUtils.rm_rf(row_out_dir) # never analyze a previous run's rows.txt
     FileUtils.mkdir_p(row_out_dir)
     env = probe_environment(row, row_out_dir)
     budget = env["PROBE_TAPS"].to_i * env["PROBE_INTERVAL_MS"].to_f / 1000 + 45
@@ -195,7 +199,7 @@ class RunTapLatencyLane
 
   # The MEASUREMENTS.md table: times in ms, p50 / p95 / max.
   def measurements_table(rows, summaries)
-    header = ["Row (taps)", "Click waits for the app", "Pressed commit after click arrives", "Pressed within 16 ms", "Pressed on glass within 16 ms",
+    header = ["Row (taps)", "Click waits for the app", "Pressed look after click (pixels)", "Pressed look within 16 ms", "Pressed commit after click arrives",
               "Action start after mouse-up", "First visible change after mouse-up", "Final view after mouse-up",
               "Main-thread stalls > 16 ms (count; p50 / p95 / max)", "Collections (count; pause p50 / p95 / max)", "Dropped frames"]
     lines = ["| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
@@ -210,8 +214,8 @@ class RunTapLatencyLane
       stall_text = stall.empty? ? "0" : "#{summary["stall_count"]}; #{triple(stall)}"
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
-      lines << "| #{name}: #{row["description"]} (#{taps}) | #{triple(summary["input_queue_ms"])} | #{triple(summary["press_commit_from_dispatch_ms"])} | " \
-               "#{summary["pressed_commit_within_16ms_taps"]} of #{taps} | #{summary["pressed_on_glass_within_16ms_taps"]} of #{taps} | " \
+      lines << "| #{name}: #{row["description"]} (#{taps}) | #{triple(summary["input_queue_ms"])} | #{triple(summary["press_pixels_from_post_ms"])} | " \
+               "#{summary["pressed_within_16ms_taps"]} of #{taps} | #{triple(summary["press_commit_from_dispatch_ms"])} | " \
                "#{triple(summary["action_start_after_up_ms"])} | #{triple(summary["first_change_after_up_ms"])} | " \
                "#{triple(summary["final_view_after_up_ms"])} | #{stall_text} | #{gc_text} | #{summary["dropped_frames"]} |"
     end
