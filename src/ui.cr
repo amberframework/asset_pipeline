@@ -44,3 +44,6 @@ require "./ui/native/swiftkit_overrides"
 require "./ui/renderers/appkit_renderer"
 require "./ui/renderers/uikit_renderer"
 require "./ui/renderers/android_renderer"
+
+# The native app host: UI::App.run (compile-time gated inside)
+require "./ui/app"

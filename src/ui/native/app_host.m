@@ -1,0 +1,367 @@
+// app_host.m — the native app host behind `UI::App.run` (src/ui/app.cr).
+//
+// Crystal owns `main` and calls `ap_app_host_run` once, on the main thread.
+// The host creates the application and its window, asks Crystal once for
+// the root view (an NSView or UIView the platform renderer built), and runs
+// the platform's main run loop. Every Crystal callback arrives on the main
+// thread, from that run loop, so work posted to the main dispatch queue (a
+// future `UI::MainQueue`) and run-loop observers run there too.
+//
+// macOS: NSApplication with the standard menus and one window.
+// - Closing the window, Cmd-Q or Quit from the Dock stops the loop and
+//   returns to Crystal, which then runs the app's shutdown.
+// - SIGTERM (kill, a launchd stop), SIGINT and SIGHUP stop the loop the same way.
+// - A logout, restart or shutdown calls Crystal's system-quit callback, which
+//   runs the app's shutdown and ends the process through Crystal's `exit`
+//   (at_exit handlers, log flush), so the system quit goes ahead.
+// Returns 0 after a normal close or quit, 1 when Crystal could not render the
+// root view, and 2 when called off the main thread.
+//
+// iOS: UIApplicationMain with an app delegate and a UIWindowScene delegate,
+// both classes made at run time. The scene delegate makes the window when
+// the scene connects. `applicationWillTerminate:` calls the system-quit
+// callback. UIApplicationMain does not return; the function returns 2 only
+// when called off the main thread. The app's Info.plist must carry a
+// `UIApplicationSceneManifest` dictionary; the app delegate supplies the
+// scene configuration.
+//
+// Compiled without ARC, like the objc_bridge*.m sources, into
+// libasset_pipeline_bridge.a by scripts/build_native_bridge.rb.
+
+#include <TargetConditionals.h>
+#import <objc/runtime.h>
+
+typedef void *(*ap_app_host_build_root_view_t)(void *context);
+typedef void (*ap_app_host_system_quit_t)(void *context);
+
+enum {
+    AP_APP_HOST_OK = 0,
+    AP_APP_HOST_NO_ROOT_VIEW = 1,
+    AP_APP_HOST_NOT_ON_MAIN_THREAD = 2,
+};
+
+static ap_app_host_build_root_view_t ap_app_host_build_root_view = NULL;
+static ap_app_host_system_quit_t ap_app_host_system_quit = NULL;
+static void *ap_app_host_context = NULL;
+
+#if TARGET_OS_OSX
+#import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
+#include <signal.h>
+#include <string.h>
+
+// The window title: the caller's title, else the bundle's display name or
+// name, else the process name (an executable run outside a bundle).
+static NSString *ap_app_host_title(const char *title) {
+    if (title && title[0]) {
+        NSString *given = [NSString stringWithUTF8String:title];
+        if (given.length) return given;
+    }
+    NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
+    for (NSString *key in @[@"CFBundleDisplayName", @"CFBundleName"]) {
+        id value = info[key];
+        if ([value isKindOfClass:[NSString class]] && [value length]) return value;
+    }
+    return [[NSProcessInfo processInfo] processName];
+}
+
+// Stops the run loop and posts an empty event so -[NSApplication run]
+// returns at once.
+static void ap_app_host_stop(NSApplication *app) {
+    // A modal session (an alert's runModal) would only end the modal.
+    if ([app modalWindow]) [app abortModal];
+    [app stop:nil];
+    NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                       location:NSZeroPoint
+                                  modifierFlags:0
+                                      timestamp:0
+                                   windowNumber:0
+                                        context:nil
+                                        subtype:0
+                                          data1:0
+                                          data2:0];
+    [app postEvent:wake atStart:NO];
+}
+
+// True when the quit comes from a logout, restart or shutdown.
+static BOOL ap_app_host_is_system_quit(void) {
+    NSAppleEventDescriptor *event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
+    NSAppleEventDescriptor *reason = [event attributeDescriptorForKeyword:kAEQuitReason];
+    switch ([reason enumCodeValue]) {
+        case kAELogOut:
+        case kAEReallyLogOut:
+        case kAEShowRestartDialog:
+        case kAERestart:
+        case kAEShowShutdownDialog:
+        case kAEShutDown:
+            return YES;
+        default:
+            return NO;
+    }
+}
+
+// applicationShouldTerminate: a system quit hands over to Crystal, which runs
+// the app's shutdown and exits (the callback does not return); any other quit
+// becomes a stop, so control returns to Crystal.
+static NSUInteger ap_app_host_should_terminate(id self, SEL _cmd, NSApplication *app) {
+    (void)self; (void)_cmd;
+    if (ap_app_host_is_system_quit() && ap_app_host_system_quit) {
+        ap_app_host_system_quit(ap_app_host_context);
+        return NSTerminateNow;
+    }
+    ap_app_host_stop(app);
+    return NSTerminateCancel;
+}
+
+// The application delegate, a class made at run time. The caller owns the
+// returned object (+1) and releases it.
+static id ap_app_host_new_delegate(void) {
+    Class delegate_class = objc_getClass("APAppHostDelegate");
+    if (!delegate_class) {
+        delegate_class = objc_allocateClassPair([NSObject class], "APAppHostDelegate", 0);
+        class_addMethod(delegate_class, @selector(applicationShouldTerminate:),
+                        (IMP)ap_app_host_should_terminate, "Q@:@");
+        objc_registerClassPair(delegate_class);
+    }
+    return [[delegate_class alloc] init];
+}
+
+static NSMenu *ap_app_host_submenu(NSMenu *main_menu, NSString *title) {
+    NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:title action:NULL keyEquivalent:@""] autorelease];
+    NSMenu *menu = [[[NSMenu alloc] initWithTitle:title] autorelease];
+    [item setSubmenu:menu];
+    [main_menu addItem:item];
+    return menu;
+}
+
+// The standard menus: the app menu (Hide, Quit), Edit (so text fields get
+// undo, cut, copy, paste and select all), and Window (Minimize, Close).
+static NSMenu *ap_app_host_main_menu(NSString *title) {
+    NSMenu *main_menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+
+    NSMenu *app_menu = ap_app_host_submenu(main_menu, title);
+    [app_menu addItemWithTitle:[@"Hide " stringByAppendingString:title] action:@selector(hide:) keyEquivalent:@"h"];
+    [app_menu addItem:[NSMenuItem separatorItem]];
+    [app_menu addItemWithTitle:[@"Quit " stringByAppendingString:title] action:@selector(terminate:) keyEquivalent:@"q"];
+
+    NSMenu *edit_menu = ap_app_host_submenu(main_menu, @"Edit");
+    [edit_menu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    [edit_menu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+    [edit_menu addItem:[NSMenuItem separatorItem]];
+    [edit_menu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit_menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit_menu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit_menu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+
+    NSMenu *window_menu = ap_app_host_submenu(main_menu, @"Window");
+    [window_menu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    [window_menu addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
+    return main_menu;
+}
+
+int ap_app_host_run(int argc, char **argv, const char *title, double width, double height,
+                    ap_app_host_build_root_view_t build_root_view,
+                    ap_app_host_system_quit_t system_quit, void *context) {
+    (void)argc; (void)argv;
+    if (![NSThread isMainThread]) return AP_APP_HOST_NOT_ON_MAIN_THREAD;
+
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSString *window_title = ap_app_host_title(title);
+    ap_app_host_build_root_view = build_root_view;
+    ap_app_host_system_quit = system_quit;
+    ap_app_host_context = context;
+
+    NSApplication *app = [NSApplication sharedApplication];
+    id delegate = ap_app_host_new_delegate();
+    [app setDelegate:delegate];
+    [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+    [app setMainMenu:ap_app_host_main_menu(window_title)];
+
+    NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                              NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+    NSRect frame = NSMakeRect(0, 0, width, height);
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
+                                                   styleMask:style
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:NO];
+    [window setReleasedWhenClosed:NO];
+    [window setTitle:window_title];
+
+    // The window paints its own background (windowBackgroundColor), which
+    // follows the system appearance, including a change while the app runs.
+    NSView *content = [[[NSView alloc] initWithFrame:frame] autorelease];
+    [window setContentView:content];
+
+    int exit_code = AP_APP_HOST_OK;
+    NSView *root = (NSView *)build_root_view(context);
+    if (root) {
+        [root setTranslatesAutoresizingMaskIntoConstraints:NO];
+        [content addSubview:root];
+        [NSLayoutConstraint activateConstraints:@[
+            [root.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+            [root.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
+            [root.widthAnchor constraintLessThanOrEqualToAnchor:content.widthAnchor constant:-40],
+        ]];
+
+        id close_observer = [[NSNotificationCenter defaultCenter]
+            addObserverForName:NSWindowWillCloseNotification
+                        object:window
+                         queue:nil
+                    usingBlock:^(NSNotification *note) {
+                        (void)note;
+                        ap_app_host_stop(app);
+                    }];
+
+        // SIGTERM, SIGINT and SIGHUP stop the loop on the main queue instead
+        // of killing the process, so Crystal still runs the app's shutdown.
+        // The previous handlers come back once the loop has stopped.
+        int stop_signals[] = {SIGTERM, SIGINT, SIGHUP};
+        enum { stop_signal_count = 3 };
+        struct sigaction previous_actions[stop_signal_count];
+        dispatch_source_t signal_sources[stop_signal_count];
+        struct sigaction ignore_action;
+        memset(&ignore_action, 0, sizeof(ignore_action));
+        ignore_action.sa_handler = SIG_IGN;
+        for (int i = 0; i < stop_signal_count; i++) {
+            sigaction(stop_signals[i], &ignore_action, &previous_actions[i]);
+            signal_sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, stop_signals[i], 0,
+                                                       dispatch_get_main_queue());
+            dispatch_source_set_event_handler(signal_sources[i], ^{
+                ap_app_host_stop(app);
+            });
+            dispatch_resume(signal_sources[i]);
+        }
+
+        [window center];
+        [window makeKeyAndOrderFront:nil];
+        [app activateIgnoringOtherApps:YES];
+        [app run];
+
+        for (int i = 0; i < stop_signal_count; i++) {
+            dispatch_source_cancel(signal_sources[i]);
+            dispatch_release(signal_sources[i]);
+            sigaction(stop_signals[i], &previous_actions[i], NULL);
+        }
+        [[NSNotificationCenter defaultCenter] removeObserver:close_observer];
+        [window orderOut:nil];
+    } else {
+        exit_code = AP_APP_HOST_NO_ROOT_VIEW;
+    }
+
+    [window release];
+    [app setDelegate:nil];
+    [delegate release];
+    ap_app_host_build_root_view = NULL;
+    ap_app_host_system_quit = NULL;
+    ap_app_host_context = NULL;
+    [pool drain];
+    return exit_code;
+}
+
+#else
+#import <UIKit/UIKit.h>
+
+// The scene's window. One scene: the Info.plist sets
+// UIApplicationSupportsMultipleScenes to false.
+static UIWindow *ap_app_host_window = nil;
+
+static void ap_app_host_set_window(UIWindow *window) {
+    if (ap_app_host_window == window) return;
+    [ap_app_host_window release];
+    ap_app_host_window = [window retain];
+}
+
+// -[UIWindowSceneDelegate window]
+static UIWindow *ap_app_host_scene_window(id self, SEL _cmd) {
+    (void)self; (void)_cmd;
+    return ap_app_host_window;
+}
+
+// -[UISceneDelegate scene:willConnectToSession:options:] makes the window,
+// asks Crystal for the root view and shows it inside the safe area.
+static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
+                                           UISceneSession *session, UISceneConnectionOptions *options) {
+    (void)self; (void)_cmd; (void)session; (void)options;
+    if (![scene isKindOfClass:[UIWindowScene class]]) return;
+
+    UIWindow *window = [[[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene] autorelease];
+    UIViewController *controller = [[[UIViewController alloc] init] autorelease];
+    // systemBackgroundColor follows the system appearance.
+    controller.view.backgroundColor = [UIColor systemBackgroundColor];
+    window.rootViewController = controller;
+
+    UIView *root = ap_app_host_build_root_view ? (UIView *)ap_app_host_build_root_view(ap_app_host_context) : nil;
+    if (root) {
+        root.translatesAutoresizingMaskIntoConstraints = NO;
+        [controller.view addSubview:root];
+        UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [root.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+            [root.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+            [root.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
+        ]];
+    }
+    ap_app_host_set_window(window);
+    [window makeKeyAndVisible];
+}
+
+// -[UISceneDelegate sceneDidDisconnect:]
+static void ap_app_host_scene_did_disconnect(id self, SEL _cmd, UIScene *scene) {
+    (void)self; (void)_cmd; (void)scene;
+    ap_app_host_set_window(nil);
+}
+
+// -[UIApplicationDelegate application:configurationForConnectingSceneSession:options:]
+static UISceneConfiguration *ap_app_host_scene_configuration(id self, SEL _cmd, UIApplication *application,
+                                                             UISceneSession *session,
+                                                             UISceneConnectionOptions *options) {
+    (void)self; (void)_cmd; (void)application; (void)options;
+    UISceneConfiguration *configuration =
+        [[[UISceneConfiguration alloc] initWithName:@"Default" sessionRole:session.role] autorelease];
+    configuration.delegateClass = objc_getClass("APAppHostSceneDelegate");
+    return configuration;
+}
+
+// -[UIApplicationDelegate applicationWillTerminate:] hands over to Crystal,
+// which runs the app's shutdown and exits.
+static void ap_app_host_will_terminate(id self, SEL _cmd, UIApplication *application) {
+    (void)self; (void)_cmd; (void)application;
+    if (ap_app_host_system_quit) ap_app_host_system_quit(ap_app_host_context);
+}
+
+static void ap_app_host_register_classes(void) {
+    if (!objc_getClass("APAppHostSceneDelegate")) {
+        Class scene_delegate = objc_allocateClassPair([UIResponder class], "APAppHostSceneDelegate", 0);
+        class_addProtocol(scene_delegate, @protocol(UIWindowSceneDelegate));
+        class_addMethod(scene_delegate, @selector(scene:willConnectToSession:options:),
+                        (IMP)ap_app_host_scene_will_connect, "v@:@@@");
+        class_addMethod(scene_delegate, @selector(sceneDidDisconnect:),
+                        (IMP)ap_app_host_scene_did_disconnect, "v@:@");
+        class_addMethod(scene_delegate, @selector(window), (IMP)ap_app_host_scene_window, "@@:");
+        objc_registerClassPair(scene_delegate);
+    }
+    if (!objc_getClass("APAppHostDelegate")) {
+        Class app_delegate = objc_allocateClassPair([UIResponder class], "APAppHostDelegate", 0);
+        class_addProtocol(app_delegate, @protocol(UIApplicationDelegate));
+        class_addMethod(app_delegate, @selector(application:configurationForConnectingSceneSession:options:),
+                        (IMP)ap_app_host_scene_configuration, "@@:@@@");
+        class_addMethod(app_delegate, @selector(applicationWillTerminate:),
+                        (IMP)ap_app_host_will_terminate, "v@:@");
+        objc_registerClassPair(app_delegate);
+    }
+}
+
+int ap_app_host_run(int argc, char **argv, const char *title, double width, double height,
+                    ap_app_host_build_root_view_t build_root_view,
+                    ap_app_host_system_quit_t system_quit, void *context) {
+    // iOS windows fill their scene; the title and size are macOS-only.
+    (void)title; (void)width; (void)height;
+    if (![NSThread isMainThread]) return AP_APP_HOST_NOT_ON_MAIN_THREAD;
+
+    ap_app_host_build_root_view = build_root_view;
+    ap_app_host_system_quit = system_quit;
+    ap_app_host_context = context;
+    ap_app_host_register_classes();
+    return UIApplicationMain(argc, argv, nil, @"APAppHostDelegate");
+}
+#endif
