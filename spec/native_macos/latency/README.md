@@ -79,10 +79,13 @@ Three kinds of gate, in `thresholds.yml`:
 - **Regression gates.** `pressed_from_dispatch_p95_ms` and
   `action_start_from_dispatch_p95_ms`: the same two times measured from
   AppKit's dispatch instead of the click post, so they carry no idle wait and
-  repeat within a few percent from run to run. They are never known
+  repeat within a few percent from run to run; and `input_queue_p50_ms`, the
+  wait from the click post to that dispatch, which the other two leave out
+  (p50, because the idle wait spreads 0 to 17 ms). They are never known
   failures: each is compared with the row's baseline, and a value past
-  baseline + max(25 %, 3 ms) turns the lane red even on a row that meets the
-  contract. These are what catch a change that makes every tap slower.
+  baseline + max(25 %, 3 ms) (4 ms for the input wait) turns the lane red
+  even on a row that meets the contract. These are what catch a change that
+  makes every tap slower.
 - **The count gate.** Every planned tap must reach the handler. It is never
   a known failure, because a tap that never fires would drop out of the
   per-tap gates and leave them reading better than the app is.
@@ -136,10 +139,15 @@ under `build/latency-macos/runs/<stamp>/`.
   with hooks and fsmonitor off; each run gets a fresh tree of the commit,
   with no `.git`. The lane runs in a child with a minimal environment under
   `sandbox-exec`. The profile, written by the poster from main, denies:
-  - the whole home folder, except the fresh tree, the run output, a temp
-    folder and private Crystal, clang and SwiftPM caches, all under
-    `~/build/tap-latency-ci`;
-  - writes to the shared temp and per-user cache folders;
+  - every file write outside `/dev` and the lane's own folders (the fresh
+    tree, the run output, a temp folder and private Crystal, clang and
+    SwiftPM caches, all under `~/build/tap-latency-ci`) and the per-user
+    TemporaryItems folder Foundation uses for atomic writes, so the lane
+    cannot replace a tool in `/opt/homebrew/bin` or plant anything another
+    program runs later;
+  - every read in the home folder outside those folders;
+  - launching programs through LaunchServices (`open`) or Apple events,
+    which would run them outside the sandbox;
   - connections to any Unix socket except DNS, which covers the ssh and gpg
     agents;
   - keychain lookups.
@@ -148,14 +156,16 @@ under `build/latency-macos/runs/<stamp>/`.
   a canary file in the home folder and beside the token, a listening canary
   socket, and checks that a sandboxed read of either file, a read of the
   token, the `gh` login or the ssh keys, a write into the repository,
-  `~/.cache`, `/private/tmp` or the per-user cache folder, a connection to
-  the canary socket, and `ssh-add -l` against every agent socket all fail.
+  `~/.cache`, `/private/tmp`, the per-user cache folder, `/Users/Shared`,
+  `/opt/homebrew/bin`, `/usr/local/bin` or `/Applications`, an `open` of a
+  canary app, a connection to the canary socket, and `ssh-add -l` against
+  every agent socket all fail.
   The check passes `SWIFT_BUILD_FLAGS` with `--disable-sandbox
   --disable-keychain` (macOS does not nest sandboxes) and SwiftPM's cache,
   config and security paths in the private cache. A status is success only
   when the lane exits 0 and prints its PASS line; a run with no verdict line
-  is an error. A branch that edits `thresholds.yml` or `baseline.json` gets
-  the verdict marked and a warning in its comment.
+  is an error. A branch that edits the lane folder or the Makefile gets the
+  verdict marked and a warning in its comment.
 - **Install** (as the logged-in user of the mini, from a commit on main):
   create a fine-grained token for `amberframework/asset_pipeline` only, with
   Commit statuses and Pull requests set to read and write; write it to
