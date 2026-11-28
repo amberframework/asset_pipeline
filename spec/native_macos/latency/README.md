@@ -71,8 +71,10 @@ listed under the row's `known_failures`. A known failure keeps the lane green
 while the measured value is no worse than the row's baseline plus the
 tolerance in `thresholds.yml`; past that, the lane turns red and names the
 gate. The pressed share straddles 16 ms today, so it varies by many points
-from run to run; it has a wide band, and `pressed_p95_ms` carries the tight
-check. A gate that is not a known failure turns the lane red as soon as it is
+from run to run (one tap is 12.5 points on the 8-tap slow row). While a row is
+a known failure on it, the share is reported but not banded, and
+`pressed_p95_ms` carries the regression check; a press that is lost or late
+reads up to 1000 ms there. A row that reaches 100 % gets the hard gate. A gate that is not a known failure turns the lane red as soon as it is
 crossed. When a known failure starts passing, the lane prints a notice; remove
 the mark in the same change that fixed it.
 
