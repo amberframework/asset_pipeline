@@ -35,7 +35,8 @@ module UI
     # `UIApplicationSupportsMultipleScenes` set to false (the root view lives
     # in one window); the host supplies the scene configuration.
     #
-    # `will_terminate` runs exactly once. On macOS it runs after a close,
+    # `will_terminate` runs exactly once for a run that started (never for a
+    # call that returns 2 or 3). On macOS it runs after a close,
     # Cmd-Q, a Dock quit, SIGTERM, SIGINT or SIGHUP, before `run` returns; on
     # a logout, restart or shutdown it runs just before the process exits
     # through `exit`, which runs at_exit handlers and flushes the log. On iOS

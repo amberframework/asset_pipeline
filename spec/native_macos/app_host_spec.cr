@@ -26,11 +26,10 @@ require "../../src/ui"
     # A Crystal program running an AppKit run loop with the Boehm collector
     # crashes now and then while the run loop drains its autorelease pool
     # (crimson-knight/crystal#115). The host is not involved: a bare
-    # NSApplication program crashes the same way. A run that crashed like that
-    # is tried again, up to this many times in all; the spec fails with the
-    # crash text if every attempt crashes.
+    # NSApplication program crashes the same way. A run whose stderr carries
+    # exactly that crash (see `known_collector_crash?`) is tried again, up to
+    # this many times in all; any other crash fails the example at once.
     ATTEMPTS_FOR_KNOWN_CRASH = 3
-    KNOWN_CRASH              = "Invalid memory access"
     KNOWN_CRASH_ISSUE        = "https://github.com/crimson-knight/crystal/issues/115"
 
     # The marker lines of a quit that stops the loop and returns from `run`.
@@ -67,21 +66,49 @@ require "../../src/ui"
       raise "#{command} #{args.join(" ")} failed:\n#{output}" unless status.success?
     end
 
+    # True when `error_output` is the crimson-knight/crystal#115 crash: a
+    # segfault whose first frame after the signal trampoline is the
+    # autorelease pool's release, reached from the run loop's per-callout
+    # pool pop. A segfault anywhere else is not this crash.
+    def self.known_collector_crash?(error_output : String) : Bool
+      return false unless error_output.includes?("Invalid memory access")
+      lines = error_output.lines
+      trampoline = lines.index(&.includes?("_sigtramp"))
+      return false unless trampoline
+      first_frame = lines[trampoline + 1]?
+      return false unless first_frame
+      (first_frame.includes?("AutoreleasePoolPage12releaseUntil") || first_frame.includes?("objc_autoreleasePoolPop")) &&
+        error_output.includes?("__CFRunLoopPerCalloutARPEnd")
+    end
+
     # Runs the fixture in `mode` (see `run_fixture_once`), trying again when a
-    # run hit the known collector crash.
+    # run hit the known collector crash. An error from the block that drives
+    # the child (a signal sent after the child died, say) is raised only when
+    # the run was not that crash.
     def self.run_fixture(mode : String, wait_until_ready : Bool = true, settle : Time::Span = 0.seconds,
                          ready_marker : String = "ready",
                          & : Int64 -> _) : FixtureRun
-      result = run_fixture_once(mode, wait_until_ready, settle, ready_marker) { |pid| yield pid }
-      (ATTEMPTS_FOR_KNOWN_CRASH - 1).times do
-        break unless result.error_output.includes?(KNOWN_CRASH)
-        result = run_fixture_once(mode, wait_until_ready, settle, ready_marker) { |pid| yield pid }
+      attempt = 1
+      loop do
+        drive_error = nil
+        result = run_fixture_once(mode, wait_until_ready, settle, ready_marker) do |pid|
+          yield pid
+        rescue error
+          drive_error = error
+        end
+        unless known_collector_crash?(result.error_output)
+          if error = drive_error
+            raise error
+          end
+          return result
+        end
+        if attempt == ATTEMPTS_FOR_KNOWN_CRASH
+          fail "the fixture in mode #{mode} hit the known collector crash #{ATTEMPTS_FOR_KNOWN_CRASH} times " \
+               "(#{KNOWN_CRASH_ISSUE}):\n#{result.error_output}"
+        end
+        STDERR.puts "app_host_spec: mode #{mode} hit the known collector crash (#{KNOWN_CRASH_ISSUE}); trying again"
+        attempt += 1
       end
-      if result.error_output.includes?(KNOWN_CRASH)
-        fail "the fixture in mode #{mode} hit the known collector crash #{ATTEMPTS_FOR_KNOWN_CRASH} times " \
-             "(#{KNOWN_CRASH_ISSUE}):\n#{result.error_output}"
-      end
-      result
     end
 
     # Starts the fixture in `mode`, waits for the `ready_marker` line when
@@ -99,13 +126,13 @@ require "../../src/ui"
       end
       started_at = Time.instant
       if wait_until_ready
-        until marker_lines(markers_path).includes?(ready_marker)
+        until marker_lines(markers_path).includes?(ready_marker) || process.terminated?
           fail_on_deadline(process, started_at, mode, error_path)
           sleep 50.milliseconds
         end
         sleep settle
       end
-      yield process.pid
+      yield process.pid unless process.terminated?
       until process.terminated?
         fail_on_deadline(process, started_at, mode, error_path)
         sleep 50.milliseconds
@@ -187,9 +214,17 @@ require "../../src/ui"
         end
       {% end %}
 
-      it "returns 0 after SIGTERM reaches an idle run loop" do
-        result = AppHostSpec.run_fixture("wait", settle: 3.seconds) { |pid| Process.signal(Signal::TERM, pid) }
-        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
+      it "returns 0 after SIGTERM reaches a hidden, idle run loop" do
+        result = AppHostSpec.run_fixture("wait_hidden", ready_marker: "hidden", settle: 3.seconds) do |pid|
+          Process.signal(Signal::TERM, pid)
+        end
+        result.markers.should eq(["ready", "hidden", "will_terminate", "run returned 0", "at_exit"])
+        result.exit_code.should eq(0)
+      end
+
+      it "returns 0 after SIGTERM arrives while the view block runs the run loop" do
+        result = AppHostSpec.run_fixture("build_spins", ready_marker: "building") { |pid| Process.signal(Signal::TERM, pid) }
+        result.markers.should eq(["building", "will_terminate", "run returned 0", "at_exit"])
         result.exit_code.should eq(0)
       end
 
@@ -199,7 +234,28 @@ require "../../src/ui"
         result.exit_code.should eq(0)
       end
 
-      {% for reason in %w[logout restart shutdown] %}
+      it "returns 0 after SIGTERM arrives while a main-queue block runs a modal alert" do
+        result = AppHostSpec.run_fixture("modal_main_queue", ready_marker: "modal open", settle: 500.milliseconds) do |pid|
+          Process.signal(Signal::TERM, pid)
+        end
+        result.markers.should eq(["ready", "modal open", "will_terminate", "run returned 0", "at_exit"])
+        result.exit_code.should eq(0)
+      end
+
+      it "gives processes it starts the default signal dispositions and restores its own after run" do
+        result = AppHostSpec.run_fixture("child_signal") { }
+        result.markers.should eq(["ready", "child wait status 15", "will_terminate", "run returned 0",
+                                  "sigterm after run: default", "at_exit"])
+        result.exit_code.should eq(0)
+      end
+
+      it "returns 2 off the main thread without running will_terminate" do
+        result = AppHostSpec.run_fixture("offmain", wait_until_ready: false) { }
+        result.markers.should eq(["offmain run returned 2", "at_exit"])
+        result.exit_code.should eq(0)
+      end
+
+      {% for reason in %w[logout restart shutdown really_logout restart_dialog shutdown_dialog] %}
         it "exits through Crystal's exit on a {{ reason.id }} (kAEQuitReason)" do
           result = AppHostSpec.run_fixture("wait") { |pid| AppHostSpec.send_quit_event(pid, {{ reason }}) }
           result.markers.should eq(["ready", "will_terminate", "at_exit"])

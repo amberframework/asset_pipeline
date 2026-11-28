@@ -2,7 +2,7 @@
 // Dock's Quit sends, or, with a reason, the one loginwindow sends each app
 // during a logout, restart or shutdown (kAEQuitReason).
 //
-//   send_quit_event PID [logout|restart|shutdown]
+//   send_quit_event PID [logout|restart|shutdown|really_logout|restart_dialog|shutdown_dialog]
 //
 // Built by spec/native_macos/app_host_spec.cr with `xcrun clang`.
 #include <CoreServices/CoreServices.h>
@@ -12,7 +12,7 @@
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "usage: send_quit_event PID [logout|restart|shutdown]\n");
+        fprintf(stderr, "usage: send_quit_event PID [logout|restart|shutdown|really_logout|restart_dialog|shutdown_dialog]\n");
         return 2;
     }
     pid_t pid = (pid_t)atoi(argv[1]);
@@ -21,6 +21,9 @@ int main(int argc, char **argv) {
         if (strcmp(argv[2], "logout") == 0) reason = kAELogOut;
         else if (strcmp(argv[2], "restart") == 0) reason = kAERestart;
         else if (strcmp(argv[2], "shutdown") == 0) reason = kAEShutDown;
+        else if (strcmp(argv[2], "really_logout") == 0) reason = kAEReallyLogOut;
+        else if (strcmp(argv[2], "restart_dialog") == 0) reason = kAEShowRestartDialog;
+        else if (strcmp(argv[2], "shutdown_dialog") == 0) reason = kAEShowShutdownDialog;
         else {
             fprintf(stderr, "unknown reason: %s\n", argv[2]);
             return 2;

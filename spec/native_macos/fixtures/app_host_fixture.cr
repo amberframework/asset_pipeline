@@ -6,23 +6,35 @@
 #   app_host_fixture MODE MARKERS_PATH
 #
 # Modes:
-#   wait           runs until the spec ends it (a signal or an Apple event)
-#   close          closes the window once the run loop runs
-#   quit           sends -[NSApplication terminate:] (Cmd-Q, Quit in the menu)
-#   fail_render    the view block raises
-#   fail_shutdown  will_terminate raises
-#   nested         calls UI::App.run again from inside the run loop, then quits
-#   modal          opens a modal alert, writes "modal open", and waits there
-#                  for the spec to end it
-#   root_fill      writes the root view's background alpha, then quits
+#   wait              runs until the spec ends it (a signal or an Apple event)
+#   wait_hidden       hides the app first, so no window-server events wake it
+#   close             closes the window once the run loop runs
+#   quit              sends -[NSApplication terminate:] (Cmd-Q, Quit in the menu)
+#   fail_render       the view block raises
+#   fail_shutdown     will_terminate raises
+#   nested            calls UI::App.run again from inside the run loop, then quits
+#   modal             opens a modal alert the way a button action does, writes
+#                     "modal open", and waits there for the spec to end it
+#   modal_main_queue  runs a modal alert inside a main-queue block (the shape of
+#                     a worker's outcome posted to the main queue), writes
+#                     "modal open", and waits there
+#   build_spins       the view block spins the run loop for 4 s after writing
+#                     "building" (rendering work that runs the loop)
+#   child_signal      a child shell sends itself SIGTERM while the loop runs,
+#                     and the SIGTERM disposition is checked after `run`
+#   offmain           calls UI::App.run from a thread other than the main one
+#   root_fill         writes the root view's background alpha, then quits
 require "../../../src/ui"
 
 # macOS only: the spec builds this file with -Dmacos.
 {% if flag?(:macos) %}
   lib LibAppHostFixture
     $_dispatch_main_q : UInt8
+    $kCFRunLoopDefaultMode : Void*
     fun dispatch_async_f(queue : Void*, context : Void*, work : Void* -> Void)
     fun CGColorGetAlpha(color : Void*) : Float64
+    fun CFRunLoopRunInMode(mode : Void*, seconds : Float64, return_after_source_handled : UInt8) : Int32
+    fun system(command : LibC::Char*) : LibC::Int
   end
 
   module AppHostFixture
@@ -59,6 +71,10 @@ require "../../../src/ui"
       send(Bridge.objc_getClass("NSApplication"), "sharedApplication")
     end
 
+    def self.new_alert : Void*
+      send(send(Bridge.objc_getClass("NSAlert"), "alloc"), "init")
+    end
+
     # The app's window titled `title`, or a null pointer.
     def self.window_titled(title : String) : Void*
       windows = send(send(shared_application, "windows"), "objectEnumerator")
@@ -72,38 +88,55 @@ require "../../../src/ui"
     def self.root_view : UI::View
       raise "the view could not be built" if MODE == "fail_render"
 
-      on_main_queue do
-        mark("ready")
-        case MODE
-        when "close"
-          window = window_titled("App host fixture")
-          mark(window.null? ? "window missing" : "window found")
-          send_with_nil(window, "performClose:") unless window.null?
-        when "quit", "fail_shutdown"
-          send_with_nil(shared_application, "terminate:")
-        when "nested"
-          nested_exit_code = UI::App.run(title: "Nested", will_terminate: ->AppHostFixture.mark_nested_will_terminate) do
-            UI::Label.new("nested")
-          end
-          mark("nested run returned #{nested_exit_code}")
-          send_with_nil(shared_application, "terminate:")
-        when "modal"
-          # Opened from a run-loop source, the way a button action opens one,
-          # rather than from inside this main-queue block, which would hold
-          # the main queue for as long as the modal runs.
-          alert = send(send(Bridge.objc_getClass("NSAlert"), "alloc"), "init")
-          Bridge.objc_send_id_id_id(alert, Bridge.sel_registerName("performSelectorOnMainThread:withObject:waitUntilDone:"),
-            Bridge.sel_registerName("runModal"), Pointer(Void).null, Pointer(Void).null)
-          mark_when_modal_open
-        when "root_fill"
-          mark("root fill alpha #{root_fill_alpha}")
-          send_with_nil(shared_application, "terminate:")
-        end
+      if MODE == "build_spins"
+        mark("building")
+        LibAppHostFixture.CFRunLoopRunInMode(LibAppHostFixture.kCFRunLoopDefaultMode, 4.0, 0)
+      else
+        on_main_queue { act_once_running }
       end
 
       stack = UI::VStack.new(spacing: 12.0)
       stack << UI::Label.new("App host fixture")
       stack
+    end
+
+    # What the mode does once the run loop runs.
+    def self.act_once_running : Nil
+      mark("ready")
+      case MODE
+      when "wait_hidden"
+        send_with_nil(shared_application, "hide:")
+        mark("hidden")
+      when "close"
+        window = window_titled("App host fixture")
+        mark(window.null? ? "window missing" : "window found")
+        send_with_nil(window, "performClose:") unless window.null?
+      when "quit", "fail_shutdown"
+        send_with_nil(shared_application, "terminate:")
+      when "nested"
+        nested_exit_code = UI::App.run(title: "Nested", will_terminate: ->AppHostFixture.mark_nested_will_terminate) do
+          UI::Label.new("nested")
+        end
+        mark("nested run returned #{nested_exit_code}")
+        send_with_nil(shared_application, "terminate:")
+      when "modal"
+        # Opened from a run-loop source, the way a button action opens one.
+        Bridge.objc_send_id_id_id(new_alert, Bridge.sel_registerName("performSelectorOnMainThread:withObject:waitUntilDone:"),
+          Bridge.sel_registerName("runModal"), Pointer(Void).null, Pointer(Void).null)
+        mark_when_modal_open
+      when "modal_main_queue"
+        alert = new_alert
+        mark("modal open")
+        send(alert, "runModal")
+      when "child_signal"
+        # A child that kept SIG_IGN from the host would survive and write a line.
+        status = LibAppHostFixture.system("kill -TERM $$; echo 'child survived' >> '#{MARKERS}'")
+        mark("child wait status #{status}")
+        send_with_nil(shared_application, "terminate:")
+      when "root_fill"
+        mark("root fill alpha #{root_fill_alpha}")
+        send_with_nil(shared_application, "terminate:")
+      end
     end
 
     # Writes "modal open" once a modal session is running.
@@ -125,6 +158,17 @@ require "../../../src/ui"
       color.null? ? 0.0 : LibAppHostFixture.CGColorGetAlpha(color)
     end
 
+    # "default" when SIGTERM has its default disposition again.
+    def self.sigterm_disposition : String
+      action = uninitialized LibC::Sigaction
+      LibC.sigaction(Signal::TERM.value, nil, pointerof(action))
+      case action.sa_sigaction.pointer.address
+      when 0 then "default"
+      when 1 then "ignored"
+      else        "handled"
+      end
+    end
+
     def self.mark_nested_will_terminate : Nil
       mark("nested will_terminate")
     end
@@ -137,9 +181,21 @@ require "../../../src/ui"
 
   at_exit { AppHostFixture.mark("at_exit") }
 
-  exit_code = UI::App.run(title: "App host fixture", will_terminate: -> { AppHostFixture.will_terminate }) do
+  if AppHostFixture::MODE == "offmain"
+    context = Fiber::ExecutionContext::Isolated.new("offmain") do
+      offmain_exit_code = UI::App.run(title: "App host fixture", will_terminate: ->AppHostFixture.will_terminate) do
+        AppHostFixture.root_view
+      end
+      AppHostFixture.mark("offmain run returned #{offmain_exit_code}")
+    end
+    context.wait
+    exit 0
+  end
+
+  exit_code = UI::App.run(title: "App host fixture", will_terminate: ->AppHostFixture.will_terminate) do
     AppHostFixture.root_view
   end
   AppHostFixture.mark("run returned #{exit_code}")
+  AppHostFixture.mark("sigterm after run: #{AppHostFixture.sigterm_disposition}") if AppHostFixture::MODE == "child_signal"
   exit exit_code
 {% end %}

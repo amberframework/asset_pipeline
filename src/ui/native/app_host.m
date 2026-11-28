@@ -77,25 +77,24 @@ static NSString *ap_app_host_title(const char *title) {
     return [[NSProcessInfo processInfo] processName];
 }
 
-// Set by ap_app_host_stop: a stop requested before -[NSApplication run]
-// starts (a signal during start-up) skips the loop instead of being lost.
+// Set by a stop: a stop requested before -[NSApplication run] starts (a
+// signal during start-up) skips the loop instead of being lost.
 static int ap_app_host_stop_requested = 0;
 
-// Stops the run loop and posts an empty event so -[NSApplication run]
-// returns at once.
-static void ap_app_host_stop(NSApplication *app) {
-    ap_app_host_stop_requested = 1;
-    // A modal session (an alert's runModal) runs its own loop, and a stop now
-    // would end only that. End the modal, then stop the app's loop once the
-    // modal has unwound.
-    if ([app modalWindow]) {
-        [app abortModal];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            ap_app_host_stop(app);
-        });
-        return;
-    }
-    [app stop:nil];
+// Counts calls to ap_app_host_run, so a stop deferred from one run never
+// stops a later run in the same process.
+static int ap_app_host_generation = 0;
+
+// How many times, AP_APP_HOST_MODAL_RETRY_MS apart, a stop waits for a modal
+// session to unwind before it gives up and logs (a session the app drives
+// with beginModalSession may never end on its own): about 2 s in all.
+enum { AP_APP_HOST_MODAL_STOP_ATTEMPTS = 100, AP_APP_HOST_MODAL_RETRY_MS = 20 };
+
+static void ap_app_host_stop_later(NSApplication *app, int generation, int attempts_left);
+
+// Posts an empty event, so a run loop waiting for events (the app's or a
+// modal session's) wakes and sees that it should stop.
+static void ap_app_host_post_wake(NSApplication *app) {
     NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
                                        location:NSZeroPoint
                                   modifierFlags:0
@@ -106,6 +105,49 @@ static void ap_app_host_stop(NSApplication *app) {
                                           data1:0
                                           data2:0];
     [app postEvent:wake atStart:NO];
+}
+
+// Stops the run loop and posts an empty event so -[NSApplication run]
+// returns at once. Runs on the main thread.
+static void ap_app_host_stop_now(NSApplication *app, int generation, int attempts_left) {
+    if (!ap_app_host_running || generation != ap_app_host_generation) return;
+    ap_app_host_stop_requested = 1;
+    // A modal session (an alert's runModal) runs its own loop, and a stop now
+    // would end only that. End the modal, then stop the app's loop once the
+    // modal has unwound.
+    if ([app modalWindow]) {
+        [app abortModal];
+        ap_app_host_post_wake(app);
+        if (attempts_left > 0) {
+            // Try again shortly, once the modal session has had a pass to end.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, AP_APP_HOST_MODAL_RETRY_MS * NSEC_PER_MSEC),
+                           dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                               ap_app_host_stop_later(app, generation, attempts_left - 1);
+                           });
+        } else {
+            ap_app_host_log_failure("a modal session did not end, so the app could not stop");
+        }
+        return;
+    }
+    [app stop:nil];
+    ap_app_host_post_wake(app);
+}
+
+// Asks the main run loop to stop the app on its next pass, in every common
+// mode (the modal panel mode included). A run-loop block, not the main
+// dispatch queue: that queue is serial, and a main-queue block that is
+// running a modal session would hold the stop back until the modal ended.
+static void ap_app_host_stop_later(NSApplication *app, int generation, int attempts_left) {
+    CFRunLoopRef main_loop = CFRunLoopGetMain();
+    CFRunLoopPerformBlock(main_loop, kCFRunLoopCommonModes, ^{
+        ap_app_host_stop_now(app, generation, attempts_left);
+    });
+    CFRunLoopWakeUp(main_loop);
+}
+
+// Stops the current run from the main thread (window close, Quit).
+static void ap_app_host_stop(NSApplication *app) {
+    ap_app_host_stop_now(app, ap_app_host_generation, AP_APP_HOST_MODAL_STOP_ATTEMPTS);
 }
 
 // The handler for the stop signals while the loop runs: the dispatch
@@ -198,6 +240,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     if (ap_app_host_running) return AP_APP_HOST_ALREADY_RUNNING;
     ap_app_host_running = 1;
     ap_app_host_stop_requested = 0;
+    int generation = ++ap_app_host_generation;
 
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     NSString *window_title = ap_app_host_title(title);
@@ -230,6 +273,8 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     // of killing the process, so Crystal still runs the app's shutdown.
     // The handler is an empty function rather than SIG_IGN, so processes
     // the app starts get the default dispositions back at exec. The
+    // sources run on a private serial queue and hand the stop to the main
+    // run loop (see ap_app_host_stop_later). The
     // previous handlers come back once the loop has stopped. They go in
     // before Crystal builds the root view, so a signal that arrives while the
     // app starts (or while rendering spins the run loop) still stops it.
@@ -240,12 +285,14 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     struct sigaction ignore_action;
     memset(&ignore_action, 0, sizeof(ignore_action));
     ignore_action.sa_handler = ap_app_host_ignore_signal;
+    // Blocking calls on other threads restart instead of failing with EINTR.
+    ignore_action.sa_flags = SA_RESTART;
+    dispatch_queue_t signal_queue = dispatch_queue_create("asset_pipeline.app_host.signals", DISPATCH_QUEUE_SERIAL);
     for (int i = 0; i < stop_signal_count; i++) {
         sigaction(stop_signals[i], &ignore_action, &previous_actions[i]);
-        signal_sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, stop_signals[i], 0,
-                                                   dispatch_get_main_queue());
+        signal_sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, stop_signals[i], 0, signal_queue);
         dispatch_source_set_event_handler(signal_sources[i], ^{
-            ap_app_host_stop(app);
+            ap_app_host_stop_later(app, generation, AP_APP_HOST_MODAL_STOP_ATTEMPTS);
         });
         dispatch_resume(signal_sources[i]);
     }
@@ -286,6 +333,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
         dispatch_release(signal_sources[i]);
         sigaction(stop_signals[i], &previous_actions[i], NULL);
     }
+    dispatch_release(signal_queue);
     [window release];
     [app setDelegate:nil];
     [delegate release];
