@@ -81,9 +81,6 @@ jobs:
           echo "$installed"
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
 
-      - name: Build SwiftKit (release)
-        run: swift build -c release --package-path swift/AssetPipelineSwiftKit
-
       - name: Describe the runner
         run: |
           sysctl -n machdep.cpu.brand_string hw.model hw.ncpu

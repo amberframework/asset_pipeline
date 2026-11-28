@@ -272,7 +272,9 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     end
     system("git", "-C", @checkout_dir, "fetch", "--quiet", "origin", sha, exception: true)
     system("git", "-C", @checkout_dir, "checkout", "--quiet", "--force", "--detach", sha, exception: true)
-    system("git", "-C", @checkout_dir, "clean", "--quiet", "-fdx", "-e", "swift/AssetPipelineSwiftKit/.build", exception: true)
+    # Keeps the SwiftPM build folders so each run does not rebuild SwiftKit
+    # and its packages from scratch.
+    system("git", "-C", @checkout_dir, "clean", "--quiet", "-fdx", "-e", "/swift/AssetPipelineSwiftKit/.build", "-e", "/build/native/macos/swiftkit", exception: true)
   end
 
   # The branch's code runs in a child with a minimal environment: no token,

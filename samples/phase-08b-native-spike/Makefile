@@ -16,8 +16,11 @@ all: macos
 MACOS_BIN := $(PROJECT_DIR)/bin/spike
 MACOS_SRC := $(PROJECT_DIR)/src/spike_app.cr
 
-AP_BRIDGE     := $(SHARD_ROOT)/src/ui/native/objc_bridge.o
-AP_BRIDGE_SRC := $(SHARD_ROOT)/src/ui/native/objc_bridge.m
+# The bridge is one static archive of every objc_bridge*.m source; the
+# linker pulls only the members this app calls.
+AP_MACOS_MINIMUM ?= 26.0
+AP_BRIDGE     := $(SHARD_ROOT)/build/native/macos-samples/libasset_pipeline_bridge.a
+AP_BRIDGE_SRC := $(wildcard $(SHARD_ROOT)/src/ui/native/objc_bridge*.m) $(SHARD_ROOT)/src/ui/native/objc_bridge_internal.h
 
 SWIFTKIT_DIR        := $(SHARD_ROOT)/swift/AssetPipelineSwiftKit
 SWIFTKIT_LIB        := $(SWIFTKIT_DIR)/.build/release/libAssetPipelineSwiftKit.a
@@ -50,7 +53,8 @@ $(MACOS_BIN): $(MACOS_SRC) $(AP_BRIDGE) $(SWIFTKIT_BRIDGE) $(SWIFTKIT_LIB) $(WIN
 	@echo "[phase-08b spike] built -> $(MACOS_BIN)"
 
 $(AP_BRIDGE): $(AP_BRIDGE_SRC)
-	clang -c $(AP_BRIDGE_SRC) -o $(AP_BRIDGE) -fno-objc-arc
+	/usr/bin/ruby $(SHARD_ROOT)/scripts/build_native_bridge.rb --platform macos \
+		--minimum-os $(AP_MACOS_MINIMUM) --output $(dir $(AP_BRIDGE)) > /dev/null
 
 $(SWIFTKIT_BRIDGE): $(SWIFTKIT_BRIDGE_SRC)
 	clang -c $(SWIFTKIT_BRIDGE_SRC) -o $(SWIFTKIT_BRIDGE) -fno-objc-arc

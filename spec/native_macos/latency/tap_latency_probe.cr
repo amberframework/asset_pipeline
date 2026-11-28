@@ -23,6 +23,10 @@
 
 require "../../../src/ui"
 
+# The helper (tap_latency_probe_helper.m) uses AppKit and QuartzCore; the
+# bridge archive brings the rest through its own @[Link] annotations.
+@[Link(framework: "AppKit")]
+@[Link(framework: "QuartzCore")]
 lib LibTapLatencyProbe
   fun probe_now_ns : UInt64
   fun probe_mark(kind : Int32, v : Int64) : Void

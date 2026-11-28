@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **The Apple bridge carries its own link requirements.** `objc_bridge.m` is
+  split by framework into the core views plus `objc_bridge_web_view.m`
+  (WebKit), `_map_view` (MapKit, CoreLocation), `_video_player` (AVKit,
+  AVFoundation), `_notifications` (UserNotifications) and `_app_shell` (menu
+  bar, status item, status bar, window configuration, quick actions). Each
+  Crystal `lib` that binds them declares its frameworks with
+  `@[Link(framework: ...)]`. `scripts/build_native_bridge.rb --platform
+  macos|ios-simulator|ios` builds every source into
+  `libasset_pipeline_bridge.a` (and, with `--swiftkit`,
+  `libAssetPipelineSwiftKit.a`) and prints the `--link-flags` value. An app
+  passes only those archives: no `-framework` list, and the linker pulls only
+  the members the app calls. A renderer visits every view type, so WebKit,
+  MapKit and AVKit still come with it; an app that never schedules a
+  notification no longer links UserNotifications. AssetPipelineSwiftKit now
+  pins swift-snapshot-testing to exactly 1.17.7, commits `Package.resolved`,
+  and the script builds with `--force-resolved-versions`. Build scripts that compiled
+  `objc_bridge.m` alone must compile every `objc_bridge*.m` source or use the
+  script.
+
 - **The page cache stores Brotli by default, with no build flag.** A stored
   page gets its Brotli copy (quality 5, window 22) from Mica, written in
   Crystal, beside its gzip copy, so `Accept-Encoding: br` gets `br` on every

@@ -116,6 +116,9 @@ module UI
     extend self
 
     {% if flag?(:macos) || flag?(:ios) %}
+      # From objc_bridge_app_shell.o in libasset_pipeline_bridge.a.
+      @[Link(framework: {{ flag?(:macos) ? "AppKit" : "UIKit" }})]
+      @[Link(framework: "Foundation")]
       lib LibObjCBridge
         fun ap_status_bar_apply(style : Int64, hidden : Int32, animated : Int32) : Int32
         fun ap_status_item_install(identifier : UInt8*, title : UInt8*, icon : UInt8*, tooltip : UInt8*, template_icon : Int32, visible : Int32, menu_payload : UInt8*) : Int32

@@ -26,8 +26,11 @@ CODESIGN_IDENTITY ?= Developer ID Application: AgentC Consulting LLC (PXDF92M2T4
 
 # Asset Pipeline ObjC bridge (ARM64-safe objc_msgSend wrappers).
 # IMPORTANT: -fno-objc-arc is REQUIRED -- the bridge manages its own memory.
-AP_BRIDGE     := $(SHARD_ROOT)/src/ui/native/objc_bridge.o
-AP_BRIDGE_SRC := $(SHARD_ROOT)/src/ui/native/objc_bridge.m
+# The bridge is one static archive of every objc_bridge*.m source; the
+# linker pulls only the members this app calls.
+AP_MACOS_MINIMUM ?= 26.0
+AP_BRIDGE     := $(SHARD_ROOT)/build/native/macos-samples/libasset_pipeline_bridge.a
+AP_BRIDGE_SRC := $(wildcard $(SHARD_ROOT)/src/ui/native/objc_bridge*.m) $(SHARD_ROOT)/src/ui/native/objc_bridge_internal.h
 
 # AssetPipelineSwiftKit — Swift companion library that the Phase 3a Button
 # (and every Dispatch B widget that follows) routes through. The Crystal
@@ -121,7 +124,8 @@ sign:
 
 ext-ap: $(AP_BRIDGE)
 $(AP_BRIDGE): $(AP_BRIDGE_SRC)
-	clang -c $(AP_BRIDGE_SRC) -o $(AP_BRIDGE) -fno-objc-arc
+	/usr/bin/ruby $(SHARD_ROOT)/scripts/build_native_bridge.rb --platform macos \
+		--minimum-os $(AP_MACOS_MINIMUM) --output $(dir $(AP_BRIDGE)) > /dev/null
 
 # AssetPipelineSwiftKit C trampoline + Swift static library targets.
 ext-swiftkit: $(SWIFTKIT_BRIDGE)
