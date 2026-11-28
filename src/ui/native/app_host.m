@@ -42,6 +42,7 @@ enum {
     AP_APP_HOST_NO_ROOT_VIEW = 1,
     AP_APP_HOST_NOT_ON_MAIN_THREAD = 2,
     AP_APP_HOST_ALREADY_RUNNING = 3,
+    AP_APP_HOST_OBJC_EXCEPTION = 4,
 };
 
 static ap_app_host_build_root_view_t ap_app_host_build_root_view = NULL;
@@ -114,20 +115,21 @@ static void ap_app_host_stop_now(NSApplication *app, int generation, int attempt
     ap_app_host_stop_requested = 1;
     // A modal session (an alert's runModal) runs its own loop, and a stop now
     // would end only that. End the modal, then stop the app's loop once the
-    // modal has unwound.
-    if ([app modalWindow]) {
+    // modal has unwound. A modal session that has not ended after every attempt (one the app
+    // began with beginModalSession and drives itself) does not hold the quit
+    // back: the app's loop stops anyway.
+    if ([app modalWindow] && attempts_left > 0) {
         [app abortModal];
         ap_app_host_post_wake(app);
-        if (attempts_left > 0) {
-            // Try again shortly, once the modal session has had a pass to end.
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, AP_APP_HOST_MODAL_RETRY_MS * NSEC_PER_MSEC),
-                           dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                               ap_app_host_stop_later(app, generation, attempts_left - 1);
-                           });
-        } else {
-            ap_app_host_log_failure("a modal session did not end, so the app could not stop");
-        }
+        // Try again shortly, once the modal session has had a pass to end.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, AP_APP_HOST_MODAL_RETRY_MS * NSEC_PER_MSEC),
+                       dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                           ap_app_host_stop_later(app, generation, attempts_left - 1);
+                       });
         return;
+    }
+    if ([app modalWindow]) {
+        ap_app_host_log_failure("a modal session did not end; stopping the app anyway");
     }
     [app stop:nil];
     ap_app_host_post_wake(app);
@@ -152,8 +154,13 @@ static void ap_app_host_stop(NSApplication *app) {
 
 // The handler for the stop signals while the loop runs: the dispatch
 // sources do the work.
+static volatile sig_atomic_t ap_app_host_signal_received = 0;
+
 static void ap_app_host_ignore_signal(int signal_number) {
     (void)signal_number;
+    // A signal that lands before its dispatch source is armed still stops
+    // the app: the run loop is skipped when this is set.
+    ap_app_host_signal_received = 1;
 }
 
 // True when the quit comes from a logout, restart or shutdown.
@@ -240,6 +247,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     if (ap_app_host_running) return AP_APP_HOST_ALREADY_RUNNING;
     ap_app_host_running = 1;
     ap_app_host_stop_requested = 0;
+    ap_app_host_signal_received = 0;
     int generation = ++ap_app_host_generation;
 
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -298,35 +306,42 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     }
 
     int exit_code = AP_APP_HOST_OK;
-    NSView *root = (NSView *)build_root_view(context);
-    if (root) {
-        [root setTranslatesAutoresizingMaskIntoConstraints:NO];
-        [content addSubview:root];
-        [NSLayoutConstraint activateConstraints:@[
-            [root.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
-            [root.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
-            [root.widthAnchor constraintLessThanOrEqualToAnchor:content.widthAnchor constant:-40],
-        ]];
+    // An Objective-C exception must not unwind into Crystal's frames, which
+    // cannot handle it: it is logged and the host returns 4.
+    id close_observer = nil;
+    @try {
+        NSView *root = (NSView *)build_root_view(context);
+        if (root) {
+            [root setTranslatesAutoresizingMaskIntoConstraints:NO];
+            [content addSubview:root];
+            [NSLayoutConstraint activateConstraints:@[
+                [root.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+                [root.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
+                [root.widthAnchor constraintLessThanOrEqualToAnchor:content.widthAnchor constant:-40],
+            ]];
 
-        id close_observer = [[NSNotificationCenter defaultCenter]
-            addObserverForName:NSWindowWillCloseNotification
-                        object:window
-                         queue:nil
-                    usingBlock:^(NSNotification *note) {
-                        (void)note;
-                        ap_app_host_stop(app);
-                    }];
+            close_observer = [[NSNotificationCenter defaultCenter]
+                addObserverForName:NSWindowWillCloseNotification
+                            object:window
+                             queue:nil
+                        usingBlock:^(NSNotification *note) {
+                            (void)note;
+                            ap_app_host_stop(app);
+                        }];
 
-        [window center];
-        [window makeKeyAndOrderFront:nil];
-        [app activateIgnoringOtherApps:YES];
-        if (!ap_app_host_stop_requested) [app run];
-
-        [[NSNotificationCenter defaultCenter] removeObserver:close_observer];
-        [window orderOut:nil];
-    } else {
-        exit_code = AP_APP_HOST_NO_ROOT_VIEW;
+            [window center];
+            [window makeKeyAndOrderFront:nil];
+            [app activateIgnoringOtherApps:YES];
+            if (!ap_app_host_stop_requested && !ap_app_host_signal_received) [app run];
+        } else {
+            exit_code = AP_APP_HOST_NO_ROOT_VIEW;
+        }
+    } @catch (NSException *exception) {
+        NSLog(@"UI::App.run: Objective-C exception %@: %@", exception.name, exception.reason);
+        exit_code = AP_APP_HOST_OBJC_EXCEPTION;
     }
+    if (close_observer) [[NSNotificationCenter defaultCenter] removeObserver:close_observer];
+    [window orderOut:nil];
 
     for (int i = 0; i < stop_signal_count; i++) {
         dispatch_source_cancel(signal_sources[i]);
@@ -380,32 +395,37 @@ static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
     controller.view.backgroundColor = [UIColor systemBackgroundColor];
     window.rootViewController = controller;
 
-    UIView *root = ap_app_host_build_root_view ? (UIView *)ap_app_host_build_root_view(ap_app_host_context) : nil;
-    if (root) {
-        root.translatesAutoresizingMaskIntoConstraints = NO;
-        [controller.view addSubview:root];
-        UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
-        [NSLayoutConstraint activateConstraints:@[
-            [root.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-            [root.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
-            [root.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
-        ]];
-    } else {
-        // Crystal logged the failure; say so on screen too, so a developer sees it.
-        ap_app_host_log_failure("the root view could not be rendered");
-        UILabel *label = [[[UILabel alloc] init] autorelease];
-        label.text = @"The app's view could not be shown. See the log.";
-        label.numberOfLines = 0;
-        label.textAlignment = NSTextAlignmentCenter;
-        label.textColor = [UIColor secondaryLabelColor];
-        label.translatesAutoresizingMaskIntoConstraints = NO;
-        [controller.view addSubview:label];
-        UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
-        [NSLayoutConstraint activateConstraints:@[
-            [label.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-            [label.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
-            [label.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
-        ]];
+    // An Objective-C exception must not unwind into Crystal's frames.
+    @try {
+        UIView *root = ap_app_host_build_root_view ? (UIView *)ap_app_host_build_root_view(ap_app_host_context) : nil;
+        if (root) {
+            root.translatesAutoresizingMaskIntoConstraints = NO;
+            [controller.view addSubview:root];
+            UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
+            [NSLayoutConstraint activateConstraints:@[
+                [root.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+                [root.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+                [root.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
+            ]];
+        } else {
+            // Crystal logged the failure; say so on screen too, so a developer sees it.
+            ap_app_host_log_failure("the root view could not be rendered");
+            UILabel *label = [[[UILabel alloc] init] autorelease];
+            label.text = @"The app's view could not be shown. See the log.";
+            label.numberOfLines = 0;
+            label.textAlignment = NSTextAlignmentCenter;
+            label.textColor = [UIColor secondaryLabelColor];
+            label.translatesAutoresizingMaskIntoConstraints = NO;
+            [controller.view addSubview:label];
+            UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
+            [NSLayoutConstraint activateConstraints:@[
+                [label.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+                [label.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+                [label.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
+            ]];
+        }
+    } @catch (NSException *exception) {
+        NSLog(@"UI::App.run: Objective-C exception %@: %@", exception.name, exception.reason);
     }
     ap_app_host_set_window(window);
     [window makeKeyAndVisible];

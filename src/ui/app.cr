@@ -26,7 +26,8 @@ module UI
     # `CFBundleName` (the process name outside a bundle). `run` returns once
     # the window closes or the user quits: 0 after a normal close or quit,
     # 1 when the root view could not be rendered, 2 when called off the main
-    # thread, 3 when a host is already running.
+    # thread, 3 when a host is already running, 4 when AppKit raised an
+    # Objective-C exception while the host set up or ran the app.
     #
     # iOS: the root view fills the scene's window, inside the safe area.
     # `run` does not return. The block runs once; when iOS reconnects the
@@ -50,8 +51,12 @@ module UI
     # and where the `Log` dispatcher writes) does not get a turn, so keep each
     # callback short and run slow work in its own execution context, such as
     # `Fiber::ExecutionContext::Parallel.new("ui-work", 4)`, handing results
-    # back to the main thread. The host writes its own failures to the
-    # platform log (NSLog) as well, so they show even while the loop runs.
+    # back to the main thread. Keep blocking Crystal IO (files, sockets) out
+    # of callbacks too: until crimson-knight/crystal#118 is fixed, a blocking
+    # call can move the main fiber to another thread, and the host then stops
+    # the app with a logged failure rather than run AppKit off the main
+    # thread. The host writes its own failures to the platform log (NSLog) as
+    # well, so they show even while the loop runs.
     #
     # ```
     # exit UI::App.run(will_terminate: -> { Drafts.save_all }) { Drafts::MainView.new.build }

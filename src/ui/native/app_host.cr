@@ -16,6 +16,7 @@
       # root view).
       NOT_ON_MAIN_THREAD = 2
       ALREADY_RUNNING    = 3
+      OBJC_EXCEPTION     = 4
 
       # From app_host.o in libasset_pipeline_bridge.a.
       @[Link(framework: {{ flag?(:macos) ? "AppKit" : "UIKit" }})]
@@ -66,7 +67,11 @@
             ARGC_UNSAFE, ARGV_UNSAFE,
             title ? title.to_unsafe : Pointer(LibC::Char).null,
             width, height,
-            ->(context : Void*) { Box(AppHost).unbox(context).render_root_view },
+            ->(context : Void*) {
+              root_view = Box(AppHost).unbox(context).render_root_view
+              AppHost.abort_unless_on_main_thread("rendering the root view")
+              root_view
+            },
             ->(context : Void*) { Box(AppHost).unbox(context).finish_for_system_quit },
             Box.box(host)
           )
@@ -77,6 +82,18 @@
         end
       end
 
+      # Ends the process when the main fiber has moved to another thread during
+      # `step`. The Objective-C frames below a callback belong to the main
+      # thread's run loop, and AppKit run from any other thread corrupts its
+      # state. Crystal can move the main fiber when a call in the callback
+      # blocks (crimson-knight/crystal#118); this turns that into one named
+      # failure instead of a crash somewhere later in AppKit.
+      def self.abort_unless_on_main_thread(step : String) : Nil
+        return unless LibAppHost.pthread_main_np == 0
+        LibAppHost.ap_app_host_log_failure(
+          "the main fiber left the main thread while #{step} (crimson-knight/crystal#118); stopping")
+        LibC._exit(70)
+      end
       # Logs a host failure through `Log` and, right away, through the platform
       # log, so it is visible while the run loop holds the main thread (on iOS,
       # for the life of the app).

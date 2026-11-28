@@ -23,14 +23,12 @@ require "../../src/ui"
     DEADLINE        = 30.seconds
     MACOS_FLOOR     = "26.0"
 
-    # A Crystal program running an AppKit run loop with the Boehm collector
-    # crashes now and then while the run loop drains its autorelease pool
-    # (crimson-knight/crystal#115). The host is not involved: a bare
-    # NSApplication program crashes the same way. A run whose stderr carries
-    # exactly that crash (see `known_collector_crash?`) is tried again, up to
-    # this many times in all; any other crash fails the example at once.
-    ATTEMPTS_FOR_KNOWN_CRASH = 3
-    KNOWN_CRASH_ISSUE        = "https://github.com/crimson-knight/crystal/issues/115"
+    # The fixture is built with -Dgc_none: with the Boehm collector, a Crystal
+    # program running an AppKit run loop crashes now and then while the run
+    # loop drains its autorelease pool (crimson-knight/crystal#115, reproduced
+    # with a bare NSApplication program), and that crash looks the same as an
+    # over-release in the host. Without a collector, any such crash is the
+    # host's, and fails the example.
 
     # The marker lines of a quit that stops the loop and returns from `run`.
     RETURNED_FROM_RUN = ["ready", "will_terminate", "run returned 0", "at_exit"]
@@ -54,7 +52,7 @@ require "../../src/ui"
       # this fixture ("Terminator found in the middle of a basic block",
       # crimson-knight/crystal#116).
       run_build("crystal-alpha", ["build", "--single-module", File.join(FIXTURES, "app_host_fixture.cr"),
-                                  "-o", FIXTURE_APP, "-Dmacos", "--link-flags=#{link_flags}"])
+                                  "-o", FIXTURE_APP, "-Dmacos", "-Dgc_none", "--link-flags=#{link_flags}"])
       run_build("xcrun", ["clang", "-mmacosx-version-min=#{MACOS_FLOOR}", "-framework", "CoreServices",
                           File.join(FIXTURES, "send_quit_event.c"), "-o", QUIT_SENDER])
     end
@@ -66,56 +64,11 @@ require "../../src/ui"
       raise "#{command} #{args.join(" ")} failed:\n#{output}" unless status.success?
     end
 
-    # True when `error_output` is the crimson-knight/crystal#115 crash: a
-    # segfault whose first frame after the signal trampoline is the
-    # autorelease pool's release, reached from the run loop's per-callout
-    # pool pop. A segfault anywhere else is not this crash.
-    def self.known_collector_crash?(error_output : String) : Bool
-      return false unless error_output.includes?("Invalid memory access")
-      lines = error_output.lines
-      trampoline = lines.index(&.includes?("_sigtramp"))
-      return false unless trampoline
-      first_frame = lines[trampoline + 1]?
-      return false unless first_frame
-      (first_frame.includes?("AutoreleasePoolPage12releaseUntil") || first_frame.includes?("objc_autoreleasePoolPop")) &&
-        error_output.includes?("__CFRunLoopPerCalloutARPEnd")
-    end
-
-    # Runs the fixture in `mode` (see `run_fixture_once`), trying again when a
-    # run hit the known collector crash. An error from the block that drives
-    # the child (a signal sent after the child died, say) is raised only when
-    # the run was not that crash.
-    def self.run_fixture(mode : String, wait_until_ready : Bool = true, settle : Time::Span = 0.seconds,
-                         ready_marker : String = "ready",
-                         & : Int64 -> _) : FixtureRun
-      attempt = 1
-      loop do
-        drive_error = nil
-        result = run_fixture_once(mode, wait_until_ready, settle, ready_marker) do |pid|
-          yield pid
-        rescue error
-          drive_error = error
-        end
-        unless known_collector_crash?(result.error_output)
-          if error = drive_error
-            raise error
-          end
-          return result
-        end
-        if attempt == ATTEMPTS_FOR_KNOWN_CRASH
-          fail "the fixture in mode #{mode} hit the known collector crash #{ATTEMPTS_FOR_KNOWN_CRASH} times " \
-               "(#{KNOWN_CRASH_ISSUE}):\n#{result.error_output}"
-        end
-        STDERR.puts "app_host_spec: mode #{mode} hit the known collector crash (#{KNOWN_CRASH_ISSUE}); trying again"
-        attempt += 1
-      end
-    end
-
     # Starts the fixture in `mode`, waits for the `ready_marker` line when
     # `wait_until_ready` is set and then for `settle` more, yields the child's
     # pid, and returns how the child ended.
-    private def self.run_fixture_once(mode : String, wait_until_ready : Bool, settle : Time::Span, ready_marker : String,
-                                      & : Int64 -> _) : FixtureRun
+    def self.run_fixture(mode : String, wait_until_ready : Bool = true, settle : Time::Span = 0.seconds,
+                         ready_marker : String = "ready", & : Int64 -> _) : FixtureRun
       build_tools
       run_id = "#{mode}-#{Random.new.hex(4)}"
       markers_path = File.join(BUILD_DIR, "markers-#{run_id}.txt")
@@ -138,6 +91,18 @@ require "../../src/ui"
         sleep 50.milliseconds
       end
       FixtureRun.new(process.wait.exit_code?, marker_lines(markers_path), File.read(error_path))
+    end
+
+    # Fails unless the child wrote exactly `markers` and exited with
+    # `exit_code`, showing its exit status and stderr when it did not.
+    def self.expect_run(result : FixtureRun, markers : Array(String), exit_code : Int32) : Nil
+      return if result.markers == markers && result.exit_code == exit_code
+      fail <<-MESSAGE
+        expected markers #{markers} and exit code #{exit_code}
+             got markers #{result.markers} and exit code #{result.exit_code || "none (ended by a signal)"}
+        child stderr:
+        #{result.error_output}
+        MESSAGE
     end
 
     def self.send_quit_event(pid : Int64, reason : String? = nil) : Nil
@@ -190,27 +155,23 @@ require "../../src/ui"
     describe ".run" do
       it "returns 0 after the window closes (close button, Cmd-W)" do
         result = AppHostSpec.run_fixture("close") { }
-        result.markers.should eq(["ready", "window found", "will_terminate", "run returned 0", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["ready", "window found", "will_terminate", "run returned 0", "at_exit"], 0)
       end
 
       it "returns 0 after Quit (Cmd-Q, the app menu)" do
         result = AppHostSpec.run_fixture("quit") { }
-        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, AppHostSpec::RETURNED_FROM_RUN, 0)
       end
 
       it "returns 0 after Quit from the Dock (kAEQuitApplication)" do
         result = AppHostSpec.run_fixture("wait") { |pid| AppHostSpec.send_quit_event(pid) }
-        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, AppHostSpec::RETURNED_FROM_RUN, 0)
       end
 
       {% for signal in %w[TERM INT HUP] %}
         it "returns 0 after SIG{{ signal.id }}" do
           result = AppHostSpec.run_fixture("wait") { |pid| Process.signal(Signal::{{ signal.id }}, pid) }
-          result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
-          result.exit_code.should eq(0)
+          AppHostSpec.expect_run(result, AppHostSpec::RETURNED_FROM_RUN, 0)
         end
       {% end %}
 
@@ -218,73 +179,74 @@ require "../../src/ui"
         result = AppHostSpec.run_fixture("wait_hidden", ready_marker: "hidden", settle: 3.seconds) do |pid|
           Process.signal(Signal::TERM, pid)
         end
-        result.markers.should eq(["ready", "hidden", "will_terminate", "run returned 0", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["ready", "hidden", "will_terminate", "run returned 0", "at_exit"], 0)
       end
 
       it "returns 0 after SIGTERM arrives while the view block runs the run loop" do
         result = AppHostSpec.run_fixture("build_spins", ready_marker: "building") { |pid| Process.signal(Signal::TERM, pid) }
-        result.markers.should eq(["building", "will_terminate", "run returned 0", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["building", "will_terminate", "run returned 0", "at_exit"], 0)
       end
 
       it "returns 0 after SIGTERM arrives while a modal alert is open" do
         result = AppHostSpec.run_fixture("modal", ready_marker: "modal open") { |pid| Process.signal(Signal::TERM, pid) }
-        result.markers.should eq(["ready", "modal open", "will_terminate", "run returned 0", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["ready", "modal open", "will_terminate", "run returned 0", "at_exit"], 0)
       end
 
       it "returns 0 after SIGTERM arrives while a main-queue block runs a modal alert" do
         result = AppHostSpec.run_fixture("modal_main_queue", ready_marker: "modal open", settle: 500.milliseconds) do |pid|
           Process.signal(Signal::TERM, pid)
         end
-        result.markers.should eq(["ready", "modal open", "will_terminate", "run returned 0", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["ready", "modal open", "will_terminate", "run returned 0", "at_exit"], 0)
       end
 
+      it "stops after SIGTERM even when a modal session never ends" do
+        result = AppHostSpec.run_fixture("modal_session", ready_marker: "modal session open") do |pid|
+          Process.signal(Signal::TERM, pid)
+        end
+        AppHostSpec.expect_run(result, ["ready", "modal session open", "will_terminate", "run returned 0", "at_exit"], 0)
+      end
+
+      it "runs twice in one process, each run with its own will_terminate" do
+        result = AppHostSpec.run_fixture("sequential", ready_marker: "ready 2") { |pid| Process.signal(Signal::TERM, pid) }
+        AppHostSpec.expect_run(result, ["ready 1", "will_terminate", "first run returned 0", "ready 2",
+                                        "will_terminate", "run returned 0", "at_exit"], 0)
+      end
       it "gives processes it starts the default signal dispositions and restores its own after run" do
         result = AppHostSpec.run_fixture("child_signal") { }
-        result.markers.should eq(["ready", "child wait status 15", "will_terminate", "run returned 0",
-                                  "sigterm after run: default", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["ready", "child wait status 15", "will_terminate", "run returned 0",
+                                  "sigterm after run: default", "at_exit"], 0)
       end
 
       it "returns 2 off the main thread without running will_terminate" do
         result = AppHostSpec.run_fixture("offmain", wait_until_ready: false) { }
-        result.markers.should eq(["offmain run returned 2", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["offmain run returned 2", "at_exit"], 0)
       end
 
       {% for reason in %w[logout restart shutdown really_logout restart_dialog shutdown_dialog] %}
         it "exits through Crystal's exit on a {{ reason.id }} (kAEQuitReason)" do
           result = AppHostSpec.run_fixture("wait") { |pid| AppHostSpec.send_quit_event(pid, {{ reason }}) }
-          result.markers.should eq(["ready", "will_terminate", "at_exit"])
-          result.exit_code.should eq(0)
+          AppHostSpec.expect_run(result, ["ready", "will_terminate", "at_exit"], 0)
         end
       {% end %}
 
       it "returns 1 and still runs will_terminate once when the view block raises" do
         result = AppHostSpec.run_fixture("fail_render", wait_until_ready: false) { }
-        result.markers.should eq(["will_terminate", "run returned 1", "at_exit"])
-        result.exit_code.should eq(1)
+        AppHostSpec.expect_run(result, ["will_terminate", "run returned 1", "at_exit"], 1)
       end
 
       it "runs a failing will_terminate once and still returns 0" do
         result = AppHostSpec.run_fixture("fail_shutdown") { }
-        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, AppHostSpec::RETURNED_FROM_RUN, 0)
       end
 
       it "returns 3 from a nested run without running its will_terminate" do
         result = AppHostSpec.run_fixture("nested") { }
-        result.markers.should eq(["ready", "nested run returned 3", "will_terminate", "run returned 0", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["ready", "nested run returned 3", "will_terminate", "run returned 0", "at_exit"], 0)
       end
 
       it "shows the root view without a fill of its own (#40)" do
         result = AppHostSpec.run_fixture("root_fill") { }
-        result.markers.should eq(["ready", "root fill alpha 0.0", "will_terminate", "run returned 0", "at_exit"])
-        result.exit_code.should eq(0)
+        AppHostSpec.expect_run(result, ["ready", "root fill alpha 0.0", "will_terminate", "run returned 0", "at_exit"], 0)
       end
     end
   end

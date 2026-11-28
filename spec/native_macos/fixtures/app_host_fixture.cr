@@ -24,6 +24,10 @@
 #                     and the SIGTERM disposition is checked after `run`
 #   offmain           calls UI::App.run from a thread other than the main one
 #   root_fill         writes the root view's background alpha, then quits
+#   modal_session     begins a modal session it never runs or ends, writes
+#                     "modal session open", and waits for the spec to end it
+#   sequential        runs the app twice: the first run quits itself, the second
+#                     writes "ready 2" and waits for the spec to end it
 require "../../../src/ui"
 
 # macOS only: the spec builds this file with -Dmacos.
@@ -47,8 +51,25 @@ require "../../../src/ui"
     # collector while only the main queue holds it.
     @@queued_work = [] of Void*
 
+    @@run_number = 0
+
+    # Appends `line` to the markers file with plain open/write/close calls.
+    # Crystal's File IO can hand the main fiber to another thread when a call
+    # blocks (crimson-knight/crystal#118), and these marks run
+    # inside AppKit callbacks, which must stay on the main thread.
     def self.mark(line : String) : Nil
-      File.write(MARKERS, "#{line}\n", mode: "a")
+      bytes = "#{line}\n".to_slice
+      fd = LibC.open(MARKERS, LibC::O_WRONLY | LibC::O_APPEND | LibC::O_CREAT, 0o644)
+      return if fd < 0
+      LibC.write(fd, bytes, bytes.size)
+      LibC.close(fd)
+    end
+
+    def self.run_app : Int32
+      @@run_number += 1
+      UI::App.run(title: "App host fixture", will_terminate: ->AppHostFixture.will_terminate) do
+        AppHostFixture.root_view
+      end
     end
 
     # Runs `work` on the main queue, once the host's run loop is running.
@@ -102,8 +123,14 @@ require "../../../src/ui"
 
     # What the mode does once the run loop runs.
     def self.act_once_running : Nil
-      mark("ready")
+      mark(MODE == "sequential" ? "ready #{@@run_number}" : "ready")
       case MODE
+      when "sequential"
+        send_with_nil(shared_application, "terminate:") if @@run_number == 1
+      when "modal_session"
+        alert = new_alert
+        Bridge.objc_send_id(shared_application, Bridge.sel_registerName("beginModalSessionForWindow:"), send(alert, "window"))
+        mark("modal session open")
       when "wait_hidden"
         send_with_nil(shared_application, "hide:")
         mark("hidden")
@@ -192,9 +219,10 @@ require "../../../src/ui"
     exit 0
   end
 
-  exit_code = UI::App.run(title: "App host fixture", will_terminate: ->AppHostFixture.will_terminate) do
-    AppHostFixture.root_view
+  if AppHostFixture::MODE == "sequential"
+    AppHostFixture.mark("first run returned #{AppHostFixture.run_app}")
   end
+  exit_code = AppHostFixture.run_app
   AppHostFixture.mark("run returned #{exit_code}")
   AppHostFixture.mark("sigterm after run: #{AppHostFixture.sigterm_disposition}") if AppHostFixture::MODE == "child_signal"
   exit exit_code
