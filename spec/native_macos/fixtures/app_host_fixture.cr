@@ -12,6 +12,9 @@
 #   fail_render    the view block raises
 #   fail_shutdown  will_terminate raises
 #   nested         calls UI::App.run again from inside the run loop, then quits
+#   modal          opens a modal alert, writes "modal open", and waits there
+#                  for the spec to end it
+#   root_fill      writes the root view's background alpha, then quits
 require "../../../src/ui"
 
 # macOS only: the spec builds this file with -Dmacos.
@@ -19,6 +22,7 @@ require "../../../src/ui"
   lib LibAppHostFixture
     $_dispatch_main_q : UInt8
     fun dispatch_async_f(queue : Void*, context : Void*, work : Void* -> Void)
+    fun CGColorGetAlpha(color : Void*) : Float64
   end
 
   module AppHostFixture
@@ -78,8 +82,21 @@ require "../../../src/ui"
         when "quit", "fail_shutdown"
           send_with_nil(shared_application, "terminate:")
         when "nested"
-          nested_exit_code = UI::App.run(title: "Nested") { UI::Label.new("nested") }
+          nested_exit_code = UI::App.run(title: "Nested", will_terminate: ->AppHostFixture.mark_nested_will_terminate) do
+            UI::Label.new("nested")
+          end
           mark("nested run returned #{nested_exit_code}")
+          send_with_nil(shared_application, "terminate:")
+        when "modal"
+          # Opened from a run-loop source, the way a button action opens one,
+          # rather than from inside this main-queue block, which would hold
+          # the main queue for as long as the modal runs.
+          alert = send(send(Bridge.objc_getClass("NSAlert"), "alloc"), "init")
+          Bridge.objc_send_id_id_id(alert, Bridge.sel_registerName("performSelectorOnMainThread:withObject:waitUntilDone:"),
+            Bridge.sel_registerName("runModal"), Pointer(Void).null, Pointer(Void).null)
+          mark_when_modal_open
+        when "root_fill"
+          mark("root fill alpha #{root_fill_alpha}")
           send_with_nil(shared_application, "terminate:")
         end
       end
@@ -87,6 +104,29 @@ require "../../../src/ui"
       stack = UI::VStack.new(spacing: 12.0)
       stack << UI::Label.new("App host fixture")
       stack
+    end
+
+    # Writes "modal open" once a modal session is running.
+    def self.mark_when_modal_open : Nil
+      on_main_queue do
+        if send(shared_application, "modalWindow").null?
+          mark_when_modal_open
+        else
+          mark("modal open")
+        end
+      end
+    end
+
+    # The background alpha of the root view the host put in the window.
+    def self.root_fill_alpha : Float64
+      content_view = send(window_titled("App host fixture"), "contentView")
+      root_view = send(send(content_view, "subviews"), "firstObject")
+      color = send(send(root_view, "layer"), "backgroundColor")
+      color.null? ? 0.0 : LibAppHostFixture.CGColorGetAlpha(color)
+    end
+
+    def self.mark_nested_will_terminate : Nil
+      mark("nested will_terminate")
     end
 
     def self.will_terminate : Nil

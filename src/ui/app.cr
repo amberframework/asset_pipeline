@@ -31,8 +31,9 @@ module UI
     # iOS: the root view fills the scene's window, inside the safe area.
     # `run` does not return. The block runs once; when iOS reconnects the
     # scene, the same root view moves into the new window. Give the app's
-    # Info.plist a `UIApplicationSceneManifest` dictionary; the host supplies
-    # the scene configuration.
+    # Info.plist a `UIApplicationSceneManifest` dictionary with
+    # `UIApplicationSupportsMultipleScenes` set to false (the root view lives
+    # in one window); the host supplies the scene configuration.
     #
     # `will_terminate` runs exactly once. On macOS it runs after a close,
     # Cmd-Q, a Dock quit, SIGTERM, SIGINT or SIGHUP, before `run` returns; on

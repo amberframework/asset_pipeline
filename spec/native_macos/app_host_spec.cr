@@ -14,16 +14,30 @@ require "../../src/ui"
 # AP_NATIVE_LINK_FLAGS when the spec runs on its own.
 {% if flag?(:macos) %}
   module AppHostSpec
-    ROOT         = File.expand_path("../..", __DIR__)
-    FIXTURES     = File.join(__DIR__, "fixtures")
-    BUILD_DIR    = File.join(Dir.tempdir, "app_host_spec-#{Process.pid}")
-    FIXTURE_APP  = File.join(BUILD_DIR, "app_host_fixture")
-    QUIT_SENDER  = File.join(BUILD_DIR, "send_quit_event")
-    DEADLINE     = 30.seconds
-    MACOS_FLOOR  = "26.0"
+    ROOT            = File.expand_path("../..", __DIR__)
+    FIXTURES        = File.join(__DIR__, "fixtures")
+    BUILD_DIR       = File.join(Dir.tempdir, "app_host_spec-#{Process.pid}")
+    FIXTURE_APP     = File.join(BUILD_DIR, "app_host_fixture")
+    QUIT_SENDER     = File.join(BUILD_DIR, "send_quit_event")
     LINK_FLAGS_FILE = File.join(ROOT, "build/native/macos/link_flags")
+    DEADLINE        = 30.seconds
+    MACOS_FLOOR     = "26.0"
 
-    record FixtureRun, exit_code : Int32, markers : Array(String)
+    # A Crystal program running an AppKit run loop with the Boehm collector
+    # crashes now and then while the run loop drains its autorelease pool
+    # (crimson-knight/crystal#115). The host is not involved: a bare
+    # NSApplication program crashes the same way. A run that crashed like that
+    # is tried again, up to this many times in all; the spec fails with the
+    # crash text if every attempt crashes.
+    ATTEMPTS_FOR_KNOWN_CRASH = 3
+    KNOWN_CRASH              = "Invalid memory access"
+    KNOWN_CRASH_ISSUE        = "https://github.com/crimson-knight/crystal/issues/115"
+
+    # The marker lines of a quit that stops the loop and returns from `run`.
+    RETURNED_FROM_RUN = ["ready", "will_terminate", "run returned 0", "at_exit"]
+
+    # `exit_code` is nil when a signal ended the child.
+    record FixtureRun, exit_code : Int32?, markers : Array(String), error_output : String
 
     def self.link_flags : String
       if flags = ENV["AP_NATIVE_LINK_FLAGS"]?
@@ -37,8 +51,11 @@ require "../../src/ui"
     def self.build_tools : Nil
       return if File.exists?(FIXTURE_APP) && File.exists?(QUIT_SENDER)
       Dir.mkdir_p(BUILD_DIR)
-      run_build("crystal-alpha", ["build", File.join(FIXTURES, "app_host_fixture.cr"), "-o", FIXTURE_APP,
-                                  "-Dmacos", "--link-flags=#{link_flags}"])
+      # --single-module: crystal-alpha 1.22.3's split-module codegen fails on
+      # this fixture ("Terminator found in the middle of a basic block",
+      # crimson-knight/crystal#116).
+      run_build("crystal-alpha", ["build", "--single-module", File.join(FIXTURES, "app_host_fixture.cr"),
+                                  "-o", FIXTURE_APP, "-Dmacos", "--link-flags=#{link_flags}"])
       run_build("xcrun", ["clang", "-mmacosx-version-min=#{MACOS_FLOOR}", "-framework", "CoreServices",
                           File.join(FIXTURES, "send_quit_event.c"), "-o", QUIT_SENDER])
     end
@@ -50,26 +67,50 @@ require "../../src/ui"
       raise "#{command} #{args.join(" ")} failed:\n#{output}" unless status.success?
     end
 
-    # Starts the fixture in `mode`, waits for its run loop when `wait_until_ready`
-    # is set, yields the child's pid, and returns how the child ended.
-    def self.run_fixture(mode : String, wait_until_ready : Bool = true, & : Int64 -> _) : FixtureRun
+    # Runs the fixture in `mode` (see `run_fixture_once`), trying again when a
+    # run hit the known collector crash.
+    def self.run_fixture(mode : String, wait_until_ready : Bool = true, settle : Time::Span = 0.seconds,
+                         ready_marker : String = "ready",
+                         & : Int64 -> _) : FixtureRun
+      result = run_fixture_once(mode, wait_until_ready, settle, ready_marker) { |pid| yield pid }
+      (ATTEMPTS_FOR_KNOWN_CRASH - 1).times do
+        break unless result.error_output.includes?(KNOWN_CRASH)
+        result = run_fixture_once(mode, wait_until_ready, settle, ready_marker) { |pid| yield pid }
+      end
+      if result.error_output.includes?(KNOWN_CRASH)
+        fail "the fixture in mode #{mode} hit the known collector crash #{ATTEMPTS_FOR_KNOWN_CRASH} times " \
+             "(#{KNOWN_CRASH_ISSUE}):\n#{result.error_output}"
+      end
+      result
+    end
+
+    # Starts the fixture in `mode`, waits for the `ready_marker` line when
+    # `wait_until_ready` is set and then for `settle` more, yields the child's
+    # pid, and returns how the child ended.
+    private def self.run_fixture_once(mode : String, wait_until_ready : Bool, settle : Time::Span, ready_marker : String,
+                                      & : Int64 -> _) : FixtureRun
       build_tools
-      markers_path = File.join(BUILD_DIR, "markers-#{mode}-#{Random.new.hex(4)}.txt")
-      process = Process.new(FIXTURE_APP, [mode, markers_path], env: {"CRYSTAL_WORKERS" => "1"},
-        output: Process::Redirect::Close, error: Process::Redirect::Close)
+      run_id = "#{mode}-#{Random.new.hex(4)}"
+      markers_path = File.join(BUILD_DIR, "markers-#{run_id}.txt")
+      error_path = File.join(BUILD_DIR, "stderr-#{run_id}.txt")
+      process = File.open(error_path, "w") do |error_file|
+        Process.new(FIXTURE_APP, [mode, markers_path], env: {"CRYSTAL_WORKERS" => "1"},
+          output: Process::Redirect::Close, error: error_file)
+      end
       started_at = Time.instant
       if wait_until_ready
-        until marker_lines(markers_path).includes?("ready")
-          fail_on_deadline(process, started_at, mode)
+        until marker_lines(markers_path).includes?(ready_marker)
+          fail_on_deadline(process, started_at, mode, error_path)
           sleep 50.milliseconds
         end
+        sleep settle
       end
       yield process.pid
       until process.terminated?
-        fail_on_deadline(process, started_at, mode)
+        fail_on_deadline(process, started_at, mode, error_path)
         sleep 50.milliseconds
       end
-      FixtureRun.new(process.wait.exit_code, marker_lines(markers_path))
+      FixtureRun.new(process.wait.exit_code?, marker_lines(markers_path), File.read(error_path))
     end
 
     def self.send_quit_event(pid : Int64, reason : String? = nil) : Nil
@@ -83,17 +124,40 @@ require "../../src/ui"
       File.exists?(path) ? File.read_lines(path) : [] of String
     end
 
-    private def self.fail_on_deadline(process : Process, started_at : Time::Instant, mode : String) : Nil
+    private def self.fail_on_deadline(process : Process, started_at : Time::Instant, mode : String,
+                                      error_path : String) : Nil
       return if Time.instant - started_at < DEADLINE
       process.signal(Signal::KILL) rescue nil
-      fail "the fixture in mode #{mode} did not finish within #{DEADLINE.total_seconds.to_i} s"
+      fail "the fixture in mode #{mode} did not finish within #{DEADLINE.total_seconds.to_i} s:\n#{File.read(error_path)}"
+    end
+
+    # The background alpha a renderer gives a VStack without a background.
+    def self.root_fill_alpha(renders_for_a_live_window : Bool) : Float64
+      renderer = UI::AppKit::Renderer.new
+      renderer.renders_for_a_live_window = renders_for_a_live_window
+      stack = UI::VStack.new(spacing: 12.0)
+      stack << UI::Label.new("Hello")
+      stack_view = renderer.render(stack).handle.ptr!
+      bridge = UI::AppKit::LibObjCBridge
+      layer = bridge.objc_send(stack_view, bridge.sel_registerName("layer"))
+      color = bridge.objc_send(layer, bridge.sel_registerName("backgroundColor"))
+      color.null? ? 0.0 : LibGraphics.CGColorGetAlpha(color)
+    end
+
+    def self.with_capture_appearance(value : String, &)
+      previous = ENV["HIG_APPEARANCE"]?
+      ENV["HIG_APPEARANCE"] = value
+      yield
+    ensure
+      ENV["HIG_APPEARANCE"] = previous
+    end
+
+    lib LibGraphics
+      fun CGColorGetAlpha(color : Void*) : Float64
     end
   end
 
   Spec.after_suite { FileUtils.rm_rf(AppHostSpec::BUILD_DIR) }
-
-  # The marker lines of a quit that stops the loop and returns from `run`.
-  RETURNED_FROM_RUN = ["ready", "will_terminate", "run returned 0", "at_exit"]
 
   describe UI::App do
     describe ".run" do
@@ -105,29 +169,43 @@ require "../../src/ui"
 
       it "returns 0 after Quit (Cmd-Q, the app menu)" do
         result = AppHostSpec.run_fixture("quit") { }
-        result.markers.should eq(RETURNED_FROM_RUN)
+        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
         result.exit_code.should eq(0)
       end
 
       it "returns 0 after Quit from the Dock (kAEQuitApplication)" do
         result = AppHostSpec.run_fixture("wait") { |pid| AppHostSpec.send_quit_event(pid) }
-        result.markers.should eq(RETURNED_FROM_RUN)
+        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
         result.exit_code.should eq(0)
       end
 
       {% for signal in %w[TERM INT HUP] %}
         it "returns 0 after SIG{{ signal.id }}" do
           result = AppHostSpec.run_fixture("wait") { |pid| Process.signal(Signal::{{ signal.id }}, pid) }
-          result.markers.should eq(RETURNED_FROM_RUN)
+          result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
           result.exit_code.should eq(0)
         end
       {% end %}
 
-      it "exits through Crystal's exit on a logout (kAEQuitReason = kAELogOut)" do
-        result = AppHostSpec.run_fixture("wait") { |pid| AppHostSpec.send_quit_event(pid, "logout") }
-        result.markers.should eq(["ready", "will_terminate", "at_exit"])
+      it "returns 0 after SIGTERM reaches an idle run loop" do
+        result = AppHostSpec.run_fixture("wait", settle: 3.seconds) { |pid| Process.signal(Signal::TERM, pid) }
+        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
         result.exit_code.should eq(0)
       end
+
+      it "returns 0 after SIGTERM arrives while a modal alert is open" do
+        result = AppHostSpec.run_fixture("modal", ready_marker: "modal open") { |pid| Process.signal(Signal::TERM, pid) }
+        result.markers.should eq(["ready", "modal open", "will_terminate", "run returned 0", "at_exit"])
+        result.exit_code.should eq(0)
+      end
+
+      {% for reason in %w[logout restart shutdown] %}
+        it "exits through Crystal's exit on a {{ reason.id }} (kAEQuitReason)" do
+          result = AppHostSpec.run_fixture("wait") { |pid| AppHostSpec.send_quit_event(pid, {{ reason }}) }
+          result.markers.should eq(["ready", "will_terminate", "at_exit"])
+          result.exit_code.should eq(0)
+        end
+      {% end %}
 
       it "returns 1 and still runs will_terminate once when the view block raises" do
         result = AppHostSpec.run_fixture("fail_render", wait_until_ready: false) { }
@@ -137,13 +215,19 @@ require "../../src/ui"
 
       it "runs a failing will_terminate once and still returns 0" do
         result = AppHostSpec.run_fixture("fail_shutdown") { }
-        result.markers.should eq(RETURNED_FROM_RUN)
+        result.markers.should eq(AppHostSpec::RETURNED_FROM_RUN)
         result.exit_code.should eq(0)
       end
 
-      it "returns 3 from a nested run and keeps the running host" do
+      it "returns 3 from a nested run without running its will_terminate" do
         result = AppHostSpec.run_fixture("nested") { }
         result.markers.should eq(["ready", "nested run returned 3", "will_terminate", "run returned 0", "at_exit"])
+        result.exit_code.should eq(0)
+      end
+
+      it "shows the root view without a fill of its own (#40)" do
+        result = AppHostSpec.run_fixture("root_fill") { }
+        result.markers.should eq(["ready", "root fill alpha 0.0", "will_terminate", "run returned 0", "at_exit"])
         result.exit_code.should eq(0)
       end
     end
@@ -153,38 +237,14 @@ require "../../src/ui"
   # live window leaves a background-less VStack transparent, whatever the
   # capture harness's HIG_APPEARANCE says; the offscreen capture path keeps
   # its opaque fill.
-  lib LibAppHostSpecGraphics
-    fun CGColorGetAlpha(color : Void*) : Float64
-  end
-
-  def root_fill_alpha(renders_for_a_live_window : Bool) : Float64
-    renderer = UI::AppKit::Renderer.new
-    renderer.renders_for_a_live_window = renders_for_a_live_window
-    stack = UI::VStack.new(spacing: 12.0)
-    stack << UI::Label.new("Hello")
-    stack_view = renderer.render(stack).handle.ptr!
-    bridge = UI::AppKit::LibObjCBridge
-    layer = bridge.objc_send(stack_view, bridge.sel_registerName("layer"))
-    color = bridge.objc_send(layer, bridge.sel_registerName("backgroundColor"))
-    color.null? ? 0.0 : LibAppHostSpecGraphics.CGColorGetAlpha(color)
-  end
-
-  def with_capture_appearance(value : String, &)
-    previous = ENV["HIG_APPEARANCE"]?
-    ENV["HIG_APPEARANCE"] = value
-    yield
-  ensure
-    ENV["HIG_APPEARANCE"] = previous
-  end
-
   describe UI::AppKit::Renderer do
     describe "#renders_for_a_live_window?" do
       it "leaves a VStack without a background transparent in a live window" do
-        with_capture_appearance("light") { root_fill_alpha(true).should eq(0.0) }
+        AppHostSpec.with_capture_appearance("light") { AppHostSpec.root_fill_alpha(true).should eq(0.0) }
       end
 
       it "keeps the opaque capture fill offscreen" do
-        with_capture_appearance("light") { root_fill_alpha(false).should eq(1.0) }
+        AppHostSpec.with_capture_appearance("light") { AppHostSpec.root_fill_alpha(false).should eq(1.0) }
       end
     end
   end

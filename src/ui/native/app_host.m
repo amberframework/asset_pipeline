@@ -77,11 +77,24 @@ static NSString *ap_app_host_title(const char *title) {
     return [[NSProcessInfo processInfo] processName];
 }
 
+// Set by ap_app_host_stop: a stop requested before -[NSApplication run]
+// starts (a signal during start-up) skips the loop instead of being lost.
+static int ap_app_host_stop_requested = 0;
+
 // Stops the run loop and posts an empty event so -[NSApplication run]
 // returns at once.
 static void ap_app_host_stop(NSApplication *app) {
-    // A modal session (an alert's runModal) would only end the modal.
-    if ([app modalWindow]) [app abortModal];
+    ap_app_host_stop_requested = 1;
+    // A modal session (an alert's runModal) runs its own loop, and a stop now
+    // would end only that. End the modal, then stop the app's loop once the
+    // modal has unwound.
+    if ([app modalWindow]) {
+        [app abortModal];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ap_app_host_stop(app);
+        });
+        return;
+    }
     [app stop:nil];
     NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
                                        location:NSZeroPoint
@@ -93,6 +106,12 @@ static void ap_app_host_stop(NSApplication *app) {
                                           data1:0
                                           data2:0];
     [app postEvent:wake atStart:NO];
+}
+
+// The handler for the stop signals while the loop runs: the dispatch
+// sources do the work.
+static void ap_app_host_ignore_signal(int signal_number) {
+    (void)signal_number;
 }
 
 // True when the quit comes from a logout, restart or shutdown.
@@ -178,6 +197,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     if (![NSThread isMainThread]) return AP_APP_HOST_NOT_ON_MAIN_THREAD;
     if (ap_app_host_running) return AP_APP_HOST_ALREADY_RUNNING;
     ap_app_host_running = 1;
+    ap_app_host_stop_requested = 0;
 
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     NSString *window_title = ap_app_host_title(title);
@@ -206,6 +226,30 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     NSView *content = [[[NSView alloc] initWithFrame:frame] autorelease];
     [window setContentView:content];
 
+    // SIGTERM, SIGINT and SIGHUP stop the loop on the main queue instead
+    // of killing the process, so Crystal still runs the app's shutdown.
+    // The handler is an empty function rather than SIG_IGN, so processes
+    // the app starts get the default dispositions back at exec. The
+    // previous handlers come back once the loop has stopped. They go in
+    // before Crystal builds the root view, so a signal that arrives while the
+    // app starts (or while rendering spins the run loop) still stops it.
+    int stop_signals[] = {SIGTERM, SIGINT, SIGHUP};
+    enum { stop_signal_count = 3 };
+    struct sigaction previous_actions[stop_signal_count];
+    dispatch_source_t signal_sources[stop_signal_count];
+    struct sigaction ignore_action;
+    memset(&ignore_action, 0, sizeof(ignore_action));
+    ignore_action.sa_handler = ap_app_host_ignore_signal;
+    for (int i = 0; i < stop_signal_count; i++) {
+        sigaction(stop_signals[i], &ignore_action, &previous_actions[i]);
+        signal_sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, stop_signals[i], 0,
+                                                   dispatch_get_main_queue());
+        dispatch_source_set_event_handler(signal_sources[i], ^{
+            ap_app_host_stop(app);
+        });
+        dispatch_resume(signal_sources[i]);
+    }
+
     int exit_code = AP_APP_HOST_OK;
     NSView *root = (NSView *)build_root_view(context);
     if (root) {
@@ -226,42 +270,22 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
                         ap_app_host_stop(app);
                     }];
 
-        // SIGTERM, SIGINT and SIGHUP stop the loop on the main queue instead
-        // of killing the process, so Crystal still runs the app's shutdown.
-        // The previous handlers come back once the loop has stopped.
-        int stop_signals[] = {SIGTERM, SIGINT, SIGHUP};
-        enum { stop_signal_count = 3 };
-        struct sigaction previous_actions[stop_signal_count];
-        dispatch_source_t signal_sources[stop_signal_count];
-        struct sigaction ignore_action;
-        memset(&ignore_action, 0, sizeof(ignore_action));
-        ignore_action.sa_handler = SIG_IGN;
-        for (int i = 0; i < stop_signal_count; i++) {
-            sigaction(stop_signals[i], &ignore_action, &previous_actions[i]);
-            signal_sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, stop_signals[i], 0,
-                                                       dispatch_get_main_queue());
-            dispatch_source_set_event_handler(signal_sources[i], ^{
-                ap_app_host_stop(app);
-            });
-            dispatch_resume(signal_sources[i]);
-        }
-
         [window center];
         [window makeKeyAndOrderFront:nil];
         [app activateIgnoringOtherApps:YES];
-        [app run];
+        if (!ap_app_host_stop_requested) [app run];
 
-        for (int i = 0; i < stop_signal_count; i++) {
-            dispatch_source_cancel(signal_sources[i]);
-            dispatch_release(signal_sources[i]);
-            sigaction(stop_signals[i], &previous_actions[i], NULL);
-        }
         [[NSNotificationCenter defaultCenter] removeObserver:close_observer];
         [window orderOut:nil];
     } else {
         exit_code = AP_APP_HOST_NO_ROOT_VIEW;
     }
 
+    for (int i = 0; i < stop_signal_count; i++) {
+        dispatch_source_cancel(signal_sources[i]);
+        dispatch_release(signal_sources[i]);
+        sigaction(stop_signals[i], &previous_actions[i], NULL);
+    }
     [window release];
     [app setDelegate:nil];
     [delegate release];
@@ -277,7 +301,8 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
 #import <UIKit/UIKit.h>
 
 // The scene's window. One scene: the Info.plist sets
-// UIApplicationSupportsMultipleScenes to false.
+// UIApplicationSupportsMultipleScenes to false (the root view can be in one
+// window at a time).
 static UIWindow *ap_app_host_window = nil;
 
 static void ap_app_host_set_window(UIWindow *window) {
@@ -340,8 +365,11 @@ static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
 
 // -[UISceneDelegate sceneDidDisconnect:]
 static void ap_app_host_scene_did_disconnect(id self, SEL _cmd, UIScene *scene) {
-    (void)self; (void)_cmd; (void)scene;
-    ap_app_host_set_window(nil);
+    (void)self; (void)_cmd;
+    // Only the window of the scene that went away.
+    if (ap_app_host_window && ap_app_host_window.windowScene == (UIWindowScene *)scene) {
+        ap_app_host_set_window(nil);
+    }
 }
 
 // -[UIApplicationDelegate application:configurationForConnectingSceneSession:options:]

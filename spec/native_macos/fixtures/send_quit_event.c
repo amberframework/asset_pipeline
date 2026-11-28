@@ -1,8 +1,8 @@
 // send_quit_event.c: sends kAEQuitApplication to a process, the event the
-// Dock's Quit sends, or, with "logout", the one loginwindow sends each app
-// during a logout (kAEQuitReason = kAELogOut).
+// Dock's Quit sends, or, with a reason, the one loginwindow sends each app
+// during a logout, restart or shutdown (kAEQuitReason).
 //
-//   send_quit_event PID [logout]
+//   send_quit_event PID [logout|restart|shutdown]
 //
 // Built by spec/native_macos/app_host_spec.cr with `xcrun clang`.
 #include <CoreServices/CoreServices.h>
@@ -12,11 +12,20 @@
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "usage: send_quit_event PID [logout]\n");
+        fprintf(stderr, "usage: send_quit_event PID [logout|restart|shutdown]\n");
         return 2;
     }
     pid_t pid = (pid_t)atoi(argv[1]);
-    int logout = argc > 2 && strcmp(argv[2], "logout") == 0;
+    OSType reason = 0;
+    if (argc > 2) {
+        if (strcmp(argv[2], "logout") == 0) reason = kAELogOut;
+        else if (strcmp(argv[2], "restart") == 0) reason = kAERestart;
+        else if (strcmp(argv[2], "shutdown") == 0) reason = kAEShutDown;
+        else {
+            fprintf(stderr, "unknown reason: %s\n", argv[2]);
+            return 2;
+        }
+    }
 
     AEAddressDesc target;
     OSErr err = AECreateDesc(typeKernelProcessID, &pid, sizeof(pid), &target);
@@ -28,8 +37,7 @@ int main(int argc, char **argv) {
     AEDisposeDesc(&target);
     if (err != noErr) return 1;
 
-    if (logout) {
-        OSType reason = kAELogOut;
+    if (reason) {
         err = AEPutAttributePtr(&event, kAEQuitReason, typeEnumerated, &reason, sizeof(reason));
         if (err != noErr) return 1;
     }

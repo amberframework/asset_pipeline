@@ -13,7 +13,7 @@
       Log = ::Log.for(self)
 
       # Exit codes `run` returns besides 0 (a normal close or quit) and 1 (no
-      # root view). `ap_app_host_run` returns the first.
+      # root view).
       NOT_ON_MAIN_THREAD = 2
       ALREADY_RUNNING    = 3
 
@@ -34,6 +34,9 @@
         # default execution context, which waits while the run loop holds the
         # main thread.
         fun ap_app_host_log_failure(message : LibC::Char*) : Nil
+
+        # Non-zero on the process's main thread (libSystem).
+        fun pthread_main_np : LibC::Int
       end
 
       # The running host. This class variable is the garbage collector's root
@@ -43,8 +46,15 @@
 
       # Runs the native host with `host` until the run loop stops. On iOS the
       # run loop never returns. A second call while a host runs (from inside a
-      # callback, say) returns `ALREADY_RUNNING` and changes nothing.
+      # callback, say) returns `ALREADY_RUNNING`, and a call off the main
+      # thread returns `NOT_ON_MAIN_THREAD`; neither changes anything or runs
+      # `will_terminate`.
       def self.run(host : AppHost, title : String?, width : Float64, height : Float64) : Int32
+        if LibAppHost.pthread_main_np == 0
+          report_failure("UI::App.run must be called on the main thread")
+          return NOT_ON_MAIN_THREAD
+        end
+
         if @@running_host
           report_failure("UI::App.run is already running; call it once, from the app's entry file")
           return ALREADY_RUNNING
@@ -60,7 +70,6 @@
             ->(context : Void*) { Box(AppHost).unbox(context).finish_for_system_quit },
             Box.box(host)
           )
-          report_failure("UI::App.run must be called on the main thread") if exit_code == NOT_ON_MAIN_THREAD
           host.finish
           exit_code
         ensure
