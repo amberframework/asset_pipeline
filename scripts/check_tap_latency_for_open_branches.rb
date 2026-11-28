@@ -286,8 +286,10 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
   end
 
   # Runs the lane through cluster-pool when this user has it, so the run is
-  # accounted on this Mac, reserving all ten cores so no other pool job runs
-  # beside the measurement; otherwise runs make directly.
+  # accounted on this Mac. It reserves eight of the ten cores, so no 4-core
+  # pool job runs beside the measurement while the load outside the pool
+  # (about 1-3 cores) still fits; cluster-pool counts that load, so a
+  # 10-core request would never be granted. Otherwise it runs make directly.
   def lane_command(sha)
     lane_tmp = File.join(@work_dir, "tmp", sha)
     FileUtils.mkdir_p(lane_tmp)
@@ -299,7 +301,7 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     pool = File.expand_path("~/.local/bin/cluster-pool")
     return make unless File.executable?(pool)
     [pool, "dispatch", "--on", @host_label, "--no-copy", "--label", "tap-latency #{sha[0, 8]}",
-     "--cores", "10", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--"] + make
+     "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--"] + make
   end
 
   def run_lane(sha)
