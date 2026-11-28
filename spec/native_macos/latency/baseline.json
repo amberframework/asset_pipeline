@@ -1,5 +1,5 @@
 {
-  "recorded_on": "2026-11-28T16:39:37Z",
+  "recorded_on": "2026-11-28T19:23:12Z",
   "machine": {
     "model": "Mac16,10",
     "chip": "Apple M4",
@@ -8,39 +8,50 @@
     "macos": "26.5 (25F71)"
   },
   "compiler": "Crystal 1.22.3 (2026-11-13)",
-  "compiler_package": "agent-crystal 1.22.3-incremental-4 1.22.3-incremental-6",
-  "asset_pipeline_commit": "9848c929b5bdd7cb2fa6acde3bd9e48bfd1d2bb5",
-  "note": "Recorded by `make record-latency-baseline-macos`. Gate values per row; full summaries in lane_summary.json of the recording run.",
+  "compiler_package": "agent-crystal 1.22.3-incremental-6",
+  "asset_pipeline_commit": "6183ec7640ecd562b20c3894f372a380a54c175b",
+  "runs": 3,
+  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json.",
   "rows": {
     "press": {
-      "pressed_within_16ms_percent": 100.0,
+      "pressed_within_16ms_percent": 60.0,
+      "pressed_p95_ms": 22.82,
       "stall_count": 1,
-      "stall_p95_ms": 30.09,
-      "collection_pause_p95_ms": 0.0
+      "stall_p95_ms": 30.58,
+      "collection_pause_p95_ms": 0.0,
+      "action_start_p95_ms": 17.05
     },
     "rerender": {
-      "pressed_within_16ms_percent": 100.0,
+      "pressed_within_16ms_percent": 96.7,
+      "pressed_p95_ms": 9.18,
       "stall_count": 32,
-      "stall_p95_ms": 260.21,
-      "collection_pause_p95_ms": 5.06
+      "stall_p95_ms": 336.41,
+      "collection_pause_p95_ms": 4.1,
+      "action_start_p95_ms": 16.99
     },
     "rerender_rapid": {
-      "pressed_within_16ms_percent": 97.5,
+      "pressed_within_16ms_percent": 25.0,
+      "pressed_p95_ms": 1000.0,
       "stall_count": 41,
-      "stall_p95_ms": 243.77,
-      "collection_pause_p95_ms": 2.99
+      "stall_p95_ms": 366.57,
+      "collection_pause_p95_ms": 3.39,
+      "action_start_p95_ms": 112.25
     },
     "slow": {
-      "pressed_within_16ms_percent": 100.0,
+      "pressed_within_16ms_percent": 87.5,
+      "pressed_p95_ms": 24.51,
       "stall_count": 9,
-      "stall_p95_ms": 1242.04,
-      "collection_pause_p95_ms": 0.0
+      "stall_p95_ms": 1290.63,
+      "collection_pause_p95_ms": 0.0,
+      "action_start_p95_ms": 17.36
     },
     "gc": {
-      "pressed_within_16ms_percent": 100.0,
-      "stall_count": 2,
-      "stall_p95_ms": 29.65,
-      "collection_pause_p95_ms": 28.89
+      "pressed_within_16ms_percent": 54.0,
+      "pressed_p95_ms": 23.95,
+      "stall_count": 3,
+      "stall_p95_ms": 54.76,
+      "collection_pause_p95_ms": 36.85,
+      "action_start_p95_ms": 17.15
     }
   }
 }

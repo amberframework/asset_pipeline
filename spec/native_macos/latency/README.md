@@ -92,13 +92,32 @@ under `build/latency-macos/runs/<stamp>/`.
 ## CI
 
 - **Gate: our Mac mini.** `scripts/check_tap_latency_for_open_branches.rb`
-  runs as a LaunchAgent in the mini's GUI session (plist beside it). Every
-  5 minutes it runs `make test-latency-macos` for each same-repository pull
-  request and push to main that touches the native UI, posts the commit
-  status `tap-latency (m4-mini-01, our runner)`, and comments both tables on
-  the pull request. It is a status check, not an Actions runner, because the
-  repository is public and a self-hosted runner would run workflows edited in
-  fork pull requests.
+  runs as a LaunchAgent in the mini's logged-in GUI session (plist beside
+  it). Every 5 minutes it runs `make test-latency-macos` for each
+  same-repository pull request and push to main that touches the native UI,
+  posts the commit status `tap-latency (m4-mini-01, our runner)`, and
+  comments both tables on the pull request. It is a status check, not an
+  Actions runner, because the repository is public and a self-hosted runner
+  would run workflows edited in fork pull requests.
+- **What branch code can reach.** The lane runs the branch's own Makefile,
+  Ruby and probe in the console session (the display link needs it). The
+  poster holds only a fine-grained token limited to this repository (commit
+  statuses and pull requests), in `~/build/tap-latency-ci/secrets/github_token`
+  (mode 600), and calls `gh` with an empty config directory. The lane runs
+  in a child with a minimal environment under `sandbox-exec`: the profile,
+  written by the poster from main, denies the whole home folder except the
+  checkout, the run output and the build caches, and denies keychain
+  lookups. Each pass first checks that a sandboxed read of the token, the
+  `gh` login and the ssh keys fails, and refuses to run otherwise. The
+  check passes `SWIFT_BUILD_FLAGS="--disable-sandbox --disable-keychain"`
+  because macOS does not nest sandboxes.
+- **Install** (as the logged-in user of the mini, from a commit on main):
+  create a fine-grained token for `amberframework/asset_pipeline` only, with
+  Commit statuses and Pull requests set to read and write; write it to
+  `~/build/tap-latency-ci/secrets/github_token` with mode 600; copy the
+  script to `~/build/tap-latency-ci/` and the plist to
+  `~/Library/LaunchAgents/`; then
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/consulting.agentc.tap-latency-check.plist`.
 - **Report: GitHub's hosted runner.** `.github/workflows/tap-latency-macos.yml`
   builds and runs the lane on `macos-26` with `--report-only`. Its timing
   does not hold steady (two runs of one commit: the rebuild row's pressed

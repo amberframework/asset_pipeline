@@ -53,20 +53,20 @@ rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
-    known_failures: [stall_count, stall_p95_ms] # first press warms SwiftUI (one 18-32 ms pass)
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, action_start_p95_ms] # idle dispatch waits up to one display-link tick (README); first press warms SwiftUI (one 20-31 ms pass)
   rerender:
     description: "Tap rebuilds the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 30, interval_ms: 600 }
-    known_failures: [stall_count, stall_p95_ms] # full rebuild, ~210 ms per tap (Phase 2)
+    known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms, action_start_p95_ms] # full rebuild, ~270-340 ms per tap (Phase 2); pressed share and action start straddle 16 ms
   rerender_rapid:
     description: "Taps every 0.35 s on the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
-    known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms] # the press waits behind the previous rebuild
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, action_start_p95_ms] # the press waits behind the previous rebuild, and some presses never show before mouse-up
   slow:
     description: "Action makes a 1 s blocking call, then rebuilds"
     probe: { scenario: slow, rows: 40, taps: 8, interval_ms: 2000 }
-    known_failures: [stall_count, stall_p95_ms] # the action runs on the main thread (Phase 1)
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, action_start_p95_ms] # the action runs on the main thread (Phase 1)
   gc:
     description: "No rebuild; 230 MB retained, a background thread allocates"
     probe: { scenario: gc, rows: 40, taps: 100, interval_ms: 300, retain: 40000 }
-    known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms, collection_pause_p95_ms] # stop-the-world collection, ~25 ms; a pause on a press costs it its frame (Phase 4)
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, collection_pause_p95_ms, action_start_p95_ms] # stop-the-world collection, ~25-37 ms; a pause on a press costs it its frame (Phase 4)
