@@ -49,6 +49,7 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 5.0, summary["pressed_p95_ms"]
     assert_equal 3.0, summary["pressed_from_dispatch_p95_ms"]
     assert_equal 1.0, summary["action_start_from_dispatch_p95_ms"]
+    assert_equal 2.0, summary["input_queue_p50_ms"]
     assert_equal 100.0, summary["pressed_within_16ms_percent"]
   end
 
@@ -97,7 +98,7 @@ class TapLatencyGateTest < Minitest::Test
   def summary(overrides = {})
     { "taps" => 10, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
       "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
-      "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
+      "input_queue_p50_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
   end
 
   def row(known_failures = [])
@@ -108,7 +109,7 @@ class TapLatencyGateTest < Minitest::Test
     lane.send(:evaluate_gates, { "r" => row(known_failures) }, { "r" => summary }).to_h { |result| [result[:gate], result[:status]] }
   end
 
-  BASELINE = { "r" => { "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0, "pressed_p95_ms" => 20.0,
+  BASELINE = { "r" => { "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0, "input_queue_p50_ms" => 8.0, "pressed_p95_ms" => 20.0,
                         "pressed_within_16ms_percent" => 60.0, "stall_count" => 3 } }.freeze
 
   def test_a_clean_row_passes
@@ -124,6 +125,12 @@ class TapLatencyGateTest < Minitest::Test
     assert_equal "PASS", statuses(lane(BASELINE), summary("pressed_from_dispatch_p95_ms" => 7.0))["pressed_from_dispatch_p95_ms"]
     assert_equal "FAIL", statuses(lane(BASELINE), summary("pressed_from_dispatch_p95_ms" => 7.5))["pressed_from_dispatch_p95_ms"]
     assert_equal "FAIL", statuses(lane(BASELINE), summary("action_start_from_dispatch_p95_ms" => 4.5))["action_start_from_dispatch_p95_ms"]
+  end
+
+  def test_a_longer_wait_for_dispatch_fails
+    # Baseline 8.0 ms; the band is max(25 %, 4 ms) = 4 ms.
+    assert_equal "PASS", statuses(lane(BASELINE), summary("input_queue_p50_ms" => 12.0))["input_queue_p50_ms"]
+    assert_equal "FAIL", statuses(lane(BASELINE), summary("input_queue_p50_ms" => 12.5))["input_queue_p50_ms"]
   end
 
   def test_a_missing_press_fails

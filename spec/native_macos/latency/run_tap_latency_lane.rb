@@ -32,6 +32,7 @@ class RunTapLatencyLane
     "pressed_from_dispatch_p95_ms" => "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
     "action_start_p95_ms" => "action start after mouse-up, p95 (ms)",
     "action_start_from_dispatch_p95_ms" => "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+    "input_queue_p50_ms" => "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
     "stall_count" => "main-thread stalls over 16 ms",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
     "collection_pause_p95_ms" => "collection pause, p95 (ms)",

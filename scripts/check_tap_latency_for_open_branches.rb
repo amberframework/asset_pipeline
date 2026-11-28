@@ -61,8 +61,9 @@ class CheckTapLatencyForOpenBranches
   NATIVE_UI_PATHS = %w[src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
                        scripts/build_native_bridge.rb scripts/check_tap_latency_for_open_branches.rb
                        .github/workflows/tap-latency-macos.yml].freeze
-  # A branch that edits these loosens or tightens its own gate; the comment says so.
-  LIST_OF_GATE_FILES = %w[spec/native_macos/latency/thresholds.yml spec/native_macos/latency/baseline.json].freeze
+  # A branch that edits these can change its own gate or verdict; the comment
+  # says so (prefixes end in /).
+  LIST_OF_GATE_PATHS = %w[spec/native_macos/latency/ Makefile].freeze
   RETENTION_SECONDS = 14 * 24 * 3600
   STALE_PENDING_SECONDS = 2 * 3600
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
@@ -121,31 +122,39 @@ class CheckTapLatencyForOpenBranches
     "\"" + path.gsub("\\", "\\\\").gsub("\"", "\\\"") + "\""
   end
 
-  # Deny the whole home, then allow the lane's own folders. Writes to the
-  # shared temp and per-user cache folders, and Unix-socket connections, are
-  # denied too, so nothing the lane leaves there can run later outside it.
+  # Writes are denied everywhere (so the lane cannot replace a tool in
+  # /opt/homebrew/bin or plant anything another program runs later) except
+  # /dev and the lane's own folders; reads are denied in the home folder
+  # except those folders. Launching programs through LaunchServices or Apple
+  # events (which would run them outside the sandbox) and Unix-socket
+  # connections other than DNS are denied too.
   def write_sandbox_profile
     home = File.realpath(Dir.home)
     work = File.realpath(@work_dir)
     allowed = [@checkout_dir, @runs_dir, File.join(@work_dir, "tmp"), @cache_dir].map { |dir| File.realpath(dir) } +
               LIST_OF_LANE_HOME_PATHS.map { |relative| File.join(home, relative) }
-    shared_folders = ["/private/tmp", "/private/var/tmp", File.dirname(File.realpath(darwin_user_dir("DARWIN_USER_TEMP_DIR")))]
     profile = [
       "(version 1)",
       "(allow default)",
+      "(deny file-write* (subpath \"/\"))",
+      "(allow file-write* (subpath \"/dev\"))",
+      # Foundation makes atomic-replace folders here, whatever TMPDIR says
+      # (SwiftPM writes its build files this way). Nothing runs from it.
+      "(allow file-write* (subpath #{sandbox_quote(File.join(File.realpath(darwin_user_dir("DARWIN_USER_TEMP_DIR")), "TemporaryItems"))}))",
       "(deny file-read* file-write* (subpath #{sandbox_quote(home)}))",
-      "(deny file-write* #{shared_folders.map { |dir| "(subpath #{sandbox_quote(dir)})" }.join(" ")})",
       "(allow file-read* file-write* #{allowed.map { |dir| "(subpath #{sandbox_quote(dir)})" }.join(" ")})",
       "(allow file-read* (regex #{sandbox_quote("^" + Regexp.escape(File.join(home, "Library/Preferences")) + "/(\\.GlobalPreferences|com\\.apple\\.)")}))",
       # Metadata only (no contents) of the folders above each allowed path, so
       # tools can walk down to it.
       "(allow file-read-metadata #{list_of_ancestors(allowed).map { |dir| "(literal #{sandbox_quote(dir)})" }.join(" ")})",
       "(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\"))",
+      "(deny lsopen)",
+      "(deny appleevent-send)",
       "(deny network-outbound (remote unix-socket))",
       "(allow network-outbound #{LIST_OF_LANE_SOCKETS.map { |socket| "(remote unix-socket (path-literal #{sandbox_quote(socket)}))" }.join(" ")})",
       # Last, so no allowed folder can contain them: the repository, the token
       # and canaries, and this profile.
-      "(deny file-read* file-write* (subpath #{sandbox_quote(File.join(work, "repo"))}) (subpath #{sandbox_quote(File.join(work, "secrets"))}) (literal #{sandbox_quote(@sandbox_profile)}))",
+      "(deny file-read* file-write* (subpath #{sandbox_quote(File.join(work, "repo"))}) (subpath #{sandbox_quote(File.join(work, "secrets"))}) (literal #{sandbox_quote(File.join(work, "lane.sb"))}))",
       "",
     ].join("\n")
     File.write(@sandbox_profile, profile)
@@ -186,13 +195,43 @@ class CheckTapLatencyForOpenBranches
       raise CheckRefused, "the lane sandbox can read #{target}; refusing to run branch code" if status.success?
     end
     writable = [File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
-                File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary")]
+                File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary"), "/Users/Shared/tap-latency-canary"] +
+               ["/opt/homebrew/bin", "/usr/local/bin", "/Applications"].select { |dir| File.directory?(dir) }.map { |dir| File.join(dir, ".tap-latency-canary") }
     writable.each do |target|
       FileUtils.mkdir_p(File.dirname(target)) # so a denied write means the sandbox, not a missing folder
       _output, status = sandboxed("/usr/bin/touch", target)
+      File.delete(target) if File.exist?(target)
       raise CheckRefused, "the lane sandbox can write #{target}; refusing to run branch code" if status.success?
     end
+    File.delete(home_canary)
+    prove_open_denied
     prove_sockets_closed
+  end
+
+  # A program started through LaunchServices runs outside the sandbox, so a
+  # sandboxed `open` of a canary app must fail and the app must not run.
+  def prove_open_denied
+    bundle = File.join(@work_dir, "tmp", "TapLatencyCanary.app")
+    marker = File.join(@work_dir, "tmp", "canary-app-ran")
+    FileUtils.rm_rf([bundle, marker])
+    FileUtils.mkdir_p(File.join(bundle, "Contents", "MacOS"))
+    File.write(File.join(bundle, "Contents", "Info.plist"), <<~PLIST)
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0"><dict>
+        <key>CFBundleExecutable</key><string>canary</string>
+        <key>CFBundleIdentifier</key><string>consulting.agentc.tap-latency-canary</string>
+        <key>CFBundlePackageType</key><string>APPL</string>
+      </dict></plist>
+    PLIST
+    executable = File.join(bundle, "Contents", "MacOS", "canary")
+    File.write(executable, "#!/bin/sh\n/usr/bin/touch #{marker}\n")
+    File.chmod(0o755, executable)
+    _output, status = sandboxed("/usr/bin/open", bundle)
+    sleep 2 # an app that did launch has had time to write its marker
+    ran = File.exist?(marker)
+    FileUtils.rm_rf([bundle, marker])
+    raise CheckRefused, "the lane sandbox can launch a program outside itself; refusing to run branch code" if status.success? || ran
   end
 
   # A listening socket made here must be unreachable, and so must every ssh
@@ -326,7 +365,9 @@ class CheckTapLatencyForOpenBranches
     post_status(sha, "pending", "Running make test-latency-macos")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect})")
     state, verdict, tables = run_lane(sha)
-    gate_files = (list_of_paths || []) & LIST_OF_GATE_FILES
+    gate_files = (list_of_paths || []).select do |changed|
+      LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
+    end
     verdict = "#{verdict} (this branch edits its own gate files)" unless gate_files.empty?
     post_status(sha, state, verdict)
     comment_tables(candidate[:pull_number], sha, verdict, tables, gate_files) if candidate[:pull_number]

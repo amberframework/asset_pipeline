@@ -200,6 +200,7 @@ class TapLatencyAnalysis
       "taps_posted" => list_of_taps.size,
       "frame_interval_ms" => frame_ms,
       "input_queue_ms" => self.class.stat(pick.("input_queue_ms")),
+      "input_queue_p50_ms" => self.class.stat(pick.("input_queue_ms")).fetch("p50", 0.0),
       "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
       "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
       "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),
