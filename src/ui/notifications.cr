@@ -439,6 +439,9 @@ module UI
     extend self
 
     {% if flag?(:macos) || flag?(:ios) %}
+      # From objc_bridge_notifications.o in libasset_pipeline_bridge.a.
+      @[Link(framework: "UserNotifications")]
+      @[Link(framework: "Foundation")]
       lib LibObjCBridge
         fun ap_notifications_authorization_status : Int64
         fun ap_notifications_request_authorization(alert : Int32, sound : Int32, badge : Int32) : Int32

@@ -31,7 +31,7 @@ make all      # all three
 ```
 
 The Makefile mirrors the build patterns from `samples/cross_platform/`:
-- macOS: `objc_bridge.o` + `swiftkit_bridge.o` + Swift release link + `crystal-alpha build -Dmacos`.
+- macOS: `libasset_pipeline_bridge.a` (built by `scripts/build_native_bridge.rb`) + `swiftkit_bridge.o` + Swift release link + `crystal-alpha build -Dmacos`.
 - iOS: `build_crystal_lib.sh simulator` → libhighost.a → `xcodebuild`.
 
 ## Layout

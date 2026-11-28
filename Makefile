@@ -2,10 +2,11 @@
 #
 # Targets:
 #   test-web       — runs the default web spec lane with plain `crystal`.
-#   test-macos     — runs the macOS native spec lane with `acrystal -Dmacos`
-#                    + ObjC bridge + AppKit/ApplicationServices framework
-#                    link flags. Requires the macOS SwiftKit static lib
-#                    (built via `swift build -c release`).
+#   test-macos     — runs the macOS native spec lane with `acrystal -Dmacos`,
+#                    linking the bridge archive and the SwiftKit archive that
+#                    scripts/build_native_bridge.rb builds. The frameworks
+#                    come from the `@[Link]` annotations on the bridge `lib`
+#                    blocks, so no framework list is passed.
 #   test-ios       — placeholder; see docs/initiative-cross-platform-ui/native-compile-matrix.md
 #                    Currently `attempted-blocked` on cross-compiled libgc.
 #                    Implementation deferred to Phase 10D / native runner phase.
@@ -16,48 +17,36 @@
 #   lint           — runs Phase 10A.0a's convention-rule runner
 #                    (`scripts/lint_conventions.cr`).
 #
-# Bridge object file lifecycle:
-#   `make test-macos` depends on `src/ui/native/objc_bridge.o`
-#   (`$(AP_BRIDGE_OBJ)`) and `src/ui/native/swiftkit_bridge.o`
-#   (`$(SK_BRIDGE_OBJ)`). Both are compiled with `-fno-objc-arc`
-#   (the bridges manage their own memory). The `.o` files are .gitignored
-#   build artifacts — never check them in.
+# Bridge archive lifecycle:
+#   `make test-macos` depends on build/native/macos/link_flags, which
+#   scripts/build_native_bridge.rb writes together with
+#   build/native/macos/libasset_pipeline_bridge.a (every objc_bridge*.m
+#   source plus swiftkit_bridge.m) and libAssetPipelineSwiftKit.a.
+#   build/ is .gitignored; never check the archives in.
 
 CRYSTAL       ?= crystal
 ACRYSTAL      ?= acrystal
 
-AP_BRIDGE_OBJ := src/ui/native/objc_bridge.o
-AP_BRIDGE_SRC := src/ui/native/objc_bridge.m
-SK_BRIDGE_OBJ := src/ui/native/swiftkit_bridge.o
-SK_BRIDGE_SRC := src/ui/native/swiftkit_bridge.m
+# The bundled libgc.a of agent-crystal 1.22.3-incremental-6 targets macOS 26.0.
+MACOS_MINIMUM ?= 26.0
 
-SWIFTKIT_DIR  := swift/AssetPipelineSwiftKit
-SWIFTKIT_LIB  := $(SWIFTKIT_DIR)/.build/release/libAssetPipelineSwiftKit.a
-
-MACOS_FRAMEWORKS := \
-	-framework AppKit -framework Foundation \
-	-framework SwiftUI -framework Combine \
-	-framework ApplicationServices -framework CoreFoundation \
-	-framework CoreGraphics -framework ImageIO -framework QuartzCore \
-	-framework UserNotifications \
-	-framework WebKit -framework MapKit -framework CoreLocation \
-	-framework AVKit -framework AVFoundation \
-	-lobjc
-
-MACOS_LINK_FLAGS := \
-	$(abspath $(AP_BRIDGE_OBJ)) $(abspath $(SK_BRIDGE_OBJ)) \
-	-Wl,-force_load,$(abspath $(SWIFTKIT_LIB)) \
-	$(MACOS_FRAMEWORKS) \
-	-Wl,-rpath,/usr/lib/swift
+NATIVE_BUILD      := build/native/macos
+NATIVE_LINK_FLAGS := $(NATIVE_BUILD)/link_flags
+NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
+                     src/ui/native/objc_bridge_internal.h \
+                     src/ui/native/swiftkit_bridge.m \
+                     $(wildcard swift/AssetPipelineSwiftKit/Sources/*/*.swift) \
+                     $(wildcard swift/AssetPipelineSwiftKit/Sources/*/*/*.swift) \
+                     swift/AssetPipelineSwiftKit/Package.swift
 
 .PHONY: test-web test-macos test-ios test-android test-all lint clean-bridges
 
 test-web:
 	$(CRYSTAL) spec spec/web/
 
-test-macos: $(AP_BRIDGE_OBJ) $(SK_BRIDGE_OBJ) $(SWIFTKIT_LIB)
-	$(ACRYSTAL) spec spec/native_macos/ -Dmacos \
-		--link-flags="$(MACOS_LINK_FLAGS)"
+test-macos: $(NATIVE_LINK_FLAGS)
+	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
+		--link-flags="$$(cat $(NATIVE_LINK_FLAGS))"
 
 test-ios:
 	@echo "[test-ios] iOS spec lane is attempted-blocked."
@@ -80,16 +69,11 @@ test-all: test-web test-macos
 lint:
 	$(CRYSTAL) run scripts/lint_conventions.cr
 
-$(AP_BRIDGE_OBJ): $(AP_BRIDGE_SRC)
-	clang -c $(AP_BRIDGE_SRC) -o $(AP_BRIDGE_OBJ) -fno-objc-arc
-
-$(SK_BRIDGE_OBJ): $(SK_BRIDGE_SRC)
-	clang -c $(SK_BRIDGE_SRC) -o $(SK_BRIDGE_OBJ) -fno-objc-arc
-
-$(SWIFTKIT_LIB): $(wildcard $(SWIFTKIT_DIR)/Sources/AssetPipelineSwiftKit/*.swift) \
-                 $(wildcard $(SWIFTKIT_DIR)/Sources/AssetPipelineSwiftKit/**/*.swift) \
-                 $(SWIFTKIT_DIR)/Package.swift
-	swift build -c release --package-path $(SWIFTKIT_DIR)
+$(NATIVE_LINK_FLAGS): $(NATIVE_SOURCES) scripts/build_native_bridge.rb
+	mkdir -p $(NATIVE_BUILD)
+	/usr/bin/ruby scripts/build_native_bridge.rb --platform macos \
+		--minimum-os $(MACOS_MINIMUM) --output $(NATIVE_BUILD) --swiftkit > $@.tmp
+	mv $@.tmp $@
 
 clean-bridges:
-	rm -f $(AP_BRIDGE_OBJ) $(SK_BRIDGE_OBJ)
+	rm -rf build/native/macos

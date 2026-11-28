@@ -40,7 +40,6 @@ samples/initiative-cross-platform-ui-demo/macos/bin/
 # Swift Package Manager build artifacts for AssetPipelineSwiftKit
 swift/AssetPipelineSwiftKit/.build/
 swift/AssetPipelineSwiftKit/.swiftpm/
-swift/AssetPipelineSwiftKit/Package.resolved
 
 # Phase 4 R1: vendored CDP audit JS (axe-core, IBM accessibility-checker-engine)
 # is fetched on first harness run and cached under vendor/cdp/. Not committed.
