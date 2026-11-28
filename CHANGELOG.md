@@ -13,8 +13,11 @@
   `libasset_pipeline_bridge.a` (and, with `--swiftkit`,
   `libAssetPipelineSwiftKit.a`) and prints the `--link-flags` value. An app
   passes only those archives: no `-framework` list, and the linker pulls only
-  the members the app calls, so an app that never schedules a notification no
-  longer links UserNotifications. Build scripts that compiled
+  the members the app calls. A renderer visits every view type, so WebKit,
+  MapKit and AVKit still come with it; an app that never schedules a
+  notification no longer links UserNotifications. AssetPipelineSwiftKit now
+  pins swift-snapshot-testing to exactly 1.17.7, commits `Package.resolved`,
+  and the script builds with `--force-resolved-versions`. Build scripts that compiled
   `objc_bridge.m` alone must compile every `objc_bridge*.m` source or use the
   script.
 

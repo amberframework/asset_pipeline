@@ -41,12 +41,15 @@ let package = Package(
         ),
     ],
     dependencies: [
-        // Pinned to the 1.17.x minor line per Phase 3 implementation §10.2.
-        // Phase 6 (quad-evidence snapshot tooling) and Phase 7 (visual
-        // baselines) assume the same minor; coordinate any bump with both.
+        // Pinned to exactly 1.17.7 (Phase 3 implementation §10.2 chose the
+        // 1.17.x line); Package.resolved records the git revision of it and
+        // of swift-syntax, and scripts/build_native_bridge.rb builds with
+        // --force-resolved-versions so a mismatch fails. Phase 6
+        // (quad-evidence snapshot tooling) and Phase 7 (visual baselines)
+        // assume this version; coordinate any bump with both.
         .package(
             url: "https://github.com/pointfreeco/swift-snapshot-testing",
-            .upToNextMinor(from: "1.17.0")
+            exact: "1.17.7"
         ),
     ],
     targets: [

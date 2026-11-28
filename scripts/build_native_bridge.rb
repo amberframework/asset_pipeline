@@ -10,10 +10,12 @@
 # members the app's Crystal code calls, and the `@[Link(framework: ...)]`
 # annotations on the matching `lib` blocks add each member's frameworks. With
 # --swiftkit it also builds AssetPipelineSwiftKit into
-# DIR/libAssetPipelineSwiftKit.a. SwiftKit's facade classes are looked up by
-# name at run time, so that archive is force-loaded.
+# DIR/libAssetPipelineSwiftKit.a, using only the package versions recorded in
+# swift/AssetPipelineSwiftKit/Package.resolved. SwiftKit's facade classes are
+# looked up by name at run time, so that archive is force-loaded.
 #
-# Prints the --link-flags value for crystal-alpha on its last line.
+# Compiler warnings go to stderr. The --link-flags value for crystal-alpha is
+# the only line on stdout.
 require "fileutils"
 require "open3"
 require "optparse"
@@ -31,16 +33,22 @@ PLATFORMS = {
 }
 
 options = {swiftkit: false}
-OptionParser.new do |opts|
+parser = OptionParser.new do |opts|
   opts.banner = "usage: build_native_bridge.rb --platform NAME --minimum-os VERSION --output DIR [--swiftkit]"
-  opts.on("--platform NAME", PLATFORMS.keys) { |value| options[:platform] = value }
-  opts.on("--minimum-os VERSION", /\A\d+\.\d+\z/) { |value| options[:minimum_os] = value }
-  opts.on("--output DIR") { |value| options[:output] = File.expand_path(value) }
+  opts.on("--platform NAME", PLATFORMS.keys, "one of: #{PLATFORMS.keys.join(", ")}") { |value| options[:platform] = value }
+  opts.on("--minimum-os VERSION", /\A\d+\.\d+\z/, "minimum OS version, for example 26.0") { |value| options[:minimum_os] = value }
+  opts.on("--output DIR", "directory for the objects and archives") { |value| options[:output] = File.expand_path(value) }
   opts.on("--swiftkit", "also build AssetPipelineSwiftKit") { options[:swiftkit] = true }
-end.parse!
+end
+
+begin
+  parser.parse!
+rescue OptionParser::ParseError => error
+  abort "#{error.message}\n#{parser.help}"
+end
 
 %i[platform minimum_os output].each do |key|
-  abort "missing --#{key.to_s.tr("_", "-")}" unless options[key]
+  abort "missing --#{key.to_s.tr("_", "-")}\n#{parser.help}" unless options[key]
 end
 
 platform = PLATFORMS.fetch(options[:platform])
@@ -48,11 +56,13 @@ triple = platform[:triple].call(options[:minimum_os])
 output = options[:output]
 object_dir = File.join(output, "obj")
 
+# Runs a command and returns its stdout. Its stderr (compiler warnings
+# included) is always shown; a failing command stops the build.
 def run(*command)
-  out, status = Open3.capture2e(*command)
-  return out if status.success?
-  warn out
-  abort "failed: #{command.join(" ")}"
+  out, err, status = Open3.capture3(*command)
+  warn err unless err.empty?
+  abort "failed: #{command.join(" ")}" unless status.success?
+  out
 end
 
 sdk_path = run("xcrun", "--sdk", platform[:sdk], "--show-sdk-path").strip
@@ -74,14 +84,15 @@ run("xcrun", "--sdk", platform[:sdk], "libtool", "-static", "-o", archive, *obje
 link_flags = [archive]
 
 if options[:swiftkit]
-  scratch = File.join(output, "swiftkit")
   # Plain `swift`, not `xcrun --sdk`: SDKROOT would point the package
   # manifest build at the target SDK instead of the host.
-  run("swift", "build", "-c", "release",
-    "--package-path", SWIFTKIT_PACKAGE, "--scratch-path", scratch,
-    "--triple", triple, "--sdk", sdk_path)
-  built = Dir[File.join(scratch, "*", "release", SWIFTKIT_ARCHIVE_NAME)].first
-  abort "swift build produced no #{SWIFTKIT_ARCHIVE_NAME}" unless built
+  swift_build = ["swift", "build", "-c", "release", "--force-resolved-versions",
+                 "--package-path", SWIFTKIT_PACKAGE, "--scratch-path", File.join(output, "swiftkit"),
+                 "--triple", triple, "--sdk", sdk_path]
+  run(*swift_build)
+  bin_path = run(*swift_build, "--show-bin-path").strip
+  built = File.join(bin_path, SWIFTKIT_ARCHIVE_NAME)
+  abort "swift build produced no #{built}" unless File.file?(built)
   swiftkit_archive = File.join(output, SWIFTKIT_ARCHIVE_NAME)
   FileUtils.cp(built, swiftkit_archive)
   link_flags << "-Wl,-force_load,#{swiftkit_archive}"

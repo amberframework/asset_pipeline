@@ -297,14 +297,33 @@ The AppKit and UIKit renderers use typed C wrappers for ARM64-safe `objc_msgSend
   --platform macos --minimum-os 26.0 --output build/native/macos --swiftkit
 ```
 
-The script's last line is the `--link-flags` value. Pass only that; every
-framework comes from the `@[Link(framework: ...)]` annotations on the bridge
-`lib` blocks, and the linker pulls only the archive members the app calls:
+The script's only stdout line is the `--link-flags` value. Pass only that;
+every framework comes from the `@[Link(framework: ...)]` annotations on the
+bridge `lib` blocks, and the linker pulls only the archive members the app
+calls:
 ```bash
 MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha build src/app.cr -o bin/app -Dmacos \
   --link-flags="build/native/macos/libasset_pipeline_bridge.a \
     -Wl,-force_load,build/native/macos/libAssetPipelineSwiftKit.a"
 ```
+
+iOS Simulator (needs Xcode's developer directory for the iPhoneSimulator SDK,
+and a Boehm GC built for the simulator on `CRYSTAL_LIBRARY_PATH` until the
+compiler ships one):
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  /usr/bin/ruby lib/asset_pipeline/scripts/build_native_bridge.rb \
+  --platform ios-simulator --minimum-os 16.0 --output build/native/ios-sim --swiftkit
+CRYSTAL_LIBRARY_PATH=path/to/ios-sim/gc crystal-alpha build src/app.cr -o bin/app \
+  --target arm64-apple-ios16.0-simulator \
+  --link-flags="build/native/ios-sim/libasset_pipeline_bridge.a \
+    -Wl,-force_load,build/native/ios-sim/libAssetPipelineSwiftKit.a"
+```
+
+What gets trimmed: a renderer visits every view type, so any app that renders
+links the core, web view, map view and video player members (WebKit, MapKit,
+AVKit come with the renderer). The notifications and app-shell members, and
+their frameworks, are linked only when the app calls them.
 
 **Example (minimal macOS native app):**
 ```crystal

@@ -1569,9 +1569,8 @@ void uiactivityview_present(void *anchor_view_ptr,
 // button target-action routing to Crystal's CallbackRegistry
 // ============================================================
 
-// Crystal exports this function from callback_registry.cr.
-// It routes into UI::CallbackRegistry.call(tag).
-extern void crystal_ui_callback_dispatch(unsigned long long tag);
+// crystal_ui_callback_dispatch (declared in objc_bridge_internal.h) routes
+// into UI::CallbackRegistry.call(tag).
 
 // IMP for setTag: — stores the callback ID in the _tag ivar.
 static void crystal_action_dispatcher_set_tag(id self, SEL _cmd, long long tag) {

@@ -121,6 +121,7 @@
     # WKWebView factory, from objc_bridge_web_view.o.
     @[Link(framework: "WebKit")]
     @[Link(framework: "UIKit")]
+    @[Link(framework: "CoreGraphics")]
     @[Link(framework: "Foundation")]
     lib LibWebViewBridge
       fun wkwebview_new(url : UInt8*, html : UInt8*, base_url : UInt8*, title : UInt8*, allows_navigation : Int32, allows_scripts : Int32) : Void*
@@ -131,6 +132,7 @@
     @[Link(framework: "MapKit")]
     @[Link(framework: "CoreLocation")]
     @[Link(framework: "UIKit")]
+    @[Link(framework: "CoreGraphics")]
     @[Link(framework: "Foundation")]
     lib LibMapViewBridge
       fun mkmapview_new(latitude : Float64, longitude : Float64, latitude_delta : Float64, longitude_delta : Float64, map_type : Int64, shows_user_location : Int32) : Void*
@@ -141,6 +143,7 @@
     @[Link(framework: "AVKit")]
     @[Link(framework: "AVFoundation")]
     @[Link(framework: "UIKit")]
+    @[Link(framework: "CoreGraphics")]
     @[Link(framework: "Foundation")]
     lib LibVideoPlayerBridge
       fun video_player_view_new(url : UInt8*, shows_controls : Int32, auto_play : Int32, muted : Int32, loop : Int32) : Void*
