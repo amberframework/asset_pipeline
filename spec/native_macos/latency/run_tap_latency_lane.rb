@@ -23,6 +23,7 @@ class RunTapLatencyLane
   EXIT_PROBE_FAILED = 2
 
   GATE_LABELS = {
+    "taps_analyzed" => "taps that reached the handler",
     "pressed_within_16ms_percent" => "pressed look within 16 ms (% of taps)",
     "stall_count" => "main-thread stalls over 16 ms",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
@@ -227,7 +228,13 @@ class RunTapLatencyLane
     rows.flat_map do |name, row|
       summary = summaries[name] or next []
       known_failures = row.fetch("known_failures", [])
-      gates.map do |metric, rule|
+      # Every planned tap must reach the handler; a tap that never fires would
+      # otherwise drop out of every per-tap gate.
+      planned_taps = row.fetch("probe").fetch("taps")
+      taps_result = { row: name, gate: "taps_analyzed", limit: planned_taps, measured: summary["taps"], higher_is_better: true,
+                      status: summary["taps"] >= planned_taps ? "PASS" : "FAIL",
+                      reason: "only #{summary["taps"]} of #{planned_taps} planned taps reached the handler" }
+      [taps_result] + gates.map do |metric, rule|
         measured = summary.fetch(metric)
         higher_is_better = rule.key?("at_least")
         limit = higher_is_better ? rule["at_least"] : rule["at_most"]

@@ -45,8 +45,11 @@ tap, and two runs differed threefold (pressed p50 187 ms and 987 ms).
 
 ## Gates and known failures
 
-Every row has four gates: `pressed_within_16ms_percent >= 100`,
-`stall_count <= 0`, `stall_p95_ms <= 16` and `collection_pause_p95_ms <= 16`. Today's code crosses most of
+Every row has four timing gates: `pressed_within_16ms_percent >= 100`,
+`stall_count <= 0`, `stall_p95_ms <= 16` and `collection_pause_p95_ms <= 16`,
+plus a count gate that is never a known failure: every planned tap must reach
+the handler, because a tap that never fires would drop out of the per-tap
+gates and leave them reading better than the app is. Today's code crosses most of
 them (the full rebuild, the synchronous action, stop-the-world collection), so
 those gates are listed under the row's `known_failures`. A known failure keeps
 the lane green while the measured value is no worse than the row's baseline
