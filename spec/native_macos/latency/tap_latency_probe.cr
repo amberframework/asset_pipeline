@@ -88,6 +88,8 @@ module TapLatencyProbe
   # thread (the tap handler, mount, finish), so no lock is needed.
   @@tap_count = 0
   @@renderer = UI::AppKit::Renderer.new
+  # Never read: holding the mounted NativeView here keeps it reachable, so the
+  # collector cannot free it (and its native handle) while AppKit shows it.
   @@mounted_view : UI::NativeView? = nil
   @@list_of_retained_records = [] of Array(String)
 

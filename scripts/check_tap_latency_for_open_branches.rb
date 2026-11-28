@@ -21,11 +21,21 @@
 #     uses the account the Mac is logged in to.
 #   * The lane runs as a child process with a minimal environment (no token)
 #     under sandbox-exec. The profile, written by this script, denies every
-#     read and write in the user's home except the checkout, the run
-#     output and the build caches, and denies keychain lookups.
-#   * Every pass first proves the sandbox: a sandboxed read of the token
-#     file, the gh login and the ssh keys must fail, or the pass refuses to
-#     run anything.
+#     read and write in the user's home except the lane's own folders in
+#     WORK: a fresh source tree for the commit (no .git), the run output,
+#     a temp folder and private build caches. The git repository lives in
+#     WORK/repo, which the lane cannot touch, so it cannot plant a hook or a
+#     config entry that git would later run outside the sandbox; git runs
+#     with hooks and fsmonitor turned off all the same. The lane cannot
+#     write the shared temp and cache folders other programs read, cannot
+#     connect to any Unix socket but DNS (so no ssh or gpg agent), and
+#     cannot reach the keychain.
+#   * Every pass first proves the sandbox with canaries it creates: a
+#     sandboxed read of a file in the home folder and in WORK/secrets, a
+#     write into WORK/repo, ~/.cache and the shared temp folders, and a
+#     connection to a Unix socket must all fail, as must a read of the
+#     token, the gh login and the ssh keys, and ssh-add against every
+#     agent socket on the Mac. Otherwise the pass runs nothing.
 #
 #   /usr/bin/ruby check_tap_latency_for_open_branches.rb [--repo OWNER/REPO]
 #     [--work DIR] [--host LABEL]
@@ -49,17 +59,21 @@ require "time"
 
 class CheckTapLatencyForOpenBranches
   NATIVE_UI_PATHS = %w[src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
+                       scripts/build_native_bridge.rb scripts/check_tap_latency_for_open_branches.rb
                        .github/workflows/tap-latency-macos.yml].freeze
+  # A branch that edits these loosens or tightens its own gate; the comment says so.
+  LIST_OF_GATE_FILES = %w[spec/native_macos/latency/thresholds.yml spec/native_macos/latency/baseline.json].freeze
   RETENTION_SECONDS = 14 * 24 * 3600
   STALE_PENDING_SECONDS = 2 * 3600
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
-# Files a sandboxed child must not be able to read (the pass refuses to run
-# when it can), relative to the home directory.
-LIST_OF_GUARDED_CREDENTIALS = %w[.config/gh/hosts.yml .ssh/id_ed25519 .ssh/id_rsa .ssh/id_ecdsa .netrc .git-credentials].freeze
-# Home folders the lane may use besides WORK/checkout and WORK/runs: build
-# caches (Crystal, SwiftPM, clang) and the AppKit state a window needs.
-LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Developer", "Library/org.swift.swiftpm",
-                           "Library/Saved Application State"].freeze
+  # Files a sandboxed child must not be able to read (the pass refuses to run
+  # when it can), relative to the home directory.
+  LIST_OF_GUARDED_CREDENTIALS = %w[.config/gh/hosts.yml .ssh/id_ed25519 .ssh/id_rsa .ssh/id_ecdsa .netrc .git-credentials].freeze
+  # Home folders the lane may write besides its own folders in WORK: the
+  # AppKit window state the probe's window saves.
+  LIST_OF_LANE_HOME_PATHS = ["Library/Saved Application State"].freeze
+  # The only Unix socket the lane may connect to: DNS, for SwiftPM's fetch.
+  LIST_OF_LANE_SOCKETS = ["/private/var/run/mDNSResponder"].freeze
   LANE_ENVIRONMENT_NAMES = %w[HOME USER LOGNAME TMPDIR LANG LC_ALL].freeze
 
   class CheckRefused < StandardError; end
@@ -75,7 +89,10 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     end.parse!(argv)
     @token_file = File.join(@work_dir, "secrets", "github_token")
     @context = "tap-latency (#{@host_label}, our runner)"
+    @repo_dir = File.join(@work_dir, "repo")
     @checkout_dir = File.join(@work_dir, "checkout")
+    @cache_dir = File.join(@work_dir, "cache")
+    @canary_dir = File.join(@work_dir, "secrets", "canary")
     @log_dir = File.join(@work_dir, "logs")
     @runs_dir = File.join(@work_dir, "runs")
     @gh_config_dir = File.join(@work_dir, "gh-config-empty")
@@ -83,7 +100,7 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
   end
 
   def perform
-    FileUtils.mkdir_p([@log_dir, @runs_dir, @gh_config_dir])
+    FileUtils.mkdir_p([@log_dir, @runs_dir, @gh_config_dir, @cache_dir, @checkout_dir, File.join(@work_dir, "tmp")])
     File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
       return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
       write_sandbox_profile
@@ -104,26 +121,40 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     "\"" + path.gsub("\\", "\\\\").gsub("\"", "\\\"") + "\""
   end
 
-  # Deny the whole home, then allow the lane's own folders and the caches.
+  # Deny the whole home, then allow the lane's own folders. Writes to the
+  # shared temp and per-user cache folders, and Unix-socket connections, are
+  # denied too, so nothing the lane leaves there can run later outside it.
   def write_sandbox_profile
     home = File.realpath(Dir.home)
     work = File.realpath(@work_dir)
-    allowed = [File.join(work, "checkout"), File.join(work, "runs"), File.join(work, "tmp")] + LIST_OF_LANE_HOME_PATHS.map { |relative| File.join(home, relative) }
+    allowed = [@checkout_dir, @runs_dir, File.join(@work_dir, "tmp"), @cache_dir].map { |dir| File.realpath(dir) } +
+              LIST_OF_LANE_HOME_PATHS.map { |relative| File.join(home, relative) }
+    shared_folders = ["/private/tmp", "/private/var/tmp", File.dirname(File.realpath(darwin_user_dir("DARWIN_USER_TEMP_DIR")))]
     profile = [
       "(version 1)",
       "(allow default)",
       "(deny file-read* file-write* (subpath #{sandbox_quote(home)}))",
-      "(allow file-read* file-write* #{allowed.map { |path| "(subpath #{sandbox_quote(path)})" }.join(" ")})",
+      "(deny file-write* #{shared_folders.map { |dir| "(subpath #{sandbox_quote(dir)})" }.join(" ")})",
+      "(allow file-read* file-write* #{allowed.map { |dir| "(subpath #{sandbox_quote(dir)})" }.join(" ")})",
       "(allow file-read* (regex #{sandbox_quote("^" + Regexp.escape(File.join(home, "Library/Preferences")) + "/(\\.GlobalPreferences|com\\.apple\\.)")}))",
       # Metadata only (no contents) of the folders above each allowed path, so
       # tools can walk down to it.
-      "(allow file-read-metadata #{list_of_ancestors(allowed).map { |path| "(literal #{sandbox_quote(path)})" }.join(" ")})",
+      "(allow file-read-metadata #{list_of_ancestors(allowed).map { |dir| "(literal #{sandbox_quote(dir)})" }.join(" ")})",
       "(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\"))",
-      # Last, so no allowed folder can contain them: the token and this profile.
-      "(deny file-read* file-write* (subpath #{sandbox_quote(File.join(work, "secrets"))}) (literal #{sandbox_quote(@sandbox_profile)}))",
+      "(deny network-outbound (remote unix-socket))",
+      "(allow network-outbound #{LIST_OF_LANE_SOCKETS.map { |socket| "(remote unix-socket (path-literal #{sandbox_quote(socket)}))" }.join(" ")})",
+      # Last, so no allowed folder can contain them: the repository, the token
+      # and canaries, and this profile.
+      "(deny file-read* file-write* (subpath #{sandbox_quote(File.join(work, "repo"))}) (subpath #{sandbox_quote(File.join(work, "secrets"))}) (literal #{sandbox_quote(@sandbox_profile)}))",
       "",
     ].join("\n")
     File.write(@sandbox_profile, profile)
+  end
+
+  def darwin_user_dir(name)
+    output, status = Open3.capture2("/usr/bin/getconf", name)
+    raise CheckRefused, "getconf #{name} failed" unless status.success? && !output.strip.empty?
+    output.strip
   end
 
   def list_of_ancestors(list_of_paths)
@@ -138,13 +169,53 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     end.uniq
   end
 
-  # A sandboxed read of each credential that exists must fail.
+  def sandboxed(*command)
+    Open3.capture2e("/usr/bin/sandbox-exec", "-f", @sandbox_profile, *command)
+  end
+
+  # Every check below must fail inside the sandbox. The canaries are made
+  # here on every pass, so a check never passes because its target is absent.
   def prove_sandbox
-    targets = [@token_file] + LIST_OF_GUARDED_CREDENTIALS.map { |relative| File.join(Dir.home, relative) }
-    targets.select { |path| File.exist?(path) }.each do |path|
-      _output, status = Open3.capture2e("/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/bin/cat", path)
-      raise CheckRefused, "the lane sandbox can read #{path}; refusing to run branch code" if status.success?
+    FileUtils.mkdir_p([@canary_dir, @repo_dir])
+    home_canary = File.join(Dir.home, ".tap-latency-canary")
+    secret_canary = File.join(@canary_dir, "read_me")
+    [home_canary, secret_canary].each { |canary| File.write(canary, "canary\n") }
+    readable = [home_canary, secret_canary, @token_file] + LIST_OF_GUARDED_CREDENTIALS.map { |relative| File.join(Dir.home, relative) }
+    readable.select { |target| File.exist?(target) }.each do |target|
+      _output, status = sandboxed("/bin/cat", target)
+      raise CheckRefused, "the lane sandbox can read #{target}; refusing to run branch code" if status.success?
     end
+    writable = [File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
+                File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary")]
+    writable.each do |target|
+      FileUtils.mkdir_p(File.dirname(target)) # so a denied write means the sandbox, not a missing folder
+      _output, status = sandboxed("/usr/bin/touch", target)
+      raise CheckRefused, "the lane sandbox can write #{target}; refusing to run branch code" if status.success?
+    end
+    prove_sockets_closed
+  end
+
+  # A listening socket made here must be unreachable, and so must every ssh
+  # agent: ssh-add exits 2 when it cannot connect.
+  def prove_sockets_closed
+    require "socket"
+    socket_path = File.join(@work_dir, "tmp", "canary.sock")
+    File.delete(socket_path) if File.exist?(socket_path)
+    server = UNIXServer.new(socket_path)
+    connect = ["/usr/bin/ruby", "--disable-gems", "-rsocket", "-e", "UNIXSocket.new(ARGV[0]).close", socket_path]
+    _output, status = Open3.capture2e(*connect)
+    raise CheckRefused, "the socket canary does not answer outside the sandbox; the check would prove nothing" unless status.success?
+    _output, status = sandboxed(*connect)
+    raise CheckRefused, "the lane sandbox can connect to a Unix socket; refusing to run branch code" if status.success?
+    agent_sockets = Dir.glob("/private/tmp/com.apple.launchd.*/Listeners") + [ENV["SSH_AUTH_SOCK"]].compact
+    agent_sockets.uniq.each do |agent_socket|
+      _output, status = Open3.capture2e({ "SSH_AUTH_SOCK" => agent_socket }, "/usr/bin/sandbox-exec", "-f", @sandbox_profile,
+                                        "/usr/bin/ssh-add", "-l")
+      raise CheckRefused, "the lane sandbox can reach the ssh agent at #{agent_socket}; refusing to run branch code" unless status.exitstatus == 2
+    end
+  ensure
+    server&.close
+    File.delete(socket_path) if socket_path && File.exist?(socket_path)
   end
 
   def read_token
@@ -210,11 +281,10 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
       gh("api", "--paginate", "repos/#{@repo}/pulls/#{candidate[:pull_number]}/files?per_page=100", "--jq", ".[].filename").split("\n")
     else
       base = last_reported_main_sha
-      if base && base != candidate[:sha]
-        JSON.parse(gh("api", "repos/#{@repo}/compare/#{base}...#{candidate[:sha]}")).fetch("files", []).map { |file| file["filename"] }
-      else
-        JSON.parse(gh("api", "repos/#{@repo}/commits/#{candidate[:sha]}")).fetch("files", []).map { |file| file["filename"] }
-      end
+      # With no reported commit to compare against, the commits in between
+      # are unknown, so the lane runs.
+      return nil unless base
+      JSON.parse(gh("api", "repos/#{@repo}/compare/#{base}...#{candidate[:sha]}")).fetch("files", []).map { |file| file["filename"] }
     end
   end
 
@@ -226,8 +296,9 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     end
   end
 
-  def touches_native_ui?(candidate)
-    list_of_changed_paths(candidate).any? do |path|
+  def touches_native_ui?(list_of_paths)
+    return true if list_of_paths.nil?
+    list_of_paths.any? do |path|
       NATIVE_UI_PATHS.any? { |prefix| prefix.end_with?("/") ? path.start_with?(prefix) : path == prefix }
     end
   end
@@ -242,7 +313,8 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
   def check_and_report(candidate)
     sha = candidate[:sha]
     return if already_reported?(sha)
-    unless touches_native_ui?(candidate)
+    list_of_paths = list_of_changed_paths(candidate)
+    unless touches_native_ui?(list_of_paths)
       post_status(sha, "success", "Native UI unchanged; the lane is not needed")
       return
     end
@@ -253,9 +325,11 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     end
     post_status(sha, "pending", "Running make test-latency-macos")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect})")
-    passed, verdict, tables = run_lane(sha)
-    post_status(sha, passed ? "success" : "failure", verdict)
-    comment_tables(candidate[:pull_number], sha, verdict, tables) if candidate[:pull_number]
+    state, verdict, tables = run_lane(sha)
+    gate_files = (list_of_paths || []) & LIST_OF_GATE_FILES
+    verdict = "#{verdict} (this branch edits its own gate files)" unless gate_files.empty?
+    post_status(sha, state, verdict)
+    comment_tables(candidate[:pull_number], sha, verdict, tables, gate_files) if candidate[:pull_number]
     log("#{sha}: #{verdict}")
   rescue StandardError => error
     log("#{sha}: check failed: #{error.class}: #{error.message}")
@@ -266,15 +340,22 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     end
   end
 
+  # The repository stays in WORK/repo, out of the lane's reach; the lane gets
+  # a fresh tree of the commit with no .git. Hooks and fsmonitor are off for
+  # every git command.
   def prepare_checkout(sha)
-    unless Dir.exist?(File.join(@checkout_dir, ".git"))
-      system("git", "clone", "--quiet", "https://github.com/#{@repo}.git", @checkout_dir, exception: true)
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    unless Dir.exist?(File.join(@repo_dir, "objects"))
+      FileUtils.rm_rf(@repo_dir)
+      system(*git, "clone", "--quiet", "--bare", "https://github.com/#{@repo}.git", @repo_dir, exception: true)
     end
-    system("git", "-C", @checkout_dir, "fetch", "--quiet", "origin", sha, exception: true)
-    system("git", "-C", @checkout_dir, "checkout", "--quiet", "--force", "--detach", sha, exception: true)
-    # Keeps the SwiftPM build folders so each run does not rebuild SwiftKit
-    # and its packages from scratch.
-    system("git", "-C", @checkout_dir, "clean", "--quiet", "-fdx", "-e", "/swift/AssetPipelineSwiftKit/.build", "-e", "/build/native/macos/swiftkit", exception: true)
+    system(*git, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true)
+    FileUtils.rm_rf(@checkout_dir)
+    FileUtils.mkdir_p(@checkout_dir)
+    archive, status = Open3.capture2(*git, "-C", @repo_dir, "archive", "--format=tar", sha, binmode: true)
+    raise "git archive #{sha} failed" unless status.success?
+    _output, status = Open3.capture2e("/usr/bin/tar", "-x", "-C", @checkout_dir, stdin_data: archive, binmode: true)
+    raise "unpacking #{sha} failed" unless status.success?
   end
 
   # The branch's code runs in a child with a minimal environment: no token,
@@ -282,6 +363,14 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
   def lane_environment(sha)
     environment = LANE_ENVIRONMENT_NAMES.each_with_object({}) { |name, kept| kept[name] = ENV[name] if ENV[name] }
     environment["PATH"] = "#{File.expand_path("~/.local/bin")}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    environment["LATENCY_SOURCE_COMMIT"] = sha
+    # Private caches: nothing the lane builds is reused by a build outside it.
+    environment["CRYSTAL_CACHE_DIR"] = File.join(@cache_dir, "crystal")
+    environment["XDG_CACHE_HOME"] = @cache_dir
+    environment["CLANG_MODULE_CACHE_PATH"] = File.join(@cache_dir, "clang-modules")
+    # The home folder is closed to the lane, so git (SwiftPM fetches its
+    # packages with it) must not look for a global config there.
+    environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
     environment
   end
 
@@ -297,27 +386,43 @@ LIST_OF_LANE_HOME_PATHS = [".cache", ".swiftpm", "Library/Caches", "Library/Deve
     # its own scratch folder, which the sandbox denies.
     make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{lane_tmp}",
             "make", "-C", @checkout_dir, "test-latency-macos", "LATENCY_OUT=#{File.join(@runs_dir, sha)}",
-            "SWIFT_BUILD_FLAGS=--disable-sandbox --disable-keychain"]
+            "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     pool = File.expand_path("~/.local/bin/cluster-pool")
     return make unless File.executable?(pool)
     [pool, "dispatch", "--on", @host_label, "--no-copy", "--label", "tap-latency #{sha[0, 8]}",
      "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--"] + make
   end
 
+  # SwiftPM's own sandbox cannot nest inside this one, and its keychain,
+  # caches and configuration move into the lane's private cache folder.
+  def swift_build_flags
+    swiftpm = File.join(@cache_dir, "swiftpm")
+    ["--disable-sandbox", "--disable-keychain", "--cache-path", File.join(swiftpm, "cache"),
+     "--config-path", File.join(swiftpm, "configuration"), "--security-path", File.join(swiftpm, "security")]
+  end
+
+  # Success needs both a zero exit and the lane's own PASS line; a run with
+  # no verdict line (a pool timeout, a build failure) is an error, not a
+  # failure of the gates.
   def run_lane(sha)
     log_path = File.join(@log_dir, "#{sha}.lane.log")
     output, status = Open3.capture2e(lane_environment(sha), *lane_command(sha), chdir: @checkout_dir, unsetenv_others: true)
     File.write(log_path, output)
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
-    verdict = "the lane did not finish; see #{log_path} on #{@host_label}" if verdict.empty?
-    tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:") }.join
-    [status.success?, verdict, tables]
+    tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:") }.join
+    return ["error", "the lane did not finish; see #{log_path} on #{@host_label}", tables] if verdict.empty?
+    state = if status.success? && verdict.start_with?("tap-latency lane: PASS") then "success"
+            elsif verdict.start_with?("tap-latency lane: FAIL") then "failure"
+            else "error"
+            end
+    [state, verdict, tables]
   end
 
-  def comment_tables(pull_number, sha, verdict, tables)
-    body = "**#{@context}** at #{sha[0, 12]}: #{verdict}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
+  def comment_tables(pull_number, sha, verdict, tables, gate_files)
+    notice = gate_files.empty? ? "" : "\n\n> [!WARNING]\n> This branch changes its own gate files (#{gate_files.join(", ")}); review those diffs before trusting the verdict."
+    body = "**#{@context}** at #{sha[0, 12]}: #{verdict}#{notice}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
     gh("api", "repos/#{@repo}/issues/#{pull_number}/comments", "-f", "body=#{body}")
   end
 end
 
-exit(CheckTapLatencyForOpenBranches.new(ARGV).perform)
+exit(CheckTapLatencyForOpenBranches.new(ARGV).perform) if $PROGRAM_NAME == __FILE__

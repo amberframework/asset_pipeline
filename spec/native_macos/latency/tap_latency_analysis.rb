@@ -26,7 +26,6 @@ class TapLatencyAnalysis
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
-  MISSING_PRESS_MS = 1000.0
 
   attr_reader :out_dir, :label
 
@@ -34,6 +33,9 @@ class TapLatencyAnalysis
     @out_dir = out_dir
     @label = label
     rows = File.readlines(File.join(out_dir, "rows.txt")).map { |line| line.split.map(&:to_i) }
+    # A row the probe reserved but had not finished writing when it dumped
+    # carries t = 0; it is not a measurement.
+    rows.reject! { |_kind, time, _value| time.to_i <= 0 }
     rows.sort_by! { |row| row[1] }
     @times_by_kind = Hash.new { |hash, kind| hash[kind] = [] }
     rows.each { |kind, time, _value| @times_by_kind[kind] << time }
@@ -107,38 +109,54 @@ class TapLatencyAnalysis
     @actions ||= spans(ACTION_START, ACTION_END)
   end
 
+  # Each click is a mouse-down and a mouse-up. AppKit dispatches events in the
+  # order they were posted, so the k-th dispatch belongs to the k-th post; if
+  # the counts differ, an event was lost and no tap can be trusted. A tap's
+  # action runs while its own mouse-up is handled, so it starts between that
+  # mouse-up's dispatch and the next one; a tap with no action there never
+  # reached the handler. Its pressed pixels appear between its mouse-down and
+  # mouse-up dispatch (the helper stops watching at mouse-up).
   def build_taps
-    times(MOUSE_DOWN_POSTED).each_with_index.map do |down_posted, index|
-      down_dispatched = first_after(MOUSE_DOWN_DISPATCHED, down_posted) or next
-      up_posted = first_after(MOUSE_UP_POSTED, down_posted) or next
-      up_dispatched = first_after(MOUSE_UP_DISPATCHED, up_posted) or next
-      action = actions.find { |start, _| start >= up_dispatched } or next
+    downs_posted = times(MOUSE_DOWN_POSTED)
+    downs_dispatched = times(MOUSE_DOWN_DISPATCHED)
+    ups_posted = times(MOUSE_UP_POSTED)
+    ups_dispatched = times(MOUSE_UP_DISPATCHED)
+    counts = [downs_posted, downs_dispatched, ups_posted, ups_dispatched].map(&:size)
+    return [] unless counts.uniq.size == 1
+    downs_posted.each_index.map do |index|
+      down_posted = downs_posted[index]
+      down_dispatched = downs_dispatched[index]
+      up_posted = ups_posted[index]
+      up_dispatched = ups_dispatched[index]
+      next_up_dispatched = ups_dispatched[index + 1]
+      action = actions.find { |start, _| start >= up_dispatched && (next_up_dispatched.nil? || start < next_up_dispatched) }
+      tap = { "tap" => index + 1, "reached_handler" => !action.nil?,
+              "input_queue_ms" => ms(down_dispatched - down_posted), "mouseup_queue_ms" => ms(up_dispatched - up_posted) }
+      next tap unless action
       press_commit = first_after(ITER_END, down_dispatched)
-      press_pixels = times(PRESS_PIXELS).find { |time| time >= down_dispatched && time < up_posted + 50_000_000 }
+      press_pixels = times(PRESS_PIXELS).find { |time| time >= down_dispatched && time <= up_dispatched }
+      press_pixels_vsync = press_pixels && first_after(VSYNC, press_pixels)
       render_after = first_after(RENDER_END, action[0])
-      next_down = times(MOUSE_DOWN_POSTED).find { |time| time > down_posted }
+      next_down = downs_posted[index + 1]
       render_after = nil if render_after && next_down && render_after > next_down
       final_commit = first_after(ITER_END, [render_after || action[1], action[1]].max)
       first_commit = first_after(ITER_END, action[0])
       first_vsync = first_commit && first_after(VSYNC, first_commit)
       final_vsync = final_commit && first_after(VSYNC, final_commit)
-      press_vsync = press_commit && first_after(VSYNC, press_commit)
-      {
-        "tap" => index + 1,
-        "input_queue_ms" => ms(down_dispatched - down_posted),
+      tap.merge(
         "press_commit_from_dispatch_ms" => press_commit && ms(press_commit - down_dispatched),
-        "press_glass_from_dispatch_ms" => press_vsync && ms(press_vsync - down_dispatched),
         "press_pixels_from_dispatch_ms" => press_pixels && ms(press_pixels - down_dispatched),
         "press_pixels_from_post_ms" => press_pixels && ms(press_pixels - down_posted),
-        "mouseup_queue_ms" => ms(up_dispatched - up_posted),
+        "press_pixels_glass_from_post_ms" => press_pixels_vsync && ms(press_pixels_vsync - down_posted),
         "action_start_after_up_ms" => ms(action[0] - up_posted),
+        "action_start_after_up_dispatch_ms" => ms(action[0] - up_dispatched),
         "action_ms" => ms(action[1] - action[0]),
         "first_change_after_up_ms" => first_vsync && ms(first_vsync - up_posted),
         "final_view_after_up_ms" => final_vsync && ms(final_vsync - up_posted),
-      }
-    end.compact
+      )
+    end
   end
-
+  
   # A stall is a main run-loop pass over 16 ms, split by overlap into
   # collection, render (the asset_pipeline rebuild), synchronous action work,
   # and other (AppKit/SwiftUI layout and commit).
@@ -166,44 +184,49 @@ class TapLatencyAnalysis
   end
 
   def build_summary
-    taps = list_of_taps
+    taps = list_of_taps.select { |tap| tap["reached_handler"] }
     stalls = list_of_stalls
     frame_ms, dropped = dropped_frames
     pick = ->(key) { taps.map { |tap| tap[key] } }
+    p95 = ->(values) { self.class.stat(values).fetch("p95", 0.0) }
     within_budget = ->(key) { taps.count { |tap| (tap[key] || Float::INFINITY) <= FRAME_BUDGET_MS } }
-    # The gate: the pressed look is on screen (the target view's pixels changed)
-    # within 16 ms of the click being posted, so the time a click waits behind a
-    # busy main thread or a collection counts. A tap with no pixel change fails.
+    # The contract: the pressed look is committed (the target button's pixels
+    # changed at the end of a main-thread pass) within 16 ms of the click being
+    # posted. A tap whose pressed look never appeared fails it.
     pressed_within = within_budget.("press_pixels_from_post_ms")
     {
       "label" => label,
       "taps" => taps.size,
+      "taps_posted" => list_of_taps.size,
       "frame_interval_ms" => frame_ms,
       "input_queue_ms" => self.class.stat(pick.("input_queue_ms")),
       "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
-      "press_glass_from_dispatch_ms" => self.class.stat(pick.("press_glass_from_dispatch_ms")),
       "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
       "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),
+      "press_pixels_glass_from_post_ms" => self.class.stat(pick.("press_pixels_glass_from_post_ms")),
       "pressed_within_16ms_taps" => pressed_within,
-      # A tap whose pressed look never appeared counts as 1000 ms here.
-      "pressed_p95_ms" => self.class.stat(taps.map { |tap| tap["press_pixels_from_post_ms"] || MISSING_PRESS_MS }).fetch("p95", 0.0),
-      "pressed_commit_within_16ms_taps" => within_budget.("press_commit_from_dispatch_ms"),
       "pressed_within_16ms_percent" => taps.empty? ? 0.0 : (100.0 * pressed_within / taps.size).round(1),
-      "pressed_on_glass_within_16ms_taps" => within_budget.("press_glass_from_dispatch_ms"),
+      "pressed_on_glass_within_16ms_taps" => within_budget.("press_pixels_glass_from_post_ms"),
+      "pressed_missing_taps" => taps.count { |tap| tap["press_pixels_from_post_ms"].nil? },
+      # p95 over the presses that showed; a press that never showed is counted
+      # by pressed_missing_taps instead.
+      "pressed_p95_ms" => p95.(pick.("press_pixels_from_post_ms")),
+      "pressed_from_dispatch_p95_ms" => p95.(pick.("press_pixels_from_dispatch_ms")),
       "action_start_after_up_ms" => self.class.stat(pick.("action_start_after_up_ms")),
-      "action_start_p95_ms" => self.class.stat(pick.("action_start_after_up_ms")).fetch("p95", 0.0),
+      "action_start_p95_ms" => p95.(pick.("action_start_after_up_ms")),
+      "action_start_from_dispatch_p95_ms" => p95.(pick.("action_start_after_up_dispatch_ms")),
       "action_ms" => self.class.stat(pick.("action_ms")),
       "first_change_after_up_ms" => self.class.stat(pick.("first_change_after_up_ms")),
       "final_view_after_up_ms" => self.class.stat(pick.("final_view_after_up_ms")),
       "render_ms" => self.class.stat(renders.map { |start, finish| ms(finish - start) }),
       "stall_count" => stalls.size,
       "stall_ms" => self.class.stat(stalls.map { |stall| stall["ms"] }),
-      "stall_p95_ms" => self.class.stat(stalls.map { |stall| stall["ms"] }).fetch("p95", 0.0),
+      "stall_p95_ms" => p95.(stalls.map { |stall| stall["ms"] }),
       "longest_stall_ms" => stalls.map { |stall| stall["ms"] }.max || 0.0,
       "stall_cause_totals_ms" => %w[gc_ms render_ms sync_work_ms other_ms].to_h { |key| [key, stalls.sum { |stall| stall[key] }.round(1)] },
       "gc_collections" => collections.size,
       "gc_pause_ms" => self.class.stat(collections.map { |start, finish| ms(finish - start) }),
-      "collection_pause_p95_ms" => self.class.stat(collections.map { |start, finish| ms(finish - start) }).fetch("p95", 0.0),
+      "collection_pause_p95_ms" => p95.(collections.map { |start, finish| ms(finish - start) }),
       "dropped_frames" => dropped,
     }
   end

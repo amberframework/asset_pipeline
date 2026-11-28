@@ -1,0 +1,153 @@
+# Unit tests for the tap-latency analysis and the lane's gates, on rows.txt
+# files built by hand. Standard library only:
+#
+#   /usr/bin/ruby spec/native_macos/latency/tap_latency_analysis_test.rb
+require "minitest/autorun"
+require "tmpdir"
+require "yaml"
+require_relative "tap_latency_analysis"
+require_relative "run_tap_latency_lane"
+
+class TapLatencyAnalysisTest < Minitest::Test
+  ANALYSIS = TapLatencyAnalysis
+  MS = 1_000_000
+
+  # One tap every 300 ms. Within each tap (ms from its click post):
+  # display-link ticks every 16 ms from 0; the mouse-down is dispatched at
+  # `dispatch_ms`, its pass ends 1 ms later, and the pressed pixels show at
+  # dispatch + `pixels_ms`; the mouse-up is posted at 100 and dispatched at
+  # 100 + `dispatch_ms`; the action runs 1 ms after that, for 1 ms.
+  def build_rows(tap_count, dispatch_ms: 2, pixels_ms: 3, skip_action: [], skip_pixels: [], extra_rows: [])
+    rows = []
+    tap_count.times do |index|
+      base = 1_000 * MS + index * 300 * MS
+      (0..18).each { |tick| rows << [ANALYSIS::VSYNC, base + tick * 16 * MS, 0] }
+      down = base + dispatch_ms * MS
+      rows << [ANALYSIS::MOUSE_DOWN_POSTED, base, 0] << [ANALYSIS::MOUSE_DOWN_DISPATCHED, down, 0]
+      rows << [ANALYSIS::ITER_START, down, 0] << [ANALYSIS::ITER_END, down + 1 * MS, 0]
+      rows << [ANALYSIS::PRESS_PIXELS, down + pixels_ms * MS, 0] unless skip_pixels.include?(index)
+      up = base + (100 + dispatch_ms) * MS
+      rows << [ANALYSIS::MOUSE_UP_POSTED, base + 100 * MS, 0] << [ANALYSIS::MOUSE_UP_DISPATCHED, up, 0]
+      unless skip_action.include?(index)
+        rows << [ANALYSIS::ACTION_START, up + 1 * MS, index] << [ANALYSIS::ACTION_END, up + 2 * MS, index + 1]
+      end
+    end
+    rows + extra_rows
+  end
+
+  def analyze(rows)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "rows.txt"), rows.shuffle(random: Random.new(1)).map { |row| row.join(" ") }.join("\n") + "\n")
+      ANALYSIS.new(dir, "test").summary
+    end
+  end
+
+  def test_every_tap_that_fires_is_counted
+    summary = analyze(build_rows(20))
+    assert_equal 20, summary["taps"]
+    assert_equal 0, summary["pressed_missing_taps"]
+    assert_equal 5.0, summary["pressed_p95_ms"]
+    assert_equal 3.0, summary["pressed_from_dispatch_p95_ms"]
+    assert_equal 1.0, summary["action_start_from_dispatch_p95_ms"]
+    assert_equal 100.0, summary["pressed_within_16ms_percent"]
+  end
+
+  def test_a_tap_whose_handler_never_ran_is_not_counted
+    summary = analyze(build_rows(20, skip_action: [7]))
+    assert_equal 19, summary["taps"]
+    assert_equal 20, summary["taps_posted"]
+    # The other taps keep their own actions instead of shifting by one.
+    assert_equal 1.0, summary["action_start_from_dispatch_p95_ms"]
+  end
+
+  def test_a_lost_event_fails_every_tap
+    rows = build_rows(20).reject.with_index { |row, index| row[0] == ANALYSIS::MOUSE_UP_DISPATCHED && index > 50 && index < 80 }
+    assert_equal 0, analyze(rows)["taps"]
+  end
+
+  def test_a_missing_press_is_counted_and_kept_out_of_the_p95
+    summary = analyze(build_rows(20, skip_pixels: [3, 4]))
+    assert_equal 2, summary["pressed_missing_taps"]
+    assert_equal 5.0, summary["pressed_p95_ms"]
+    assert_equal 90.0, summary["pressed_within_16ms_percent"]
+  end
+
+  def test_on_glass_waits_for_the_next_tick
+    # Pixels at 5 ms after the post; the next tick is at 16 ms.
+    summary = analyze(build_rows(4))
+    assert_equal 4, summary["pressed_on_glass_within_16ms_taps"]
+    summary = analyze(build_rows(4, pixels_ms: 15))
+    assert_equal 0, summary["pressed_on_glass_within_16ms_taps"]
+  end
+
+  def test_a_half_written_row_is_ignored
+    summary = analyze(build_rows(4, extra_rows: [[ANALYSIS::GC_START, 0, 0], [ANALYSIS::GC_END, 1_500 * MS, 0]]))
+    assert_equal 0, summary["gc_collections"]
+  end
+end
+
+class TapLatencyGateTest < Minitest::Test
+  def lane(baseline_rows)
+    lane = RunTapLatencyLane.allocate
+    lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
+    lane.instance_variable_set(:@baseline, { "rows" => baseline_rows })
+    lane
+  end
+
+  def summary(overrides = {})
+    { "taps" => 10, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
+      "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
+      "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
+  end
+
+  def row(known_failures = [])
+    { "probe" => { "taps" => 10 }, "known_failures" => known_failures }
+  end
+
+  def statuses(lane, summary, known_failures = [])
+    lane.send(:evaluate_gates, { "r" => row(known_failures) }, { "r" => summary }).to_h { |result| [result[:gate], result[:status]] }
+  end
+
+  BASELINE = { "r" => { "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0, "pressed_p95_ms" => 20.0,
+                        "pressed_within_16ms_percent" => 60.0, "stall_count" => 3 } }.freeze
+
+  def test_a_clean_row_passes
+    assert_equal ["PASS"], statuses(lane(BASELINE), summary).values.uniq
+  end
+
+  def test_a_dropped_tap_fails
+    assert_equal "FAIL", statuses(lane(BASELINE), summary("taps" => 9))["taps_analyzed"]
+  end
+
+  def test_a_slower_pressed_look_fails_the_regression_gate
+    # Baseline 4.0 ms; the band is max(25 %, 3 ms) = 3 ms.
+    assert_equal "PASS", statuses(lane(BASELINE), summary("pressed_from_dispatch_p95_ms" => 7.0))["pressed_from_dispatch_p95_ms"]
+    assert_equal "FAIL", statuses(lane(BASELINE), summary("pressed_from_dispatch_p95_ms" => 7.5))["pressed_from_dispatch_p95_ms"]
+    assert_equal "FAIL", statuses(lane(BASELINE), summary("action_start_from_dispatch_p95_ms" => 4.5))["action_start_from_dispatch_p95_ms"]
+  end
+
+  def test_a_missing_press_fails
+    assert_equal "FAIL", statuses(lane(BASELINE), summary("pressed_missing_taps" => 1))["pressed_missing_taps"]
+  end
+
+  def test_a_reported_known_failure_stays_known
+    known = %w[pressed_within_16ms_percent pressed_p95_ms]
+    result = statuses(lane(BASELINE), summary("pressed_within_16ms_percent" => 10.0, "pressed_p95_ms" => 40.0), known)
+    assert_equal "KNOWN FAIL", result["pressed_within_16ms_percent"]
+    assert_equal "KNOWN FAIL", result["pressed_p95_ms"]
+  end
+
+  def test_a_banded_known_failure_fails_past_its_band
+    # stall_count baseline 3; band max(15 %, 2) = 2.
+    assert_equal "KNOWN FAIL", statuses(lane(BASELINE), summary("stall_count" => 5), ["stall_count"])["stall_count"]
+    assert_equal "FAIL", statuses(lane(BASELINE), summary("stall_count" => 6), ["stall_count"])["stall_count"]
+  end
+
+  def test_a_regression_gate_cannot_be_a_known_failure
+    assert_equal "FAIL", statuses(lane(BASELINE), summary, ["pressed_from_dispatch_p95_ms"])["pressed_from_dispatch_p95_ms"]
+  end
+
+  def test_a_regression_gate_without_a_baseline_fails
+    assert_equal "FAIL", statuses(lane({ "r" => {} }), summary)["pressed_from_dispatch_p95_ms"]
+  end
+end

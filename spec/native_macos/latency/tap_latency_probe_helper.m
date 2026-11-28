@@ -22,6 +22,7 @@
 #include <mach/mach_time.h>
 #include <stdatomic.h>
 #include <pthread.h>
+#include <unistd.h>
 
 enum {
   K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3,
@@ -34,6 +35,8 @@ enum {
 typedef struct { int32_t kind; int32_t pad; uint64_t t; int64_t v; } Row;
 static Row g_rows[CAP];
 static _Atomic uint64_t g_n = 0;
+static _Atomic int g_stopped = 0;  // set by probe_dump; later marks are dropped
+static _Atomic uint64_t g_writing = 0; // marks being written right now
 static mach_timebase_info_data_t g_tb;
 
 uint64_t probe_now_ns(void) {
@@ -41,10 +44,15 @@ uint64_t probe_now_ns(void) {
   return mach_absolute_time() * g_tb.numer / g_tb.denom;
 }
 
+// A row is reserved, then written; probe_dump stops new marks and waits for
+// the ones in flight, so it never prints a half-written row.
 void probe_mark(int32_t kind, int64_t v) {
-  uint64_t i = atomic_fetch_add(&g_n, 1);
-  if (i >= CAP) return;
-  g_rows[i].kind = kind; g_rows[i].t = probe_now_ns(); g_rows[i].v = v;
+  atomic_fetch_add(&g_writing, 1);
+  if (!atomic_load(&g_stopped)) {
+    uint64_t i = atomic_fetch_add(&g_n, 1);
+    if (i < CAP) { g_rows[i].kind = kind; g_rows[i].t = probe_now_ns(); g_rows[i].v = v; }
+  }
+  atomic_fetch_sub(&g_writing, 1);
 }
 
 static NSWindow *g_win;
@@ -213,6 +221,8 @@ void probe_start(int count, double interval_ms, double hold_ms, int watch_pixels
 void probe_reset_rest(void) { g_rest_luma = -1; }
 
 void probe_dump(const char *path) {
+  atomic_store(&g_stopped, 1);
+  while (atomic_load(&g_writing) > 0) usleep(100);
   FILE *f = fopen(path, "w");
   uint64_t n = atomic_load(&g_n); if (n > CAP) n = CAP;
   for (uint64_t i = 0; i < n; i++) fprintf(f, "%d %llu %lld\n", g_rows[i].kind, g_rows[i].t, g_rows[i].v);

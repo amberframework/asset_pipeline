@@ -30,6 +30,8 @@ on:
       - "swift/**"
       - "spec/native_macos/latency/**"
       - "Makefile"
+      - "scripts/build_native_bridge.rb"
+      - "scripts/check_tap_latency_for_open_branches.rb"
       - ".github/workflows/tap-latency-macos.yml"
   push:
     branches:
@@ -42,6 +44,8 @@ on:
       - "swift/**"
       - "spec/native_macos/latency/**"
       - "Makefile"
+      - "scripts/build_native_bridge.rb"
+      - "scripts/check_tap_latency_for_open_branches.rb"
       - ".github/workflows/tap-latency-macos.yml"
 
 permissions:
@@ -80,6 +84,9 @@ jobs:
           installed="$(brew list --versions agent-crystal)"
           echo "$installed"
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
+          # The formula's dependencies come from the runner image's homebrew-core;
+          # record exactly which versions this run used.
+          brew deps --installed agent-crystal | xargs brew list --versions
 
       - name: Describe the runner
         run: |

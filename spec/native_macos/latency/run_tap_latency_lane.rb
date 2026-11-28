@@ -16,6 +16,7 @@ require "yaml"
 require "optparse"
 require "fileutils"
 require "time"
+require "digest"
 require_relative "tap_latency_analysis"
 
 class RunTapLatencyLane
@@ -25,12 +26,15 @@ class RunTapLatencyLane
 
   GATE_LABELS = {
     "taps_analyzed" => "taps that reached the handler",
-    "pressed_within_16ms_percent" => "pressed look on screen within 16 ms of the click (% of taps)",
-    "pressed_p95_ms" => "pressed look after the click, p95 (ms)",
+    "pressed_within_16ms_percent" => "pressed look committed within 16 ms of the click (% of taps)",
+    "pressed_p95_ms" => "pressed look committed after the click, p95 (ms)",
+    "pressed_missing_taps" => "taps whose pressed look never appeared",
+    "pressed_from_dispatch_p95_ms" => "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+    "action_start_p95_ms" => "action start after mouse-up, p95 (ms)",
+    "action_start_from_dispatch_p95_ms" => "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
     "stall_count" => "main-thread stalls over 16 ms",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
     "collection_pause_p95_ms" => "collection pause, p95 (ms)",
-    "action_start_p95_ms" => "action start after mouse-up, p95 (ms)",
   }.freeze
 
   def initialize(argv)
@@ -56,6 +60,11 @@ class RunTapLatencyLane
 
   def perform
     FileUtils.mkdir_p(@out_dir)
+    # The probe's hash names exactly what was measured (the SwiftKit and bridge
+    # archives are linked into it), so a stale build shows up in the log.
+    probe_sha256 = Digest::SHA256.file(@probe_path).hexdigest
+    File.write(File.join(@out_dir, "probe.sha256"), "#{probe_sha256}  #{@probe_path}\n")
+    puts "probe sha256: #{probe_sha256}"
     rows = @thresholds.fetch("rows")
     rows = rows.select { |name, _| @list_of_selected_rows.include?(name) } if @list_of_selected_rows
     return record_baseline(rows) if @records_baseline
@@ -199,8 +208,9 @@ class RunTapLatencyLane
 
   # The MEASUREMENTS.md table: times in ms, p50 / p95 / max.
   def measurements_table(rows, summaries)
-    header = ["Row (taps)", "Click waits for the app", "Pressed look after click (pixels)", "Pressed look within 16 ms", "Pressed commit after click arrives",
-              "Action start after mouse-up", "First visible change after mouse-up", "Final view after mouse-up",
+    header = ["Row (taps)", "Click waits for the app", "Pressed look committed after click", "Committed within 16 ms", "On glass within 16 ms",
+              "Pressed look never appeared", "Pressed look after dispatch", "Action start after mouse-up", "Action start after mouse-up dispatch",
+              "First visible change after mouse-up", "Final view after mouse-up",
               "Main-thread stalls > 16 ms (count; p50 / p95 / max)", "Collections (count; pause p50 / p95 / max)", "Dropped frames"]
     lines = ["| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
     rows.each do |name, row|
@@ -214,18 +224,31 @@ class RunTapLatencyLane
       stall_text = stall.empty? ? "0" : "#{summary["stall_count"]}; #{triple(stall)}"
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
-      lines << "| #{name}: #{row["description"]} (#{taps}) | #{triple(summary["input_queue_ms"])} | #{triple(summary["press_pixels_from_post_ms"])} | " \
-               "#{summary["pressed_within_16ms_taps"]} of #{taps} | #{triple(summary["press_commit_from_dispatch_ms"])} | " \
-               "#{triple(summary["action_start_after_up_ms"])} | #{triple(summary["first_change_after_up_ms"])} | " \
-               "#{triple(summary["final_view_after_up_ms"])} | #{stall_text} | #{gc_text} | #{summary["dropped_frames"]} |"
+      cells = [
+        "#{name}: #{row["description"]} (#{taps})", triple(summary["input_queue_ms"]), triple(summary["press_pixels_from_post_ms"]),
+        "#{summary["pressed_within_16ms_taps"]} of #{taps}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{taps}",
+        summary["pressed_missing_taps"], triple(summary["press_pixels_from_dispatch_ms"]), triple(summary["action_start_after_up_ms"]),
+        format_value(summary["action_start_from_dispatch_p95_ms"]) + " (p95)", triple(summary["first_change_after_up_ms"]),
+        triple(summary["final_view_after_up_ms"]), stall_text, gc_text, summary["dropped_frames"],
+      ]
+      lines << "| #{cells.join(" | ")} |"
     end
     lines.join("\n")
   end
-
+  
   def baseline
     @baseline ||= File.exist?(@baseline_path) ? JSON.parse(File.read(@baseline_path)) : { "rows" => {} }
   end
 
+  # Three kinds of gate (thresholds.yml):
+  #   contract     at_least / at_most; a known failure stays green while it is
+  #                no worse than baseline + tolerance
+  #   reported     contract gates marked report_while_known: while the row is a
+  #                known failure the value is reported, not banded; once it
+  #                passes, the mark comes off and the gate is hard
+  #   regression   regression: true; never a known failure, always compared
+  #                with the row's baseline + tolerance, so a slower tap fails
+  #                even when the row meets the contract
   def evaluate_gates(rows, summaries)
     gates = @thresholds.fetch("gates")
     tolerances = @thresholds.fetch("tolerance")
@@ -240,6 +263,9 @@ class RunTapLatencyLane
                       reason: "only #{summary["taps"]} of #{planned_taps} planned taps reached the handler" }
       [taps_result] + gates.map do |metric, rule|
         measured = summary.fetch(metric)
+        if rule["regression"]
+          next evaluate_regression(name, metric, measured, tolerances.fetch(metric), known_failures)
+        end
         higher_is_better = rule.key?("at_least")
         limit = higher_is_better ? rule["at_least"] : rule["at_most"]
         passes = higher_is_better ? measured >= limit : measured <= limit
@@ -250,6 +276,8 @@ class RunTapLatencyLane
             result.merge(status: "FAIL", reason: "known failure has no baseline value in baseline.json")
           elsif passes
             result.merge(status: "NOW PASSES", baseline: baseline_value)
+          elsif rule["report_while_known"]
+            result.merge(status: "KNOWN FAIL", baseline: baseline_value, reason: "reported while known")
           else
             tolerance = tolerances.fetch(metric)
             slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
@@ -265,7 +293,20 @@ class RunTapLatencyLane
       end
     end
   end
-
+  
+  def evaluate_regression(name, metric, measured, tolerance, known_failures)
+    result = { row: name, gate: metric, measured: measured, higher_is_better: false, regression: true }
+    if known_failures.include?(metric)
+      return result.merge(status: "FAIL", reason: "a regression gate cannot be a known failure (thresholds.yml)")
+    end
+    baseline_value = baseline.dig("rows", name, metric)
+    return result.merge(status: "FAIL", reason: "regression gate has no baseline value in baseline.json") if baseline_value.nil?
+    slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
+    ceiling = baseline_value + slack
+    result.merge(status: measured <= ceiling ? "PASS" : "FAIL", baseline: baseline_value, ceiling: ceiling, limit: ceiling,
+                 reason: "slower than the baseline #{format_value(baseline_value)} (allowed <= #{format_value(ceiling.round(2))})")
+  end
+  
   def gate_table(results)
     header = ["Row", "Gate", "Limit", "Measured", "Baseline", "Allowed while known", "Status"]
     lines = ["| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
@@ -332,4 +373,4 @@ class RunTapLatencyLane
   end
 end
 
-exit(RunTapLatencyLane.new(ARGV).perform)
+exit(RunTapLatencyLane.new(ARGV).perform) if $PROGRAM_NAME == __FILE__
