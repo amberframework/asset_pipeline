@@ -26,21 +26,30 @@ module UI
     # `CFBundleName` (the process name outside a bundle). `run` returns once
     # the window closes or the user quits: 0 after a normal close or quit,
     # 1 when the root view could not be rendered, 2 when called off the main
-    # thread.
+    # thread, 3 when a host is already running.
     #
     # iOS: the root view fills the scene's window, inside the safe area.
-    # `run` does not return. The app's Info.plist needs a
-    # `UIApplicationSceneManifest` dictionary; the host supplies the scene
-    # configuration.
+    # `run` does not return. The block runs once; when iOS reconnects the
+    # scene, the same root view moves into the new window. Give the app's
+    # Info.plist a `UIApplicationSceneManifest` dictionary; the host supplies
+    # the scene configuration.
     #
-    # `will_terminate` runs exactly once before the app quits: on macOS after
-    # a close, Cmd-Q, a Dock quit, SIGTERM, SIGINT or SIGHUP, before `run`
-    # returns; on a logout, restart or shutdown (and when iOS terminates the
-    # app), just before the process exits through `exit`, which runs at_exit
-    # handlers and flushes the log.
+    # `will_terminate` runs exactly once. On macOS it runs after a close,
+    # Cmd-Q, a Dock quit, SIGTERM, SIGINT or SIGHUP, before `run` returns; on
+    # a logout, restart or shutdown it runs just before the process exits
+    # through `exit`, which runs at_exit handlers and flushes the log. On iOS
+    # it runs only when the system delivers `applicationWillTerminate:`, which
+    # it usually skips for a suspended app, so save state as the app goes to
+    # the background.
     #
-    # Every callback, the block included, runs on the main thread inside the
-    # platform run loop, so keep it short: start slow work elsewhere.
+    # Threads and fibers: every callback, the block and button actions
+    # included, runs on the main thread inside the platform run loop. While
+    # the loop runs, the default execution context (where `spawn` puts fibers
+    # and where the `Log` dispatcher writes) does not get a turn, so keep each
+    # callback short and run slow work in its own execution context, such as
+    # `Fiber::ExecutionContext::Parallel.new("ui-work", 4)`, handing results
+    # back to the main thread. The host writes its own failures to the
+    # platform log (NSLog) as well, so they show even while the loop runs.
     #
     # ```
     # exit UI::App.run(will_terminate: -> { Drafts.save_all }) { Drafts::MainView.new.build }

@@ -15,13 +15,15 @@
 //   runs the app's shutdown and ends the process through Crystal's `exit`
 //   (at_exit handlers, log flush), so the system quit goes ahead.
 // Returns 0 after a normal close or quit, 1 when Crystal could not render the
-// root view, and 2 when called off the main thread.
+// root view, 2 when called off the main thread and 3 when already running.
 //
 // iOS: UIApplicationMain with an app delegate and a UIWindowScene delegate,
 // both classes made at run time. The scene delegate makes the window when
 // the scene connects. `applicationWillTerminate:` calls the system-quit
-// callback. UIApplicationMain does not return; the function returns 2 only
-// when called off the main thread. The app's Info.plist must carry a
+// callback; iOS usually ends a suspended app without that call, so state
+// belongs in a save made when the scene enters the background (a later
+// phase adds that hook). UIApplicationMain does not return; the function
+// returns 2 only when called off the main thread. The app's Info.plist must carry a
 // `UIApplicationSceneManifest` dictionary; the app delegate supplies the
 // scene configuration.
 //
@@ -29,6 +31,7 @@
 // libasset_pipeline_bridge.a by scripts/build_native_bridge.rb.
 
 #include <TargetConditionals.h>
+#import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
 typedef void *(*ap_app_host_build_root_view_t)(void *context);
@@ -38,11 +41,20 @@ enum {
     AP_APP_HOST_OK = 0,
     AP_APP_HOST_NO_ROOT_VIEW = 1,
     AP_APP_HOST_NOT_ON_MAIN_THREAD = 2,
+    AP_APP_HOST_ALREADY_RUNNING = 3,
 };
 
 static ap_app_host_build_root_view_t ap_app_host_build_root_view = NULL;
 static ap_app_host_system_quit_t ap_app_host_system_quit = NULL;
 static void *ap_app_host_context = NULL;
+// True from the start of ap_app_host_run until it returns (on iOS, for good).
+static int ap_app_host_running = 0;
+
+// Writes a host failure to the platform log at once (Crystal's Log dispatcher
+// does not run while the run loop holds the main thread).
+void ap_app_host_log_failure(const char *message) {
+    NSLog(@"UI::App.run: %s", message ? message : "(no message)");
+}
 
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
@@ -164,6 +176,8 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
                     ap_app_host_system_quit_t system_quit, void *context) {
     (void)argc; (void)argv;
     if (![NSThread isMainThread]) return AP_APP_HOST_NOT_ON_MAIN_THREAD;
+    if (ap_app_host_running) return AP_APP_HOST_ALREADY_RUNNING;
+    ap_app_host_running = 1;
 
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     NSString *window_title = ap_app_host_title(title);
@@ -255,6 +269,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     ap_app_host_system_quit = NULL;
     ap_app_host_context = NULL;
     [pool drain];
+    ap_app_host_running = 0;
     return exit_code;
 }
 
@@ -278,7 +293,9 @@ static UIWindow *ap_app_host_scene_window(id self, SEL _cmd) {
 }
 
 // -[UISceneDelegate scene:willConnectToSession:options:] makes the window,
-// asks Crystal for the root view and shows it inside the safe area.
+// asks Crystal for the root view and shows it inside the safe area. After a
+// scene reconnects, Crystal hands back the same root view, which moves into
+// the new window.
 static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
                                            UISceneSession *session, UISceneConnectionOptions *options) {
     (void)self; (void)_cmd; (void)session; (void)options;
@@ -299,6 +316,22 @@ static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
             [root.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
             [root.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
             [root.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
+        ]];
+    } else {
+        // Crystal logged the failure; say so on screen too, so a developer sees it.
+        ap_app_host_log_failure("the root view could not be rendered");
+        UILabel *label = [[[UILabel alloc] init] autorelease];
+        label.text = @"The app's view could not be shown. See the log.";
+        label.numberOfLines = 0;
+        label.textAlignment = NSTextAlignmentCenter;
+        label.textColor = [UIColor secondaryLabelColor];
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [controller.view addSubview:label];
+        UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [label.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+            [label.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+            [label.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
         ]];
     }
     ap_app_host_set_window(window);
@@ -357,6 +390,8 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     // iOS windows fill their scene; the title and size are macOS-only.
     (void)title; (void)width; (void)height;
     if (![NSThread isMainThread]) return AP_APP_HOST_NOT_ON_MAIN_THREAD;
+    if (ap_app_host_running) return AP_APP_HOST_ALREADY_RUNNING;
+    ap_app_host_running = 1;
 
     ap_app_host_build_root_view = build_root_view;
     ap_app_host_system_quit = system_quit;

@@ -12,9 +12,10 @@
     class AppHost
       Log = ::Log.for(self)
 
-      # Exit codes `ap_app_host_run` returns.
-      NO_ROOT_VIEW       = 1
+      # Exit codes `run` returns besides 0 (a normal close or quit) and 1 (no
+      # root view). `ap_app_host_run` returns the first.
       NOT_ON_MAIN_THREAD = 2
+      ALREADY_RUNNING    = 3
 
       # From app_host.o in libasset_pipeline_bridge.a.
       @[Link(framework: {{ flag?(:macos) ? "AppKit" : "UIKit" }})]
@@ -27,6 +28,12 @@
                             width : LibC::Double, height : LibC::Double,
                             build_root_view : BuildRootView, system_quit : SystemQuit,
                             context : Void*) : LibC::Int
+
+        # Writes `message` to the platform log (NSLog) at once. The host uses it
+        # for its own failures, because Crystal's `Log` dispatcher runs in the
+        # default execution context, which waits while the run loop holds the
+        # main thread.
+        fun ap_app_host_log_failure(message : LibC::Char*) : Nil
       end
 
       # The running host. This class variable is the garbage collector's root
@@ -35,22 +42,39 @@
       @@running_host : AppHost? = nil
 
       # Runs the native host with `host` until the run loop stops. On iOS the
-      # run loop never returns.
+      # run loop never returns. A second call while a host runs (from inside a
+      # callback, say) returns `ALREADY_RUNNING` and changes nothing.
       def self.run(host : AppHost, title : String?, width : Float64, height : Float64) : Int32
+        if @@running_host
+          report_failure("UI::App.run is already running; call it once, from the app's entry file")
+          return ALREADY_RUNNING
+        end
+
         @@running_host = host
-        exit_code = LibAppHost.ap_app_host_run(
-          ARGC_UNSAFE, ARGV_UNSAFE,
-          title ? title.to_unsafe : Pointer(LibC::Char).null,
-          width, height,
-          ->(context : Void*) { Box(AppHost).unbox(context).render_root_view },
-          ->(context : Void*) { Box(AppHost).unbox(context).finish_for_system_quit },
-          Box.box(host)
-        )
-        Log.error { "UI::App.run must be called on the main thread" } if exit_code == NOT_ON_MAIN_THREAD
-        host.finish
-        exit_code
-      ensure
-        @@running_host = nil
+        begin
+          exit_code = LibAppHost.ap_app_host_run(
+            ARGC_UNSAFE, ARGV_UNSAFE,
+            title ? title.to_unsafe : Pointer(LibC::Char).null,
+            width, height,
+            ->(context : Void*) { Box(AppHost).unbox(context).render_root_view },
+            ->(context : Void*) { Box(AppHost).unbox(context).finish_for_system_quit },
+            Box.box(host)
+          )
+          report_failure("UI::App.run must be called on the main thread") if exit_code == NOT_ON_MAIN_THREAD
+          host.finish
+          exit_code
+        ensure
+          @@running_host = nil
+        end
+      end
+
+      # Logs a host failure through `Log` and, right away, through the platform
+      # log, so it is visible while the run loop holds the main thread (on iOS,
+      # for the life of the app).
+      protected def self.report_failure(message : String, error : Exception? = nil) : Nil
+        Log.error(exception: error) { message }
+        detail = error ? "#{message}: #{error.message}" : message
+        LibAppHost.ap_app_host_log_failure(detail)
       end
 
       {% if flag?(:ios) %}
@@ -64,22 +88,29 @@
       def initialize(@build_view : -> UI::View, @will_terminate : -> Nil)
       end
 
-      # Called by the native host once it has made the window. An exception
-      # must not unwind through the Objective-C frames, so a failure is logged
-      # and reported as a null view, which makes `run` return 1.
+      # Called by the native host once it has made the window (on iOS, each
+      # time a scene connects). The app's block runs once: a later call hands
+      # back the same root view, which the host moves into the new window. An
+      # exception must not unwind through the Objective-C frames, so a failure
+      # is logged and reported as a null view, which makes `run` return 1 on
+      # macOS.
       def render_root_view : Void*
+        if existing_root_view = @root_view
+          return existing_root_view.handle.ptr!
+        end
+
         renderer = new_renderer
         root_view = renderer.render(@build_view.call)
         @renderer = renderer
         @root_view = root_view
         root_view.handle.ptr!
       rescue error
-        Log.error(exception: error) { "Could not render the root view" }
+        AppHost.report_failure("Could not render the root view", error)
         Pointer(Void).null
       end
 
       # Called by the native host on a logout, restart or shutdown (macOS) or
-      # when the system terminates the app (iOS): runs the app's shutdown,
+      # when iOS delivers `applicationWillTerminate:`: runs the app's shutdown,
       # then ends the process through Crystal's `exit` so at_exit handlers run
       # and the log is flushed. It does not return.
       def finish_for_system_quit : Nil
@@ -94,14 +125,17 @@
         @finished = true
         @will_terminate.call
       rescue error
-        Log.error(exception: error) { "The app's will_terminate callback failed" }
+        AppHost.report_failure("The app's will_terminate callback failed", error)
       end
 
       private def new_renderer
         {% if flag?(:ios) %}
           UI::UIKit::Renderer.new
         {% else %}
-          UI::AppKit::Renderer.new
+          renderer = UI::AppKit::Renderer.new
+          # The window paints its own appearance-following background (#40).
+          renderer.renders_for_a_live_window = true
+          renderer
         {% end %}
       end
     end

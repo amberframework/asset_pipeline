@@ -1,0 +1,105 @@
+# A small app for spec/native_macos/app_host_spec.cr: it runs `UI::App.run`
+# and writes one line to a markers file at each step the spec checks, so a
+# quit path that ends the process early, or never ends it, shows up in the
+# spec as a wrong exit status, a missing line or a timeout.
+#
+#   app_host_fixture MODE MARKERS_PATH
+#
+# Modes:
+#   wait           runs until the spec ends it (a signal or an Apple event)
+#   close          closes the window once the run loop runs
+#   quit           sends -[NSApplication terminate:] (Cmd-Q, Quit in the menu)
+#   fail_render    the view block raises
+#   fail_shutdown  will_terminate raises
+#   nested         calls UI::App.run again from inside the run loop, then quits
+require "../../../src/ui"
+
+# macOS only: the spec builds this file with -Dmacos.
+{% if flag?(:macos) %}
+  lib LibAppHostFixture
+    $_dispatch_main_q : UInt8
+    fun dispatch_async_f(queue : Void*, context : Void*, work : Void* -> Void)
+  end
+
+  module AppHostFixture
+    alias Bridge = UI::AppKit::LibObjCBridge
+
+    MODE    = ARGV[0]
+    MARKERS = ARGV[1]
+
+    # Boxed work queued with `on_main_queue`, kept reachable for the garbage
+    # collector while only the main queue holds it.
+    @@queued_work = [] of Void*
+
+    def self.mark(line : String) : Nil
+      File.write(MARKERS, "#{line}\n", mode: "a")
+    end
+
+    # Runs `work` on the main queue, once the host's run loop is running.
+    def self.on_main_queue(&work : -> Nil) : Nil
+      boxed_work = Box.box(work)
+      @@queued_work << boxed_work
+      LibAppHostFixture.dispatch_async_f(pointerof(LibAppHostFixture._dispatch_main_q).as(Void*), boxed_work,
+        ->(context : Void*) { Box(Proc(Nil)).unbox(context).call })
+    end
+
+    def self.send(receiver : Void*, selector : String) : Void*
+      Bridge.objc_send(receiver, Bridge.sel_registerName(selector))
+    end
+
+    def self.send_with_nil(receiver : Void*, selector : String) : Nil
+      Bridge.objc_send_id(receiver, Bridge.sel_registerName(selector), Pointer(Void).null)
+    end
+
+    def self.shared_application : Void*
+      send(Bridge.objc_getClass("NSApplication"), "sharedApplication")
+    end
+
+    # The app's window titled `title`, or a null pointer.
+    def self.window_titled(title : String) : Void*
+      windows = send(send(shared_application, "windows"), "objectEnumerator")
+      while !(window = send(windows, "nextObject")).null?
+        window_title = String.new(send(send(window, "title"), "UTF8String").as(UInt8*))
+        return window if window_title == title
+      end
+      Pointer(Void).null
+    end
+
+    def self.root_view : UI::View
+      raise "the view could not be built" if MODE == "fail_render"
+
+      on_main_queue do
+        mark("ready")
+        case MODE
+        when "close"
+          window = window_titled("App host fixture")
+          mark(window.null? ? "window missing" : "window found")
+          send_with_nil(window, "performClose:") unless window.null?
+        when "quit", "fail_shutdown"
+          send_with_nil(shared_application, "terminate:")
+        when "nested"
+          nested_exit_code = UI::App.run(title: "Nested") { UI::Label.new("nested") }
+          mark("nested run returned #{nested_exit_code}")
+          send_with_nil(shared_application, "terminate:")
+        end
+      end
+
+      stack = UI::VStack.new(spacing: 12.0)
+      stack << UI::Label.new("App host fixture")
+      stack
+    end
+
+    def self.will_terminate : Nil
+      mark("will_terminate")
+      raise "shutdown failed" if MODE == "fail_shutdown"
+    end
+  end
+
+  at_exit { AppHostFixture.mark("at_exit") }
+
+  exit_code = UI::App.run(title: "App host fixture", will_terminate: -> { AppHostFixture.will_terminate }) do
+    AppHostFixture.root_view
+  end
+  AppHostFixture.mark("run returned #{exit_code}")
+  exit exit_code
+{% end %}
