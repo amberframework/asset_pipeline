@@ -1,0 +1,101 @@
+# Gates for the macOS tap-latency lane (`make test-latency-macos`).
+#
+# The contract (PLAN phase 0 and phase 1, Seth's ruling of 2026-11-28): on
+# touch-down the control commits its pressed look at once, and the main thread
+# never pauses for an action or a garbage collection. "Committed" means the
+# end of the main-thread pass after which the button's pixels differ from its
+# look just before the press (Core Animation's commit); the look reaches the
+# glass on the next display refresh, about one frame later, which the lane
+# prints as its own column.
+#
+# Three kinds of gate (run_tap_latency_lane.rb, evaluate_gates):
+#
+#   contract    at_least / at_most. A row may mark one as a known failure:
+#               today's code crosses it, and the lane stays green while the
+#               value is no worse than the row's baseline plus the tolerance
+#               below. A known failure that starts passing is reported so its
+#               mark can be removed.
+#   reported    contract gates with report_while_known: the click-relative
+#               measures, which carry the idle dispatch wait (README). While a
+#               row is a known failure on one, the value is printed, not
+#               banded; once the row passes, the mark comes off and the gate is
+#               hard. Regressions are caught by the regression gates instead.
+#   regression  regression: true. Never a known failure. Always compared with
+#               the row's baseline plus the tolerance, so a tap that gets
+#               slower fails even on a row that meets the contract. These are
+#               measured from AppKit's dispatch, which carries no idle wait and
+#               repeats within a few percent from run to run.
+#
+# Every row also has a count gate that is never a known failure: every planned
+# tap must reach the handler.
+#
+#   pressed_within_16ms_percent        share of taps whose pressed look was
+#                                      committed within 16 ms of the click post
+#                                      (a press that never appeared fails)
+#   pressed_p95_ms                     p95, click post to pressed look, over the
+#                                      presses that appeared
+#   action_start_p95_ms                p95, mouse-up post to the Crystal action
+#   pressed_missing_taps               taps whose pressed look never appeared
+#   pressed_from_dispatch_p95_ms       p95, AppKit's mouse-down dispatch to the
+#                                      pressed look
+#   action_start_from_dispatch_p95_ms  p95, AppKit's mouse-up dispatch to the
+#                                      Crystal action
+#   input_queue_p50_ms                 p50, click post to AppKit's dispatch: the
+#                                      wait the two gates above leave out; p50,
+#                                      because the idle wait spreads 0 to 17 ms
+#   input_queue_mean_ms                mean of the same wait: main-thread work
+#                                      that holds clicks for part of every
+#                                      frame raises it while the p50 may not move
+#   stall_count / stall_p95_ms         main-thread passes longer than 16 ms, and
+#                                      their p95 length (0 when there are none)
+#   collection_pause_p95_ms            p95 garbage-collection pause; Boehm stops
+#                                      the world, so this is a main-thread pause
+
+tolerance:
+  # Contract known failures regress when worse than
+  #   baseline + max(baseline * relative, absolute)
+  # (for at_least gates: baseline - max(baseline * relative, absolute)).
+  # Regression gates fail above the same ceiling.
+  pressed_missing_taps: { relative: 0.25, absolute: 2 }
+  pressed_from_dispatch_p95_ms: { relative: 0.25, absolute: 3.0 }
+  action_start_from_dispatch_p95_ms: { relative: 0.25, absolute: 3.0 }
+  input_queue_p50_ms: { relative: 0.25, absolute: 4.0 }
+  input_queue_mean_ms: { relative: 0.15, absolute: 2.0 }
+  stall_count: { relative: 0.15, absolute: 2 }
+  stall_p95_ms: { relative: 0.25, absolute: 8.0 }
+  collection_pause_p95_ms: { relative: 0.25, absolute: 5.0 }
+
+gates:
+  pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
+  pressed_p95_ms: { at_most: 16.0, report_while_known: true }
+  action_start_p95_ms: { at_most: 16.0, report_while_known: true }
+  pressed_missing_taps: { at_most: 0 }
+  pressed_from_dispatch_p95_ms: { regression: true }
+  action_start_from_dispatch_p95_ms: { regression: true }
+  input_queue_p50_ms: { regression: true }
+  input_queue_mean_ms: { regression: true }
+  stall_count: { at_most: 0 }
+  stall_p95_ms: { at_most: 16.0 }
+  collection_pause_p95_ms: { at_most: 16.0 }
+
+rows:
+  press:
+    description: "UI::Button, handler does nothing, 40-row screen"
+    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
+  rerender:
+    description: "Tap rebuilds the 40-row screen"
+    probe: { scenario: rerender, rows: 40, taps: 30, interval_ms: 600 }
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
+  rerender_rapid:
+    description: "Taps every 0.35 s on the 40-row screen"
+    probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, pressed_missing_taps, stall_count, stall_p95_ms]
+  slow:
+    description: "Action makes a 1 s blocking call, then rebuilds"
+    probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
+  gc:
+    description: "No rebuild; 230 MB retained, a background thread allocates"
+    probe: { scenario: gc, rows: 40, taps: 100, interval_ms: 300, retain: 40000 }
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, collection_pause_p95_ms]

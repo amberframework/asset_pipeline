@@ -1,6 +1,7 @@
 # build_native_bridge.rb: builds asset_pipeline's Apple bridge for one platform.
 #
 #   /usr/bin/ruby scripts/build_native_bridge.rb --platform macos --minimum-os 26.0 --output DIR [--swiftkit]
+#     [--swift-build-flags "FLAGS"]
 #
 # Platforms: macos, ios-simulator, ios.
 #
@@ -33,13 +34,14 @@ PLATFORMS = {
   "ios"           => {sdk: "iphoneos", triple: ->(min) { "arm64-apple-ios#{min}" }},
 }
 
-options = {swiftkit: false}
+options = {swiftkit: false, swift_build_flags: []}
 parser = OptionParser.new do |opts|
   opts.banner = "usage: build_native_bridge.rb --platform NAME --minimum-os VERSION --output DIR [--swiftkit]"
   opts.on("--platform NAME", PLATFORMS.keys, "one of: #{PLATFORMS.keys.join(", ")}") { |value| options[:platform] = value }
   opts.on("--minimum-os VERSION", /\A\d+\.\d+\z/, "minimum OS version, for example 26.0") { |value| options[:minimum_os] = value }
   opts.on("--output DIR", "directory for the objects and archives") { |value| options[:output] = File.expand_path(value) }
   opts.on("--swiftkit", "also build AssetPipelineSwiftKit") { options[:swiftkit] = true }
+  opts.on("--swift-build-flags FLAGS", "extra swift build flags, space-separated (the tap-latency status check passes --disable-sandbox --disable-keychain)") { |value| options[:swift_build_flags] = value.split }
 end
 
 begin
@@ -90,7 +92,7 @@ if options[:swiftkit]
   # manifest build at the target SDK instead of the host.
   swift_build = ["swift", "build", "-c", "release", "--force-resolved-versions",
                  "--package-path", SWIFTKIT_PACKAGE, "--scratch-path", File.join(output, "swiftkit"),
-                 "--triple", triple, "--sdk", sdk_path]
+                 "--triple", triple, "--sdk", sdk_path, *options[:swift_build_flags]]
   run(*swift_build)
   bin_path = run(*swift_build, "--show-bin-path").strip
   built = File.join(bin_path, SWIFTKIT_ARCHIVE_NAME)

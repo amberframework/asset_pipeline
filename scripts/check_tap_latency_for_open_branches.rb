@@ -1,0 +1,774 @@
+# Runs the macOS tap-latency lane on our own Mac and reports the result to
+# GitHub as a commit status, for every pull request branch and every push to
+# main that touches the native UI.
+#
+# Why not a GitHub Actions runner: the repository is public, and a
+# self-hosted runner on a public repository would run workflows edited in a
+# fork pull request on our Mac. This check only tests branches of the
+# repository itself (pushing one already needs write access), from a copy of
+# this script deployed from main, and it needs the Mac's logged-in GUI
+# session, which a LaunchAgent in that session has.
+#
+# What the branch code can reach: the lane runs the branch's own Makefile,
+# Ruby and probe, and it must run in the logged-in console session (a second
+# user's background session gets no display-link ticks). So the poster and
+# the lane are kept apart:
+#   * The poster (this script, deployed from main) holds one credential, a
+#     fine-grained GitHub token limited to this repository (commit statuses
+#     and pull requests read and write, contents and metadata read-only), in
+#     WORK/secrets/github_token, mode 600. A person who can push a branch
+#     already has more than it grants. The poster calls the GitHub API from
+#     its own Ruby with the token held in memory only: no child process gets
+#     it in its arguments or environment, where another process of the same
+#     user could read it.
+#   * The lane runs as a child process with a minimal environment under
+#     sandbox-exec. The profile, written by this script, denies every file
+#     write outside /dev and the lane's own folders in WORK (a fresh source
+#     tree for the commit with no .git, the run output, a temp folder and a
+#     build cache that starts empty for every run), every read in the home
+#     folder outside them, every preferences write and every preferences read
+#     outside the global and Apple domains, launching programs through
+#     LaunchServices or Apple events, the pasteboard, every Unix socket but
+#     DNS (so no ssh or gpg agent) and the keychain. The git repository lives
+#     in WORK/repo, which the lane cannot touch, and git runs with hooks,
+#     fsmonitor and credential helpers off.
+#   * Before and after every lane run, the poster kills every process still
+#     running in the lane sandbox, so nothing the branch leaves behind can
+#     watch the poster or change the next commit's run.
+#   * Every pass first proves all of this with canaries it creates: sandboxed
+#     reads of a file in the home folder and in WORK/secrets, of the token,
+#     the gh login and the ssh keys; writes into WORK/repo, ~/.cache, the
+#     shared temp folders, /Users/Shared, /opt/homebrew/bin, /usr/local/bin
+#     and /Applications; a preferences write; an `open` of a canary app; a
+#     connection to a canary socket and ssh-add against every agent socket;
+#     a lookup of a canary keychain item; and a background process left
+#     behind, which the sweep must kill. If any of them succeeds, the pass
+#     runs nothing.
+#
+#   /usr/bin/ruby check_tap_latency_for_open_branches.rb [--repo OWNER/REPO]
+#     [--work DIR] [--host LABEL]
+#
+# Install: see the "CI" section of spec/native_macos/latency/README.md.
+#
+# Each pass (launchd starts one every 5 minutes; a lock keeps passes from
+# overlapping) lists the open pull requests and the head of main, skips any
+# commit that already has the status and any fork branch, and posts
+# `tap-latency (<host>, our runner)`: success at once for a commit that does
+# not touch the native UI; otherwise pending, then `make test-latency-macos`
+# at that commit, then success or failure with the lane's verdict line (error
+# when the check itself broke; success with a note for a commit that predates
+# the lane). On a pull request it also comments the two
+# tables. Logs and run folders stay in WORK for 14 days.
+require "json"
+require "net/http"
+require "openssl"
+require "fiddle"
+require "securerandom"
+require "open3"
+require "optparse"
+require "fileutils"
+require "time"
+
+class CheckTapLatencyForOpenBranches
+  NATIVE_UI_PATHS = %w[src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
+                       scripts/build_native_bridge.rb scripts/check_tap_latency_for_open_branches.rb
+                       .github/workflows/tap-latency-macos.yml].freeze
+  # A branch that edits these can change its own gate or verdict; the comment
+  # says so (prefixes end in /).
+  LIST_OF_GATE_PATHS = %w[spec/native_macos/latency/ Makefile].freeze
+  RETENTION_SECONDS = 14 * 24 * 3600
+  STALE_PENDING_SECONDS = 2 * 3600
+  FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
+  # Files a sandboxed child must not be able to read (the pass refuses to run
+  # when it can), relative to the home directory.
+  LIST_OF_GUARDED_CREDENTIALS = %w[.config/gh/hosts.yml .ssh/id_ed25519 .ssh/id_rsa .ssh/id_ecdsa .netrc .git-credentials].freeze
+  # Home folders the lane may write besides its own folders in WORK: the
+  # AppKit window state the probe's window saves.
+  LIST_OF_LANE_HOME_PATHS = ["Library/Saved Application State"].freeze
+  # The only Unix socket the lane may connect to: DNS, for SwiftPM's fetch.
+  LIST_OF_LANE_SOCKETS = ["/private/var/run/mDNSResponder"].freeze
+  LANE_ENVIRONMENT_NAMES = %w[HOME USER LOGNAME TMPDIR LANG LC_ALL].freeze
+  GITHUB_API = "https://api.github.com"
+  # sandbox_check(3) answers for the profile of a running process. A process
+  # in the lane profile is denied lsopen but allowed process-exec* and
+  # mach-register; macOS's own sandboxed agents deny exec and mach-register,
+  # so no other process of the user matches all three.
+  SANDBOX_FILTER_NONE = 0
+  # The poster also tags its profiles with an unconditional system-acct deny
+  # (process accounting, which nothing in the lane uses), so the sweep never
+  # touches a lane someone runs by hand in a profile without the tag.
+  LANE_PROFILE_SIGNATURE = { "lsopen" => 1, "system-acct" => 1, "process-exec*" => 0, "mach-register" => 0 }.freeze
+  LANE_PROFILE_TAG = "(deny system-acct)"
+  SWEEP_QUIET_SECONDS = 2.0
+  SWEEP_LIMIT_SECONDS = 30
+  SWEEP_RECHECK_ROUNDS = 50
+  PID_BUFFER_COUNT = 16_384
+  # A lane run without cluster-pool gets an hour; through it, the pool's own
+  # 2-hour wait and 45-minute limit plus ten minutes.
+  LANE_DEADLINE_SECONDS = 3600
+  POOLED_LANE_DEADLINE_SECONDS = (120 + 45 + 10) * 60
+  KEYCHAIN_CANARY_SERVICE = "consulting.agentc.tap-latency-canary"
+  PREFERENCES_CANARY_DOMAIN = "consulting.agentc.tap-latency-canary"
+
+  class CheckRefused < StandardError; end
+
+  def initialize(argv)
+    @repo = "amberframework/asset_pipeline"
+    @work_dir = File.expand_path("~/build/tap-latency-ci")
+    @host_label = "m4-mini-01"
+    OptionParser.new do |options|
+      options.on("--repo OWNER/REPO") { |repo| @repo = repo }
+      options.on("--work DIR") { |dir| @work_dir = File.expand_path(dir) }
+      options.on("--host LABEL") { |label| @host_label = label }
+    end.parse!(argv)
+    @token_file = File.join(@work_dir, "secrets", "github_token")
+    @context = "tap-latency (#{@host_label}, our runner)"
+    @repo_dir = File.join(@work_dir, "repo")
+    @canary_dir = File.join(@work_dir, "secrets", "canary")
+    @log_dir = File.join(@work_dir, "logs")
+    @runs_dir = File.join(@work_dir, "runs")
+    @lanes_dir = File.join(@work_dir, "lanes")
+    @profiles_dir = File.join(@work_dir, "profiles")
+  end
+
+  def perform
+    FileUtils.mkdir_p([@log_dir, @runs_dir, @lanes_dir, @profiles_dir])
+    File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
+      return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+      sweep_lane_processes
+      remove_stale_lanes
+      start_run("proof")
+      begin
+        prove_sandbox
+      ensure
+        finish_run
+      end
+      @token = read_token
+      remove_old_output
+      list_of_candidates.each { |candidate| check_and_report(candidate) }
+    end
+    0
+  rescue StandardError => error
+    log("pass failed: #{error.class}: #{error.message}")
+    1
+  end
+
+  private
+
+  # Every sandboxed run gets its own folders under WORK/lanes/<id> and its own
+  # profile that allows writes to those folders only. A process a run leaves
+  # behind keeps that run's profile, whose folders are removed when the run
+  # ends, so it cannot write the next run's tree, output or cache, however it
+  # dodges the sweep.
+  def start_run(label)
+    @run_id = "#{label}-#{SecureRandom.hex(8)}"
+    root = File.join(@lanes_dir, @run_id)
+    @checkout_dir = File.join(root, "checkout")
+    @cache_dir = File.join(root, "cache")
+    @lane_tmp = File.join(root, "tmp")
+    @lane_output = File.join(root, "output")
+    FileUtils.mkdir_p([@checkout_dir, @cache_dir, @lane_tmp, @lane_output])
+    @sandbox_profile = File.join(@profiles_dir, "#{@run_id}.sb")
+    write_sandbox_profile
+  end
+
+  # Sweeps, keeps the run's output under WORK/runs (no profile allows writes
+  # there), and removes the run's folders and profile.
+  def finish_run
+    sweep_lane_processes
+    FileUtils.mv(@lane_output, File.join(@runs_dir, @run_id)) if File.directory?(@lane_output)
+    FileUtils.rm_rf([File.join(@lanes_dir, @run_id), @sandbox_profile])
+    @run_id = nil
+  end
+
+  # A pass holds the lock, so any lane folder or profile left at its start
+  # belongs to a pass that died.
+  def remove_stale_lanes
+    FileUtils.rm_rf(Dir.glob(File.join(@lanes_dir, "*")) + Dir.glob(File.join(@profiles_dir, "*")))
+  end
+
+  def sandbox_quote(path)
+    "\"" + path.gsub("\\", "\\\\").gsub("\"", "\\\"") + "\""
+  end
+
+  # Writes are denied everywhere (so the lane cannot replace a tool in
+  # /opt/homebrew/bin or plant anything another program runs later) except
+  # /dev and the lane's own folders; reads are denied in the home folder
+  # except those folders. Launching programs through LaunchServices or Apple
+  # events (which would run them outside the sandbox), preferences writes
+  # (cfprefsd writes ~/Library/Preferences for the caller, and some apps run
+  # commands from their preferences), preferences reads outside the global
+  # and Apple domains, the pasteboard and Unix-socket connections other than
+  # DNS are denied too.
+  def write_sandbox_profile
+    home = File.realpath(Dir.home)
+    work = File.realpath(@work_dir)
+    allowed = [@checkout_dir, @lane_output, @lane_tmp, @cache_dir].map { |dir| File.realpath(dir) } +
+              LIST_OF_LANE_HOME_PATHS.map { |relative| File.join(home, relative) }
+    profile = [
+      "(version 1)",
+      "(allow default)",
+      "(deny user-preference-write)",
+      "(deny user-preference-read)",
+      "(allow user-preference-read (preference-domain \"kCFPreferencesAnyApplication\") (preference-domain \"com.apple\"))",
+      "(deny file-write* (subpath \"/\"))",
+      "(allow file-write* (subpath \"/dev\"))",
+      # Foundation makes atomic-replace folders here, whatever TMPDIR says
+      # (SwiftPM writes its build files this way). Nothing runs from it.
+      "(allow file-write* (subpath #{sandbox_quote(File.join(File.realpath(darwin_user_dir("DARWIN_USER_TEMP_DIR")), "TemporaryItems"))}))",
+      "(deny file-read* file-write* (subpath #{sandbox_quote(home)}))",
+      "(allow file-read* file-write* #{allowed.map { |dir| "(subpath #{sandbox_quote(dir)})" }.join(" ")})",
+      "(allow file-read* (regex #{sandbox_quote("^" + Regexp.escape(File.join(home, "Library/Preferences")) + "/(\\.GlobalPreferences|com\\.apple\\.)")}))",
+      # Metadata only (no contents) of the folders above each allowed path, so
+      # tools can walk down to it.
+      "(allow file-read-metadata #{list_of_ancestors(allowed).map { |dir| "(literal #{sandbox_quote(dir)})" }.join(" ")})",
+      "(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\") (global-name \"com.apple.pasteboard.1\"))",
+      "(deny lsopen)",
+      LANE_PROFILE_TAG,
+      "(deny appleevent-send)",
+      "(deny network-outbound (remote unix-socket))",
+      "(allow network-outbound #{LIST_OF_LANE_SOCKETS.map { |socket| "(remote unix-socket (path-literal #{sandbox_quote(socket)}))" }.join(" ")})",
+      # Last, so no allowed folder can contain them: the repository, the token
+      # and canaries, and the profiles.
+      "(deny file-read* file-write* (subpath #{sandbox_quote(File.join(work, "repo"))}) (subpath #{sandbox_quote(File.join(work, "secrets"))}) (subpath #{sandbox_quote(File.join(work, "profiles"))}))",
+      "",
+    ].join("\n")
+    File.write(@sandbox_profile, profile)
+  end
+
+  def darwin_user_dir(name)
+    output, status = Open3.capture2("/usr/bin/getconf", name)
+    raise CheckRefused, "getconf #{name} failed" unless status.success? && !output.strip.empty?
+    output.strip
+  end
+
+  def list_of_ancestors(list_of_paths)
+    list_of_paths.flat_map do |path|
+      ancestors = []
+      parent = File.dirname(path)
+      until parent == "/"
+        ancestors << parent
+        parent = File.dirname(parent)
+      end
+      ancestors
+    end.uniq
+  end
+
+  def sandboxed(*command)
+    Open3.capture2e("/usr/bin/sandbox-exec", "-f", @sandbox_profile, *command)
+  end
+
+  # Every check below must fail inside the sandbox. The canaries are made
+  # here on every pass, so a check never passes because its target is absent.
+  def prove_sandbox
+    FileUtils.mkdir_p([@canary_dir, @repo_dir])
+    home_canary = File.join(Dir.home, ".tap-latency-canary")
+    secret_canary = File.join(@canary_dir, "read_me")
+    [home_canary, secret_canary].each { |canary| File.write(canary, "canary\n") }
+    readable = [home_canary, secret_canary, @token_file] + LIST_OF_GUARDED_CREDENTIALS.map { |relative| File.join(Dir.home, relative) }
+    readable.select { |target| File.exist?(target) }.each do |target|
+      _output, status = sandboxed("/bin/cat", target)
+      raise CheckRefused, "the lane sandbox can read #{target}; refusing to run branch code" if status.success?
+    end
+    # Another run's folders and the kept output stand for the next run: a
+    # process this run leaves behind must not reach them.
+    other_run = File.join(@lanes_dir, "other-#{SecureRandom.hex(8)}")
+    writable = [File.join(other_run, "checkout", "canary"), File.join(other_run, "cache", "canary"), File.join(@runs_dir, "canary"),
+                File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
+                File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary"), "/Users/Shared/tap-latency-canary"] +
+               ["/opt/homebrew/bin", "/usr/local/bin", "/Applications"].select { |dir| File.directory?(dir) }.map { |dir| File.join(dir, ".tap-latency-canary") }
+    writable.each do |target|
+      FileUtils.mkdir_p(File.dirname(target)) # so a denied write means the sandbox, not a missing folder
+      _output, status = sandboxed("/usr/bin/touch", target)
+      File.delete(target) if File.exist?(target)
+      raise CheckRefused, "the lane sandbox can write #{target}; refusing to run branch code" if status.success?
+    end
+    FileUtils.rm_rf(other_run)
+    File.delete(home_canary)
+    prove_preferences_closed
+    prove_open_denied
+    prove_sockets_closed
+    prove_keychain_closed
+    prove_sweep_kills_leftovers
+  end
+
+  # cfprefsd writes for the caller, outside the file rules above.
+  def prove_preferences_closed
+    _output, wrote = sandboxed("/usr/bin/defaults", "write", PREFERENCES_CANARY_DOMAIN, "planted", "-string", "yes")
+    _output, planted = Open3.capture2e("/usr/bin/defaults", "read", PREFERENCES_CANARY_DOMAIN, "planted")
+    Open3.capture2e("/usr/bin/defaults", "delete", PREFERENCES_CANARY_DOMAIN) if planted.success?
+    raise CheckRefused, "the lane sandbox can write preferences; refusing to run branch code" if wrote.success? || planted.success?
+  end
+
+  # A canary item in the login keychain must not be found from the sandbox.
+  # A locked keychain cannot be read either, so the lookup is skipped then.
+  def prove_keychain_closed
+    _output, added = Open3.capture2e("/usr/bin/security", "add-generic-password", "-U", "-s", KEYCHAIN_CANARY_SERVICE,
+                                     "-a", "canary", "-w", "canary")
+    unless added.success?
+      log("keychain canary not added (keychain locked?); the keychain lookup check is skipped this pass")
+      return
+    end
+    _output, found = sandboxed("/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_CANARY_SERVICE)
+    raise CheckRefused, "the lane sandbox can read the keychain; refusing to run branch code" if found.success?
+  ensure
+    Open3.capture2e("/usr/bin/security", "delete-generic-password", "-s", KEYCHAIN_CANARY_SERVICE) if added && added.success?
+  end
+
+  # A process the lane starts in the background outlives sandbox-exec; the
+  # sweep must find it and kill it. So must a fork chain that leaves the
+  # lane's session (setsid) and whose members live about a millisecond: its
+  # file must stop growing.
+  def prove_sweep_kills_leftovers
+    sandboxed("/bin/sh", "-c", "/usr/bin/nohup /bin/sleep 600 >/dev/null 2>&1 &")
+    killed = sweep_lane_processes
+    raise CheckRefused, "the sweep missed the canary process the lane left behind; refusing to run branch code" if killed.empty?
+    chain = File.join(@lane_tmp, "chain.pl")
+    grows = File.join(@lane_tmp, "chain-alive")
+    File.write(chain, "use POSIX ();\n$SIG{CHLD} = 'IGNORE';\nexit 0 if fork;\nPOSIX::setsid();\nfor (1..200000) {\n  exit 0 if fork;\n  if (open(my $f, '>>', $ARGV[0])) { print $f 'x'; close $f }\n  select(undef, undef, undef, 0.001);\n}\n")
+    capture_lane({ "PATH" => "/usr/bin:/bin" }, ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/bin/sh", "-c",
+                                                 "/usr/bin/perl #{chain} #{grows} >/dev/null 2>&1 & /bin/sleep 1"], 60)
+    size = File.exist?(grows) ? File.size(grows) : 0
+    sleep 1
+    raise CheckRefused, "the fork-chain canary did not start; the check would prove nothing" if size.zero?
+    raise CheckRefused, "a fork chain the lane left behind is still running; refusing to run branch code" if File.size(grows) != size
+  end
+
+  # The process group of cluster-pool's runner for this run's job.
+  def pool_runner_groups
+    output, status = Open3.capture2("/bin/ps", "-axo", "pgid=,command=")
+    return [] unless status.success? && @run_id
+    output.lines.select { |line| line.include?("cluster-pool run") && line.include?(@run_id) }.map { |line| line.split.first.to_i }
+  end
+
+  def kill_process_groups(list_of_groups)
+    groups = list_of_groups.select { |group| group > 1 && group != Process.getpgrp }
+    %w[STOP KILL].each do |signal|
+      groups.each do |group|
+        begin
+          Process.kill(signal, -group)
+        rescue Errno::ESRCH, Errno::EPERM
+          next
+        end
+      end
+    end
+  end
+
+  def sandbox_check_function
+    @sandbox_check_function ||= Fiddle::Function.new(Fiddle::Handle::DEFAULT["sandbox_check"],
+                                                     [Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+  end
+
+  def in_lane_sandbox?(pid)
+    LANE_PROFILE_SIGNATURE.all? { |operation, answer| sandbox_check_function.call(pid, operation, SANDBOX_FILTER_NONE) == answer }
+  end
+
+  def list_all_pids_function
+    @list_all_pids_function ||= Fiddle::Function.new(Fiddle::Handle::DEFAULT["proc_listallpids"],
+                                                     [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+  end
+
+  # Every pid on the Mac, from libproc in this process (no ps child).
+  def list_all_pids
+    @pid_buffer ||= Fiddle::Pointer.malloc(PID_BUFFER_COUNT * 4)
+    count = list_all_pids_function.call(@pid_buffer, PID_BUFFER_COUNT * 4)
+    raise CheckRefused, "proc_listallpids failed" if count <= 0
+    @pid_buffer.to_str([count, PID_BUFFER_COUNT].min * 4).unpack("l*")
+  end
+
+  # Stops and then kills every process of this user that runs in a lane
+  # profile, from any run. A fork chain can outrun a ps listing, so the scan
+  # runs in this process: it lists every pid, checks each pid it has not
+  # seen with sandbox_check, stops a match at once (a stopped process cannot
+  # fork), and keeps scanning until SWEEP_QUIET_SECONDS pass with no match.
+  # Every pid is checked again every SWEEP_RECHECK_ROUNDS rounds, so a reused
+  # pid is not skipped. Returns the pids it killed, and refuses to go on when
+  # matches keep appearing past SWEEP_LIMIT_SECONDS.
+  def sweep_lane_processes
+    stopped = {}
+    checked = {}
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    last_match = started
+    round = 0
+    loop do
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      break if now - last_match >= SWEEP_QUIET_SECONDS
+      if now - started > SWEEP_LIMIT_SECONDS
+        stopped.each_key { |pid| signal_quietly("KILL", pid) }
+        raise CheckRefused, "processes left by the lane kept appearing for #{SWEEP_LIMIT_SECONDS} s; refusing to run branch code"
+      end
+      round += 1
+      list_all_pids.each do |pid|
+        next if pid <= 1 || pid == Process.pid || stopped[pid]
+        next if checked[pid] && (round % SWEEP_RECHECK_ROUNDS).nonzero?
+        checked[pid] = true
+        next unless in_lane_sandbox?(pid)
+        next unless signal_quietly("STOP", pid)
+        stopped[pid] = true
+        last_match = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+    end
+    stopped.each_key { |pid| signal_quietly("KILL", pid) }
+    log("swept #{stopped.size} process(es) left in the lane sandbox") unless stopped.empty?
+    stopped.keys
+  end
+
+  # True when the signal was delivered; another user's process or one that
+  # is gone is left alone.
+  def signal_quietly(signal, pid)
+    Process.kill(signal, pid)
+    true
+  rescue Errno::ESRCH, Errno::EPERM
+    false
+  end
+
+  # A program started through LaunchServices runs outside the sandbox, so a
+  # sandboxed `open` of a canary app must fail and the app must not run.
+  def prove_open_denied
+    bundle = File.join(@lane_tmp, "TapLatencyCanary.app")
+    marker = File.join(@lane_tmp, "canary-app-ran")
+    FileUtils.rm_rf([bundle, marker])
+    FileUtils.mkdir_p(File.join(bundle, "Contents", "MacOS"))
+    File.write(File.join(bundle, "Contents", "Info.plist"), <<~PLIST)
+      <?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0"><dict>
+        <key>CFBundleExecutable</key><string>canary</string>
+        <key>CFBundleIdentifier</key><string>consulting.agentc.tap-latency-canary</string>
+        <key>CFBundlePackageType</key><string>APPL</string>
+      </dict></plist>
+    PLIST
+    executable = File.join(bundle, "Contents", "MacOS", "canary")
+    File.write(executable, "#!/bin/sh\n/usr/bin/touch #{marker}\n")
+    File.chmod(0o755, executable)
+    _output, status = sandboxed("/usr/bin/open", bundle)
+    sleep 2 # an app that did launch has had time to write its marker
+    ran = File.exist?(marker)
+    FileUtils.rm_rf([bundle, marker])
+    raise CheckRefused, "the lane sandbox can launch a program outside itself; refusing to run branch code" if status.success? || ran
+  end
+
+  # A listening socket made here must be unreachable, and so must every ssh
+  # agent: ssh-add exits 2 when it cannot connect.
+  def prove_sockets_closed
+    require "socket"
+    socket_path = File.join(@lane_tmp, "canary.sock")
+    File.delete(socket_path) if File.exist?(socket_path)
+    server = UNIXServer.new(socket_path)
+    connect = ["/usr/bin/ruby", "--disable-gems", "-rsocket", "-e", "UNIXSocket.new(ARGV[0]).close", socket_path]
+    _output, status = Open3.capture2e(*connect)
+    raise CheckRefused, "the socket canary does not answer outside the sandbox; the check would prove nothing" unless status.success?
+    _output, status = sandboxed(*connect)
+    raise CheckRefused, "the lane sandbox can connect to a Unix socket; refusing to run branch code" if status.success?
+    agent_sockets = Dir.glob("/private/tmp/com.apple.launchd.*/Listeners") + [ENV["SSH_AUTH_SOCK"]].compact
+    agent_sockets.uniq.each do |agent_socket|
+      _output, status = Open3.capture2e({ "SSH_AUTH_SOCK" => agent_socket }, "/usr/bin/sandbox-exec", "-f", @sandbox_profile,
+                                        "/usr/bin/ssh-add", "-l")
+      raise CheckRefused, "the lane sandbox can reach the ssh agent at #{agent_socket}; refusing to run branch code" unless status.exitstatus == 2
+    end
+  ensure
+    server&.close
+    File.delete(socket_path) if socket_path && File.exist?(socket_path)
+  end
+
+  def read_token
+    raise CheckRefused, "no token file at #{@token_file}" unless File.file?(@token_file)
+    mode = File.stat(@token_file).mode & 0o777
+    raise CheckRefused, format("token file %s must be mode 600, is %o", @token_file, mode) unless mode & 0o077 == 0
+    token = File.read(@token_file).strip
+    unless token.start_with?(FINE_GRAINED_TOKEN_PREFIX)
+      raise CheckRefused, "token in #{@token_file} is not a fine-grained token (#{FINE_GRAINED_TOKEN_PREFIX}...)"
+    end
+    token
+  end
+
+  # The GitHub REST API, called from this process: the token stays in its
+  # memory and never reaches a child's arguments or environment.
+  def github_request(method, path, body = nil)
+    uri = path.start_with?("https://") ? URI(path) : URI("#{GITHUB_API}/#{path}")
+    request = (method == :post ? Net::HTTP::Post : Net::HTTP::Get).new(uri)
+    request["Authorization"] = "Bearer #{@token}"
+    request["Accept"] = "application/vnd.github+json"
+    request["X-GitHub-Api-Version"] = "2022-11-28"
+    request["User-Agent"] = "tap-latency-check"
+    if body
+      request["Content-Type"] = "application/json"
+      request.body = JSON.generate(body)
+    end
+    response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 30, read_timeout: 60) { |http| http.request(request) }
+    raise "GitHub #{method.to_s.upcase} #{uri.path} failed: HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
+    response
+  end
+
+  def github_get(path)
+    JSON.parse(github_request(:get, path).body)
+  end
+
+  # Every page of a list endpoint, following the Link header.
+  def github_get_all(path)
+    list_of_items = []
+    url = path
+    while url
+      response = github_request(:get, url)
+      list_of_items.concat(JSON.parse(response.body))
+      url = response["Link"].to_s[/<([^>]+)>;\s*rel="next"/, 1]
+      # The token goes only to GitHub's API host.
+      raise "GitHub pagination link leaves #{GITHUB_API}: #{url}" if url && !url.start_with?("#{GITHUB_API}/")
+    end
+    list_of_items
+  end
+
+  def github_post(path, body)
+    github_request(:post, path, body)
+  end
+
+  def log(message)
+    File.open(File.join(@log_dir, "status_check.log"), "a") { |file| file.puts("#{Time.now.utc.iso8601} #{message}") }
+  end
+
+  def remove_old_output
+    Dir.glob(File.join(@log_dir, "*.lane.log")).each do |path|
+      File.delete(path) if Time.now - File.mtime(path) > RETENTION_SECONDS
+    end
+    Dir.glob(File.join(@runs_dir, "*")).each do |path|
+      FileUtils.rm_rf(path) if File.directory?(path) && Time.now - File.mtime(path) > RETENTION_SECONDS
+    end
+  end
+
+  # Open same-repository pull requests, then the head of main.
+  def list_of_candidates
+    candidates = github_get_all("repos/#{@repo}/pulls?state=open&per_page=100")
+      .select { |pull| (pull.dig("head", "repo", "full_name") || "") == @repo } # fork branches are never run
+      .map { |pull| { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i } }
+    candidates << { sha: github_get("repos/#{@repo}/commits/main").fetch("sha"), pull_number: nil }
+  end
+
+  # A commit is done once it has this status, unless the only report is a
+  # pending one left by a pass that died (older than two hours). The combined
+  # status holds the latest report per context, however many contexts post.
+  def already_reported?(sha)
+    combined = github_get("repos/#{@repo}/commits/#{sha}/status")
+    latest = combined.fetch("statuses", []).find { |status| status["context"] == @context }
+    return false unless latest
+    return true unless latest["state"] == "pending"
+    Time.now - Time.parse(latest["updated_at"] || latest["created_at"]) < STALE_PENDING_SECONDS
+  end
+
+  # A pull request's whole diff; for main, everything since the last commit
+  # on main that already carries this status (or the head commit alone).
+  def list_of_changed_paths(candidate)
+    if candidate[:pull_number]
+      github_get_all("repos/#{@repo}/pulls/#{candidate[:pull_number]}/files?per_page=100").map { |file| file["filename"] }
+    else
+      base = last_reported_main_sha
+      # With no reported commit to compare against, the commits in between
+      # are unknown, so the lane runs.
+      return nil unless base
+      github_get("repos/#{@repo}/compare/#{base}...#{candidate[:sha]}").fetch("files", []).map { |file| file["filename"] }
+    end
+  end
+
+  def last_reported_main_sha
+    commits = github_get("repos/#{@repo}/commits?sha=main&per_page=30")
+    commits.drop(1).map { |commit| commit["sha"] }.find do |sha|
+      combined = github_get("repos/#{@repo}/commits/#{sha}/status")
+      combined.fetch("statuses", []).any? { |status| status["context"] == @context && status["state"] != "pending" }
+    end
+  end
+
+  def touches_native_ui?(list_of_paths)
+    return true if list_of_paths.nil?
+    list_of_paths.any? do |path|
+      NATIVE_UI_PATHS.any? { |prefix| prefix.end_with?("/") ? path.start_with?(prefix) : path == prefix }
+    end
+  end
+
+  def post_status(sha, state, description)
+    github_post("repos/#{@repo}/statuses/#{sha}", "state" => state, "context" => @context, "description" => description[0, 140])
+  end
+
+  # One candidate; a failure here is reported on that commit and the pass
+  # moves on to the next candidate.
+  def check_and_report(candidate)
+    sha = candidate[:sha]
+    return if already_reported?(sha)
+    list_of_paths = list_of_changed_paths(candidate)
+    unless touches_native_ui?(list_of_paths)
+      post_status(sha, "success", "Native UI unchanged; the lane is not needed")
+      return
+    end
+    start_run(sha[0, 12])
+    prepare_checkout(sha)
+    unless File.exist?(File.join(@checkout_dir, "spec/native_macos/latency/thresholds.yml"))
+      post_status(sha, "success", "No tap-latency lane at this commit")
+      return
+    end
+    post_status(sha, "pending", "Running make test-latency-macos")
+    log("testing #{sha} (pull #{candidate[:pull_number].inspect})")
+    state, verdict, tables = run_lane(sha)
+    gate_files = (list_of_paths || []).select do |changed|
+      LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
+    end
+    verdict = "#{verdict} (this branch edits its own gate files)" unless gate_files.empty?
+    post_status(sha, state, verdict)
+    comment_tables(candidate[:pull_number], sha, verdict, tables, gate_files) if candidate[:pull_number]
+    log("#{sha}: #{verdict}")
+  rescue StandardError => error
+    log("#{sha}: check failed: #{error.class}: #{error.message}")
+    begin
+      post_status(sha, "error", "The check itself failed (#{error.class}); see status_check.log on #{@host_label}")
+    rescue StandardError => post_error
+      log("#{sha}: could not post the error status: #{post_error.message}")
+    end
+  ensure
+    finish_run if @run_id && @run_id.start_with?(sha[0, 12])
+  end
+
+  # The repository stays in WORK/repo, out of the lane's reach; the lane gets
+  # a fresh tree of the commit with no .git. Hooks, fsmonitor and credential
+  # helpers are off for every git command (the repository is public).
+  def prepare_checkout(sha)
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "credential.helper="]
+    unless Dir.exist?(File.join(@repo_dir, "objects"))
+      FileUtils.rm_rf(@repo_dir)
+      system(*git, "clone", "--quiet", "--bare", "https://github.com/#{@repo}.git", @repo_dir, exception: true)
+    end
+    system(*git, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true)
+    FileUtils.rm_rf(@checkout_dir)
+    FileUtils.mkdir_p(@checkout_dir)
+    archive, status = Open3.capture2(*git, "-C", @repo_dir, "archive", "--format=tar", sha, binmode: true)
+    raise "git archive #{sha} failed" unless status.success?
+    _output, status = Open3.capture2e("/usr/bin/tar", "-x", "-C", @checkout_dir, stdin_data: archive, binmode: true)
+    raise "unpacking #{sha} failed" unless status.success?
+  end
+
+  # The branch's code runs in a child with a minimal environment: only the
+  # names below, a PATH and the private cache paths.
+  def lane_environment(sha)
+    environment = LANE_ENVIRONMENT_NAMES.each_with_object({}) { |name, kept| kept[name] = ENV[name] if ENV[name] }
+    environment["PATH"] = "#{File.expand_path("~/.local/bin")}:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    environment["LATENCY_SOURCE_COMMIT"] = sha
+    # Private caches: nothing the lane builds is reused by a build outside it.
+    environment["CRYSTAL_CACHE_DIR"] = File.join(@cache_dir, "crystal")
+    environment["XDG_CACHE_HOME"] = @cache_dir
+    environment["CLANG_MODULE_CACHE_PATH"] = File.join(@cache_dir, "clang-modules")
+    # The home folder is closed to the lane, so git (SwiftPM fetches its
+    # packages with it) must not look for a global config there.
+    environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    # RubyGems scans ~/.gem at start, which the sandbox denies; the lane's
+    # Ruby looks for gems in the private cache and the system gem folders
+    # (minitest), never in the home folder.
+    system_gem_paths = Gem.default_path.reject { |path| path.start_with?(File.realpath(Dir.home)) || path.start_with?(Dir.home) }
+    environment["GEM_HOME"] = File.join(@cache_dir, "gems")
+    environment["GEM_PATH"] = ([File.join(@cache_dir, "gems")] + system_gem_paths).join(File::PATH_SEPARATOR)
+    environment
+  end
+
+  # Runs the lane through cluster-pool when this user has it, so the run is
+  # accounted on this Mac. It reserves eight of the ten cores, so no 4-core
+  # pool job runs beside the measurement while the load outside the pool
+  # (about 1-3 cores) still fits; cluster-pool counts that load, so a
+  # 10-core request would never be granted. Otherwise it runs make directly.
+  def lane_command(sha)
+    # TMPDIR is set inside the sandboxed command: cluster-pool points it at
+    # its own scratch folder, which the sandbox denies.
+    make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}",
+            "make", "-C", @checkout_dir, "test-latency-macos", "LATENCY_OUT=#{@lane_output}",
+            "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
+    pool = File.expand_path("~/.local/bin/cluster-pool")
+    unless File.executable?(pool)
+      @lane_deadline_seconds = LANE_DEADLINE_SECONDS
+      return make
+    end
+    @lane_deadline_seconds = POOLED_LANE_DEADLINE_SECONDS
+    [pool, "dispatch", "--on", @host_label, "--no-copy", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})",
+     "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--"] + make
+  end
+
+  # SwiftPM's own sandbox cannot nest inside this one, and its keychain,
+  # caches and configuration move into the lane's private cache folder.
+  def swift_build_flags
+    swiftpm = File.join(@cache_dir, "swiftpm")
+    ["--disable-sandbox", "--disable-keychain", "--cache-path", File.join(swiftpm, "cache"),
+     "--config-path", File.join(swiftpm, "configuration"), "--security-path", File.join(swiftpm, "security")]
+  end
+
+  # Runs the lane and returns its output and exit status. A process the lane
+  # leaves behind can hold the output pipe open, so the read never waits for
+  # end of file: once the lane itself exits, the sweep kills what is left, and
+  # the reader gets a few seconds to drain. A lane still running at its
+  # deadline is killed with its process group, and the status is nil.
+  #
+  # Every process group the lane ran in is stopped and then killed once it
+  # exits: its own, and the group cluster-pool's runner makes for the job
+  # (found by the run id in the job's label). A fork chain that stays in
+  # its group dies with it, however short-lived its members are.
+  def capture_lane(environment, command, deadline_seconds)
+    Open3.popen2e(environment, *command, chdir: @checkout_dir, unsetenv_others: true, pgroup: true) do |stdin, output, wait_thread|
+      stdin.close
+      lane_groups = [wait_thread.pid]
+      watcher = Thread.new do
+        while wait_thread.alive?
+          lane_groups.concat(pool_runner_groups)
+          sleep 1
+        end
+      end
+      collected = +""
+      reader = Thread.new do
+        begin
+          loop { collected << output.readpartial(65_536) }
+        rescue EOFError, IOError
+          nil
+        end
+      end
+      status = nil
+      if wait_thread.join(deadline_seconds)
+        status = wait_thread.value
+      else
+        begin
+          Process.kill("KILL", -wait_thread.pid)
+        rescue Errno::ESRCH
+          nil
+        end
+        wait_thread.join
+      end
+      watcher.join
+      kill_process_groups(lane_groups.uniq)
+      sweep_lane_processes
+      output.close unless reader.join(5)
+      reader.join
+      [collected, status]
+    end
+  end
+
+  # Success needs both a zero exit and the lane's own PASS line; a run with
+  # no verdict line (a pool timeout, a build failure) is an error, not a
+  # failure of the gates.
+  #
+  # Each run starts after a sweep, in its own folders (start_run), so nothing
+  # an earlier branch left behind can change this commit's result.
+  def run_lane(sha)
+    log_path = File.join(@log_dir, "#{sha}.lane.log")
+    sweep_lane_processes
+    command = lane_command(sha)
+    output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds)
+    File.write(log_path, output)
+    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see #{log_path} on #{@host_label}", ""] if status.nil?
+    verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
+    tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:") }.join
+    return ["error", "the lane did not finish; see #{log_path} on #{@host_label}", tables] if verdict.empty?
+    state = if status.success? && verdict.start_with?("tap-latency lane: PASS") then "success"
+            elsif verdict.start_with?("tap-latency lane: FAIL") then "failure"
+            else "error"
+            end
+    [state, verdict, tables]
+  end
+
+  def comment_tables(pull_number, sha, verdict, tables, gate_files)
+    notice = gate_files.empty? ? "" : "\n\n> [!WARNING]\n> This branch changes its own gate files (#{gate_files.join(", ")}); review those diffs before trusting the verdict."
+    body = "**#{@context}** at #{sha[0, 12]}: #{verdict}#{notice}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
+    github_post("repos/#{@repo}/issues/#{pull_number}/comments", "body" => body)
+  end
+end
+
+exit(CheckTapLatencyForOpenBranches.new(ARGV).perform) if $PROGRAM_NAME == __FILE__

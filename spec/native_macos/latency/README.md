@@ -1,0 +1,245 @@
+# Tap-latency lane (macOS)
+
+`make test-latency-macos` checks that a tap on an asset_pipeline native
+control feels native: the pressed look is committed within 16 ms of the click
+being posted, and the main thread never runs a pass longer than 16 ms. It
+prints the measurements table, then the gate table, and exits nonzero when a
+gate is crossed.
+
+It needs a Mac with a logged-in GUI session (AppKit opens a real window).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer`, rebuilding the whole tree on each tap the way the sample hosts do. |
+| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks, synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, and the first pass after which the target button's pixels show the press. |
+| `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
+| `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
+| `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
+| `thresholds.yml` | The gates, the per-row probe settings, the known-failure marks and the regression tolerances. |
+| `baseline.json` | Today's values on the reference mini (the worst of three runs per gate), with the machine, compiler and date. |
+
+## Rows
+
+| Row | Probe |
+|---|---|
+| `press` | handler does nothing, 40-row screen, 100 taps every 300 ms |
+| `rerender` | each tap rebuilds the 40-row screen, 30 taps every 600 ms |
+| `rerender_rapid` | the same, 40 taps every 350 ms: each press lands while the previous rebuild still holds the main thread |
+| `slow` | the action makes a 1 s blocking call on the main thread, then rebuilds, 20 taps every 2 s |
+| `gc` | no rebuild; 230 MB retained and a background thread allocating, 100 taps every 300 ms |
+
+## What "pressed look within 16 ms" measures
+
+The pressed time runs from the moment the click is posted (the click thread
+stamps it at its fixed time, the way a person clicks) to the end of the first
+main-thread pass after which the target button's pixels differ from its look
+just before the press. That is when the pass committed the look to Core
+Animation; it reaches the glass at the next display refresh, about one frame
+later, which the measurements table prints as "On glass within 16 ms". The
+gate is the commit; it counts the time the click waits behind a busy main
+thread, a rebuild or a collection. A tap whose pressed look never appears
+before mouse-up is counted in `pressed_missing_taps`, which must be 0. The
+rest look is read at mouse-down dispatch, so each read of the button's pixels
+runs inside the measured time; that cost is the same for every row and every
+change.
+
+Taps are paired by order: AppKit dispatches events in the order they were
+posted, so the k-th dispatch belongs to the k-th post (a row whose counts
+differ has lost an event and analyzes no taps), and a tap's action must start
+between its own mouse-up dispatch and the next one. A tap whose handler never
+ran is not counted, so the count gate catches it.
+
+Two columns explain a miss: "Click waits for the app" (post to AppKit's
+dispatch) and "Pressed look after dispatch". On an idle window the click
+waits 0 to 17 ms for its dispatch. That wait did not move when the click was
+posted from the main queue or the run loop was woken, and it disappears when
+the CPU is kept busy (under a 40 ms busy-wait on every tap the press row's
+input wait fell from about 9.5 ms to 1.2 ms at p50), so it looks like CPU
+idle or power state, or timer coalescing, rather than the harness or
+AppKit's frame pacing. It is recorded as a known failure for Phase 1 to take
+on; the next experiment is posting through the HID event tap and without a
+display link.
+
+The busy row taps every 350 ms. At 300 ms the rebuild (about 270 ms) kept the
+main thread almost fully busy, and when the Mac carried other load the row
+fell behind on every tap (multi-second waits); 200 ms was worse. At 350 ms each
+press still lands behind the previous rebuild, and the queue stays bounded.
+
+## Gates and known failures
+
+Three kinds of gate, in `thresholds.yml`:
+
+- **Contract gates.** `pressed_within_16ms_percent >= 100`,
+  `pressed_p95_ms <= 16` (over the presses that showed),
+  `action_start_p95_ms <= 16` (mouse-up posted to the Crystal action),
+  `pressed_missing_taps <= 0`, `stall_count <= 0`, `stall_p95_ms <= 16` and
+  `collection_pause_p95_ms <= 16`.
+- **Regression gates.** `pressed_from_dispatch_p95_ms` and
+  `action_start_from_dispatch_p95_ms`: the same two times measured from
+  AppKit's dispatch instead of the click post, so they carry no idle wait and
+  repeat within a few percent from run to run; and `input_queue_p50_ms` and
+  `input_queue_mean_ms`, the wait from the click post to that dispatch, which
+  the other two leave out (the p50 because the idle wait spreads 0 to 17 ms;
+  the mean because main-thread work that holds clicks for part of every
+  frame moves it while the p50 may not). They are never known failures: each
+  is compared with the row's baseline, and a value past baseline + max(25 %,
+  3 ms) (max(25 %, 4 ms) for the input-wait p50, max(15 %, 2 ms) for its
+  mean) turns the lane red
+  even on a row that meets the contract. These are what catch a change that
+  makes every tap slower.
+- **The count gate.** Every planned tap must reach the handler. It is never
+  a known failure, because a tap that never fires would drop out of the
+  per-tap gates and leave them reading better than the app is.
+
+Today's code crosses several contract gates (the idle dispatch wait, the
+full rebuild, the synchronous action, stop-the-world collection), so those
+gates are listed under the row's `known_failures`. A known failure on a
+stall, collection or missing-press gate keeps the lane green while the value
+is no worse than the row's baseline plus the tolerance in `thresholds.yml`;
+past that, the lane turns red and names the gate. The three click-relative
+gates (`report_while_known`) carry the idle wait, which spreads them by up to
+a frame from run to run, so while a row is a known failure on one, its value
+is reported, not banded, and the regression gates watch for slowdowns. When
+a known failure starts passing, the lane prints a notice; remove the mark in
+the same change that fixed it, and from then on the gate is hard.
+
+Each run prints the probe binary's sha256 and saves it as `probe.sha256`
+beside the run, so a run that linked a stale archive can be told apart.
+
+## Commands
+
+```
+make test-latency-macos                 # gate against baseline.json
+make record-latency-baseline-macos      # rewrite baseline.json: worst of three fresh runs
+make test-latency-macos LATENCY_FLAGS=--report-only   # print, never fail on timing (a probe that does not finish still fails)
+/usr/bin/ruby spec/native_macos/latency/tap_latency_analysis.rb build/latency-macos/runs/<stamp>/<row>
+```
+
+Each run writes `rows.txt`, `summary.json`, `taps.json`, `stalls.json` and
+`stderr.txt` per row, plus `lane_summary.json` and `candidate_baseline.json`,
+under `build/latency-macos/runs/<stamp>/`.
+
+## CI
+
+- **Gate: our Mac mini.** `scripts/check_tap_latency_for_open_branches.rb`
+  runs as a LaunchAgent in the mini's logged-in GUI session (plist beside
+  it). Every 5 minutes it runs `make test-latency-macos` for each
+  same-repository pull request and push to main that touches the native UI,
+  posts the commit status `tap-latency (m4-mini-01, our runner)`, and
+  comments both tables on the pull request. Each run goes through
+  `cluster-pool dispatch` reserving eight of the mini's ten cores, so no
+  4-core pool job runs beside a measurement. It is a status check, not an
+  Actions runner, because the repository is public and a self-hosted runner
+  would run workflows edited in fork pull requests.
+- **What branch code can reach.** The lane runs the branch's own Makefile,
+  Ruby and probe in the console session (the display link needs it). The
+  poster holds only a fine-grained token limited to this repository (the
+  four permissions below), in `~/build/tap-latency-ci/secrets/github_token`
+  (mode 600). It calls the GitHub API from its own Ruby, so the token stays
+  in its memory and never reaches a child process's arguments or
+  environment, where another process of the same user could read it. The git
+  repository is a bare clone in `~/build/tap-latency-ci/repo`, and git runs
+  with hooks, fsmonitor and credential helpers off; each run gets a fresh
+  tree of the commit, with no `.git`. Every run gets its own folders (the
+  tree, the output, a temp folder and a build cache that starts empty) under
+  `~/build/tap-latency-ci/lanes/<run id>` and its own profile that allows
+  writes to those only; when the run ends its output moves out of reach and
+  the folders and profile are removed. A process a run leaves behind keeps a
+  profile whose folders are gone, so it cannot write the next run. The lane runs in a child with a minimal environment under
+  `sandbox-exec`. The profile, written by the poster from main, denies:
+  - every file write outside `/dev` and the lane's own folders (the fresh
+    tree, the run output, a temp folder and private Crystal, clang,
+    SwiftPM and gem caches, all under `~/build/tap-latency-ci`) and the per-user
+    TemporaryItems folder Foundation uses for atomic writes, so the lane
+    cannot replace a tool in `/opt/homebrew/bin` or plant anything another
+    program runs later;
+  - every read in the home folder outside those folders;
+  - every preferences write (cfprefsd writes `~/Library/Preferences` for the
+    caller, and some apps run commands from their preferences) and every
+    preferences read outside the global and Apple domains;
+  - launching programs through LaunchServices (`open`) or Apple events,
+    which would run them outside the sandbox;
+  - connections to any Unix socket except DNS, which covers the ssh and gpg
+    agents;
+  - keychain lookups and the pasteboard.
+
+  Before and after every run, the poster also stops and kills every process
+  still running in the lane sandbox (found with `sandbox_check`), so what a
+  branch leaves behind does not load the CPU during the next measurement.
+  A lane run gets a deadline (an hour, or the pool's wait and limit plus ten
+  minutes); past it the run is killed and the status is error.
+
+  Each pass first proves the sandbox and refuses to run otherwise. It makes
+  a canary file in the home folder and beside the token, a listening canary
+  socket, and checks that a sandboxed read of either file, a read of the
+  token, the `gh` login or the ssh keys, a write into the repository,
+  `~/.cache`, `/private/tmp`, the per-user cache folder, `/Users/Shared`,
+  `/opt/homebrew/bin`, `/usr/local/bin`, `/Applications`, another run's
+  folders or the kept output, a preferences
+  write, an `open` of a canary app, a connection to the canary socket,
+  `ssh-add -l` against every agent socket and a lookup of a canary keychain
+  item all fail, and that the sweep kills a canary process the sandbox
+  leaves running.
+  The check passes `SWIFT_BUILD_FLAGS` with `--disable-sandbox
+  --disable-keychain` (macOS does not nest sandboxes) and SwiftPM's cache,
+  config and security paths in the private cache. A status is success only
+  when the lane exits 0 and prints its PASS line; a run with no verdict line
+  is an error. A branch that edits the lane folder or the Makefile gets the
+  verdict marked and a warning in its comment.
+- **The token's permissions.** A fine-grained token for
+  `amberframework/asset_pipeline` only, with exactly these permissions (every
+  call the status check makes is listed; git fetches the public repository
+  without credentials):
+
+  | Permission | Why | API calls |
+  |---|---|---|
+  | Commit statuses: Read and write | read whether a commit already has this check's status, and post it | `GET /repos/{repo}/commits/{sha}/status`, `POST /repos/{repo}/statuses/{sha}` |
+  | Pull requests: Read and write | list open pull requests and their changed files, and comment the tables (the issue-comments endpoint accepts Pull requests write) | `GET /repos/{repo}/pulls`, `GET /repos/{repo}/pulls/{n}/files`, `POST /repos/{repo}/issues/{n}/comments` |
+  | Contents: Read-only | find the head of main, the recent main commits and the files changed since the last reported one | `GET /repos/{repo}/commits/main`, `GET /repos/{repo}/commits?sha=main`, `GET /repos/{repo}/compare/{base}...{head}` |
+  | Metadata: Read-only | required by GitHub for every fine-grained token | none directly |
+
+  Everything else, Issues included, stays at No access.
+- **Install** (as the logged-in user of the mini, from a commit on main):
+  write the token to `~/build/tap-latency-ci/secrets/github_token` with mode
+  600; copy the script to `~/build/tap-latency-ci/` and the plist to
+  `~/Library/LaunchAgents/`; then
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/consulting.agentc.tap-latency-check.plist`.
+- **Report: GitHub's hosted runner.** `.github/workflows/tap-latency-macos.yml`
+  builds and runs the lane on `macos-26` with `--report-only`. Its timing
+  does not hold steady (two runs of one commit: the rebuild row's pressed
+  time was 1.5 s and 26 s at p50, against 1.9 ms on the mini), so it proves
+  the lane builds and runs, and never gates on timing.
+
+## iOS Simulator and Android emulator lanes
+
+`make test-latency-ios` and `make test-latency-android` are placeholders that
+exit 2. What each lane needs:
+
+- **iOS Simulator** (UIKit renderer, the same click plan). The probe has to
+  run inside a simulator app: cross-compile the probe as a static library the
+  way `samples/initiative-cross-platform-ui-demo/ios/build_crystal_lib.sh`
+  builds `libcascade.a` (`--cross-compile --target arm64-apple-ios-simulator`),
+  with Boehm cross-built for the simulator SDK (the single-binary
+  `crystal-alpha spec -Dios` path links the macOS `libgc` and fails), and a
+  SwiftKit simulator slice. Port the helper's recording to UIKit:
+  `CFRunLoopObserver` on the main run loop is unchanged, `CADisplayLink`
+  replaces the `NSWindow` display link, and the touch-down and touch-up
+  arrival marks come from a `UIWindow` `sendEvent:` override instead of an
+  `NSEvent` local monitor. Drive the click plan from an XCUITest
+  (`XCUICoordinate.press(forDuration:)` for down, hold and up at fixed
+  times); `xcrun simctl io` records the screen but posts no touches, so
+  XCUITest is the driver.
+  The app dumps `rows.txt` into its container; the lane copies it out with
+  `xcrun simctl get_app_container` and reuses `tap_latency_analysis.rb`
+  unchanged (the row kinds are the same).
+- **Android emulator** (`adb shell input tap`, `dumpsys gfxinfo`). Blocked on
+  a Linux-targeted Crystal for Android (`-Dandroid` fails on
+  `c/sys/epoll` with the host stdlib) plus the NDK toolchain. Once a probe APK
+  builds: reset frame stats with `adb shell dumpsys gfxinfo <package> reset`,
+  post the click plan with `adb shell input motionevent DOWN|UP x y` at fixed
+  times (`input tap` cannot hold 80 ms), have the host log touch arrival and
+  `Choreographer` frame callbacks to logcat with `SystemClock.uptimeNanos`, and
+  read per-frame timings from `dumpsys gfxinfo <package> framestats` for the
+  stall and dropped-frame columns.
