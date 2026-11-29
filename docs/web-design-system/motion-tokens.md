@@ -179,8 +179,10 @@ compared with the contract: the action starts within one frame of the input,
 busy shows by 120 ms, the result shows within 50 ms of the work ending, and
 the action stays inside its budget class (1 s target and 3 s limit for
 `quick`). It also reads `PerformanceObserver({ type: "event",
-durationThreshold: 16 })` and `long-animation-frame` entries. A breach prints
-one line and flashes the control's outline once:
+durationThreshold: 16 })` and `long-animation-frame` entries; an input whose
+next paint comes more than two frames later (Event Timing rounds to 8 ms and
+counts until presentation, so the next frame reads 16 to 32 ms) has missed
+its frame. A breach prints one line and flashes the control's outline once:
 
 ```
 [experience] SaveDraftButton (button) rest → pending: action started 41 ms after the input (budget 16 ms). Main thread busy 40 ms in onClick.
@@ -206,7 +208,8 @@ in headless Chrome over the repo's own CDP harness
 
 | Gate | Pass |
 |---|---|
-| hover, press and focus first paint | next frame: p95 at most 17 ms, never two frames |
+| hover, press and focus | the look changes in the first frame after the input, every time (computed style read in that frame) |
+| frames skipped after an input | 0 (a frame that begins more than 1.5 frames after the input) |
 | busy first paint | at most 120 ms after the tap |
 | success or error first paint | at most 50 ms after the work ends |
 | busy hold | at least 300 ms |
@@ -218,8 +221,14 @@ in headless Chrome over the repo's own CDP harness
 | Reduce Motion | springs and the revert window become the cross-fade; deadlines hold |
 
 Headless Chrome has no display, so its Event Timing presentation times are
-not a screen's. The lane reports them and gates on next-paint times taken the
-way the module takes them (`requestAnimationFrame`, then a message task).
+not a screen's. The lane reports them; it gates on what the frame shows (the
+control's computed look in the first frame's `requestAnimationFrame`
+callback) and on next-paint times taken the way the module takes them
+(`requestAnimationFrame`, then a message task). INP counts every interaction
+of the run except the debug check's deliberately slowed tap.
+
+The Swift motion file is checked by its own target, `make test-swift-motion`
+(macOS and iOS Simulator slices); `make test-web` checks the generated text.
 
 To try the page by hand:
 

@@ -137,7 +137,7 @@ class RunWebLatencyLane
       "the revert window becomes the cross-fade" => reduced["durationSlow"] == crossfade,
       "staggered entrances arrive together" => reduced["staggerStep"] == 0,
       "deadlines and holds do not change" => %w[delayBusy holdBusyMin holdSuccess].all? { |key| reduced[key] == normal[key] && !normal[key].nil? },
-      "the lifecycle runs in order" => result["reduced_motion_sequence"] == %w[pending busy success rest],
+      "the lifecycle runs in order" => result["list_of_reduced_motion_events"] == %w[pending busy success rest],
     }
   end
 

@@ -424,6 +424,7 @@ function onClick(event) {
   }
   if (triggersOnChange(el) || el.disabled) return;
   if (el instanceof HTMLButtonElement && el.hasAttribute("aria-pressed") && VALUE_CONTROLS.has(controlKind(el))) {
+    if (!committedValues.has(el)) committedValues.set(el, readValue(el));
     el.setAttribute("aria-pressed", String(el.getAttribute("aria-pressed") !== "true"));
   }
   if (el instanceof HTMLAnchorElement || el.getAttribute("href")) event.preventDefault();
@@ -434,7 +435,12 @@ function onClick(event) {
 function onChange(event) {
   const el = actionControlFrom(event.target);
   if (!el || !triggersOnChange(el)) return;
-  if (BUSY_STATES.has(controlState(el))) return;
+  if (BUSY_STATES.has(controlState(el))) {
+    // The change is dropped, so the control shows the value in flight again.
+    const run = runs.get(el);
+    if (run && VALUE_CONTROLS.has(run.kind)) writeValue(el, isOptimistic(el) ? run.next : run.previous);
+    return;
+  }
   settleForNewInteraction(el);
   runAction(el, event);
 }
@@ -705,10 +711,10 @@ function createDebugChecker() {
   function observeWork(el, run) {
     const budget = CONTRACT.budgets[run.budget];
     const worked = run.workEndedAt - run.workStartedAt;
-    if (run.budget === "long" && worked > budget.warnMs && !run.reportedProgress) {
-      report(el, `long action ran ${Math.round(worked)} ms without reporting progress (warn at ${budget.warnMs} ms).`, { from: "busy", to: "busy", at: run.workEndedAt, elapsed: worked, budget: budget.warnMs });
-    } else if (worked > budget.limitMs) {
+    if (worked > budget.limitMs) {
       report(el, `${run.budget} action ran ${Math.round(worked)} ms (limit ${budget.limitMs} ms).`, { from: "busy", to: "busy", at: run.workEndedAt, elapsed: worked, budget: budget.limitMs });
+    } else if (run.budget === "long" && worked > budget.warnMs && !run.reportedProgress) {
+      report(el, `long action ran ${Math.round(worked)} ms without reporting progress (warn at ${budget.warnMs} ms).`, { from: "busy", to: "busy", at: run.workEndedAt, elapsed: worked, budget: budget.warnMs });
     } else if (worked > budget.warnMs) {
       console.warn(`[experience] ${controlName(el)} (${controlKind(el)}) ${run.budget} action ran ${Math.round(worked)} ms (target ${budget.warnMs} ms).`);
     }
@@ -722,8 +728,11 @@ function createDebugChecker() {
           const control = entry.target instanceof Element ? entry.target.closest(CONTROL_SELECTOR) : null;
           if (!control) continue;
           push(slowEvents, { control: controlName(control), name: entry.name, startTime: entry.startTime, duration: entry.duration });
-          if (entry.duration > CONTRACT.frameMs) {
-            console.warn(`[experience] ${controlName(control)} (${controlKind(control)}) ${entry.name}: next paint ${Math.round(entry.duration)} ms after the input (budget ${CONTRACT.frameMs} ms).${mainThreadCause(entry.startTime, entry.startTime + entry.duration)}`);
+          // Event Timing rounds to 8 ms and counts until the frame is
+          // presented, so an input answered in the next frame reads 16 to
+          // 32 ms. Past two frames, the next frame was missed.
+          if (entry.duration > CONTRACT.frameMs * 2) {
+            console.warn(`[experience] ${controlName(control)} (${controlKind(control)}) ${entry.name}: next paint ${Math.round(entry.duration)} ms after the input (budget: the next frame).${mainThreadCause(entry.startTime, entry.startTime + entry.duration)}`);
             flash(control);
           }
         }

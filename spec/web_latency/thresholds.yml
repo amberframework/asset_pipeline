@@ -3,16 +3,21 @@
 # Each gate names a metric in the probe's JSON (dots reach into objects) and
 # one bound: max, min or equals. "all_true" means every entry must be true.
 gates:
-  # Hover, press and focus: CSS draws them, so the change lands in the next
-  # frame. The spec counts "the next frame" as 16 ms; a 60 Hz frame is
-  # 16.7 ms and page timestamps come in 0.1 ms steps, so p95 is held to 17.
-  # No input may wait two frames.
-  - metric: input_first_paint_p95_ms
-    max: 17
-  - metric: input_first_paint_max_ms
-    max: 33.3
-  - metric: input_first_paint_samples
+  # Hover, press and focus: CSS draws them, so the look changes in the next
+  # frame (spec 1.3 counts "the next frame" as 16 ms). In the first frame
+  # after each hover in, press in and focus in, the plain button's computed
+  # look (background, transform, outline, or a transition on one of them)
+  # must differ from its rest look: every one, no exceptions.
+  - metric: input_changed_in_next_frame_percent
     min: 100
+  # No input may wait past that frame: a frame carrying the change that
+  # begins more than one and a half frames after the input counts as a
+  # skipped frame.
+  - metric: input_frames_skipped
+    max: 0
+  # 30 hovers, 30 presses and 10 focus moves are compared.
+  - metric: input_first_paint_samples
+    min: 70
   # Busy shows by 120 ms after the tap (timer at delay-busy, 80 ms).
   - metric: busy_first_paint_max_ms
     max: 120

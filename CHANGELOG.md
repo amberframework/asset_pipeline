@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking (Crystal): `MotionScale` curves are typed and `spring` is
+  gone.** `ease_standard` and `ease_emphasized` are now
+  `UI::DesignTokens::CubicBezier`, not `String`; `MotionScale#spring` is
+  removed, and `Tokens#lookup("motion.spring")` returns nil. Migrate a brand
+  override from `ease_standard: "cubic-bezier(a, b, c, d)"` to
+  `ease_standard: UI::DesignTokens::CubicBezier.new(a, b, c, d)`, and read
+  a curve's CSS with `#to_css`; use `spring_snappy` (or `spring_smooth`,
+  `spring_interactive`) for the old spring.
 - **Motion tokens everywhere, from one source.** `UI::DesignTokens::MotionScale`
   now holds the design guide's 16 motion tokens: four durations, the busy
   delay, the busy and success holds, the stagger step, the Reduce Motion

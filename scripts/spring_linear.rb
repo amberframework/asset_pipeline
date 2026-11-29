@@ -7,7 +7,7 @@
 #
 # This is the design guide's reference tool (design-guide/tools/spring_linear.rb).
 # UI::DesignTokens::Spring ports the same math to Crystal, and
-# spec/web/ui/design_tokens/spring_spec.cr runs this script to check the
+# spec/web/ui/design_tokens/motion_spec.cr runs this script to check the
 # Crystal values point by point.
 #
 #   /usr/bin/ruby scripts/spring_linear.rb            # the three token springs, as text

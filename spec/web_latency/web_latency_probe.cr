@@ -132,7 +132,19 @@ module WebLatencyProbe
     struct InputPaint
       include JSON::Serializable
 
+      # From the input to the start of the frame that carries the change.
+      getter frame : Float64 = 0.0
+      # From the input to the end of that frame's paint.
       getter latency : Float64 = 0.0
+      # Whether the look differed from the rest look in that frame.
+      getter changed : Bool = false
+      # Whether the sample is compared (press out is timed only).
+      getter checked : Bool = false
+      @[JSON::Field(key: "type")]
+      getter input_type : String = ""
+      # Where focus was, and the look, in that frame (diagnostics).
+      getter focus : String = ""
+      getter look : String = ""
     end
 
     # The error message the module linked to a control.
@@ -172,6 +184,72 @@ module WebLatencyProbe
     end
 
     getter params : Params = Params.from_json(%({}))
+  end
+
+  # The main thread's cost per 16.7 ms frame over a traced window.
+  struct MainThreadCost
+    include JSON::Serializable
+
+    getter frames : Int32 = 0
+    getter p95_ms : Float64 = -1.0
+    getter max_ms : Float64 = -1.0
+    getter frames_over_16ms : Int32 = 0
+
+    def initialize(@frames : Int32, @p95_ms : Float64, @max_ms : Float64, @frames_over_16ms : Int32)
+    end
+  end
+
+  # How far the lifecycle timers ran from their tokens.
+  struct MotionErrors
+    include JSON::Serializable
+
+    getter delay_busy : Float64 = -1.0
+    getter hold_success : Float64 = -1.0
+
+    def initialize(@delay_busy : Float64, @hold_success : Float64)
+    end
+  end
+
+  # Everything one probe run measured; written as the run's result.json and
+  # read by run_web_latency_lane.rb against thresholds.yml.
+  class LaneResult
+    include JSON::Serializable
+
+    property motion_tokens : Hash(String, Float64) = {} of String => Float64
+    property reduced_motion_tokens : Hash(String, Float64) = {} of String => Float64
+    property frame_interval_ms : Float64 = -1.0
+    property input_changed_in_next_frame_percent : Float64 = -1.0
+    property list_of_unchanged_inputs : Array(String) = [] of String
+    property input_frames_skipped : Int32 = -1
+    property list_of_skipped_inputs : Array(String) = [] of String
+    property input_next_frame_p95_ms : Float64 = -1.0
+    property input_next_frame_max_ms : Float64 = -1.0
+    property input_first_paint_p95_ms : Float64 = -1.0
+    property input_first_paint_max_ms : Float64 = -1.0
+    property input_first_paint_samples : Int32 = 0
+    property event_timing_max_ms : Float64 = -1.0
+    property event_timing_processing_max_ms : Float64 = -1.0
+    property list_of_busy_first_paint_ms : Array(Float64) = [] of Float64
+    property busy_first_paint_max_ms : Float64 = -1.0
+    property list_of_result_first_paint_ms : Array(Float64) = [] of Float64
+    property result_first_paint_max_ms : Float64 = -1.0
+    property busy_min_hold_ms : Float64 = -1.0
+    property busy_hold_samples : Int32 = 0
+    property motion_duration_error_ms : MotionErrors = MotionErrors.new(-1.0, -1.0)
+    property controls_with_undropped_taps : Int32 = -1
+    property main_thread : MainThreadCost = MainThreadCost.new(0, -1.0, -1.0, -1)
+    property long_animation_frames : Int32 = -1
+    property states : Hash(String, Bool) = {} of String => Bool
+    property effect_registry : Hash(String, Bool) = {} of String => Bool
+    property debug_checker_reports_breach : Bool = false
+    property transition_duration_error_ms : Float64 = -1.0
+    property inp_ms : Float64 = -1.0
+    property inp_interactions : Int32 = 0
+    property list_of_reduced_motion_events : Array(String) = [] of String
+    property reduced_motion_busy_first_paint_ms : Float64 = -1.0
+
+    def initialize
+    end
   end
 
   # Serves the catalog page, its tokens and module, and the fake actions.
@@ -236,19 +314,33 @@ module WebLatencyProbe
     getter web_socket_debugger_url : String
   end
 
-  # Starts a headless Chrome on a free port and returns the page target.
+  # Starts a headless Chrome and returns the page target. Chrome picks a
+  # free DevTools port itself (`--remote-debugging-port=0`) and writes it to
+  # `DevToolsActivePort` in its profile folder.
   class Browser
     getter devtools : CDPProbes::DevTools
 
     def initialize(chrome : String, @profile_dir : String)
-      port = 9300 + Random.rand(600)
+      Dir.mkdir_p(@profile_dir)
       @process = Process.new(chrome, [
-        "--headless", "--remote-debugging-port=#{port}", "--user-data-dir=#{@profile_dir}",
+        "--headless", "--remote-debugging-port=0", "--user-data-dir=#{@profile_dir}",
         "--no-first-run", "--disable-background-networking", "--disable-extensions",
         "--window-size=1280,900", "about:blank",
       ], output: Process::Redirect::Close, error: Process::Redirect::Close)
-      client = HTTP::Client.new("127.0.0.1", port)
-      @devtools = connect(client)
+      @devtools = connect(HTTP::Client.new("127.0.0.1", devtools_port))
+    end
+
+    private def devtools_port : Int32
+      port_file = File.join(@profile_dir, "DevToolsActivePort")
+      200.times do
+        if File.exists?(port_file)
+          if port = File.read_lines(port_file).first?.try(&.to_i?)
+            return port
+          end
+        end
+        sleep(100.milliseconds)
+      end
+      raise "Chrome never wrote #{port_file}"
     end
 
     private def connect(client : HTTP::Client) : CDPProbes::DevTools
@@ -260,7 +352,7 @@ module WebLatencyProbe
             return CDPProbes::DevTools.new(target.web_socket_debugger_url)
           end
         rescue IO::Error | Socket::Error
-          # Chrome is still starting.
+          # DevTools is still starting.
         end
         sleep(100.milliseconds)
       end
@@ -269,8 +361,8 @@ module WebLatencyProbe
 
     def close : Nil
       @devtools.close
-      @process.terminate rescue nil
-      @process.wait rescue nil
+      @process.terminate unless @process.terminated?
+      @process.wait
       FileUtils.rm_rf(@profile_dir)
     end
   end
@@ -278,18 +370,17 @@ module WebLatencyProbe
   # Drives the page and collects every measurement.
   class Run
     @devtools : CDPProbes::DevTools
-    # Each measurement, already serialized, by name.
-    @result = {} of String => String
+    @result = LaneResult.new
 
     def initialize(@devtools : CDPProbes::DevTools, @base_url : String)
     end
 
-    def perform : String
+    def perform : LaneResult
       @devtools.call("Page.enable")
       @devtools.call("Runtime.enable")
-      @devtools.call("Emulation.setDeviceMetricsOverride", %({"width":1280,"height":900,"deviceScaleFactor":1,"mobile":false}))
+      @devtools.call("Emulation.setDeviceMetricsOverride", {width: 1280, height: 900, deviceScaleFactor: 1, mobile: false}.to_json)
       load_page(reduced_motion: false)
-      measure_motion_tokens("motion_tokens")
+      @result.motion_tokens = motion_tokens
       measure_input_first_paint
       measure_lifecycle_timing
       check_states
@@ -298,17 +389,9 @@ module WebLatencyProbe
       measure_transition_duration
       measure_inp
       load_page(reduced_motion: true)
-      measure_motion_tokens("reduced_motion_tokens")
+      @result.reduced_motion_tokens = motion_tokens
       measure_reduced_motion_lifecycle
-      JSON.build(indent: 2) do |json|
-        json.object do
-          @result.each { |key, value| json.field(key) { json.raw(value) } }
-        end
-      end
-    end
-
-    private def record(key : String, value) : Nil
-      @result[key] = value.to_json
+      @result
     end
 
     # Runs *expression* in the page for its side effect.
@@ -328,7 +411,7 @@ module WebLatencyProbe
 
     private def load_page(reduced_motion : Bool) : Nil
       @devtools.set_emulated_media([{name: "prefers-reduced-motion", value: reduced_motion ? "reduce" : "no-preference"}])
-      @devtools.call("Page.navigate", %({"url":#{"#{@base_url}#{CATALOG_PATH}".to_json}}))
+      @devtools.call("Page.navigate", {url: "#{@base_url}#{CATALOG_PATH}"}.to_json)
       200.times do
         break if evaluate_bool("document.readyState === 'complete' && typeof globalThis.APControls === 'object'")
         sleep(50.milliseconds)
@@ -341,22 +424,44 @@ module WebLatencyProbe
     # Page-side instruments: the ap:* event log and buffered Event Timing.
     PAGE_INSTRUMENTS = <<-JS
       (() => {
-        const lane = globalThis.__lane = { apEvents: [], eventEntries: [], loaf: [], inputPaints: [] };
-        // Next paint after a hover, press or focus input, timed from the
-        // input event's own timestamp, the same way the module times busy
-        // and results: the rAF callback runs before the frame paints, the
-        // message task after it.
-        const afterNextPaint = (done) => requestAnimationFrame(() => {
+        const lane = globalThis.__lane = { apEvents: [], eventEntries: [], interactions: [], loaf: [], inputPaints: [], excluded: [] };
+        // The plain button's look: the properties hover, press and focus
+        // change, plus any transition running on one of them.
+        const LOOK_PROPERTIES = ["background-color", "transform", "outline-style", "outline-color", "outline-width"];
+        lane.lookOf = (el) => {
+          const style = getComputedStyle(el);
+          const running = el.getAnimations()
+            .filter((a) => a.playState === "running" && LOOK_PROPERTIES.includes(a.transitionProperty))
+            .map((a) => a.transitionProperty);
+          return { values: LOOK_PROPERTIES.map((name) => style.getPropertyValue(name)), running };
+        };
+        lane.lookChanged = (rest, now) => now.running.length > 0 || now.values.some((value, i) => value !== rest.values[i]);
+        // After a hover, press or focus input, two times from the input
+        // event's own timestamp: when the frame that carries the change
+        // begins (the rAF callback's time), and when that frame has painted
+        // (a message task after the rAF callback), the same way the module
+        // times busy and results.
+        const afterNextPaint = (done) => requestAnimationFrame((frameStart) => {
           const channel = new MessageChannel();
-          channel.port1.onmessage = () => done(performance.now());
+          channel.port1.onmessage = () => done(frameStart, performance.now());
           channel.port2.postMessage(null);
         });
+        // Hover in, press in and focus in, each compared with the rest look
+        // the probe takes before it starts; press out is timed only.
         for (const type of ["pointerover", "pointerdown", "pointerup", "keydown"]) {
           addEventListener(type, (event) => {
+            const button = document.getElementById("plain-button");
             const onTarget = event.target instanceof Element && event.target.closest("#plain-button");
             if (!onTarget && type !== "keydown") return;
             const stamp = event.timeStamp;
-            afterNextPaint((paintedAt) => lane.inputPaints.push({ type, latency: paintedAt - stamp }));
+            requestAnimationFrame((frameStart) => {
+              const checked = type !== "pointerup" && lane.restLook;
+              const changed = checked ? lane.lookChanged(lane.restLook, lane.lookOf(button)) : true;
+              const focused = type !== "keydown" || document.activeElement === button;
+              const channel = new MessageChannel();
+              channel.port1.onmessage = () => lane.inputPaints.push({ type, frame: frameStart - stamp, latency: performance.now() - stamp, changed: changed && focused, checked: Boolean(checked), focus: document.activeElement?.id || document.activeElement?.tagName || "", look: JSON.stringify(lane.lookOf(button)) });
+              channel.port2.postMessage(null);
+            });
           }, true);
         }
         for (const name of ["pending", "busy", "progress", "success", "error", "revert", "rest", "budget-exceeded"]) {
@@ -366,9 +471,12 @@ module WebLatencyProbe
         }
         new PerformanceObserver((list) => {
           for (const e of list.getEntries()) {
-            lane.eventEntries.push({ name: e.name, startTime: e.startTime, duration: e.duration,
+            const entry = { name: e.name, startTime: e.startTime, duration: e.duration,
               processingStart: e.processingStart, processingEnd: e.processingEnd,
-              interactionId: e.interactionId || 0, target: e.target?.id || "" });
+              interactionId: e.interactionId || 0, target: e.target?.id || "" };
+            lane.eventEntries.push(entry);
+            // Interactions for INP; never cleared between steps.
+            if (entry.interactionId > 0) lane.interactions.push(entry);
           }
         }).observe({ type: "event", durationThreshold: 16, buffered: true });
         new PerformanceObserver((list) => {
@@ -391,7 +499,7 @@ module WebLatencyProbe
 
     private def mouse(type : String, x : Float64, y : Float64) : Nil
       button = type == "mouseMoved" ? "none" : "left"
-      @devtools.call("Input.dispatchMouseEvent", %({"type":#{type.to_json},"x":#{x},"y":#{y},"button":#{button.to_json},"clickCount":1}))
+      @devtools.call("Input.dispatchMouseEvent", {type: type, x: x, y: y, button: button, clickCount: 1}.to_json)
     end
 
     private def tap(selector : String) : Nil
@@ -421,12 +529,14 @@ module WebLatencyProbe
       evaluate_as(Array(PageValues::ControlEvent), %(__lane.apEvents.filter((e) => e.id === #{id.to_json})))
     end
 
-    private def measure_motion_tokens(key : String) : Nil
-      record(key, evaluate_as(Hash(String, Float64), "APControls.motion()"))
+    private def motion_tokens : Hash(String, Float64)
+      evaluate_as(Hash(String, Float64), "APControls.motion()")
     end
 
-    # Hover, press and focus: the toolkit draws them, so the next paint
-    # after the input's own timestamp is the measure (Event Timing).
+    # Hover, press and focus: CSS draws them, so the look must change in
+    # the first frame after the input. Each sample reads the plain button's
+    # computed look in that frame's rAF callback and compares it with its
+    # rest look; it also times the frame from the input's own timestamp.
     private def measure_input_first_paint : Nil
       clear_lane
       scroll_into_view("#plain-button")
@@ -435,6 +545,7 @@ module WebLatencyProbe
       mouse("mouseMoved", x, y)
       mouse("mouseMoved", 5.0, 5.0)
       sleep(300.milliseconds)
+      evaluate(%(document.activeElement?.blur(); __lane.restLook = __lane.lookOf(document.getElementById("plain-button"))))
       clear_lane
       30.times do
         mouse("mouseMoved", 5.0, 5.0)
@@ -446,22 +557,64 @@ module WebLatencyProbe
         mouse("mouseReleased", x, y)
         sleep(40.milliseconds)
       end
+      # Focus in: Tab from the page heading lands on the plain button, the
+      # page's first focusable control.
+      mouse("mouseMoved", 5.0, 5.0)
+      sleep(200.milliseconds)
       10.times do
-        @devtools.press_key("Tab", "Tab", 9)
+        evaluate(%((() => { const heading = document.querySelector("h1"); heading.tabIndex = -1; heading.focus(); })()))
         sleep(40.milliseconds)
+        @devtools.press_key("Tab", "Tab", 9)
+        sleep(60.milliseconds)
       end
       sleep(300.milliseconds)
-      latencies = evaluate_as(Array(PageValues::InputPaint), "__lane.inputPaints").map(&.latency).sort!
-      record("input_first_paint_max_ms", latencies.last? || -1.0)
-      record("input_first_paint_p95_ms", latencies.empty? ? -1.0 : latencies[((latencies.size - 1) * 0.95).round.to_i])
-      record("input_first_paint_samples", latencies.size)
+      paints = evaluate_as(Array(PageValues::InputPaint), "__lane.inputPaints")
+      checked = paints.select(&.checked)
+      frame_interval = measure_frame_interval
+      frames = paints.map(&.frame).sort!
+      latencies = paints.map(&.latency).sort!
+      @result.frame_interval_ms = frame_interval
+      @result.input_changed_in_next_frame_percent = checked.empty? ? 0.0 : (checked.count(&.changed) * 100.0 / checked.size).round(1)
+      @result.list_of_unchanged_inputs = checked.reject(&.changed).map { |paint| "#{paint.input_type} (focus #{paint.focus}, look #{paint.look})" }
+      # A frame was skipped when the frame carrying the change began more
+      # than one and a half frames after the input.
+      skipped = paints.select { |paint| paint.frame > frame_interval * 1.5 }
+      @result.input_frames_skipped = skipped.size
+      @result.list_of_skipped_inputs = skipped.map { |paint| "#{paint.input_type}: frame began #{paint.frame.round(1)} ms after the input" }
+      @result.input_next_frame_p95_ms = percentile(frames, 0.95)
+      @result.input_next_frame_max_ms = frames.last? || -1.0
+      @result.input_first_paint_p95_ms = percentile(latencies, 0.95)
+      @result.input_first_paint_max_ms = latencies.last? || -1.0
+      @result.input_first_paint_samples = checked.size
       # Event Timing as Chrome reports it. Headless Chrome has no display, so
       # its presentation times are not a screen's; the lane reports them and
       # gates on the next-paint numbers above.
       entries = evaluate_as(Array(PageValues::EventEntry), "__lane.eventEntries")
       relevant = entries.select { |entry| %w[pointerover pointerdown pointerup click keydown].includes?(entry.event_name) }
-      record("event_timing_max_ms", relevant.max_of?(&.duration) || 0.0)
-      record("event_timing_processing_max_ms", relevant.max_of? { |entry| entry.processing_end - entry.start_time } || 0.0)
+      @result.event_timing_max_ms = relevant.max_of?(&.duration) || 0.0
+      @result.event_timing_processing_max_ms = relevant.max_of? { |entry| entry.processing_end - entry.start_time } || 0.0
+    end
+
+    private def percentile(sorted : Array(Float64), fraction : Float64) : Float64
+      return -1.0 if sorted.empty?
+      sorted[((sorted.size - 1) * fraction).round.to_i]
+    end
+
+    # The page's frame interval: the median gap between rAF callbacks over
+    # one idle second. 16.7 ms on a 60 Hz display.
+    private def measure_frame_interval : Float64
+      evaluate_as(Float64, <<-JS)
+        new Promise((resolve) => {
+          const stamps = [];
+          const step = (time) => {
+            stamps.push(time);
+            if (stamps.length < 61) { requestAnimationFrame(step); return; }
+            const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
+            resolve(gaps[Math.floor(gaps.length / 2)]);
+          };
+          requestAnimationFrame(step);
+        })
+        JS
     end
 
     # Busy, results and holds, timed from the module's debug records while
@@ -525,30 +678,32 @@ module WebLatencyProbe
         end
       end
 
-      record("busy_first_paint_ms", busy_first_paint)
-      record("busy_first_paint_max_ms", busy_first_paint.max? || -1.0)
-      record("result_first_paint_ms", result_first_paint)
-      record("result_first_paint_max_ms", result_first_paint.max? || -1.0)
-      record("busy_min_hold_ms", busy_hold.min? || -1.0)
-      record("busy_hold_samples", busy_hold.size)
-      record("motion_duration_error_ms", {delay_busy: busy_delay_error.max? || -1.0, hold_success: hold_success_error.max? || -1.0})
-      record("controls_with_undropped_taps", dropped_taps)
-      record("main_thread", main_thread)
-      record("long_animation_frames", evaluate_as(Int32, "__lane.loaf.length"))
+      @result.list_of_busy_first_paint_ms = busy_first_paint
+      @result.busy_first_paint_max_ms = busy_first_paint.max? || -1.0
+      @result.list_of_result_first_paint_ms = result_first_paint
+      @result.result_first_paint_max_ms = result_first_paint.max? || -1.0
+      @result.busy_min_hold_ms = busy_hold.min? || -1.0
+      @result.busy_hold_samples = busy_hold.size
+      @result.motion_duration_error_ms = MotionErrors.new(busy_delay_error.max? || -1.0, hold_success_error.max? || -1.0)
+      @result.controls_with_undropped_taps = dropped_taps
+      @result.main_thread = main_thread
+      @result.long_animation_frames = evaluate_as(Int32, "__lane.loaf.length")
     end
 
     private def motion_token(name : String) : Float64
       evaluate_as(Float64?, "APControls.motion().#{name}") || raise "motion token #{name} is missing"
     end
 
+    TRACE_CATEGORIES = ["toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline"]
+
     private def start_trace : Nil
       @devtools.take_events("Tracing.dataCollected")
-      @devtools.call("Tracing.start", %({"transferMode":"ReportEvents","traceConfig":{"includedCategories":["toplevel","devtools.timeline","disabled-by-default-devtools.timeline"]}}))
+      @devtools.call("Tracing.start", {transferMode: "ReportEvents", traceConfig: {includedCategories: TRACE_CATEGORIES}}.to_json)
     end
 
     # Sums the renderer main thread's top-level task time in each 16.7 ms
     # frame bin of the traced window.
-    private def stop_trace : NamedTuple(frames: Int32, p95_ms: Float64, max_ms: Float64, frames_over_16ms: Int32)
+    private def stop_trace : MainThreadCost
       @devtools.call("Tracing.end")
       @devtools.wait_for_event("Tracing.tracingComplete", 60.seconds)
       events = @devtools.take_events("Tracing.dataCollected").flat_map do |message|
@@ -575,7 +730,7 @@ module WebLatencyProbe
       end
       sorted = bins.map { |microseconds| microseconds / 1000.0 }.sort!
       p95 = sorted[((sorted.size - 1) * 0.95).round.to_i]
-      {frames: sorted.size, p95_ms: p95.round(3), max_ms: sorted.last.round(3), frames_over_16ms: sorted.count { |ms| ms > 16.0 }}
+      MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), sorted.count { |ms| ms > 16.0 })
     end
 
     private def state_of(selector : String) : String
@@ -648,7 +803,7 @@ module WebLatencyProbe
       checks["text field: an error clears on the next keystroke"] = in_error && state_of("#handle-field") == "rest"
 
       checks["design-system.js behaviors load with the module"] = evaluate_bool("typeof globalThis.AssetPipelineDesignSystem === 'object'")
-      record("states", checks)
+      @result.states = checks
     end
 
     private def check_effect_registry : Nil
@@ -678,27 +833,29 @@ module WebLatencyProbe
         })()
         JS
       log = result.log.map(&.join(" "))
-      record("effect_registry", {
+      @result.effect_registry = {
         "attach runs for an element already on the page"  => log[0]? == "attach duration-probe number",
         "detach runs when the name leaves data-ap-effect" => log[1]? == "detach duration-probe",
         "attach runs again when the name comes back"      => log[2]? == "attach duration-probe number",
         "attach runs for an element added later"          => log[3]? == "attach lane-extra number",
         "detach runs when the element is removed"         => log[4]? == "detach lane-extra",
         "a second registration of one name throws"        => result.duplicate,
-      })
+      }
     end
 
     # A click listener that holds the main thread past the pending budget must
     # produce one [experience] report and an ap:budget-exceeded event.
     private def check_debug_checker : Nil
       clear_lane
+      evaluate("__lane.excluded.push([performance.now(), Infinity])")
       evaluate(%(addEventListener("click", () => { const until = performance.now() + 40; while (performance.now() < until) {} }, { capture: true, once: true }); true))
       scroll_into_view("#quick-save")
       tap("#quick-save")
       sleep(500.milliseconds)
       exceeded = ap_events_for("quick-save").count { |event| event.event_type == "budget-exceeded" }
-      record("debug_checker_reports_breach", exceeded >= 1)
+      @result.debug_checker_reports_breach = exceeded >= 1
       wait_for_rest("#quick-save")
+      evaluate("__lane.excluded[__lane.excluded.length - 1][1] = performance.now()")
     end
 
     # The probe's background change runs on `duration-fast`; its measured
@@ -722,13 +879,19 @@ module WebLatencyProbe
         })()
         JS
       errors = result.samples.map { |sample| (sample - result.token).abs }
-      record("transition_duration_error_ms", errors.max? || -1.0)
+      @result.transition_duration_error_ms = errors.max? || -1.0
     end
 
+    # INP as browsers define it: each interaction's longest event, then the
+    # worst of them with one left out per 50 interactions. The debug check's
+    # deliberately slowed tap is not counted.
     private def measure_inp : Nil
-      entries = evaluate_as(Array(PageValues::EventEntry), "__lane.eventEntries.filter((e) => e.interactionId > 0)")
-      worst = entries.group_by(&.interaction_id).values.max_of? { |group| group.max_of(&.duration) }
-      record("inp_ms", worst || 0.0)
+      entries = evaluate_as(Array(PageValues::EventEntry), <<-JS)
+        __lane.interactions.filter((e) => !__lane.excluded.some(([from, to]) => e.startTime >= from && e.startTime <= to))
+        JS
+      latencies = entries.group_by(&.interaction_id).values.map(&.max_of(&.duration)).sort!.reverse!
+      @result.inp_interactions = latencies.size
+      @result.inp_ms = latencies.empty? ? 0.0 : latencies[Math.min(latencies.size // 50, latencies.size - 1)]
     end
 
     # With Reduce Motion on, deadlines and holds stay; the lifecycle still
@@ -741,8 +904,8 @@ module WebLatencyProbe
       sequence = ap_events_for("slow-publish").map(&.event_type)
       rows = records_for("slow-publish")
       busy = rows.find { |row| row.to == "busy" }
-      record("reduced_motion_sequence", sequence)
-      record("reduced_motion_busy_first_paint_ms", busy.try(&.trigger_to_paint_ms) || -1.0)
+      @result.list_of_reduced_motion_events = sequence
+      @result.reduced_motion_busy_first_paint_ms = busy.try(&.trigger_to_paint_ms) || -1.0
     end
   end
 
@@ -770,7 +933,7 @@ module WebLatencyProbe
     begin
       result = Run.new(browser.devtools, "http://127.0.0.1:#{server.port}").perform
       Dir.mkdir_p(File.dirname(out_path))
-      File.write(out_path, result)
+      File.write(out_path, result.to_pretty_json)
     ensure
       browser.close
       server.close
