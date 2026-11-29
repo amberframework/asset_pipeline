@@ -12,8 +12,8 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 
 | File | What it is |
 |---|---|
-| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer`, rebuilding the whole tree on each tap the way the sample hosts do. |
-| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks, synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, and the first pass after which the target button's pixels show the press. |
+| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer`, rebuilding the whole tree on each tap the way the sample hosts do. In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
+| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button pixels differ from both its rest and pressed looks (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
 | `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
@@ -27,8 +27,14 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `press` | handler does nothing, 40-row screen, 100 taps every 300 ms |
 | `rerender` | each tap rebuilds the 40-row screen, 30 taps every 600 ms |
 | `rerender_rapid` | the same, 40 taps every 350 ms: each press lands while the previous rebuild still holds the main thread |
-| `slow` | the action makes a 1 s blocking call on the main thread, then rebuilds, 20 taps every 2 s |
+| `slow` | the button's `action:` makes a 1 s blocking call on a `ui-work` thread; the outcome patches the label (no rebuild), 20 taps every 2 s |
 | `gc` | no rebuild; 230 MB retained and a background thread allocating, 100 taps every 300 ms |
+| `slow_failure` | the same action fails; the button shows the error, 10 taps every 2 s |
+| `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy), 20 cycles every 2 s |
+| `persist` | each tap writes the app state to disk on the main thread, then rebuilds (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
+
+The action rows also print a second table: the busy look after touch-up, the
+result after the work finished, and how many actions started.
 
 ## What "pressed look within 16 ms" measures
 
@@ -52,15 +58,25 @@ between its own mouse-up dispatch and the next one. A tap whose handler never
 ran is not counted, so the count gate catches it.
 
 Two columns explain a miss: "Click waits for the app" (post to AppKit's
-dispatch) and "Pressed look after dispatch". On an idle window the click
-waits 0 to 17 ms for its dispatch. That wait did not move when the click was
-posted from the main queue or the run loop was woken, and it disappears when
-the CPU is kept busy (under a 40 ms busy-wait on every tap the press row's
-input wait fell from about 9.5 ms to 1.2 ms at p50), so it looks like CPU
-idle or power state, or timer coalescing, rather than the harness or
-AppKit's frame pacing. It is recorded as a known failure for Phase 1 to take
-on; the next experiment is posting through the HID event tap and without a
-display link.
+dispatch) and "Pressed look after dispatch". Until phase 1 an idle window
+made every click wait 0 to 17 ms for its dispatch. The cause was the
+harness: a display link on the main run loop makes AppKit hold posted events
+until the next frame. With a bare `NSButton` on the reference mini the wait
+was 1.2 ms (p50) with no display link, with the link on its own thread or
+with a `CVDisplayLink`, and 6 to 11 ms with the window's link on the main run
+loop (the view-layer report's phase1-evidence/click-wait-experiment). The
+helper now runs the window's display link on its own thread, so its ticks
+mark every refresh, and a frame counts as dropped when one main-thread pass
+covers a whole refresh interval.
+
+The busy look is found with a coarse picture of the button (mean luma of an
+8 by 4 grid): the first pass after mouse-up whose largest cell change is over
+6 from both the rest look and the pressed look. The result is the first pass
+after the work finished whose label picture changed by as much.
+
+Stalls are counted from 100 ms before the first click. The probe's start-up
+(the window's first layout, 25 to 28 ms, about 0.9 s before the first click)
+is a mount cost, which the phase 3 mount gates measure.
 
 The busy row taps every 350 ms. At 300 ms the rebuild (about 270 ms) kept the
 main thread almost fully busy, and when the Mac carried other load the row
@@ -89,6 +105,13 @@ Three kinds of gate, in `thresholds.yml`:
   mean) turns the lane red
   even on a row that meets the contract. These are what catch a change that
   makes every tap slower.
+- **Action gates** (the rows listed under `rows:`): `busy_within_120ms_percent
+  >= 100` (busy committed within 120 ms of the mouse-up post),
+  `busy_missing_taps <= 0`, `result_within_50ms_percent >= 100` (the result
+  label changed within 50 ms of the work finishing). The lane adds two row
+  gates: `extra_actions_started <= 0` for a row with `second_tap_ms` (a tap
+  while busy must not start a second action) and `runs_completed` for a row
+  with `repeat:` (every run must finish; a hung run is sampled and killed).
 - **The count gate.** Every planned tap must reach the handler. It is never
   a known failure, because a tap that never fires would drop out of the
   per-tap gates and leave them reading better than the app is.

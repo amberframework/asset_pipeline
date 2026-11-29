@@ -2,6 +2,7 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../action"
 {% if flag?(:macos) || flag?(:ios) %}
   require "../native/swiftkit_bridge"
 {% end %}
@@ -38,11 +39,25 @@ module UI
     Borderless
   end
 
-  # A tappable button with a text label and optional action callback.
+  # A tappable button with a text label.
   #
-  # The `on_tap` proc is invoked when the button is activated.
-  # Buttons can be disabled to prevent interaction.
+  # Two ways to answer a tap:
+  #
+  # * `action:` (the default for real work): a `UI::Action` whose `perform`
+  #   runs off the main thread. The native button shows its pressed look,
+  #   then busy after 100 ms (a spinner in place of the label), then the
+  #   outcome: a check mark for `ActionOutcome::Success`, the message under
+  #   the button for `ActionOutcome::Failure`. Taps while the action runs
+  #   are dropped. `on_outcome` runs on the main thread afterward.
+  # * `on_tap` (a block): runs on the main thread at once, for instant
+  #   changes such as flipping a local flag. Keep it under 2 ms: no file,
+  #   database or network calls.
+  #
+  # When both are set, `action` answers the tap. Buttons can be disabled to
+  # prevent interaction.
   class Button < View
+    include RunsActions
+
     # HTML form-submission role for `UI::Button` on the web target.
     # Native renderers (AppKit / UIKit) ignore this property —
     # buttons are dispatched via `on_tap` on native.
@@ -93,8 +108,13 @@ module UI
       new_value
     end
 
-    # Callback invoked when the button is tapped
+    # Callback invoked on the main thread when the button is tapped (see the
+    # class comment; `action` takes precedence).
     property on_tap : Proc(Nil)? = nil
+
+    # Work the button runs off the main thread when tapped (see the class
+    # comment).
+    property action : Action? = nil
 
     # Semantic role for the button. HIG-standard values:
     #   :default      — normal/primary action (no special styling)
@@ -122,6 +142,11 @@ module UI
     def initialize(@label : String, *, @role : Symbol = :default, @style : ButtonStyle = ButtonStyle::Default, @symbol : String? = nil, @type : Type = Type::Button)
     end
 
+    # A button whose tap runs *action* off the main thread; *on_outcome*, when
+    # given, runs on the main thread after the button shows the outcome.
+    def initialize(@label : String, *, @action : Action, @on_outcome : Proc(ActionOutcome, Nil)? = nil, @role : Symbol = :default, @style : ButtonStyle = ButtonStyle::Default, @symbol : String? = nil, @type : Type = Type::Button)
+    end
+
     # Convenience constructor that accepts a tap handler block
     def initialize(@label : String, *, @role : Symbol = :default, @style : ButtonStyle = ButtonStyle::Default, @symbol : String? = nil, @type : Type = Type::Button, &block : -> Nil)
       @on_tap = block
@@ -129,6 +154,15 @@ module UI
 
     def accept(visitor : PlatformVisitor)
       visitor.visit(self)
+    end
+
+    # Answers a tap the native button reported: starts `action` off the main
+    # thread, or does nothing while one is running. Renderers call it on the
+    # main thread.
+    def run_action_for_tap : Nil
+      if action = @action
+        start_action(action)
+      end
     end
 
     # ---- Phase 3 Remediation 4 reactive overrides ----------------------

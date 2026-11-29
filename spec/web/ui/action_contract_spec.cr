@@ -1,0 +1,268 @@
+require "spec"
+require "../../../src/ui"
+
+# The Crystal half of the interaction contract (view-layer phase 1): actions
+# run in the `ui-work` execution context, and their outcomes come back to
+# the main thread through `UI::MainQueue`. These specs run without a native
+# host, so they drain the queue themselves, the way a host's run loop does.
+
+module ActionContractSpec
+  # Drains `UI::MainQueue` until the block is true or the deadline passes.
+  def self.drain_until(deadline : Time::Span = 3.seconds, &) : Bool
+    give_up_at = Time.instant + deadline
+    while Time.instant < give_up_at
+      UI::MainQueue.drain
+      return true if yield
+      sleep 2.milliseconds
+    end
+    false
+  end
+
+  # Records where `perform` ran and returns the outcome it was given.
+  class RecordThread < UI::Action
+    getter performed_on : String? = nil
+
+    def initialize(@outcome : UI::ActionOutcome)
+    end
+
+    def perform : UI::ActionOutcome
+      @performed_on = Thread.current.name
+      @outcome
+    end
+  end
+
+  # Waits until the spec opens the gate, so the action is still running when
+  # the spec taps again.
+  class WaitForGate < UI::Action
+    getter count_of_performs = Atomic(Int32).new(0)
+
+    def initialize(@gate : Channel(Nil))
+    end
+
+    def perform : UI::ActionOutcome
+      count_of_performs.add(1)
+      @gate.receive
+      UI::ActionOutcome::Success.new("done")
+    end
+  end
+
+  class RaiseInPerform < UI::Action
+    def perform : UI::ActionOutcome
+      raise "disk full"
+    end
+  end
+
+  # Holds the app's state lock for a while, as a save that locks the model.
+  class HoldLock < UI::Action
+    def initialize(@lock : Mutex, @held : Channel(Nil))
+    end
+
+    def perform : UI::ActionOutcome
+      @lock.synchronize do
+        @held.send(nil)
+        sleep 200.milliseconds
+      end
+      UI::ActionOutcome::Success.new
+    end
+  end
+
+  class EchoValues < UI::Action
+    def initialize(@values : Hash(String, String))
+    end
+
+    def perform : UI::ActionOutcome
+      UI::ActionOutcome::Success.new(@values["title"]?)
+    end
+  end
+end
+
+describe UI::MainQueue do
+  it "runs posted blocks in order when drained" do
+    UI::MainQueue.drain
+    list_of_seen = [] of Int32
+    3.times { |index| UI::MainQueue.post { list_of_seen << index } }
+    UI::MainQueue.pending_count.should eq(3)
+    UI::MainQueue.drain.should eq(3)
+    list_of_seen.should eq([0, 1, 2])
+  end
+
+  it "takes posts from other threads" do
+    UI::MainQueue.drain
+    count_of_runs = 0
+    UI::ActionWorkers.context.spawn { 10.times { UI::MainQueue.post { count_of_runs += 1 } } }
+    ActionContractSpec.drain_until { count_of_runs == 10 }.should be_true
+  end
+
+  it "keeps running later blocks after one raises" do
+    UI::MainQueue.drain
+    ran_after = false
+    UI::MainQueue.post { raise "posted block failed" }
+    UI::MainQueue.post { ran_after = true }
+    UI::MainQueue.drain
+    ran_after.should be_true
+  end
+end
+
+describe UI::ActionWorkers do
+  it "sizes ui-work to at least one worker" do
+    UI::ActionWorkers.worker_count.should be >= 1
+  end
+end
+
+describe UI::PerformActionOffMainThread do
+  it "performs on a ui-work thread and hands the outcome to the draining thread" do
+    action = ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new("saved"))
+    received : UI::ActionOutcome? = nil
+    received_on : String? = nil
+    UI::PerformActionOffMainThread.new(action, ->(outcome : UI::ActionOutcome) {
+      received = outcome
+      received_on = Thread.current.name
+      nil
+    }).perform
+    ActionContractSpec.drain_until { !received.nil? }.should be_true
+
+    action.performed_on.to_s.should start_with(UI::ActionWorkers::CONTEXT_NAME)
+    received_on.should eq(Thread.current.name)
+    received.try(&.message).should eq("saved")
+  end
+
+  it "turns an exception in perform into a failure" do
+    received : UI::ActionOutcome? = nil
+    UI::PerformActionOffMainThread.new(ActionContractSpec::RaiseInPerform.new, ->(outcome : UI::ActionOutcome) {
+      received = outcome
+      nil
+    }).perform
+    ActionContractSpec.drain_until { !received.nil? }.should be_true
+    received.should be_a(UI::ActionOutcome::Failure)
+    received.try(&.message).should eq("disk full")
+  end
+end
+
+describe UI::Button do
+  describe "#run_action_for_tap" do
+    it "runs one action at a time and reports the outcome on the draining thread" do
+      gate = Channel(Nil).new
+      action = ActionContractSpec::WaitForGate.new(gate)
+      list_of_outcomes = [] of UI::ActionOutcome
+      button = UI::Button.new("Save", action: action, on_outcome: ->(outcome : UI::ActionOutcome) {
+        list_of_outcomes << outcome
+        nil
+      })
+
+      button.run_action_for_tap
+      button.running_an_action?.should be_true
+      # A second tap while busy starts nothing.
+      button.run_action_for_tap
+      ActionContractSpec.drain_until { action.count_of_performs.get == 1 }.should be_true
+      gate.send(nil)
+      ActionContractSpec.drain_until { list_of_outcomes.size == 1 }.should be_true
+
+      action.count_of_performs.get.should eq(1)
+      button.running_an_action?.should be_false
+      list_of_outcomes.first.message.should eq("done")
+
+      # Once the outcome is in, the next tap runs again.
+      button.run_action_for_tap
+      gate.send(nil)
+      ActionContractSpec.drain_until { list_of_outcomes.size == 2 }.should be_true
+      action.count_of_performs.get.should eq(2)
+    end
+
+    it "costs the tapping thread under 2 ms while a worker holds the app's state lock" do
+      lock = Mutex.new
+      held = Channel(Nil).new
+      first = UI::Button.new("Save", action: ActionContractSpec::HoldLock.new(lock, held))
+      second = UI::Button.new("Sync", action: ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new))
+      first.run_action_for_tap
+      held.receive
+
+      started = Time.instant
+      second.run_action_for_tap
+      (Time.instant - started).should be < 2.milliseconds
+
+      ActionContractSpec.drain_until { !first.running_an_action? && !second.running_an_action? }.should be_true
+    end
+
+    it "runs a Changed outcome's apply block before on_outcome" do
+      label = UI::Label.new("before")
+      list_of_steps = [] of String
+      changed = UI::ActionOutcome::Changed.new do
+        label.text = "after"
+        list_of_steps << "apply"
+      end
+      button = UI::Button.new("Refresh", action: ActionContractSpec::RecordThread.new(changed),
+        on_outcome: ->(_outcome : UI::ActionOutcome) { list_of_steps << "on_outcome"; nil })
+      button.run_action_for_tap
+      ActionContractSpec.drain_until { list_of_steps.size == 2 }.should be_true
+      list_of_steps.should eq(["apply", "on_outcome"])
+      label.text.should eq("after")
+    end
+
+    it "does nothing for a button without an action" do
+      tapped = false
+      button = UI::Button.new("Plain") { tapped = true }
+      button.run_action_for_tap
+      button.running_an_action?.should be_false
+      tapped.should be_false
+    end
+  end
+end
+
+describe UI::IconButton do
+  it "runs its action off the tapping thread" do
+    action = ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new)
+    button = UI::IconButton.new("star", action: action)
+    button.run_action_for_tap
+    ActionContractSpec.drain_until { !button.running_an_action? }.should be_true
+    action.performed_on.to_s.should start_with(UI::ActionWorkers::CONTEXT_NAME)
+  end
+end
+
+describe UI::Toggle do
+  describe "#run_action_for_change" do
+    it "keeps the new value after a success" do
+      toggle = UI::Toggle.new("Sync", false, action: ->(is_on : Bool) {
+        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new).as(UI::Action)
+      })
+      toggle.run_action_for_change(true)
+      toggle.is_on.should be_true
+      ActionContractSpec.drain_until { !toggle.running_an_action? }.should be_true
+      toggle.is_on.should be_true
+    end
+
+    it "puts the value back after a failure" do
+      toggle = UI::Toggle.new("Sync", false, action: ->(is_on : Bool) {
+        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Failure.new("offline")).as(UI::Action)
+      })
+      toggle.run_action_for_change(true)
+      ActionContractSpec.drain_until { !toggle.running_an_action? }.should be_true
+      toggle.is_on.should be_false
+    end
+  end
+end
+
+describe UI::Form do
+  describe "#submit_button" do
+    it "submits the values typed at the moment of the tap" do
+      form_state = UI::FormState.new({"title" => "first"})
+      list_of_messages = [] of String?
+      button = UI::Form.new.submit_button("Save", form_state) { |values| ActionContractSpec::EchoValues.new(values) }
+      button.on_outcome = ->(outcome : UI::ActionOutcome) { list_of_messages << outcome.message; nil }
+      button.type.should eq(UI::Button::Type::Submit)
+
+      form_state.update("title", "typed")
+      button.run_action_for_tap
+      form_state.update("title", "typed later")
+      ActionContractSpec.drain_until { list_of_messages.size == 1 }.should be_true
+      list_of_messages.should eq(["typed"])
+    end
+  end
+end
+
+describe UI::ActionOutcome do
+  it "maps each outcome to the native facade's kind" do
+    UI::ActionOutcome::Success.new.native_kind.should eq(0)
+    UI::ActionOutcome::Failure.new("no").native_kind.should eq(1)
+    UI::ActionOutcome::Changed.new { }.native_kind.should eq(2)
+  end
+end

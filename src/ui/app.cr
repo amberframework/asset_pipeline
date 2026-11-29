@@ -53,21 +53,21 @@ module UI
     # it usually skips for a suspended app, so save state as the app goes to
     # the background.
     #
-    # Threads and fibers: every callback, the block and button actions
+    # Threads and fibers: every callback, the block and `on_tap` blocks
     # included, runs on the main thread inside the platform run loop. While
     # the loop runs, the default execution context (where `spawn` puts fibers
     # and where the `Log` dispatcher writes) does not get a turn, so keep each
-    # callback short and run slow work in its own execution context, such as
-    # `Fiber::ExecutionContext::Parallel.new("ui-work", 4)`, handing results
-    # back to the main thread. Keep blocking Crystal IO (files, sockets) out
-    # of callbacks too: until crimson-knight/crystal#118 is fixed, a blocking
-    # call can move the main fiber to another thread. The host checks for that
-    # after the view block and again after rendering; when it finds the fiber
-    # moved, it logs the failure and ends the process with status 70 at once,
-    # without `will_terminate` or at_exit handlers. Button actions and other
-    # callbacks are not checked, so a migration there leaves AppKit running
-    # off the main thread. The host writes its own failures to the platform
-    # log (NSLog) as well, so they show even while the loop runs.
+    # callback short. Slow work goes in an `action:` (`UI::Action`): it runs
+    # in the `ui-work` execution context while the control shows busy, and
+    # its outcome comes back to the main thread through `UI::MainQueue`,
+    # which this run loop drains. Other threads hand work back the same way,
+    # with `UI::MainQueue.post`. `UI::MainThread` keeps the main fiber on the
+    # main thread across blocking syscalls (crimson-knight/crystal#118); the
+    # host still checks after the view block and again after rendering, and
+    # when it finds the fiber moved anyway, it logs the failure and ends the
+    # process with status 70 at once, without `will_terminate` or at_exit
+    # handlers. The host writes its own failures to the platform log (NSLog)
+    # as well, so they show even while the loop runs.
     #
     # ```
     # exit UI::App.run(will_terminate: -> { Drafts.save_all }) { Drafts::MainView.new.build }

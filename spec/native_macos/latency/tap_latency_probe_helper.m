@@ -6,12 +6,18 @@
 // Records, in one lock-free ring buffer of (kind, t_ns, value) rows:
 //   * main run-loop iteration start (AfterWaiting) and end (BeforeWaiting,
 //     ordered after Core Animation's commit observer),
-//   * display-link ticks on the main thread (one per vsync while the main
-//     thread is free; a missing tick is a dropped frame),
+//   * display-link ticks (one per vsync), from a display link on its own
+//     thread: a display link on the main run loop makes AppKit hold every
+//     posted click until the next frame (0 to 17 ms on an idle window;
+//     view-layer phase 1, phase1-evidence/click-wait-experiment), a wait a
+//     real app without one does not have,
 //   * synthetic mouse-down / mouse-up: the time the click thread stamped
 //     it and the time AppKit dispatched it on the main thread,
 //   * the first time the pressed pixels of the target view differ from rest
 //     (rest is read at mouse-down dispatch, so it is the look just before the press),
+//   * for action rows: the first pass after mouse-up whose target pixels
+//     differ from both its rest and its pressed look (the busy look), and
+//     the first pass after mouse-up whose result label pixels changed,
 //   * marks written by Crystal (action start/end, rerender start/end, GC).
 //
 // Synthetic clicks are stamped by a background thread at fixed wall-clock
@@ -27,7 +33,7 @@
 enum {
   K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3,
   K_MD_POST = 10, K_MD_DISPATCH = 11, K_MU_POST = 12, K_MU_DISPATCH = 13,
-  K_PRESS_PIXELS = 14,
+  K_PRESS_PIXELS = 14, K_BUSY_PIXELS = 15, K_RESULT_PIXELS = 16,
   // 20..39 reserved for Crystal marks
 };
 
@@ -57,9 +63,22 @@ void probe_mark(int32_t kind, int64_t v) {
 
 static NSWindow *g_win;
 static NSView *g_target;          // the view the clicks land on
+static NSView *g_result_target;   // the label an action's outcome changes (action rows)
 static NSPoint g_click_pt;        // window coordinates
 static int g_pixel_watch = 0;     // 1 = watching for the pressed pixels
 static double g_rest_luma = -1;
+
+// A coarse picture of a view: mean luma of each cell of an 8 x 4 grid. The
+// busy look is told apart from rest and pressed by its largest cell change.
+#define FP_COLS 8
+#define FP_ROWS 4
+#define FP_CELLS (FP_COLS * FP_ROWS)
+#define FP_THRESHOLD 6.0
+typedef struct { int valid; double cell[FP_CELLS]; } Fingerprint;
+static int g_watch_busy = 0;      // 1 = this row looks for the busy look
+static int g_busy_watch = 0;      // watching from mouse-up for the busy look
+static int g_result_watch = 0;    // watching from mouse-up for the result label to change
+static Fingerprint g_rest_fp, g_pressed_fp, g_result_rest_fp;
 
 static double view_luma(NSView *v) {
   if (!v) return -1;
@@ -79,6 +98,36 @@ static double view_luma(NSView *v) {
   return cnt ? sum / cnt : -1;
 }
 
+static Fingerprint view_fingerprint(NSView *v) {
+  Fingerprint fp = {0};
+  if (!v) return fp;
+  NSRect b = [v bounds];
+  NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:b];
+  if (!rep) return fp;
+  [v cacheDisplayInRect:b toBitmapImageRep:rep];
+  unsigned char *d = [rep bitmapData];
+  NSInteger bpr = [rep bytesPerRow], w = [rep pixelsWide], h = [rep pixelsHigh];
+  NSInteger spp = [rep samplesPerPixel];
+  if (w < FP_COLS || h < FP_ROWS) return fp;
+  double sum[FP_CELLS] = {0}; long cnt[FP_CELLS] = {0};
+  for (NSInteger y = 0; y < h; y += 2)
+    for (NSInteger x = 0; x < w; x += 2) {
+      unsigned char *p = d + y * bpr + x * spp;
+      int cell = (int)(y * FP_ROWS / h) * FP_COLS + (int)(x * FP_COLS / w);
+      sum[cell] += 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]; cnt[cell]++;
+    }
+  for (int i = 0; i < FP_CELLS; i++) fp.cell[i] = cnt[i] ? sum[i] / cnt[i] : 0;
+  fp.valid = 1;
+  return fp;
+}
+
+static double fingerprint_distance(Fingerprint a, Fingerprint b) {
+  if (!a.valid || !b.valid) return 0;
+  double largest = 0;
+  for (int i = 0; i < FP_CELLS; i++) { double d = fabs(a.cell[i] - b.cell[i]); if (d > largest) largest = d; }
+  return largest;
+}
+
 @interface ProbeTicker : NSObject
 @end
 @implementation ProbeTicker
@@ -86,6 +135,36 @@ static double view_luma(NSView *v) {
 @end
 static ProbeTicker *g_ticker;
 static id g_link;
+
+// Evidence capture (never during a gated run): from the mouse-down of tap
+// number g_capture_tap, every pass end at most every 16 ms for 1.8 s writes
+// the window region around the button and the result label as a PNG, with
+// its time since the mouse-down in frames.txt. PROBE_CAPTURE_DIR and
+// PROBE_CAPTURE_TAP set it (tap_latency_probe.cr).
+static char g_capture_dir[1024];
+static int g_capture_tap = -1, g_downs_seen = 0, g_capturing = 0, g_capture_frame = 0;
+static uint64_t g_capture_start = 0, g_capture_last = 0;
+
+void probe_capture_tap(const char *dir, int tap_number) {
+  strlcpy(g_capture_dir, dir, sizeof g_capture_dir);
+  g_capture_tap = tap_number;
+}
+
+static void capture_frame(uint64_t now) {
+  NSView *content = [g_win contentView];
+  NSRect region = [g_target convertRect:[g_target bounds] toView:content];
+  if (g_result_target) region = NSUnionRect(region, [g_result_target convertRect:[g_result_target bounds] toView:content]);
+  region = NSIntersectionRect(NSInsetRect(region, -24, -16), [content bounds]);
+  NSBitmapImageRep *rep = [content bitmapImageRepForCachingDisplayInRect:region];
+  if (!rep) return;
+  [content cacheDisplayInRect:region toBitmapImageRep:rep];
+  NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+  NSString *dir = [NSString stringWithUTF8String:g_capture_dir];
+  [png writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"frame_%04d.png", g_capture_frame]] atomically:NO];
+  FILE *list = fopen([[dir stringByAppendingPathComponent:@"frames.txt"] fileSystemRepresentation], "a");
+  if (list) { fprintf(list, "frame_%04d.png %.1f\n", g_capture_frame, (now - g_capture_start) / 1e6); fclose(list); }
+  g_capture_frame++;
+}
 
 static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
   if (a == kCFRunLoopAfterWaiting) {
@@ -96,7 +175,25 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       double l = view_luma(g_target);
       if (g_pixel_watch == 1 && fabs(l - g_rest_luma) > 1.0) {
         probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
+        if (g_watch_busy) g_pressed_fp = view_fingerprint(g_target);
       }
+    }
+    if (g_busy_watch && g_target) {
+      Fingerprint now = view_fingerprint(g_target);
+      double from_rest = fingerprint_distance(now, g_rest_fp);
+      double from_pressed = g_pressed_fp.valid ? fingerprint_distance(now, g_pressed_fp) : from_rest;
+      if (from_rest > FP_THRESHOLD && from_pressed > FP_THRESHOLD) {
+        probe_mark(K_BUSY_PIXELS, (int64_t)(from_rest * 1000)); g_busy_watch = 0;
+      }
+    }
+    if (g_capturing) {
+      uint64_t now = probe_now_ns();
+      if (now - g_capture_start > 1800000000ull) g_capturing = 0;
+      else if (now - g_capture_last >= 16000000ull) { g_capture_last = now; capture_frame(now); }
+    }
+    if (g_result_watch && g_result_target) {
+      double changed = fingerprint_distance(view_fingerprint(g_result_target), g_result_rest_fp);
+      if (changed > FP_THRESHOLD) { probe_mark(K_RESULT_PIXELS, (int64_t)(changed * 1000)); g_result_watch = 0; }
     }
   }
 }
@@ -150,6 +247,15 @@ int probe_target_nth_hosting(int n) {
 // After every rerender the target view is replaced, so re-resolve it.
 void probe_retarget(int n) { probe_target_nth_hosting(n); }
 
+// Action rows: watch the target for the busy look after each mouse-up, and
+// the n-th hosting view (the result label) for the outcome.
+void probe_watch_action(int result_hosting_index) {
+  g_watch_busy = 1;
+  NSView *saved = g_target; NSPoint saved_pt = g_click_pt;
+  if (probe_target_nth_hosting(result_hosting_index)) g_result_target = g_target;
+  g_target = saved; g_click_pt = saved_pt;
+}
+
 // Records the click time on the background thread (the moment a person
 // clicks), then posts the event from the main queue. A post from a
 // background thread is not dequeued until the main run loop next wakes for
@@ -170,7 +276,9 @@ static void post_mouse(NSEventType type) {
   });
 }
 
-typedef struct { int count; double interval_ms; double hold_ms; double start_delay_ms; } ClickPlan;
+// second_tap_ms > 0: each cycle clicks again that long after its first click
+// (the second tap lands while the first tap's action is still running).
+typedef struct { int count; double interval_ms; double hold_ms; double start_delay_ms; double second_tap_ms; } ClickPlan;
 static ClickPlan g_plan;
 static void (*g_done_cb)(void) = NULL;
 
@@ -184,14 +292,36 @@ static void *click_thread(void *arg) {
     uint64_t up = at + (uint64_t)(g_plan.hold_ms * 1e6);
     while (probe_now_ns() < up) usleep(200);
     post_mouse(NSEventTypeLeftMouseUp);
+    if (g_plan.second_tap_ms > 0) {
+      uint64_t again = at + (uint64_t)(g_plan.second_tap_ms * 1e6);
+      while (probe_now_ns() < again) usleep(200);
+      post_mouse(NSEventTypeLeftMouseDown);
+      uint64_t again_up = again + (uint64_t)(g_plan.hold_ms * 1e6);
+      while (probe_now_ns() < again_up) usleep(200);
+      post_mouse(NSEventTypeLeftMouseUp);
+    }
   }
   usleep(1500 * 1000);
   dispatch_async(dispatch_get_main_queue(), ^{ if (g_done_cb) g_done_cb(); });
   return NULL;
 }
 
-void probe_start(int count, double interval_ms, double hold_ms, int watch_pixels, void (*done)(void)) {
-  g_plan.count = count; g_plan.interval_ms = interval_ms; g_plan.hold_ms = hold_ms;
+// The display link's own thread: its run loop only services the link.
+static NSRunLoop *g_link_loop;
+static _Atomic int g_link_loop_ready = 0;
+static void *display_link_thread(void *arg) {
+  @autoreleasepool {
+    NSRunLoop *loop = [NSRunLoop currentRunLoop];
+    [loop addPort:[NSMachPort port] forMode:NSDefaultRunLoopMode];
+    g_link_loop = loop;
+    atomic_store(&g_link_loop_ready, 1);
+    [loop run];
+  }
+  return NULL;
+}
+
+void probe_start(int count, double interval_ms, double hold_ms, double second_tap_ms, int watch_pixels, void (*done)(void)) {
+  g_plan.count = count; g_plan.interval_ms = interval_ms; g_plan.hold_ms = hold_ms; g_plan.second_tap_ms = second_tap_ms;
   g_plan.start_delay_ms = 1200; g_done_cb = done;
 
   CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting,
@@ -200,7 +330,10 @@ void probe_start(int count, double interval_ms, double hold_ms, int watch_pixels
 
   g_ticker = [ProbeTicker new];
   g_link = [g_win displayLinkWithTarget:g_ticker selector:@selector(tick:)]; // the window outlives every rerender
-  [g_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+  pthread_t link_thread; pthread_create(&link_thread, NULL, display_link_thread, NULL); pthread_detach(link_thread);
+  while (!atomic_load(&g_link_loop_ready)) usleep(1000);
+  [g_link addToRunLoop:g_link_loop forMode:NSDefaultRunLoopMode];
+  CFRunLoopWakeUp([g_link_loop getCFRunLoop]);
 
   [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp)
                                         handler:^NSEvent *(NSEvent *e) {
@@ -208,8 +341,21 @@ void probe_start(int count, double interval_ms, double hold_ms, int watch_pixels
     if (watch_pixels) {
       // Watch from mouse-down until the pressed pixels appear; mouse-up ends
       // the watch, so a press that never shows is recorded as no pixel change.
-      if (e.type == NSEventTypeLeftMouseDown) { g_rest_luma = view_luma(g_target); g_pixel_watch = 1; }
-      else { g_pixel_watch = 0; }
+      if (e.type == NSEventTypeLeftMouseDown) {
+        g_downs_seen++;
+        if (g_downs_seen == g_capture_tap) {
+          g_capturing = 1; g_capture_start = probe_now_ns(); g_capture_last = 0;
+          capture_frame(g_capture_start);
+        }
+        g_rest_luma = view_luma(g_target); g_pixel_watch = 1;
+        if (g_watch_busy) { g_rest_fp = view_fingerprint(g_target); g_pressed_fp.valid = 0; g_busy_watch = 0; }
+      } else {
+        g_pixel_watch = 0;
+        if (g_watch_busy) {
+          g_busy_watch = 1;
+          if (g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
+        }
+      }
     }
     return e;
   }];

@@ -1,0 +1,191 @@
+# `UI::Action`: work a control starts when tapped, run off the main thread.
+#
+# The interaction contract (view-layer PLAN.md section 2): a tap costs the
+# main thread under 2 ms of Crystal time. The tap records the intent, hands
+# the work to a worker in the `ui-work` execution context, and returns; the
+# native control shows pending, then busy after 100 ms, then the outcome.
+#
+# ```
+# class Drafts::SaveDraft < UI::Action
+#   def initialize(@draft : Drafts::DraftValues)
+#   end
+#
+#   def perform : UI::ActionOutcome
+#     Drafts::Store.save(@draft)
+#     UI::ActionOutcome::Success.new
+#   rescue error : Drafts::Store::Error
+#     UI::ActionOutcome::Failure.new("Could not save: #{error.message}")
+#   end
+# end
+#
+# UI::Button.new("Save draft", action: Drafts::SaveDraft.new(draft_values))
+# ```
+
+require "./action_outcome"
+require "./main_queue"
+require "./form_state"
+{% if flag?(:macos) || flag?(:ios) %}
+  require "./native/swiftkit_bridge"
+{% end %}
+
+module UI
+  # An action a control runs when tapped. It is a process manager: it takes
+  # everything it needs in `initialize`, on the main thread, and `perform`
+  # runs on a worker thread in the `ui-work` context. Give it its own copies
+  # of what it reads (values, not the views or state the main thread keeps
+  # changing), and change the screen only through the outcome it returns.
+  abstract class Action
+    # Does the work and says how it went. Runs on a worker thread; an
+    # exception it raises becomes `ActionOutcome::Failure`.
+    abstract def perform : ActionOutcome
+
+    # Runs on the main thread just before `perform` goes to a worker, each
+    # time the control starts this action: copy here what `perform` needs
+    # from state the main thread owns. The default does nothing.
+    def prepare_on_main_thread : Nil
+    end
+  end
+
+  # Submits a form: at the tap, on the main thread, it copies the values the
+  # person typed (`UI::FormState`), then builds the app's action from that
+  # copy and performs it on a worker. Built by `UI::Form#submit_button`.
+  class SubmitForm < Action
+    @submitted_values = {} of String => String
+
+    def initialize(@form_state : FormState, &@build_action : Hash(String, String) -> Action)
+    end
+
+    def prepare_on_main_thread : Nil
+      @submitted_values = @form_state.values.dup
+    end
+
+    def perform : ActionOutcome
+      @build_action.call(@submitted_values).perform
+    end
+  end
+
+  # The `ui-work` execution context, where actions run.
+  module ActionWorkers
+    # The context's name, as thread names and logs show it.
+    CONTEXT_NAME = "ui-work"
+
+    {% if flag?(:darwin) %}
+      lib LibPerformanceCores
+        fun sysctlbyname(name : LibC::Char*, oldp : Void*, oldlenp : LibC::SizeT*, newp : Void*, newlen : LibC::SizeT) : LibC::Int
+      end
+    {% end %}
+
+    @@context : Fiber::ExecutionContext::Parallel? = nil
+    @@lock = Mutex.new
+
+    # The `ui-work` context, created on first use with `worker_count`
+    # threads.
+    def self.context : Fiber::ExecutionContext::Parallel
+      {% if flag?(:without_mt) || flag?(:preview_mt) && !flag?(:execution_context) %}
+        {% raise "UI actions run in a Fiber::ExecutionContext::Parallel named ui-work; build without -Dwithout_mt / -Dpreview_mt" %}
+      {% end %}
+      @@lock.synchronize do
+        @@context ||= Fiber::ExecutionContext::Parallel.new(CONTEXT_NAME, worker_count)
+      end
+    end
+
+    # One worker per performance core, less the one the main thread uses,
+    # and at least one.
+    def self.worker_count : Int32
+      {% if flag?(:darwin) %}
+        performance_cores = 0_i32
+        size = LibC::SizeT.new(sizeof(Int32))
+        status = LibPerformanceCores.sysctlbyname("hw.perflevel0.physicalcpu", pointerof(performance_cores).as(Void*), pointerof(size), Pointer(Void).null, LibC::SizeT.new(0))
+        if status == 0 && performance_cores > 0
+          return Math.max(performance_cores - 1, 1)
+        end
+      {% end %}
+      Math.max(System.cpu_count.to_i32 - 1, 1)
+    end
+  end
+
+  # Runs *action* on a `ui-work` worker and posts its outcome to the main
+  # thread, where *on_finished* receives it.
+  class PerformActionOffMainThread
+    Log = ::Log.for(self)
+
+    def initialize(@action : Action, @on_finished : ActionOutcome -> Nil)
+    end
+
+    def perform : Nil
+      action = @action
+      on_finished = @on_finished
+      ActionWorkers.context.spawn(name: "ui-action") do
+        outcome = PerformActionOffMainThread.outcome_of(action)
+        MainQueue.post { on_finished.call(outcome) }
+      end
+    end
+
+    # :nodoc:
+    def self.outcome_of(action : Action) : ActionOutcome
+      action.perform
+    rescue error
+      Log.error(exception: error) { "#{action.class} raised; the control shows it as a failure" }
+      ActionOutcome::Failure.new(error.message || error.class.name)
+    end
+  end
+
+  # The Crystal half of the interaction contract, mixed into controls that
+  # take an `action:` (`UI::Button`, `UI::IconButton`, `UI::Toggle`). Every
+  # method runs on the main thread.
+  module RunsActions
+    @runs_an_action_now = false
+
+    # Runs on the main thread after the control has shown an outcome of its
+    # action, for app work beyond the control itself (navigation, say).
+    property on_outcome : Proc(ActionOutcome, Nil)? = nil
+
+    # Whether an action this control started has not reported back yet. The
+    # native control drops taps meanwhile; this is the Crystal-side guard
+    # for the same rule (one action at a time per control).
+    def running_an_action? : Bool
+      @runs_an_action_now
+    end
+
+    # Starts *action* off the main thread unless one is already running.
+    # Returns whether it started.
+    protected def start_action(action : Action) : Bool
+      return false if @runs_an_action_now
+      # First, so a prepare that raises leaves the control idle.
+      action.prepare_on_main_thread
+      @runs_an_action_now = true
+      state_handle = swiftkit_state_handle
+      {% if flag?(:macos) || flag?(:ios) %}
+        # Keep the native state alive until the outcome lands, even if the
+        # screen is rebuilt meanwhile.
+        LibSwiftKitBridge.apsk_state_retain(state_handle) if state_handle
+      {% end %}
+      PerformActionOffMainThread.new(action, ->(outcome : ActionOutcome) {
+        finish_action(outcome, state_handle)
+      }).perform
+      true
+    end
+
+    private def finish_action(outcome : ActionOutcome, state_handle : Void*?) : Nil
+      @runs_an_action_now = false
+      {% if flag?(:macos) || flag?(:ios) %}
+        if state_handle
+          message = outcome.message
+          LibSwiftKitBridge.apsk_action_finish(state_handle, outcome.native_kind,
+            message ? message.to_unsafe : Pointer(UInt8).null)
+          LibSwiftKitBridge.apsk_state_release(state_handle)
+        end
+      {% end %}
+      outcome.apply.call if outcome.is_a?(ActionOutcome::Changed)
+      if hook = @on_outcome
+        hook.call(outcome)
+      end
+      show_outcome(outcome)
+    end
+
+    # Control-specific follow-up to an outcome (a toggle puts its value back
+    # after a failure). The default does nothing.
+    private def show_outcome(outcome : ActionOutcome) : Nil
+    end
+  end
+end

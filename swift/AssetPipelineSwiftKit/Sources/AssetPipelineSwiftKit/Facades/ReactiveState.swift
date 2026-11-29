@@ -57,7 +57,7 @@ public final class APSKLabelState: NSObject, ObservableObject {
 // MARK: - Button
 
 @objc(APSKButtonState)
-public final class APSKButtonState: NSObject, ObservableObject {
+public final class APSKButtonState: NSObject, ObservableObject, APSKActionPhaseCarrier {
     // The Crystal-side default for `UI::Button.background` is `nil` (no
     // background); only an explicitly-set background propagates here. Same
     // for `foregroundColor` (nil = SwiftUI accent) and `cornerRadius`
@@ -73,6 +73,11 @@ public final class APSKButtonState: NSObject, ObservableObject {
     // value after the SwiftUI Button has been mounted (e.g. the Voyager
     // Todo editor disables Save while the title is whitespace-only).
     @Published public var isDisabled: Bool
+
+    // Phase 1 of the view-layer plan: the action contract (pending, busy,
+    // success, error; ActionPhase.swift). Its own ObservableObject, which the
+    // host observes beside this one; dormant until `apsk_action_enable`.
+    public let actionPhase = APSKActionPhaseState()
 
     public init(
         backgroundColor: APSKPlatformColor? = nil,

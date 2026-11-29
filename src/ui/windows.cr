@@ -1,6 +1,8 @@
 # Window configuration types (`WindowConfiguration`, `WindowSize`, titlebar style)
 # describing top-level windows for macOS / iPadOS renderers to materialize.
 
+require "./native/main_thread"
+
 module UI
   enum WindowTitlebarStyle
     Automatic
@@ -49,7 +51,7 @@ module UI
       @shows_titlebar : Bool = true,
       @shows_toolbar : Bool = true,
       @allows_full_screen : Bool = true,
-      @resizable : Bool = true
+      @resizable : Bool = true,
     )
     end
 
@@ -107,7 +109,7 @@ module UI
       shows_titlebar : Bool = true,
       shows_toolbar : Bool = true,
       allows_full_screen : Bool = true,
-      resizable : Bool = true
+      resizable : Bool = true,
     ) : WindowConfiguration
       WindowConfiguration.new(
         title: title,
@@ -125,6 +127,7 @@ module UI
 
     def apply(configuration : WindowConfiguration) : Bool
       {% if flag?(:macos) || flag?(:ios) %}
+        UI::MainThread.assert!("UI::Windows.apply")
         subtitle_ptr = configuration.subtitle ? configuration.subtitle.not_nil!.to_unsafe : Pointer(UInt8).null
         preferred = configuration.normalized_preferred_size
         minimum = configuration.minimum_size

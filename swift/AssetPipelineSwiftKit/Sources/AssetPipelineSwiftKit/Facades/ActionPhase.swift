@@ -1,0 +1,273 @@
+// ActionPhase — the native half of the interaction contract for controls
+// whose Crystal side has an `action:` (UI::Button, UI::IconButton,
+// UI::Toggle).
+//
+// The toolkit draws hover, focus and pressed. This file owns the phases
+// that follow the touch-up, so they appear on time even when Crystal is
+// slow to answer:
+//
+//   idle     the control at rest
+//   pending  touch-up seen; Crystal has the tap. Nothing new is drawn yet,
+//            and further taps on this control are dropped.
+//   busy     still pending 100 ms after touch-up (this file's own timer):
+//            a spinner replaces the label, which stays hidden underneath so
+//            the control keeps its size, and the control is disabled.
+//            Assistive technology hears "Busy".
+//   success  Crystal reported `UI::ActionOutcome::Success`: a check mark
+//            replaces the label for a moment, then the control is idle.
+//   error    Crystal reported `UI::ActionOutcome::Failure`: the label comes
+//            back, the message shows under the control and is announced,
+//            and the control takes taps again.
+//
+// A control only enters these phases once Crystal has called
+// `apsk_action_enable` on its state handle; controls wired with a plain
+// `on_tap` keep firing on every tap and never pend.
+//
+// Threading: every member is used on the main thread. The `@_cdecl`
+// entry points hop to the main queue when called from elsewhere.
+
+import SwiftUI
+import Foundation
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+/// The phase a control is in. The raw values are part of the C ABI
+/// (`apsk_action_phase`).
+public enum APSKActionPhaseKind: Int32 {
+    case idle = 0
+    case pending = 1
+    case busy = 2
+    case success = 3
+    case error = 4
+}
+
+/// How Crystal's outcome ends an action. The raw values are part of the C
+/// ABI (`apsk_action_finish`) and match `UI::ActionOutcome#native_kind`.
+public enum APSKActionOutcomeKind: Int32 {
+    case success = 0
+    case failure = 1
+    case changed = 2
+}
+
+/// A reactive-state object whose facade runs the action contract.
+public protocol APSKActionPhaseCarrier: AnyObject {
+    var actionPhase: APSKActionPhaseState { get }
+}
+
+public final class APSKActionPhaseState: ObservableObject {
+    /// How long a control stays pending before it shows busy.
+    public static let busyDelay: DispatchTimeInterval = .milliseconds(100)
+    /// How long the success look holds before the control is idle again.
+    public static let successHold: DispatchTimeInterval = .milliseconds(1000)
+
+    @Published public private(set) var phase: APSKActionPhaseKind = .idle
+    /// The error text under the control (error phase only).
+    @Published public private(set) var message: String? = nil
+
+    /// Set by `apsk_action_enable` once Crystal wired an action.
+    public var runsActions = false
+
+    /// Bumped on every begin and finish, so a timer armed for an earlier
+    /// action never changes a later one.
+    private var generation = 0
+    private var phaseTimer: DispatchSourceTimer?
+
+    public init() {}
+
+    /// Called at touch-up, before the tap is handed to Crystal. Returns
+    /// false while an action is pending or busy: the caller drops the tap,
+    /// so a second tap never starts a second action.
+    public func begin() -> Bool {
+        guard runsActions else { return true }
+        if phase == .pending || phase == .busy { return false }
+        generation += 1
+        let armedFor = generation
+        phase = .pending
+        message = nil
+        arm(after: Self.busyDelay) { [weak self] in
+            guard let self, self.generation == armedFor, self.phase == .pending else { return }
+            self.phase = .busy
+            APSKAnnounce.post("Busy")
+        }
+        return true
+    }
+
+    /// Applies Crystal's outcome. A finish with no action pending (the
+    /// control was rebuilt, or Crystal answered twice) still lands: the
+    /// outcome is what the person should see.
+    public func finish(_ kind: APSKActionOutcomeKind, message newMessage: String?) {
+        generation += 1
+        phaseTimer?.cancel()
+        phaseTimer = nil
+        switch kind {
+        case .success:
+            phase = .success
+            message = nil
+            if let text = newMessage, !text.isEmpty { APSKAnnounce.post(text) }
+            let armedFor = generation
+            arm(after: Self.successHold) { [weak self] in
+                guard let self, self.generation == armedFor, self.phase == .success else { return }
+                self.phase = .idle
+            }
+        case .failure:
+            phase = .error
+            let text = (newMessage?.isEmpty == false) ? newMessage! : "Something went wrong"
+            message = text
+            APSKAnnounce.post(text)
+        case .changed:
+            phase = .idle
+            message = nil
+        }
+    }
+
+    /// A strict one-shot timer on the main queue: the busy look is a
+    /// promise to the person (about 100 ms), so it is not coalesced.
+    private func arm(after delay: DispatchTimeInterval, _ handler: @escaping () -> Void) {
+        phaseTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        timer.schedule(deadline: .now() + delay, leeway: .milliseconds(1))
+        timer.setEventHandler(handler: handler)
+        phaseTimer = timer
+        timer.resume()
+    }
+}
+
+/// Speaks a short phase change through VoiceOver.
+enum APSKAnnounce {
+    static func post(_ text: String) {
+        #if canImport(UIKit)
+        UIAccessibility.post(notification: .announcement, argument: text)
+        #elseif canImport(AppKit)
+        // No NSApplication (a test bundle, a command-line tool): nothing
+        // can be listening.
+        guard let app = NSApp else { return }
+        let element: Any = app.keyWindow ?? app
+        NSAccessibility.post(
+            element: element,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: text,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ]
+        )
+        #endif
+    }
+}
+
+/// Wraps a control's label so busy and success replace it in place while it
+/// keeps its size: the label stays laid out underneath at zero opacity, so
+/// it also stays the accessibility label.
+struct APSKPhasedLabel<Content: View>: View {
+    @ObservedObject var actionPhase: APSKActionPhaseState
+    let content: Content
+
+    init(_ actionPhase: APSKActionPhaseState, @ViewBuilder content: () -> Content) {
+        self.actionPhase = actionPhase
+        self.content = content()
+    }
+
+    var body: some View {
+        switch actionPhase.phase {
+        case .busy:
+            ZStack {
+                content.opacity(0)
+                ProgressView().controlSize(.small).accessibilityHidden(true)
+            }
+        case .success:
+            ZStack {
+                content.opacity(0)
+                Image(systemName: "checkmark").fontWeight(.semibold).accessibilityHidden(true)
+            }
+        default:
+            content
+        }
+    }
+}
+
+extension View {
+    /// The control-level half of the contract: disabled while busy, the
+    /// phase in the accessibility value, and the error message under the
+    /// control.
+    func apskActionPhase(_ actionPhase: APSKActionPhaseState) -> some View {
+        modifier(APSKActionPhaseModifier(actionPhase: actionPhase))
+    }
+}
+
+private struct APSKActionPhaseModifier: ViewModifier {
+    @ObservedObject var actionPhase: APSKActionPhaseState
+
+    func body(content: Content) -> some View {
+        let isBusy = actionPhase.phase == .busy
+        let control = content
+            .disabled(isBusy)
+            .accessibilityValue(isBusy ? Text("Busy") : Text(""))
+        if actionPhase.phase == .error, let text = actionPhase.message {
+            VStack(alignment: .leading, spacing: 4) {
+                control
+                Label(text, systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        } else {
+            control
+        }
+    }
+}
+
+// MARK: - C entry points
+
+private func apskActionCarrier(_ stateHandle: UnsafeMutableRawPointer) -> APSKActionPhaseCarrier? {
+    Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue() as? APSKActionPhaseCarrier
+}
+
+private func apskOnMain(_ block: @escaping () -> Void) {
+    if Thread.isMainThread {
+        block()
+    } else {
+        DispatchQueue.main.async(execute: block)
+    }
+}
+
+/// Turns the contract on for the control behind `stateHandle` (Crystal
+/// calls it when the control has an `action:`). Returns 1 when the state
+/// carries an action phase, 0 otherwise.
+@_cdecl("apsk_action_enable")
+public func apskActionEnable(_ stateHandle: UnsafeMutableRawPointer) -> Int32 {
+    guard let carrier = apskActionCarrier(stateHandle) else { return 0 }
+    apskOnMain { carrier.actionPhase.runsActions = true }
+    return 1
+}
+
+/// Ends the running action with Crystal's outcome (`kind` is an
+/// `APSKActionOutcomeKind` raw value; `message` may be NULL).
+@_cdecl("apsk_action_finish")
+public func apskActionFinish(
+    _ stateHandle: UnsafeMutableRawPointer,
+    _ kind: Int32,
+    _ cMessage: UnsafePointer<CChar>?
+) {
+    guard let carrier = apskActionCarrier(stateHandle) else { return }
+    let outcome = APSKActionOutcomeKind(rawValue: kind) ?? .changed
+    let text = cMessage.map { String(cString: $0) }
+    apskOnMain { carrier.actionPhase.finish(outcome, message: text) }
+}
+
+/// The control's current phase (an `APSKActionPhaseKind` raw value), or -1
+/// when the state carries none. Main thread only; used by specs and probes.
+@_cdecl("apsk_action_phase")
+public func apskActionPhase(_ stateHandle: UnsafeMutableRawPointer) -> Int32 {
+    guard let carrier = apskActionCarrier(stateHandle) else { return -1 }
+    return carrier.actionPhase.phase.rawValue
+}
+
+/// Takes one more retain on a state object, so a control's state outlives a
+/// rebuild while its action runs; balance it with `apsk_state_release`.
+@_cdecl("apsk_state_retain")
+public func apskStateRetain(_ stateHandle: UnsafeMutableRawPointer?) {
+    guard let handle = stateHandle else { return }
+    _ = Unmanaged<AnyObject>.fromOpaque(handle).retain()
+}

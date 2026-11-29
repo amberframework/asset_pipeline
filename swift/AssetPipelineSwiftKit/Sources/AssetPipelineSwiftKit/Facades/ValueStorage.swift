@@ -6,9 +6,11 @@
 import SwiftUI
 import Foundation
 
-final class BoolStorage: ObservableObject {
+final class BoolStorage: ObservableObject, APSKActionPhaseCarrier {
     @Published var value: Bool
     let token: UInt64
+    /// The action contract for a toggle with an `action:` (ActionPhase.swift).
+    let actionPhase = APSKActionPhaseState()
     /// When true, `setProgrammatically(_:)` is updating `value` from a
     /// Crystal-side `apsk_toggle_set_value` call. The facade's `.onChange`
     /// callback uses this flag to suppress an outbound CallbackBridge.fire

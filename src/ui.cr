@@ -19,7 +19,16 @@ require "./ui/renderers/web_renderer"
 require "./ui/state"
 require "./ui/view_adapter"
 
+# Actions that run off the main thread, and the queue that brings their
+# outcomes back (the interaction contract, view-layer phase 1)
+require "./ui/main_queue"
+require "./ui/action_outcome"
+require "./ui/action"
+
 # Native platform infrastructure (memory management, FFI handles, callbacks)
+# Keeps the main fiber on the main thread under execution contexts (macOS,
+# iOS) and provides `UI::MainThread.assert!` for native entry points.
+require "./ui/native/main_thread"
 require "./ui/native/release_strategy"
 require "./ui/native/lib_objc_runtime"
 require "./ui/native/handle_tracker"

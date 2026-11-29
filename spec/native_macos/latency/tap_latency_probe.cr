@@ -10,17 +10,22 @@
 # builds it and `run_tap_latency_lane.rb` runs it once per scenario. The
 # environment is the probe's command line, read once in `ProbeSettings`.
 #
-#   PROBE_SCENARIO     press | rerender | slow | gc
+#   PROBE_SCENARIO     press | rerender | slow | slow_failure | double_tap | gc | persist
 #   PROBE_ROWS         rows of (Label, Button, Toggle) under the probe button
 #   PROBE_TAPS         taps in the click plan
 #   PROBE_INTERVAL_MS  time between taps
 #   PROBE_HOLD_MS      time between mouse-down and mouse-up
+#   PROBE_SECOND_TAP_MS  double_tap: a second click this long after each first one
 #   PROBE_RETAIN       resident records of 100 strings (gc scenario heap)
 #   PROBE_OUT          output directory
+#   PROBE_CAPTURE_TAP  evidence only: write PNG frames of this tap (1-based)
+#                      into PROBE_OUT/frames; the capture costs main-thread
+#                      time, so a gated run never sets it
 {% unless flag?(:macos) %}
   {% raise "tap_latency_probe.cr drives the AppKit renderer: build it with -Dmacos (make test-latency-macos)" %}
 {% end %}
 
+require "json"
 require "../../../src/ui"
 
 # The helper (tap_latency_probe_helper.m) uses AppKit and QuartzCore; the
@@ -34,7 +39,9 @@ lib LibTapLatencyProbe
   fun probe_set_content(view : Void*) : Void
   fun probe_retarget(n : Int32) : Void
   fun probe_reset_rest : Void
-  fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, watch_pixels : Int32, done : ->) : Void
+  fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, done : ->) : Void
+  fun probe_watch_action(result_hosting_index : Int32) : Void
+  fun probe_capture_tap(directory : UInt8*, tap_number : Int32) : Void
   fun probe_dump(path : UInt8*) : Void
   fun probe_run_app : Void
   fun usleep(microseconds : UInt32) : Int32
@@ -47,9 +54,14 @@ module TapLatencyProbe
   MARK_RENDER_START = 22
   MARK_RENDER_END   = 23
   MARK_HEAP         = 24
+  MARK_WORK_START   = 25 # an action's perform began (ui-work thread)
+  MARK_WORK_END     = 26 # an action's perform returned (ui-work thread)
   MARK_GC_BASE      = 30
 
-  LIST_OF_SCENARIOS = {"press", "rerender", "slow", "gc"}
+  LIST_OF_SCENARIOS = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist"}
+
+  # The hosting-view index of the result label (the probe button is 0).
+  RESULT_LABEL_HOSTING_INDEX = 1
 
   # The probe's command line, read once at program start.
   record ProbeSettings,
@@ -58,8 +70,10 @@ module TapLatencyProbe
     tap_count : Int32,
     interval_ms : Float64,
     hold_ms : Float64,
+    second_tap_ms : Float64,
     retained_record_count : Int32,
-    output_directory : String do
+    output_directory : String,
+    capture_tap : Int32 do
     def self.from_environment : ProbeSettings
       scenario = ENV["PROBE_SCENARIO"]? || "rerender"
       unless LIST_OF_SCENARIOS.includes?(scenario)
@@ -71,14 +85,22 @@ module TapLatencyProbe
         tap_count: (ENV["PROBE_TAPS"]? || "30").to_i,
         interval_ms: (ENV["PROBE_INTERVAL_MS"]? || "600").to_f,
         hold_ms: (ENV["PROBE_HOLD_MS"]? || "80").to_f,
+        second_tap_ms: (ENV["PROBE_SECOND_TAP_MS"]? || "0").to_f,
         retained_record_count: (ENV["PROBE_RETAIN"]? || "0").to_i,
         output_directory: ENV["PROBE_OUT"]? || ".",
+        capture_tap: (ENV["PROBE_CAPTURE_TAP"]? || "0").to_i,
       )
     end
 
     # The gc scenario adds a background thread that allocates continuously.
     def runs_background_allocation? : Bool
       scenario == "gc"
+    end
+
+    # The action rows tap a button whose `action:` runs a 1 s blocking call
+    # on a ui-work thread, and patch the result label from the outcome.
+    def runs_an_action? : Bool
+      {"slow", "slow_failure", "double_tap"}.includes?(scenario)
     end
   end
 
@@ -92,11 +114,35 @@ module TapLatencyProbe
   # collector cannot free it (and its native handle) while AppKit shows it.
   @@mounted_view : UI::NativeView? = nil
   @@list_of_retained_records = [] of Array(String)
+  # The label an action's outcome patches (action rows).
+  @@result_label = UI::Label.new("Taps: 0")
+  @@persisted_state = {} of String => String
+
+  # The action rows' work: a 1 s blocking call (a network request or a
+  # query), on a ui-work thread.
+  class SaveAfterOneSecond < UI::Action
+    def initialize(@fails : Bool)
+    end
+
+    def perform : UI::ActionOutcome
+      LibTapLatencyProbe.probe_mark(MARK_WORK_START, 0_i64)
+      LibTapLatencyProbe.usleep(1_000_000)
+      LibTapLatencyProbe.probe_mark(MARK_WORK_END, 0_i64)
+      return UI::ActionOutcome::Failure.new("Could not save") if @fails
+      UI::ActionOutcome::Success.new("Saved")
+    end
+  end
 
   def self.build_screen : UI::View
     root = UI::VStack.new(spacing: 6.0)
-    root << UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap }
-    root << UI::Label.new("Taps: #{@@tap_count}")
+    if SETTINGS.runs_an_action?
+      root << UI::Button.new("Tap me (#{SETTINGS.scenario})", action: SaveAfterOneSecond.new(SETTINGS.scenario == "slow_failure"),
+        on_outcome: ->(outcome : UI::ActionOutcome) { show_outcome(outcome) })
+    else
+      root << UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap }
+    end
+    @@result_label = UI::Label.new("Taps: #{@@tap_count}")
+    root << @@result_label
     list = UI::VStack.new(spacing: 6.0)
     SETTINGS.row_count.times do |index|
       row = UI::HStack.new(spacing: 8.0)
@@ -123,14 +169,26 @@ module TapLatencyProbe
     LibTapLatencyProbe.probe_mark(MARK_RENDER_END, @@tap_count.to_i64)
   end
 
+  # Main thread, after the button showed the outcome: patch the result label
+  # in place (its reactive setter), with no rebuild.
+  def self.show_outcome(outcome : UI::ActionOutcome) : Nil
+    @@tap_count += 1
+    @@result_label.text = "#{outcome.message} (#{@@tap_count})"
+  end
+
   def self.handle_tap : Nil
     LibTapLatencyProbe.probe_mark(MARK_ACTION_START, @@tap_count.to_i64)
     @@tap_count += 1
     case SETTINGS.scenario
     when "press", "gc"
       # No rerender: isolates the toolkit's own pressed-state path.
-    when "slow"
-      LibTapLatencyProbe.usleep(1_000_000) # a synchronous network call or query on the main thread
+    when "persist"
+      # Happy Coach's persist!: the app state written to disk on the main
+      # thread on every change, then a rebuild. Opening the file is a
+      # Fiber.syscall, where Crystal used to move the main fiber off the
+      # main thread (UI::MainThread pins it).
+      200.times { |index| @@persisted_state["key_#{index}"] = "value #{index} at tap #{@@tap_count}" }
+      File.write(File.join(SETTINGS.output_directory, "state.json"), @@persisted_state.to_json)
       mount_screen
     else
       mount_screen
@@ -173,12 +231,18 @@ module TapLatencyProbe
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
     mount_screen
+    LibTapLatencyProbe.probe_watch_action(RESULT_LABEL_HOSTING_INDEX) if SETTINGS.runs_an_action?
+    if SETTINGS.capture_tap > 0
+      frames_directory = File.join(SETTINGS.output_directory, "frames")
+      Dir.mkdir_p(frames_directory)
+      LibTapLatencyProbe.probe_capture_tap(frames_directory.to_unsafe, SETTINGS.capture_tap)
+    end
     # Every row watches the pressed pixels: the pressed gate counts a tap only
     # when the target view visibly changed. After a rebuild, mount_screen
     # retargets the new view and the helper reads its rest look at the next
     # mouse-down.
     LibTapLatencyProbe.probe_start(SETTINGS.tap_count, SETTINGS.interval_ms, SETTINGS.hold_ms,
-      1, -> { TapLatencyProbe.finish })
+      SETTINGS.second_tap_ms, 1, -> { TapLatencyProbe.finish })
     LibTapLatencyProbe.probe_run_app
   end
 end

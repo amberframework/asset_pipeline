@@ -1,7 +1,9 @@
 # Reads one tap-latency probe run (`rows.txt`) and derives, per tap, the
 # pressed-state commit, the action start, the first visible change and the
 # final view, plus every main-thread stall over 16 ms with its cause and the
-# garbage-collection pauses. Method: README.md beside this file.
+# garbage-collection pauses. For rows whose button runs an `action:` off the
+# main thread, also the busy look after touch-up and the result after the
+# work finished. Method: README.md beside this file.
 #
 # Library use:  TapLatencyAnalysis.new(out_dir, label).summary
 # Standalone:   /usr/bin/ruby tap_latency_analysis.rb OUT_DIR [label]
@@ -17,15 +19,28 @@ class TapLatencyAnalysis
   MOUSE_UP_POSTED = 12
   MOUSE_UP_DISPATCHED = 13
   PRESS_PIXELS = 14
+  BUSY_PIXELS = 15
+  RESULT_PIXELS = 16
   ACTION_START = 20
   ACTION_END = 21
   RENDER_START = 22
   RENDER_END = 23
+  WORK_START = 25
+  WORK_END = 26
   GC_START = 30
   GC_END = 35
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
+  # The interaction contract (PLAN.md section 2): busy shows about 100 ms
+  # after touch-up (gate: 120), and the outcome within 50 ms of the work
+  # finishing.
+  BUSY_BUDGET_MS = 120.0
+  RESULT_BUDGET_MS = 50.0
+  # Stalls are counted from this long before the first click: the passes
+  # before it are the probe's start-up (window, first layout), which the
+  # mount gates of phase 3 measure, not a tap.
+  STALL_WINDOW_LEAD_NS = 100_000_000
 
   attr_reader :out_dir, :label
 
@@ -115,6 +130,17 @@ class TapLatencyAnalysis
     @actions ||= spans(ACTION_START, ACTION_END)
   end
 
+  # An `action:` runs on a worker thread: its perform is the work span.
+  def works
+    @works ||= spans(WORK_START, WORK_END)
+  end
+
+  # What answers a tap: the main-thread handler, or for action rows (no
+  # handler marks) the worker's perform.
+  def tap_handlers
+    @tap_handlers ||= actions.empty? ? works : actions
+  end
+
   # Each click is a mouse-down and a mouse-up. AppKit dispatches events in the
   # order they were posted, so the k-th dispatch belongs to the k-th post; if
   # the counts differ, an event was lost and no tap can be trusted. A tap's
@@ -135,7 +161,7 @@ class TapLatencyAnalysis
       up_posted = ups_posted[index]
       up_dispatched = ups_dispatched[index]
       next_up_dispatched = ups_dispatched[index + 1]
-      action = actions.find { |start, _| start >= up_dispatched && (next_up_dispatched.nil? || start < next_up_dispatched) }
+      action = tap_handlers.find { |start, _| start >= up_dispatched && (next_up_dispatched.nil? || start < next_up_dispatched) }
       tap = { "tap" => index + 1, "reached_handler" => !action.nil?,
               "input_queue_ms" => ms(down_dispatched - down_posted), "mouseup_queue_ms" => ms(up_dispatched - up_posted) }
       next tap unless action
@@ -149,7 +175,16 @@ class TapLatencyAnalysis
       first_commit = first_after(ITER_END, action[0])
       first_vsync = first_commit && first_after(VSYNC, first_commit)
       final_vsync = final_commit && first_after(VSYNC, final_commit)
+      next_down_dispatched = downs_dispatched[index + 1]
+      busy = times(BUSY_PIXELS).find { |time| time >= up_dispatched && (next_down_dispatched.nil? || time < next_down_dispatched) }
+      work = works.find { |start, _| start == action[0] }
+      result = work && times(RESULT_PIXELS).find { |time| time >= work[1] }
+      later_work = work && works.find { |start, _| start > work[0] }
+      result = nil if result && later_work && result > later_work[0]
       tap.merge(
+        "busy_after_up_ms" => busy && ms(busy - up_posted),
+        "busy_after_up_dispatch_ms" => busy && ms(busy - up_dispatched),
+        "result_after_work_ms" => result && ms(result - work[1]),
         "press_commit_from_dispatch_ms" => press_commit && ms(press_commit - down_dispatched),
         "press_pixels_from_dispatch_ms" => press_pixels && ms(press_pixels - down_dispatched),
         "press_pixels_from_post_ms" => press_pixels && ms(press_pixels - down_posted),
@@ -167,7 +202,9 @@ class TapLatencyAnalysis
   # collection, render (the asset_pipeline rebuild), synchronous action work,
   # and other (AppKit/SwiftUI layout and commit).
   def build_stalls
-    times(ITER_START).map do |start|
+    first_click = times(MOUSE_DOWN_POSTED).first
+    window_start = first_click ? first_click - STALL_WINDOW_LEAD_NS : 0
+    times(ITER_START).select { |start| start >= window_start }.map do |start|
       finish = first_after(ITER_END, start) or next
       duration = finish - start
       next unless duration > STALL_NS
@@ -183,10 +220,27 @@ class TapLatencyAnalysis
     end.compact
   end
 
+  # The display link runs on its own thread, so it ticks every refresh. A
+  # frame is dropped when one main-thread pass covers a whole refresh
+  # interval (tick to tick): the app had no chance to draw for that refresh.
   def dropped_frames
-    gaps = times(VSYNC).each_cons(2).map { |earlier_tick, later_tick| later_tick - earlier_tick }
+    ticks = times(VSYNC)
+    gaps = ticks.each_cons(2).map { |earlier_tick, later_tick| later_tick - earlier_tick }
     frame = gaps.empty? ? 16_666_667 : gaps.sort[gaps.size / 2]
-    [ms(frame), gaps.sum { |gap| gap > frame * 1.5 ? (gap.to_f / frame).round - 1 : 0 }]
+    passes = list_of_stall_passes
+    dropped = passes.sum do |start, finish|
+      inside = ticks.select { |tick| tick >= start && tick <= finish }
+      [inside.size - 1, 0].max
+    end
+    [ms(frame), dropped]
+  end
+
+  # [start, finish] of every main-thread pass over one frame.
+  def list_of_stall_passes
+    times(ITER_START).map do |start|
+      finish = first_after(ITER_END, start)
+      [start, finish] if finish && finish - start > STALL_NS
+    end.compact
   end
 
   def build_summary
@@ -200,6 +254,8 @@ class TapLatencyAnalysis
     # changed at the end of a main-thread pass) within 16 ms of the click being
     # posted. A tap whose pressed look never appeared fails it.
     pressed_within = within_budget.("press_pixels_from_post_ms")
+    within = ->(key, budget) { taps.count { |tap| (tap[key] || Float::INFINITY) <= budget } }
+    percent = ->(count) { taps.empty? ? 0.0 : (100.0 * count / taps.size).round(1) }
     {
       "label" => label,
       "taps" => taps.size,
@@ -234,6 +290,18 @@ class TapLatencyAnalysis
       "stall_p95_ms" => p95.(stalls.map { |stall| stall["ms"] }),
       "longest_stall_ms" => stalls.map { |stall| stall["ms"] }.max || 0.0,
       "stall_cause_totals_ms" => %w[gc_ms render_ms sync_work_ms other_ms].to_h { |key| [key, stalls.sum { |stall| stall[key] }.round(1)] },
+      # Action rows (an `action:` off the main thread). Zero taps with work
+      # means the row has no action, and these read as passing.
+      "work_starts" => works.size,
+      "busy_after_up_ms" => self.class.stat(pick.("busy_after_up_ms")),
+      "busy_after_up_dispatch_ms" => self.class.stat(pick.("busy_after_up_dispatch_ms")),
+      "busy_within_120ms_taps" => within.("busy_after_up_ms", BUSY_BUDGET_MS),
+      "busy_within_120ms_percent" => percent.(within.("busy_after_up_ms", BUSY_BUDGET_MS)),
+      "busy_missing_taps" => taps.count { |tap| tap["busy_after_up_ms"].nil? },
+      "result_after_work_ms" => self.class.stat(pick.("result_after_work_ms")),
+      "result_within_50ms_taps" => within.("result_after_work_ms", RESULT_BUDGET_MS),
+      "result_within_50ms_percent" => percent.(within.("result_after_work_ms", RESULT_BUDGET_MS)),
+      "result_missing_taps" => taps.count { |tap| tap["result_after_work_ms"].nil? },
       "gc_collections" => collections.size,
       "gc_pause_ms" => self.class.stat(collections.map { |start, finish| ms(finish - start) }),
       "collection_pause_p95_ms" => p95.(collections.map { |start, finish| ms(finish - start) }),
