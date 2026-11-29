@@ -259,10 +259,16 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Label -> NSTextField (non-editable)
+      # Visit: Label -> NSTextField label (phase 3 of the view-layer plan)
+      #
+      # An AppKit label mounts in about a tenth of the main-thread time of
+      # a hosted SwiftUI `Text` and lays out in AppKit's own pass. A label
+      # that sets a background, padding, border, shadow, corner radius or
+      # frame keeps the SwiftUI facade (`apsk_make_appkit_label` decides),
+      # so its look stays the one SwiftUI's modifiers draw. Both answer
+      # `apsk_label_set_text`, so `UI::Label#text=` and the patch work the
+      # same for either.
       # -----------------------------------------------------------------
-      # Visit: Label -> SwiftUI Text hosted in NSHostingView.
-      # See Button visit comment for the Phase 3 migration rationale.
       def visit(view : UI::Label)
         overrides_ptr = LibSwiftKitBridge.apsk_label_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
@@ -274,11 +280,9 @@
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
         text = view.text
-        ptr = LibSwiftKitBridge.apsk_make_label_reactive(
-          text.to_unsafe, overrides_ptr, state_box,
-        )
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
 
-        handle = ObjC.owned(ptr, label: "NSHostingView[Label]")
+        handle = ObjC.owned(ptr, label: "NSTextField[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot

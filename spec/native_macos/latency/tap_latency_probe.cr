@@ -41,11 +41,12 @@ lib LibTapLatencyProbe
   fun probe_mark(kind : Int32, v : Int64) : Void
   fun probe_create_window(w : Float64, h : Float64) : Void*
   fun probe_set_content(view : Void*) : Void
-  fun probe_retarget(n : Int32) : Void
+  fun probe_set_targets(target : Void*, result_target : Void*) : Void
+  fun probe_lay_out_first_mount : Void
   fun probe_reset_rest : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, done : ->) : Void
-  fun probe_watch_action(result_hosting_index : Int32) : Void
-  fun probe_watch_result(result_hosting_index : Int32) : Void
+  fun probe_watch_action : Void
+  fun probe_watch_result : Void
   fun probe_capture_tap(directory : UInt8*, tap_number : Int32) : Void
   fun probe_dump(path : UInt8*) : Void
   fun probe_run_app : Void
@@ -67,9 +68,6 @@ module TapLatencyProbe
 
   LIST_OF_SCENARIOS    = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist"}
   LIST_OF_UPDATE_MODES = {"patch", "rebuild"}
-
-  # The hosting-view index of the result label (the probe button is 0).
-  RESULT_LABEL_HOSTING_INDEX = 1
 
   # The probe's command line, read once at program start.
   record ProbeSettings,
@@ -211,8 +209,11 @@ module TapLatencyProbe
   end
 
   private def self.show_root(mounted_screen : UI::MountedScreen) : Nil
-    LibTapLatencyProbe.probe_set_content(mounted_screen.native_view.handle.ptr!)
-    LibTapLatencyProbe.probe_retarget(0)
+    root = mounted_screen.native_view
+    LibTapLatencyProbe.probe_set_content(root.handle.ptr!)
+    # The probe button and the result label are the root stack's first two
+    # children (build_screen), whatever native view backs each.
+    LibTapLatencyProbe.probe_set_targets(root.children[0].handle.ptr!, root.children[1].handle.ptr!)
     LibTapLatencyProbe.probe_reset_rest
   end
 
@@ -278,11 +279,12 @@ module TapLatencyProbe
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
     mount_screen
-    LibTapLatencyProbe.probe_watch_action(RESULT_LABEL_HOSTING_INDEX) if SETTINGS.runs_an_action?
+    LibTapLatencyProbe.probe_lay_out_first_mount
+    LibTapLatencyProbe.probe_watch_action if SETTINGS.runs_an_action?
     # The screen-changing rows watch the result label too: the first pass
     # after mouse-up whose label picture changed is when the new view was
     # committed ("view after the tap" in the measurements table).
-    LibTapLatencyProbe.probe_watch_result(RESULT_LABEL_HOSTING_INDEX) if SETTINGS.updates_the_screen?
+    LibTapLatencyProbe.probe_watch_result if SETTINGS.updates_the_screen?
     if SETTINGS.capture_tap > 0
       frames_directory = File.join(SETTINGS.output_directory, "frames")
       Dir.mkdir_p(frames_directory)
