@@ -276,3 +276,12 @@ describe "UI::Web::Renderer layout utilities" do
     end
   end
 end
+
+describe "Layout/ Swift folder" do
+  it "holds no per-frame callback, so the layout utilities add no work per frame" do
+    directory = File.expand_path("../../../../swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Layout", __DIR__)
+    check = UI::Effect::StructuralCheck.new(directory)
+    Dir.glob(File.join(directory, "*.swift")).should_not be_empty
+    check.list_of_findings.map(&.to_s).should eq([] of String)
+  end
+end
