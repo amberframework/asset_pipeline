@@ -77,6 +77,18 @@ final class ActionPhaseTests: XCTestCase {
         XCTAssertNil(phase.message)
     }
 
+    func testProgressShowsOnlyWhileAnActionRuns() {
+        let phase = APSKActionPhaseState()
+        phase.runsActions = true
+        phase.report(progress: 0.5)
+        XCTAssertNil(phase.progress)
+        XCTAssertTrue(phase.begin())
+        phase.report(progress: 1.7)
+        XCTAssertEqual(phase.progress, 1.0)
+        phase.finish(.success, message: nil)
+        XCTAssertNil(phase.progress)
+    }
+
     func testCEntryPointsReachButtonAndToggleStates() {
         let button = APSKButtonState()
         let buttonHandle = Unmanaged.passRetained(button).toOpaque()
@@ -86,6 +98,9 @@ final class ActionPhaseTests: XCTestCase {
         XCTAssertTrue(button.actionPhase.begin())
         "Offline".withCString { apskActionFinish(buttonHandle, APSKActionOutcomeKind.failure.rawValue, $0) }
         XCTAssertEqual(apskActionPhase(buttonHandle), APSKActionPhaseKind.error.rawValue)
+        XCTAssertTrue(button.actionPhase.begin())
+        apskActionProgress(buttonHandle, 0.25)
+        XCTAssertEqual(button.actionPhase.progress, 0.25)
 
         let toggle = BoolStorage(initial: false, token: 0)
         let toggleHandle = Unmanaged.passRetained(toggle).toOpaque()

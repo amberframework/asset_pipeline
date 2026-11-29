@@ -12,7 +12,9 @@
   place of the label, the control keeps its size and is disabled, VoiceOver
   hears "Busy"), then the outcome the action returns
   (`UI::ActionOutcome::Success` shows a check mark, `::Failure` shows its
-  message under the control, `::Changed` runs its main-thread patch).
+  message under the control, `::Changed` runs its main-thread patch). A long
+  action can call `report_progress(fraction)` from `perform`; the control
+  then shows a thin progress bar along its bottom edge while busy.
   `UI::MainQueue.post` hands work from any thread back to the main thread
   (libdispatch on macOS and iOS, drained by the `UI::App.run` run loop).
   `on_tap` and `on_change` keep working for instant main-thread changes.

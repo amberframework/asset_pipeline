@@ -44,6 +44,29 @@ module UI
     # from state the main thread owns. The default does nothing.
     def prepare_on_main_thread : Nil
     end
+
+    @progress_listener : Proc(Float64, Nil)? = nil
+
+    # Tells the control how far a long action has got, as a fraction from 0
+    # to 1 (a long form save, say). Call it from `perform`, on the worker,
+    # as often as is useful: the control shows a progress bar under itself
+    # while busy, updated on the main thread. Values outside 0..1 are
+    # clamped. Without a control listening (a spec), it does nothing.
+    def report_progress(fraction : Float64) : Nil
+      if listener = @progress_listener
+        listener.call(fraction.clamp(0.0, 1.0))
+      end
+    end
+
+    # :nodoc:
+    # Set by the control that starts the action, on the main thread.
+    def progress_listener=(@progress_listener : Proc(Float64, Nil)?) : Nil
+    end
+
+    # :nodoc:
+    def progress_listener : Proc(Float64, Nil)?
+      @progress_listener
+    end
   end
 
   # Submits a form: at the tap, on the main thread, it copies the values the
@@ -60,7 +83,9 @@ module UI
     end
 
     def perform : ActionOutcome
-      @build_action.call(@submitted_values).perform
+      built_action = @build_action.call(@submitted_values)
+      built_action.progress_listener = progress_listener
+      built_action.perform
     end
   end
 
@@ -157,6 +182,14 @@ module UI
     # action, for app work beyond the control itself (navigation, say).
     property on_outcome : Proc(ActionOutcome, Nil)? = nil
 
+    @reported_progress : Float64? = nil
+
+    # The fraction the running action last reported (`Action#report_progress`),
+    # or nil when it has reported none. Main thread.
+    def reported_progress : Float64?
+      @reported_progress
+    end
+
     # Whether an action this control started has not reported back yet. The
     # native control drops taps meanwhile; this is the Crystal-side guard
     # for the same rule (one action at a time per control).
@@ -176,6 +209,11 @@ module UI
         LibSwiftKitBridge.apsk_state_retain(state_handle) if state_handle
       {% end %}
       on_finished = ->(outcome : ActionOutcome) { finish_action(outcome, state_handle) }
+      @reported_progress = nil
+      action.progress_listener = ->(fraction : Float64) {
+        MainQueue.post { show_progress(fraction, state_handle) }
+        nil
+      }
       begin
         action.prepare_on_main_thread
       rescue error
@@ -189,8 +227,19 @@ module UI
       true
     end
 
+    private def show_progress(fraction : Float64, state_handle : Void*?) : Nil
+      # A report that arrives after the outcome (posted just before it) is
+      # dropped: the control has moved on.
+      return unless @runs_an_action_now
+      @reported_progress = fraction
+      {% if flag?(:macos) || flag?(:ios) %}
+        LibSwiftKitBridge.apsk_action_progress(state_handle, fraction) if state_handle
+      {% end %}
+    end
+
     private def finish_action(outcome : ActionOutcome, state_handle : Void*?) : Nil
       @runs_an_action_now = false
+      @reported_progress = nil
       {% if flag?(:macos) || flag?(:ios) %}
         if state_handle
           message = outcome.message

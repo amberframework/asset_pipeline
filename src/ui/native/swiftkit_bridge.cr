@@ -318,6 +318,9 @@
     # `apsk_state_release`.
     fun apsk_action_enable(state : Void*) : Int32
     fun apsk_action_finish(state : Void*, kind : Int32, message : UInt8*)
+    # Shows *fraction* (0 to 1) of a long action as a progress bar under the
+    # control while it is busy.
+    fun apsk_action_progress(state : Void*, fraction : Float64)
     fun apsk_action_phase(state : Void*) : Int32
     fun apsk_state_retain(state : Void*)
   end

@@ -76,6 +76,18 @@ module ActionContractSpec
     end
   end
 
+  # Reports halfway, then waits for the spec before it finishes.
+  class ReportHalfway < UI::Action
+    def initialize(@gate : Channel(Nil))
+    end
+
+    def perform : UI::ActionOutcome
+      report_progress(0.5)
+      @gate.receive
+      UI::ActionOutcome::Success.new
+    end
+  end
+
   class EchoValues < UI::Action
     def initialize(@values : Hash(String, String))
     end
@@ -278,6 +290,25 @@ describe UI::ActionOutcome do
 end
 
 describe UI::RunsActions do
+  it "hands progress from the worker to the control on the draining thread, until the outcome" do
+    gate = Channel(Nil).new
+    button = UI::Button.new("Save", action: ActionContractSpec::ReportHalfway.new(gate))
+    button.run_action_for_tap
+    ActionContractSpec.drain_until { button.reported_progress == 0.5 }.should be_true
+    gate.send(nil)
+    ActionContractSpec.drain_until { !button.running_an_action? }.should be_true
+    button.reported_progress.should be_nil
+  end
+
+  it "passes progress through a form submit to the app's action" do
+    gate = Channel(Nil).new
+    button = UI::Form.new.submit_button("Save", UI::FormState.new) { |_values| ActionContractSpec::ReportHalfway.new(gate) }
+    button.run_action_for_tap
+    ActionContractSpec.drain_until { button.reported_progress == 0.5 }.should be_true
+    gate.send(nil)
+    ActionContractSpec.drain_until { !button.running_an_action? }.should be_true
+  end
+
   it "shows an exception from prepare_on_main_thread as a failure" do
     received : UI::ActionOutcome? = nil
     button = UI::Button.new("Save", action: ActionContractSpec::RaiseInPrepare.new,

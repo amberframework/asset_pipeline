@@ -66,6 +66,9 @@ public final class APSKActionPhaseState: ObservableObject {
     @Published public private(set) var phase: APSKActionPhaseKind = .idle
     /// The error text under the control (error phase only).
     @Published public private(set) var message: String? = nil
+    /// How far a long action has got (0 to 1), when it reports it; shown
+    /// as a bar under the control while busy.
+    @Published public private(set) var progress: Double? = nil
 
     /// Set by `apsk_action_enable` once Crystal wired an action.
     public var runsActions = false
@@ -87,6 +90,7 @@ public final class APSKActionPhaseState: ObservableObject {
         let armedFor = generation
         phase = .pending
         message = nil
+        progress = nil
         arm(after: Self.busyDelay) { [weak self] in
             guard let self, self.generation == armedFor, self.phase == .pending else { return }
             self.phase = .busy
@@ -102,6 +106,7 @@ public final class APSKActionPhaseState: ObservableObject {
         generation += 1
         phaseTimer?.cancel()
         phaseTimer = nil
+        progress = nil
         switch kind {
         case .success:
             phase = .success
@@ -121,6 +126,13 @@ public final class APSKActionPhaseState: ObservableObject {
             phase = .idle
             message = nil
         }
+    }
+
+    /// Records how far the running action has got. Ignored when no action
+    /// is running (a report that arrives after the outcome).
+    public func report(progress fraction: Double) {
+        guard phase == .pending || phase == .busy else { return }
+        progress = min(max(fraction, 0), 1)
     }
 
     /// A strict one-shot timer on the main queue: the busy look is a
@@ -201,19 +213,30 @@ private struct APSKActionPhaseModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let isBusy = actionPhase.phase == .busy
-        let control = content
-            .disabled(isBusy)
-            .accessibilityValue(isBusy ? Text("Busy") : Text(""))
-        if actionPhase.phase == .error, let text = actionPhase.message {
-            VStack(alignment: .leading, spacing: 4) {
-                control
+        // One stable stack, so the control keeps its identity (and its
+        // pressed and focus state) when the message comes and goes.
+        VStack(alignment: .leading, spacing: 4) {
+            content
+                .disabled(isBusy)
+                .accessibilityValue(isBusy ? Text("Busy") : Text(""))
+                // A long action's progress: a thin bar along the control's
+                // bottom edge, so the control keeps its size and the screen
+                // does not move.
+                .overlay(alignment: .bottom) {
+                    if isBusy, let fraction = actionPhase.progress {
+                        ProgressView(value: fraction)
+                            .progressViewStyle(.linear)
+                            .controlSize(.mini)
+                            .padding(.horizontal, 6)
+                            .accessibilityLabel(Text("Progress"))
+                    }
+                }
+            if actionPhase.phase == .error, let text = actionPhase.message {
                 Label(text, systemImage: "exclamationmark.circle")
                     .font(.caption)
                     .foregroundStyle(.red)
                     .accessibilityAddTraits(.isStaticText)
             }
-        } else {
-            control
         }
     }
 }
@@ -258,6 +281,14 @@ public func apskActionFinish(
 
 /// The control's current phase (an `APSKActionPhaseKind` raw value), or -1
 /// when the state carries none. Main thread only; used by specs and probes.
+/// Shows how far a long action has got (0 to 1) as a bar under the
+/// control while it is busy. Callable from any thread.
+@_cdecl("apsk_action_progress")
+public func apskActionProgress(_ stateHandle: UnsafeMutableRawPointer, _ fraction: Double) {
+    guard let carrier = apskActionCarrier(stateHandle) else { return }
+    apskOnMain { carrier.actionPhase.report(progress: fraction) }
+}
+
 @_cdecl("apsk_action_phase")
 public func apskActionPhase(_ stateHandle: UnsafeMutableRawPointer) -> Int32 {
     guard let carrier = apskActionCarrier(stateHandle) else { return -1 }
