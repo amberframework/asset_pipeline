@@ -37,6 +37,7 @@ module UI
       square.fill_color = UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.0)
       square.accessibility_label = accessibility_label || "Loading"
       square.id = id
+      square.test_id = test_id
       square.with_effect(dot_ring)
       square.adopt_effects_from(self)
       square

@@ -79,6 +79,7 @@ module UI
       placeholder.fill_color = fill_color
       placeholder.accessibility_label = accessibility_label || "Loading"
       placeholder.id = id
+      placeholder.test_id = test_id
       placeholder.with_effect(shimmer)
       placeholder.adopt_effects_from(self)
       placeholder

@@ -53,6 +53,9 @@ module UI
         # on *layer* is running (1), stopped (0), or not attached (-1).
         # Specs and the gates use it.
         fun apsk_effect_busy_loop_state(layer : Void*, effect_name : UInt8*) : Int32
+        # Forces Reduce Motion on (1) or off (0), or back to the platform
+        # setting (-1). For the catalog capture tool and specs.
+        fun apsk_effect_override_reduce_motion(mode : Int32)
       end
     {% end %}
   end

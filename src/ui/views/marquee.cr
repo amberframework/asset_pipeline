@@ -54,6 +54,7 @@ module UI
       window.frame_height = height
       window.accessibility_label = accessibility_label
       window.id = id
+      window.test_id = test_id
       window.adopt_effects_from(self)
       window
     end

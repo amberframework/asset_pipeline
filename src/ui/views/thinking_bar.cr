@@ -40,6 +40,7 @@ module UI
       bar.fill_color = track_color
       bar.accessibility_label = accessibility_label || "Working"
       bar.id = id
+      bar.test_id = test_id
       bar.with_effect(flowing_gradient)
       bar.adopt_effects_from(self)
       bar

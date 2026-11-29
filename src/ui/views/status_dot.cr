@@ -72,6 +72,7 @@ module UI
       row << Label.new(label).as(View)
       row.accessibility_label = accessibility_label
       row.id = id
+      row.test_id = test_id
       row.adopt_effects_from(self)
       row
     end

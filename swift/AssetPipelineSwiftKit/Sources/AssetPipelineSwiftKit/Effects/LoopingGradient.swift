@@ -393,3 +393,11 @@ public func apskEffectBusyLoopState(_ layerPointer: UnsafeMutableRawPointer, _ c
           let loop = effect.loop else { return -1 }
     return loop.isRunning ? 1 : 0
 }
+
+/// Forces Reduce Motion on (1) or off (0) for every effect, or goes back to
+/// the platform setting (-1). For the catalog's capture tool and specs; an
+/// app never calls it. Main thread only.
+@_cdecl("apsk_effect_override_reduce_motion")
+public func apskEffectOverrideReduceMotion(_ mode: Int32) {
+    APSKEffectEnvironment.reduceMotionOverride = mode < 0 ? nil : mode == 1
+}
