@@ -5,6 +5,8 @@
 # the ones that went far out of it.
 
 {% if flag?(:macos) %}
+  require "weak_ref"
+
   module UI::AppKit
     # :nodoc:
     # objc_bridge_visible_rows.m (in libasset_pipeline_bridge.a).
@@ -17,6 +19,7 @@
       fun ap_stack_rows_in_view(stack_view : Void*, scroll_view : Void*, margin : Float64, first : Int32*, last : Int32*) : Void
       fun ap_scroll_view_observe_visible_rect(scroll_view : Void*, tag : UInt64) : Void*
       fun ap_scroll_view_stop_observing(observers : Void*) : Void
+      fun ap_view_holds_first_responder(view : Void*) : Int32
     end
 
     # :nodoc:
@@ -28,9 +31,10 @@
     # of the first row's height. Each time the visible rect moves, the rows
     # that meet it (plus `MARGIN`) are mounted, and rows more than one
     # screen of rows away are replaced by a placeholder of their last
-    # height. The stack's `NativeView` children stay one per row, so
-    # `UI::MountedScreen` patches the mounted rows in place and only hands
-    # this mounter the newest views of the others.
+    # height (a row holding the keyboard focus stays). The stack's `NativeView` children stay one per row, so
+    # `UI::MountedScreen` patches the mounted rows in place (inserting,
+    # removing and moving rows by key) and hands this mounter the newest
+    # views of the others.
     #
     # Main thread only.
     class VisibleRows < UI::RowMounter
@@ -43,6 +47,11 @@
 
       @list_of_mounted : Array(Bool)
       @observers : Void* = Pointer(Void).null
+      # The measured height of the first row, the estimate for rows not yet
+      # mounted.
+      @row_height : Float64 = 1.0
+      # Set by `stop!`: the mounter no longer mounts rows.
+      getter? stopped = false
       # Set while the visible rect is being filled: mounting rows lays the
       # stack out again, which moves the visible rect.
       @showing_rows = false
@@ -54,7 +63,6 @@
         @list_of_mounted = Array(Bool).new(list_of_views.size, false)
         viewport_height = LibVisibleRows.ap_scroll_view_visible_height(@scroll_ptr)
         filled_height = 0.0
-        row_height = 0.0
         list_of_views.each_with_index do |row_view, index|
           if filled_height <= viewport_height + MARGIN
             native = @renderer.render_subtree(row_view)
@@ -62,13 +70,21 @@
             @list_of_mounted[index] = true
             # One measured row stands for the height of every row not yet
             # mounted.
-            row_height = Math.max(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!), 1.0) if index == 0
-            filled_height += row_height + spacing
+            @row_height = Math.max(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!), 1.0) if index == 0
+            filled_height += @row_height + spacing
           else
-            append(placeholder(row_height))
+            append(placeholder(@row_height))
           end
         end
-        token = CallbackRegistry.register { show_rows_in_view }
+        # The registry holds the mounter weakly, so a screen dropped
+        # without `teardown!` can still be collected (its finalizer stops
+        # the observation).
+        weak_self = WeakRef.new(self)
+        token = CallbackRegistry.register do
+          if mounter = weak_self.value
+            mounter.show_rows_in_view
+          end
+        end
         @stack.track_callback_id(token)
         @observers = LibVisibleRows.ap_scroll_view_observe_visible_rect(@scroll_ptr, token)
       end
@@ -77,8 +93,17 @@
         @list_of_mounted[index]? || false
       end
 
-      def list_of_views=(list_of_views : Array(View))
+      def update_rows(list_of_views : Array(View), list_of_mounted : Array(Bool)) : Nil
+        rows_changed = list_of_mounted.size != @list_of_mounted.size || list_of_mounted != @list_of_mounted
         @list_of_views = list_of_views
+        @list_of_mounted = list_of_mounted
+        return unless rows_changed
+        # Rows came or went: fill the visible rect once the stack has them.
+        UI::MainQueue.post { show_rows_in_view }
+      end
+
+      def placeholder_for_new_row : NativeView
+        placeholder(@row_height)
       end
 
       # The number of rows mounted now.
@@ -87,6 +112,7 @@
       end
 
       def stop! : Nil
+        @stopped = true
         observers = @observers
         return if observers.null?
         @observers = Pointer(Void).null
@@ -96,7 +122,7 @@
       # Mounts the rows that meet the visible rect (plus `MARGIN`) and takes
       # out the rows more than one screen of rows away from it.
       def show_rows_in_view : Nil
-        return if @showing_rows
+        return if @showing_rows || @stopped
         @showing_rows = true
         begin
           first = -1
@@ -107,11 +133,16 @@
           kept_row_count = last - first + 1
           @list_of_mounted.each_with_index do |is_mounted, index|
             next unless is_mounted
-            unmount_row(index) if index < first - kept_row_count || index > last + kept_row_count
+            next unless index < first - kept_row_count || index > last + kept_row_count
+            unmount_row(index) unless holds_focus?(index)
           end
         ensure
           @showing_rows = false
         end
+      end
+
+      private def holds_focus?(index : Int32) : Bool
+        LibVisibleRows.ap_view_holds_first_responder(@stack.children[index].handle.ptr!) == 1
       end
 
       private def append(native : NativeView) : Nil

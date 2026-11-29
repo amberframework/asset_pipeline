@@ -185,14 +185,17 @@ module TapLatencyProbe
     root
   end
 
-  # Mounts the screen (the first time, or every time with PROBE_UPDATE=rebuild,
-  # when the previous tree becomes garbage) and shows it in the window.
+  # Mounts the screen (the first time, or every time with PROBE_UPDATE=rebuild)
+  # and shows it in the window. The screen it replaces is torn down after the
+  # render marks, as a navigation releases the screen it leaves.
   def self.mount_screen : Nil
+    previous_screen = @@mounted_screen
     LibTapLatencyProbe.probe_mark(MARK_RENDER_START, @@tap_count.to_i64)
     mounted_screen = UI::MountedScreen.new(@@renderer, build_screen)
     show_root(mounted_screen)
     @@mounted_screen = mounted_screen
     LibTapLatencyProbe.probe_mark(MARK_RENDER_END, @@tap_count.to_i64)
+    previous_screen.teardown! if previous_screen
   end
 
   # A state change: builds the tree again and patches the mounted screen

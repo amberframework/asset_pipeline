@@ -50,14 +50,34 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
     public func apskSetText(_ text: String) {
         guard let field else { return }
         if strikethrough {
+            // An attributed string replaces the field's own alignment and
+            // line breaking, so the paragraph style carries them.
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = field.alignment
+            paragraph.lineBreakMode = field.lineBreakMode
             let attributes: [NSAttributedString.Key: Any] = [
                 .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                .paragraphStyle: paragraph,
                 .font: field.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
                 .foregroundColor: field.textColor ?? NSColor.labelColor,
             ]
             field.attributedStringValue = NSAttributedString(string: text, attributes: attributes)
         } else if field.stringValue != text {
             field.stringValue = text
+        }
+    }
+}
+
+/// A label that wraps: its preferred width follows the width layout gives
+/// it, so its intrinsic height is that of the wrapped text (a plain
+/// `NSTextField` measures one unbroken line).
+final class APSKWrappingLabelField: NSTextField {
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        if width > 0, preferredMaxLayoutWidth != width {
+            preferredMaxLayoutWidth = width
+            invalidateIntrinsicContentSize()
         }
     }
 }
@@ -78,7 +98,10 @@ enum APSKAppKitLabel {
     }
 
     static func make(text: String, overrides: LabelOverrides) -> (NSTextField, APSKAppKitLabelState) {
-        let field = NSTextField(labelWithString: "")
+        // A line cap of one keeps the label on one line and truncates the
+        // tail; otherwise it wraps where its width runs out, like `Text`.
+        let lineCap = overrides.numberOfLines?.intValue ?? 0
+        let field: NSTextField = lineCap == 1 ? NSTextField(labelWithString: "") : APSKWrappingLabelField(labelWithString: "")
         field.translatesAutoresizingMaskIntoConstraints = false
         // SwiftUI's `Text` on macOS: the body font (13 pt) unless the
         // label sets a size; the weight alone keeps the body size.
@@ -90,9 +113,6 @@ enum APSKAppKitLabel {
         case "trailing": field.alignment = .right
         default: field.alignment = .natural
         }
-        // A line cap of one keeps the label on one line and truncates the
-        // tail; otherwise it wraps where its width runs out, like `Text`.
-        let lineCap = overrides.numberOfLines?.intValue ?? 0
         if lineCap == 1 {
             field.lineBreakMode = .byTruncatingTail
             field.maximumNumberOfLines = 1
@@ -103,7 +123,12 @@ enum APSKAppKitLabel {
             field.cell?.truncatesLastVisibleLine = true
         }
         if let opacity = overrides.opacity { field.alphaValue = CGFloat(opacity.doubleValue) }
-        if let hidden = overrides.hidden, hidden.boolValue { field.isHidden = true }
+        // SwiftUI's `.hidden()` keeps the label's space in its stack; a
+        // hidden `NSView` would leave its `NSStackView` instead.
+        if let hidden = overrides.hidden, hidden.boolValue {
+            field.alphaValue = 0
+            field.setAccessibilityElement(false)
+        }
         if let identifier = overrides.accessibilityIdentifier { field.setAccessibilityIdentifier(identifier) }
         if let name = overrides.apskAccessibilityLabel { field.setAccessibilityLabel(name) }
         let state = APSKAppKitLabelState(field: field, strikethrough: overrides.strikethrough?.boolValue ?? false)
@@ -162,11 +187,11 @@ public func apskMakeAppKitLabel(
     return Unmanaged.passRetained(field).toOpaque()
 }
 
-/// Whether the view is an AppKit-backed leaf (1) or a SwiftUI hosting
-/// view (0). Specs and the latency probe use it.
+/// Whether the view is one of the plain AppKit leaf controls (1) rather
+/// than a SwiftUI facade (0). The patch and the specs use it.
 @_cdecl("apsk_view_is_appkit_leaf")
 public func apskViewIsAppKitLeaf(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
-    return String(describing: type(of: view)).contains("HostingView") ? 0 : 1
+    return view is NSTextField ? 1 : 0
 }
 #endif

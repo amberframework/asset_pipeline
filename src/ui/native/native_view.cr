@@ -29,15 +29,20 @@ module UI
     # Whether row *index* is mounted (else its native child is a placeholder).
     abstract def mounted?(index : Int32) : Bool
 
-    # The row views, after a patch replaced them.
-    abstract def list_of_views=(list_of_views : Array(View))
+    # The row views and which of them are mounted, after a patch replaced
+    # them (rows may have been added, removed or moved).
+    abstract def update_rows(list_of_views : Array(View), list_of_mounted : Array(Bool)) : Nil
 
-    # Stops watching the scroll view (the stack is torn down).
+    # A placeholder for a row a patch added (mounted when it comes into
+    # view).
+    abstract def placeholder_for_new_row : NativeView
+
+    # Stops watching the scroll view (the stack is torn down, retired or
+    # collected).
     abstract def stop! : Nil
   end
 
   # A rendered native view tree node wrapping a platform-specific handle.
-
   #
   # `NativeView` is the output of a platform renderer (AppKit, UIKit, Android).
   # It forms a tree structure mirroring the native view hierarchy, with each
@@ -219,7 +224,9 @@ module UI
       return if @state.torn_down?
 
       # A stack that mounts its rows on scroll stops watching first.
-      @row_mounter.try(&.stop!)
+      if row_mounter = @row_mounter
+        row_mounter.stop!
+      end
 
       # Post-order: children first
       @children.each(&.teardown!)
@@ -241,9 +248,21 @@ module UI
       return if @state.torn_down?
       # During finalization, children may have already been collected.
       # Only release our own handle and callbacks.
+      if row_mounter = @row_mounter
+        row_mounter.stop!
+      end
       CallbackRegistry.unregister(@callback_ids) unless @callback_ids.empty?
       @handle.release! unless @handle.released?
       @state = State::TornDown
+    end
+
+    # Stops every row mounter in this subtree from mounting rows (the
+    # subtree left the screen and is torn down later).
+    def stop_row_mounters : Nil
+      if mounter = @row_mounter
+        mounter.stop!
+      end
+      @children.each(&.stop_row_mounters)
     end
 
     # Returns `true` if the view has been torn down.

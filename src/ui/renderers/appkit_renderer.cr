@@ -284,7 +284,7 @@
         text = view.text
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
 
-        handle = ObjC.owned(ptr, label: "NSTextField[Label]")
+        handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
@@ -477,11 +477,11 @@
         native = NativeView.new(handle)
 
         request = @visible_rows_request
-        if request && request[0].same?(view)
+        if request && request.stack.same?(view)
           # The content of a vertical scroll view: only the rows on screen
           # are mounted (VisibleRows).
           @visible_rows_request = nil
-          native.row_mounter = VisibleRows.new(self, native, request[1], view.children, view.spacing)
+          native.row_mounter = VisibleRows.new(self, native, request.scroll_pointer, view.children, view.spacing)
         else
           # Push onto stack, visit children, pop
           push_stack(native, is_nsstack: true)
@@ -682,7 +682,7 @@
         # no reference width and collapses to zero.
         if content = view.content
           if content.is_a?(UI::VStack) && mounts_only_visible_rows? && view.scroll_vertical && !view.scroll_horizontal
-            @visible_rows_request = {content, ptr}
+            @visible_rows_request = VisibleRowsRequest.new(content, ptr)
           end
           content_nv = begin
             render_detached(content)
@@ -4065,7 +4065,8 @@
 
       # The VStack a scroll view is mounting as its content, and the scroll
       # view (set for the length of that one render).
-      @visible_rows_request : {UI::VStack, Void*}? = nil
+      record VisibleRowsRequest, stack : UI::VStack, scroll_pointer : Void*
+      @visible_rows_request : VisibleRowsRequest? = nil
 
       # Current appearance (light / dark) resolved from HIG_APPEARANCE — the
       # same env var the validation capture harness sets before launching the

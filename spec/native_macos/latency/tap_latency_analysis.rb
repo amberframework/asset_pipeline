@@ -136,22 +136,22 @@ class TapLatencyAnalysis
     @actions ||= spans(ACTION_START, ACTION_END)
   end
 
-# The first mount: the first render's start to the end of the window's
-# first layout and draw; 0.0 when the probe did not mark it.
-def first_mount_ms
-  start = renders.first&.first
-  laid_out = times(FIRST_MOUNT_LAID_OUT).first
-  return 0.0 unless start && laid_out
-  ms(laid_out - start)
-end
+  # The first mount: the first render's start to the end of the window's
+  # first layout and draw; 0.0 when the probe did not mark it.
+  def first_mount_ms
+    start = renders.first&.first
+    laid_out = times(FIRST_MOUNT_LAID_OUT).first
+    return 0.0 unless start && laid_out
+    ms(laid_out - start)
+  end
 
-# Each tap's render start to the end of the main-thread pass after it.
-def render_to_commit_durations
-  tap_renders.map do |start, finish|
-    commit = first_after(ITER_END, finish)
-    commit && ms(commit - start)
-  end.compact
-end
+  # Each tap's render start to the end of the main-thread pass after it.
+  def render_to_commit_durations
+    tap_renders.map do |start, finish|
+      commit = first_after(ITER_END, finish)
+      commit && ms(commit - start)
+    end.compact
+  end
 
 # The renders after the first click: each tap's change.
   def tap_renders
@@ -328,15 +328,15 @@ end
       # first click on: the mount before it is start-up.
       "apply_ms" => self.class.stat(tap_renders.map { |start, finish| ms(finish - start) }),
       "apply_p95_ms" => p95.(tap_renders.map { |start, finish| ms(finish - start) }),
-# Phase 3: from the start of a tap's render to the end of the pass that
-# commits it (its layout and draw included). With PROBE_UPDATE=rebuild
-# each tap mounts the whole screen again, so this is the re-mount.
-"render_to_commit_ms" => self.class.stat(render_to_commit_durations),
-"render_to_commit_p95_ms" => p95.(render_to_commit_durations),
-# Phase 3: the first mount, from the start of the render to the end of
-# its first layout and draw (forced at once, so the cost lands in one
-# place, as in phase2-evidence/BACKING.md).
-"first_mount_ms" => first_mount_ms,
+      # Phase 3: from the start of a tap's render to the end of the pass that
+      # commits it (its layout and draw included). With PROBE_UPDATE=rebuild
+      # each tap mounts the whole screen again, so this is the re-mount.
+      "render_to_commit_ms" => self.class.stat(render_to_commit_durations),
+      "render_to_commit_p95_ms" => p95.(render_to_commit_durations),
+      # Phase 3: the first mount, from the start of the render to the end of
+      # its first layout and draw (forced at once, so the cost lands in one
+      # place, as in phase2-evidence/BACKING.md).
+      "first_mount_ms" => first_mount_ms,
       # The app's own work before a patch: building the view tree again.
       "build_ms" => self.class.stat(spans(BUILD_START, BUILD_END).map { |start, finish| ms(finish - start) }),
       "view_change_after_up_ms" => self.class.stat(pick.("view_change_after_up_ms").compact),

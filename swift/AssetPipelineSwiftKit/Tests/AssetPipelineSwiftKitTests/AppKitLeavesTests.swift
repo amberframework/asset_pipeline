@@ -1,0 +1,96 @@
+// AppKitLeavesTests — the plain AppKit leaf controls of phase 3 of the
+// view-layer plan (Sources/.../AppKitLeaves/): which backing each override
+// gets, and that each control looks and behaves as its SwiftUI facade did.
+
+#if os(macOS)
+import AppKit
+import XCTest
+@testable import AssetPipelineSwiftKit
+
+final class AppKitLeavesTests: XCTestCase {
+
+    // MARK: - Label
+
+    func testPlainLabelIsAnAppKitTextFieldAndTakesNewText() {
+        let (field, state) = APSKAppKitLabel.make(text: "Hello", overrides: LabelOverrides())
+        XCTAssertEqual(field.stringValue, "Hello")
+        state.apskSetText("Goodbye")
+        XCTAssertEqual(field.stringValue, "Goodbye")
+    }
+
+    func testLabelWithPaddingOrBackgroundKeepsSwiftUI() {
+        let padded = LabelOverrides()
+        padded.paddingTop = 4
+        XCTAssertFalse(APSKAppKitLabel.supports(padded))
+        let filled = LabelOverrides()
+        filled.backgroundColor = .red
+        XCTAssertFalse(APSKAppKitLabel.supports(filled))
+        XCTAssertTrue(APSKAppKitLabel.supports(LabelOverrides()))
+    }
+
+    func testLabelRolesAndWeightMapToAppKit() {
+        let overrides = LabelOverrides()
+        overrides.labelRole = "secondary"
+        overrides.fontWeight = 3
+        overrides.fontSize = 20
+        let (field, _) = APSKAppKitLabel.make(text: "Title", overrides: overrides)
+        XCTAssertEqual(field.textColor, .secondaryLabelColor)
+        XCTAssertEqual(field.font?.pointSize, 20)
+    }
+
+    func testStruckThroughLabelKeepsItsAlignmentAndLineBreakAfterNewText() {
+        let overrides = LabelOverrides()
+        overrides.strikethrough = 1
+        overrides.textAlignment = "center"
+        overrides.numberOfLines = 1
+        let (field, state) = APSKAppKitLabel.make(text: "Milk", overrides: overrides)
+        state.apskSetText("Bread")
+        let text = field.attributedStringValue
+        XCTAssertEqual(text.string, "Bread")
+        let paragraph = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(paragraph?.alignment, .center)
+        XCTAssertEqual(paragraph?.lineBreakMode, .byTruncatingTail)
+        XCTAssertNotNil(text.attribute(.strikethroughStyle, at: 0, effectiveRange: nil))
+    }
+
+    func testHiddenLabelKeepsItsSpaceAsSwiftUIDoes() {
+        let overrides = LabelOverrides()
+        overrides.hidden = 1
+        let (field, _) = APSKAppKitLabel.make(text: "Hidden", overrides: overrides)
+        XCTAssertFalse(field.isHidden)
+        XCTAssertEqual(field.alphaValue, 0)
+        XCTAssertFalse(field.isAccessibilityElement())
+    }
+
+    func testLongLabelWrapsAndGrowsTallerInANarrowColumn() {
+        let text = String(repeating: "A label long enough to wrap in a narrow column. ", count: 4)
+        let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 400))
+        column.addSubview(field)
+        column.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            column.widthAnchor.constraint(equalToConstant: 200),
+            field.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            field.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            field.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        let oneLine = NSFont.systemFont(ofSize: NSFont.systemFontSize).boundingRectForFont.height
+        XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200)
+        XCTAssertGreaterThan(field.frame.height, oneLine * 2)
+    }
+
+    func testOnlyAppKitControlsCountAsLeaves() {
+        let (field, _) = APSKAppKitLabel.make(text: "Leaf", overrides: LabelOverrides())
+        XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(field).toOpaque()), 1)
+        let padded = LabelOverrides()
+        padded.paddingTop = 4
+        var state: UnsafeMutableRawPointer? = nil
+        let pointer = "Hosted".withCString { apskMakeAppKitLabel($0, Unmanaged.passUnretained(padded).toOpaque(), &state) }
+        let hosted = Unmanaged<NSView>.fromOpaque(pointer).takeRetainedValue()
+        XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(hosted).toOpaque()), 0)
+        if let state { Unmanaged<AnyObject>.fromOpaque(state).release() }
+    }
+}
+#endif

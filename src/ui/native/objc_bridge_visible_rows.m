@@ -51,7 +51,8 @@ double ap_scroll_view_visible_height(void *scroll_view) {
         }
     }
     // No height of its own yet: the scroll view fills its window at most.
-    return NSScreen.mainScreen.visibleFrame.size.height;
+    NSScreen *screen = scroll.window.screen ?: NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+    return screen ? screen.visibleFrame.size.height : 800.0;
 }
 
 // Writes the first and last index of the arranged subviews of *stack* that
@@ -64,6 +65,8 @@ void ap_stack_rows_in_view(void *stack_view, void *scroll_view, double margin, i
     NSStackView *stack = (NSStackView *)stack_view;
     NSScrollView *scroll = (NSScrollView *)scroll_view;
     NSClipView *clip = scroll.contentView;
+    // Rows added or removed by a patch are placed by this pass.
+    [stack layoutSubtreeIfNeeded];
     NSRect visible = [clip convertRect:clip.bounds toView:stack];
     if (visible.size.height <= 0 || stack.frame.size.height <= 0) return;
     visible = NSInsetRect(visible, 0, -margin);
@@ -82,7 +85,9 @@ void ap_stack_rows_in_view(void *stack_view, void *scroll_view, double margin, i
 // the pass that moved it, so the rows' frames are laid out when Crystal
 // reads them (a bounds change during layout would otherwise see rows not
 // yet placed). Returns a +1 observer token for
-// `ap_scroll_view_stop_observing`.
+// `ap_scroll_view_stop_observing`; the token keeps *scroll_view* alive, so
+// the observed clip view is never freed (and its address never reused)
+// while the observation lasts.
 void *ap_scroll_view_observe_visible_rect(void *scroll_view, unsigned long long tag) {
     NSScrollView *scroll = (NSScrollView *)scroll_view;
     NSClipView *clip = scroll.contentView;
@@ -102,15 +107,34 @@ void *ap_scroll_view_observe_visible_rect(void *scroll_view, unsigned long long 
                                               queue:nil usingBlock:moved];
     id frame_observer = [center addObserverForName:NSViewFrameDidChangeNotification object:clip
                                              queue:nil usingBlock:moved];
-    return [[NSArray alloc] initWithObjects:bounds_observer, frame_observer, nil];
+    return [[NSArray alloc] initWithObjects:bounds_observer, frame_observer, scroll, nil];
 }
 
-// Stops the observation *observers* started and releases it.
+// Stops the observation *observers* started and releases it (and the scroll
+// view it kept alive). From another thread (a finalizer), the work moves to
+// the main queue, where AppKit views are released.
 void ap_scroll_view_stop_observing(void *observers) {
     NSArray *list = (NSArray *)observers;
-    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    for (id observer in list) [center removeObserver:observer];
-    [list release];
+    void (^stop)(void) = ^{
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        [center removeObserver:list[0]];
+        [center removeObserver:list[1]];
+        [list release];
+    };
+    if ([NSThread isMainThread]) {
+        stop();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), stop);
+    }
+}
+
+// 1 when the window's first responder is *view* or inside it (a row the
+// person is typing in stays mounted).
+int ap_view_holds_first_responder(void *view) {
+    NSView *row = (NSView *)view;
+    NSResponder *responder = row.window.firstResponder;
+    if (![responder isKindOfClass:[NSView class]]) return 0;
+    return [(NSView *)responder isDescendantOf:row] ? 1 : 0;
 }
 
 #endif

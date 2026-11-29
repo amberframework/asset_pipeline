@@ -167,6 +167,8 @@
       end
 
       private def retire(native : NativeView) : Nil
+        # A retired scroll list stops mounting rows before it is torn down.
+        native.stop_row_mounters
         @list_of_retired_views << native
       end
 
@@ -228,15 +230,57 @@
       end
 
       # The rows of a scrolling stack that mounts only the rows on screen:
-      # the mounted rows are patched in place, and the mounter keeps the
-      # newest views of the others for when they come into view. A change to
-      # the rows themselves (added, removed or moved) mounts the scroll view
-      # again (false).
+      # rows are matched by key as in `patch_stack_children`; a mounted row
+      # is patched in place (or mounted again), a row not mounted keeps its
+      # placeholder, and an added row gets a placeholder the mounter fills
+      # when the row is in view. The mounter keeps the newest views.
       private def patch_visible_rows(list_of_previous : Array(View), container : NativeView, list_of_views : Array(View), row_mounter : RowMounter, summary : PatchSummary) : Bool
-        return false unless children_line_up?(list_of_previous, list_of_views)
+        if children_line_up?(list_of_previous, list_of_views)
+          patch_visible_rows_in_order(list_of_previous, container, list_of_views, row_mounter, summary)
+          return true
+        end
+        previous_keys = child_keys(list_of_previous)
+        view_keys = child_keys(list_of_views)
+        unless previous_keys && view_keys
+          previous_keys = positional_keys(list_of_previous)
+          view_keys = positional_keys(list_of_views)
+        end
+
+        previous_by_key = {} of String => Int32
+        previous_keys.each_with_index { |key, index| previous_by_key[key] = index }
+
+        list_of_removed = [] of NativeView
+        list_of_mounted = Array(Bool).new(list_of_views.size, false)
+        list_of_natives = list_of_views.map_with_index do |view, index|
+          previous_index = previous_by_key.delete(view_keys[index])
+          if previous_index.nil?
+            row_mounter.placeholder_for_new_row
+          else
+            previous_native = container.children[previous_index]
+            if row_mounter.mounted?(previous_index)
+              list_of_mounted[index] = true
+              native = patch_or_mount(list_of_previous[previous_index], previous_native, view, summary)
+              list_of_removed << previous_native unless native.same?(previous_native)
+              native
+            else
+              previous_native
+            end
+          end
+        end
+        previous_by_key.each_value { |previous_index| list_of_removed << container.children[previous_index] }
+
+        arrange_children(container, list_of_natives, list_of_removed, summary)
+        row_mounter.update_rows(list_of_views, list_of_mounted)
+        true
+      end
+
+      # The usual tap: every row keeps its place, and only mounted rows are
+      # patched.
+      private def patch_visible_rows_in_order(list_of_previous : Array(View), container : NativeView, list_of_views : Array(View), row_mounter : RowMounter, summary : PatchSummary) : Nil
         list_of_natives = container.children.dup
+        list_of_mounted = Array(Bool).new(list_of_views.size) { |index| row_mounter.mounted?(index) }
         list_of_views.each_with_index do |view, index|
-          next unless row_mounter.mounted?(index)
+          next unless list_of_mounted[index]
           previous_native = list_of_natives[index]
           native = patch_or_mount(list_of_previous[index], previous_native, view, summary)
           next if native.same?(previous_native)
@@ -247,8 +291,7 @@
           list_of_natives[index] = native
         end
         container.replace_children(list_of_natives)
-        row_mounter.list_of_views = list_of_views
-        true
+        row_mounter.update_rows(list_of_views, list_of_mounted)
       end
 
       # Matches the children by key, patches or mounts each, then puts the
@@ -284,6 +327,12 @@
         end
         previous_by_key.each_value { |entry| list_of_removed << entry[1] }
 
+        arrange_children(container, list_of_natives, list_of_removed, summary)
+      end
+
+      # Takes *list_of_removed* out of *container* and puts *list_of_natives*
+      # in order with as few stack changes as it can.
+      private def arrange_children(container : NativeView, list_of_natives : Array(NativeView), list_of_removed : Array(NativeView), summary : PatchSummary) : Nil
         list_of_current = container.children.reject { |child| list_of_removed.any?(&.same?(child)) }
         list_of_removed.each do |removed|
           @renderer.remove_arranged_child(container, removed)

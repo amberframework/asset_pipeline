@@ -16,10 +16,12 @@ require "../../src/ui"
 
     # A screen of *row_count* rows of (label, button, toggle) in a scroll
     # view *height* points tall.
-    def self.build(row_count : Int32, height : Float64, tap : Int32 = 0) : UI::View
+    # With *list_of_ids*, row n is keyed by its n-th id.
+    def self.build(row_count : Int32, height : Float64, tap : Int32 = 0, list_of_ids : Array(String)? = nil) : UI::View
       list = UI::VStack.new(spacing: 6.0)
       row_count.times do |index|
         row = UI::HStack.new(spacing: 8.0)
+        row.id = list_of_ids.try(&.[index])
         row << UI::Label.new("Row #{index} tap #{tap}")
         row << UI::Button.new("Edit #{index}") { }
         row << UI::Toggle.new("On", index.even?)
@@ -138,15 +140,52 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
     end
 
-    it "mounts the scroll view again when the rows themselves change" do
+    it "removes a row in place and keeps the scroll view and its mounted rows" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       scroll_before = VisibleRowsSpec.scroll_view(mounted)
+      first_row = VisibleRowsSpec.row_stack(mounted).children[0]
 
-      summary = mounted.update(VisibleRowsSpec.build(119, 200.0))
+      summary = mounted.update(VisibleRowsSpec.build(119, 200.0, tap: 1))
 
-      summary.mounted_view_count.should eq(1)
-      VisibleRowsSpec.scroll_view(mounted).should_not be(scroll_before)
+      summary.root_replaced?.should be_false
+      summary.mounted_view_count.should eq(0)
+      VisibleRowsSpec.scroll_view(mounted).should be(scroll_before)
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(119)
+      VisibleRowsSpec.row_stack(mounted).children[0].should be(first_row)
+      VisibleRowsSpec.label_text(first_row.children[0]).should eq("Row 0 tap 1")
+    end
+
+    it "inserts a keyed row above the others and mounts it once it is in view" do
+      list_of_ids = (0...120).map { |index| "row-#{index}" }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0, list_of_ids: list_of_ids))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      first_row = VisibleRowsSpec.row_stack(mounted).children[0]
+      rows = VisibleRowsSpec.visible_rows(mounted)
+
+      mounted.update(VisibleRowsSpec.build(121, 200.0, list_of_ids: ["new"] + list_of_ids))
+
+      VisibleRowsSpec.row_stack(mounted).children.size.should eq(121)
+      VisibleRowsSpec.row_stack(mounted).children[1].should be(first_row)
+      rows.mounted?(0).should be_false
+      rows.mounted?(1).should be_true
+
+      rows.show_rows_in_view
+
+      rows.mounted?(0).should be_true
+      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[0].children[0]).should eq("Row 0 tap 0")
+    end
+
+    it "stops mounting rows once the screen is torn down" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      mounted_before = rows.mounted_row_count
+
+      mounted.teardown!
+      rows.show_rows_in_view
+
+      rows.mounted_row_count.should eq(mounted_before)
+      rows.stopped?.should be_true
     end
   end
 

@@ -151,11 +151,11 @@ rows:
     probe: { scenario: rerender, rows: 40, taps: 30, interval_ms: 600 }
     # Phase 3 (plain AppKit leaf controls, visible-row mounting): with the button and
     # switch of every row still hosted, a change to every row label re-solves each
-    # row's hosting views, 23 to 32 ms a pass (28 of 30 taps). The pressed marks are
-    # the 0 to 17 ms wait before a click is dispatched after a patch (AppKit delivers
-    # it at the next frame of a window that was updated; main at 15ff5e9a shows the
-    # same wait in an A/B on one machine, phase3-evidence/RESUME.md).
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms, first_mount_ms]
+    # row's hosting views, 23 to 32 ms a pass (27 to 28 of 30 taps). The pressed
+    # look commits within 16 ms of every click in the gated run on m4-mini-01; the
+    # recording session (other pool jobs on the mini) showed click dispatch waits
+    # of up to 17 ms, so the worst of three crossed it there.
+    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms, first_mount_ms]
   rerender_rapid:
     description: "Taps every 0.35 s, each changing every row of the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
@@ -164,17 +164,14 @@ rows:
   rerender_one_row:
     description: "Tap changes one row and the counter of the 40-row screen"
     probe: { scenario: rerender, rows: 40, changed_rows: 1, taps: 30, interval_ms: 600 }
-    # Pressed marks: the 0 to 17 ms wait before a click is dispatched after a patch
-    # (AppKit delivers it at the next frame of a window that was updated; main at
-    # 15ff5e9a shows the same wait in an A/B on one machine,
-    # phase3-evidence/RESUME.md). One stall in one run of three.
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms]
+    # One stall in one of three recorded runs; pressed as `rerender`.
+    known_failures: [stall_count, stall_p95_ms]
   rerender_120:
     description: "Tap changes every row of the 120-row screen"
     probe: { scenario: rerender, rows: 120, taps: 30, interval_ms: 600 }
     # Phase 3, as `rerender` (rows off screen are placeholders, so the cost is the
-    # visible rows'). Pressed marks as `rerender_one_row`.
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
+    # visible rows').
+    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms]
   rerender_rapid_120:
     description: "Taps every 0.35 s, each changing every row of the 120-row screen"
     probe: { scenario: rerender, rows: 120, taps: 40, interval_ms: 350 }
@@ -183,20 +180,21 @@ rows:
   rerender_one_row_120:
     description: "Tap changes one row and the counter of the 120-row screen"
     probe: { scenario: rerender, rows: 120, changed_rows: 1, taps: 30, interval_ms: 600 }
-    # Pressed marks as `rerender_one_row`; no stalls in three runs.
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms]
+    # Phase 3: an occasional single pass just over 16 ms (16.4 ms in the gated run;
+    # 17 to 21 ms in runs on main); pressed as `rerender`.
+    known_failures: [stall_count, stall_p95_ms]
   remount:
     description: "Each tap mounts the whole 40-row screen again (a navigation)"
     probe: { scenario: rerender, rows: 40, taps: 20, interval_ms: 800, update: rebuild }
     # Phase 3: a full mount of the 40-row screen with a hosted button and switch per
-    # row costs 162 to 171 ms (16 ms per 40 rows is the goal; phase3-evidence).
+    # row: 162 to 171 ms of main-thread apply time (p50 to max), 183 ms from render
+    # start to the end of its commit at p95 (the gated metric); the goal is 16 ms
+    # per 40 rows (phase3-evidence).
     known_failures: [stall_count, stall_p95_ms, render_to_commit_p95_ms]
   slow:
     description: "action: makes a 1 s blocking call off the main thread; the outcome patches a label"
     probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
-    # Click-relative noise: one tap in one of three runs showed busy at 120.4 ms;
-    # busy from dispatch is steady. The window-wide constraint solve that caused
-    # this row's stalls is gone (explicit full-screen content limits, phase 2).
+    # Busy shows 96 to 108 ms after touch-up in every run (gate: 120 ms).
     known_failures: []
   gc:
     description: "No rebuild; 230 MB retained, a background thread allocates"
@@ -213,22 +211,19 @@ rows:
   double_tap:
     description: "A second tap 400 ms into each 1 s action"
     probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, second_tap_ms: 400 }
-    # Click-relative noise (the 0 to 17 ms idle dispatch wait): the worst of three
-    # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms
-    # after
-    # dispatch at p95. The stalls of phase 1 are gone.
+    # Phase 3: the second tap is dropped while busy; the action starts within
+    # 16 ms of every first tap.
     known_failures: []
   double_tap_pending:
     description: "A second click 30 ms after the first one's mouse-up, while it is still pending (before busy)"
     probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, hold_ms: 30, second_tap_ms: 60 }
     # Click-relative noise (the 0 to 17 ms idle dispatch wait): the worst of three
     # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms
-    # after
-    # dispatch at p95. The stalls of phase 1 are gone.
+    # after dispatch at p95. The stalls of phase 1 are gone.
     known_failures: [action_start_p95_ms]
   persist:
     description: "Each tap writes the app state to disk on the main thread, then patches the screen; 20 runs in a row"
     probe: { scenario: persist, rows: 40, taps: 20, interval_ms: 600 }
     repeat: 20
     # Phase 3, as `rerender` (each tap changes every row after the write).
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
+    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms]
