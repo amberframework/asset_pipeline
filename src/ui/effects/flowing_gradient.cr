@@ -42,7 +42,8 @@ module UI
       def web_attributes : UI::Effect::WebAttributes
         UI::Effect::WebAttributes.new("flowing-gradient",
           [UI::Effect::CustomProperty.new("--ap-flow-gradient", css_gradient)],
-          Effects.loop_trigger_attributes(trigger, :after), :after)
+          Effects.loop_trigger_attributes(trigger, :after), :after,
+          clips_host: true)
       end
 
       def attach_native(layer : Void*) : Nil

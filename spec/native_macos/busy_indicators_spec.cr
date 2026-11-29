@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/ui"
+require "./support/objc_rect_message"
 
 # The busy indicators on AppKit (BUILD_PLAN C4): each view renders through
 # the real renderer, its effect reaches the native view the motion belongs
@@ -7,18 +8,6 @@ require "../../src/ui"
 # Reduce Motion forms and busy hold are covered by the Swift package's
 # BusyIndicatorTests.
 {% if flag?(:macos) %}
-  # An NSRect from a no-argument message (an HFA, returned in registers on arm64).
-  lib LibBusyIndicatorsSpecMessage
-    struct Rect
-      x : Float64
-      y : Float64
-      width : Float64
-      height : Float64
-    end
-
-    fun send_rect = objc_msgSend(receiver : Void*, selector : Void*) : Rect
-  end
-
   module BusyIndicatorsSpec
     alias Bridge = UI::AppKit::LibObjCBridge
     alias Indicators = UI::Effects::LibSwiftKitBusyIndicators
@@ -93,8 +82,8 @@ require "../../src/ui"
       UI::AppKit::LibObjCBridge.objc_send(scroll_view, sel.call("layoutSubtreeIfNeeded"))
       document = UI::AppKit::LibObjCBridge.objc_send(scroll_view, sel.call("documentView"))
       fail "the marquee has no document view" if document.null?
-      strip_width = LibBusyIndicatorsSpecMessage.send_rect(document, sel.call("frame")).width
-      window_width = LibBusyIndicatorsSpecMessage.send_rect(scroll_view, sel.call("bounds")).width
+      strip_width = LibObjCRectMessage.send_rect(document, sel.call("frame")).width
+      window_width = LibObjCRectMessage.send_rect(scroll_view, sel.call("bounds")).width
       window_width.should eq(240.0)
       fail "the strip is #{strip_width} pt in a #{window_width} pt window" unless strip_width > window_width * 1.5
     end
@@ -115,8 +104,8 @@ require "../../src/ui"
     end
 
     it "keeps an effect added to an indicator view on its native view" do
-      native = UI::AppKit::Renderer.new.render(UI::ThinkingBar.new.with_effect(UI::Effects::PulseRing.new))
-      BusyIndicatorsSpec.loop_state(native, "flowing-gradient").should eq(1)
+      native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new))
+      BusyIndicatorsSpec.attached?(native, "dot-ring").should be_true
       BusyIndicatorsSpec.loop_state(native, "pulse-ring").should eq(1)
     end
   end

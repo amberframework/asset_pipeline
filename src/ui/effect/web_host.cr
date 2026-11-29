@@ -17,10 +17,12 @@ module UI
         view.each_effect { |effect| apply_effect(element, effect) }
       end
 
-      # Raises `UI::Effect::ConflictingWebEffectsError` when two of the
-      # effects one element will carry draw on the same pseudo-element. A
-      # renderer that writes a view's own effect with `apply_effect` passes it
-      # here with the view's added effects first.
+      # Raises `UI::Effect::ConflictingWebEffectsError` when the effects one
+      # element will carry cannot all show on the web: two draw on the same
+      # pseudo-element, or one draws past the element's box while another
+      # clips the element to it. A renderer that writes a view's own effect
+      # with `apply_effect` passes that effect first, then the view's added
+      # effects.
       def self.check_pseudo_elements(list_of_effects : Array(UI::Effect)) : Nil
         claimed = {} of UI::Effect::PseudoElement => String
         list_of_effects.each do |effect|
@@ -32,6 +34,13 @@ module UI
               "#{earlier} and #{attributes.effect_name} both draw on ::#{pseudo_element.to_s.downcase} on the web; put one on a child view")
           end
           claimed[pseudo_element] = attributes.effect_name
+        end
+        list_of_attributes = list_of_effects.map(&.web_attributes)
+        clipping = list_of_attributes.find(&.clips_host?)
+        drawing_past = list_of_attributes.find(&.draws_past_host?)
+        if clipping && drawing_past
+          raise UI::Effect::ConflictingWebEffectsError.new(
+            "#{drawing_past.effect_name} draws past the element's box, which #{clipping.effect_name} clips on the web; put #{drawing_past.effect_name} on a parent view")
         end
       end
 

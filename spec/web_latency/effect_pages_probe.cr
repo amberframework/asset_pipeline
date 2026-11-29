@@ -155,6 +155,9 @@ module WebLatencyProbe
         if slug == "05-scrolling-marquee"
           checks["marquee_strip_moves"] = marquee_strip_moves?
         end
+        if slug == "30-pulsating-dot"
+          checks["pulse_ring_shows_past_the_dot"] = pulse_ring_shows_past_host?
+        end
 
         load_effect_page(slug, reduced_motion: true)
         if slug == "49-stagger-and-dot-ring"
@@ -175,6 +178,44 @@ module WebLatencyProbe
       end
     end
 
+    # Over one pulse loop, the first pulse ring on the page grows past its
+    # dot while still visible, and no ancestor clips the ring at full size.
+    private def pulse_ring_shows_past_host? : Bool
+      unclipped = evaluate_bool(<<-JS)
+        (() => {
+          // The ring at full size: the dot scaled by --ap-pulse-scale about its center.
+          const dot = document.querySelector('[data-ap-effect~="pulse-ring"]');
+          const box = dot.getBoundingClientRect();
+          const scale = parseFloat(getComputedStyle(dot).getPropertyValue("--ap-pulse-scale")) || 2.4;
+          const halfWidth = box.width * scale / 2, halfHeight = box.height * scale / 2;
+          const centerX = box.left + box.width / 2, centerY = box.top + box.height / 2;
+          const ring = { left: centerX - halfWidth, right: centerX + halfWidth, top: centerY - halfHeight, bottom: centerY + halfHeight };
+          for (let el = dot; el && el !== document.documentElement; el = el.parentElement) {
+            const style = getComputedStyle(el);
+            if (style.maskImage !== "none") return false;
+            if (el !== dot && style.overflow !== "visible") {
+              const clip = el.getBoundingClientRect();
+              if (ring.left < clip.left || ring.right > clip.right || ring.top < clip.top || ring.bottom > clip.bottom) return false;
+            } else if (el === dot && style.overflow !== "visible") {
+              return false;
+            }
+          }
+          return true;
+        })()
+        JS
+      grew = false
+      12.times do
+        grew ||= evaluate_bool(<<-JS)
+          (() => {
+            const ring = getComputedStyle(document.querySelector('[data-ap-effect~="pulse-ring"]'), "::before");
+            return ring.transform !== "none" && new DOMMatrix(ring.transform).a > 1.2 && Number(ring.opacity) > 0.05;
+          })()
+          JS
+        sleep(150.milliseconds)
+      end
+      unclipped && grew
+    end
+
     # The first marquee strip on the page has moved between two frames.
     private def marquee_strip_moves? : Bool
       first = evaluate_as(Float64, %(new DOMMatrix(getComputedStyle(document.querySelector('.ap-marquee__track')).transform).m41))
@@ -192,8 +233,8 @@ module WebLatencyProbe
     end
 
     # Taps a control whose shimmer runs only while busy (the work takes
-    # 90 ms) and reads, from the `ap:*` events and the running animations,
-    # how long busy held and whether the shimmer ran only while busy.
+    # 200 ms: past the 80 ms busy delay, under the 300 ms hold) and reads,
+    # from the `ap:*` events and the running animations, how long busy held and whether the shimmer ran only while busy.
     private def measure_busy_loop(element_id : String) : Tuple(Float64, Hash(String, Bool))
       selector = "##{element_id}"
       before = evaluate_as(Int32, %(document.getAnimations().filter((a) => a.animationName === "ap-sweeping-shimmer" && a.effect.target.id === #{element_id.to_json}).length))

@@ -39,8 +39,9 @@ module UI
       copy
     end
 
-    # The native look: a clipping, non-scrolling view of `width` holding the
-    # strip of two copies.
+    # The native look: a sideways-only scroll view of `width` holding the
+    # strip of two copies, which the marquee effect slides. (A swipe can
+    # still scroll it.)
     def fallback_view : View
       track = HStack.new(spacing: 0.0, alignment: UI::Alignment::Center)
       track << item_copy.as(View)

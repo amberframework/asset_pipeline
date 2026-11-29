@@ -28,7 +28,8 @@ module UI
       def web_attributes : UI::Effect::WebAttributes
         UI::Effect::WebAttributes.new("pulse-ring",
           [UI::Effect::CustomProperty.new("--ap-pulse-scale", ring_scale.round(3).to_s)],
-          Effects.loop_trigger_attributes(trigger, :before), :before)
+          Effects.loop_trigger_attributes(trigger, :before), :before,
+          draws_past_host: true)
       end
 
       def attach_native(layer : Void*) : Nil

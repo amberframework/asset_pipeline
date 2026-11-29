@@ -68,6 +68,8 @@ module TapLatencyProbe
 
   LIST_OF_SCENARIOS    = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist"}
   LIST_OF_UPDATE_MODES = {"patch", "rebuild"}
+  # BUILD_PLAN C4: a busy indicator in every row (or, for stagger, on the list).
+  LIST_OF_EFFECTS = {"none", "skeleton", "status_dot", "thinking_bar", "dot_ring", "marquee", "stagger"}
 
   # The probe's command line, read once at program start.
   record ProbeSettings,
@@ -81,7 +83,8 @@ module TapLatencyProbe
     output_directory : String,
     capture_tap : Int32,
     update_mode : String,
-    changed_row_count : Int32 do
+    changed_row_count : Int32,
+    effect : String do
     def self.from_environment : ProbeSettings
       scenario = ENV["PROBE_SCENARIO"]? || "rerender"
       unless LIST_OF_SCENARIOS.includes?(scenario)
@@ -90,6 +93,10 @@ module TapLatencyProbe
       update_mode = ENV["PROBE_UPDATE"]? || "patch"
       unless LIST_OF_UPDATE_MODES.includes?(update_mode)
         raise ArgumentError.new("PROBE_UPDATE must be one of #{LIST_OF_UPDATE_MODES.join(", ")}, got #{update_mode}")
+      end
+      effect = ENV["PROBE_EFFECT"]? || "none"
+      unless LIST_OF_EFFECTS.includes?(effect)
+        raise ArgumentError.new("PROBE_EFFECT must be one of #{LIST_OF_EFFECTS.join(", ")}, got #{effect}")
       end
       new(
         scenario: scenario,
@@ -103,6 +110,7 @@ module TapLatencyProbe
         capture_tap: (ENV["PROBE_CAPTURE_TAP"]? || "0").to_i,
         update_mode: update_mode,
         changed_row_count: (ENV["PROBE_CHANGED_ROWS"]? || (ENV["PROBE_ROWS"]? || "40")).to_i,
+        effect: effect,
       )
     end
 
@@ -177,12 +185,28 @@ module TapLatencyProbe
       row << UI::Label.new("Row #{index} · item #{index * 7 + changes}")
       row << UI::Button.new("Edit #{index}") { }
       row << UI::Toggle.new("On", index.even?)
+      if indicator = indicator_view
+        row << indicator
+      end
       list << row
     end
+    list.with_effect(UI::Effects::StaggeredEntrance.new) if SETTINGS.effect == "stagger"
     scroller = UI::ScrollView.new(list)
     scroller.frame_height = 760.0
     root << scroller
     root
+  end
+
+  # BUILD_PLAN C4: the busy indicator each row carries (PROBE_EFFECT).
+  def self.indicator_view : UI::View?
+    case SETTINGS.effect
+    when "skeleton"     then UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0)
+    when "status_dot"   then UI::StatusDot.new("Live", tone: :live)
+    when "thinking_bar" then UI::ThinkingBar.new(width: 80.0, height: 4.0)
+    when "dot_ring"     then UI::DotRingLoader.new(diameter: 16.0)
+    when "marquee"      then UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 120.0)
+    else                     nil
+    end
   end
 
   # Mounts the screen (the first time, or every time with PROBE_UPDATE=rebuild)

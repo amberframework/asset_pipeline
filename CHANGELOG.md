@@ -21,7 +21,16 @@
   `APSKEffectLayerFollower.onResize`. The effect catalog pages
   (`docs/web-design-system/catalog/effects/`), the native
   `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
-  lane's `effects.*` gates. See `docs/web-design-system/effects.md`.
+  lane's `effects.*` gates. On the web, effects that cannot all show on one
+  element (two on one pseudo-element, or a pulse ring with a shimmer or flow
+  that clips it) raise `UI::Effect::ConflictingWebEffectsError`
+  (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
+  `#draws_past_host?`, `WebHost.check_pseudo_elements`). See
+  `docs/web-design-system/effects.md`.
+- **Fixed: a sideways-only `UI::ScrollView` squeezed its content to the
+  viewport width** on AppKit and UIKit, so it never scrolled. Its content now
+  keeps its own width and is at least the viewport's height (the marquee
+  strip and `UI::ColumnView`).
 - **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
   typed struct that declares where it runs (`runs_on :render_server` or
   `runs_on :main_thread`; the build fails without one) and draws itself on

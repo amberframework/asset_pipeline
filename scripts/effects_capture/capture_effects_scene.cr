@@ -1,14 +1,17 @@
 # The effect catalog's capture tool (BUILD_PLAN 3): renders
 # `UI::ValidationScenes::EffectsScene` through the real AppKit renderer into
 # a key window on a 2x screen and writes PNGs of each section as the window
-# server composites it (at the screen's scale; 2x on a Retina screen), so each loop is caught mid-motion: three moments in
+# server composites it, so each loop is caught mid-motion: three moments in
 # light and in dark, the Reduce Motion form, and a busy-trigger loop at rest
 # and busy. Needs a logged-in GUI session (run it on the mini).
 #
 #   clang -c scripts/effects_capture/capture_helper.m -o build/effects_capture_helper.o -fobjc-arc
 #   crystal-alpha build scripts/effects_capture/capture_effects_scene.cr -Dmacos -o build/capture_effects_scene \
 #     --link-flags="$PWD/build/effects_capture_helper.o $(cat build/native/macos/link_flags)"
-#   build/capture_effects_scene OUT_DIR
+#   build/capture_effects_scene OUT_DIR [--allow-1x]
+#
+# Captures are 2x (a Retina screen). On a 1x screen the tool stops unless
+# --allow-1x is given; each file name carries its scale (`..._t0@1x.png`).
 {% unless flag?(:macos) %}
   {% raise "capture_effects_scene.cr drives the AppKit renderer: build it with -Dmacos" %}
 {% end %}
@@ -32,8 +35,10 @@ module EffectsSceneCapture
   BUSY_STATE      = 6
   REST_STATE      = 0
 
+  class_property scale_suffix = "@2x"
+
   def self.capture(out_dir : String, section : String, name : String) : Nil
-    path = File.join(out_dir, "#{section}_#{name}.png")
+    path = File.join(out_dir, "#{section}_#{name}#{scale_suffix}.png")
     code = LibEffectsCapture.capture_png(section, path)
     raise "capture of #{section} failed (#{code})" unless code == 0
   end
@@ -44,11 +49,14 @@ module EffectsSceneCapture
     native
   end
 
-  def self.run(out_dir : String) : Nil
+  def self.run(out_dir : String, allow_1x : Bool) : Nil
     Dir.mkdir_p(out_dir)
     scale = LibEffectsCapture.capture_screen_scale
     raise "no screen: run this in a logged-in GUI session" unless scale > 0.0
-    STDOUT.puts "note: the main screen is #{scale}x; catalog captures are 2x on a Retina screen" if scale < 2.0
+    if scale < 2.0 && !allow_1x
+      raise "the main screen is #{scale}x; catalog captures are 2x (pass --allow-1x for a diagnostic set)"
+    end
+    self.scale_suffix = "@#{scale.round.to_i}x"
     LibEffectsCapture.capture_create_window(1040.0, 860.0)
     renderer = UI::AppKit::Renderer.new
     renderer.renders_for_a_live_window = true
@@ -96,4 +104,5 @@ module EffectsSceneCapture
   end
 end
 
-EffectsSceneCapture.run(ARGV[0]? || "build/effects-capture")
+list_of_arguments = ARGV.reject(&.==("--allow-1x"))
+EffectsSceneCapture.run(list_of_arguments[0]? || "build/effects-capture", allow_1x: ARGV.includes?("--allow-1x"))

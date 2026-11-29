@@ -91,11 +91,25 @@ describe UI::Effects do
       BusyIndicatorsWebSpec.render(UI::Skeleton.new).should_not contain("data-ap-loop")
     end
 
-    it "lets a flowing gradient and a pulse ring share one element, each on its own pseudo-element" do
-      html = BusyIndicatorsWebSpec.render(UI::ThinkingBar.new.with_effect(UI::Effects::PulseRing.new))
-      html.should contain("flowing-gradient pulse-ring")
-      BusyIndicatorsWebSpec::EFFECTS_CSS.should contain(%([data-ap-effect~="pulse-ring"]::before {))
-      BusyIndicatorsWebSpec::EFFECTS_CSS.should contain(%([data-ap-effect~="flowing-gradient"]::after {))
+    it "refuses a pulse ring on a view whose shimmer or flow clips it, naming the parent-view fix" do
+      expect_raises(UI::Effect::ConflictingWebEffectsError, /pulse-ring draws past the element's box, which flowing-gradient clips on the web; put pulse-ring on a parent view/) do
+        BusyIndicatorsWebSpec.render(UI::ThinkingBar.new.with_effect(UI::Effects::PulseRing.new))
+      end
+      expect_raises(UI::Effect::ConflictingWebEffectsError, /sweeping-shimmer clips/) do
+        BusyIndicatorsWebSpec.render(UI::Button.new("Sync").with_effect(UI::Effects::SweepingShimmer.new).with_effect(UI::Effects::PulseRing.new))
+      end
+    end
+
+    it "animates the pulse ring on ::before and the shimmer and flow on ::after" do
+      css = BusyIndicatorsWebSpec::EFFECTS_CSS
+      css.should match(/\[data-ap-effect~="pulse-ring"\]::before \{[^}]*animation: ap-pulse-ring /)
+      css.should match(/\[data-ap-effect~="sweeping-shimmer"\]::after \{[^}]*animation: ap-sweeping-shimmer /)
+      css.should match(/\[data-ap-effect~="flowing-gradient"\]::after \{[^}]*animation: ap-flowing-gradient /)
+    end
+
+    it "lets a pulse ring join an effect that leaves the box unclipped" do
+      html = BusyIndicatorsWebSpec.render(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new))
+      html.should contain("dot-ring pulse-ring")
     end
 
     it "refuses two effects on one view that draw on the same pseudo-element" do

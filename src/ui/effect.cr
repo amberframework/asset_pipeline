@@ -167,8 +167,17 @@ module UI
       getter list_of_data_attributes : Array(DataAttribute)
       # The pseudo-element the effect's CSS draws on, if any.
       getter pseudo_element : PseudoElement
+      # True when the effect's CSS clips the element to its box
+      # (`overflow: hidden` or a mask), as the shimmer and flow do.
+      getter? clips_host : Bool
+      # True when the effect draws past the element's box, as the pulse
+      # ring's growing copy does.
+      getter? draws_past_host : Bool
 
-      def initialize(@effect_name : String, @list_of_custom_properties : Array(CustomProperty) = [] of CustomProperty, @list_of_data_attributes : Array(DataAttribute) = [] of DataAttribute, @pseudo_element : PseudoElement = PseudoElement::Neither)
+      def initialize(@effect_name : String, @list_of_custom_properties : Array(CustomProperty) = [] of CustomProperty,
+                     @list_of_data_attributes : Array(DataAttribute) = [] of DataAttribute,
+                     @pseudo_element : PseudoElement = PseudoElement::Neither,
+                     @clips_host : Bool = false, @draws_past_host : Bool = false)
         unless EFFECT_NAME_PATTERN.matches?(@effect_name)
           raise InvalidWebAttributeError.new("effect name #{@effect_name.inspect} must be kebab-case, for example \"sweeping-shimmer\"")
         end

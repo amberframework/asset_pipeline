@@ -253,6 +253,7 @@ class RunTapLatencyLane
       "PROBE_CHANGED_ROWS" => probe.fetch("changed_rows", probe.fetch("rows")).to_s,
       "PROBE_UPDATE" => probe.fetch("update", "patch"),
       "PROBE_OUT" => row_out_dir,
+      "PROBE_EFFECT" => probe.fetch("effect", "none").to_s,
     }
   end
 
@@ -402,6 +403,11 @@ class RunTapLatencyLane
     lines.join("\n")
   end
 
+  # An effect row (BUILD_PLAN C4) is measured against its baseline_row's baseline.
+  def baseline_row_name(name)
+    @thresholds.dig("rows", name, "baseline_row") || name
+  end
+
   def baseline
     @baseline ||= File.exist?(@baseline_path) ? JSON.parse(File.read(@baseline_path)) : { "rows" => {} }
   end
@@ -451,7 +457,7 @@ class RunTapLatencyLane
         passes = higher_is_better ? measured >= limit : measured <= limit
         result = { row: name, gate: metric, limit: limit, measured: measured, higher_is_better: higher_is_better }
         if known_failures.include?(metric)
-          baseline_value = baseline.dig("rows", name, metric)
+          baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
           if baseline_value.nil?
             result.merge(status: "FAIL", reason: "known failure has no baseline value in baseline.json")
           elsif passes
@@ -479,7 +485,7 @@ class RunTapLatencyLane
     if known_failures.include?(metric)
       return result.merge(status: "FAIL", reason: "a regression gate cannot be a known failure (thresholds.yml)")
     end
-    baseline_value = baseline.dig("rows", name, metric)
+    baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
     return result.merge(status: "FAIL", reason: "regression gate has no baseline value in baseline.json") if baseline_value.nil?
     slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
     ceiling = baseline_value + slack

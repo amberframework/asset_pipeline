@@ -97,7 +97,7 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
     /// Whether the host (its AppKit view, where it has one) clips its content.
     static func clipsContent(of layer: CALayer) -> Bool {
         #if canImport(AppKit)
-        if #available(macOS 14, *), let view = layer.delegate as? NSView {
+        if let view = layer.delegate as? NSView {
             return view.clipsToBounds
         }
         #endif
@@ -108,7 +108,7 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
     /// it has one (AppKit would otherwise set the layer back).
     static func setClipsContent(_ clips: Bool, of layer: CALayer) {
         #if canImport(AppKit)
-        if #available(macOS 14, *), let view = layer.delegate as? NSView {
+        if let view = layer.delegate as? NSView {
             view.clipsToBounds = clips
         }
         #endif

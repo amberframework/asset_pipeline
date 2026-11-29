@@ -140,7 +140,7 @@ module EffectsCatalog
         list_of_demos: [
           Demo.new("Card", "An avatar and three lines; the last line is shorter.", render(skeleton_card)),
           Demo.new("Media block", "8 point corners.", render(media_block)),
-          Demo.new("While busy", "On a control, trigger: :while_busy runs the shimmer only while the control is busy, and at least hold-busy-min. Tap it: the work takes 90 ms, the shimmer stays 300 ms.", busy_button("Sync", "shimmer-busy-button", UI::Effects::SweepingShimmer.new(trigger: :while_busy), 90)),
+          Demo.new("While busy", "On a control, trigger: :while_busy runs the shimmer only while the control is busy, and at least hold-busy-min. Tap it: the work takes 200 ms, and the shimmer stays at least 300 ms.", busy_button("Sync", "shimmer-busy-button", UI::Effects::SweepingShimmer.new(trigger: :while_busy), 200)),
         ],
         list_of_timing_rows: [
           TimingRow.new("One sweep", "loop-shimmer", "#{ms(motion.loop_shimmer)}, linear"),

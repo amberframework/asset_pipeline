@@ -121,9 +121,12 @@ effect; each effect also works on its own, on any view.
   static look; the staggered entrance becomes one 100 ms cross-fade; the dot
   ring keeps turning, because a spinner carries meaning (design guide 1.6).
 - **One element, two loops.** The shimmer and the flowing gradient draw on
-  `::after`, the pulse ring on `::before`, so a pulse ring can join either.
-  Two effects on one view that need the same pseudo-element raise
-  `UI::Effect::ConflictingWebEffectsError`; put one on a child view.
+  `::after` and clip the element to its box; the pulse ring draws on
+  `::before` and grows past the box. On the web, two effects that need the
+  same pseudo-element, or a pulse ring with a shimmer or flow, raise
+  `UI::Effect::ConflictingWebEffectsError` at render: put the pulse ring on a
+  parent view, and the shimmer and flow on separate views. A pulse ring can
+  join a dot ring, a marquee or a staggered entrance.
 - **Where it runs.** Every one is `runs_on :render_server`: Core Animation
   plays the loops and the web animates only `transform` and `opacity`, so the
   main thread does no work per frame. The web lane measures each catalog page

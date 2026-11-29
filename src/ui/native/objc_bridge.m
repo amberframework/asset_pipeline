@@ -708,7 +708,8 @@ void uiscrollview_pin_content(void *scroll_view, void *content_view) {
 
 // A scroll view that scrolls only sideways: the content keeps its own width
 // (so a strip wider than the viewport scrolls, or slides under a marquee
-// effect) and takes the viewport's height.
+// effect) and is at least the viewport's height, so taller content keeps its
+// height too.
 void uiscrollview_pin_horizontal_content(void *scroll_view, void *content_view) {
 #if !TARGET_OS_OSX
     UIScrollView *sv = (UIScrollView *)scroll_view;
@@ -721,7 +722,7 @@ void uiscrollview_pin_horizontal_content(void *scroll_view, void *content_view) 
         [cv.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [cv.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
         [cv.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
-        [cv.heightAnchor constraintEqualToAnchor:frame.heightAnchor],
+        [cv.heightAnchor constraintGreaterThanOrEqualToAnchor:frame.heightAnchor],
     ]];
 #endif
 }
@@ -859,7 +860,7 @@ void nsscrollview_set_document_view(void *scroll_view, void *doc_view) {
 }
 
 // The macOS side of a sideways-only scroll view: the document view keeps its
-// own width and takes the clip view's height.
+// own width and is at least the clip view's height.
 void nsscrollview_set_horizontal_document_view(void *scroll_view, void *doc_view) {
 #if TARGET_OS_OSX
     NSScrollView *sv = (NSScrollView *)scroll_view;
@@ -871,7 +872,7 @@ void nsscrollview_set_horizontal_document_view(void *scroll_view, void *doc_view
         [NSLayoutConstraint activateConstraints:@[
             [dv.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
             [dv.topAnchor constraintEqualToAnchor:clip.topAnchor],
-            [dv.heightAnchor constraintEqualToAnchor:clip.heightAnchor],
+            [dv.heightAnchor constraintGreaterThanOrEqualToAnchor:clip.heightAnchor],
         ]];
     }
 #endif

@@ -231,3 +231,36 @@ rows:
     # Phase 3, as `rerender` (each tap changes every row after the write); pressed
     # within 16 ms of the post on 95% of clicks at worst.
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
+
+  # BUILD_PLAN C4: a busy indicator in every row of the press screen, so the
+  # lane measures taps while the loops run, against the press baseline.
+  effect_05_marquee:
+    description: "marquee in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
+    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: marquee }
+    baseline_row: press
+    known_failures: []
+  effect_18_skeleton:
+    description: "skeleton in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
+    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: skeleton }
+    baseline_row: press
+    known_failures: []
+  effect_30_status_dot:
+    description: "status dot in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
+    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: status_dot }
+    baseline_row: press
+    known_failures: []
+  effect_49_dot_ring:
+    description: "dot ring in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
+    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: dot_ring }
+    baseline_row: press
+    known_failures: []
+  effect_49_stagger:
+    description: "stagger in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
+    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: stagger }
+    baseline_row: press
+    known_failures: []
+  effect_66_thinking_bar:
+    description: "thinking bar in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
+    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: thinking_bar }
+    baseline_row: press
+    known_failures: []
