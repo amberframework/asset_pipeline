@@ -63,6 +63,117 @@ module WebLatencyProbe
     end
   end
 
+  # The page values the probe reads. `CDPProbes::DevTools#evaluate` hands
+  # back raw JSON; `Run#evaluate_as` turns it into one of these at once.
+  module PageValues
+    # One transition from `APControls.debug.records`.
+    struct DebugRecord
+      include JSON::Serializable
+
+      getter control : String = ""
+      getter to : String = ""
+      getter at : Float64 = 0.0
+      @[JSON::Field(key: "triggerAt")]
+      getter trigger_at : Float64? = nil
+      @[JSON::Field(key: "resultDueAt")]
+      getter result_due_at : Float64? = nil
+      @[JSON::Field(key: "firstPaintAt")]
+      getter first_paint_at : Float64? = nil
+
+      # Returns the time from the trigger to the first paint.
+      def trigger_to_paint_ms : Float64?
+        trigger = trigger_at
+        painted = first_paint_at
+        painted - trigger if trigger && painted
+      end
+
+      # Returns the time from when the result was due to the first paint.
+      def result_to_paint_ms : Float64?
+        due = result_due_at
+        painted = first_paint_at
+        painted - due if due && painted
+      end
+    end
+
+    # One `ap:*` event the page instruments logged.
+    struct ControlEvent
+      include JSON::Serializable
+
+      @[JSON::Field(key: "type")]
+      getter event_type : String = ""
+      getter id : String = ""
+      getter from : String? = nil
+      getter to : String? = nil
+      getter at : Float64? = nil
+      getter elapsed : Float64? = nil
+
+      # Returns true when the detail carries from, to, at and elapsed.
+      def has_a_full_detail? : Bool
+        !(from.nil? || to.nil? || at.nil? || elapsed.nil?)
+      end
+    end
+
+    # One Event Timing entry.
+    struct EventEntry
+      include JSON::Serializable
+
+      @[JSON::Field(key: "name")]
+      getter event_name : String = ""
+      @[JSON::Field(key: "startTime")]
+      getter start_time : Float64 = 0.0
+      getter duration : Float64 = 0.0
+      @[JSON::Field(key: "processingEnd")]
+      getter processing_end : Float64 = 0.0
+      @[JSON::Field(key: "interactionId")]
+      getter interaction_id : Int64 = 0
+    end
+
+    # One next-paint sample after a hover, press or focus input.
+    struct InputPaint
+      include JSON::Serializable
+
+      getter latency : Float64 = 0.0
+    end
+
+    # The error message the module linked to a control.
+    struct MessageView
+      include JSON::Serializable
+
+      getter text : String = ""
+      getter role : String? = nil
+      getter hidden : Bool = true
+    end
+
+    # What the effect registry check saw.
+    struct EffectRegistryLog
+      include JSON::Serializable
+
+      getter log : Array(Array(String)) = [] of Array(String)
+      getter duplicate : Bool = false
+    end
+
+    # Measured lengths of the token-timed transition.
+    struct TransitionSamples
+      include JSON::Serializable
+
+      getter samples : Array(Float64) = [] of Float64
+      getter token : Float64 = 0.0
+    end
+  end
+
+  # The params of a `Tracing.dataCollected` event.
+  struct TracingChunk
+    include JSON::Serializable
+
+    struct Params
+      include JSON::Serializable
+
+      getter value : Array(TraceEvent) = [] of TraceEvent
+    end
+
+    getter params : Params = Params.from_json(%({}))
+  end
+
   # Serves the catalog page, its tokens and module, and the fake actions.
   class CatalogServer
     getter port : Int32
@@ -117,6 +228,14 @@ module WebLatencyProbe
     end
   end
 
+  # The answer to DevTools `PUT /json/new`.
+  struct PageTarget
+    include JSON::Serializable
+
+    @[JSON::Field(key: "webSocketDebuggerUrl")]
+    getter web_socket_debugger_url : String
+  end
+
   # Starts a headless Chrome on a free port and returns the page target.
   class Browser
     getter devtools : CDPProbes::DevTools
@@ -137,8 +256,8 @@ module WebLatencyProbe
         begin
           response = client.exec("PUT", "/json/new?about:blank")
           if response.status.success?
-            url = JSON.parse(response.body)["webSocketDebuggerUrl"].as_s
-            return CDPProbes::DevTools.new(url)
+            target = PageTarget.from_json(response.body)
+            return CDPProbes::DevTools.new(target.web_socket_debugger_url)
           end
         rescue IO::Error | Socket::Error
           # Chrome is still starting.
@@ -159,12 +278,13 @@ module WebLatencyProbe
   # Drives the page and collects every measurement.
   class Run
     @devtools : CDPProbes::DevTools
-    @result = {} of String => JSON::Any
+    # Each measurement, already serialized, by name.
+    @result = {} of String => String
 
     def initialize(@devtools : CDPProbes::DevTools, @base_url : String)
     end
 
-    def perform : Hash(String, JSON::Any)
+    def perform : String
       @devtools.call("Page.enable")
       @devtools.call("Runtime.enable")
       @devtools.call("Emulation.setDeviceMetricsOverride", %({"width":1280,"height":900,"deviceScaleFactor":1,"mobile":false}))
@@ -180,25 +300,40 @@ module WebLatencyProbe
       load_page(reduced_motion: true)
       measure_motion_tokens("reduced_motion_tokens")
       measure_reduced_motion_lifecycle
-      @result
+      JSON.build(indent: 2) do |json|
+        json.object do
+          @result.each { |key, value| json.field(key) { json.raw(value) } }
+        end
+      end
     end
 
     private def record(key : String, value) : Nil
-      @result[key] = JSON.parse(value.to_json)
+      @result[key] = value.to_json
     end
 
-    private def evaluate(expression : String) : JSON::Any?
+    # Runs *expression* in the page for its side effect.
+    private def evaluate(expression : String) : Nil
       @devtools.evaluate(expression)
+    end
+
+    # Runs *expression* in the page and reads its value as *type*.
+    private def evaluate_as(type : T.class, expression : String) : T forall T
+      raw = @devtools.evaluate(expression)
+      type.from_json(raw.nil? ? "null" : raw.to_json)
+    end
+
+    private def evaluate_bool(expression : String) : Bool
+      evaluate_as(Bool?, expression) == true
     end
 
     private def load_page(reduced_motion : Bool) : Nil
       @devtools.set_emulated_media([{name: "prefers-reduced-motion", value: reduced_motion ? "reduce" : "no-preference"}])
       @devtools.call("Page.navigate", %({"url":#{"#{@base_url}#{CATALOG_PATH}".to_json}}))
       200.times do
-        break if evaluate("document.readyState === 'complete' && typeof globalThis.APControls === 'object'").try(&.as_bool?)
+        break if evaluate_bool("document.readyState === 'complete' && typeof globalThis.APControls === 'object'")
         sleep(50.milliseconds)
       end
-      raise "the catalog page never loaded ap-controls.js" unless evaluate("typeof globalThis.APControls === 'object'").try(&.as_bool?)
+      raise "the catalog page never loaded ap-controls.js" unless evaluate_bool("typeof globalThis.APControls === 'object'")
       evaluate(PAGE_INSTRUMENTS)
       sleep(300.milliseconds)
     end
@@ -244,9 +379,9 @@ module WebLatencyProbe
       JS
 
     private def center_of(selector : String) : Tuple(Float64, Float64)
-      point = evaluate(%((() => { const r = document.querySelector(#{selector.to_json}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()))
-      raise "no element #{selector}" unless point
-      {point[0].as_f, point[1].as_f}
+      point = evaluate_as(Array(Float64)?, %((() => { const e = document.querySelector(#{selector.to_json}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()))
+      raise "no element #{selector}" unless point && point.size == 2
+      {point[0], point[1]}
     end
 
     private def scroll_into_view(selector : String) : Nil
@@ -268,7 +403,7 @@ module WebLatencyProbe
 
     private def wait_for_rest(selector : String, timeout : Time::Span = 5.seconds) : Nil
       deadline = Time.instant + timeout
-      until evaluate(%(document.querySelector(#{selector.to_json}).getAttribute("data-ap-state") === null)).try(&.as_bool?)
+      until evaluate_bool(%(document.querySelector(#{selector.to_json}).getAttribute("data-ap-state") === null))
         raise "#{selector} never came back to rest" if Time.instant > deadline
         sleep(50.milliseconds)
       end
@@ -278,16 +413,16 @@ module WebLatencyProbe
       evaluate("__lane.apEvents.length = 0; __lane.eventEntries.length = 0; __lane.loaf.length = 0; __lane.inputPaints.length = 0; APControls.debug.records.length = 0; true")
     end
 
-    private def records_for(id : String) : Array(JSON::Any)
-      evaluate(%(APControls.debug.records.filter((r) => r.control === #{id.to_json}))).try(&.as_a) || [] of JSON::Any
+    private def records_for(id : String) : Array(PageValues::DebugRecord)
+      evaluate_as(Array(PageValues::DebugRecord), %(APControls.debug.records.filter((r) => r.control === #{id.to_json})))
     end
 
-    private def ap_events_for(id : String) : Array(JSON::Any)
-      evaluate(%(__lane.apEvents.filter((e) => e.id === #{id.to_json}))).try(&.as_a) || [] of JSON::Any
+    private def ap_events_for(id : String) : Array(PageValues::ControlEvent)
+      evaluate_as(Array(PageValues::ControlEvent), %(__lane.apEvents.filter((e) => e.id === #{id.to_json})))
     end
 
     private def measure_motion_tokens(key : String) : Nil
-      record(key, evaluate("APControls.motion()"))
+      record(key, evaluate_as(Hash(String, Float64), "APControls.motion()"))
     end
 
     # Hover, press and focus: the toolkit draws them, so the next paint
@@ -316,18 +451,17 @@ module WebLatencyProbe
         sleep(40.milliseconds)
       end
       sleep(300.milliseconds)
-      paints = evaluate("__lane.inputPaints").try(&.as_a) || [] of JSON::Any
-      latencies = paints.map(&.["latency"].as_f).sort!
+      latencies = evaluate_as(Array(PageValues::InputPaint), "__lane.inputPaints").map(&.latency).sort!
       record("input_first_paint_max_ms", latencies.last? || -1.0)
       record("input_first_paint_p95_ms", latencies.empty? ? -1.0 : latencies[((latencies.size - 1) * 0.95).round.to_i])
       record("input_first_paint_samples", latencies.size)
       # Event Timing as Chrome reports it. Headless Chrome has no display, so
       # its presentation times are not a screen's; the lane reports them and
       # gates on the next-paint numbers above.
-      entries = evaluate("__lane.eventEntries").try(&.as_a) || [] of JSON::Any
-      relevant = entries.select { |entry| %w[pointerover pointerdown pointerup click keydown].includes?(entry["name"].as_s) }
-      record("event_timing_max_ms", relevant.max_of?(&.["duration"].as_f) || 0.0)
-      record("event_timing_processing_max_ms", relevant.max_of? { |entry| entry["processingEnd"].as_f - entry["startTime"].as_f } || 0.0)
+      entries = evaluate_as(Array(PageValues::EventEntry), "__lane.eventEntries")
+      relevant = entries.select { |entry| %w[pointerover pointerdown pointerup click keydown].includes?(entry.event_name) }
+      record("event_timing_max_ms", relevant.max_of?(&.duration) || 0.0)
+      record("event_timing_processing_max_ms", relevant.max_of? { |entry| entry.processing_end - entry.start_time } || 0.0)
     end
 
     # Busy, results and holds, timed from the module's debug records while
@@ -358,26 +492,37 @@ module WebLatencyProbe
       {"quick-save", "slow-publish", "short-busy"}.each do |id|
         rows = records_for(id)
         rows.each_with_index do |row, index|
-          to = row["to"].as_s
-          if to == "busy"
-            busy_first_paint << row["firstPaintAt"].as_f - row["triggerAt"].as_f
-            pending = rows[0...index].reverse.find { |candidate| candidate["to"].as_s == "pending" }
-            busy_delay_error << ((row["at"].as_f - pending["at"].as_f) - motion_token("delayBusy")).abs if pending
-          elsif to == "success"
-            result_first_paint << row["firstPaintAt"].as_f - row["resultDueAt"].as_f
-            busy = rows[0...index].reverse.find { |candidate| candidate["to"].as_s == "busy" }
-            busy_hold << row["at"].as_f - busy["at"].as_f if busy && row["triggerAt"] == busy["triggerAt"]
-          elsif to == "rest"
-            success = rows[0...index].reverse.find { |candidate| candidate["to"].as_s == "success" }
+          earlier = rows[0...index].reverse
+          case row.to
+          when "busy"
+            if shown = row.trigger_to_paint_ms
+              busy_first_paint << shown
+            end
+            if pending = earlier.find { |candidate| candidate.to == "pending" && candidate.trigger_at == row.trigger_at }
+              busy_delay_error << ((row.at - pending.at) - motion_token("delayBusy")).abs
+            end
+          when "success"
+            if shown = row.result_to_paint_ms
+              result_first_paint << shown
+            end
+            if busy = earlier.find { |candidate| candidate.to == "busy" && candidate.trigger_at == row.trigger_at }
+              busy_hold << row.at - busy.at
+            end
+          when "rest"
             # Only a rest the hold timer reached; a new tap ends success early.
-            hold_success_error << ((row["at"].as_f - success["at"].as_f) - motion_token("holdSuccess")).abs if success && row["triggerAt"] == success["triggerAt"]
+            if success = earlier.find { |candidate| candidate.to == "success" && candidate.trigger_at == row.trigger_at }
+              hold_success_error << ((row.at - success.at) - motion_token("holdSuccess")).abs
+            end
           end
         end
-        pendings = ap_events_for(id).count { |event| event["type"].as_s == "pending" }
+        pendings = ap_events_for(id).count { |event| event.event_type == "pending" }
         dropped_taps += 1 if id != "quick-save" && pendings != 4
       end
       records_for("failing-send").each do |row|
-        result_first_paint << row["firstPaintAt"].as_f - row["resultDueAt"].as_f if row["to"].as_s == "error"
+        next unless row.to == "error"
+        if shown = row.result_to_paint_ms
+          result_first_paint << shown
+        end
       end
 
       record("busy_first_paint_ms", busy_first_paint)
@@ -389,12 +534,11 @@ module WebLatencyProbe
       record("motion_duration_error_ms", {delay_busy: busy_delay_error.max? || -1.0, hold_success: hold_success_error.max? || -1.0})
       record("controls_with_undropped_taps", dropped_taps)
       record("main_thread", main_thread)
-      loaf = evaluate("__lane.loaf").try(&.as_a) || [] of JSON::Any
-      record("long_animation_frames", loaf.size)
+      record("long_animation_frames", evaluate_as(Int32, "__lane.loaf.length"))
     end
 
     private def motion_token(name : String) : Float64
-      evaluate("APControls.motion().#{name}").try(&.as_f?) || raise "motion token #{name} is missing"
+      evaluate_as(Float64?, "APControls.motion().#{name}") || raise "motion token #{name} is missing"
     end
 
     private def start_trace : Nil
@@ -408,7 +552,7 @@ module WebLatencyProbe
       @devtools.call("Tracing.end")
       @devtools.wait_for_event("Tracing.tracingComplete", 60.seconds)
       events = @devtools.take_events("Tracing.dataCollected").flat_map do |message|
-        message["params"]["value"].as_a.map { |value| TraceEvent.from_json(value.to_json) }
+        TracingChunk.from_json(message.to_json).params.value
       end
       main = events.find { |event| event.phase == "M" && event.event_name == "thread_name" && event.thread_name == "CrRendererMain" }
       raise "the trace has no renderer main thread" unless main
@@ -435,11 +579,11 @@ module WebLatencyProbe
     end
 
     private def state_of(selector : String) : String
-      evaluate(%(document.querySelector(#{selector.to_json}).getAttribute("data-ap-state") || "rest")).try(&.as_s) || "missing"
+      evaluate_as(String, %(document.querySelector(#{selector.to_json}).getAttribute("data-ap-state") || "rest"))
     end
 
     private def attribute(selector : String, name : String) : String?
-      evaluate(%(document.querySelector(#{selector.to_json}).getAttribute(#{name.to_json}))).try(&.as_s?)
+      evaluate_as(String?, %(document.querySelector(#{selector.to_json}).getAttribute(#{name.to_json})))
     end
 
     # One check per lifecycle state the module drives.
@@ -457,18 +601,17 @@ module WebLatencyProbe
       checks["success: data-ap-state is success and aria-busy is gone"] = state_of("#slow-publish") == "success" && attribute("#slow-publish", "aria-busy").nil?
       wait_for_rest("#slow-publish")
       checks["rest: data-ap-state is removed after hold-success"] = state_of("#slow-publish") == "rest"
-      sequence = ap_events_for("slow-publish").map(&.["type"].as_s)
+      sequence = ap_events_for("slow-publish").map(&.event_type)
       checks["events: ap:pending, ap:busy, ap:success, ap:rest in order"] = sequence == %w[pending busy success rest]
-      details = ap_events_for("slow-publish").all? { |event| event["from"]? && event["to"]? && event["at"]? && event["elapsed"]? }
-      checks["events: every detail carries from, to, at and elapsed"] = details
+      checks["events: every detail carries from, to, at and elapsed"] = ap_events_for("slow-publish").all?(&.has_a_full_detail?)
 
       scroll_into_view("#failing-send")
       tap("#failing-send")
       sleep(400.milliseconds)
       described = attribute("#failing-send", "aria-describedby") || ""
-      message = evaluate(%((() => { const m = document.getElementById(#{described.split.first?.to_s.to_json}); return m ? [m.textContent, m.getAttribute("role"), m.hidden] : null; })()))
-      checks["error: data-ap-state error, aria-invalid, message linked by aria-describedby"] = state_of("#failing-send") == "error" && attribute("#failing-send", "aria-invalid") == "true" &&
-                                                                                               !message.nil? && message[0].as_s == "The server refused the draft." && message[1].as_s == "alert" && message[2].as_bool == false
+      message = evaluate_as(PageValues::MessageView?, %((() => { const m = document.getElementById(#{described.split.first?.to_s.to_json}); return m ? { text: m.textContent, role: m.getAttribute("role"), hidden: m.hidden } : null; })()))
+      message_is_shown = !message.nil? && message.text == "The server refused the draft." && message.role == "alert" && !message.hidden
+      checks["error: data-ap-state error, aria-invalid, message linked by aria-describedby"] = state_of("#failing-send") == "error" && attribute("#failing-send", "aria-invalid") == "true" && message_is_shown
       x, y = center_of("#failing-send")
       mouse("mousePressed", x, y)
       checks["error to rest: the next press clears the error"] = state_of("#failing-send") != "error" && attribute("#failing-send", "aria-invalid").nil?
@@ -478,25 +621,25 @@ module WebLatencyProbe
       scroll_into_view("#revert-checkbox")
       tap("#revert-checkbox")
       sleep(20.milliseconds)
-      checks["optimistic: the checkbox ticks at once"] = evaluate(%(document.querySelector("#revert-checkbox").checked)).try(&.as_bool?) == true
+      checks["optimistic: the checkbox ticks at once"] = evaluate_bool(%(document.querySelector("#revert-checkbox").checked))
       sleep(400.milliseconds)
-      checks["revert: the checkbox unticks, ap:revert fires, error shows"] = evaluate(%(document.querySelector("#revert-checkbox").checked)).try(&.as_bool?) == false &&
-                                                                             ap_events_for("revert-checkbox").any? { |event| event["type"].as_s == "revert" } && state_of("#revert-checkbox") == "error"
+      checks["revert: the checkbox unticks, ap:revert fires, error shows"] = !evaluate_bool(%(document.querySelector("#revert-checkbox").checked)) &&
+                                                                             ap_events_for("revert-checkbox").any? { |event| event.event_type == "revert" } && state_of("#revert-checkbox") == "error"
 
       scroll_into_view("#wifi-toggle")
       tap("#wifi-toggle")
       sleep(500.milliseconds)
-      checks["toggle success: the switch keeps its new value"] = evaluate(%(document.querySelector("#wifi-toggle").checked)).try(&.as_bool?) == true && state_of("#wifi-toggle") == "success"
+      checks["toggle success: the switch keeps its new value"] = evaluate_bool(%(document.querySelector("#wifi-toggle").checked)) && state_of("#wifi-toggle") == "success"
 
       evaluate(%((() => { const s = document.querySelector("#plan-select"); s.value = "team"; s.dispatchEvent(new Event("change", { bubbles: true })); })()))
       sleep(300.milliseconds)
-      checks["select revert: the shown value goes back to the old one"] = evaluate(%(document.querySelector("#plan-select").value)).try(&.as_s?) == "starter" && state_of("#plan-select") == "error"
+      checks["select revert: the shown value goes back to the old one"] = evaluate_as(String, %(document.querySelector("#plan-select").value)) == "starter" && state_of("#plan-select") == "error"
 
       evaluate(%((() => { const s = document.querySelector("#volume-slider"); s.value = "7"; s.dispatchEvent(new Event("change", { bubbles: true })); })()))
       sleep(10.milliseconds)
-      held = evaluate(%(document.querySelector("#volume-slider").value)).try(&.as_s?)
+      held = evaluate_as(String, %(document.querySelector("#volume-slider").value))
       sleep(300.milliseconds)
-      checks["not optimistic: the slider keeps its old value until the server agrees"] = held == "4" && evaluate(%(document.querySelector("#volume-slider").value)).try(&.as_s?) == "7"
+      checks["not optimistic: the slider keeps its old value until the server agrees"] = held == "4" && evaluate_as(String, %(document.querySelector("#volume-slider").value)) == "7"
 
       evaluate(%((() => { const f = document.querySelector("#handle-field"); f.value = "taken"; f.dispatchEvent(new Event("change", { bubbles: true })); })()))
       sleep(300.milliseconds)
@@ -504,12 +647,12 @@ module WebLatencyProbe
       evaluate(%(document.querySelector("#handle-field").dispatchEvent(new Event("input", { bubbles: true }))))
       checks["text field: an error clears on the next keystroke"] = in_error && state_of("#handle-field") == "rest"
 
-      checks["design-system.js behaviors load with the module"] = evaluate("typeof globalThis.AssetPipelineDesignSystem === 'object'").try(&.as_bool?) == true
+      checks["design-system.js behaviors load with the module"] = evaluate_bool("typeof globalThis.AssetPipelineDesignSystem === 'object'")
       record("states", checks)
     end
 
     private def check_effect_registry : Nil
-      result = evaluate(<<-JS)
+      result = evaluate_as(PageValues::EffectRegistryLog, <<-JS)
         (async () => {
           const log = [];
           const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -534,15 +677,14 @@ module WebLatencyProbe
           return { log, duplicate };
         })()
         JS
-      raise "the effect registry check returned nothing" unless result
-      log = result["log"].as_a.map { |entry| entry.as_a.map(&.to_s).join(" ") }
+      log = result.log.map(&.join(" "))
       record("effect_registry", {
         "attach runs for an element already on the page"  => log[0]? == "attach duration-probe number",
         "detach runs when the name leaves data-ap-effect" => log[1]? == "detach duration-probe",
         "attach runs again when the name comes back"      => log[2]? == "attach duration-probe number",
         "attach runs for an element added later"          => log[3]? == "attach lane-extra number",
         "detach runs when the element is removed"         => log[4]? == "detach lane-extra",
-        "a second registration of one name throws"        => result["duplicate"].as_bool,
+        "a second registration of one name throws"        => result.duplicate,
       })
     end
 
@@ -554,7 +696,7 @@ module WebLatencyProbe
       scroll_into_view("#quick-save")
       tap("#quick-save")
       sleep(500.milliseconds)
-      exceeded = ap_events_for("quick-save").count { |event| event["type"].as_s == "budget-exceeded" }
+      exceeded = ap_events_for("quick-save").count { |event| event.event_type == "budget-exceeded" }
       record("debug_checker_reports_breach", exceeded >= 1)
       wait_for_rest("#quick-save")
     end
@@ -562,7 +704,7 @@ module WebLatencyProbe
     # The probe's background change runs on `duration-fast`; its measured
     # length must match the token within one frame.
     private def measure_transition_duration : Nil
-      result = evaluate(<<-JS)
+      result = evaluate_as(PageValues::TransitionSamples, <<-JS)
         (async () => {
           const probe = document.querySelector("#duration-probe");
           const samples = [];
@@ -579,15 +721,13 @@ module WebLatencyProbe
           return { samples, token: APControls.motion().durationFast };
         })()
         JS
-      raise "the transition check returned nothing" unless result
-      token = result["token"].as_f
-      errors = result["samples"].as_a.map { |sample| (sample.as_f - token).abs }
-      record("transition_duration_error_ms", errors.max)
+      errors = result.samples.map { |sample| (sample - result.token).abs }
+      record("transition_duration_error_ms", errors.max? || -1.0)
     end
 
     private def measure_inp : Nil
-      entries = evaluate("__lane.eventEntries.filter((e) => e.interactionId > 0)").try(&.as_a) || [] of JSON::Any
-      worst = entries.group_by(&.["interactionId"].as_i64).values.max_of? { |group| group.max_of(&.["duration"].as_f) }
+      entries = evaluate_as(Array(PageValues::EventEntry), "__lane.eventEntries.filter((e) => e.interactionId > 0)")
+      worst = entries.group_by(&.interaction_id).values.max_of? { |group| group.max_of(&.duration) }
       record("inp_ms", worst || 0.0)
     end
 
@@ -598,11 +738,11 @@ module WebLatencyProbe
       scroll_into_view("#slow-publish")
       tap("#slow-publish")
       wait_for_rest("#slow-publish")
-      sequence = ap_events_for("slow-publish").map(&.["type"].as_s)
+      sequence = ap_events_for("slow-publish").map(&.event_type)
       rows = records_for("slow-publish")
-      busy = rows.find { |row| row["to"].as_s == "busy" }
+      busy = rows.find { |row| row.to == "busy" }
       record("reduced_motion_sequence", sequence)
-      record("reduced_motion_busy_first_paint_ms", busy ? busy["firstPaintAt"].as_f - busy["triggerAt"].as_f : -1.0)
+      record("reduced_motion_busy_first_paint_ms", busy.try(&.trigger_to_paint_ms) || -1.0)
     end
   end
 
@@ -630,7 +770,7 @@ module WebLatencyProbe
     begin
       result = Run.new(browser.devtools, "http://127.0.0.1:#{server.port}").perform
       Dir.mkdir_p(File.dirname(out_path))
-      File.write(out_path, result.to_pretty_json)
+      File.write(out_path, result)
     ensure
       browser.close
       server.close
