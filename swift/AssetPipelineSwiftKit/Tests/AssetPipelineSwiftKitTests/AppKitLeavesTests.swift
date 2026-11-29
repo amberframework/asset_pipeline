@@ -385,6 +385,24 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(wrapping.frame.width, 380)
     }
 
+    func testNewTextIsMeasuredOnceInTheNextLayoutNotWhenSet() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Row 1 · item 7", overrides: LabelOverrides())
+        let wrapping = try XCTUnwrap(field as? APSKWrappingLabelField)
+        let row = row(of: [wrapping, NSButton(title: "Tap", target: nil, action: nil)], width: 400)
+        let before = wrapping.textMeasurements
+        // Setting text only marks the label, however often it changes before
+        // the next layout: applying a change does no typesetting.
+        state.apskSetText("Row 1 · item 14")
+        state.apskSetText("Row 1 · item 21")
+        state.apskSetText("Row 1 · item 28, with more words than before")
+        XCTAssertEqual(wrapping.textMeasurements, before, "setting text typeset it")
+        row.superview?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(wrapping.textMeasurements, before + 1, "the next layout typesets the newest text once")
+        let probe = NSTextField(labelWithString: "Row 1 · item 28, with more words than before")
+        probe.font = wrapping.font
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1)
+    }
+
     func testControlsKeepTheirWidthBesideUnbreakableText() {
         for text in ["https://example.com/a/very/long/path/that/has/no/spaces/at/all", "これは空白のない長い日本語のラベルで折り返す必要があります"] {
             let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
