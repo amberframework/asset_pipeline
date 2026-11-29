@@ -7,10 +7,19 @@ require "../../../src/ui"
 # host, so they drain the queue themselves, the way a host's run loop does.
 
 module ActionContractSpec
+  # The current thread's name, where the compiler has thread names.
+  def self.thread_name : String?
+    {% if Thread.has_method?(:name) %}
+      Thread.current.name
+    {% else %}
+      nil
+    {% end %}
+  end
+
   # Drains `UI::MainQueue` until the block is true or the deadline passes.
   def self.drain_until(deadline : Time::Span = 3.seconds, &) : Bool
-    give_up_at = Time.instant + deadline
-    while Time.instant < give_up_at
+    give_up_at = Time.utc + deadline
+    while Time.utc < give_up_at
       UI::MainQueue.drain
       return true if yield
       sleep 2.milliseconds
@@ -26,7 +35,7 @@ module ActionContractSpec
     end
 
     def perform : UI::ActionOutcome
-      @performed_on = Thread.current.name
+      @performed_on = ActionContractSpec.thread_name
       @outcome
     end
   end
@@ -121,7 +130,7 @@ describe UI::MainQueue do
   it "takes posts from other threads" do
     UI::MainQueue.drain
     count_of_runs = 0
-    UI::ActionWorkers.context.spawn { 10.times { UI::MainQueue.post { count_of_runs += 1 } } }
+    UI::ActionWorkers.spawn_worker("spec") { 10.times { UI::MainQueue.post { count_of_runs += 1 } } }
     ActionContractSpec.drain_until { count_of_runs == 10 }.should be_true
   end
 
@@ -148,13 +157,15 @@ describe UI::PerformActionOffMainThread do
     received_on : String? = nil
     UI::PerformActionOffMainThread.new(action, ->(outcome : UI::ActionOutcome) {
       received = outcome
-      received_on = Thread.current.name
+      received_on = ActionContractSpec.thread_name
       nil
     }).perform
     ActionContractSpec.drain_until { !received.nil? }.should be_true
 
-    action.performed_on.to_s.should start_with(UI::ActionWorkers::CONTEXT_NAME)
-    received_on.should eq(Thread.current.name)
+    if UI::ActionWorkers.runs_off_the_calling_thread?
+      action.performed_on.to_s.should start_with(UI::ActionWorkers::CONTEXT_NAME)
+      received_on.should eq(ActionContractSpec.thread_name)
+    end
     received.try(&.message).should eq("saved")
   end
 
@@ -208,9 +219,7 @@ describe UI::Button do
       first.run_action_for_tap
       held.receive
 
-      started = Time.instant
-      second.run_action_for_tap
-      (Time.instant - started).should be < 2.milliseconds
+      Time.measure { second.run_action_for_tap }.should be < 2.milliseconds
 
       ActionContractSpec.drain_until { !first.running_an_action? && !second.running_an_action? }.should be_true
     end
@@ -246,14 +255,16 @@ describe UI::IconButton do
     button = UI::IconButton.new("star", action: action)
     button.run_action_for_tap
     ActionContractSpec.drain_until { !button.running_an_action? }.should be_true
-    action.performed_on.to_s.should start_with(UI::ActionWorkers::CONTEXT_NAME)
+    if UI::ActionWorkers.runs_off_the_calling_thread?
+      action.performed_on.to_s.should start_with(UI::ActionWorkers::CONTEXT_NAME)
+    end
   end
 end
 
 describe UI::Toggle do
   describe "#run_action_for_change" do
     it "keeps the new value after a success" do
-      toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action {
+      toggle = UI::Toggle.new("Sync", false, action_builder: Proc(Bool, UI::Action).new { |is_on|
         ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new)
       })
       toggle.run_action_for_change(true)
@@ -263,7 +274,7 @@ describe UI::Toggle do
     end
 
     it "puts the value back after a failure" do
-      toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action {
+      toggle = UI::Toggle.new("Sync", false, action_builder: Proc(Bool, UI::Action).new { |is_on|
         ActionContractSpec::RecordThread.new(UI::ActionOutcome::Failure.new("offline"))
       })
       toggle.run_action_for_change(true)
@@ -330,7 +341,7 @@ describe UI::RunsActions do
   end
 
   it "shows an exception from a toggle's action builder as a failure and puts the value back" do
-    toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action { raise "no account"; ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new) })
+    toggle = UI::Toggle.new("Sync", false, action_builder: Proc(Bool, UI::Action).new { |is_on| raise "no account"; ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new) })
     toggle.run_action_for_change(true)
     ActionContractSpec.drain_until { !toggle.running_an_action? }.should be_true
     toggle.is_on.should be_false
@@ -355,7 +366,7 @@ describe "a control rendered again while its action runs" do
 
   it "puts a toggle flipped again while busy back to the value the action keeps" do
     gate = Channel(Nil).new
-    toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action { ActionContractSpec::WaitForGate.new(gate) })
+    toggle = UI::Toggle.new("Sync", false, action_builder: Proc(Bool, UI::Action).new { |is_on| ActionContractSpec::WaitForGate.new(gate) })
     toggle.run_action_for_change(true)
     toggle.run_action_for_change(false)
     toggle.is_on.should be_true
@@ -374,10 +385,10 @@ describe "logging from ui-work" do
     button = UI::Button.new("Sync", action: ActionContractSpec::LogManyLines.new,
       on_outcome: ->(_outcome : UI::ActionOutcome) { done = true; nil })
     button.run_action_for_tap
-    give_up_at = Time.instant + 10.seconds
+    give_up_at = Time.utc + 10.seconds
     # A native run loop: each pass drains the queue and ends with the turn
     # `install_run_loop_turns` gives; it never sleeps.
-    until done || Time.instant > give_up_at
+    until done || Time.utc > give_up_at
       UI::MainQueue.drain
       UI::MainQueue.give_ready_fibers_a_turn
     end

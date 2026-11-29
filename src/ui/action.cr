@@ -101,19 +101,45 @@ module UI
       end
     {% end %}
 
-    @@context : Fiber::ExecutionContext::Parallel? = nil
-    @@lock = Mutex.new
+    {% if ::Fiber.has_constant?("ExecutionContext") %}
+      @@context : Fiber::ExecutionContext::Parallel? = nil
+      @@lock = Mutex.new
 
-    # The `ui-work` context, created on first use with `worker_count`
-    # threads.
-    def self.context : Fiber::ExecutionContext::Parallel
-      {% if flag?(:without_mt) || flag?(:preview_mt) && !flag?(:execution_context) %}
-        {% raise "UI actions run in a Fiber::ExecutionContext::Parallel named ui-work; build without -Dwithout_mt / -Dpreview_mt" %}
-      {% end %}
-      @@lock.synchronize do
-        @@context ||= Fiber::ExecutionContext::Parallel.new(CONTEXT_NAME, worker_count)
+      # The `ui-work` context, created on first use with `worker_count`
+      # threads.
+      def self.context : Fiber::ExecutionContext::Parallel
+        {% if flag?(:without_mt) || flag?(:preview_mt) && !flag?(:execution_context) %}
+          {% raise "UI actions run in a Fiber::ExecutionContext::Parallel named ui-work; build without -Dwithout_mt / -Dpreview_mt" %}
+        {% end %}
+        @@lock.synchronize do
+          @@context ||= Fiber::ExecutionContext::Parallel.new(CONTEXT_NAME, worker_count)
+        end
       end
+    {% end %}
+
+    # Whether actions run on their own threads (`ui-work`). False on a
+    # compiler without execution contexts (before Crystal 1.21, the web
+    # target's oldest supported compiler included): there an action runs
+    # in a fiber of the calling thread, which is enough for the web
+    # renderer and for specs, and the native targets need 1.21 or later.
+    def self.runs_off_the_calling_thread? : Bool
+      {% if ::Fiber.has_constant?("ExecutionContext") %}
+        true
+      {% else %}
+        false
+      {% end %}
     end
+
+    # Runs *block* on a `ui-work` worker (see `runs_off_the_calling_thread?`).
+    {% if ::Fiber.has_constant?("ExecutionContext") %}
+      def self.spawn_worker(name : String, &block : -> Nil) : Nil
+        context.spawn(name: name, &block)
+      end
+    {% else %}
+      def self.spawn_worker(name : String, &block : -> Nil) : Nil
+        spawn(name: name, &block)
+      end
+    {% end %}
 
     # One worker per performance core, less the one the main thread uses,
     # and at least one.
@@ -141,7 +167,7 @@ module UI
     def perform : Nil
       action = @action
       on_finished = @on_finished
-      ActionWorkers.context.spawn(name: "ui-action") do
+      ActionWorkers.spawn_worker("ui-action") do
         outcome = PerformActionOffMainThread.outcome_of(action)
         MainQueue.post { on_finished.call(outcome) }
       end
@@ -157,7 +183,9 @@ module UI
     # :nodoc:
     def self.failure_for(source_name : String, error : Exception) : ActionOutcome::Failure
       Log.error(exception: error) { "#{source_name} raised; the control shows it as a failure" }
-      PlatformLog.write("#{source_name} raised #{error.class}: #{error.message}; the control shows it as a failure")
+      # Class names only: the platform log is readable outside the app, and
+      # an exception message can carry the person's data.
+      PlatformLog.write("#{source_name} raised #{error.class}; the control shows it as a failure")
       ActionOutcome::Failure.new(error.message || error.class.name)
     end
   end

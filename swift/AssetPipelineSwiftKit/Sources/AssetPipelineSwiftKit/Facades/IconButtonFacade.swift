@@ -71,7 +71,11 @@ private struct APSKIconButtonHost: View {
         }
 
         content = CommonModifiers.apply(content, overrides: overrides)
-        let name = overrides.apskAccessibilityLabel ?? ((overrides.label?.isEmpty == false) ? overrides.label : nil)
+        // An icon-only button falls back to its symbol name ("square.and.arrow.up"
+        // reads as "square and arrow up"), so it is never nameless while busy.
+        let name = overrides.apskAccessibilityLabel
+            ?? ((overrides.label?.isEmpty == false) ? overrides.label : nil)
+            ?? icon.replacingOccurrences(of: ".", with: " ")
         return AnyView(content.apskActionPhase(actionPhase, name: name))
     }
 }

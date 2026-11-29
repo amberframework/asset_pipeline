@@ -62,7 +62,7 @@ module UI
     # new value:
     #
     # ```
-    # UI::Toggle.new("Sync", sync_on, action_builder: ->(is_on : Bool) : UI::Action { Sync::SaveSetting.new(is_on) })
+    # UI::Toggle.new("Sync", sync_on, action_builder: Proc(Bool, UI::Action).new { |is_on| Sync::SaveSetting.new(is_on) })
     # ```
     def initialize(@label : String, @is_on : Bool, *, @action_builder : Proc(Bool, Action), @on_outcome : Proc(ActionOutcome, Nil)? = nil)
     end
