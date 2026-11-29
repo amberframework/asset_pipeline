@@ -29,9 +29,11 @@
     #
     # Views that match keep their native views, hosting controllers included,
     # so a tap costs the main thread the diff and a few property changes, not
-    # a new screen. A text field keeps what the person typed unless the new
-    # tree sets a different text, and a toggle keeps a flip the screen does
-    # not override.
+    # a new screen. A text field or toggle is kept while the screen's value
+    # is the value it shows (the person's last entry, or else the value it
+    # was mounted or set with; a named field's screen value is its
+    # `UI::FormState` value). When they differ, the screen's value wins, as
+    # in a full rebuild: a screen that keeps typed text must pass it back.
     #
     # Native views a patch takes out of the screen are released by a later
     # `UI::MainQueue` drain, not during the patch: an `update` called from a
