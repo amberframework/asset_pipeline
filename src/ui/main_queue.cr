@@ -61,6 +61,45 @@ module UI
       count_of_blocks_run
     end
 
+    # Gives the fibers of the default context that are ready to run a turn
+    # on the main thread: the `Log` writer (the default async dispatcher
+    # writes from a fiber there) and plain `spawn`s. A native run loop holds
+    # the main thread and never returns to Crystal's scheduler, so without
+    # these turns a worker that logs fills the log channel (2048 entries) and
+    # blocks for good. `install_run_loop_turns` calls it at the end of every
+    # run-loop pass; a host without a run loop calls it from its own loop.
+    # Main thread only.
+    def self.give_ready_fibers_a_turn : Nil
+      Fiber.yield
+    end
+
+    {% if flag?(:macos) || flag?(:ios) %}
+      @[Link(framework: "CoreFoundation")]
+      lib LibRunLoopTurns
+        K_CF_RUN_LOOP_BEFORE_WAITING = 1_u64 << 5
+        $kCFRunLoopCommonModes : Void*
+        fun CFRunLoopGetMain : Void*
+        fun CFRunLoopObserverCreate(allocator : Void*, activities : UInt64, repeats : UInt8, order : Int64,
+                                    callout : (Void*, UInt64, Void*) -> Void, context : Void*) : Void*
+        fun CFRunLoopAddObserver(run_loop : Void*, observer : Void*, mode : Void*)
+      end
+
+      @@has_run_loop_turns = false
+
+      # Gives ready fibers their turn (`give_ready_fibers_a_turn`) each time
+      # the main run loop is about to wait, in every mode. `UI::App.run`
+      # installs it; call it once, on the main thread, from a host that runs
+      # the main run loop itself.
+      def self.install_run_loop_turns : Nil
+        return if @@has_run_loop_turns
+        @@has_run_loop_turns = true
+        observer = LibRunLoopTurns.CFRunLoopObserverCreate(Pointer(Void).null,
+          LibRunLoopTurns::K_CF_RUN_LOOP_BEFORE_WAITING, 1_u8, Int64::MAX,
+          ->(_observer : Void*, _activity : UInt64, _info : Void*) { UI::MainQueue.give_ready_fibers_a_turn }, Pointer(Void).null)
+        LibRunLoopTurns.CFRunLoopAddObserver(LibRunLoopTurns.CFRunLoopGetMain, observer, LibRunLoopTurns.kCFRunLoopCommonModes)
+      end
+    {% end %}
+
     # Blocks posted and not yet run.
     def self.pending_count : Int32
       @@lock.synchronize { @@list_of_pending_blocks.size }

@@ -162,6 +162,7 @@ class RunTapLatencyLane
       "PROBE_INTERVAL_MS" => probe.fetch("interval_ms").to_s,
       "PROBE_RETAIN" => probe.fetch("retain", 0).to_s,
       "PROBE_SECOND_TAP_MS" => probe.fetch("second_tap_ms", 0).to_s,
+      "PROBE_HOLD_MS" => probe.fetch("hold_ms", 80).to_s,
       "PROBE_OUT" => row_out_dir,
     }
   end
@@ -319,9 +320,10 @@ class RunTapLatencyLane
       row_results = [taps_result]
       second_tap_ms = row.fetch("probe").fetch("second_tap_ms", 0)
       if second_tap_ms > 0
-        # Each cycle taps twice; only its first tap may start an action, so
-        # exactly one tap per cycle reaches the work.
-        extra = [summary["taps"] - planned_taps, 0].max
+        # Each cycle clicks twice (clicks 1 and 2, 3 and 4, ...); only its
+        # first click may start an action. Counted per click, so a lost first
+        # click cannot hide a second click that started work.
+        extra = summary.fetch("clicks_that_started_work", []).count(&:even?)
         row_results << { row: name, gate: "extra_actions_started", limit: 0, measured: extra, higher_is_better: false,
                          status: extra.zero? ? "PASS" : "FAIL", reason: "#{extra} second taps started a second action" }
       end

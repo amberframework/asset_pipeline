@@ -24,6 +24,7 @@
 require "./action_outcome"
 require "./main_queue"
 require "./form_state"
+require "./native/platform_log"
 {% if flag?(:macos) || flag?(:ios) %}
   require "./native/swiftkit_bridge"
 {% end %}
@@ -156,6 +157,7 @@ module UI
     # :nodoc:
     def self.failure_for(source_name : String, error : Exception) : ActionOutcome::Failure
       Log.error(exception: error) { "#{source_name} raised; the control shows it as a failure" }
+      PlatformLog.write("#{source_name} raised #{error.class}: #{error.message}; the control shows it as a failure")
       ActionOutcome::Failure.new(error.message || error.class.name)
     end
   end
@@ -175,8 +177,19 @@ module UI
   # The Crystal half of the interaction contract, mixed into controls that
   # take an `action:` (`UI::Button`, `UI::IconButton`, `UI::Toggle`). Every
   # method runs on the main thread.
+  #
+  # One action runs at a time per control instance. When the same instance
+  # is rendered again while its action runs, the new native control shows
+  # busy too and gets the outcome. A rebuilt screen of new view instances
+  # does not carry a running action over (views get an identity in phase 2
+  # of the view-layer plan); the old native control still shows the outcome.
   module RunsActions
     @runs_an_action_now = false
+
+    # The native states showing the running action: the one tapped, and any
+    # this control was rendered into since. Each holds a retain until the
+    # outcome lands, so a rebuild meanwhile cannot free one.
+    @list_of_waiting_states = [] of Void*
 
     # Runs on the main thread after the control has shown an outcome of its
     # action, for app work beyond the control itself (navigation, say).
@@ -197,67 +210,103 @@ module UI
       @runs_an_action_now
     end
 
-    # Starts *action* off the main thread unless one is already running.
-    # Returns whether it started.
-    protected def start_action(action : Action) : Bool
-      return false if @runs_an_action_now
-      @runs_an_action_now = true
-      state_handle = swiftkit_state_handle
+    # :nodoc:
+    # Shows the running action on a native state this control was rendered
+    # into after the tap (busy at once), and sends it the outcome later.
+    # Renderers call it; it does nothing when no action runs.
+    def show_running_action_on(state_handle : Void*?) : Nil
+      return unless @runs_an_action_now
+      return unless state_handle
+      return if @list_of_waiting_states.includes?(state_handle)
+      hold_native_state(state_handle)
       {% if flag?(:macos) || flag?(:ios) %}
-        # Keep the native state alive until the outcome lands, even if the
-        # screen is rebuilt meanwhile.
-        LibSwiftKitBridge.apsk_state_retain(state_handle) if state_handle
+        LibSwiftKitBridge.apsk_action_resume(state_handle)
       {% end %}
-      on_finished = ->(outcome : ActionOutcome) { finish_action(outcome, state_handle) }
+    end
+
+    # Starts *action* off the main thread unless one is already running.
+    # Returns whether it started. A tap refused because an action runs came
+    # from a native control rendered after the first tap; that control shows
+    # busy and gets the outcome too.
+    protected def start_action(action : Action) : Bool
+      if @runs_an_action_now
+        show_running_action_on(swiftkit_state_handle)
+        return false
+      end
+      @runs_an_action_now = true
       @reported_progress = nil
+      hold_native_state(swiftkit_state_handle)
+      on_finished = ->(outcome : ActionOutcome) { finish_action(outcome) }
       action.progress_listener = ->(fraction : Float64) {
-        MainQueue.post { show_progress(fraction, state_handle) }
+        MainQueue.post { show_progress(fraction) }
         nil
       }
       begin
         action.prepare_on_main_thread
+        PerformActionOffMainThread.new(action, on_finished).perform
       rescue error
         # Never let it unwind into the native tap handler: the control shows
         # the failure, through the main queue like any other outcome.
-        failure = PerformActionOffMainThread.failure_for("#{action.class}#prepare_on_main_thread", error)
+        failure = PerformActionOffMainThread.failure_for(action.class.name, error)
         MainQueue.post { on_finished.call(failure) }
-        return true
       end
-      PerformActionOffMainThread.new(action, on_finished).perform
       true
     end
 
-    private def show_progress(fraction : Float64, state_handle : Void*?) : Nil
+    private def hold_native_state(state_handle : Void*?) : Nil
+      return unless state_handle
+      {% if flag?(:macos) || flag?(:ios) %}
+        LibSwiftKitBridge.apsk_state_retain(state_handle)
+      {% end %}
+      @list_of_waiting_states << state_handle
+    end
+
+    private def show_progress(fraction : Float64) : Nil
       # A report that arrives after the outcome (posted just before it) is
       # dropped: the control has moved on.
       return unless @runs_an_action_now
       @reported_progress = fraction
       {% if flag?(:macos) || flag?(:ios) %}
-        LibSwiftKitBridge.apsk_action_progress(state_handle, fraction) if state_handle
+        @list_of_waiting_states.each do |state_handle|
+          LibSwiftKitBridge.apsk_action_progress(state_handle, fraction)
+        end
       {% end %}
     end
 
-    private def finish_action(outcome : ActionOutcome, state_handle : Void*?) : Nil
+    private def finish_action(outcome : ActionOutcome) : Nil
       @runs_an_action_now = false
       @reported_progress = nil
-      {% if flag?(:macos) || flag?(:ios) %}
-        if state_handle
+      list_of_states = @list_of_waiting_states
+      @list_of_waiting_states = [] of Void*
+      begin
+        {% if flag?(:macos) || flag?(:ios) %}
           message = outcome.message
-          LibSwiftKitBridge.apsk_action_finish(state_handle, outcome.native_kind,
-            message ? message.to_unsafe : Pointer(UInt8).null)
-          LibSwiftKitBridge.apsk_state_release(state_handle)
+          list_of_states.each do |state_handle|
+            LibSwiftKitBridge.apsk_action_finish(state_handle, outcome.native_kind,
+              message ? message.to_unsafe : Pointer(UInt8).null)
+          end
+        {% end %}
+        outcome.apply.call if outcome.is_a?(ActionOutcome::Changed)
+        if hook = @on_outcome
+          hook.call(outcome)
         end
-      {% end %}
-      outcome.apply.call if outcome.is_a?(ActionOutcome::Changed)
-      if hook = @on_outcome
-        hook.call(outcome)
+      ensure
+        # Runs even when the app's apply block or hook raised, and before
+        # the retains go, so the control's own follow-up reaches live state.
+        begin
+          show_outcome(outcome, list_of_states)
+        ensure
+          {% if flag?(:macos) || flag?(:ios) %}
+            list_of_states.each { |state_handle| LibSwiftKitBridge.apsk_state_release(state_handle) }
+          {% end %}
+        end
       end
-      show_outcome(outcome)
     end
 
     # Control-specific follow-up to an outcome (a toggle puts its value back
-    # after a failure). The default does nothing.
-    private def show_outcome(outcome : ActionOutcome) : Nil
+    # after a failure), given the native states that showed the action. The
+    # default does nothing.
+    private def show_outcome(outcome : ActionOutcome, list_of_states : Array(Void*)) : Nil
     end
   end
 end

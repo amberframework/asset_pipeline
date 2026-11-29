@@ -71,6 +71,7 @@ private struct APSKIconButtonHost: View {
         }
 
         content = CommonModifiers.apply(content, overrides: overrides)
-        return AnyView(content.apskActionPhase(actionPhase))
+        let name = overrides.apskAccessibilityLabel ?? ((overrides.label?.isEmpty == false) ? overrides.label : nil)
+        return AnyView(content.apskActionPhase(actionPhase, name: name))
     }
 }

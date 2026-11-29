@@ -43,7 +43,7 @@ module UI
 
     # Builds the action a flip runs off the main thread, from the new value
     # (`on_change` is not called when this is set).
-    property action : Proc(Bool, Action)? = nil
+    property action_builder : Proc(Bool, Action)? = nil
 
     @value_before_action : Bool = false
 
@@ -58,8 +58,18 @@ module UI
       @on_change = block
     end
 
-    # A toggle whose flips run the action *action* builds from the new value.
-    def initialize(@label : String, @is_on : Bool, *, @action : Proc(Bool, Action), @on_outcome : Proc(ActionOutcome, Nil)? = nil)
+    # A toggle whose flips run the action *action_builder* builds from the
+    # new value:
+    #
+    # ```
+    # UI::Toggle.new("Sync", sync_on, action_builder: ->(is_on : Bool) : UI::Action { Sync::SaveSetting.new(is_on) })
+    # ```
+    def initialize(@label : String, @is_on : Bool, *, @action_builder : Proc(Bool, Action), @on_outcome : Proc(ActionOutcome, Nil)? = nil)
+    end
+
+    # Whether a flip runs an action (`action_builder`) rather than `on_change`.
+    def has_an_action? : Bool
+      !@action_builder.nil?
     end
 
     def accept(visitor : PlatformVisitor)
@@ -69,9 +79,15 @@ module UI
     # Answers a flip the native toggle reported (main thread): records the
     # new value and starts the action built from it.
     def run_action_for_change(new_value : Bool) : Nil
-      builder = @action
+      builder = @action_builder
       return unless builder
-      return if running_an_action?
+      if running_an_action?
+        # A toggle rendered again after the first flip: it shows busy too,
+        # and its switch goes back to the value the running action keeps.
+        show_running_action_on(@swiftkit_state_handle)
+        self.is_on = @is_on
+        return
+      end
       @value_before_action = @is_on
       @is_on = new_value # the native switch already shows it
       action = begin
@@ -82,8 +98,15 @@ module UI
       start_action(action)
     end
 
-    private def show_outcome(outcome : ActionOutcome) : Nil
-      self.is_on = @value_before_action if outcome.is_a?(ActionOutcome::Failure)
+    private def show_outcome(outcome : ActionOutcome, list_of_states : Array(Void*)) : Nil
+      return unless outcome.is_a?(ActionOutcome::Failure)
+      @is_on = @value_before_action
+      # Through the states the action holds, which stay alive until this
+      # returns, not through `swiftkit_state_handle`, which a rebuild may
+      # have released.
+      {% if flag?(:macos) || flag?(:ios) %}
+        list_of_states.each { |state_handle| LibSwiftKitBridge.apsk_toggle_set_value(state_handle, @is_on ? 1 : 0) }
+      {% end %}
     end
   end
 end

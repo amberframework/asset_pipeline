@@ -66,6 +66,7 @@
         end
 
         @@running_host = host
+        UI::MainQueue.install_run_loop_turns
         begin
           exit_code = LibAppHost.ap_app_host_run(
             ARGC_UNSAFE, ARGV_UNSAFE,

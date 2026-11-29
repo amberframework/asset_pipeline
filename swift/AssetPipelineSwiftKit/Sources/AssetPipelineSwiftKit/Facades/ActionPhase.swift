@@ -71,7 +71,7 @@ public final class APSKActionPhaseState: ObservableObject {
     @Published public private(set) var progress: Double? = nil
 
     /// Set by `apsk_action_enable` once Crystal wired an action.
-    public var runsActions = false
+    @Published public var runsActions = false
 
     /// Bumped on every begin and finish, so a timer armed for an earlier
     /// action never changes a later one.
@@ -111,7 +111,8 @@ public final class APSKActionPhaseState: ObservableObject {
         case .success:
             phase = .success
             message = nil
-            if let text = newMessage, !text.isEmpty { APSKAnnounce.post(text) }
+            let text = (newMessage?.isEmpty == false) ? newMessage! : "Done"
+            APSKAnnounce.post(text)
             let armedFor = generation
             arm(after: Self.successHold) { [weak self] in
                 guard let self, self.generation == armedFor, self.phase == .success else { return }
@@ -126,6 +127,16 @@ public final class APSKActionPhaseState: ObservableObject {
             phase = .idle
             message = nil
         }
+    }
+
+    /// Puts a control that was rendered while its action runs straight into
+    /// busy (the outcome follows through `finish`).
+    public func resumeBusy() {
+        generation += 1
+        phaseTimer?.cancel()
+        phaseTimer = nil
+        message = nil
+        phase = .busy
     }
 
     /// Records how far the running action has got. Ignored when no action
@@ -169,9 +180,11 @@ enum APSKAnnounce {
     }
 }
 
-/// Wraps a control's label so busy and success replace it in place while it
-/// keeps its size: the label stays laid out underneath at zero opacity, so
-/// it also stays the accessibility label.
+/// Wraps a control's label so busy and success cover it in place: the
+/// label keeps its layout at zero opacity, and the spinner or check mark
+/// sits over it, so the control keeps its size. The control's
+/// accessibility label is set explicitly (`apskActionPhase(_:name:)`),
+/// since a zero-opacity label is not read.
 struct APSKPhasedLabel<Content: View>: View {
     @ObservedObject var actionPhase: APSKActionPhaseState
     let content: Content
@@ -182,34 +195,33 @@ struct APSKPhasedLabel<Content: View>: View {
     }
 
     var body: some View {
-        switch actionPhase.phase {
-        case .busy:
-            ZStack {
-                content.opacity(0)
-                ProgressView().controlSize(.small).accessibilityHidden(true)
+        let isCovered = actionPhase.phase == .busy || actionPhase.phase == .success
+        content
+            .opacity(isCovered ? 0 : 1)
+            .overlay {
+                if actionPhase.phase == .busy {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                } else if actionPhase.phase == .success {
+                    Image(systemName: "checkmark").fontWeight(.semibold).accessibilityHidden(true)
+                }
             }
-        case .success:
-            ZStack {
-                content.opacity(0)
-                Image(systemName: "checkmark").fontWeight(.semibold).accessibilityHidden(true)
-            }
-        default:
-            content
-        }
     }
 }
 
 extension View {
     /// The control-level half of the contract: disabled while busy, the
-    /// phase in the accessibility value, and the error message under the
-    /// control.
-    func apskActionPhase(_ actionPhase: APSKActionPhaseState) -> some View {
-        modifier(APSKActionPhaseModifier(actionPhase: actionPhase))
+    /// control's name (and "busy" while busy) as its accessibility label,
+    /// a progress bar for a long action, and the error message under the
+    /// control. *name* is the label VoiceOver reads; pass nil to leave the
+    /// control's own label alone.
+    func apskActionPhase(_ actionPhase: APSKActionPhaseState, name: String?) -> some View {
+        modifier(APSKActionPhaseModifier(actionPhase: actionPhase, name: name))
     }
 }
 
 private struct APSKActionPhaseModifier: ViewModifier {
     @ObservedObject var actionPhase: APSKActionPhaseState
+    let name: String?
 
     func body(content: Content) -> some View {
         let isBusy = actionPhase.phase == .busy
@@ -218,7 +230,7 @@ private struct APSKActionPhaseModifier: ViewModifier {
         VStack(alignment: .leading, spacing: 4) {
             content
                 .disabled(isBusy)
-                .accessibilityValue(isBusy ? Text("Busy") : Text(""))
+                .modifier(APSKBusyName(name: name, isBusy: isBusy))
                 // A long action's progress: a thin bar along the control's
                 // bottom edge, so the control keeps its size and the screen
                 // does not move.
@@ -237,6 +249,22 @@ private struct APSKActionPhaseModifier: ViewModifier {
                     .foregroundStyle(.red)
                     .accessibilityAddTraits(.isStaticText)
             }
+        }
+    }
+}
+
+/// The control's accessibility label, with ", busy" while busy. A label
+/// change keeps the control's identity, unlike adding a modifier only
+/// while busy.
+private struct APSKBusyName: ViewModifier {
+    let name: String?
+    let isBusy: Bool
+
+    func body(content: Content) -> some View {
+        if let name, !name.isEmpty {
+            content.accessibilityLabel(Text(isBusy ? "\(name), busy" : name))
+        } else {
+            content
         }
     }
 }
@@ -281,8 +309,16 @@ public func apskActionFinish(
 
 /// The control's current phase (an `APSKActionPhaseKind` raw value), or -1
 /// when the state carries none. Main thread only; used by specs and probes.
-/// Shows how far a long action has got (0 to 1) as a bar under the
-/// control while it is busy. Callable from any thread.
+/// Puts the control behind `stateHandle` straight into busy: it was
+/// rendered while its action runs. Callable from any thread.
+@_cdecl("apsk_action_resume")
+public func apskActionResume(_ stateHandle: UnsafeMutableRawPointer) {
+    guard let carrier = apskActionCarrier(stateHandle) else { return }
+    apskOnMain { carrier.actionPhase.resumeBusy() }
+}
+
+/// Shows how far a long action has got (0 to 1) as a bar along the
+/// control's bottom edge while it is busy. Callable from any thread.
 @_cdecl("apsk_action_progress")
 public func apskActionProgress(_ stateHandle: UnsafeMutableRawPointer, _ fraction: Double) {
     guard let carrier = apskActionCarrier(stateHandle) else { return }

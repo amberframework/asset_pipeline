@@ -54,10 +54,11 @@ module UI
     # the background.
     #
     # Threads and fibers: every callback, the block and `on_tap` blocks
-    # included, runs on the main thread inside the platform run loop. While
-    # the loop runs, the default execution context (where `spawn` puts fibers
-    # and where the `Log` dispatcher writes) does not get a turn, so keep each
-    # callback short. Slow work goes in an `action:` (`UI::Action`): it runs
+    # included, runs on the main thread inside the platform run loop. The
+    # default execution context (where `spawn` puts fibers and where the
+    # `Log` dispatcher writes) gets a turn on the main thread at the end of
+    # each run-loop pass (`UI::MainQueue.install_run_loop_turns`), so keep
+    # each callback, and each such fiber's turn, short. Slow work goes in an `action:` (`UI::Action`): it runs
     # in the `ui-work` execution context while the control shows busy, and
     # its outcome comes back to the main thread through `UI::MainQueue`,
     # which this run loop drains. Other threads hand work back the same way,

@@ -345,7 +345,7 @@ private struct APSKButtonHost: View {
         shadowed.symbolName = overrides.symbolName
         content = CommonModifiers.apply(content, overrides: shadowed)
         // Busy disables the control and error adds its message under it.
-        return AnyView(content.apskActionPhase(actionPhase))
+        return AnyView(content.apskActionPhase(actionPhase, name: overrides.apskAccessibilityLabel ?? label))
     }
 }
 

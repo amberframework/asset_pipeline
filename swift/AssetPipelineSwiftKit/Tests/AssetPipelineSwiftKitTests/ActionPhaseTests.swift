@@ -33,7 +33,9 @@ final class ActionPhaseTests: XCTestCase {
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertEqual(phase.phase, .busy)
         XCTAssertGreaterThanOrEqual(elapsed, 0.099)
-        XCTAssertLessThan(elapsed, 0.115)
+        // The upper bound leaves room for a loaded CI host; the lane on the
+        // reference mini gates the real timing (busy within 120 ms).
+        XCTAssertLessThan(elapsed, 0.25)
     }
 
     func testSecondTapWhilePendingOrBusyIsDropped() {
@@ -75,6 +77,30 @@ final class ActionPhaseTests: XCTestCase {
         XCTAssertTrue(phase.begin())
         XCTAssertEqual(phase.phase, .pending)
         XCTAssertNil(phase.message)
+    }
+
+    func testAnEarlierBusyTimerNeverChangesALaterAction() {
+        let phase = APSKActionPhaseState()
+        phase.runsActions = true
+        XCTAssertTrue(phase.begin())
+        pumpMainRunloop(0.06)
+        phase.finish(.changed, message: nil)
+        XCTAssertTrue(phase.begin())
+        // 70 ms after the second begin, the first timer's deadline has passed.
+        pumpMainRunloop(0.07)
+        XCTAssertEqual(phase.phase, .pending)
+        pumpMainRunloop(0.08)
+        XCTAssertEqual(phase.phase, .busy)
+    }
+
+    func testAControlRenderedDuringAnActionShowsBusyThenTheOutcome() {
+        let phase = APSKActionPhaseState()
+        phase.runsActions = true
+        phase.resumeBusy()
+        XCTAssertEqual(phase.phase, .busy)
+        XCTAssertFalse(phase.begin())
+        phase.finish(.failure, message: "Offline")
+        XCTAssertEqual(phase.phase, .error)
     }
 
     func testProgressShowsOnlyWhileAnActionRuns() {

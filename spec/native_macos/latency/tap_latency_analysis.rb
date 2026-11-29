@@ -260,6 +260,9 @@ class TapLatencyAnalysis
       "label" => label,
       "taps" => taps.size,
       "taps_posted" => list_of_taps.size,
+      # Click numbers (1-based) whose mouse-up started work; a row that clicks
+      # twice per cycle must see only odd numbers here.
+      "clicks_that_started_work" => taps.map { |tap| tap["tap"] },
       "frame_interval_ms" => frame_ms,
       "input_queue_ms" => self.class.stat(pick.("input_queue_ms")),
       "input_queue_p50_ms" => self.class.stat(pick.("input_queue_ms")).fetch("p50", 0.0),

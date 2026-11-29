@@ -30,7 +30,8 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `slow` | the button's `action:` makes a 1 s blocking call on a `ui-work` thread; the outcome patches the label (no rebuild), 20 taps every 2 s |
 | `gc` | no rebuild; 230 MB retained and a background thread allocating, 100 taps every 300 ms |
 | `slow_failure` | the same action fails; the button shows the error, 10 taps every 2 s |
-| `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy), 20 cycles every 2 s |
+| `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
+| `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
 | `persist` | each tap writes the app state to disk on the main thread, then rebuilds (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 
 The action rows also print a second table: the busy look after touch-up, the
@@ -52,7 +53,9 @@ runs inside the measured time; that cost is the same for every row and every
 change. The probe reads a view's pixels by rendering its layer into a small
 bitmap (about 1 ms); the view's own `cacheDisplayInRect` rebuilt the layer
 tree after every subview change, such as the spinner going in, and cost 20
-to 30 ms on the main thread, a stall the probe caused itself.
+to 30 ms on the main thread, a stall the probe caused itself. The reads run after the pass's end mark, so
+their time (up to three renders, about 3 ms, per pass while an action runs)
+is not counted in the pass or in stalls.
 
 Taps are paired by order: AppKit dispatches events in the order they were
 posted, so the k-th dispatch belongs to the k-th post (a row whose counts

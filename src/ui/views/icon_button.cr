@@ -53,6 +53,11 @@ module UI
       visitor.visit(self)
     end
 
+    # Whether a tap runs an `action` rather than `on_tap`.
+    def has_an_action? : Bool
+      !@action.nil?
+    end
+
     # Answers a tap the native button reported (main thread).
     def run_action_for_tap : Nil
       if action = @action

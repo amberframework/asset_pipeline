@@ -243,6 +243,7 @@ module TapLatencyProbe
     # mouse-down.
     LibTapLatencyProbe.probe_start(SETTINGS.tap_count, SETTINGS.interval_ms, SETTINGS.hold_ms,
       SETTINGS.second_tap_ms, 1, -> { TapLatencyProbe.finish })
+    UI::MainQueue.install_run_loop_turns
     LibTapLatencyProbe.probe_run_app
   end
 end

@@ -52,15 +52,19 @@
       raise OffMainThreadError.new(entry_point) unless on_main_thread?
     end
 
-    # Whether this build keeps the main thread's scheduler out of the
-    # monitor's syscall handoff. False when execution contexts are off
-    # (`-Dwithout_mt`), where the main fiber cannot leave the main thread
-    # anyway, and when the stdlib no longer has the `Fiber.syscall` seam the
-    # pin reopens.
+    # Whether the main fiber stays on the main thread: this build keeps the
+    # main thread's scheduler out of the monitor's syscall handoff, and the
+    # default context still has its one scheduler (an app that resizes it
+    # lets another scheduler pick the main fiber up whenever it waits).
+    # False when execution contexts are off (`-Dwithout_mt`), where the main
+    # fiber cannot leave the main thread anyway, and when the stdlib no
+    # longer has the `Fiber.syscall` seam the pin reopens. Verified against
+    # agent-crystal 1.22.3; it can go once the runtime pins the main fiber
+    # itself (crimson-knight/crystal#118).
     def self.pins_main_fiber? : Bool
       {% if (!flag?(:without_mt) && !flag?(:preview_mt) || flag?(:execution_context)) &&
               Fiber.class.has_method?(:syscall) %}
-        true
+        Fiber::ExecutionContext.default.capacity == 1
       {% else %}
         false
       {% end %}

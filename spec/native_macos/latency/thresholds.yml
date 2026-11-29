@@ -128,6 +128,10 @@ rows:
     description: "A second tap 400 ms into each 1 s action"
     probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, second_tap_ms: 400 }
     known_failures: []
+  double_tap_pending:
+    description: "A second click 30 ms after the first one's mouse-up, while it is still pending (before busy)"
+    probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, hold_ms: 30, second_tap_ms: 60 }
+    known_failures: []
   persist:
     description: "Each tap writes the app state to disk on the main thread, then rebuilds; 20 runs in a row"
     probe: { scenario: persist, rows: 40, taps: 20, interval_ms: 600 }

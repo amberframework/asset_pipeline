@@ -88,6 +88,16 @@ module ActionContractSpec
     end
   end
 
+  # Logs many lines from its worker, more than the log channel holds.
+  class LogManyLines < UI::Action
+    Log = ::Log.for("action_contract_spec")
+
+    def perform : UI::ActionOutcome
+      3000.times { |index| Log.info { "line #{index}" } }
+      UI::ActionOutcome::Success.new
+    end
+  end
+
   class EchoValues < UI::Action
     def initialize(@values : Hash(String, String))
     end
@@ -190,7 +200,7 @@ describe UI::Button do
       action.count_of_performs.get.should eq(2)
     end
 
-    it "costs the tapping thread under 2 ms while a worker holds the app's state lock" do
+    it "costs the tapping thread under 2 ms while another action's worker holds a lock" do
       lock = Mutex.new
       held = Channel(Nil).new
       first = UI::Button.new("Save", action: ActionContractSpec::HoldLock.new(lock, held))
@@ -243,8 +253,8 @@ end
 describe UI::Toggle do
   describe "#run_action_for_change" do
     it "keeps the new value after a success" do
-      toggle = UI::Toggle.new("Sync", false, action: ->(is_on : Bool) {
-        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new).as(UI::Action)
+      toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action {
+        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new)
       })
       toggle.run_action_for_change(true)
       toggle.is_on.should be_true
@@ -253,8 +263,8 @@ describe UI::Toggle do
     end
 
     it "puts the value back after a failure" do
-      toggle = UI::Toggle.new("Sync", false, action: ->(is_on : Bool) {
-        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Failure.new("offline")).as(UI::Action)
+      toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action {
+        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Failure.new("offline"))
       })
       toggle.run_action_for_change(true)
       ActionContractSpec.drain_until { !toggle.running_an_action? }.should be_true
@@ -320,9 +330,58 @@ describe UI::RunsActions do
   end
 
   it "shows an exception from a toggle's action builder as a failure and puts the value back" do
-    toggle = UI::Toggle.new("Sync", false, action: ->(is_on : Bool) { raise "no account"; ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new).as(UI::Action) })
+    toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action { raise "no account"; ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new) })
     toggle.run_action_for_change(true)
     ActionContractSpec.drain_until { !toggle.running_an_action? }.should be_true
     toggle.is_on.should be_false
+  end
+end
+
+describe "a control rendered again while its action runs" do
+  it "starts no second action and gives the outcome once" do
+    gate = Channel(Nil).new
+    action = ActionContractSpec::WaitForGate.new(gate)
+    list_of_outcomes = [] of UI::ActionOutcome
+    button = UI::Button.new("Save", action: action, on_outcome: ->(outcome : UI::ActionOutcome) { list_of_outcomes << outcome; nil })
+    button.run_action_for_tap
+    # A new native control for the same view passed its own begin() and
+    # reports a tap: Crystal shows it the running action instead.
+    button.run_action_for_tap
+    ActionContractSpec.drain_until { action.count_of_performs.get == 1 }.should be_true
+    gate.send(nil)
+    ActionContractSpec.drain_until { list_of_outcomes.size == 1 }.should be_true
+    action.count_of_performs.get.should eq(1)
+  end
+
+  it "puts a toggle flipped again while busy back to the value the action keeps" do
+    gate = Channel(Nil).new
+    toggle = UI::Toggle.new("Sync", false, action_builder: ->(is_on : Bool) : UI::Action { ActionContractSpec::WaitForGate.new(gate) })
+    toggle.run_action_for_change(true)
+    toggle.run_action_for_change(false)
+    toggle.is_on.should be_true
+    gate.send(nil)
+    ActionContractSpec.drain_until { !toggle.running_an_action? }.should be_true
+    toggle.is_on.should be_true
+  end
+end
+
+describe "logging from ui-work" do
+  it "keeps the worker moving when the main thread only drains UI::MainQueue" do
+    # The async dispatcher, as an app gets by default: its writer is a fiber
+    # in the default context, behind a 2048-entry channel.
+    Log.setup("action_contract_spec", :info, Log::IOBackend.new(IO::Memory.new, dispatcher: :async))
+    done = false
+    button = UI::Button.new("Sync", action: ActionContractSpec::LogManyLines.new,
+      on_outcome: ->(_outcome : UI::ActionOutcome) { done = true; nil })
+    button.run_action_for_tap
+    give_up_at = Time.instant + 10.seconds
+    # A native run loop: each pass drains the queue and ends with the turn
+    # `install_run_loop_turns` gives; it never sleeps.
+    until done || Time.instant > give_up_at
+      UI::MainQueue.drain
+      UI::MainQueue.give_ready_fibers_a_turn
+    end
+    Log.setup("action_contract_spec", :none)
+    done.should be_true
   end
 end

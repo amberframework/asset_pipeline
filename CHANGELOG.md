@@ -15,8 +15,12 @@
   message under the control, `::Changed` runs its main-thread patch). A long
   action can call `report_progress(fraction)` from `perform`; the control
   then shows a thin progress bar along its bottom edge while busy.
-  `UI::MainQueue.post` hands work from any thread back to the main thread
-  (libdispatch on macOS and iOS, drained by the `UI::App.run` run loop).
+  `UI::Toggle` takes an `action_builder:` that builds the action from the
+  new value. `UI::MainQueue.post` hands work from any thread back to the
+  main thread (libdispatch on macOS and iOS, drained by the `UI::App.run`
+  run loop), and `UI::App.run` gives the default context's ready fibers
+  (the `Log` writer, plain `spawn`s) a turn at the end of every run-loop
+  pass (`UI::MainQueue.install_run_loop_turns`).
   `on_tap` and `on_change` keep working for instant main-thread changes.
 - **The main fiber stays on the main thread.** `UI::MainThread`
   (`src/ui/native/main_thread.cr`) keeps the main thread's scheduler out of

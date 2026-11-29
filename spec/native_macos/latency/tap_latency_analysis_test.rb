@@ -251,11 +251,16 @@ class TapLatencyActionGateTest < Minitest::Test
   def test_a_second_tap_that_starts_an_action_fails
     row = { "probe" => { "taps" => 20, "second_tap_ms" => 400 }, "known_failures" => [] }
     gates = lane.send(:gates_for_row, "double_tap")
-    summaries = ->(taps) { action_summary("taps" => taps).merge(gates.keys.to_h { |gate| [gate, 0] }).merge(action_summary("taps" => taps)) }
-    result = lane.send(:evaluate_gates, { "double_tap" => row }, { "double_tap" => summaries.(20) })
-    assert_equal "PASS", result.find { |entry| entry[:gate] == "extra_actions_started" }[:status]
-    result = lane.send(:evaluate_gates, { "double_tap" => row }, { "double_tap" => summaries.(21) })
-    assert_equal "FAIL", result.find { |entry| entry[:gate] == "extra_actions_started" }[:status]
+    summaries = lambda do |clicks|
+      action_summary("taps" => clicks.size).merge(gates.keys.to_h { |gate| [gate, 0] })
+        .merge(action_summary("taps" => clicks.size, "clicks_that_started_work" => clicks))
+    end
+    status = ->(clicks) { lane.send(:evaluate_gates, { "double_tap" => row }, { "double_tap" => summaries.(clicks) }).find { |entry| entry[:gate] == "extra_actions_started" }[:status] }
+    first_clicks = (1..39).step(2).to_a
+    assert_equal "PASS", status.(first_clicks)
+    assert_equal "FAIL", status.(first_clicks + [4])
+    # A lost first click and a second click that started work still fail.
+    assert_equal "FAIL", status.(first_clicks - [3] + [4])
   end
 
   def test_a_soak_row_needs_every_run

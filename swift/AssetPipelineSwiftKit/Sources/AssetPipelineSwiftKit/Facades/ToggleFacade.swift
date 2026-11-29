@@ -79,7 +79,7 @@ private struct ToggleHost: View {
     let actionToken: UInt64
 
     var body: some View {
-        APSKToggleActionPhase(actionPhase: storage.actionPhase) { toggleBody }
+        APSKToggleActionPhase(actionPhase: storage.actionPhase, name: overrides.apskAccessibilityLabel ?? label) { toggleBody }
     }
 
     private var toggleBody: AnyView {
@@ -243,24 +243,35 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
 }
 #endif
 
-/// A toggle running an action: a small spinner beside it while busy, and
-/// the shared busy and error treatment (ActionPhase.swift).
+/// A toggle running an action: a small spinner in a slot beside it while
+/// busy (the slot is there in every phase, so the toggle keeps its size),
+/// and the shared busy and error treatment (ActionPhase.swift). A toggle
+/// without an action renders exactly as before.
 private struct APSKToggleActionPhase<Content: View>: View {
     @ObservedObject var actionPhase: APSKActionPhaseState
+    let name: String
     let content: Content
 
-    init(actionPhase: APSKActionPhaseState, @ViewBuilder content: () -> Content) {
+    init(actionPhase: APSKActionPhaseState, name: String, @ViewBuilder content: () -> Content) {
         self.actionPhase = actionPhase
+        self.name = name
         self.content = content()
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            content
-            if actionPhase.phase == .busy {
-                ProgressView().controlSize(.small).accessibilityHidden(true)
+        if actionPhase.runsActions {
+            HStack(spacing: 6) {
+                content
+                ZStack {
+                    if actionPhase.phase == .busy {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                    }
+                }
+                .frame(width: 16, height: 16)
             }
+            .apskActionPhase(actionPhase, name: name.isEmpty ? nil : name)
+        } else {
+            content
         }
-        .apskActionPhase(actionPhase)
     }
 }
