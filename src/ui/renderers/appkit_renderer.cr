@@ -367,7 +367,7 @@
         )
 
         # 4. Wrap and track.
-        handle = ObjC.owned(ptr, label: "NSButton[Button]")
+        handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
@@ -782,7 +782,7 @@
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
-        handle = ObjC.owned(ptr, label: "NSSwitch[Toggle]")
+        handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
