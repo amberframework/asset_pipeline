@@ -341,6 +341,50 @@ final class AppKitLeavesTests: XCTestCase {
         }
     }
 
+    func testAOneLineLabelsNewTextResharesTheRow() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let long = "A one-line status that is far too long for its half of the row"
+        for wrappingFirst in [false, true] {
+            let (single, singleState) = APSKAppKitLabel.make(text: "Hi", overrides: oneLine)
+            let (wrapping, _) = APSKAppKitLabel.make(text: "A wrapping label with words that wrap down its half of the row column.", overrides: LabelOverrides())
+            let row = row(of: wrappingFirst ? [wrapping, single] : [single, wrapping], width: 400)
+            // Short to long: the one-line label takes its share and truncates.
+            singleState.apskSetText(long)
+            row.superview?.layoutSubtreeIfNeeded()
+            XCTAssertFalse(row.hasAmbiguousLayout, "wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThanOrEqual(single.frame.width, 120, "short to long, wrapping first: \(wrappingFirst)")
+            XCTAssertLessThan(single.frame.width, single.intrinsicContentSize.width, "truncated, wrapping first: \(wrappingFirst)")
+            // Long to short: the wrapping label gets the room back.
+            singleState.apskSetText("Hi")
+            row.superview?.layoutSubtreeIfNeeded()
+            XCTAssertFalse(row.hasAmbiguousLayout, "wrapping first: \(wrappingFirst)")
+            XCTAssertEqual(single.alignmentRect(forFrame: single.frame).width, single.intrinsicContentSize.width, accuracy: 0.5, "long to short, wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThan(wrapping.frame.width, 300, "long to short, wrapping first: \(wrappingFirst)")
+        }
+    }
+
+    func testAOneLineLabelLeavingItsRowDropsItsShare() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let (single, singleState) = APSKAppKitLabel.make(text: "A one-line status that is far too long for its half of the row", overrides: oneLine)
+        let (wrapping, _) = APSKAppKitLabel.make(text: "A wrapping label with words that wrap down its half of the row column.", overrides: LabelOverrides())
+        let row = row(of: [single, wrapping], width: 400)
+        XCTAssertGreaterThanOrEqual(single.frame.width, 120)
+        // Out of the row, it is as wide as its text.
+        singleState.apskSetText("Hi")
+        row.removeArrangedSubview(single)
+        single.removeFromSuperview()
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        column.addSubview(single)
+        NSLayoutConstraint.activate([single.leadingAnchor.constraint(equalTo: column.leadingAnchor), single.topAnchor.constraint(equalTo: column.topAnchor)])
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(single.alignmentRect(forFrame: single.frame).width, single.intrinsicContentSize.width, accuracy: 0.5)
+        // The row it left gives the wrapping label its whole width.
+        row.superview?.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(wrapping.frame.width, 380)
+    }
+
     func testControlsKeepTheirWidthBesideUnbreakableText() {
         for text in ["https://example.com/a/very/long/path/that/has/no/spaces/at/all", "これは空白のない長い日本語のラベルで折り返す必要があります"] {
             let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())

@@ -175,8 +175,8 @@ final class APSKWrappingLabelField: NSTextField {
     /// The horizontal stack this label is laid out in (itself or an
     /// enclosing view being one of the stack's arranged views), and that
     /// arranged view.
-    private func enclosingRow() -> (NSStackView, NSView)? {
-        var child: NSView = self
+    static func enclosingRow(of view: NSView) -> (NSStackView, NSView)? {
+        var child: NSView = view
         while let parent = child.superview {
             if let stack = parent as? NSStackView, stack.orientation == .horizontal, stack.arrangedSubviews.contains(child) {
                 return (stack, child)
@@ -193,10 +193,24 @@ final class APSKWrappingLabelField: NSTextField {
 
     /// Whether a view is a text label (a wrapping label, a one-line label,
     /// or a wrapper around one).
-    private static func label(in view: NSView) -> NSTextField? {
+    static func label(in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField, !field.isEditable, !field.isBezeled { return field }
         if view.subviews.count == 1, let field = view.subviews.first as? NSTextField, !field.isEditable, !field.isBezeled { return field }
         return nil
+    }
+
+    /// A one-line label in the row changed its text, or left the row: the
+    /// share is computed again at the next layout.
+    func invalidateShare() {
+        shareInputs = (-1, -1, -1)
+        needsLayout = true
+    }
+
+    /// Asks every wrapping label in *row* to compute its share again.
+    static func invalidateShares(in row: NSStackView) {
+        for view in row.arrangedSubviews {
+            (label(in: view) as? APSKWrappingLabelField)?.invalidateShare()
+        }
     }
 
     static let oneLineShareIdentifier = "apsk.one-line-share"
@@ -222,7 +236,7 @@ final class APSKWrappingLabelField: NSTextField {
     /// share (700), and among wrapping labels the later one gives way first,
     /// so the row has one answer.
     private func updateShareMinimum() {
-        guard let (row, _) = enclosingRow() else {
+        guard let (row, _) = Self.enclosingRow(of: self) else {
             shareMinimum?.isActive = false
             shareInputs = (-1, -1, -1)
             return
@@ -264,7 +278,46 @@ final class APSKWrappingLabelField: NSTextField {
     }
 }
 
-enum APSKAppKitLabel {
+/// A one-line label. Its share of a row is set by the wrapping labels in that
+/// row (`APSKWrappingLabelField.updateShareMinimum`), so new text asks them to
+/// compute the share again, and leaving the row drops the share.
+final class APSKOneLineLabelField: NSTextField {
+    override var stringValue: String {
+        didSet { textDidChange() }
+    }
+
+    override var attributedStringValue: NSAttributedString {
+        didSet { textDidChange() }
+    }
+
+    private func textDidChange() {
+        guard let row = APSKWrappingLabelField.enclosingRow(of: self)?.0 else { return }
+        APSKWrappingLabelField.invalidateShares(in: row)
+    }
+
+    /// Moving drops the share; the wrapping labels of a new row set it again
+    /// at their next layout, and those of the row it left take the room back
+    /// (its view count is part of their share's inputs). On screen the row
+    /// being left is also told directly. Off screen it may be deallocating,
+    /// and the new superview may still be initializing (`NSStackView(views:)`),
+    /// so neither is asked about its views.
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        if newSuperview !== superview, window != nil, let row = APSKWrappingLabelField.enclosingRow(of: self)?.0 {
+            APSKWrappingLabelField.invalidateShares(in: row)
+        }
+        super.viewWillMove(toSuperview: newSuperview)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if let share = constraints.first(where: { $0.identifier == APSKWrappingLabelField.oneLineShareIdentifier }) {
+            removeConstraint(share)
+        }
+    }
+}
+
+enum APSKAppKitLabel
+ {
     /// Whether the AppKit label draws everything *overrides* asks for.
     /// The rest stays on the SwiftUI facade.
     static func supports(_ overrides: LabelOverrides) -> Bool {
@@ -283,7 +336,7 @@ enum APSKAppKitLabel {
         // A line cap of one keeps the label on one line and truncates the
         // tail; otherwise it wraps where its width runs out, like `Text`.
         let lineCap = overrides.numberOfLines?.intValue ?? 0
-        let field: NSTextField = lineCap == 1 ? NSTextField(labelWithString: "") : APSKWrappingLabelField(labelWithString: "")
+        let field: NSTextField = lineCap == 1 ? APSKOneLineLabelField(labelWithString: "") : APSKWrappingLabelField(labelWithString: "")
         // Labels give way before the controls beside them in a row (750): a
         // one-line label truncates, a wrapping label wraps down to its share
         // of the row and its longest word (APSKWrappingLabelField).
