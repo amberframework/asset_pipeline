@@ -74,6 +74,34 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 90.0, summary["pressed_within_16ms_percent"]
   end
 
+  # Phase 2: in a screen-changing row the result label changes in the pass
+  # after mouse-up; the view is on glass at the next tick. Each tap patches
+  # the screen for 2 ms after its handler starts.
+  def test_the_view_after_the_tap_and_the_time_to_apply_it
+    extra = []
+    20.times do |index|
+      base = 1_000 * MS + index * 300 * MS
+      up = base + 102 * MS
+      extra << [ANALYSIS::RENDER_START, up + 1 * MS, 0] << [ANALYSIS::RENDER_END, up + 3 * MS, 0]
+      # The 10th tap's view takes until 140 ms after its click post.
+      extra << [ANALYSIS::RESULT_PIXELS, base + (index == 9 ? 140 : 108) * MS, 0] unless index == 4
+    end
+    summary = analyze(build_rows(20, extra_rows: extra))
+    assert_equal 2.0, summary["apply_p95_ms"]
+    # Post at 100, pixels at 108, next tick at 112: 12 ms; the slow tap's tick is at 144.
+    assert_equal 12.0, summary["view_on_glass_after_up_ms"]["p50"]
+    assert_equal 44.0, summary["view_on_glass_after_up_ms"]["max"]
+    assert_equal 1, summary["view_missing_taps"]
+    assert_equal 90.0, summary["view_on_glass_within_33ms_percent"]
+  end
+
+  def test_the_mount_before_the_first_click_is_not_a_tap_s_change
+    extra = [[ANALYSIS::RENDER_START, 10 * MS, 0], [ANALYSIS::RENDER_END, 200 * MS, 0]]
+    summary = analyze(build_rows(4, extra_rows: extra))
+    assert_equal 0.0, summary["apply_p95_ms"]
+    assert_equal 190.0, summary["render_ms"]["max"]
+  end
+
   def test_on_glass_waits_for_the_next_tick
     # Pixels at 5 ms after the post; the next tick is at 16 ms.
     summary = analyze(build_rows(4))

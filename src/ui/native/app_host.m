@@ -245,6 +245,29 @@ static NSMenu *ap_app_host_main_menu(NSString *title) {
     return main_menu;
 }
 
+// Centers the root view in the window's content view, at most its width
+// less a 20-point margin each side.
+static void ap_app_host_pin_root(NSView *root, NSView *content) {
+    [root setTranslatesAutoresizingMaskIntoConstraints:NO];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [root.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
+        [root.widthAnchor constraintLessThanOrEqualToAnchor:content.widthAnchor constant:-40],
+    ]];
+}
+
+// Puts new_root where old_root is (UI::App.update_view, when a patch had
+// to mount the root again). Does nothing when old_root is not shown.
+void ap_app_host_replace_root_view(void *old_root, void *new_root) {
+    NSView *old_view = (NSView *)old_root;
+    NSView *new_view = (NSView *)new_root;
+    NSView *content = [old_view superview];
+    if (!content || !new_view) return;
+    [old_view removeFromSuperview];
+    [content addSubview:new_view];
+    ap_app_host_pin_root(new_view, content);
+}
+
 int ap_app_host_run(int argc, char **argv, const char *title, double width, double height,
                     ap_app_host_build_root_view_t build_root_view,
                     ap_app_host_system_quit_t system_quit, void *context) {
@@ -326,13 +349,8 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     
         NSView *root = (NSView *)build_root_view(context);
         if (root) {
-            [root setTranslatesAutoresizingMaskIntoConstraints:NO];
             [content addSubview:root];
-            [NSLayoutConstraint activateConstraints:@[
-                [root.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
-                [root.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
-                [root.widthAnchor constraintLessThanOrEqualToAnchor:content.widthAnchor constant:-40],
-            ]];
+            ap_app_host_pin_root(root, content);
     
             close_observer = [[NSNotificationCenter defaultCenter]
                 addObserverForName:NSWindowWillCloseNotification
@@ -417,6 +435,30 @@ static void ap_app_host_show_failure_label(UIViewController *controller) {
 // asks Crystal for the root view and shows it inside the safe area. After a
 // scene reconnects, Crystal hands back the same root view, which moves into
 // the new window.
+// Centers the root view in the safe area, at most its width less a 20-point
+// margin each side.
+static void ap_app_host_pin_root(UIView *root, UIView *container) {
+    root.translatesAutoresizingMaskIntoConstraints = NO;
+    UILayoutGuide *safe = container.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [root.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [root.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+        [root.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
+    ]];
+}
+
+// Puts new_root where old_root is (UI::App.update_view, when a patch had
+// to mount the root again). Does nothing when old_root is not shown.
+void ap_app_host_replace_root_view(void *old_root, void *new_root) {
+    UIView *old_view = (UIView *)old_root;
+    UIView *new_view = (UIView *)new_root;
+    UIView *container = old_view.superview;
+    if (!container || !new_view) return;
+    [old_view removeFromSuperview];
+    [container addSubview:new_view];
+    ap_app_host_pin_root(new_view, container);
+}
+
 static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
                                            UISceneSession *session, UISceneConnectionOptions *options) {
     (void)self; (void)_cmd; (void)session; (void)options;
@@ -432,14 +474,8 @@ static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
     @try {
         UIView *root = ap_app_host_build_root_view ? (UIView *)ap_app_host_build_root_view(ap_app_host_context) : nil;
         if (root) {
-            root.translatesAutoresizingMaskIntoConstraints = NO;
             [controller.view addSubview:root];
-            UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
-            [NSLayoutConstraint activateConstraints:@[
-                [root.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-                [root.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
-                [root.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
-            ]];
+            ap_app_host_pin_root(root, controller.view);
         } else {
             // Crystal logged the failure; say so on screen too, so a developer sees it.
             ap_app_host_log_failure("the root view could not be rendered");

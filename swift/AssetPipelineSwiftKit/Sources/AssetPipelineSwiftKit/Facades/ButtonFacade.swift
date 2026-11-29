@@ -55,7 +55,8 @@ public class ButtonFacade: NSObject {
             backgroundColor: overrides.backgroundColor,
             foregroundColor: overrides.foregroundColor,
             cornerRadius: overrides.cornerRadius,
-            isDisabled: overrides.disabled?.boolValue ?? false
+            isDisabled: overrides.disabled?.boolValue ?? false,
+            label: label
         )
 
         if let outState = outState {
@@ -63,7 +64,6 @@ public class ButtonFacade: NSObject {
         }
 
         let body = APSKButtonHost(
-            label: label,
             overrides: overrides,
             actionToken: actionToken,
             state: state,
@@ -74,7 +74,8 @@ public class ButtonFacade: NSObject {
 }
 
 private struct APSKButtonHost: View {
-    let label: String
+    // The title lives on the reactive state, so a patch can change it.
+    private var label: String { state.label }
     let overrides: ButtonOverrides
     let actionToken: UInt64
     @ObservedObject var state: APSKButtonState

@@ -1,8 +1,10 @@
 # Tap-latency probe for asset_pipeline's AppKit renderer.
 #
-# Renders a screen through `UI::AppKit::Renderer` the way the sample apps do
-# (rebuild the whole tree on every state change and replace the window's
-# content view), clicks the first button with synthetic mouse events posted
+# Renders a screen through `UI::AppKit::Renderer` and keeps it mounted
+# (`UI::MountedScreen`): a state change builds the tree again and patches the
+# mounted native views (PROBE_UPDATE=rebuild instead replaces the window's
+# content view with a new tree, as apps did before phase 2 of the view-layer
+# plan). It clicks the first button with synthetic mouse events posted
 # from a background thread, and writes every timestamp to `rows.txt`, which
 # `tap_latency_analysis.rb` reads.
 #
@@ -17,6 +19,8 @@
 #   PROBE_HOLD_MS      time between mouse-down and mouse-up
 #   PROBE_SECOND_TAP_MS  double_tap: a second click this long after each first one
 #   PROBE_RETAIN       resident records of 100 strings (gc scenario heap)
+#   PROBE_UPDATE       patch (default) | rebuild: how a state change reaches the window
+#   PROBE_CHANGED_ROWS rows whose label a tap changes (default: every row)
 #   PROBE_OUT          output directory
 #   PROBE_CAPTURE_TAP  evidence only: write PNG frames of this tap (1-based)
 #                      into PROBE_OUT/frames; the capture costs main-thread
@@ -41,6 +45,7 @@ lib LibTapLatencyProbe
   fun probe_reset_rest : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, done : ->) : Void
   fun probe_watch_action(result_hosting_index : Int32) : Void
+  fun probe_watch_result(result_hosting_index : Int32) : Void
   fun probe_capture_tap(directory : UInt8*, tap_number : Int32) : Void
   fun probe_dump(path : UInt8*) : Void
   fun probe_run_app : Void
@@ -56,9 +61,12 @@ module TapLatencyProbe
   MARK_HEAP         = 24
   MARK_WORK_START   = 25 # an action's perform began (ui-work thread)
   MARK_WORK_END     = 26 # an action's perform returned (ui-work thread)
+  MARK_BUILD_START  = 27 # the screen's view tree is built again (app code)
+  MARK_BUILD_END    = 28
   MARK_GC_BASE      = 30
 
-  LIST_OF_SCENARIOS = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist"}
+  LIST_OF_SCENARIOS    = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist"}
+  LIST_OF_UPDATE_MODES = {"patch", "rebuild"}
 
   # The hosting-view index of the result label (the probe button is 0).
   RESULT_LABEL_HOSTING_INDEX = 1
@@ -73,11 +81,17 @@ module TapLatencyProbe
     second_tap_ms : Float64,
     retained_record_count : Int32,
     output_directory : String,
-    capture_tap : Int32 do
+    capture_tap : Int32,
+    update_mode : String,
+    changed_row_count : Int32 do
     def self.from_environment : ProbeSettings
       scenario = ENV["PROBE_SCENARIO"]? || "rerender"
       unless LIST_OF_SCENARIOS.includes?(scenario)
         raise ArgumentError.new("PROBE_SCENARIO must be one of #{LIST_OF_SCENARIOS.join(", ")}, got #{scenario}")
+      end
+      update_mode = ENV["PROBE_UPDATE"]? || "patch"
+      unless LIST_OF_UPDATE_MODES.includes?(update_mode)
+        raise ArgumentError.new("PROBE_UPDATE must be one of #{LIST_OF_UPDATE_MODES.join(", ")}, got #{update_mode}")
       end
       new(
         scenario: scenario,
@@ -89,6 +103,8 @@ module TapLatencyProbe
         retained_record_count: (ENV["PROBE_RETAIN"]? || "0").to_i,
         output_directory: ENV["PROBE_OUT"]? || ".",
         capture_tap: (ENV["PROBE_CAPTURE_TAP"]? || "0").to_i,
+        update_mode: update_mode,
+        changed_row_count: (ENV["PROBE_CHANGED_ROWS"]? || (ENV["PROBE_ROWS"]? || "40")).to_i,
       )
     end
 
@@ -102,6 +118,15 @@ module TapLatencyProbe
     def runs_an_action? : Bool
       {"slow", "slow_failure", "double_tap"}.includes?(scenario)
     end
+
+    # The rows whose tap changes the screen (and so the result label).
+    def updates_the_screen? : Bool
+      {"rerender", "persist"}.includes?(scenario)
+    end
+
+    def rebuilds? : Bool
+      update_mode == "rebuild"
+    end
   end
 
   SETTINGS = ProbeSettings.from_environment
@@ -110,9 +135,9 @@ module TapLatencyProbe
   # thread (the tap handler, mount, finish), so no lock is needed.
   @@tap_count = 0
   @@renderer = UI::AppKit::Renderer.new
-  # Never read: holding the mounted NativeView here keeps it reachable, so the
-  # collector cannot free it (and its native handle) while AppKit shows it.
-  @@mounted_view : UI::NativeView? = nil
+  # The window's screen; holding it keeps the native views reachable, so the
+  # collector cannot free them while AppKit shows them.
+  @@mounted_screen : UI::MountedScreen? = nil
   @@list_of_retained_records = [] of Array(String)
   # The label an action's outcome patches (action rows).
   @@result_label = UI::Label.new("Taps: 0")
@@ -146,7 +171,10 @@ module TapLatencyProbe
     list = UI::VStack.new(spacing: 6.0)
     SETTINGS.row_count.times do |index|
       row = UI::HStack.new(spacing: 8.0)
-      row << UI::Label.new("Row #{index} · item #{index * 7 + @@tap_count}")
+      # The first changed_row_count rows show the tap count, so a tap changes
+      # their label; the rest stay the same from tap to tap.
+      changes = index < SETTINGS.changed_row_count ? @@tap_count : 0
+      row << UI::Label.new("Row #{index} · item #{index * 7 + changes}")
       row << UI::Button.new("Edit #{index}") { }
       row << UI::Toggle.new("On", index.even?)
       list << row
@@ -157,16 +185,35 @@ module TapLatencyProbe
     root
   end
 
-  # Rebuilds the whole tree and replaces the window's content view, as the
-  # sample hosts do today; the previous tree becomes garbage.
+  # Mounts the screen (the first time, or every time with PROBE_UPDATE=rebuild,
+  # when the previous tree becomes garbage) and shows it in the window.
   def self.mount_screen : Nil
     LibTapLatencyProbe.probe_mark(MARK_RENDER_START, @@tap_count.to_i64)
-    native_view = @@renderer.render(build_screen)
-    LibTapLatencyProbe.probe_set_content(native_view.handle.ptr!)
-    @@mounted_view = native_view
+    mounted_screen = UI::MountedScreen.new(@@renderer, build_screen)
+    show_root(mounted_screen)
+    @@mounted_screen = mounted_screen
+    LibTapLatencyProbe.probe_mark(MARK_RENDER_END, @@tap_count.to_i64)
+  end
+
+  # A state change: builds the tree again and patches the mounted screen
+  # (or, with PROBE_UPDATE=rebuild, mounts it again).
+  def self.update_screen : Nil
+    mounted_screen = @@mounted_screen
+    return mount_screen if SETTINGS.rebuilds? || mounted_screen.nil?
+    LibTapLatencyProbe.probe_mark(MARK_BUILD_START, @@tap_count.to_i64)
+    view = build_screen
+    LibTapLatencyProbe.probe_mark(MARK_BUILD_END, @@tap_count.to_i64)
+    # The render marks bracket the patch alone: the main-thread time to apply it.
+    LibTapLatencyProbe.probe_mark(MARK_RENDER_START, @@tap_count.to_i64)
+    summary = mounted_screen.update(view)
+    show_root(mounted_screen) if summary.root_replaced?
+    LibTapLatencyProbe.probe_mark(MARK_RENDER_END, @@tap_count.to_i64)
+  end
+
+  private def self.show_root(mounted_screen : UI::MountedScreen) : Nil
+    LibTapLatencyProbe.probe_set_content(mounted_screen.native_view.handle.ptr!)
     LibTapLatencyProbe.probe_retarget(0)
     LibTapLatencyProbe.probe_reset_rest
-    LibTapLatencyProbe.probe_mark(MARK_RENDER_END, @@tap_count.to_i64)
   end
 
   # Main thread, after the button showed the outcome: patch the result label
@@ -189,9 +236,9 @@ module TapLatencyProbe
       # main thread (UI::MainThread pins it).
       200.times { |index| @@persisted_state["key_#{index}"] = "value #{index} at tap #{@@tap_count}" }
       File.write(File.join(SETTINGS.output_directory, "state.json"), @@persisted_state.to_json)
-      mount_screen
+      update_screen
     else
-      mount_screen
+      update_screen
     end
     LibTapLatencyProbe.probe_mark(MARK_HEAP, GC.stats.heap_size.to_i64)
     LibTapLatencyProbe.probe_mark(MARK_ACTION_END, @@tap_count.to_i64)
@@ -232,6 +279,10 @@ module TapLatencyProbe
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
     mount_screen
     LibTapLatencyProbe.probe_watch_action(RESULT_LABEL_HOSTING_INDEX) if SETTINGS.runs_an_action?
+    # The screen-changing rows watch the result label too: the first pass
+    # after mouse-up whose label picture changed is when the new view was
+    # committed ("view after the tap" in the measurements table).
+    LibTapLatencyProbe.probe_watch_result(RESULT_LABEL_HOSTING_INDEX) if SETTINGS.updates_the_screen?
     if SETTINGS.capture_tap > 0
       frames_directory = File.join(SETTINGS.output_directory, "frames")
       Dir.mkdir_p(frames_directory)

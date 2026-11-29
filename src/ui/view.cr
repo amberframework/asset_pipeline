@@ -101,6 +101,12 @@ module UI
     Grid # Multi-column grid layout (maps to UICollectionView / NSCollectionView semantics)
   end
 
+  # Marks an instance variable of a view that is not an input to its native
+  # view: runtime state (a running action, a native handle).
+  # `UI::MountedScreen` never compares it when it patches a mounted screen.
+  annotation RuntimeState
+  end
+
   # Value type representing an RGBA color
   record Color,
     r : Float64,
@@ -128,6 +134,9 @@ module UI
   # VStack/HStack/ZStack children arrays contain View references,
   # creating a recursive type relationship.
   abstract class View
+    # :nodoc:
+    NO_SKIPPED_INPUTS = Tuple.new
+
     # Optional identifier for this view, used for lookup and testing
     property id : String? = nil
 
@@ -226,6 +235,7 @@ module UI
     # Lifetime: the pointer is +1 retained on the Swift side. The
     # `NativeHandle.release!` path drops the retain via
     # `apsk_state_release`; the View doesn't need to participate.
+    @[RuntimeState]
     property swiftkit_state_handle : Pointer(Void)? = nil
 
     # Chainable setter: set a fluid horizontal size. Accepts CSS-compatible
@@ -259,6 +269,44 @@ module UI
       self
     end
 
+    # Whether *other* would render the same native view as this view: the same
+    # class and equal inputs, child views compared the same way, all the way
+    # down. Callbacks (blocks, actions) count as inputs and compare by identity,
+    # so a freshly built block never matches. Instance variables marked
+    # `@[UI::RuntimeState]` and those named in *except* are skipped; a container
+    # that patches its own children passes `except: {"children"}`.
+    def native_inputs_match?(other : View, except list_of_skipped_inputs : Tuple = NO_SKIPPED_INPUTS) : Bool
+      {% begin %}
+      same_kind = other.as?({{@type}})
+      return false unless same_kind && other.class == self.class
+      {% for ivar in @type.instance_vars %}
+        {% unless ivar.annotation(::UI::RuntimeState) %}
+          unless list_of_skipped_inputs.includes?({{ivar.name.stringify}})
+            return false unless ViewInputs.same?(@{{ivar.id}}, same_kind.@{{ivar.id}})
+          end
+        {% end %}
+      {% end %}
+      {% end %}
+      true
+    end
+
+    # Copies the native state handles of *previous* (the view this one replaces
+    # on a mounted screen, with matching inputs) onto this view and every view
+    # below it, so the reactive setters of the new views reach the mounted
+    # native views.
+    def adopt_native_state_from(previous : View) : Nil
+      {% begin %}
+      same_kind = previous.as?({{@type}})
+      return unless same_kind && previous.class == self.class
+      @swiftkit_state_handle = same_kind.swiftkit_state_handle
+      {% for ivar in @type.instance_vars %}
+        {% unless ivar.annotation(::UI::RuntimeState) %}
+          ViewInputs.adopt_native_state(@{{ivar.id}}, same_kind.@{{ivar.id}})
+        {% end %}
+      {% end %}
+      {% end %}
+    end
+
     # Accept a platform visitor for rendering dispatch.
     # Each concrete view type calls `visitor.visit(self)`.
     abstract def accept(visitor : PlatformVisitor)
@@ -270,6 +318,41 @@ module UI
       when Number then "#{value}px"
       else             value.to_s
       end
+    end
+  end
+end
+
+module UI
+  # :nodoc:
+  # How `View#native_inputs_match?` and `View#adopt_native_state_from` treat
+  # each kind of instance variable.
+  module ViewInputs
+    def self.same?(value : View, other : View) : Bool
+      value.native_inputs_match?(other)
+    end
+
+    def self.same?(value : Array, other : Array) : Bool
+      return false unless value.size == other.size
+      value.each_with_index do |element, index|
+        return false unless same?(element, other[index])
+      end
+      true
+    end
+
+    def self.same?(value, other) : Bool
+      value == other
+    end
+
+    def self.adopt_native_state(value : View, previous : View) : Nil
+      value.adopt_native_state_from(previous)
+    end
+
+    def self.adopt_native_state(value : Array, previous : Array) : Nil
+      return unless value.size == previous.size
+      value.each_with_index { |element, index| adopt_native_state(element, previous[index]) }
+    end
+
+    def self.adopt_native_state(value, previous) : Nil
     end
   end
 end

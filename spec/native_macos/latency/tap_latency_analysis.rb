@@ -27,6 +27,8 @@ class TapLatencyAnalysis
   RENDER_END = 23
   WORK_START = 25
   WORK_END = 26
+  BUILD_START = 27
+  BUILD_END = 28
   GC_START = 30
   GC_END = 35
 
@@ -37,6 +39,9 @@ class TapLatencyAnalysis
   # finishing.
   BUSY_BUDGET_MS = 120.0
   RESULT_BUDGET_MS = 50.0
+  # Phase 2 (patch instead of rebuild): the view after a tap is on glass
+  # within 33 ms (two frames) of touch-up.
+  VIEW_BUDGET_MS = 33.0
   # Stalls are counted from this long before the first click: the passes
   # before it are the probe's start-up (window, first layout), which the
   # mount gates of phase 3 measure, not a tap.
@@ -131,6 +136,13 @@ class TapLatencyAnalysis
   end
 
   # An `action:` runs on a worker thread: its perform is the work span.
+  # The renders after the first click: each tap's change.
+  def tap_renders
+    first_click = times(MOUSE_DOWN_POSTED).first
+    return [] unless first_click
+    renders.select { |start, _| start >= first_click }
+  end
+
   def works
     @works ||= spans(WORK_START, WORK_END)
   end
@@ -181,6 +193,10 @@ class TapLatencyAnalysis
       result = work && times(RESULT_PIXELS).find { |time| time >= work[1] }
       later_work = work && works.find { |start, _| start > work[0] }
       result = nil if result && later_work && result > later_work[0]
+      # Screen-changing rows (no action): the first pass after mouse-up whose
+      # result label changed, and the refresh that shows it.
+      view_change = work ? nil : times(RESULT_PIXELS).find { |time| time >= up_dispatched && (next_down_dispatched.nil? || time < next_down_dispatched) }
+      view_glass = view_change && first_after(VSYNC, view_change)
       tap.merge(
         "busy_after_up_ms" => busy && ms(busy - up_posted),
         "busy_after_up_dispatch_ms" => busy && ms(busy - up_dispatched),
@@ -194,6 +210,8 @@ class TapLatencyAnalysis
         "action_ms" => ms(action[1] - action[0]),
         "first_change_after_up_ms" => first_vsync && ms(first_vsync - up_posted),
         "final_view_after_up_ms" => final_vsync && ms(final_vsync - up_posted),
+        "view_change_after_up_ms" => view_change && ms(view_change - up_posted),
+        "view_on_glass_after_up_ms" => view_glass && ms(view_glass - up_posted),
       )
     end
   end
@@ -288,6 +306,17 @@ class TapLatencyAnalysis
       "first_change_after_up_ms" => self.class.stat(pick.("first_change_after_up_ms")),
       "final_view_after_up_ms" => self.class.stat(pick.("final_view_after_up_ms")),
       "render_ms" => self.class.stat(renders.map { |start, finish| ms(finish - start) }),
+      # Main-thread time to apply a tap's change (patch or rebuild), from the
+      # first click on: the mount before it is start-up.
+      "apply_ms" => self.class.stat(tap_renders.map { |start, finish| ms(finish - start) }),
+      "apply_p95_ms" => p95.(tap_renders.map { |start, finish| ms(finish - start) }),
+      # The app's own work before a patch: building the view tree again.
+      "build_ms" => self.class.stat(spans(BUILD_START, BUILD_END).map { |start, finish| ms(finish - start) }),
+      "view_change_after_up_ms" => self.class.stat(pick.("view_change_after_up_ms").compact),
+      "view_on_glass_after_up_ms" => self.class.stat(pick.("view_on_glass_after_up_ms").compact),
+      "view_on_glass_p95_ms" => p95.(pick.("view_on_glass_after_up_ms").compact),
+      "view_on_glass_within_33ms_percent" => percent.(within.("view_on_glass_after_up_ms", VIEW_BUDGET_MS)),
+      "view_missing_taps" => taps.count { |tap| tap["view_on_glass_after_up_ms"].nil? },
       "stall_count" => stalls.size,
       "stall_ms" => self.class.stat(stalls.map { |stall| stall["ms"] }),
       "stall_p95_ms" => p95.(stalls.map { |stall| stall["ms"] }),

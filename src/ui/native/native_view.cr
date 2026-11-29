@@ -5,6 +5,20 @@ require "./native_handle"
 require "./callback_registry"
 
 module UI
+  # :nodoc:
+  # The Crystal end of one native control's callback. The renderer registers
+  # its token once, when it creates the native control; `UI::MountedScreen`
+  # points it at the view that replaces the control's view on each patch, so
+  # a tap always reaches the newest view's handler.
+  abstract class ControlBinding
+    abstract def token : UInt64
+
+    # Points the binding at *view*. False when *view* cannot use this
+    # native control's callback (another kind of control, or it gained or
+    # lost its handler), so the control must be mounted again.
+    abstract def rebind(view : View) : Bool
+  end
+
   # A rendered native view tree node wrapping a platform-specific handle.
   #
   # `NativeView` is the output of a platform renderer (AppKit, UIKit, Android).
@@ -62,6 +76,10 @@ module UI
     # IDs of callbacks registered via `CallbackRegistry` that belong to
     # this view. Cleaned up during `teardown!`.
     @callback_ids : Array(UInt64)
+
+    # The control's callback, for the controls whose views a patch can
+    # replace (`UI::MountedScreen`); nil for every other view.
+    getter control_binding : ControlBinding? = nil
 
     def initialize(@handle : NativeHandle, @children : Array(NativeView) = [] of NativeView)
       @state = State::Created
@@ -156,6 +174,22 @@ module UI
     #
     # This method is idempotent: calling it on an already-torn-down view
     # is a safe no-op.
+    # Keeps *binding* with this native view and its token with the view's
+    # callbacks, which `teardown!` unregisters.
+    def attach_control_binding(binding : ControlBinding?) : Nil
+      check_not_torn_down!
+      return unless binding
+      @control_binding = binding
+      @callback_ids << binding.token
+    end
+
+    # Replaces the child list after a patch moved, added or removed native
+    # children (`UI::MountedScreen`); the native views are already in place.
+    def replace_children(list_of_children : Array(NativeView)) : Nil
+      check_not_torn_down!
+      @children = list_of_children
+    end
+
     def teardown! : Nil
       return if @state.torn_down?
 

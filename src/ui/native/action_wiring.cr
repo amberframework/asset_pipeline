@@ -1,11 +1,14 @@
-# How the AppKit and UIKit renderers wire a control's tap or flip to Crystal:
-# an `action:` (off the main thread, with the native pending/busy/outcome
-# phases) when the control has one, otherwise its instant `on_tap` /
-# `on_change` block.
+# How the AppKit and UIKit renderers wire a control's tap, flip or typing to
+# Crystal: an `action:` (off the main thread, with the native pending/busy/
+# outcome phases) when the control has one, otherwise its instant `on_tap` /
+# `on_change` block. Each wiring is a `UI::ControlBinding`, so a patch
+# (`UI::MountedScreen`) can point the native control at a newer view.
 
 {% if flag?(:macos) || flag?(:ios) %}
   require "./callback_registry"
+  require "./native_view"
   require "./swiftkit_bridge"
+  require "../form_state"
 
   module UI::Native
     # :nodoc:
@@ -15,25 +18,22 @@
       class MissingActionPhaseError < UI::RenderError
       end
 
-      # The callback token for a button's tap; 0 when nothing answers it.
-      def self.tap_token(view : UI::Button | UI::IconButton) : UInt64
-        if view.has_an_action?
-          UI::CallbackRegistry.register_action { view.run_action_for_tap }
-        elsif tap_handler = view.on_tap
-          UI::CallbackRegistry.register_action(&tap_handler)
-        else
-          0_u64
-        end
+      # The binding for a button's tap; nil when nothing answers it.
+      def self.tap_binding(view : UI::Button | UI::IconButton) : TapBinding?
+        TapBinding.new(view) if TapBinding.answers_taps?(view)
       end
 
-      # The callback token for a toggle's flip; 0 when nothing answers it.
-      def self.change_token(view : UI::Toggle) : UInt64
-        if view.has_an_action?
-          UI::CallbackRegistry.register_action_with_value { |value| view.run_action_for_change(value != 0.0) }
-        elsif change_handler = view.on_change
-          UI::CallbackRegistry.register_action_with_value { |value| change_handler.call(value != 0.0) }
-        else
-          0_u64
+      # The binding for a toggle's flip; nil when nothing answers it.
+      def self.change_binding(view : UI::Toggle) : ChangeBinding?
+        ChangeBinding.new(view) if ChangeBinding.answers_flips?(view)
+      end
+
+      # The binding for a text field's typing; nil when nothing answers it.
+      # Building it registers the field's name with the current
+      # `UI::FormState` (`UI::FormStateRendererHook.wrap_text_handler`).
+      def self.text_binding(view : UI::TextField) : TextBinding?
+        if text_handler = UI::FormStateRendererHook.wrap_text_handler(view)
+          TextBinding.new(view, text_handler)
         end
       end
 
@@ -47,6 +47,120 @@
           return
         end
         raise MissingActionPhaseError.new("#{view.class}: its native state carries no action phase (SwiftKit archive older than the Crystal sources?)")
+      end
+    end
+
+    # :nodoc:
+    # A button's or icon button's tap: its `action:`, or else its `on_tap`.
+    class TapBinding < UI::ControlBinding
+      getter token : UInt64 = 0_u64
+
+      def self.answers_taps?(view : UI::AnswersTaps) : Bool
+        view.has_an_action? || !view.on_tap.nil?
+      end
+
+      # A module type: a union of the two view classes would widen to `UI::View`.
+      @view : UI::AnswersTaps
+
+      def initialize(@view : UI::AnswersTaps)
+        @token = UI::CallbackRegistry.register_action { fire }
+      end
+
+      def rebind(view : UI::View) : Bool
+        if view.is_a?(UI::Button)
+          rebind_control(view)
+        elsif view.is_a?(UI::IconButton)
+          rebind_control(view)
+        else
+          false
+        end
+      end
+
+      private def rebind_control(view : UI::Button | UI::IconButton) : Bool
+        return false unless view.class == @view.class
+        return false unless view.has_an_action? == @view.has_an_action? && TapBinding.answers_taps?(view)
+        @view = view
+        true
+      end
+
+      private def fire : Nil
+        view = @view
+        if view.has_an_action?
+          view.run_action_for_tap
+        elsif tap_handler = view.on_tap
+          tap_handler.call
+        end
+      end
+    end
+
+    # :nodoc:
+    # A toggle's flip: its `action_builder:`, or else its `on_change`.
+    class ChangeBinding < UI::ControlBinding
+      getter token : UInt64 = 0_u64
+
+      def self.answers_flips?(view : UI::Toggle) : Bool
+        view.has_an_action? || !view.on_change.nil?
+      end
+
+      @view : UI::Toggle
+
+      def initialize(@view : UI::Toggle)
+        @token = UI::CallbackRegistry.register_action_with_value { |value| fire(value != 0.0) }
+      end
+
+      def rebind(view : UI::View) : Bool
+        if view.is_a?(UI::Toggle)
+          return false unless view.has_an_action? == @view.has_an_action? && ChangeBinding.answers_flips?(view)
+          @view = view
+          true
+        else
+          false
+        end
+      end
+
+      private def fire(is_on : Bool) : Nil
+        view = @view
+        if view.has_an_action?
+          view.run_action_for_change(is_on)
+        elsif change_handler = view.on_change
+          change_handler.call(is_on)
+        end
+      end
+    end
+
+    # :nodoc:
+    # A text field's typing. Remembers the last text the field reported, so
+    # a patch can tell a screen that echoes the typed text back (leave the
+    # field alone) from one that sets new text.
+    class TextBinding < UI::ControlBinding
+      getter token : UInt64 = 0_u64
+
+      # The text the native field last reported, or nil before the first
+      # keystroke.
+      getter last_reported_text : String? = nil
+
+      @view : UI::TextField
+      @text_handler : Proc(String, Nil)
+
+      def initialize(@view : UI::TextField, @text_handler : Proc(String, Nil))
+        @token = UI::CallbackRegistry.register_string(->(text : String) { fire(text) })
+      end
+
+      def rebind(view : UI::View) : Bool
+        if view.is_a?(UI::TextField)
+          text_handler = UI::FormStateRendererHook.wrap_text_handler(view)
+          return false unless text_handler
+          @view = view
+          @text_handler = text_handler
+          true
+        else
+          false
+        end
+      end
+
+      private def fire(text : String) : Nil
+        @last_reported_text = text
+        @text_handler.call(text)
       end
     end
   end

@@ -54,5 +54,8 @@ require "./ui/renderers/appkit_renderer"
 require "./ui/renderers/uikit_renderer"
 require "./ui/renderers/android_renderer"
 
+# A mounted screen that patches instead of rebuilding (compile-time gated inside)
+require "./ui/mounted_screen"
+
 # The native app host: UI::App.run (compile-time gated inside)
 require "./ui/app"

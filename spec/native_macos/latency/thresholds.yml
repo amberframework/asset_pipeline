@@ -61,6 +61,17 @@
 #   result_within_50ms_percent         share of taps whose result label changed
 #                                      within 50 ms of the work finishing
 #
+# Update rows (rows: lists), where a tap changes the screen and the mounted
+# screen is patched (phase 2 of the view-layer plan, `UI::MountedScreen`):
+#
+#   apply_p95_ms                       p95 main-thread time to apply a tap's
+#                                      change (the patch, after the app built
+#                                      its view tree)
+#   view_on_glass_p95_ms               p95, mouse-up post to the display refresh
+#                                      after the pass whose result label
+#                                      changed (the view after the tap on glass)
+#   view_missing_taps                  taps whose changed view never appeared
+#
 # Row gates the lane adds itself: `extra_actions_started` (a row with
 # second_tap_ms clicks again while busy; no second tap may start an action)
 # and `runs_completed` (a row with `repeat: N` must finish N runs in a row).
@@ -85,6 +96,9 @@ tolerance:
   # Percent of taps; 10 points is one tap in a 10-tap row.
   busy_within_120ms_percent: { relative: 0.0, absolute: 10.0 }
   result_within_50ms_percent: { relative: 0.0, absolute: 10.0 }
+  apply_p95_ms: { relative: 0.25, absolute: 1.0 }
+  view_on_glass_p95_ms: { relative: 0.25, absolute: 8.0 }
+  view_missing_taps: { relative: 0.25, absolute: 1 }
 
 gates:
   pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
@@ -101,6 +115,9 @@ gates:
   busy_within_120ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap] }
   busy_missing_taps: { at_most: 0, rows: [slow, slow_failure, double_tap] }
   result_within_50ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap] }
+  apply_p95_ms: { at_most: 4.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
+  view_on_glass_p95_ms: { at_most: 33.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
+  view_missing_taps: { at_most: 0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
 
 rows:
   press:
@@ -108,16 +125,32 @@ rows:
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
     known_failures: []
   rerender:
-    description: "Tap rebuilds the 40-row screen"
+    description: "Tap changes every row of the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 30, interval_ms: 600 }
     # Phase 2 (patch instead of rebuild): each tap rebuilds the whole screen.
     known_failures: [stall_count, stall_p95_ms]
   rerender_rapid:
-    description: "Taps every 0.35 s on the 40-row screen"
+    description: "Taps every 0.35 s, each changing every row of the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
     # Phase 2: the press lands behind a 250 ms rebuild; now and then the mouse-down
     # and mouse-up are handled in one pass and the pressed look never commits.
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms, pressed_missing_taps, stall_count, stall_p95_ms]
+  rerender_one_row:
+    description: "Tap changes one row and the counter of the 40-row screen"
+    probe: { scenario: rerender, rows: 40, changed_rows: 1, taps: 30, interval_ms: 600 }
+    known_failures: []
+  rerender_120:
+    description: "Tap changes every row of the 120-row screen"
+    probe: { scenario: rerender, rows: 120, taps: 30, interval_ms: 600 }
+    known_failures: []
+  rerender_rapid_120:
+    description: "Taps every 0.35 s, each changing every row of the 120-row screen"
+    probe: { scenario: rerender, rows: 120, taps: 40, interval_ms: 350 }
+    known_failures: []
+  rerender_one_row_120:
+    description: "Tap changes one row and the counter of the 120-row screen"
+    probe: { scenario: rerender, rows: 120, changed_rows: 1, taps: 30, interval_ms: 600 }
+    known_failures: []
   slow:
     description: "action: makes a 1 s blocking call off the main thread; the outcome patches a label"
     probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
@@ -150,7 +183,7 @@ rows:
     # Phase 3, as `slow`.
     known_failures: [stall_count, stall_p95_ms]
   persist:
-    description: "Each tap writes the app state to disk on the main thread, then rebuilds; 20 runs in a row"
+    description: "Each tap writes the app state to disk on the main thread, then patches the screen; 20 runs in a row"
     probe: { scenario: persist, rows: 40, taps: 20, interval_ms: 600 }
     repeat: 20
     # Phase 2: each tap rebuilds the whole screen after the write.

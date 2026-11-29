@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **A state change patches the screen instead of rebuilding it.**
+  `UI::MountedScreen` keeps a screen mounted on the AppKit or UIKit renderer;
+  `update(view)` matches the new `UI::View` tree against the mounted one by
+  identity (a view's `id`, or else its position among its siblings) and
+  changes only what differs: a label's text, a button's title, disabled
+  state and colors, and a toggle's value are set on the mounted native
+  control; a control's tap, flip or typing callback is pointed at the new
+  view; `VStack` and `HStack` children are inserted, removed or moved; any
+  other difference mounts that subtree alone again. Matching views keep
+  their hosting views. A text field keeps what the person typed unless the
+  screen sets a different text, and a toggle keeps a flip the screen does
+  not override. `UI::App.run` keeps its window's screen mounted, and
+  `UI::App.update_view` runs the view block again and patches the window; a
+  `UI::ActionOutcome::Changed` calls it after its block. New:
+  `UI::Button#label=` (reactive), `UI::View#native_inputs_match?`,
+  `UI::View#adopt_native_state_from` and the `@[UI::RuntimeState]`
+  annotation for instance variables a patch never compares.
+- **A programmatic toggle or slider value equal to the current one no longer
+  swallows the person's next change** (`BoolStorage` / `DoubleStorage`
+  `setProgrammatically` left their suppress flag set).
 - **Native controls answer a tap at once and run real work off the main
   thread.** `UI::Button`, `UI::IconButton` and `UI::Toggle` take an
   `action:` (a `UI::Action`, whose `perform` runs in the new `ui-work`
