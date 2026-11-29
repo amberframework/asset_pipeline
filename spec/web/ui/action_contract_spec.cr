@@ -66,6 +66,16 @@ module ActionContractSpec
     end
   end
 
+  class RaiseInPrepare < UI::Action
+    def prepare_on_main_thread : Nil
+      raise "form is gone"
+    end
+
+    def perform : UI::ActionOutcome
+      UI::ActionOutcome::Success.new
+    end
+  end
+
   class EchoValues < UI::Action
     def initialize(@values : Hash(String, String))
     end
@@ -264,5 +274,24 @@ describe UI::ActionOutcome do
     UI::ActionOutcome::Success.new.native_kind.should eq(0)
     UI::ActionOutcome::Failure.new("no").native_kind.should eq(1)
     UI::ActionOutcome::Changed.new { }.native_kind.should eq(2)
+  end
+end
+
+describe UI::RunsActions do
+  it "shows an exception from prepare_on_main_thread as a failure" do
+    received : UI::ActionOutcome? = nil
+    button = UI::Button.new("Save", action: ActionContractSpec::RaiseInPrepare.new,
+      on_outcome: ->(outcome : UI::ActionOutcome) { received = outcome; nil })
+    button.run_action_for_tap
+    ActionContractSpec.drain_until { !received.nil? }.should be_true
+    received.should be_a(UI::ActionOutcome::Failure)
+    button.running_an_action?.should be_false
+  end
+
+  it "shows an exception from a toggle's action builder as a failure and puts the value back" do
+    toggle = UI::Toggle.new("Sync", false, action: ->(is_on : Bool) { raise "no account"; ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new).as(UI::Action) })
+    toggle.run_action_for_change(true)
+    ActionContractSpec.drain_until { !toggle.running_an_action? }.should be_true
+    toggle.is_on.should be_false
   end
 end

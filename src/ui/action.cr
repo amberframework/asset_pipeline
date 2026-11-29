@@ -125,8 +125,25 @@ module UI
     def self.outcome_of(action : Action) : ActionOutcome
       action.perform
     rescue error
-      Log.error(exception: error) { "#{action.class} raised; the control shows it as a failure" }
+      failure_for(action.class.name, error)
+    end
+
+    # :nodoc:
+    def self.failure_for(source_name : String, error : Exception) : ActionOutcome::Failure
+      Log.error(exception: error) { "#{source_name} raised; the control shows it as a failure" }
       ActionOutcome::Failure.new(error.message || error.class.name)
+    end
+  end
+
+  # :nodoc:
+  # Stands in for an action a control could not build (its builder raised),
+  # so the control shows the failure like any other outcome.
+  class ReportActionBuildFailure < Action
+    def initialize(@message : String)
+    end
+
+    def perform : ActionOutcome
+      ActionOutcome::Failure.new(@message)
     end
   end
 
@@ -151,8 +168,6 @@ module UI
     # Returns whether it started.
     protected def start_action(action : Action) : Bool
       return false if @runs_an_action_now
-      # First, so a prepare that raises leaves the control idle.
-      action.prepare_on_main_thread
       @runs_an_action_now = true
       state_handle = swiftkit_state_handle
       {% if flag?(:macos) || flag?(:ios) %}
@@ -160,9 +175,17 @@ module UI
         # screen is rebuilt meanwhile.
         LibSwiftKitBridge.apsk_state_retain(state_handle) if state_handle
       {% end %}
-      PerformActionOffMainThread.new(action, ->(outcome : ActionOutcome) {
-        finish_action(outcome, state_handle)
-      }).perform
+      on_finished = ->(outcome : ActionOutcome) { finish_action(outcome, state_handle) }
+      begin
+        action.prepare_on_main_thread
+      rescue error
+        # Never let it unwind into the native tap handler: the control shows
+        # the failure, through the main queue like any other outcome.
+        failure = PerformActionOffMainThread.failure_for("#{action.class}#prepare_on_main_thread", error)
+        MainQueue.post { on_finished.call(failure) }
+        return true
+      end
+      PerformActionOffMainThread.new(action, on_finished).perform
       true
     end
 

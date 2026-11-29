@@ -46,6 +46,7 @@ module UI
     property action : Proc(Bool, Action)? = nil
 
     @value_before_action : Bool = false
+
     # Whether the toggle is non-interactive (grayed out).
     # Maps to NSButton setEnabled:NO (AppKit) and UISwitch setEnabled:NO (UIKit).
     property disabled : Bool = false
@@ -73,7 +74,12 @@ module UI
       return if running_an_action?
       @value_before_action = @is_on
       @is_on = new_value # the native switch already shows it
-      start_action(builder.call(new_value))
+      action = begin
+        builder.call(new_value)
+      rescue error
+        ReportActionBuildFailure.new(PerformActionOffMainThread.failure_for("UI::Toggle action builder", error).message)
+      end
+      start_action(action)
     end
 
     private def show_outcome(outcome : ActionOutcome) : Nil
