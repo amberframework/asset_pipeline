@@ -142,7 +142,12 @@ under `build/latency-macos/runs/<stamp>/`.
   environment, where another process of the same user could read it. The git
   repository is a bare clone in `~/build/tap-latency-ci/repo`, and git runs
   with hooks, fsmonitor and credential helpers off; each run gets a fresh
-  tree of the commit, with no `.git`, and a build cache that starts empty. The lane runs in a child with a minimal environment under
+  tree of the commit, with no `.git`. Every run gets its own folders (the
+  tree, the output, a temp folder and a build cache that starts empty) under
+  `~/build/tap-latency-ci/lanes/<run id>` and its own profile that allows
+  writes to those only; when the run ends its output moves out of reach and
+  the folders and profile are removed. A process a run leaves behind keeps a
+  profile whose folders are gone, so it cannot write the next run. The lane runs in a child with a minimal environment under
   `sandbox-exec`. The profile, written by the poster from main, denies:
   - every file write outside `/dev` and the lane's own folders (the fresh
     tree, the run output, a temp folder and private Crystal, clang,
@@ -160,17 +165,19 @@ under `build/latency-macos/runs/<stamp>/`.
     agents;
   - keychain lookups and the pasteboard.
 
-  Before and after every run, the poster kills every process still running
-  in the lane sandbox (found with `sandbox_check`), so nothing the branch
-  leaves behind can watch the poster, rewrite the next commit's tree or
-  load the CPU during its measurement.
+  Before and after every run, the poster also stops and kills every process
+  still running in the lane sandbox (found with `sandbox_check`), so what a
+  branch leaves behind does not load the CPU during the next measurement.
+  A lane run gets a deadline (an hour, or the pool's wait and limit plus ten
+  minutes); past it the run is killed and the status is error.
 
   Each pass first proves the sandbox and refuses to run otherwise. It makes
   a canary file in the home folder and beside the token, a listening canary
   socket, and checks that a sandboxed read of either file, a read of the
   token, the `gh` login or the ssh keys, a write into the repository,
   `~/.cache`, `/private/tmp`, the per-user cache folder, `/Users/Shared`,
-  `/opt/homebrew/bin`, `/usr/local/bin` or `/Applications`, a preferences
+  `/opt/homebrew/bin`, `/usr/local/bin`, `/Applications`, another run's
+  folders or the kept output, a preferences
   write, an `open` of a canary app, a connection to the canary socket,
   `ssh-add -l` against every agent socket and a lookup of a canary keychain
   item all fail, and that the sweep kills a canary process the sandbox
