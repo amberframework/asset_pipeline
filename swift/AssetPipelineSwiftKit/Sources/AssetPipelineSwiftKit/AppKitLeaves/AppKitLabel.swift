@@ -68,104 +68,39 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
     }
 }
 
-/// A label that wraps: its preferred width follows the width layout gives
-/// it, so its intrinsic height is that of the wrapped text (a plain
-/// `NSTextField` measures one unbroken line).
-///
-/// That width is released (set to 0, so the next layout measures one
-/// unbroken line again) in the two cases where keeping it would wrap text
-/// that has room:
-/// - new text that no longer fits the width, on a label whose old text fit
-///   on one line ("item 99" to "item 100" in a row with room to spare);
-/// - a wrapped label one of whose enclosing views got wider (a window or a
-///   column widened again). Stacks that do not stretch their children only
-///   widen at some ancestor, so every ancestor is watched.
-///
-/// A paragraph that wraps because its column is narrow keeps its width
-/// through text changes. Text set through `objectValue` or `integerValue`
-/// skips the release; `UI::Label` sets `stringValue` or
-/// `attributedStringValue` only.
+/// A label that wraps. Its intrinsic width is always its text on one line,
+/// so it takes the room its row has, as a one-line label does; its intrinsic
+/// height is the text wrapped at the width layout gave it. When that width
+/// changes (a narrower column, a wider window, new text), the label asks for
+/// one more pass with the new height. Nothing is pinned, so no earlier width
+/// can hold the text narrow. (AppKit's own wrapping label reports no
+/// intrinsic width, so a row that does not pin its width squeezes it away.)
 final class APSKWrappingLabelField: NSTextField {
-    /// Whether the text fit on one line at the last layout.
-    private var textFitOnOneLine = true
-    /// The text's width on one unbroken line, measured once per text.
-    private var cachedOneLineWidth: CGFloat?
-    private var ancestorObservers: [NSObjectProtocol] = []
+    /// The width the current intrinsic height was measured at.
+    private var measuredWidth: CGFloat = 0
 
-    deinit {
-        ancestorObservers.forEach { NotificationCenter.default.removeObserver($0) }
-    }
-
-    override var stringValue: String {
-        didSet { textDidChange() }
-    }
-
-    override var attributedStringValue: NSAttributedString {
-        didSet { textDidChange() }
-    }
-
-    private var oneLineWidth: CGFloat {
-        if let cachedOneLineWidth { return cachedOneLineWidth }
-        let unbounded = NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        let width = cell?.cellSize(forBounds: unbounded).width ?? 0
-        cachedOneLineWidth = width
-        return width
-    }
-
-    private func releaseWrapWidth() {
-        preferredMaxLayoutWidth = 0
-        invalidateIntrinsicContentSize()
-    }
-
-    private func textDidChange() {
-        cachedOneLineWidth = nil
-        guard preferredMaxLayoutWidth != 0, textFitOnOneLine, oneLineWidth > preferredMaxLayoutWidth else { return }
-        releaseWrapWidth()
-    }
-
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        watchAncestors()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        watchAncestors()
-    }
-
-    /// One observer per enclosing view; only a wider view releases the
-    /// width, so a height change (this label's own, after a release) never
-    /// starts another release.
-    private func watchAncestors() {
-        ancestorObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        ancestorObservers.removeAll()
-        var ancestor = superview
-        while let view = ancestor {
-            var lastWidth = view.bounds.width
-            view.postsFrameChangedNotifications = true
-            let observer = NotificationCenter.default.addObserver(
-                forName: NSView.frameDidChangeNotification, object: view, queue: nil
-            ) { [weak self, weak view] _ in
-                guard let self, let view else { return }
-                let width = view.bounds.width
-                let grew = width > lastWidth + 0.5
-                lastWidth = width
-                guard grew, self.preferredMaxLayoutWidth != 0, !self.textFitOnOneLine else { return }
-                self.releaseWrapWidth()
-            }
-            ancestorObservers.append(observer)
-            ancestor = view.superview
+    override var intrinsicContentSize: NSSize {
+        guard let cell else { return super.intrinsicContentSize }
+        let unbounded = CGFloat.greatestFiniteMagnitude
+        let oneLine = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: unbounded, height: unbounded))
+        let width = bounds.width
+        guard width > 0, width < oneLine.width - 0.5 else {
+            return NSSize(width: ceil(oneLine.width), height: ceil(oneLine.height))
         }
+        var height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: unbounded)).height
+        if maximumNumberOfLines > 1, let font {
+            let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+            height = min(height, CGFloat(maximumNumberOfLines) * lineHeight + (oneLine.height - lineHeight))
+        }
+        return NSSize(width: ceil(oneLine.width), height: ceil(height))
     }
 
     override func layout() {
         super.layout()
-        let width = bounds.width
-        if width > 0, preferredMaxLayoutWidth != width {
-            preferredMaxLayoutWidth = width
+        if abs(bounds.width - measuredWidth) > 0.5 {
+            measuredWidth = bounds.width
             invalidateIntrinsicContentSize()
         }
-        if width > 0 { textFitOnOneLine = oneLineWidth <= width + 0.5 }
     }
 }
 

@@ -102,10 +102,6 @@ final class AppKitLeavesTests: XCTestCase {
         column.layoutSubtreeIfNeeded()
         XCTAssertEqual(field.frame.height, oneLineHeight, accuracy: 0.5)
         XCTAssertGreaterThanOrEqual(ceil(field.frame.width), floor(try XCTUnwrap(field.cell).cellSize.width))
-        // Shorter text keeps the wrap width: no extra layout pass.
-        let wrapWidth = field.preferredMaxLayoutWidth
-        state.apskSetText("Row 1")
-        XCTAssertEqual(field.preferredMaxLayoutWidth, wrapWidth)
     }
 
     /// A paragraph in a leading stack that fills a column of the given width
@@ -145,47 +141,65 @@ final class AppKitLeavesTests: XCTestCase {
 
     func testAWrappedParagraphKeepsItsWidthThroughNewText() {
         let (column, _, field, state) = paragraphInColumn(width: 200)
-        let wrapWidth = field.preferredMaxLayoutWidth
         let height = field.frame.height
         state.apskSetText(String(repeating: "Other words that wrap in the same narrow column. ", count: 4))
-        XCTAssertEqual(field.preferredMaxLayoutWidth, wrapWidth)
         column.layoutSubtreeIfNeeded()
         XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200.5)
         XCTAssertEqual(field.frame.height, height, accuracy: 0.5)
     }
 
-    func testAWrappedParagraphInANestedStackReflowsWhenTheWindowWidens() throws {
-        // A card in the page stack: neither stack stretches its child, so only
-        // the window's content view gets wider.
+    /// A paragraph in a leading stack under a window's content view, or in a
+    /// card (that stack inside a centered root stack), at a required width.
+    private func paragraphInWindow(width: CGFloat, nested: Bool) throws -> (NSView, NSLayoutConstraint, NSTextField, NSWindow) {
         let text = String(repeating: "A paragraph that wraps when its column is narrow. ", count: 4)
         let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
         let inner = NSStackView(views: [field])
         inner.orientation = .vertical
         inner.alignment = .leading
-        let root = NSStackView(views: [inner])
-        root.orientation = .vertical
-        root.alignment = .centerX
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 400), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        var top: NSView = inner
+        if nested {
+            let root = NSStackView(views: [inner])
+            root.orientation = .vertical
+            root.alignment = .centerX
+            top = root
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 400), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let content = try XCTUnwrap(window.contentView)
-        content.addSubview(root)
-        root.translatesAutoresizingMaskIntoConstraints = false
-        let windowWidth = content.widthAnchor.constraint(equalToConstant: 200)
+        content.addSubview(top)
+        top.translatesAutoresizingMaskIntoConstraints = false
+        let windowWidth = content.widthAnchor.constraint(equalToConstant: width)
         NSLayoutConstraint.activate([
             windowWidth,
-            root.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            root.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            root.topAnchor.constraint(equalTo: content.topAnchor),
+            top.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            top.topAnchor.constraint(equalTo: content.topAnchor),
         ])
         content.layoutSubtreeIfNeeded()
         content.layoutSubtreeIfNeeded()
-        let narrowHeight = field.frame.height
-        XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200.5)
-        windowWidth.constant = 600
-        content.layoutSubtreeIfNeeded()
-        content.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(field.frame.width, 400)
-        XCTAssertLessThan(field.frame.height, narrowHeight)
+        return (content, windowWidth, field, window)
+    }
+
+    func testAWrappedParagraphReflowsAtEveryWindowWidth() throws {
+        for nested in [false, true] {
+            for widths: [CGFloat] in [[200, 600], [300, 500], [400, 300, 600], [600, 300, 500]] {
+                let (content, windowWidth, field, window) = try paragraphInWindow(width: widths[0], nested: nested)
+                for width in widths.dropFirst() {
+                    let before = field.frame.height
+                    windowWidth.constant = width
+                    content.layoutSubtreeIfNeeded()
+                    content.layoutSubtreeIfNeeded()
+                    let label = "\(nested ? "card" : "flat") \(widths) at \(width)"
+                    XCTAssertEqual(field.alignmentRect(forFrame: field.frame).width, width, accuracy: 1, label)
+                    if width > widths[widths.firstIndex(of: width)! - 1] {
+                        XCTAssertLessThan(field.frame.height, before, label)
+                    } else {
+                        XCTAssertGreaterThan(field.frame.height, before, label)
+                    }
+                }
+                window.close()
+            }
+        }
     }
 
     func testAStruckThroughLabelAlsoTakesItsRowsRoom() throws {
