@@ -153,6 +153,30 @@ the same change that fixed it, and from then on the gate is hard.
 Each run prints the probe binary's sha256 and saves it as `probe.sha256`
 beside the run, so a run that linked a stale archive can be told apart.
 
+### One event, one re-run
+
+On the mini, a run sometimes crosses a gate on one random event: one 16 to
+22 ms pass, or 99 of 100 presses in time, in a different row each run. The
+lane gives such a gate one re-run of its row before it fails:
+
+- **One event** means the gate would hold with that event taken out: one late
+  tap in a share, one missing tap or one stall in a count, or the worst value
+  of a p95, p50 or mean (the analysis keeps the values behind each gate in
+  the summary's `gate_samples`). A tap that never reached its handler, a run
+  that hung and a second tap that started work are never pardoned.
+- The row runs again into `OUT/rerun/<row>`. A gate the re-run does not
+  cross is `PARDONED`; a gate it crosses again fails, so a real slowdown
+  still turns the lane red. Every limit stays the same.
+- Each pardon prints a `pardoned:` line, and the verdict counts them
+  ("N single-event misses pardoned after a re-run"). The CI comment repeats
+  the count.
+- The poster keeps every row's last ten runs, pardoned or clean, in
+  `~/build/tap-latency-ci/state/pardon_history.json`, where the lane cannot
+  write. A row's third pardon within its last ten runs fails the commit and
+  opens an investigation note in `~/build/tap-latency-ci/investigations/<row>.md`.
+  Once the cause is fixed, remove the row from the history file so its
+  window starts again. Tests: `/usr/bin/ruby scripts/check_tap_latency_pardon_history_test.rb`.
+
 ## Commands
 
 ```

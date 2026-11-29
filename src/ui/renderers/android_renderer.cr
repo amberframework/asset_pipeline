@@ -3376,6 +3376,8 @@ module UI::Android
         bc = view.border_color || UI::Color.new(r: 0.0, g: 0.0, b: 0.0)
         LibAndroidBridge.android_view_set_stroke(@env, v, view.border_width.to_f32, color_to_argb(bc))
       end
+
+      UI::Effect::UnsupportedHost.skip_effects(view, platform_name: "Android")
     end
 
     # Current local ref for the stack top (the raw JNI pointer for addView calls).
