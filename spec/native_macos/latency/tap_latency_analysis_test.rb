@@ -397,6 +397,12 @@ class TapLatencyPardonTest < Minitest::Test
     assert_equal "FAIL", judge(one_stall, nil).first["stall_count"]
   end
 
+  def test_a_re_run_that_loses_a_tap_pardons_nothing
+    statuses, = judge(one_stall, summary("taps" => 99))
+    assert_equal "FAIL", statuses["stall_count"]
+    assert_equal "FAIL", statuses["stall_p95_ms"]
+  end
+
   def test_a_gate_without_samples_is_not_re_run
     statuses, lane = judge(summary("pressed_p95_ms" => 30.0, "gate_samples" => {}), summary)
     assert_equal "FAIL", statuses["pressed_p95_ms"]

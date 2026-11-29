@@ -61,4 +61,35 @@ class CheckTapLatencyPardonHistoryTest < Minitest::Test
     @poster.send(:apply_pardon_history, "b" * 40, nil, "error", "", "")
     refute File.exist?(File.join(@work, "state", "pardon_history.json"))
   end
+  def test_a_row_name_with_a_path_is_never_recorded_or_written
+    text = "pardoned: ../../escaped / stall_count: x\nrows run: ../../escaped,press\ntap-latency lane: PASS\n"
+    3.times { @poster.send(:apply_pardon_history, "c" * 40, 50, "success", "tap-latency lane: PASS", text) }
+    assert_equal ["press"], history.keys
+    assert_empty Dir.glob(File.join(@work, "**", "escaped.md"))
+    assert_empty Dir.glob(File.join(File.dirname(@work), "escaped.md"))
+  end
+
+  def test_a_row_listed_twice_counts_once
+    text = "rows run: press,press,press,press,press,press,press,press,press,press\ntap-latency lane: PASS\n"
+    @poster.send(:apply_pardon_history, "d" * 40, 50, "success", "tap-latency lane: PASS", text)
+    assert_equal 1, history.fetch("press").size
+  end
+
+  def test_a_commit_that_edits_its_gates_adds_only_its_pardons
+    2.times { judge(["press"]) }
+    10.times { @poster.send(:apply_pardon_history, "e" * 40, 50, "success", "tap-latency lane: PASS", output([]), edits_its_gates: true) }
+    assert_equal 2, history.fetch("press").size
+    assert_equal "failure", judge(["press"]).first
+  end
+
+  def test_a_refused_pardon_keeps_the_lane_s_own_failure
+    2.times { judge(["press"]) }
+    _state, verdict = @poster.send(:apply_pardon_history, "f" * 40, 50, "failure", "tap-latency lane: FAIL (1 of 9 gates crossed)", output(["press"]))
+    assert verdict.start_with?("tap-latency lane: FAIL (1 of 9 gates crossed); press pardoned in 3")
+  end
+
+  def test_an_unreadable_history_fails_closed
+    File.write(File.join(@work, "state", "pardon_history.json"), "{not json")
+    assert_raises(CheckTapLatencyForOpenBranches::CheckRefused) { judge(["press"]) }
+  end
 end

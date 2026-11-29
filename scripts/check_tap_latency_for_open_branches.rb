@@ -89,6 +89,9 @@ class CheckTapLatencyForOpenBranches
   RETENTION_SECONDS = 14 * 24 * 3600
   PARDON_WINDOW_RUNS = 10
   PARDON_LIMIT = 3
+  # Row names come from the branch's output: only plain names are recorded.
+  ROW_NAME_PATTERN = /\A[a-z0-9_]{1,64}\z/
+  MAXIMUM_ROWS_PER_RUN = 200
   STALE_PENDING_SECONDS = 2 * 3600
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
   # Files a sandboxed child must not be able to read (the pass refuses to run
@@ -621,10 +624,10 @@ class CheckTapLatencyForOpenBranches
     post_status(sha, "pending", "Running make test-latency-macos")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect})")
     state, verdict, tables, output = run_lane(sha)
-    state, verdict = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s)
     gate_files = (list_of_paths || []).select do |changed|
       LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
     end
+    state, verdict = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s, edits_its_gates: !gate_files.empty?)
     verdict = "#{verdict} (this branch edits its own gate files)" unless gate_files.empty?
     post_status(sha, state, verdict)
     comment_tables(candidate[:pull_number], sha, verdict, tables, gate_files) if candidate[:pull_number]
@@ -786,11 +789,15 @@ class CheckTapLatencyForOpenBranches
   # each row's last PARDON_WINDOW_RUNS runs. A row pardoned again while it
   # already has PARDON_LIMIT - 1 pardons in its window fails the commit and
   # opens an investigation note. Runs without a verdict leave no record.
-  def apply_pardon_history(sha, pull_number, state, verdict, output)
+  # A commit that edits its own gate files prints its own pardon lines, so it
+  # adds only its pardons, never clean runs that would push older pardons
+  # out of the window.
+  def apply_pardon_history(sha, pull_number, state, verdict, output, edits_its_gates: false)
     rows_line = output.lines.find { |line| line.start_with?("rows run:") }
     return [state, verdict] unless rows_line && %w[success failure].include?(state)
-    list_of_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).reject(&:empty?)
-    list_of_pardoned_rows = output.lines.map { |line| line[/\Apardoned: (\S+) \//, 1] }.compact.uniq
+    list_of_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).grep(ROW_NAME_PATTERN).uniq.first(MAXIMUM_ROWS_PER_RUN)
+    list_of_pardoned_rows = output.lines.map { |line| line[/\Apardoned: (\S+) \//, 1] }.compact.uniq & list_of_rows
+    list_of_rows &= list_of_pardoned_rows if edits_its_gates
     history = read_pardon_history
     recorded_at = Time.now.utc.iso8601
     list_of_rows_over_limit = []
@@ -806,7 +813,9 @@ class CheckTapLatencyForOpenBranches
     list_of_rows_over_limit.each { |row, _pardons, _runs| open_investigation(row, history[row], sha) }
     rows_text = list_of_rows_over_limit.map { |row, pardons, runs| "#{row} pardoned in #{pardons} of its last #{runs} runs" }.join("; ")
     log("#{sha}: pardon refused: #{rows_text}")
-    ["failure", "tap-latency lane: FAIL (#{rows_text}; investigation opened on #{@host_label})"]
+    refused = "#{rows_text}; investigation opened on #{@host_label}"
+    return ["failure", "#{verdict}; #{refused}"] if state == "failure"
+    ["failure", "tap-latency lane: FAIL (#{refused})"]
   end
 
   def pardon_history_path
@@ -816,6 +825,9 @@ class CheckTapLatencyForOpenBranches
   def read_pardon_history
     return {} unless File.exist?(pardon_history_path)
     JSON.parse(File.read(pardon_history_path))
+  rescue JSON::ParserError => error
+    # Fail closed: a history that cannot be read cannot bound pardons.
+    raise CheckRefused, "#{pardon_history_path} is not valid JSON (#{error.message}); fix or remove it to start the windows again"
   end
 
   # Written to a temporary file and renamed, so a pass that dies mid-write
@@ -827,7 +839,9 @@ class CheckTapLatencyForOpenBranches
   end
 
   def open_investigation(row, entries, sha)
+    raise CheckRefused, "refusing an investigation note for the row name #{row.inspect}" unless row.match?(ROW_NAME_PATTERN)
     path = File.join(@investigations_dir, "#{row}.md")
+    raise CheckRefused, "investigation note #{path} is outside #{@investigations_dir}" unless File.dirname(File.expand_path(path)) == File.expand_path(@investigations_dir)
     File.open(path, "a") do |file|
       file.puts "## #{Time.now.utc.iso8601}: #{row} refused a pardon at #{sha}"
       file.puts

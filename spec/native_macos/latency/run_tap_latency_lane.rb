@@ -138,16 +138,27 @@ class RunTapLatencyLane
     list_of_pardoned = []
     list_of_candidates.group_by { |result| result[:row] }.each do |name, list_of_crossed|
       puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
-      summary, failure = run_repeated_row(name, rows.fetch(name), File.join(@out_dir, "rerun"))
+      rerun_dir = File.join(@out_dir, "rerun")
+      summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
       again = summary ? evaluate_gates({ name => rows.fetch(name) }, { name => summary }).to_h { |result| [result[:gate], result] } : {}
+      if summary
+        FileUtils.mkdir_p(rerun_dir)
+        File.write(File.join(rerun_dir, "#{name}_summary.json"), JSON.pretty_generate(summary))
+        newly_crossed = again.values.select { |result| result[:status] == "FAIL" && list_of_crossed.none? { |first| first[:gate] == result[:gate] } }
+        newly_crossed.each { |result| puts "re-run of #{name} crossed #{result[:gate]} (#{format_value(result[:measured])}), which held in the first run" }
+      end
+      # A re-run that lost a tap, hung or started a second action proves
+      # nothing about the first run: no gate of the row is pardoned.
+      broken = again.values.find { |result| LIST_OF_GATES_NEVER_PARDONED.include?(result[:gate]) && result[:status] == "FAIL" }
+      failure ||= "the re-run crossed #{broken[:gate]}" if broken
       list_of_crossed.each do |result|
         second = again[result[:gate]]
-        if second && second[:status] != "FAIL"
+        if second && second[:status] != "FAIL" && !broken
           result[:status] = "PARDONED"
           result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"
           list_of_pardoned << result
         else
-          result[:reason] = "#{result[:reason]}; crossed again in the re-run (#{second ? format_value(second[:measured]) : failure})"
+          result[:reason] = "#{result[:reason]}; not pardoned: #{broken || !second ? failure : "crossed again in the re-run (#{format_value(second[:measured])})"}"
         end
       end
     end
