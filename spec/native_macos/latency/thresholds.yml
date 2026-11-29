@@ -43,6 +43,9 @@
 #   input_queue_p50_ms                 p50, click post to AppKit's dispatch: the
 #                                      wait the two gates above leave out; p50,
 #                                      because the idle wait spreads 0 to 17 ms
+#   input_queue_mean_ms                mean of the same wait: main-thread work
+#                                      that holds clicks for part of every
+#                                      frame raises it while the p50 may not move
 #   stall_count / stall_p95_ms         main-thread passes longer than 16 ms, and
 #                                      their p95 length (0 when there are none)
 #   collection_pause_p95_ms            p95 garbage-collection pause; Boehm stops
@@ -57,6 +60,7 @@ tolerance:
   pressed_from_dispatch_p95_ms: { relative: 0.25, absolute: 3.0 }
   action_start_from_dispatch_p95_ms: { relative: 0.25, absolute: 3.0 }
   input_queue_p50_ms: { relative: 0.25, absolute: 4.0 }
+  input_queue_mean_ms: { relative: 0.15, absolute: 2.0 }
   stall_count: { relative: 0.15, absolute: 2 }
   stall_p95_ms: { relative: 0.25, absolute: 8.0 }
   collection_pause_p95_ms: { relative: 0.25, absolute: 5.0 }
@@ -69,6 +73,7 @@ gates:
   pressed_from_dispatch_p95_ms: { regression: true }
   action_start_from_dispatch_p95_ms: { regression: true }
   input_queue_p50_ms: { regression: true }
+  input_queue_mean_ms: { regression: true }
   stall_count: { at_most: 0 }
   stall_p95_ms: { at_most: 16.0 }
   collection_pause_p95_ms: { at_most: 16.0 }

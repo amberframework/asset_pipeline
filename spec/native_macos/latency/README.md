@@ -79,11 +79,14 @@ Three kinds of gate, in `thresholds.yml`:
 - **Regression gates.** `pressed_from_dispatch_p95_ms` and
   `action_start_from_dispatch_p95_ms`: the same two times measured from
   AppKit's dispatch instead of the click post, so they carry no idle wait and
-  repeat within a few percent from run to run; and `input_queue_p50_ms`, the
-  wait from the click post to that dispatch, which the other two leave out
-  (p50, because the idle wait spreads 0 to 17 ms). They are never known
-  failures: each is compared with the row's baseline, and a value past
-  baseline + max(25 %, 3 ms) (4 ms for the input wait) turns the lane red
+  repeat within a few percent from run to run; and `input_queue_p50_ms` and
+  `input_queue_mean_ms`, the wait from the click post to that dispatch, which
+  the other two leave out (the p50 because the idle wait spreads 0 to 17 ms;
+  the mean because main-thread work that holds clicks for part of every
+  frame moves it while the p50 may not). They are never known failures: each
+  is compared with the row's baseline, and a value past baseline + max(25 %,
+  3 ms) (max(25 %, 4 ms) for the input-wait p50, max(15 %, 2 ms) for its
+  mean) turns the lane red
   even on a row that meets the contract. These are what catch a change that
   makes every tap slower.
 - **The count gate.** Every planned tap must reach the handler. It is never
@@ -132,34 +135,46 @@ under `build/latency-macos/runs/<stamp>/`.
   would run workflows edited in fork pull requests.
 - **What branch code can reach.** The lane runs the branch's own Makefile,
   Ruby and probe in the console session (the display link needs it). The
-  poster holds only a fine-grained token limited to this repository (commit
-  statuses and pull requests), in `~/build/tap-latency-ci/secrets/github_token`
-  (mode 600), and calls `gh` with an empty config directory. The git
+  poster holds only a fine-grained token limited to this repository (the
+  four permissions below), in `~/build/tap-latency-ci/secrets/github_token`
+  (mode 600). It calls the GitHub API from its own Ruby, so the token stays
+  in its memory and never reaches a child process's arguments or
+  environment, where another process of the same user could read it. The git
   repository is a bare clone in `~/build/tap-latency-ci/repo`, and git runs
-  with hooks and fsmonitor off; each run gets a fresh tree of the commit,
-  with no `.git`. The lane runs in a child with a minimal environment under
+  with hooks, fsmonitor and credential helpers off; each run gets a fresh
+  tree of the commit, with no `.git`, and a build cache that starts empty. The lane runs in a child with a minimal environment under
   `sandbox-exec`. The profile, written by the poster from main, denies:
   - every file write outside `/dev` and the lane's own folders (the fresh
-    tree, the run output, a temp folder and private Crystal, clang and
-    SwiftPM caches, all under `~/build/tap-latency-ci`) and the per-user
+    tree, the run output, a temp folder and private Crystal, clang,
+    SwiftPM and gem caches, all under `~/build/tap-latency-ci`) and the per-user
     TemporaryItems folder Foundation uses for atomic writes, so the lane
     cannot replace a tool in `/opt/homebrew/bin` or plant anything another
     program runs later;
   - every read in the home folder outside those folders;
+  - every preferences write (cfprefsd writes `~/Library/Preferences` for the
+    caller, and some apps run commands from their preferences) and every
+    preferences read outside the global and Apple domains;
   - launching programs through LaunchServices (`open`) or Apple events,
     which would run them outside the sandbox;
   - connections to any Unix socket except DNS, which covers the ssh and gpg
     agents;
-  - keychain lookups.
+  - keychain lookups and the pasteboard.
+
+  Before and after every run, the poster kills every process still running
+  in the lane sandbox (found with `sandbox_check`), so nothing the branch
+  leaves behind can watch the poster, rewrite the next commit's tree or
+  load the CPU during its measurement.
 
   Each pass first proves the sandbox and refuses to run otherwise. It makes
   a canary file in the home folder and beside the token, a listening canary
   socket, and checks that a sandboxed read of either file, a read of the
   token, the `gh` login or the ssh keys, a write into the repository,
   `~/.cache`, `/private/tmp`, the per-user cache folder, `/Users/Shared`,
-  `/opt/homebrew/bin`, `/usr/local/bin` or `/Applications`, an `open` of a
-  canary app, a connection to the canary socket, and `ssh-add -l` against
-  every agent socket all fail.
+  `/opt/homebrew/bin`, `/usr/local/bin` or `/Applications`, a preferences
+  write, an `open` of a canary app, a connection to the canary socket,
+  `ssh-add -l` against every agent socket and a lookup of a canary keychain
+  item all fail, and that the sweep kills a canary process the sandbox
+  leaves running.
   The check passes `SWIFT_BUILD_FLAGS` with `--disable-sandbox
   --disable-keychain` (macOS does not nest sandboxes) and SwiftPM's cache,
   config and security paths in the private cache. A status is success only

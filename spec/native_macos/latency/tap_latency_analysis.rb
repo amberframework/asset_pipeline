@@ -71,6 +71,12 @@ class TapLatencyAnalysis
     { "n" => values.size, "p50" => rank.(0.5), "p95" => rank.(0.95), "max" => values.last }
   end
 
+  def self.mean(values)
+    values = values.compact
+    return 0.0 if values.empty?
+    (values.sum / values.size).round(3)
+  end
+
   private
 
   def times(kind)
@@ -201,6 +207,9 @@ class TapLatencyAnalysis
       "frame_interval_ms" => frame_ms,
       "input_queue_ms" => self.class.stat(pick.("input_queue_ms")),
       "input_queue_p50_ms" => self.class.stat(pick.("input_queue_ms")).fetch("p50", 0.0),
+      # The mean moves with main-thread work that holds a click for part of
+      # each frame, which the p50 can miss.
+      "input_queue_mean_ms" => self.class.mean(pick.("input_queue_ms")),
       "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
       "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
       "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),
