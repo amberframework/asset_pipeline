@@ -242,6 +242,7 @@
         # cascade contract surfaced by the Architect handoff
         # `phase-03-stopped-early-2026-05-20.md`.
         ensure_swiftkit_runtime!
+        reset_traversal
 
         view.accept(self)
         nv = result
@@ -4370,6 +4371,14 @@
       # to obtain the documentView NativeView pointer before wiring it with
       # setDocumentView:, avoiding the double-placement that occurs when both
       # addSubview: (via push_native) and setDocumentView: target the same view.
+      # Starts a render with an empty parent stack: a render that raised
+      # partway leaves its containers on it.
+      private def reset_traversal : Nil
+        @stack = [] of NativeView
+        @stack_is_nsstack = [] of Bool
+        @result = nil
+      end
+
       private def render_detached(view : UI::View) : NativeView?
         saved_stack = @stack.dup
         saved_is_nsstack = @stack_is_nsstack.dup
@@ -4378,11 +4387,12 @@
         @stack_is_nsstack = [] of Bool
         @result = nil
         view.accept(self)
-        detached = @result
-        @stack = saved_stack
-        @stack_is_nsstack = saved_is_nsstack
+        @result
+      ensure
+        # Also when the subtree raised, so the renderer can render again.
+        @stack = saved_stack || [] of NativeView
+        @stack_is_nsstack = saved_is_nsstack || [] of Bool
         @result = saved_result
-        detached
       end
 
       # Wrap a raw pointer in NativeHandle + NativeView and register it

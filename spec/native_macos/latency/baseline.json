@@ -11,7 +11,7 @@
   "compiler_package": "agent-crystal 1.22.3-incremental-6",
   "asset_pipeline_commit": "65002dcacffea37ecd969b81077ec00acb8d9939",
   "runs": 3,
-  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json.",
+  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json. Later phase 2 commits change paths the probe does not take (text fields, toggle flips, recovery after a failed patch) and the order of two checks in the button patch; the gated status runs on those commits held this baseline.",
   "rows": {
     "press": {
       "pressed_within_16ms_percent": 100.0,

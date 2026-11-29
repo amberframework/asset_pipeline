@@ -266,6 +266,7 @@
         # cascade contract — see appkit_renderer.cr#render for the design
         # context.
         ensure_swiftkit_runtime!
+        reset_traversal
         view.accept(self)
         result
       end
@@ -4486,6 +4487,14 @@
       # Visit a child view subtree in isolation, returning its NativeView
       # without adding it to the current parent stack.  Used by UIScrollView
       # to obtain the content view pointer for uiscrollview_pin_content wiring.
+      # Starts a render with an empty parent stack: a render that raised
+      # partway leaves its containers on it.
+      private def reset_traversal : Nil
+        @stack = [] of NativeView
+        @stack_is_uistack = [] of Bool
+        @result = nil
+      end
+
       private def render_detached(view : UI::View) : NativeView?
         saved_stack = @stack.dup
         saved_is_uistack = @stack_is_uistack.dup
@@ -4494,11 +4503,12 @@
         @stack_is_uistack = [] of Bool
         @result = nil
         view.accept(self)
-        detached = @result
-        @stack = saved_stack
-        @stack_is_uistack = saved_is_uistack
+        @result
+      ensure
+        # Also when the subtree raised, so the renderer can render again.
+        @stack = saved_stack || [] of NativeView
+        @stack_is_uistack = saved_is_uistack || [] of Bool
         @result = saved_result
-        detached
       end
 
       private def apply_stack_padding(ptr : Void*, view : UI::View) : Nil

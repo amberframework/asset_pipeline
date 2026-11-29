@@ -534,5 +534,54 @@ require "../../src/ui"
       UI::MainQueue.drain
       root_before.torn_down?.should be_true
     end
+
+    it "mounts the screen again after a failure nested inside a new container" do
+      build = ->(child : UI::View) {
+        row = UI::HStack.new
+        row << UI::Label.new("row")
+        row << child
+        root = UI::VStack.new
+        root << UI::Label.new("title")
+        root << row
+        root.as(UI::View)
+      }
+      renderer = UI::AppKit::Renderer.new
+      mounted = UI::MountedScreen.new(renderer, UI::VStack.new.tap { |root| root << UI::Label.new("title") })
+
+      expect_raises(UI::RenderError) do
+        mounted.update(build.call(MountedScreenSpec::FailsToRender.new))
+      end
+      summary = mounted.update(build.call(UI::Label.new("fine")))
+
+      summary.root_replaced?.should be_true
+      mounted.native_view.children.size.should eq(2)
+      mounted.native_view.children[1].children.size.should eq(2)
+      # The renderer renders on as usual afterwards.
+      mounted.update(build.call(UI::Label.new("still fine"))).mounted_view_count.should eq(0)
+    end
+
+    it "mounts a named field with its FormState value and keeps it on later patches" do
+      form_state = UI::FormState.new
+      UI::FormState.current = form_state
+      begin
+        build = ->(status : String) {
+          root = UI::VStack.new
+          root << UI::Label.new(status)
+          root << UI::TextField.new("Title", name: "title")
+          root.as(UI::View)
+        }
+        mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("a"))
+
+        form_state.update("title", "Preset")
+        mounted.update(build.call("b")).mounted_view_count.should eq(1)
+        field = mounted.native_view.children[1]
+        mounted.view.as(UI::VStack).children[1].as(UI::TextField).text.should eq("Preset")
+
+        mounted.update(build.call("c")).mounted_view_count.should eq(0)
+        mounted.native_view.children[1].should be(field)
+      ensure
+        UI::FormState.current = nil
+      end
+    end
   end
 {% end %}

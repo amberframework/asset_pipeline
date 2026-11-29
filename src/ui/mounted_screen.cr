@@ -374,7 +374,11 @@
         binding = native.control_binding
         if binding.is_a?(Native::TextBinding)
           shown_text = binding.last_reported_text || previous.text
-          return false unless screen_text(view) == shown_text
+          # A named field shows its FormState value, also when it is mounted
+          # again below.
+          target_text = screen_text(view)
+          view.text = target_text
+          return false unless target_text == shown_text
           return false unless binding.rebind(view)
         else
           return false unless view.on_change.nil? && view.name.nil? && view.text == previous.text
