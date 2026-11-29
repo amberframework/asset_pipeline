@@ -129,7 +129,7 @@ under `build/latency-macos/runs/<stamp>/`.
   same-repository pull request and push to main that touches the native UI,
   posts the commit status `tap-latency (m4-mini-01, our runner)`, and
   comments both tables on the pull request. Each run goes through
-  `cluster-pool dispatch` reserving eight of the mini's ten cores, so no
+  `cluster-pool run` on the mini reserving eight of the mini's ten cores, so no
   4-core pool job runs beside a measurement. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.

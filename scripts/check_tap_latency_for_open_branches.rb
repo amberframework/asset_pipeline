@@ -681,7 +681,9 @@ class CheckTapLatencyForOpenBranches
       return make
     end
     @lane_deadline_seconds = POOLED_LANE_DEADLINE_SECONDS
-    [pool, "dispatch", "--on", @host_label, "--no-copy", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})",
+    # `run` queues and reserves on this Mac itself; `dispatch` would look the
+    # Macs up over ssh, which this Mac's own session has no aliases for.
+    [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})",
      "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--"] + make
   end
 
