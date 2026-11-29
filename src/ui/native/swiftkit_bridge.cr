@@ -262,6 +262,8 @@
                                   action_token : UInt64, out_state : Void**) : Void*
     fun apsk_make_toggle_reactive(label : UInt8*, is_on : Int32, overrides : Void*,
                                   action_token : UInt64, out_state : Void**) : Void*
+    fun apsk_make_icon_button_reactive(icon : UInt8*, overrides : Void*,
+                                       action_token : UInt64, out_state : Void**) : Void*
     fun apsk_make_slider_reactive(value : Float64, minimum : Float64, maximum : Float64,
                                   overrides : Void*, action_token : UInt64,
                                   out_state : Void**) : Void*
@@ -305,5 +307,23 @@
     # state object inside the matching `apsk_make_*_reactive` call. Safe
     # to call with NULL.
     fun apsk_state_release(state : Void*)
+
+    # Phase 1 of the view-layer plan: the action contract
+    # (Facades/ActionPhase.swift). `state` is the handle of a Button,
+    # IconButton or Toggle. `enable` turns pending/busy/success/error on for
+    # that control and returns 0 when the state carries no action phase;
+    # `finish` applies an outcome (`kind` is `UI::ActionOutcome#native_kind`,
+    # `message` may be NULL); `phase` reads the current phase (main thread).
+    # `retain` keeps a state alive while its action runs; balance it with
+    # `apsk_state_release`.
+    fun apsk_action_enable(state : Void*) : Int32
+    fun apsk_action_finish(state : Void*, kind : Int32, message : UInt8*)
+    # Shows *fraction* (0 to 1) of a long action as a progress bar under the
+    # control while it is busy.
+    # Puts a control rendered while its action runs straight into busy.
+    fun apsk_action_resume(state : Void*)
+    fun apsk_action_progress(state : Void*, fraction : Float64)
+    fun apsk_action_phase(state : Void*) : Int32
+    fun apsk_state_retain(state : Void*)
   end
 {% end %}

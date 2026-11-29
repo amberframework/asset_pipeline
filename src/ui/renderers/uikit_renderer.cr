@@ -3,9 +3,11 @@
 
 {% if flag?(:ios) %}
   require "../platform_visitor"
+  require "../native/main_thread"
   require "../native/native_handle"
   require "../native/native_view"
   require "../native/callback_registry"
+  require "../native/action_wiring"
   require "../native/swiftkit_bridge"
   require "../native/swiftkit_overrides"
   require "../design_tokens"
@@ -258,6 +260,7 @@
 
       # Convenience: visit a view and return its NativeView.
       def render(view : UI::View) : NativeView
+        UI::MainThread.assert!("UI::UIKit::Renderer#render")
         # Initialise the SwiftKit runtime and propagate the active brand
         # tint before traversing the tree. Mirrors the AppKit renderer's
         # cascade contract — see appkit_renderer.cr#render for the design
@@ -339,10 +342,7 @@
         UI::Native::Populator.populate_button(target_str, view, sender)
 
         # 2. Register the tap handler. Token 0 means "no callback wired."
-        action_token = 0_u64
-        if tap_handler = view.on_tap
-          action_token = UI::CallbackRegistry.register_action(&tap_handler)
-        end
+        action_token = UI::Native::ActionWiring.tap_token(view)
 
         # 3. Build the SwiftUI Button and hand the underlying UIView back.
         #    Use the reactive entry so Crystal-side property mutations on
@@ -363,6 +363,7 @@
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
+          UI::Native::ActionWiring.enable_phases(view, state_slot)
         end
 
         # 5. Force UIKit-side minimum_height / minimum_width constraints
@@ -665,12 +666,7 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_toggle(target_str, view, sender)
 
-        action_token = 0_u64
-        if change_handler = view.on_change
-          action_token = UI::CallbackRegistry.register_action_with_value do |v|
-            change_handler.call(v != 0.0)
-          end
-        end
+        action_token = UI::Native::ActionWiring.change_token(view)
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
@@ -682,6 +678,7 @@
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
+          UI::Native::ActionWiring.enable_phases(view, state_slot)
         end
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
@@ -1070,15 +1067,19 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_icon_button(target_str, view, sender)
 
-        action_token = 0_u64
-        if tap_handler = view.on_tap
-          action_token = UI::CallbackRegistry.register_action(&tap_handler)
-        end
+        action_token = UI::Native::ActionWiring.tap_token(view)
 
-        ptr = LibSwiftKitBridge.apsk_make_icon_button(
-          view.icon.to_unsafe, overrides_ptr, action_token,
+        state_slot = Pointer(Void).null.as(Void*)
+        state_box = pointerof(state_slot)
+        ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
+          view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
         handle = ObjC.owned(ptr, label: "UIHostingController[IconButton]")
+        unless state_slot.null?
+          handle.state_handle = state_slot
+          view.swiftkit_state_handle = state_slot
+          UI::Native::ActionWiring.enable_phases(view, state_slot)
+        end
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
         push_native(native)
@@ -2637,7 +2638,6 @@
         apply_common_properties(ptr, view)
         emit(ptr, "UIView[path]")
       end
-
 
       def visit(view : UI::MapView)
         span_delta = map_span_delta(view.zoom_level)
@@ -4227,14 +4227,14 @@
       # round 3.
       private def uikit_blur_effect_style_for_semantic(semantic : UI::DesignTokens::AppleSemantic) : Int64
         case semantic
-        in .menu?              then  6_i64 # UIBlurEffectStyleSystemUltraThinMaterial
-        in .popover?           then  8_i64 # UIBlurEffectStyleSystemMaterial
-        in .sidebar?           then  7_i64 # UIBlurEffectStyleSystemThinMaterial
-        in .sheet?             then  9_i64 # UIBlurEffectStyleSystemThickMaterial
+        in .menu?              then 6_i64  # UIBlurEffectStyleSystemUltraThinMaterial
+        in .popover?           then 8_i64  # UIBlurEffectStyleSystemMaterial
+        in .sidebar?           then 7_i64  # UIBlurEffectStyleSystemThinMaterial
+        in .sheet?             then 9_i64  # UIBlurEffectStyleSystemThickMaterial
         in .header_view?       then 10_i64 # UIBlurEffectStyleSystemChromeMaterial
-        in .window_background? then  8_i64 # UIBlurEffectStyleSystemMaterial (brief row 1)
+        in .window_background? then 8_i64  # UIBlurEffectStyleSystemMaterial (brief row 1)
         in .hud_window?        then 10_i64 # UIBlurEffectStyleSystemChromeMaterial
-        in .titlebar?          then  8_i64 # UIBlurEffectStyleSystemMaterial (brief row 1)
+        in .titlebar?          then 8_i64  # UIBlurEffectStyleSystemMaterial (brief row 1)
         in .system_resolved?   then -1_i64 # SENTINEL — caller must skip setEffect:
         end
       end

@@ -37,6 +37,11 @@ class RunTapLatencyLane
     "stall_count" => "main-thread stalls over 16 ms",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
     "collection_pause_p95_ms" => "collection pause, p95 (ms)",
+    "busy_within_120ms_percent" => "busy look committed within 120 ms of touch-up (% of taps)",
+    "busy_missing_taps" => "taps whose busy look never appeared",
+    "result_within_50ms_percent" => "result visible within 50 ms of the work finishing (% of taps)",
+    "extra_actions_started" => "second taps during busy that started an action",
+    "runs_completed" => "runs in a row that finished (no hang)",
   }.freeze
 
   def initialize(argv)
@@ -110,13 +115,18 @@ class RunTapLatencyLane
     summaries = {}
     probe_failures = []
     rows.each do |name, row|
-      summary, failure = run_row(name, row, out_dir)
+      summary, failure = run_repeated_row(name, row, out_dir)
       summaries[name] = summary if summary
       probe_failures << failure if failure
     end
     puts
     puts measurements_table(rows, summaries)
     puts
+    action_rows = rows.select { |name, _| summaries.dig(name, "work_starts").to_i > 0 }
+    unless action_rows.empty?
+      puts action_table(action_rows, summaries)
+      puts
+    end
     File.write(File.join(out_dir, "lane_summary.json"), JSON.pretty_generate(summaries))
     [summaries, probe_failures]
   end
@@ -151,13 +161,32 @@ class RunTapLatencyLane
       "PROBE_TAPS" => probe.fetch("taps").to_s,
       "PROBE_INTERVAL_MS" => probe.fetch("interval_ms").to_s,
       "PROBE_RETAIN" => probe.fetch("retain", 0).to_s,
+      "PROBE_SECOND_TAP_MS" => probe.fetch("second_tap_ms", 0).to_s,
+      "PROBE_HOLD_MS" => probe.fetch("hold_ms", 80).to_s,
       "PROBE_OUT" => row_out_dir,
     }
   end
 
+  # A row with `repeat: N` (the persist soak) runs N times in a row, each in
+  # its own folder, and stops at the first run that does not finish; its
+  # summary is the last run's, with `runs_completed` added. A baseline
+  # recording runs it once.
+  def run_repeated_row(name, row, out_dir)
+    return run_row(name, row, out_dir) unless row.key?("repeat")
+    repeat = @records_baseline ? 1 : row.fetch("repeat")
+    summary = nil
+    repeat.times do |run_index|
+      run_summary, failure = run_row(name, row, out_dir, File.join(name, format("run%02d", run_index + 1)))
+      return [nil, "#{failure} (run #{run_index + 1} of #{repeat}; #{run_index} in a row finished before it)"] if failure
+      summary = run_summary.merge("runs_completed" => run_index + 1)
+    end
+    [summary, nil]
+  end
+
   # Runs one probe under a deadline; a hung probe is sampled, then killed.
-  def run_row(name, row, out_dir)
-    row_out_dir = File.join(out_dir, name)
+  def run_row(name, row, out_dir, relative_dir = name)
+    row_out_dir = File.join(out_dir, relative_dir)
+    label = relative_dir
     FileUtils.rm_rf(row_out_dir) # never analyze a previous run's rows.txt
     FileUtils.mkdir_p(row_out_dir)
     env = probe_environment(row, row_out_dir)
@@ -168,16 +197,16 @@ class RunTapLatencyLane
     unless status
       system("/usr/bin/sample", pid.to_s, "2", "-file", File.join(row_out_dir, "hang_sample.txt"), out: File::NULL, err: File::NULL)
       stop_process(pid)
-      puts format("%-16s killed after %.0f s (hang sample in %s)", name, budget, row_out_dir)
-      return [nil, "#{name}: no exit within #{budget.round} s"]
+      puts format("%-16s killed after %.0f s (hang sample in %s)", label, budget, row_out_dir)
+      return [nil, "#{label}: no exit within #{budget.round} s"]
     end
     unless status.success? && File.exist?(File.join(row_out_dir, "rows.txt"))
-      puts format("%-16s exit %s", name, status.exitstatus.inspect)
-      return [nil, "#{name}: exit #{status.exitstatus.inspect}, see #{row_out_dir}/stderr.txt"]
+      puts format("%-16s exit %s", label, status.exitstatus.inspect)
+      return [nil, "#{label}: exit #{status.exitstatus.inspect}, see #{row_out_dir}/stderr.txt"]
     end
     analysis = TapLatencyAnalysis.new(row_out_dir, name)
     analysis.write_files
-    puts format("%-16s %3d taps in %.1f s", name, analysis.summary["taps"], Time.now - started)
+    puts format("%-16s %3d taps in %.1f s", label, analysis.summary["taps"], Time.now - started)
     [analysis.summary, nil]
   end
 
@@ -238,6 +267,32 @@ class RunTapLatencyLane
     lines.join("\n")
   end
   
+  # The gates that apply to a row: every gate, less the ones whose `rows:`
+  # list leaves it out (the action gates apply to the action rows only).
+  def gates_for_row(name)
+    @thresholds.fetch("gates").select { |_metric, rule| rule["rows"].nil? || rule["rows"].include?(name) }
+  end
+
+  # Rows whose button runs an `action:` off the main thread: the busy look
+  # after touch-up and the result after the work, times in ms, p50 / p95 / max.
+  def action_table(rows, summaries)
+    header = ["Row (taps)", "Busy look after touch-up", "Busy within 120 ms", "Busy after mouse-up dispatch",
+              "Result after the work finished", "Result within 50 ms", "Actions started", "Main-thread stalls > 16 ms"]
+    lines = ["| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
+    rows.each do |name, row|
+      summary = summaries[name]
+      taps = summary["taps"]
+      cells = [
+        "#{name}: #{row["description"]} (#{taps})", triple(summary["busy_after_up_ms"]),
+        "#{summary["busy_within_120ms_taps"]} of #{taps}", triple(summary["busy_after_up_dispatch_ms"]),
+        triple(summary["result_after_work_ms"]), "#{summary["result_within_50ms_taps"]} of #{taps}",
+        summary["work_starts"], summary["stall_count"],
+      ]
+      lines << "| #{cells.join(" | ")} |"
+    end
+    lines.join("\n")
+  end
+
   def baseline
     @baseline ||= File.exist?(@baseline_path) ? JSON.parse(File.read(@baseline_path)) : { "rows" => {} }
   end
@@ -252,7 +307,6 @@ class RunTapLatencyLane
   #                with the row's baseline + tolerance, so a slower tap fails
   #                even when the row meets the contract
   def evaluate_gates(rows, summaries)
-    gates = @thresholds.fetch("gates")
     tolerances = @thresholds.fetch("tolerance")
     rows.flat_map do |name, row|
       summary = summaries[name] or next []
@@ -263,7 +317,22 @@ class RunTapLatencyLane
       taps_result = { row: name, gate: "taps_analyzed", limit: planned_taps, measured: summary["taps"], higher_is_better: true,
                       status: summary["taps"] >= planned_taps ? "PASS" : "FAIL",
                       reason: "only #{summary["taps"]} of #{planned_taps} planned taps reached the handler" }
-      [taps_result] + gates.map do |metric, rule|
+      row_results = [taps_result]
+      second_tap_ms = row.fetch("probe").fetch("second_tap_ms", 0)
+      if second_tap_ms > 0
+        # Each cycle clicks twice (clicks 1 and 2, 3 and 4, ...); only its
+        # first click may start an action. Counted per click, so a lost first
+        # click cannot hide a second click that started work.
+        extra = summary.fetch("clicks_that_started_work", []).count(&:even?)
+        row_results << { row: name, gate: "extra_actions_started", limit: 0, measured: extra, higher_is_better: false,
+                         status: extra.zero? ? "PASS" : "FAIL", reason: "#{extra} second taps started a second action" }
+      end
+      if (repeat = row["repeat"]) && !@records_baseline
+        completed = summary.fetch("runs_completed", 0)
+        row_results << { row: name, gate: "runs_completed", limit: repeat, measured: completed, higher_is_better: true,
+                         status: completed >= repeat ? "PASS" : "FAIL", reason: "only #{completed} of #{repeat} runs finished" }
+      end
+      row_results + gates_for_row(name).map do |metric, rule|
         measured = summary.fetch(metric)
         if rule["regression"]
           next evaluate_regression(name, metric, measured, tolerances.fetch(metric), known_failures)
@@ -352,10 +421,9 @@ class RunTapLatencyLane
   # Per row and gate, the worst value across the given runs.
   def write_baseline(list_of_summaries, path)
     compiler = ENV.fetch("LATENCY_CRYSTAL", "crystal-alpha")
-    gates = @thresholds.fetch("gates")
     row_names = list_of_summaries.map(&:keys).flatten.uniq
     rows = row_names.map do |name|
-      values = gates.map do |metric, rule|
+      values = gates_for_row(name).map do |metric, rule|
         measured = list_of_summaries.map { |summaries| summaries.dig(name, metric) }.compact
         [metric, rule.key?("at_least") ? measured.min : measured.max]
       end

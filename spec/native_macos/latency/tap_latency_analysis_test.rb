@@ -82,6 +82,64 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 0, summary["pressed_on_glass_within_16ms_taps"]
   end
 
+  # An action row: no main-thread handler marks; the worker's work starts
+  # 1 ms after mouse-up dispatch and runs `work_ms`; busy shows `busy_ms`
+  # after the mouse-up post and the result label `result_ms` after the work.
+  def build_action_rows(tap_count, busy_ms: 101, result_ms: 3, work_ms: 1_000, skip_busy: [])
+    rows = []
+    tap_count.times do |index|
+      base = 1_000 * MS + index * 2_000 * MS
+      down = base + 1 * MS
+      rows << [ANALYSIS::MOUSE_DOWN_POSTED, base, 0] << [ANALYSIS::MOUSE_DOWN_DISPATCHED, down, 0]
+      rows << [ANALYSIS::ITER_START, down, 0] << [ANALYSIS::ITER_END, down + 1 * MS, 0] << [ANALYSIS::PRESS_PIXELS, down + 4 * MS, 0]
+      up_posted = base + 80 * MS
+      up = up_posted + 1 * MS
+      rows << [ANALYSIS::MOUSE_UP_POSTED, up_posted, 0] << [ANALYSIS::MOUSE_UP_DISPATCHED, up, 0]
+      rows << [ANALYSIS::BUSY_PIXELS, up_posted + busy_ms * MS, 0] unless skip_busy.include?(index)
+      work_end = up + (1 + work_ms) * MS
+      rows << [ANALYSIS::WORK_START, up + 1 * MS, 0] << [ANALYSIS::WORK_END, work_end, 0]
+      rows << [ANALYSIS::RESULT_PIXELS, work_end + result_ms * MS, 0]
+    end
+    rows
+  end
+
+  def test_an_action_row_measures_busy_and_result
+    summary = analyze(build_action_rows(20))
+    assert_equal 20, summary["taps"]
+    assert_equal 20, summary["work_starts"]
+    assert_equal 100.0, summary["busy_within_120ms_percent"]
+    assert_equal 0, summary["busy_missing_taps"]
+    assert_equal 101.0, summary["busy_after_up_ms"]["p95"]
+    assert_equal 100.0, summary["result_within_50ms_percent"]
+    assert_equal 3.0, summary["result_after_work_ms"]["p95"]
+  end
+
+  def test_a_late_or_missing_busy_look_fails_the_share
+    summary = analyze(build_action_rows(10, busy_ms: 125))
+    assert_equal 0.0, summary["busy_within_120ms_percent"]
+    summary = analyze(build_action_rows(10, skip_busy: [2]))
+    assert_equal 1, summary["busy_missing_taps"]
+    assert_equal 90.0, summary["busy_within_120ms_percent"]
+  end
+
+  def test_a_slow_result_fails_the_share
+    assert_equal 0.0, analyze(build_action_rows(5, result_ms: 51))["result_within_50ms_percent"]
+  end
+
+  def test_start_up_passes_before_the_first_click_are_not_stalls
+    start_up = [[ANALYSIS::ITER_START, 100 * MS, 0], [ANALYSIS::ITER_END, 140 * MS, 0]]
+    during = [[ANALYSIS::ITER_START, 1_050 * MS, 0], [ANALYSIS::ITER_END, 1_080 * MS, 0]]
+    assert_equal 0, analyze(build_rows(4, extra_rows: start_up))["stall_count"]
+    assert_equal 1, analyze(build_rows(4, extra_rows: during))["stall_count"]
+  end
+
+  def test_a_frame_is_dropped_when_one_pass_covers_a_whole_refresh
+    # Ticks every 16 ms from the click post; a pass from 20 to 60 ms covers
+    # the refresh intervals 32-48 (ticks 32, 48 inside: one whole interval).
+    pass = [[ANALYSIS::ITER_START, 1_020 * MS, 0], [ANALYSIS::ITER_END, 1_060 * MS, 0]]
+    assert_equal 1, analyze(build_rows(1, extra_rows: pass))["dropped_frames"]
+  end
+
   def test_a_half_written_row_is_ignored
     summary = analyze(build_rows(4, extra_rows: [[ANALYSIS::GC_START, 0, 0], [ANALYSIS::GC_END, 1_500 * MS, 0]]))
     assert_equal 0, summary["gc_collections"]
@@ -165,5 +223,51 @@ class TapLatencyGateTest < Minitest::Test
 
   def test_a_regression_gate_without_a_baseline_fails
     assert_equal "FAIL", statuses(lane({ "r" => {} }), summary)["pressed_from_dispatch_p95_ms"]
+  end
+end
+
+class TapLatencyActionGateTest < Minitest::Test
+  def lane
+    lane = RunTapLatencyLane.allocate
+    lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
+    lane.instance_variable_set(:@baseline, { "rows" => {} })
+    lane
+  end
+
+  def statuses(name, row, summary)
+    lane.send(:evaluate_gates, { name => row }, { name => summary }).to_h { |result| [result[:gate], result[:status]] }
+  end
+
+  def action_summary(overrides = {})
+    { "taps" => 20, "busy_within_120ms_percent" => 100.0, "busy_missing_taps" => 0, "result_within_50ms_percent" => 100.0 }.merge(overrides)
+  end
+
+  def test_action_gates_apply_to_action_rows_only
+    gates = lane.send(:gates_for_row, "slow").keys
+    assert_includes gates, "busy_within_120ms_percent"
+    refute_includes lane.send(:gates_for_row, "press").keys, "busy_within_120ms_percent"
+  end
+
+  def test_a_second_tap_that_starts_an_action_fails
+    row = { "probe" => { "taps" => 20, "second_tap_ms" => 400 }, "known_failures" => [] }
+    gates = lane.send(:gates_for_row, "double_tap")
+    summaries = lambda do |clicks|
+      action_summary("taps" => clicks.size).merge(gates.keys.to_h { |gate| [gate, 0] })
+        .merge(action_summary("taps" => clicks.size, "clicks_that_started_work" => clicks))
+    end
+    status = ->(clicks) { lane.send(:evaluate_gates, { "double_tap" => row }, { "double_tap" => summaries.(clicks) }).find { |entry| entry[:gate] == "extra_actions_started" }[:status] }
+    first_clicks = (1..39).step(2).to_a
+    assert_equal "PASS", status.(first_clicks)
+    assert_equal "FAIL", status.(first_clicks + [4])
+    # A lost first click and a second click that started work still fail.
+    assert_equal "FAIL", status.(first_clicks - [3] + [4])
+  end
+
+  def test_a_soak_row_needs_every_run
+    row = { "probe" => { "taps" => 20 }, "repeat" => 20, "known_failures" => [] }
+    gates = lane.send(:gates_for_row, "persist")
+    summary = gates.keys.to_h { |gate| [gate, 0] }.merge("taps" => 20, "runs_completed" => 19)
+    result = lane.send(:evaluate_gates, { "persist" => row }, { "persist" => summary })
+    assert_equal "FAIL", result.find { |entry| entry[:gate] == "runs_completed" }[:status]
   end
 end

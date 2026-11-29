@@ -79,6 +79,10 @@ private struct ToggleHost: View {
     let actionToken: UInt64
 
     var body: some View {
+        APSKToggleActionPhase(actionPhase: storage.actionPhase, name: overrides.apskAccessibilityLabel ?? label) { toggleBody }
+    }
+
+    private var toggleBody: AnyView {
         #if canImport(UIKit)
         // ----- iOS path: UIViewRepresentable wrapping UISwitch -----
         var content: AnyView = AnyView(
@@ -106,6 +110,12 @@ private struct ToggleHost: View {
                 .onChange(of: storage.value) { newValue in
                     if storage.suppressNextFire {
                         storage.suppressNextFire = false
+                        return
+                    }
+                    // One action at a time: a flip while the last one is
+                    // pending or busy is put back without telling Crystal.
+                    guard storage.actionPhase.begin() else {
+                        storage.setProgrammatically(!newValue)
                         return
                     }
                     CallbackBridge.fire(
@@ -219,6 +229,10 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
             // here. The equality check in `updateUIView` is what
             // prevents the Crystal→storage→updateUIView→UISwitch.setOn
             // loop from re-firing this callback.
+            guard storage.actionPhase.begin() else {
+                sender.setOn(storage.value, animated: true)
+                return
+            }
             storage.value = sender.isOn
             CallbackBridge.fire(
                 token: actionToken,
@@ -228,3 +242,36 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
     }
 }
 #endif
+
+/// A toggle running an action: a small spinner in a slot beside it while
+/// busy (the slot is there in every phase, so the toggle keeps its size),
+/// and the shared busy and error treatment (ActionPhase.swift). A toggle
+/// without an action renders exactly as before.
+private struct APSKToggleActionPhase<Content: View>: View {
+    @ObservedObject var actionPhase: APSKActionPhaseState
+    let name: String
+    let content: Content
+
+    init(actionPhase: APSKActionPhaseState, name: String, @ViewBuilder content: () -> Content) {
+        self.actionPhase = actionPhase
+        self.name = name
+        self.content = content()
+    }
+
+    var body: some View {
+        if actionPhase.runsActions {
+            HStack(spacing: 6) {
+                content
+                ZStack {
+                    if actionPhase.phase == .busy {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                    }
+                }
+                .frame(width: 16, height: 16)
+            }
+            .apskActionPhase(actionPhase, name: name.isEmpty ? nil : name)
+        } else {
+            content
+        }
+    }
+}

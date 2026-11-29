@@ -58,6 +58,11 @@ void ap_app_host_log_failure(const char *message) {
     NSLog(@"UI::App.run: %s", message ? message : "(no message)");
 }
 
+// A line for the platform log from any thread (UI::PlatformLog).
+void ap_ui_log(const char *message) {
+    NSLog(@"%s", message ? message : "(no message)");
+}
+
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>

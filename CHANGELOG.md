@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **Native controls answer a tap at once and run real work off the main
+  thread.** `UI::Button`, `UI::IconButton` and `UI::Toggle` take an
+  `action:` (a `UI::Action`, whose `perform` runs in the new `ui-work`
+  execution context, `UI::ActionWorkers`); `UI::Form#submit_button` copies
+  the typed values on the main thread and submits them the same way. The
+  SwiftUI facades own the phases after touch-up (`Facades/ActionPhase.swift`):
+  pending at once (further taps are dropped), busy about 100 ms after
+  touch-up (an 80 ms timer, then SwiftUI's next frame; a spinner in place
+  of the label, the control keeps its size and is disabled, VoiceOver hears
+  "Busy"), then the outcome the action returns
+  (`UI::ActionOutcome::Success` shows a check mark, `::Failure` shows its
+  message under the control, `::Changed` runs its main-thread patch). A long
+  action can call `report_progress(fraction)` from `perform`; the control
+  then shows a thin progress bar along its bottom edge while busy.
+  `UI::Toggle` takes an `action_builder:` that builds the action from the
+  new value. `UI::MainQueue.post` hands work from any thread back to the
+  main thread (libdispatch on macOS and iOS, drained by the `UI::App.run`
+  run loop), and `UI::App.run` gives the default context's ready fibers
+  (the `Log` writer, plain `spawn`s) a turn at the end of every run-loop
+  pass (`UI::MainQueue.install_run_loop_turns`).
+  `on_tap` and `on_change` keep working for instant main-thread changes.
+- **The main fiber stays on the main thread.** `UI::MainThread`
+  (`src/ui/native/main_thread.cr`) keeps the main thread's scheduler out of
+  Crystal's syscall handoff, so a blocking call on the main thread no longer
+  moves the main fiber to a pool thread (crimson-knight/crystal#118), and
+  native entry points raise `UI::MainThread::OffMainThreadError` off the main
+  thread.
+- **The tap-latency lane measures the busy and result looks.** New rows
+  `slow` (a 1 s `action:`), `slow_failure`, `double_tap` and `persist` (20
+  runs in a row), with gates for busy within 120 ms of touch-up, the result
+  within 50 ms of the work, and no second action from a tap while busy. The
+  probe's display link moved to its own thread: on the main run loop it held
+  every click until the next frame, the 0 to 17 ms "click waits for the
+  app" the phase 0 baseline carried.
+
 - **The Apple bridge carries its own link requirements.** `objc_bridge.m` is
   split by framework into the core views plus `objc_bridge_web_view.m`
   (WebKit), `_map_view` (MapKit, CoreLocation), `_video_player` (AVKit,

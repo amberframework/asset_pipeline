@@ -637,6 +637,18 @@ void *apsk_make_icon_button(const char *icon, void *overrides,
         cls, sel, apsk_nsstring(icon), (id)overrides, action_token);
 }
 
+// Reactive icon button: `out_state` receives a +1 retained APSKButtonState
+// (its action phase backs `UI::IconButton` with an `action:`).
+void *apsk_make_icon_button_reactive(const char *icon, void *overrides,
+                                     unsigned long long action_token,
+                                     void **out_state) {
+    Class cls = objc_getClass("APSKIconButtonFacade");
+    if (cls == nil) return NULL;
+    SEL sel = sel_registerName("makeReactiveIconButtonWithIcon:overrides:actionToken:outState:");
+    return ((id (*)(Class, SEL, id, id, unsigned long long, void **))objc_msgSend)(
+        cls, sel, apsk_nsstring(icon), (id)overrides, action_token, out_state);
+}
+
 void *apsk_make_divider(void *overrides) {
     Class cls = objc_getClass("APSKDividerFacade");
     if (cls == nil) return NULL;
