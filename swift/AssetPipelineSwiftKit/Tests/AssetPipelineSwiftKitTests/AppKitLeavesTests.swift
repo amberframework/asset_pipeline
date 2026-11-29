@@ -288,6 +288,52 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(field.frame.height, 20)
     }
 
+    private func row(of fields: [NSTextField], width: CGFloat) -> NSStackView {
+        let row = NSStackView(views: fields)
+        row.orientation = .horizontal
+        row.alignment = .top
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 300))
+        column.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            column.widthAnchor.constraint(equalToConstant: width),
+            row.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            row.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        return row
+    }
+
+    func testTwoLongLabelsInATooNarrowRowBothStayReadable() {
+        let text = "A long label with enough words to wrap across several lines in a narrow row"
+        let (first, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let (second, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let row = row(of: [first, second], width: 400)
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        XCTAssertGreaterThanOrEqual(first.frame.width, 40)
+        XCTAssertGreaterThanOrEqual(second.frame.width, 40)
+        XCTAssertLessThanOrEqual(first.frame.maxX, second.frame.minX)
+    }
+
+    func testAOneLineLabelBesideAWrappingLabelLeavesItAWord() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let (single, _) = APSKAppKitLabel.make(text: String(repeating: "A one-line label that is far too long. ", count: 3), overrides: oneLine)
+        let (wrapping, state) = APSKAppKitLabel.make(text: "Wrapping words beside it", overrides: LabelOverrides())
+        let row = row(of: [single, wrapping], width: 400)
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        let word = NSTextFieldCell(textCell: "Wrapping")
+        word.font = wrapping.font
+        XCTAssertGreaterThanOrEqual(wrapping.frame.width + 0.5, word.cellSize.width)
+        // The minimum follows new text.
+        state.apskSetText("Extraordinarily")
+        row.superview?.layoutSubtreeIfNeeded()
+        word.stringValue = "Extraordinarily"
+        XCTAssertGreaterThanOrEqual(wrapping.frame.width + 0.5, word.cellSize.width)
+    }
+
     func testOnlyAppKitControlsCountAsLeaves() {
         let (field, _) = APSKAppKitLabel.make(text: "Leaf", overrides: LabelOverrides())
         XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(field).toOpaque()), 1)
