@@ -7,6 +7,17 @@ import AppKit
 import XCTest
 @testable import AssetPipelineSwiftKit
 
+private func pumpMainRunloop(_ seconds: TimeInterval) {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+    }
+}
+
+private func isHosting(_ view: NSView) -> Bool {
+    String(describing: type(of: view)).contains("HostingView")
+}
+
 final class AppKitLeavesTests: XCTestCase {
 
     // MARK: - Label
@@ -90,6 +101,121 @@ final class AppKitLeavesTests: XCTestCase {
         let pointer = "Hosted".withCString { apskMakeAppKitLabel($0, Unmanaged.passUnretained(padded).toOpaque(), &state) }
         let hosted = Unmanaged<NSView>.fromOpaque(pointer).takeRetainedValue()
         XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(hosted).toOpaque()), 0)
+        if let state { Unmanaged<AnyObject>.fromOpaque(state).release() }
+    }
+
+    // MARK: - Button
+
+    func testCachedButtonSizeMatchesAppKit() {
+        for title in ["Edit 1", "Save draft", "W", "Edit 39", "A much longer button title"] {
+            let (view, _) = APSKAppKitButtonFactory.make(label: title, overrides: ButtonOverrides(), actionToken: 0)
+            let stock = NSButton(frame: .zero)
+            stock.bezelStyle = .push
+            stock.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            stock.title = title
+            XCTAssertEqual(view.button.intrinsicContentSize, stock.intrinsicContentSize, "title \(title)")
+            XCTAssertEqual(view.intrinsicContentSize, stock.intrinsicContentSize, "title \(title)")
+        }
+    }
+
+    func testProminentDestructiveOrColoredButtonsKeepSwiftUI() {
+        let prominent = ButtonOverrides()
+        prominent.style = "prominent"
+        XCTAssertFalse(APSKAppKitButtonFactory.supports(prominent))
+        let destructive = ButtonOverrides()
+        destructive.role = "destructive"
+        XCTAssertFalse(APSKAppKitButtonFactory.supports(destructive))
+        let colored = ButtonOverrides()
+        colored.backgroundColor = .blue
+        XCTAssertFalse(APSKAppKitButtonFactory.supports(colored))
+        let borderless = ButtonOverrides()
+        borderless.style = "borderless"
+        XCTAssertTrue(APSKAppKitButtonFactory.supports(borderless))
+    }
+
+    func testButtonSettersRetitleAndDisable() {
+        let (view, state) = APSKAppKitButtonFactory.make(label: "Save", overrides: ButtonOverrides(), actionToken: 0)
+        state.apskSetLabel("Saved")
+        XCTAssertEqual(view.button.title, "Saved")
+        state.apskSetDisabled(true)
+        XCTAssertFalse(view.button.isEnabled)
+        state.apskSetDisabled(false)
+        XCTAssertTrue(view.button.isEnabled)
+    }
+
+    func testBusyCoversTheTitleKeepsTheSizeAndDisables() {
+        let (view, state) = APSKAppKitButtonFactory.make(label: "Save draft", overrides: ButtonOverrides(), actionToken: 0)
+        let size = view.intrinsicContentSize
+        state.actionPhase.runsActions = true
+        XCTAssertTrue(state.actionPhase.begin())
+        pumpMainRunloop(0.15)
+        XCTAssertEqual(state.actionPhase.phase, .busy)
+        XCTAssertEqual(view.button.title, "")
+        XCTAssertFalse(view.button.isEnabled)
+        XCTAssertEqual(view.intrinsicContentSize, size)
+        XCTAssertEqual(view.button.accessibilityLabel(), "Save draft, busy")
+    }
+
+    func testErrorBringsTheTitleBackAndShowsTheMessageUnderTheButton() {
+        let (view, state) = APSKAppKitButtonFactory.make(label: "Save draft", overrides: ButtonOverrides(), actionToken: 0)
+        let size = view.intrinsicContentSize
+        state.actionPhase.runsActions = true
+        XCTAssertTrue(state.actionPhase.begin())
+        state.actionPhase.finish(.failure, message: "Could not save")
+        XCTAssertEqual(view.button.title, "Save draft")
+        XCTAssertTrue(view.button.isEnabled)
+        XCTAssertFalse(view.look.errorLine.isHidden)
+        XCTAssertEqual(view.look.errorLine.text, "Could not save")
+        XCTAssertGreaterThan(view.intrinsicContentSize.height, size.height)
+    }
+
+    // MARK: - Toggle
+
+    func testDefaultToggleIsAnAppKitSwitchAndTakesValues() {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let control = view.control as? NSSwitch
+        XCTAssertNotNil(control)
+        XCTAssertEqual(control?.state, .on)
+        state.apskSetValueProgrammatically(false)
+        XCTAssertEqual(control?.state, .off)
+    }
+
+    func testCheckboxStyleIsAnAppKitCheckbox() {
+        let overrides = ToggleOverrides()
+        overrides.toggleStyle = "checkbox"
+        let (view, _) = APSKAppKitToggleFactory.make(label: "Remember", isOn: false, overrides: overrides, actionToken: 0)
+        XCTAssertFalse(view.control is NSSwitch)
+        XCTAssertTrue(view.control is NSButton)
+    }
+
+    func testToggleWithAButtonStyleOrTintKeepsSwiftUI() {
+        let button = ToggleOverrides()
+        button.toggleStyle = "button"
+        XCTAssertFalse(APSKAppKitToggleFactory.supports(button))
+        let tinted = ToggleOverrides()
+        tinted.foregroundColor = .green
+        XCTAssertFalse(APSKAppKitToggleFactory.supports(tinted))
+    }
+
+    func testAFlipWhileBusyIsPutBack() {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        let control = view.control as! NSSwitch
+        state.actionPhase.runsActions = true
+        control.state = .on
+        view.flipped(control)
+        XCTAssertEqual(state.actionPhase.phase, .pending)
+        control.state = .off
+        view.flipped(control)
+        XCTAssertEqual(control.state, .on)
+    }
+
+    func testMakeEntryPointsFallBackToTheSwiftUIFacade() {
+        let overrides = ButtonOverrides()
+        overrides.style = "prominent"
+        var state: UnsafeMutableRawPointer? = nil
+        let pointer = "Go".withCString { apskMakeAppKitButton($0, Unmanaged.passUnretained(overrides).toOpaque(), 0, &state) }
+        let view = Unmanaged<NSView>.fromOpaque(pointer).takeRetainedValue()
+        XCTAssertTrue(isHosting(view))
         if let state { Unmanaged<AnyObject>.fromOpaque(state).release() }
     }
 }

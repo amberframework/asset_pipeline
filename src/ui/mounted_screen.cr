@@ -410,6 +410,9 @@
         changed_foreground = view.foreground_color != previous.foreground_color
         changed_radius = view.corner_radius != previous.corner_radius
         return keep_state(previous, view) unless changed_label || changed_disabled || changed_background || changed_foreground || changed_radius
+        # A plain AppKit button has no color or corner radius of its own;
+        # mounted again, the button gets the SwiftUI facade that draws them.
+        return false if (changed_background || changed_foreground || changed_radius) && appkit_leaf?(native)
         view.adopt_native_state_from(previous)
         # Each setter sends its value to the mounted native state.
         view.label = view.label if changed_label
@@ -493,6 +496,16 @@
           end
         end
         view.text
+      end
+
+      # Whether *native* is a plain AppKit control (phase 3 of the view-layer
+      # plan) rather than a SwiftUI hosting view.
+      private def appkit_leaf?(native : NativeView) : Bool
+        {% if flag?(:macos) %}
+          LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!) == 1
+        {% else %}
+          false
+        {% end %}
       end
 
       private def keep_state(previous : View, view : View) : Bool

@@ -23,17 +23,6 @@
 import AppKit
 import Foundation
 
-/// A label state whose text Crystal can set (`apsk_label_set_text`).
-public protocol APSKTextCarrier: AnyObject {
-    func apskSetText(_ text: String)
-}
-
-extension APSKLabelState: APSKTextCarrier {
-    public func apskSetText(_ newText: String) {
-        if text != newText { text = newText }
-    }
-}
-
 /// The AppKit label's reactive state: holds the text field weakly (the
 /// view tree owns it) and the attributes a text change must keep.
 @objc(APSKAppKitLabelState)
@@ -192,6 +181,6 @@ public func apskMakeAppKitLabel(
 @_cdecl("apsk_view_is_appkit_leaf")
 public func apskViewIsAppKitLeaf(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
-    return view is NSTextField ? 1 : 0
+    return (view is NSTextField || view is APSKAppKitButtonView || view is APSKAppKitToggleView) ? 1 : 0
 }
 #endif

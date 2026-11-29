@@ -1,0 +1,163 @@
+// AppKitActionLook — the action contract (ActionPhase.swift) drawn with
+// AppKit views, for the plain AppKit button and switch (phase 3 of the
+// view-layer plan).
+//
+// The phases, their timer and their announcements stay in
+// `APSKActionPhaseState`; this file only draws them, as the SwiftUI
+// facades do:
+//
+//   busy     a small spinner over the control's title (the title keeps its
+//            width, drawn clear), the control disabled, "<name>, busy" as
+//            its accessibility label; a thin bar along the bottom edge when
+//            the action reports progress
+//   success  a check mark over the title for a moment
+//   error    the title back, and the message under the control in red
+//            with an exclamation mark, the control enabled again
+//
+// Main thread only.
+
+#if os(macOS)
+import AppKit
+import Combine
+import Foundation
+
+/// The error line under a control: an SF Symbol and the message, in the
+/// caption font and the system red, as the SwiftUI facades draw it.
+final class APSKAppKitErrorLine: NSView {
+    private let icon = NSImageView()
+    private let message = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: .zero)
+        let font = NSFont.preferredFont(forTextStyle: .caption1)
+        let configuration = NSImage.SymbolConfiguration(pointSize: font.pointSize, weight: .regular)
+        icon.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        icon.contentTintColor = .systemRed
+        message.font = font
+        message.textColor = .systemRed
+        message.setAccessibilityRole(.staticText)
+        addSubview(icon)
+        addSubview(message)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    var text: String {
+        get { message.stringValue }
+        set { message.stringValue = newValue }
+    }
+
+    override var isFlipped: Bool { true }
+
+    override var intrinsicContentSize: NSSize {
+        guard !isHidden else { return .zero }
+        let iconSize = icon.intrinsicContentSize
+        let textSize = message.intrinsicContentSize
+        return NSSize(width: iconSize.width + 4 + textSize.width, height: max(iconSize.height, textSize.height))
+    }
+
+    override func layout() {
+        super.layout()
+        let iconSize = icon.intrinsicContentSize
+        let textSize = message.intrinsicContentSize
+        let height = bounds.height
+        icon.frame = NSRect(x: 0, y: (height - iconSize.height) / 2, width: iconSize.width, height: iconSize.height)
+        message.frame = NSRect(x: iconSize.width + 4, y: (height - textSize.height) / 2,
+                               width: max(bounds.width - iconSize.width - 4, 0), height: textSize.height)
+    }
+}
+
+/// Draws one control's action phase. The owner (button or toggle view)
+/// supplies the views and reacts to `onChange` to lay itself out again.
+final class APSKAppKitActionLook {
+    let actionPhase: APSKActionPhaseState
+    /// The spinner shown while busy (owned by the control's view).
+    let spinner: NSProgressIndicator = {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        spinner.setAccessibilityElement(false)
+        return spinner
+    }()
+    /// The check mark shown on success.
+    let checkMark: NSImageView = {
+        let view = NSImageView()
+        let configuration = NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .semibold)
+        view.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        view.contentTintColor = .labelColor
+        view.isHidden = true
+        view.setAccessibilityElement(false)
+        return view
+    }()
+    /// The progress bar along the control's bottom edge.
+    let progressBar: NSProgressIndicator = {
+        let bar = NSProgressIndicator()
+        bar.style = .bar
+        bar.controlSize = .mini
+        bar.isIndeterminate = false
+        bar.minValue = 0
+        bar.maxValue = 1
+        bar.isHidden = true
+        bar.setAccessibilityLabel("Progress")
+        return bar
+    }()
+    let errorLine = APSKAppKitErrorLine()
+
+    private(set) var phase: APSKActionPhaseKind = .idle
+    private(set) var message: String? = nil
+    private(set) var progress: Double? = nil
+    private(set) var runsActions = false
+    /// Called after any phase change, on the main thread.
+    var onChange: () -> Void = {}
+    private var subscriptions: [AnyCancellable] = []
+
+    init(_ actionPhase: APSKActionPhaseState) {
+        self.actionPhase = actionPhase
+        // `@Published` sends the new value before it is stored, so each
+        // sink keeps the value it was sent.
+        subscriptions.append(actionPhase.$phase.dropFirst().sink { [weak self] value in
+            self?.phase = value
+            self?.apply()
+        })
+        subscriptions.append(actionPhase.$message.dropFirst().sink { [weak self] value in
+            self?.message = value
+            self?.apply()
+        })
+        subscriptions.append(actionPhase.$progress.dropFirst().sink { [weak self] value in
+            self?.progress = value
+            self?.apply()
+        })
+        subscriptions.append(actionPhase.$runsActions.dropFirst().sink { [weak self] value in
+            self?.runsActions = value
+            self?.apply()
+        })
+    }
+
+    var isBusy: Bool { phase == .busy }
+    /// Busy and success cover the title.
+    var coversTitle: Bool { phase == .busy || phase == .success }
+    var showsError: Bool { phase == .error && message != nil }
+
+    private func apply() {
+        if isBusy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        checkMark.isHidden = phase != .success
+        if isBusy, let fraction = progress {
+            progressBar.doubleValue = fraction
+            progressBar.isHidden = false
+        } else {
+            progressBar.isHidden = true
+        }
+        errorLine.text = message ?? ""
+        let hidesError = !showsError
+        if errorLine.isHidden != hidesError {
+            errorLine.isHidden = hidesError
+            errorLine.invalidateIntrinsicContentSize()
+        }
+        onChange()
+    }
+}
+#endif
