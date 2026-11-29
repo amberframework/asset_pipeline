@@ -320,11 +320,6 @@
     fun apsk_action_finish(state : Void*, kind : Int32, message : UInt8*)
     # Shows *fraction* (0 to 1) of a long action as a progress bar under the
     # control while it is busy.
-    {% if flag?(:macos) %}
-      # Pins an action control's hosting view to its fitting size, so its
-      # busy and outcome looks never re-solve the window's constraints.
-      fun apsk_action_pin_size(state : Void*, hosting_view : Void*)
-    {% end %}
     # Puts a control rendered while its action runs straight into busy.
     fun apsk_action_resume(state : Void*)
     fun apsk_action_progress(state : Void*, fraction : Float64)

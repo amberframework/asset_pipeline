@@ -23,9 +23,6 @@
   (the `Log` writer, plain `spawn`s) a turn at the end of every run-loop
   pass (`UI::MainQueue.install_run_loop_turns`).
   `on_tap` and `on_change` keep working for instant main-thread changes.
-  On macOS an action control's hosting view is pinned to its fitting size:
-  a SwiftUI update inside a hosting view with sizing constraints re-solves
-  the whole window's constraints (25 to 30 ms on a 40-row screen).
 - **The main fiber stays on the main thread.** `UI::MainThread`
   (`src/ui/native/main_thread.cr`) keeps the main thread's scheduler out of
   Crystal's syscall handoff, so a blocking call on the main thread no longer
