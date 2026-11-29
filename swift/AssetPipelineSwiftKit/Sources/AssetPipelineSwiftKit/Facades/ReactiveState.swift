@@ -74,6 +74,10 @@ public final class APSKButtonState: NSObject, ObservableObject, APSKActionPhaseC
     // Todo editor disables Save while the title is whitespace-only).
     @Published public var isDisabled: Bool
 
+    // Phase 2 of the view-layer plan: the title, mutable through
+    // `apsk_button_set_label` so a patched screen updates it in place.
+    @Published public var label: String
+
     // Phase 1 of the view-layer plan: the action contract (pending, busy,
     // success, error; ActionPhase.swift). Its own ObservableObject, which the
     // host observes beside this one; dormant until `apsk_action_enable`.
@@ -83,12 +87,14 @@ public final class APSKButtonState: NSObject, ObservableObject, APSKActionPhaseC
         backgroundColor: APSKPlatformColor? = nil,
         foregroundColor: APSKPlatformColor? = nil,
         cornerRadius: NSNumber? = nil,
-        isDisabled: Bool = false
+        isDisabled: Bool = false,
+        label: String = ""
     ) {
         self.backgroundColor = backgroundColor
         self.foregroundColor = foregroundColor
         self.cornerRadius = cornerRadius
         self.isDisabled = isDisabled
+        self.label = label
         super.init()
     }
 }
@@ -230,6 +236,21 @@ public func apskButtonSetDisabled(
         .takeUnretainedValue()
     let newValue = (disabled != 0)
     apskMainAsync { state.isDisabled = newValue }
+}
+
+// Phase 2 of the view-layer plan: the button's title, so a patched screen
+// changes it without mounting the button again.
+@_cdecl("apsk_button_set_label")
+public func apskButtonSetLabel(
+    _ stateHandle: UnsafeMutableRawPointer,
+    _ cLabel: UnsafePointer<CChar>?
+) {
+    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
+        .takeUnretainedValue()
+    let newLabel = cLabel.map { String(cString: $0) } ?? ""
+    apskMainAsync {
+        if state.label != newLabel { state.label = newLabel }
+    }
 }
 
 @_cdecl("apsk_toggle_set_value")

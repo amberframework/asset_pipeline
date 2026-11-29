@@ -42,6 +42,9 @@ class RunTapLatencyLane
     "result_within_50ms_percent" => "result visible within 50 ms of the work finishing (% of taps)",
     "extra_actions_started" => "second taps during busy that started an action",
     "runs_completed" => "runs in a row that finished (no hang)",
+    "apply_p95_ms" => "main-thread time to apply a tap's change, p95 (ms)",
+    "view_on_glass_p95_ms" => "view after the tap on glass after touch-up, p95 (ms)",
+    "view_missing_taps" => "taps whose changed view never appeared",
   }.freeze
 
   def initialize(argv)
@@ -127,6 +130,11 @@ class RunTapLatencyLane
       puts action_table(action_rows, summaries)
       puts
     end
+    update_rows = rows.select { |name, _| summaries.dig(name, "view_on_glass_after_up_ms", "n").to_i > 0 }
+    unless update_rows.empty?
+      puts update_table(update_rows, summaries)
+      puts
+    end
     File.write(File.join(out_dir, "lane_summary.json"), JSON.pretty_generate(summaries))
     [summaries, probe_failures]
   end
@@ -163,6 +171,7 @@ class RunTapLatencyLane
       "PROBE_RETAIN" => probe.fetch("retain", 0).to_s,
       "PROBE_SECOND_TAP_MS" => probe.fetch("second_tap_ms", 0).to_s,
       "PROBE_HOLD_MS" => probe.fetch("hold_ms", 80).to_s,
+      "PROBE_CHANGED_ROWS" => probe.fetch("changed_rows", probe.fetch("rows")).to_s,
       "PROBE_OUT" => row_out_dir,
     }
   end
@@ -287,6 +296,26 @@ class RunTapLatencyLane
         "#{summary["busy_within_120ms_taps"]} of #{taps}", triple(summary["busy_after_up_dispatch_ms"]),
         triple(summary["result_after_work_ms"]), "#{summary["result_within_50ms_taps"]} of #{taps}",
         summary["work_starts"], summary["stall_count"],
+      ]
+      lines << "| #{cells.join(" | ")} |"
+    end
+    lines.join("\n")
+  end
+
+  # Rows whose tap changes the screen (phase 2, patch instead of rebuild):
+  # the changed view on glass after touch-up and the main-thread time to
+  # apply the change, in ms, p50 / p95 / max.
+  def update_table(rows, summaries)
+    header = ["Row (taps)", "View after the tap, on glass after touch-up", "On glass within 33 ms", "View never appeared",
+              "Main-thread time to apply the change", "Main-thread stalls > 16 ms"]
+    lines = ["| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
+    rows.each do |name, row|
+      summary = summaries[name]
+      taps = summary["taps"]
+      within = (summary["view_on_glass_within_33ms_percent"] * taps / 100.0).round
+      cells = [
+        "#{name}: #{row["description"]} (#{taps})", triple(summary["view_on_glass_after_up_ms"]),
+        "#{within} of #{taps}", summary["view_missing_taps"], triple(summary["apply_ms"]), summary["stall_count"],
       ]
       lines << "| #{cells.join(" | ")} |"
     end

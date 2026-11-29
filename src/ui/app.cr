@@ -83,6 +83,23 @@ module UI
       UI::AppHost.run(UI::AppHost.new(build_view, will_terminate), title, width, height)
     end
 
+    # Runs the view block given to `run` again and patches the window to
+    # match: only the native views whose inputs changed are touched
+    # (`UI::MountedScreen`), so call it after any state change, as often as
+    # it changes; an action's `UI::ActionOutcome::Changed` block, or its
+    # `on_outcome` hook, is the place for it. Views inside containers the
+    # patch does not descend into yet (navigation, tabs, forms) are mounted
+    # again, as a full rebuild would.
+    # Main thread (an `on_tap` block, or a block posted with
+    # `UI::MainQueue.post`). Returns what the patch changed, or nil when no
+    # window is up yet.
+    def self.update_view : UI::MountedScreen::PatchSummary?
+      {% unless flag?(:macos) || flag?(:ios) %}
+        {% raise "UI::App.update_view patches a native window: build with -Dmacos or an Apple target" %}
+      {% end %}
+      UI::AppHost.update_running_view
+    end
+
     # AppKit raises for a window size that is not finite, and clamps one that
     # is not positive, so a bad size fails here with its name and value.
     private def self.check_window_size(dimension : String, points : Float64) : Nil

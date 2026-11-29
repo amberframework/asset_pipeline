@@ -16,6 +16,7 @@ module UI
   # or an instant `on_tap` block on the main thread.
   class IconButton < View
     include RunsActions
+    include AnswersTaps
 
     # Icon name (SF Symbol on Apple, material icon on Android, icon class on web)
     property icon : String

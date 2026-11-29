@@ -57,6 +57,7 @@ module UI
   # prevent interaction.
   class Button < View
     include RunsActions
+    include AnswersTaps
 
     # HTML form-submission role for `UI::Button` on the web target.
     # Native renderers (AppKit / UIKit) ignore this property —
@@ -77,7 +78,19 @@ module UI
     end
 
     # The button's display label
-    property label : String
+    getter label : String
+
+    # Sets the label; on a rendered button the native title changes in
+    # place (reactive, no rebuild).
+    def label=(new_label : String) : String
+      @label = new_label
+      {% if flag?(:macos) || flag?(:ios) %}
+        if sh = @swiftkit_state_handle
+          LibSwiftKitBridge.apsk_button_set_label(sh, new_label.to_unsafe)
+        end
+      {% end %}
+      new_label
+    end
 
     # Font for the button label
     property font : Font = Font.new

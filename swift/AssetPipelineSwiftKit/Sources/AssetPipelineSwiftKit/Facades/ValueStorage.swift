@@ -25,6 +25,9 @@ final class BoolStorage: ObservableObject, APSKActionPhaseCarrier {
     /// while flagging the change so the facade's `.onChange` observer
     /// skips its callback fire.
     func setProgrammatically(_ newValue: Bool) {
+        // An equal value changes nothing, so `.onChange` would not run to
+        // clear the flag, and the person's next flip would be swallowed.
+        guard value != newValue else { return }
         suppressNextFire = true
         value = newValue
     }
@@ -50,6 +53,8 @@ final class DoubleStorage: ObservableObject {
         self.token = token
     }
     func setProgrammatically(_ newValue: Double) {
+        // As for BoolStorage: an equal value would leave the flag set.
+        guard value != newValue else { return }
         suppressNextFire = true
         value = newValue
     }

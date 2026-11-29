@@ -169,6 +169,34 @@ final class ReactiveStateTests: XCTestCase {
         XCTAssertEqual(storage.value, 0.75, accuracy: 0.001)
     }
 
+    // Phase 2 of the view-layer plan: a patched screen sets the title.
+    func testApskButtonSetLabelUpdatesField() {
+        let state = APSKButtonState(label: "Save")
+        let handle = Unmanaged.passRetained(state).toOpaque()
+        defer { apskStateRelease(handle) }
+
+        apskButtonSetLabel(handle, "Save draft")
+        pumpMainRunloop()
+        XCTAssertEqual(state.label, "Save draft")
+    }
+
+    // An equal programmatic value used to leave suppressNextFire set (no
+    // onChange runs to clear it), which swallowed the person's next flip.
+    func testSettingTheSameToggleValueLeavesTheNextFlipAlone() {
+        let storage = BoolStorage(initial: true, token: 0)
+        storage.setProgrammatically(true)
+        XCTAssertFalse(storage.suppressNextFire)
+        storage.setProgrammatically(false)
+        XCTAssertTrue(storage.suppressNextFire)
+        XCTAssertFalse(storage.value)
+    }
+
+    func testSettingTheSameSliderValueLeavesTheNextChangeAlone() {
+        let storage = DoubleStorage(initial: 0.5, token: 0)
+        storage.setProgrammatically(0.5)
+        XCTAssertFalse(storage.suppressNextFire)
+    }
+
     // MARK: - State release
 
     func testStateReleaseAcceptsNil() {

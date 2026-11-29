@@ -12,7 +12,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 
 | File | What it is |
 |---|---|
-| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer`, rebuilding the whole tree on each tap the way the sample hosts do. In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
+| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`): a tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
 | `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
@@ -25,14 +25,23 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | Row | Probe |
 |---|---|
 | `press` | handler does nothing, 40-row screen, 100 taps every 300 ms |
-| `rerender` | each tap rebuilds the 40-row screen, 30 taps every 600 ms |
-| `rerender_rapid` | the same, 40 taps every 350 ms: each press lands while the previous rebuild still holds the main thread |
+| `rerender` | each tap changes the counter and every row label of the 40-row screen, which is patched; 30 taps every 600 ms |
+| `rerender_rapid` | the same, 40 taps every 350 ms |
+| `rerender_one_row` | each tap changes the counter and one row of the 40-row screen (a typical tap), 30 taps every 600 ms |
+| `rerender_120`, `rerender_rapid_120`, `rerender_one_row_120` | the three rows above on the 120-row screen |
 | `slow` | the button's `action:` makes a 1 s blocking call on a `ui-work` thread; the outcome patches the label (no rebuild), 20 taps every 2 s |
 | `gc` | no rebuild; 230 MB retained and a background thread allocating, 100 taps every 300 ms |
 | `slow_failure` | the same action fails; the button shows the error, 10 taps every 2 s |
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
-| `persist` | each tap writes the app state to disk on the main thread, then rebuilds (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
+| `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
+
+The update rows (every `rerender*` row and `persist`) also print a third
+table: the view after the tap, on glass after touch-up (the display refresh
+after the first pass whose counter label changed, found by the label's
+picture as in the action rows), and the main-thread time to apply the
+change (the patch alone; building the view tree again is the app's own work
+and is reported as `build_ms` in `summary.json`).
 
 The action rows also print a second table: the busy look after touch-up, the
 result after the work finished, and how many actions started.
@@ -118,7 +127,10 @@ Three kinds of gate, in `thresholds.yml`:
 - **Action gates** (the rows listed under `rows:`): `busy_within_120ms_percent
   >= 100` (busy committed within 120 ms of the mouse-up post),
   `busy_missing_taps <= 0`, `result_within_50ms_percent >= 100` (the result
-  label changed within 50 ms of the work finishing). The lane adds two row
+  label changed within 50 ms of the work finishing).
+- **Update gates** (the update rows): `apply_p95_ms <= 4` (the patch's
+  main-thread time), `view_on_glass_p95_ms <= 33` (the view after the tap
+  on glass within two frames of touch-up) and `view_missing_taps <= 0`. The lane adds two row
   gates: `extra_actions_started <= 0` for a row with `second_tap_ms` (a tap
   while busy must not start a second action) and `runs_completed` for a row
   with `repeat:` (every run must finish; a hung run is sampled and killed).

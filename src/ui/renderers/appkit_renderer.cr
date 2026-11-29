@@ -242,6 +242,7 @@
         # cascade contract surfaced by the Architect handoff
         # `phase-03-stopped-early-2026-05-20.md`.
         ensure_swiftkit_runtime!
+        reset_traversal
 
         view.accept(self)
         nv = result
@@ -331,7 +332,8 @@
         #    APSKRuntime invokes `ap_swiftkit_invoke_action(token, 0.0)` on
         #    tap; the trampoline routes via `CallbackRegistry.invoke_swiftkit`
         #    back to the original Crystal Proc.
-        action_token = UI::Native::ActionWiring.tap_token(view)
+        control_binding = UI::Native::ActionWiring.tap_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
 
         # 3. Build the SwiftUI Button and hand the underlying NSView back.
         #    Reactive entry so Crystal-side property mutations (background,
@@ -355,7 +357,7 @@
           UI::Native::ActionWiring.enable_phases(view, state_slot)
         end
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
 
         push_native(native)
       end
@@ -609,11 +611,8 @@
         # wrapper captures the current FormState reference AND its
         # mount token at wire-time; stale callbacks (fired after
         # navigation away from this screen) are no-ops.
-        wrapped_handler = UI::FormStateRendererHook.wrap_text_handler(view)
-        action_token = 0_u64
-        if wrapped_handler
-          action_token = UI::CallbackRegistry.register_string(wrapped_handler)
-        end
+        control_binding = UI::Native::ActionWiring.text_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
 
         ptr = LibSwiftKitBridge.apsk_make_text_field(
           view.placeholder.to_unsafe, view.text.to_unsafe,
@@ -621,7 +620,7 @@
         )
         handle = ObjC.owned(ptr, label: "NSHostingView[TextField]")
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
         push_native(native)
       end
 
@@ -729,7 +728,8 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_toggle(target_str, view, sender)
 
-        action_token = UI::Native::ActionWiring.change_token(view)
+        control_binding = UI::Native::ActionWiring.change_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
@@ -744,7 +744,7 @@
           UI::Native::ActionWiring.enable_phases(view, state_slot)
         end
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
         push_native(native)
       end
 
@@ -1080,7 +1080,8 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_icon_button(target_str, view, sender)
 
-        action_token = UI::Native::ActionWiring.tap_token(view)
+        control_binding = UI::Native::ActionWiring.tap_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
@@ -1094,7 +1095,7 @@
           UI::Native::ActionWiring.enable_phases(view, state_slot)
         end
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
         push_native(native)
       end
 
@@ -4311,6 +4312,35 @@
         end
       end
 
+      # -----------------------------------------------------------------
+      # Patch primitives for `UI::MountedScreen` (phase 2 of the view-layer
+      # plan): mount one subtree on its own, and move native children of a
+      # stack (NSStackView) without rebuilding it.
+      # -----------------------------------------------------------------
+
+      # :nodoc:
+      # Renders *view* outside any container and returns its native view.
+      def render_subtree(view : UI::View) : NativeView
+        UI::MainThread.assert!("UI::AppKit::Renderer#render_subtree")
+        ensure_swiftkit_runtime!
+        render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+      end
+
+      # :nodoc:
+      # Puts *child* into the stack *container* at *index* (moving it when
+      # it is already there).
+      def insert_arranged_child(container : NativeView, child : NativeView, index : Int32) : Nil
+        LibObjCBridge.objc_send_id_long(container.handle.ptr!, sel("insertArrangedSubview:atIndex:"), child.handle.ptr!, index.to_i64)
+      end
+
+      # :nodoc:
+      # Takes *child* out of the stack *container* and out of the view tree.
+      def remove_arranged_child(container : NativeView, child : NativeView) : Nil
+        child_ptr = child.handle.ptr!
+        LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
+        LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
+      end
+
       # Push a container NativeView onto the nesting stack.
       private def push_stack(native : NativeView, is_nsstack : Bool) : Nil
         @stack.push(native)
@@ -4341,6 +4371,14 @@
       # to obtain the documentView NativeView pointer before wiring it with
       # setDocumentView:, avoiding the double-placement that occurs when both
       # addSubview: (via push_native) and setDocumentView: target the same view.
+      # Starts a render with an empty parent stack: a render that raised
+      # partway leaves its containers on it.
+      private def reset_traversal : Nil
+        @stack = [] of NativeView
+        @stack_is_nsstack = [] of Bool
+        @result = nil
+      end
+
       private def render_detached(view : UI::View) : NativeView?
         saved_stack = @stack.dup
         saved_is_nsstack = @stack_is_nsstack.dup
@@ -4349,11 +4387,12 @@
         @stack_is_nsstack = [] of Bool
         @result = nil
         view.accept(self)
-        detached = @result
-        @stack = saved_stack
-        @stack_is_nsstack = saved_is_nsstack
+        @result
+      ensure
+        # Also when the subtree raised, so the renderer can render again.
+        @stack = saved_stack || [] of NativeView
+        @stack_is_nsstack = saved_is_nsstack || [] of Bool
         @result = saved_result
-        detached
       end
 
       # Wrap a raw pointer in NativeHandle + NativeView and register it

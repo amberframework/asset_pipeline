@@ -45,6 +45,7 @@ module UI
     # (`on_change` is not called when this is set).
     property action_builder : Proc(Bool, Action)? = nil
 
+    @[RuntimeState]
     @value_before_action : Bool = false
 
     # Whether the toggle is non-interactive (grayed out).

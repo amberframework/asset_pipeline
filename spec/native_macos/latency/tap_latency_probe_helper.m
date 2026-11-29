@@ -270,6 +270,11 @@ void *probe_create_window(double w, double h) {
                                         backing:NSBackingStoreBuffered defer:NO];
   [g_win setTitle:@"latency-probe"];
   [g_win setReleasedWhenClosed:NO];
+  // The same full-screen content limits the app host sets (see
+  // ap_app_host_set_full_screen_limits in src/ui/native/app_host.m), so the
+  // probe window lays out the way an app window does.
+  [g_win setMinFullScreenContentSize:NSMakeSize(200, 150)];
+  [g_win setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
   [g_win makeKeyAndOrderFront:nil];
   [app activateIgnoringOtherApps:YES];
   return (__bridge void *)g_win;
@@ -308,16 +313,33 @@ int probe_target_nth_hosting(int n) {
   return 1;
 }
 
-// After every rerender the target view is replaced, so re-resolve it.
-void probe_retarget(int n) { probe_target_nth_hosting(n); }
+// The result label's hosting-view index, or -1 when no row watches it.
+static int g_result_index = -1;
+
+static void resolve_result_target(void) {
+  if (g_result_index < 0) return;
+  NSView *saved = g_target; NSPoint saved_pt = g_click_pt;
+  if (probe_target_nth_hosting(g_result_index)) g_result_target = g_target;
+  g_target = saved; g_click_pt = saved_pt;
+}
+
+// After a rebuild the target view (and the result label) are replaced, so
+// re-resolve them.
+void probe_retarget(int n) { probe_target_nth_hosting(n); resolve_result_target(); }
 
 // Action rows: watch the target for the busy look after each mouse-up, and
 // the n-th hosting view (the result label) for the outcome.
 void probe_watch_action(int result_hosting_index) {
   g_watch_busy = 1;
-  NSView *saved = g_target; NSPoint saved_pt = g_click_pt;
-  if (probe_target_nth_hosting(result_hosting_index)) g_result_target = g_target;
-  g_target = saved; g_click_pt = saved_pt;
+  g_result_index = result_hosting_index;
+  resolve_result_target();
+}
+
+// Screen-changing rows: watch the n-th hosting view (the result label) from
+// each mouse-up for the change the tap makes (no busy look to find).
+void probe_watch_result(int result_hosting_index) {
+  g_result_index = result_hosting_index;
+  resolve_result_target();
 }
 
 // Records the click time on the background thread (the moment a person
@@ -417,10 +439,8 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
         if (g_watch_busy) { long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0; }
       } else {
         g_pixel_watch = 0;
-        if (g_watch_busy) {
-          g_busy_watch = 1;
-          if (g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
-        }
+        if (g_watch_busy) g_busy_watch = 1;
+        if (g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
       }
     }
     return e;

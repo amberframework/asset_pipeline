@@ -219,27 +219,40 @@ module UI
     end
   end
 
+  # :nodoc:
+  # What a tap on a `UI::Button` or `UI::IconButton` runs: its `action:`, or
+  # else its `on_tap` block. The native tap binding calls it.
+  module AnswersTaps
+    abstract def has_an_action? : Bool
+    abstract def run_action_for_tap : Nil
+    abstract def on_tap : Proc(Nil)?
+  end
+
   # The Crystal half of the interaction contract, mixed into controls that
   # take an `action:` (`UI::Button`, `UI::IconButton`, `UI::Toggle`). Every
   # method runs on the main thread.
   #
   # One action runs at a time per control instance. When the same instance
   # is rendered again while its action runs, the new native control shows
-  # busy too and gets the outcome. A rebuilt screen of new view instances
-  # does not carry a running action over (views get an identity in phase 2
-  # of the view-layer plan); the old native control still shows the outcome.
+  # busy too and gets the outcome. A new view instance does not carry a
+  # running action over: a `UI::MountedScreen` patch keeps the mounted
+  # native control (which still shows the outcome) and leaves a toggle's
+  # value alone while its action runs.
   module RunsActions
-    @runs_an_action_now = false
+    @[RuntimeState]
+    @runs_an_action_now : Bool = false
 
     # The native states showing the running action: the one tapped, and any
     # this control was rendered into since. Each holds a retain until the
     # outcome lands, so a rebuild meanwhile cannot free one.
-    @list_of_waiting_states = [] of Void*
+    @[RuntimeState]
+    @list_of_waiting_states : Array(Void*) = [] of Void*
 
     # Runs on the main thread after the control has shown an outcome of its
     # action, for app work beyond the control itself (navigation, say).
     property on_outcome : Proc(ActionOutcome, Nil)? = nil
 
+    @[RuntimeState]
     @reported_progress : Float64? = nil
 
     # The fraction the running action last reported (`Action#report_progress`),

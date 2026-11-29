@@ -264,6 +264,13 @@ require "../../src/ui"
         end
       end
 
+      it "patches the window's screen on UI::App.update_view, and shows a root that had to be mounted again" do
+        result = AppHostSpec.run_fixture("update_view") { }
+        AppHostSpec.expect_run(result, ["ready", "patched 1 mounted 0 root replaced false", "same root shown: true",
+                                        "patched 0 mounted 1 root replaced true", "new root shown: true",
+                                        "will_terminate", "run returned 0", "at_exit"], 0)
+      end
+
       it "runs an action off the main thread and brings its outcome back through the run loop" do
         result = AppHostSpec.run_fixture("action_outcome") { }
         AppHostSpec.expect_run(result, ["ready", "tap returned", "perform on the main thread: false",
