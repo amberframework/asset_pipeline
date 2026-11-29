@@ -164,16 +164,6 @@ module UI
       register_callback(block)
     end
 
-    # Perform post-order recursive cleanup of this view and all descendants.
-    #
-    # 1. Recursively tears down all children (depth-first)
-    # 2. Clears the children array
-    # 3. Unregisters all tracked callbacks from `CallbackRegistry`
-    # 4. Releases the `NativeHandle`
-    # 5. Transitions to `TornDown` state
-    #
-    # This method is idempotent: calling it on an already-torn-down view
-    # is a safe no-op.
     # Keeps *binding* with this native view and its token with the view's
     # callbacks, which `teardown!` unregisters.
     def attach_control_binding(binding : ControlBinding?) : Nil
@@ -190,6 +180,16 @@ module UI
       @children = list_of_children
     end
 
+    # Perform post-order recursive cleanup of this view and all descendants.
+    #
+    # 1. Recursively tears down all children (depth-first)
+    # 2. Clears the children array
+    # 3. Unregisters all tracked callbacks from `CallbackRegistry`
+    # 4. Releases the `NativeHandle`
+    # 5. Transitions to `TornDown` state
+    #
+    # This method is idempotent: calling it on an already-torn-down view
+    # is a safe no-op.
     def teardown! : Nil
       return if @state.torn_down?
 

@@ -14,8 +14,9 @@
   their hosting views. A text field keeps what the person typed unless the
   screen sets a different text, and a toggle keeps a flip the screen does
   not override. `UI::App.run` keeps its window's screen mounted, and
-  `UI::App.update_view` runs the view block again and patches the window; a
-  `UI::ActionOutcome::Changed` calls it after its block. New:
+  `UI::App.update_view` runs the view block again and patches the window
+  (call it from a `UI::ActionOutcome::Changed` block or an `on_outcome`
+  hook). New:
   `UI::Button#label=` (reactive), `UI::View#native_inputs_match?`,
   `UI::View#adopt_native_state_from` and the `@[UI::RuntimeState]`
   annotation for instance variables a patch never compares.

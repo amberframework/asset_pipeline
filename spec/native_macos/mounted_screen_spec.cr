@@ -31,6 +31,28 @@ require "../../src/ui"
       binding.token
     end
 
+    # Holds its action open until the spec sends on the gate.
+    class WaitForGate < UI::Action
+      def initialize(@gate : Channel(Nil))
+      end
+
+      def perform : UI::ActionOutcome
+        @gate.receive
+        UI::ActionOutcome::Success.new("done")
+      end
+    end
+
+    # Drains `UI::MainQueue` until the block is true or the deadline passes.
+    def self.drain_until(deadline : Time::Span = 3.seconds, &) : Bool
+      give_up_at = Time.instant + deadline
+      while Time.instant < give_up_at
+        UI::MainQueue.drain
+        return true if yield
+        sleep 2.milliseconds
+      end
+      false
+    end
+
     class Screen
       property title = "Inbox"
       property list_of_rows = ["one", "two", "three"]
@@ -134,6 +156,8 @@ require "../../src/ui"
       list_after.children[0].should be(three)
       list_after.children[1].should be(one)
       list_after.children[2].should_not be(two)
+      two.torn_down?.should be_false # released on the main queue's next turn
+      UI::MainQueue.drain
       two.torn_down?.should be_true
       summary.mounted_view_count.should eq(1)
       summary.removed_view_count.should eq(1)
@@ -172,6 +196,7 @@ require "../../src/ui"
       summary.mounted_view_count.should eq(1)
       summary.removed_view_count.should eq(1)
       mounted.native_view.children[0].should be(kept)
+      UI::MainQueue.drain
       replaced.torn_down?.should be_true
       MountedScreenSpec.arranged_subviews(mounted.native_view).should eq(MountedScreenSpec.child_pointers(mounted.native_view))
     end
@@ -200,6 +225,8 @@ require "../../src/ui"
       summary = mounted.update(UI::VStack.new(spacing: 12.0))
       summary.root_replaced?.should be_true
       mounted.native_view.should_not be(root_before)
+      root_before.torn_down?.should be_false
+      UI::MainQueue.drain
       root_before.torn_down?.should be_true
     end
 
@@ -259,6 +286,157 @@ require "../../src/ui"
       summary = mounted.update(UI::VStack.new.tap { |root| root << UI::Button.new("Go") { } })
       summary.mounted_view_count.should eq(1)
       mounted.native_view.children[0].should_not be(before)
+    end
+
+    it "keeps a control its own tap removed alive until the main queue's next turn" do
+      list_of_rows = ["keep", "delete me"]
+      holder = [] of UI::MountedScreen
+      build = uninitialized Proc(UI::View)
+      build = -> {
+        root = UI::VStack.new
+        list_of_rows.each do |row|
+          root << UI::Button.new(row) {
+            list_of_rows.delete(row)
+            holder.first.update(build.call)
+          }
+        end
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call)
+      holder << mounted
+      tapped = mounted.native_view.children[1]
+
+      UI::CallbackRegistry.invoke_swiftkit(MountedScreenSpec.token_of(tapped), 0.0)
+
+      mounted.native_view.children.size.should eq(1)
+      tapped.torn_down?.should be_false
+      UI::MainQueue.drain
+      tapped.torn_down?.should be_true
+    end
+
+    it "patches the children of a ZStack in place" do
+      build = ->(text : String) {
+        overlay = UI::ZStack.new
+        overlay << UI::Label.new(text)
+        root = UI::VStack.new
+        root << overlay
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("a"))
+      overlay_before = mounted.native_view.children[0]
+      label_before = overlay_before.children[0]
+
+      summary = mounted.update(build.call("b"))
+
+      summary.patched_view_count.should eq(1)
+      summary.mounted_view_count.should eq(0)
+      mounted.native_view.children[0].should be(overlay_before)
+      overlay_before.children[0].should be(label_before)
+    end
+
+    it "patches the content of a ScrollView in place" do
+      build = ->(text : String) {
+        content = UI::VStack.new
+        content << UI::Label.new(text)
+        root = UI::VStack.new
+        root << UI::ScrollView.new(content)
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("a"))
+      scroll_before = mounted.native_view.children[0]
+
+      summary = mounted.update(build.call("b"))
+
+      summary.patched_view_count.should eq(1)
+      summary.mounted_view_count.should eq(0)
+      mounted.native_view.children[0].should be(scroll_before)
+    end
+
+    it "points an icon button's tap at the newest block" do
+      list_of_taps = [] of String
+      build = ->(title : String) {
+        root = UI::VStack.new
+        root << UI::Label.new(title)
+        root << UI::IconButton.new("trash") { list_of_taps << title }
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("first"))
+      icon_button = mounted.native_view.children[1]
+      token = MountedScreenSpec.token_of(icon_button)
+
+      mounted.update(build.call("second")).mounted_view_count.should eq(0)
+      UI::CallbackRegistry.invoke_swiftkit(token, 0.0)
+
+      mounted.native_view.children[1].should be(icon_button)
+      list_of_taps.should eq(["second"])
+    end
+
+    it "matches children by position when two of them share an id" do
+      build = ->(list_of_texts : Array(String)) {
+        root = UI::VStack.new
+        list_of_texts.each do |text|
+          label = UI::Label.new(text)
+          label.id = "same"
+          root << label
+        end
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call(["a", "b", "c"]))
+      first, second = mounted.native_view.children[0], mounted.native_view.children[1]
+
+      summary = mounted.update(build.call(["b", "a"]))
+
+      summary.patched_view_count.should eq(2)
+      summary.mounted_view_count.should eq(0)
+      summary.removed_view_count.should eq(1)
+      mounted.native_view.children[0].should be(first)
+      mounted.native_view.children[1].should be(second)
+    end
+
+    it "points a named text field at the current form state" do
+      form_state = UI::FormState.new
+      UI::FormState.current = form_state
+      begin
+        build = ->(status : String) {
+          root = UI::VStack.new
+          root << UI::Label.new(status)
+          root << UI::TextField.new("Title", name: "title")
+          root.as(UI::View)
+        }
+        mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("Draft"))
+        field = mounted.native_view.children[1]
+        token = MountedScreenSpec.token_of(field)
+
+        mounted.update(build.call("Saved")).mounted_view_count.should eq(0)
+        UI::CallbackRegistry.invoke_swiftkit_string(token, "Quarterly plan")
+
+        mounted.native_view.children[1].should be(field)
+        form_state["title"].should eq("Quarterly plan")
+      ensure
+        UI::FormState.current = nil
+      end
+    end
+
+    it "leaves a toggle alone while its action runs" do
+      gate = Channel(Nil).new
+      build = ->(is_on : Bool) {
+        root = UI::VStack.new
+        root << UI::Toggle.new("Sync", is_on, action_builder: ->(_is_on : Bool) { MountedScreenSpec::WaitForGate.new(gate).as(UI::Action) })
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call(false))
+      toggle = mounted.native_view.children[0]
+      toggle_view = mounted.view.as(UI::VStack).children[0].as(UI::Toggle)
+
+      UI::CallbackRegistry.invoke_swiftkit(MountedScreenSpec.token_of(toggle), 1.0)
+      toggle_view.running_an_action?.should be_true
+      summary = mounted.update(build.call(true))
+
+      summary.patched_view_count.should eq(0)
+      summary.mounted_view_count.should eq(0)
+      mounted.native_view.children[0].should be(toggle)
+      gate.send(nil)
+      MountedScreenSpec.drain_until { !toggle_view.running_an_action? }.should be_true
     end
   end
 {% end %}

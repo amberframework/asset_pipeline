@@ -86,7 +86,10 @@ module UI
     # Runs the view block given to `run` again and patches the window to
     # match: only the native views whose inputs changed are touched
     # (`UI::MountedScreen`), so call it after any state change, as often as
-    # it changes. A `UI::ActionOutcome::Changed` calls it after its block.
+    # it changes; an action's `UI::ActionOutcome::Changed` block, or its
+    # `on_outcome` hook, is the place for it. Views inside containers the
+    # patch does not descend into yet (navigation, tabs, forms) are mounted
+    # again, as a full rebuild would.
     # Main thread (an `on_tap` block, or a block posted with
     # `UI::MainQueue.post`). Returns what the patch changed, or nil when no
     # window is up yet.

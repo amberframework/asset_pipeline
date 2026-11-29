@@ -168,6 +168,11 @@
           LibAppHost.ap_app_host_replace_root_view(previous_root, mounted_screen.native_view.handle.ptr!)
         end
         summary
+      rescue error
+        # The caller is a tap or an outcome on the main thread; an exception
+        # must not unwind into the native frames below it.
+        AppHost.report_failure("Could not update the view", error)
+        nil
       end
 
       # Called by the native host on a logout, restart or shutdown (macOS) or

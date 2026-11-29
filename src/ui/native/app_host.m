@@ -274,6 +274,9 @@ void ap_app_host_replace_root_view(void *old_root, void *new_root) {
     NSView *new_view = (NSView *)new_root;
     NSView *content = [old_view superview];
     if (!content || !new_view) return;
+    // The old root may hold the control whose tap asked for this update;
+    // it stays alive until the current event is done.
+    [[old_view retain] autorelease];
     [old_view removeFromSuperview];
     [content addSubview:new_view];
     ap_app_host_pin_root(new_view, content);
@@ -443,10 +446,6 @@ static void ap_app_host_show_failure_label(UIViewController *controller) {
     ]];
 }
 
-// -[UISceneDelegate scene:willConnectToSession:options:] makes the window,
-// asks Crystal for the root view and shows it inside the safe area. After a
-// scene reconnects, Crystal hands back the same root view, which moves into
-// the new window.
 // Centers the root view in the safe area, at most its width less a 20-point
 // margin each side.
 static void ap_app_host_pin_root(UIView *root, UIView *container) {
@@ -466,11 +465,18 @@ void ap_app_host_replace_root_view(void *old_root, void *new_root) {
     UIView *new_view = (UIView *)new_root;
     UIView *container = old_view.superview;
     if (!container || !new_view) return;
+    // The old root may hold the control whose tap asked for this update;
+    // it stays alive until the current event is done.
+    [[old_view retain] autorelease];
     [old_view removeFromSuperview];
     [container addSubview:new_view];
     ap_app_host_pin_root(new_view, container);
 }
 
+// -[UISceneDelegate scene:willConnectToSession:options:] makes the window,
+// asks Crystal for the root view and shows it inside the safe area. After a
+// scene reconnects, Crystal hands back the same root view, which moves into
+// the new window.
 static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
                                            UISceneSession *session, UISceneConnectionOptions *options) {
     (void)self; (void)_cmd; (void)session; (void)options;

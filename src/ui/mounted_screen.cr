@@ -33,6 +33,12 @@
     # tree sets a different text, and a toggle keeps a flip the screen does
     # not override.
     #
+    # Native views a patch takes out of the screen are released on a later
+    # main-queue turn, not during the patch: an `update` called from a
+    # control's own tap may remove that control while its native action is
+    # still on the stack, and a host swapping the root still sends messages
+    # to the old one.
+    #
     # Main thread only, like the renderer.
     #
     # ```
@@ -97,6 +103,10 @@
       # The view tree the native views show now.
       getter view : View
 
+      # Native views taken out of the screen, released by the next main-queue
+      # turn (see `release_retired_views_later`).
+      @list_of_retired_views = [] of NativeView
+
       def initialize(@renderer : NativeRenderer, @view : View)
         @native_view = @renderer.render(@view)
       end
@@ -112,14 +122,34 @@
         unless @native_view.same?(previous_root)
           summary.mark_root_replaced
           # The window keeps its own reference until the new root replaces it.
-          previous_root.teardown!
+          retire(previous_root)
         end
+        release_retired_views_later
         summary
       end
 
       # Releases every native view of the screen.
       def teardown! : Nil
+        release_retired_views
         @native_view.teardown!
+      end
+
+      # Releases the native views earlier updates took out of the screen.
+      # `update` posts this to `UI::MainQueue`; a host or spec without a
+      # main queue can call it directly.
+      def release_retired_views : Nil
+        list_of_retired = @list_of_retired_views
+        @list_of_retired_views = [] of NativeView
+        list_of_retired.each(&.teardown!)
+      end
+
+      private def retire(native : NativeView) : Nil
+        @list_of_retired_views << native
+      end
+
+      private def release_retired_views_later : Nil
+        return if @list_of_retired_views.empty?
+        UI::MainQueue.post { release_retired_views }
       end
 
       private def patch_or_mount(previous : View, native : NativeView, view : View, summary : PatchSummary) : NativeView
@@ -174,6 +204,10 @@
       # Matches the children by key, patches or mounts each, then puts the
       # native children in order with as few stack changes as it can.
       private def patch_stack_children(list_of_previous : Array(View), container : NativeView, list_of_views : Array(View), summary : PatchSummary) : Nil
+        if children_line_up?(list_of_previous, list_of_views)
+          patch_children_in_order(list_of_previous, container, list_of_views, summary)
+          return
+        end
         previous_keys = child_keys(list_of_previous)
         view_keys = child_keys(list_of_views)
         unless previous_keys && view_keys
@@ -203,7 +237,7 @@
         list_of_current = container.children.reject { |child| list_of_removed.any?(&.same?(child)) }
         list_of_removed.each do |removed|
           @renderer.remove_arranged_child(container, removed)
-          removed.teardown!
+          retire(removed)
           summary.count_removed_view
         end
         list_of_natives.each_with_index do |native, index|
@@ -318,6 +352,34 @@
       private def keep_state(previous : View, view : View) : Bool
         view.adopt_native_state_from(previous)
         true
+      end
+
+      # Whether each child keeps its place: the same count, and the same `id`
+      # (or none) at each position. This is the usual tap, and it needs no
+      # key table.
+      private def children_line_up?(list_of_previous : Array(View), list_of_views : Array(View)) : Bool
+        return false unless list_of_previous.size == list_of_views.size
+        list_of_views.each_with_index.all? do |view, index|
+          view.id == list_of_previous[index].id
+        end
+      end
+
+      # Patches each child against the one at its own position; a child that
+      # must be mounted again takes its predecessor's place in the stack.
+      private def patch_children_in_order(list_of_previous : Array(View), container : NativeView, list_of_views : Array(View), summary : PatchSummary) : Nil
+        list_of_previous_natives = container.children.dup
+        list_of_natives = list_of_views.map_with_index do |view, index|
+          previous_native = list_of_previous_natives[index]
+          native = patch_or_mount(list_of_previous[index], previous_native, view, summary)
+          unless native.same?(previous_native)
+            @renderer.remove_arranged_child(container, previous_native)
+            retire(previous_native)
+            summary.count_removed_view
+            @renderer.insert_arranged_child(container, native, index)
+          end
+          native
+        end
+        container.replace_children(list_of_natives)
       end
 
       # Each child's key: its `id`, or its position. Nil when two children

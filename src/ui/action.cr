@@ -234,9 +234,10 @@ module UI
   #
   # One action runs at a time per control instance. When the same instance
   # is rendered again while its action runs, the new native control shows
-  # busy too and gets the outcome. A rebuilt screen of new view instances
-  # does not carry a running action over (views get an identity in phase 2
-  # of the view-layer plan); the old native control still shows the outcome.
+  # busy too and gets the outcome. A new view instance does not carry a
+  # running action over: a `UI::MountedScreen` patch keeps the mounted
+  # native control (which still shows the outcome) and leaves a toggle's
+  # value alone while its action runs.
   module RunsActions
     @[RuntimeState]
     @runs_an_action_now : Bool = false
@@ -347,10 +348,6 @@ module UI
         if hook = @on_outcome
           hook.call(outcome)
         end
-        {% if flag?(:macos) || flag?(:ios) %}
-          # The changed state reaches the screen as a patch (`UI::App.update_view`).
-          UI::AppHost.update_running_view if outcome.is_a?(ActionOutcome::Changed)
-        {% end %}
       ensure
         # Runs even when the app's apply block or hook raised, and before
         # the retains go, so the control's own follow-up reaches live state.
