@@ -36,6 +36,8 @@ class RunTapLatencyLane
   LIST_OF_GATES_NEVER_PARDONED = %w[taps_analyzed runs_completed extra_actions_started].freeze
 
   GATE_LABELS = {
+    "effect_added_p95_ms" => "main-thread time the effect adds per frame over press, p95 (ms)",
+    "effect_frames_over_16ms" => "frames with more than 16 ms of main-thread work",
     "taps_analyzed" => "taps that reached the handler",
     "pressed_within_16ms_percent" => "pressed look committed within 16 ms of the click (% of taps)",
     "pressed_p95_ms" => "pressed look committed after the click, p95 (ms)",

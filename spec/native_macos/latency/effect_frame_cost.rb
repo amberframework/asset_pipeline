@@ -62,8 +62,10 @@ module EffectFrameCost
   def gate_results(out_dir, row_names)
     effect_rows = row_names.select { |name| name.start_with?(EFFECT_ROW_PREFIX) }
     return [] if effect_rows.empty?
+    # Only a press row from this same run counts, never a folder left by an
+    # earlier run.
     reference_dir = File.join(out_dir, REFERENCE_ROW)
-    reference = File.exist?(File.join(reference_dir, "rows.txt")) ? frame_costs(reference_dir) : nil
+    reference = row_names.include?(REFERENCE_ROW) && File.exist?(File.join(reference_dir, "rows.txt")) ? frame_costs(reference_dir) : nil
     effect_rows.flat_map do |name|
       row_dir = File.join(out_dir, name)
       cost = File.exist?(File.join(row_dir, "rows.txt")) ? frame_costs(row_dir) : nil

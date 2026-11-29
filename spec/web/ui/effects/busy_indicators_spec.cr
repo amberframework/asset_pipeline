@@ -107,6 +107,10 @@ describe UI::Effects do
       css.should match(/\[data-ap-effect~="flowing-gradient"\]::after \{[^}]*animation: ap-flowing-gradient /)
     end
 
+    it "draws the dot ring loader round, so a pulse ring added to it is round too" do
+      BusyIndicatorsWebSpec.render(UI::DotRingLoader.new(diameter: 28.0)).should contain("width: 28px; height: 28px; border-radius: 50%")
+    end
+
     it "gives a pulse ring on a view without a fill the color it is given" do
       ring = UI::Effects::PulseRing.new(color: UI::Color.new(r: 1.0, g: 0.0, b: 0.0))
       html = BusyIndicatorsWebSpec.render(UI::DotRingLoader.new.with_effect(ring))

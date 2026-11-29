@@ -103,6 +103,12 @@ require "./support/objc_rect_message"
       BusyIndicatorsSpec.loop_state(native, "sweeping-shimmer").should eq(1)
     end
 
+    it "draws the dot ring loader round, so a pulse ring added to it is round too" do
+      native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new(diameter: 28.0))
+      layer = BusyIndicatorsSpec.layer_of(native)
+      ObjCDoubleMessage.send(layer, UI::AppKit::LibObjCBridge.sel_registerName("cornerRadius")).should eq(14.0)
+    end
+
     it "keeps an effect added to an indicator view on its native view" do
       native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new(color: UI::Color.new(r: 0.2, g: 0.5, b: 1.0))))
       BusyIndicatorsSpec.attached?(native, "dot-ring").should be_true

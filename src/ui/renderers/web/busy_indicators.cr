@@ -62,7 +62,7 @@ module UI
         el.set_attribute("data-component", "dot-ring-loader")
         el.set_attribute("role", "progressbar")
         el.set_attribute("aria-label", view.accessibility_label || "Loading")
-        el.add_style("width: #{format_points(view.diameter)}; height: #{format_points(view.diameter)}; --ap-ring-size: #{format_points(view.diameter)}")
+        el.add_style("width: #{format_points(view.diameter)}; height: #{format_points(view.diameter)}; border-radius: 50%; --ap-ring-size: #{format_points(view.diameter)}")
         UI::Effect::WebHost.apply_effect(el, view.dot_ring)
         view.dot_count.times do |index|
           dot = Components::Elements::Span.new

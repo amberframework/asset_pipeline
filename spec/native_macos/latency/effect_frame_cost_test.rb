@@ -71,6 +71,14 @@ class EffectFrameCostTest < Minitest::Test
     end
   end
 
+  def test_a_press_folder_left_by_an_earlier_run_does_not_count
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", 1.0)
+      write_row(out_dir, "effect_05_marquee", 1.0)
+      assert_equal ["FAIL"], COST.gate_results(out_dir, ["effect_05_marquee"]).map { |result| result[:status] }
+    end
+  end
+
   def test_a_run_without_effect_rows_adds_no_gates
     Dir.mktmpdir do |out_dir|
       write_row(out_dir, "press", 1.0)

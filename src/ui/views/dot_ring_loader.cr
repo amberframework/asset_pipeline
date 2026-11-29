@@ -31,9 +31,10 @@ module UI
       UI::Effects::DotRing.new(dot_count: dot_count, dot_diameter: dot_diameter, color: color, motion: motion)
     end
 
-    # The native look: a clear square the dot ring draws in.
+    # The native look: a clear circle the dot ring draws in (round, so a
+    # pulse ring added to the loader is round too).
     def fallback_view : View
-      square = Rectangle.new(width: diameter, height: diameter)
+      square = RoundedRectangle.new(corner_radius: diameter / 2.0, width: diameter, height: diameter)
       square.fill_color = UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.0)
       square.accessibility_label = accessibility_label || "Loading"
       square.id = id
