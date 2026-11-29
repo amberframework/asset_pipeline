@@ -328,4 +328,19 @@
     fun apsk_action_phase(state : Void*) : Int32
     fun apsk_state_retain(state : Void*)
   end
+
+{% if flag?(:macos) %}
+  # Phase 3 of the view-layer plan: plain AppKit leaf controls
+  # (swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/).
+  # Each `make` returns a +1 retained view (an AppKit control, or the
+  # SwiftUI facade when the AppKit control cannot draw an override the
+  # view sets) and writes a +1 retained state through `out_state`; the
+  # state answers the same `apsk_*_set_*` mutators as the SwiftUI one.
+  @[Link(framework: "AppKit")]
+  lib LibSwiftKitAppKitLeaves
+    fun apsk_make_appkit_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
+    # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
+    fun apsk_view_is_appkit_leaf(view : Void*) : Int32
+  end
+{% end %}
 {% end %}

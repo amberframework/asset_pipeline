@@ -251,6 +251,7 @@ class RunTapLatencyLane
       "PROBE_SECOND_TAP_MS" => probe.fetch("second_tap_ms", 0).to_s,
       "PROBE_HOLD_MS" => probe.fetch("hold_ms", 80).to_s,
       "PROBE_CHANGED_ROWS" => probe.fetch("changed_rows", probe.fetch("rows")).to_s,
+      "PROBE_UPDATE" => probe.fetch("update", "patch"),
       "PROBE_OUT" => row_out_dir,
     }
   end

@@ -36,6 +36,7 @@ enum {
   K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3,
   K_MD_POST = 10, K_MD_DISPATCH = 11, K_MU_POST = 12, K_MU_DISPATCH = 13,
   K_PRESS_PIXELS = 14, K_BUSY_PIXELS = 15, K_RESULT_PIXELS = 16,
+  K_FIRST_MOUNT_LAID_OUT = 17,
   // 20..39 reserved for Crystal marks
 };
 
@@ -112,8 +113,16 @@ static ViewPixels view_pixels(NSView *v) {
                                                kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
   CGColorSpaceRelease(space);
   if (!context) return px;
+  // The window's background under the view: a plain AppKit label draws its
+  // text on a clear layer, and dark text on clear reads as zero luma.
+  __block CGColorRef background = NULL;
+  [v.effectiveAppearance performAsCurrentDrawingAppearance:^{
+    background = CGColorRetain([[NSColor windowBackgroundColor] CGColor]);
+  }];
+  CGContextSetFillColorWithColor(context, background);
+  CGContextFillRect(context, CGRectMake(0, 0, px.width, px.height));
+  CGColorRelease(background);
   CGContextScaleCTM(context, scale, scale);
-  if (![v isFlipped]) {} // the layer's own geometry already matches its view
   [layer renderInContext:context];
   CGContextRelease(context);
   px.data = buffer;
@@ -285,61 +294,43 @@ void probe_set_content(void *view) {
   [g_win setContentView:v];
 }
 
-// Depth-first search for the n-th NSHostingView-backed descendant (SwiftUI
-// controls are each hosted in their own view). Returns its center in window
-// coordinates through out params.
-static int g_seen;
-static NSView *find_hosting(NSView *v, int n) {
-  NSString *cls = NSStringFromClass([v class]);
-  if ([cls containsString:@"HostingView"]) {
-    if (g_seen == n) return v;
-    g_seen++;
-    return nil;
-  }
-  for (NSView *s in [v subviews]) { NSView *r = find_hosting(s, n); if (r) return r; }
-  return nil;
+// Lays out and draws the window's content at once, so a mount's whole cost
+// lands in one place (the method of phase2-evidence/BACKING.md). With
+// marks_first_mount set, marks the end of the first mount.
+void probe_lay_out_window(int marks_first_mount) {
+  [[g_win contentView] layoutSubtreeIfNeeded];
+  [g_win displayIfNeeded];
+  if (marks_first_mount) probe_mark(K_FIRST_MOUNT_LAID_OUT, 0);
 }
 
-int probe_target_nth_hosting(int n) {
+// The views the probe clicks and watches, handed over by the Crystal side
+// after every mount (tap_latency_probe.cr: the probe button and the result
+// label). Resolving them by pointer keeps the probe independent of how
+// each control is backed (SwiftUI hosting view or AppKit control).
+static int g_watches_result = 0; // 1 = a row watches the result label
+
+void probe_set_targets(void *target, void *result_target) {
   [[g_win contentView] layoutSubtreeIfNeeded];
-  g_seen = 0;
-  NSView *v = find_hosting([g_win contentView], n);
-  if (!v) return 0;
+  NSView *v = (__bridge NSView *)target;
   g_target = v;
   NSRect r = [v convertRect:[v bounds] toView:nil];
   g_click_pt = NSMakePoint(NSMidX(r), NSMidY(r));
   fprintf(stderr, "[probe] target %s frame=(%.0f,%.0f %.0fx%.0f)\n",
           [NSStringFromClass([v class]) UTF8String], r.origin.x, r.origin.y, r.size.width, r.size.height);
-  return 1;
+  g_result_target = result_target ? (__bridge NSView *)result_target : nil;
 }
-
-// The result label's hosting-view index, or -1 when no row watches it.
-static int g_result_index = -1;
-
-static void resolve_result_target(void) {
-  if (g_result_index < 0) return;
-  NSView *saved = g_target; NSPoint saved_pt = g_click_pt;
-  if (probe_target_nth_hosting(g_result_index)) g_result_target = g_target;
-  g_target = saved; g_click_pt = saved_pt;
-}
-
-// After a rebuild the target view (and the result label) are replaced, so
-// re-resolve them.
-void probe_retarget(int n) { probe_target_nth_hosting(n); resolve_result_target(); }
 
 // Action rows: watch the target for the busy look after each mouse-up, and
-// the n-th hosting view (the result label) for the outcome.
-void probe_watch_action(int result_hosting_index) {
+// the result label for the outcome.
+void probe_watch_action(void) {
   g_watch_busy = 1;
-  g_result_index = result_hosting_index;
-  resolve_result_target();
+  g_watches_result = 1;
 }
 
-// Screen-changing rows: watch the n-th hosting view (the result label) from
-// each mouse-up for the change the tap makes (no busy look to find).
-void probe_watch_result(int result_hosting_index) {
-  g_result_index = result_hosting_index;
-  resolve_result_target();
+// Screen-changing rows: watch the result label from each mouse-up for the
+// change the tap makes (no busy look to find).
+void probe_watch_result(void) {
+  g_watches_result = 1;
 }
 
 // Records the click time on the background thread (the moment a person
@@ -440,7 +431,7 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
       } else {
         g_pixel_watch = 0;
         if (g_watch_busy) g_busy_watch = 1;
-        if (g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
+        if (g_watches_result && g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
       }
     }
     return e;
