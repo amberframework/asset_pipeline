@@ -71,7 +71,26 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
 /// A label that wraps: its preferred width follows the width layout gives
 /// it, so its intrinsic height is that of the wrapped text (a plain
 /// `NSTextField` measures one unbroken line).
+///
+/// New text releases that width first. A label hugging its text would
+/// otherwise keep the old text's width as its wrap width, and longer text
+/// ("item 99" to "item 100") would wrap onto a second line instead of
+/// taking the room its row has.
 final class APSKWrappingLabelField: NSTextField {
+    override var stringValue: String {
+        didSet { releaseWrapWidth() }
+    }
+
+    override var attributedStringValue: NSAttributedString {
+        didSet { releaseWrapWidth() }
+    }
+
+    private func releaseWrapWidth() {
+        guard preferredMaxLayoutWidth != 0 else { return }
+        preferredMaxLayoutWidth = 0
+        invalidateIntrinsicContentSize()
+    }
+
     override func layout() {
         super.layout()
         let width = bounds.width

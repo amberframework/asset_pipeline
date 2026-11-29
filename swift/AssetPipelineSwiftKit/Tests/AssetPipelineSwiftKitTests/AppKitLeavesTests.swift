@@ -81,6 +81,29 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(field.frame.height, oneLine * 2)
     }
 
+    func testLongerTextTakesTheRoomItsRowHasInsteadOfWrapping() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: LabelOverrides())
+        let row = NSStackView(views: [field])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        column.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: column.trailingAnchor),
+            row.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        let oneLineHeight = field.frame.height
+        state.apskSetText("Row 14 · item 100")
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(field.frame.height, oneLineHeight, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(ceil(field.frame.width), floor(try XCTUnwrap(field.cell).cellSize.width))
+    }
+
     func testOnlyAppKitControlsCountAsLeaves() {
         let (field, _) = APSKAppKitLabel.make(text: "Leaf", overrides: LabelOverrides())
         XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(field).toOpaque()), 1)
