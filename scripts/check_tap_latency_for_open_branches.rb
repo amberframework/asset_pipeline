@@ -94,7 +94,11 @@ class CheckTapLatencyForOpenBranches
   # mach-register; macOS's own sandboxed agents deny exec and mach-register,
   # so no other process of the user matches all three.
   SANDBOX_FILTER_NONE = 0
-  LANE_PROFILE_SIGNATURE = { "lsopen" => 1, "process-exec*" => 0, "mach-register" => 0 }.freeze
+  # The poster also tags its profiles with an unconditional system-acct deny
+  # (process accounting, which nothing in the lane uses), so the sweep never
+  # touches a lane someone runs by hand in a profile without the tag.
+  LANE_PROFILE_SIGNATURE = { "lsopen" => 1, "system-acct" => 1, "process-exec*" => 0, "mach-register" => 0 }.freeze
+  LANE_PROFILE_TAG = "(deny system-acct)"
   SWEEP_QUIET_SECONDS = 2.0
   SWEEP_LIMIT_SECONDS = 30
   SWEEP_RECHECK_ROUNDS = 50
@@ -220,6 +224,7 @@ class CheckTapLatencyForOpenBranches
       "(allow file-read-metadata #{list_of_ancestors(allowed).map { |dir| "(literal #{sandbox_quote(dir)})" }.join(" ")})",
       "(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd.xpc\") (global-name \"com.apple.pasteboard.1\"))",
       "(deny lsopen)",
+      LANE_PROFILE_TAG,
       "(deny appleevent-send)",
       "(deny network-outbound (remote unix-socket))",
       "(allow network-outbound #{LIST_OF_LANE_SOCKETS.map { |socket| "(remote unix-socket (path-literal #{sandbox_quote(socket)}))" }.join(" ")})",
