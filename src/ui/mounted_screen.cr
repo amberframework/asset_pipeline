@@ -252,12 +252,13 @@
         list_of_removed = [] of NativeView
         list_of_mounted = Array(Bool).new(list_of_views.size, false)
         list_of_previous_indexes = view_keys.map { |key| previous_by_key[key]? }
+        list_of_added_on_screen = added_rows_on_screen(list_of_previous_indexes, row_mounter)
         list_of_natives = list_of_views.map_with_index do |view, index|
           previous_index = previous_by_key.delete(view_keys[index])
           if previous_index.nil?
             # A row added between mounted rows is on screen: mount it now,
             # so it never shows as an empty placeholder.
-            if beside_a_mounted_row?(list_of_previous_indexes, index, row_mounter)
+            if list_of_added_on_screen[index]
               list_of_mounted[index] = true
               summary.count_mounted_view
               @renderer.render_subtree(view)
@@ -283,14 +284,29 @@
         true
       end
 
-      # Whether the rows that were next to position *index* (the nearest kept
-      # row before it, and the one after it) are both mounted, or the one that
-      # exists when *index* is at an end of the list.
-      private def beside_a_mounted_row?(list_of_previous_indexes : Array(Int32?), index : Int32, row_mounter : RowMounter) : Bool
-        before = list_of_previous_indexes[0...index].reverse.find(&.itself)
-        after = list_of_previous_indexes[(index + 1)..].find(&.itself)
-        return false if before.nil? && after.nil?
-        (before.nil? || row_mounter.mounted?(before)) && (after.nil? || row_mounter.mounted?(after))
+      # For each added row (no previous index), whether the kept rows on both
+      # sides of it (or the one side at an end of the list) are mounted: then
+      # it is on screen. One pass each way.
+      private def added_rows_on_screen(list_of_previous_indexes : Array(Int32?), row_mounter : RowMounter) : Array(Bool)
+        size = list_of_previous_indexes.size
+        list_of_mounted_before = Array(Bool?).new(size, nil)
+        mounted_before : Bool? = nil
+        list_of_previous_indexes.each_with_index do |previous_index, index|
+          list_of_mounted_before[index] = mounted_before
+          mounted_before = row_mounter.mounted?(previous_index) if previous_index
+        end
+        list_of_on_screen = Array(Bool).new(size, false)
+        mounted_after : Bool? = nil
+        (size - 1).downto(0) do |index|
+          if previous_index = list_of_previous_indexes[index]
+            mounted_after = row_mounter.mounted?(previous_index)
+          else
+            before = list_of_mounted_before[index]
+            has_a_neighbor = !before.nil? || !mounted_after.nil?
+            list_of_on_screen[index] = has_a_neighbor && before != false && mounted_after != false
+          end
+        end
+        list_of_on_screen
       end
 
       # The usual tap: every row keeps its place, and only mounted rows are
