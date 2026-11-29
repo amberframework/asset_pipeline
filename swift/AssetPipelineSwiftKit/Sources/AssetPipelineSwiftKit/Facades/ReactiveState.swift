@@ -148,12 +148,17 @@ private func apskMainAsync(_ block: @escaping () -> Void) {
     }
 }
 
-/// The text a label state holds now, as a new C string the caller frees
-/// with `free`. Lets native specs read back what a label draws.
+/// The text a label draws now (a SwiftUI label's `APSKLabelState`, or on
+/// macOS an AppKit label's field), as a new C string the caller frees with
+/// `free`. Lets native specs read back what a label draws.
 @_cdecl("apsk_label_text")
 public func apskLabelText(_ stateHandle: UnsafeMutableRawPointer) -> UnsafeMutablePointer<CChar>? {
-    let state = Unmanaged<APSKLabelState>.fromOpaque(stateHandle).takeUnretainedValue()
-    return strdup(state.text)
+    let object = Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue()
+    if let state = object as? APSKLabelState { return strdup(state.text) }
+    #if os(macOS)
+    if let state = object as? APSKAppKitLabelState { return strdup(state.field?.stringValue ?? "") }
+    #endif
+    return strdup("")
 }
 
 @_cdecl("apsk_label_set_text")
