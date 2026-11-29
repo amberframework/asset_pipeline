@@ -137,14 +137,26 @@ module UI
       end
     {% elsif flag?(:macos) || flag?(:ios) || flag?(:android) %}
       # Native targets run actions on worker threads, never on the main one.
+      # Without execution contexts the action is refused, and the control
+      # shows this as its failure, instead of freezing the screen. (It is a
+      # run-time error so that compile-only checks of other gates, which
+      # build for -Dios with any compiler, still compile.)
       def self.spawn_worker(name : String, &block : -> Nil) : Nil
-        {% raise "UI actions on native targets run in a Fiber::ExecutionContext::Parallel named ui-work: use crystal-alpha (1.21 or later) and build without -Dwithout_mt / -Dpreview_mt" %}
+        raise NoActionWorkersError.new
       end
     {% else %}
       def self.spawn_worker(name : String, &block : -> Nil) : Nil
         spawn(name: name, &block)
       end
     {% end %}
+
+    # Raised when a native build has no `ui-work` context to run an action in.
+    class NoActionWorkersError < Exception
+      def initialize
+        super("UI actions on native targets run in a Fiber::ExecutionContext::Parallel named ui-work: " \
+              "build with crystal-alpha (1.21 or later), without -Dwithout_mt / -Dpreview_mt")
+      end
+    end
 
     # One worker per performance core, less the one the main thread uses,
     # and at least one.
