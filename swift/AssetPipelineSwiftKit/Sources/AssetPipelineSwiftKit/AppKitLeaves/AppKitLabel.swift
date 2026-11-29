@@ -85,8 +85,12 @@ final class APSKWrappingLabelField: NSTextField {
         didSet { releaseWrapWidth() }
     }
 
+    /// Only text wider on one line than the wrap width can be forced to
+    /// wrap by it, so shorter text costs no extra layout pass.
     private func releaseWrapWidth() {
-        guard preferredMaxLayoutWidth != 0 else { return }
+        guard preferredMaxLayoutWidth != 0, let cell else { return }
+        let unbounded = NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        guard cell.cellSize(forBounds: unbounded).width > preferredMaxLayoutWidth else { return }
         preferredMaxLayoutWidth = 0
         invalidateIntrinsicContentSize()
     }

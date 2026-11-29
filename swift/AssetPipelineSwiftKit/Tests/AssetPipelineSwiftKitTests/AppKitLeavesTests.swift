@@ -102,6 +102,10 @@ final class AppKitLeavesTests: XCTestCase {
         column.layoutSubtreeIfNeeded()
         XCTAssertEqual(field.frame.height, oneLineHeight, accuracy: 0.5)
         XCTAssertGreaterThanOrEqual(ceil(field.frame.width), floor(try XCTUnwrap(field.cell).cellSize.width))
+        // Shorter text keeps the wrap width: no extra layout pass.
+        let wrapWidth = field.preferredMaxLayoutWidth
+        state.apskSetText("Row 1")
+        XCTAssertEqual(field.preferredMaxLayoutWidth, wrapWidth)
     }
 
     func testOnlyAppKitControlsCountAsLeaves() {
