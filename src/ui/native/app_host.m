@@ -15,7 +15,8 @@
 //   runs the app's shutdown and ends the process through Crystal's `exit`
 //   (at_exit handlers, log flush), so the system quit goes ahead.
 // Returns 0 after a normal close or quit, 1 when Crystal could not render the
-// root view, 2 when called off the main thread and 3 when already running.
+// root view, 2 when called off the main thread, 3 when already running and 4
+// when one of the host's own AppKit calls raised an Objective-C exception.
 //
 // iOS: UIApplicationMain with an app delegate and a UIWindowScene delegate,
 // both classes made at run time. The scene delegate makes the window when
@@ -23,7 +24,7 @@
 // callback; iOS usually ends a suspended app without that call, so state
 // belongs in a save made when the scene enters the background (a later
 // phase adds that hook). UIApplicationMain does not return; the function
-// returns 2 only when called off the main thread. The app's Info.plist must carry a
+// returns only 2 (called off the main thread) or 3 (already running). The app's Info.plist must carry a
 // `UIApplicationSceneManifest` dictionary; the app delegate supplies the
 // scene configuration.
 //
@@ -257,59 +258,67 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     ap_app_host_context = context;
 
     NSApplication *app = [NSApplication sharedApplication];
-    id delegate = ap_app_host_new_delegate();
-    [app setDelegate:delegate];
-    [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-    [app setMainMenu:ap_app_host_main_menu(window_title)];
-
-    NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                              NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-    NSRect frame = NSMakeRect(0, 0, width, height);
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
-                                                   styleMask:style
-                                                     backing:NSBackingStoreBuffered
-                                                       defer:NO];
-    [window setReleasedWhenClosed:NO];
-    [window setTitle:window_title];
-
-    // The window paints its own background (windowBackgroundColor), which
-    // follows the system appearance, including a change while the app runs.
-    NSView *content = [[[NSView alloc] initWithFrame:frame] autorelease];
-    [window setContentView:content];
-
-    // SIGTERM, SIGINT and SIGHUP stop the loop on the main queue instead
-    // of killing the process, so Crystal still runs the app's shutdown.
-    // The handler is an empty function rather than SIG_IGN, so processes
-    // the app starts get the default dispositions back at exec. The
-    // sources run on a private serial queue and hand the stop to the main
-    // run loop (see ap_app_host_stop_later). The
-    // previous handlers come back once the loop has stopped. They go in
-    // before Crystal builds the root view, so a signal that arrives while the
-    // app starts (or while rendering spins the run loop) still stops it.
     int stop_signals[] = {SIGTERM, SIGINT, SIGHUP};
     enum { stop_signal_count = 3 };
     struct sigaction previous_actions[stop_signal_count];
     dispatch_source_t signal_sources[stop_signal_count];
-    struct sigaction ignore_action;
-    memset(&ignore_action, 0, sizeof(ignore_action));
-    ignore_action.sa_handler = ap_app_host_ignore_signal;
-    // Blocking calls on other threads restart instead of failing with EINTR.
-    ignore_action.sa_flags = SA_RESTART;
-    dispatch_queue_t signal_queue = dispatch_queue_create("asset_pipeline.app_host.signals", DISPATCH_QUEUE_SERIAL);
-    for (int i = 0; i < stop_signal_count; i++) {
-        sigaction(stop_signals[i], &ignore_action, &previous_actions[i]);
-        signal_sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, stop_signals[i], 0, signal_queue);
-        dispatch_source_set_event_handler(signal_sources[i], ^{
-            ap_app_host_stop_later(app, generation, AP_APP_HOST_MODAL_STOP_ATTEMPTS);
-        });
-        dispatch_resume(signal_sources[i]);
-    }
-
-    int exit_code = AP_APP_HOST_OK;
-    // An Objective-C exception must not unwind into Crystal's frames, which
-    // cannot handle it: it is logged and the host returns 4.
+    int installed_signal_count = 0;
+    dispatch_queue_t signal_queue = NULL;
+    id delegate = nil;
+    NSWindow *window = nil;
     id close_observer = nil;
+    int exit_code = AP_APP_HOST_OK;
+    
+    // An Objective-C exception from any of the host's own AppKit calls, the
+    // window and menu setup included, must not unwind into Crystal's frames,
+    // which cannot handle it: it is logged and the host returns 4. The cleanup
+    // after the @catch undoes only what was set up before the exception.
     @try {
+        delegate = ap_app_host_new_delegate();
+        [app setDelegate:delegate];
+        [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [app setMainMenu:ap_app_host_main_menu(window_title)];
+    
+        NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                  NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+        NSRect frame = NSMakeRect(0, 0, width, height);
+        window = [[NSWindow alloc] initWithContentRect:frame
+                                             styleMask:style
+                                               backing:NSBackingStoreBuffered
+                                                 defer:NO];
+        [window setReleasedWhenClosed:NO];
+        [window setTitle:window_title];
+    
+        // The window paints its own background (windowBackgroundColor), which
+        // follows the system appearance, including a change while the app runs.
+        NSView *content = [[[NSView alloc] initWithFrame:frame] autorelease];
+        [window setContentView:content];
+    
+        // SIGTERM, SIGINT and SIGHUP stop the loop on the main queue instead
+        // of killing the process, so Crystal still runs the app's shutdown.
+        // The handler is an empty function rather than SIG_IGN, so processes
+        // the app starts get the default dispositions back at exec. The
+        // sources run on a private serial queue and hand the stop to the main
+        // run loop (see ap_app_host_stop_later). The previous handlers come
+        // back once the loop has stopped. They go in before Crystal builds the
+        // root view, so a signal that arrives while the app starts (or while
+        // rendering spins the run loop) still stops it.
+        struct sigaction ignore_action;
+        memset(&ignore_action, 0, sizeof(ignore_action));
+        ignore_action.sa_handler = ap_app_host_ignore_signal;
+        // Blocking calls on other threads restart instead of failing with EINTR.
+        ignore_action.sa_flags = SA_RESTART;
+        signal_queue = dispatch_queue_create("asset_pipeline.app_host.signals", DISPATCH_QUEUE_SERIAL);
+        for (int i = 0; i < stop_signal_count; i++) {
+            sigaction(stop_signals[i], &ignore_action, &previous_actions[i]);
+            signal_sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, stop_signals[i], 0, signal_queue);
+            installed_signal_count = i + 1;
+            dispatch_source_set_event_handler(signal_sources[i], ^{
+                ap_app_host_stop_later(app, generation, AP_APP_HOST_MODAL_STOP_ATTEMPTS);
+            });
+            dispatch_resume(signal_sources[i]);
+        }
+    
         NSView *root = (NSView *)build_root_view(context);
         if (root) {
             [root setTranslatesAutoresizingMaskIntoConstraints:NO];
@@ -319,7 +328,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
                 [root.centerYAnchor constraintEqualToAnchor:content.centerYAnchor],
                 [root.widthAnchor constraintLessThanOrEqualToAnchor:content.widthAnchor constant:-40],
             ]];
-
+    
             close_observer = [[NSNotificationCenter defaultCenter]
                 addObserverForName:NSWindowWillCloseNotification
                             object:window
@@ -328,7 +337,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
                             (void)note;
                             ap_app_host_stop(app);
                         }];
-
+    
             [window center];
             [window makeKeyAndOrderFront:nil];
             [app activateIgnoringOtherApps:YES];
@@ -342,13 +351,13 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     }
     if (close_observer) [[NSNotificationCenter defaultCenter] removeObserver:close_observer];
     [window orderOut:nil];
-
-    for (int i = 0; i < stop_signal_count; i++) {
+    
+    for (int i = 0; i < installed_signal_count; i++) {
         dispatch_source_cancel(signal_sources[i]);
         dispatch_release(signal_sources[i]);
         sigaction(stop_signals[i], &previous_actions[i], NULL);
     }
-    dispatch_release(signal_queue);
+    if (signal_queue) dispatch_release(signal_queue);
     [window release];
     [app setDelegate:nil];
     [delegate release];

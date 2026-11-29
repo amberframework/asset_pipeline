@@ -30,6 +30,9 @@
 #                     writes "ready 2" and waits for the spec to end it
 #   objc_exception    -[NSWindow center] throws an NSException, so one of the
 #                     host's own AppKit calls raises
+#   objc_exception_title
+#                     -[NSWindow setTitle:] throws an NSException while the host
+#                     makes the window
 #   stale_stop        runs the app twice; the first run ends by a close while a
 #                     SIGTERM's modal retry is still queued, and the second run's
 #                     view block spins the run loop for 200 ms while that stale
@@ -133,6 +136,20 @@ require "../../../src/ui"
     # objc_exception: -[NSWindow center], which the host calls after it adds
     # the root view, throws an NSException. The replacement has no rescue, so
     # the exception unwinds straight to the host's @catch.
+    # objc_exception_title: -[NSWindow setTitle:], which the host calls while
+    # it makes the window, before the root view or the signal handlers exist,
+    # throws an NSException.
+    def self.make_window_set_title_throw : Nil
+      throwing_set_title = ->(_window : Void*, _selector : Void*, _title : Void*) {
+        exception = Bridge.objc_send_id_id_id(Bridge.objc_getClass("NSException"),
+          Bridge.sel_registerName("exceptionWithName:reason:userInfo:"),
+          Bridge.nsstring_from_cstr("FixtureException"), Bridge.nsstring_from_cstr("raised by -[NSWindow setTitle:]"),
+          Pointer(Void).null)
+        LibAppHostFixture.objc_exception_throw(exception)
+      }
+      replace_method("NSWindow", "setTitle:", throwing_set_title.pointer)
+    end
+
     def self.make_window_center_throw : Nil
       throwing_center = ->(_window : Void*, _selector : Void*) {
         exception = Bridge.objc_send_id_id_id(Bridge.objc_getClass("NSException"),
@@ -146,8 +163,9 @@ require "../../../src/ui"
 
     # stale_stop: wraps -[NSApplication abortModal]. The host calls it when a
     # stop meets a modal, then queues a retry 20 ms out; on the first call the
-    # fixture ends the modal session and closes the window on the next turn of
-    # the main queue, so the first run returns while that retry is queued.
+    # fixture ends the modal session and closes the window right away, in the
+    # same main-thread pass, so the first run returns while that retry is
+    # queued.
     def self.watch_abort_modal : Nil
       watching_abort_modal = ->(application : Void*, selector : Void*) {
         Proc(Void*, Void*, Nil).new(AppHostFixture.original_abort_modal, Pointer(Void).null).call(application, selector)
@@ -163,11 +181,9 @@ require "../../../src/ui"
     def self.end_first_run_after_abort_modal : Nil
       return if @@abort_modal_seen
       @@abort_modal_seen = true
-      on_main_queue do
-        Bridge.objc_send_id(shared_application, Bridge.sel_registerName("endModalSession:"), @@modal_session)
-        mark("modal session ended")
-        send_with_nil(window_titled("App host fixture"), "performClose:")
-      end
+      Bridge.objc_send_id(shared_application, Bridge.sel_registerName("endModalSession:"), @@modal_session)
+      mark("modal session ended")
+      send_with_nil(window_titled("App host fixture"), "performClose:")
     end
 
     def self.root_view : UI::View
@@ -307,6 +323,7 @@ require "../../../src/ui"
   end
 
   AppHostFixture.make_window_center_throw if AppHostFixture::MODE == "objc_exception"
+  AppHostFixture.make_window_set_title_throw if AppHostFixture::MODE == "objc_exception_title"
   AppHostFixture.watch_abort_modal if AppHostFixture::MODE == "stale_stop"
 
   if AppHostFixture::MODE.in?("sequential", "stale_stop")

@@ -247,6 +247,23 @@ require "../../src/ui"
         result.error_output.should contain("Objective-C exception FixtureException: raised by -[NSWindow center]")
       end
 
+      it "returns 4 when an Objective-C exception is raised while the host makes the window" do
+        result = AppHostSpec.run_fixture("objc_exception_title", wait_until_ready: false) { }
+        AppHostSpec.expect_run(result, ["will_terminate", "run returned 4", "at_exit"], 4)
+        result.error_output.should contain("Objective-C exception FixtureException: raised by -[NSWindow setTitle:]")
+      end
+
+      it "raises ArgumentError for a window size that is not finite and positive" do
+        {Float64::INFINITY, Float64::NAN, 0.0, -10.0}.each do |points|
+          expect_raises(ArgumentError, /width must be a finite number of points greater than zero/) do
+            UI::App.run(width: points) { UI::VStack.new }
+          end
+          expect_raises(ArgumentError, /height must be a finite number of points greater than zero/) do
+            UI::App.run(height: points) { UI::VStack.new }
+          end
+        end
+      end
+
       it "ends the process with status 70, skipping at_exit, when the main fiber left the main thread" do
         result = AppHostSpec.run_fixture("migration_abort", wait_until_ready: false) { }
         AppHostSpec.expect_run(result, ["checking off the main thread"], 70)

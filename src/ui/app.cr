@@ -27,17 +27,21 @@ module UI
     # the window closes or the user quits: 0 after a normal close or quit,
     # 1 when the root view could not be rendered, 2 when called off the main
     # thread, 3 when a host is already running, 4 when one of the host's own
-    # AppKit calls (making the window, ordering it front, running the loop)
-    # raised an Objective-C exception. An Objective-C exception raised while
-    # the view block or the renderer runs still ends the process with a crash,
-    # until crimson-knight/crystal#119 is fixed.
+    # AppKit calls (setting up the menus and window, ordering it front,
+    # running the loop) raised an Objective-C exception. An Objective-C
+    # exception raised while the view block or the renderer runs still ends
+    # the process with a crash, until crimson-knight/crystal#119 is fixed.
+    # `width` and `height` must be finite and greater than zero; any other
+    # size raises `ArgumentError` before the host starts.
     #
     # iOS: the root view fills the scene's window, inside the safe area.
-    # `run` does not return. The block runs once; when iOS reconnects the
-    # scene, the same root view moves into the new window. Give the app's
-    # Info.plist a `UIApplicationSceneManifest` dictionary with
-    # `UIApplicationSupportsMultipleScenes` set to false (the root view lives
-    # in one window); the host supplies the scene configuration.
+    # `run` does not return. The block runs until it first renders a root
+    # view; when iOS reconnects the scene, that root view moves into the new
+    # window, and a scene that connects after a failed render runs the block
+    # again. Give the app's Info.plist a `UIApplicationSceneManifest`
+    # dictionary with `UIApplicationSupportsMultipleScenes` set to false (the
+    # root view lives in one window); the host supplies the scene
+    # configuration.
     #
     # `will_terminate` runs exactly once for a run that started (never for a
     # call that returns 2 or 3, nor when the host stops a migrated main fiber,
@@ -73,7 +77,16 @@ module UI
       {% unless flag?(:macos) || flag?(:ios) %}
         {% raise "UI::App.run opens a native window: build with -Dmacos or an Apple target such as --target arm64-apple-ios16.0-simulator" %}
       {% end %}
+      check_window_size("width", width)
+      check_window_size("height", height)
       UI::AppHost.run(UI::AppHost.new(build_view, will_terminate), title, width, height)
+    end
+
+    # AppKit raises for a window size that is not finite, and clamps one that
+    # is not positive, so a bad size fails here with its name and value.
+    private def self.check_window_size(dimension : String, points : Float64) : Nil
+      return if points.finite? && points > 0
+      raise ArgumentError.new("UI::App.run: #{dimension} must be a finite number of points greater than zero, got #{points}")
     end
   end
 end

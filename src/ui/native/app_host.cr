@@ -122,8 +122,9 @@
       end
 
       # Called by the native host once it has made the window (on iOS, each
-      # time a scene connects). The app's block runs once: a later call hands
-      # back the same root view, which the host moves into the new window. An
+      # time a scene connects). The app's block runs until it first succeeds:
+      # a later call hands back the same root view, which the host moves into
+      # the new window. An
       # exception must not unwind through the Objective-C frames, so a Crystal
       # failure is logged and reported as a null view, which makes `run` return
       # 1 on macOS. An Objective-C exception raised in here is not one: until
