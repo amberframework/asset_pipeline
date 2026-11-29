@@ -103,7 +103,15 @@ final class APSKAppKitToggleView: NSView {
     }
 
     var isDisabledByScreen = false {
-        didSet { control.isEnabled = !isDisabledByScreen && !look.isBusy }
+        didSet { showEnabled() }
+    }
+
+    /// The control and its label dim together while disabled or busy, as
+    /// SwiftUI's `Toggle` draws them.
+    private func showEnabled() {
+        let isEnabled = !isDisabledByScreen && !look.isBusy
+        control.isEnabled = isEnabled
+        label?.textColor = isEnabled ? .labelColor : .disabledControlTextColor
     }
 
     /// Sets the shown value without calling Crystal (Crystal set it).
@@ -137,7 +145,7 @@ final class APSKAppKitToggleView: NSView {
     }
 
     private func showPhase() {
-        control.isEnabled = !isDisabledByScreen && !look.isBusy
+        showEnabled()
         if !name.isEmpty { control.setAccessibilityLabel(look.isBusy ? "\(name), busy" : name) }
         invalidateIntrinsicContentSize()
         needsLayout = true

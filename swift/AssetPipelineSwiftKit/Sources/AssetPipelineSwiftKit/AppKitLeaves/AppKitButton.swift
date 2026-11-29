@@ -116,7 +116,9 @@ final class APSKAppKitButtonView: NSView {
         let spinnerSize: CGFloat = 16
         look.spinner.frame = NSRect(x: (bounds.width - spinnerSize) / 2, y: (size.height - spinnerSize) / 2,
                                     width: spinnerSize, height: spinnerSize)
-        let check = look.checkMark.intrinsicContentSize
+        // The symbol's own size (an `NSImageView` reports a shorter
+        // intrinsic height for SF Symbols).
+        let check = look.checkMark.image?.size ?? .zero
         look.checkMark.frame = NSRect(x: (bounds.width - check.width) / 2, y: (size.height - check.height) / 2,
                                       width: check.width, height: check.height)
         look.progressBar.frame = NSRect(x: 6, y: size.height - 6, width: max(bounds.width - 12, 0), height: 4)

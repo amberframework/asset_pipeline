@@ -34,6 +34,7 @@ final class APSKAppKitErrorLine: NSView {
         icon.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration)
         icon.contentTintColor = .systemRed
+        icon.imageScaling = .scaleNone
         message.font = font
         message.textColor = .systemRed
         message.setAccessibilityRole(.staticText)
@@ -53,19 +54,25 @@ final class APSKAppKitErrorLine: NSView {
 
     override var intrinsicContentSize: NSSize {
         guard !isHidden else { return .zero }
-        let iconSize = icon.intrinsicContentSize
+        let iconSize = self.iconSize
         let textSize = message.intrinsicContentSize
-        return NSSize(width: iconSize.width + 4 + textSize.width, height: max(iconSize.height, textSize.height))
+        return NSSize(width: iconSize.width + APSKAppKitErrorLine.iconSpacing + textSize.width, height: max(iconSize.height, textSize.height))
     }
+
+    /// The symbol's own size (an `NSImageView` reports a shorter
+    /// intrinsic height for SF Symbols).
+    private var iconSize: NSSize { icon.image?.size ?? .zero }
+    static let iconSpacing: CGFloat = 5
 
     override func layout() {
         super.layout()
-        let iconSize = icon.intrinsicContentSize
+        let iconSize = self.iconSize
         let textSize = message.intrinsicContentSize
         let height = bounds.height
         icon.frame = NSRect(x: 0, y: (height - iconSize.height) / 2, width: iconSize.width, height: iconSize.height)
-        message.frame = NSRect(x: iconSize.width + 4, y: (height - textSize.height) / 2,
-                               width: max(bounds.width - iconSize.width - 4, 0), height: textSize.height)
+        let textX = iconSize.width + APSKAppKitErrorLine.iconSpacing
+        message.frame = NSRect(x: textX, y: (height - textSize.height) / 2,
+                               width: max(bounds.width - textX, 0), height: textSize.height)
     }
 }
 
@@ -89,6 +96,7 @@ final class APSKAppKitActionLook {
         view.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration)
         view.contentTintColor = .labelColor
+        view.imageScaling = .scaleNone
         view.isHidden = true
         view.setAccessibilityElement(false)
         return view
