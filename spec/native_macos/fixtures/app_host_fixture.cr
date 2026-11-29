@@ -219,7 +219,9 @@ require "../../../src/ui"
         mark("building 2")
         LibAppHostFixture.CFRunLoopRunInMode(LibAppHostFixture.kCFRunLoopDefaultMode, 0.2, 0)
         on_main_queue { act_once_running }
-      elsif @@count_of_builds == 0
+      elsif MODE != "update_view" || @@count_of_builds == 0
+        # update_view builds the view again for each patch; only the first
+        # build schedules the mode.
         on_main_queue { act_once_running }
       end
       @@count_of_builds += 1
