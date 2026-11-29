@@ -1,0 +1,54 @@
+/* asset_pipeline icon set: the host side of public/icons/ap-icons.svg.
+ *
+ *   <svg class="ap-icon" aria-hidden="true"><use href="/assets/ap-icons.svg#ap-icon-add"/></svg>
+ *
+ * The sprite draws with currentColor and reads these custom properties, which
+ * inherit into each <use> instance:
+ *   --ap-icon-accent        the accent dot (default: the brand accent token)
+ *   --ap-icon-stroke-width  the stroke on the 24-unit grid (default 1.75)
+ *   --ap-icon-fill          0 outline, 1 filled; fill-opacity moves between them
+ *   --ap-icon-inner         detail color drawn on a filled body
+ *   --ap-icon-dash, --ap-icon-dash-offset
+ *                           stroke draw-in: set the dash to 1 and move the
+ *                           offset from 1 to 0 (every stroke has pathLength 1)
+ * Fill, inner color and draw-in move on --ap-motion-duration-base with
+ * --ap-motion-ease-standard, and drop to 100 ms under Reduce Motion.
+ */
+.ap-icon {
+  inline-size: var(--ap-icon-size, 1.5rem);
+  block-size: var(--ap-icon-size, 1.5rem);
+  flex: none;
+  vertical-align: -0.25em;
+  overflow: visible;
+  --ap-icon-accent: var(--ap-color-brand-accent, currentColor);
+}
+
+/* The filled variant (survey row 65): the body fills with the icon color and
+   the details inside it switch to the surface color. */
+.ap-icon[data-ap-icon-filled] {
+  --ap-icon-fill: 1;
+  --ap-icon-inner: var(--ap-icon-on-fill, var(--ap-color-surface-panel, Canvas));
+}
+
+/* Draw-in: the strokes start undrawn; adding data-ap-icon-drawn draws them. */
+.ap-icon[data-ap-icon-draw] {
+  --ap-icon-dash: 1;
+  --ap-icon-dash-offset: 1;
+}
+
+.ap-icon[data-ap-icon-draw][data-ap-icon-drawn] {
+  --ap-icon-dash-offset: 0;
+}
+
+/* Under Reduce Motion the sprite draws every stroke at once; the icon
+   cross-fades in over 100 ms instead. */
+@media (prefers-reduced-motion: reduce) {
+  .ap-icon[data-ap-icon-draw] {
+    opacity: 0;
+    transition: opacity 100ms linear;
+  }
+
+  .ap-icon[data-ap-icon-draw][data-ap-icon-drawn] {
+    opacity: 1;
+  }
+}

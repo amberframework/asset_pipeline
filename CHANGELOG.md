@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **asset_pipeline ships its own icon set** (60 icons, replacing emoji
+  icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
+  a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`
+  adds the filled variant (`data-ap-icon-filled`) and stroke draw-in on the
+  motion tokens, with Reduce Motion handled. `UI::Icons::Generator`
+  (`crystal run scripts/regenerate_icons.cr`) turns the sprite into
+  `APSKIcons.swift`, Core Graphics paths for macOS and iOS drawn by
+  `APSKIconLayer`, and into the `UI::Icon::Glyph` enum, so
+  `UI::Icon.named(:typo)` fails the build. The catalog page is
+  `output/icons.html`; `scripts/icon_outline_check.rb` checks that web and
+  macOS outlines agree within 1 pt. See `docs/web-design-system/icons.md`.
 - **A state change patches the screen instead of rebuilding it.**
   `UI::MountedScreen` keeps a screen mounted on the AppKit or UIKit renderer;
   `update(view)` matches the new `UI::View` tree against the mounted one by
