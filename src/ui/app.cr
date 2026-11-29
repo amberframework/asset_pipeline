@@ -26,8 +26,11 @@ module UI
     # `CFBundleName` (the process name outside a bundle). `run` returns once
     # the window closes or the user quits: 0 after a normal close or quit,
     # 1 when the root view could not be rendered, 2 when called off the main
-    # thread, 3 when a host is already running, 4 when AppKit raised an
-    # Objective-C exception while the host set up or ran the app.
+    # thread, 3 when a host is already running, 4 when one of the host's own
+    # AppKit calls (making the window, ordering it front, running the loop)
+    # raised an Objective-C exception. An Objective-C exception raised while
+    # the view block or the renderer runs still ends the process with a crash,
+    # until crimson-knight/crystal#119 is fixed.
     #
     # iOS: the root view fills the scene's window, inside the safe area.
     # `run` does not return. The block runs once; when iOS reconnects the
@@ -37,7 +40,8 @@ module UI
     # in one window); the host supplies the scene configuration.
     #
     # `will_terminate` runs exactly once for a run that started (never for a
-    # call that returns 2 or 3). On macOS it runs after a close,
+    # call that returns 2 or 3, nor when the host stops a migrated main fiber,
+    # below). On macOS it runs after a close,
     # Cmd-Q, a Dock quit, SIGTERM, SIGINT or SIGHUP, before `run` returns; on
     # a logout, restart or shutdown it runs just before the process exits
     # through `exit`, which runs at_exit handlers and flushes the log. On iOS
@@ -53,10 +57,13 @@ module UI
     # `Fiber::ExecutionContext::Parallel.new("ui-work", 4)`, handing results
     # back to the main thread. Keep blocking Crystal IO (files, sockets) out
     # of callbacks too: until crimson-knight/crystal#118 is fixed, a blocking
-    # call can move the main fiber to another thread, and the host then stops
-    # the app with a logged failure rather than run AppKit off the main
-    # thread. The host writes its own failures to the platform log (NSLog) as
-    # well, so they show even while the loop runs.
+    # call can move the main fiber to another thread. The host checks for that
+    # after the view block and again after rendering; when it finds the fiber
+    # moved, it logs the failure and ends the process with status 70 at once,
+    # without `will_terminate` or at_exit handlers. Button actions and other
+    # callbacks are not checked, so a migration there leaves AppKit running
+    # off the main thread. The host writes its own failures to the platform
+    # log (NSLog) as well, so they show even while the loop runs.
     #
     # ```
     # exit UI::App.run(will_terminate: -> { Drafts.save_all }) { Drafts::MainView.new.build }

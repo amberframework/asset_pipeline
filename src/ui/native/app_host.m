@@ -380,6 +380,25 @@ static UIWindow *ap_app_host_scene_window(id self, SEL _cmd) {
     return ap_app_host_window;
 }
 
+// Shows the failure message in place of the root view, so a developer sees
+// that the app could not render (the log has the details).
+static void ap_app_host_show_failure_label(UIViewController *controller) {
+    for (UIView *subview in [[controller.view.subviews copy] autorelease]) [subview removeFromSuperview];
+    UILabel *label = [[[UILabel alloc] init] autorelease];
+    label.text = @"The app's view could not be shown. See the log.";
+    label.numberOfLines = 0;
+    label.textAlignment = NSTextAlignmentCenter;
+    label.textColor = [UIColor secondaryLabelColor];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [controller.view addSubview:label];
+    UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [label.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [label.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+        [label.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
+    ]];
+}
+
 // -[UISceneDelegate scene:willConnectToSession:options:] makes the window,
 // asks Crystal for the root view and shows it inside the safe area. After a
 // scene reconnects, Crystal hands back the same root view, which moves into
@@ -410,22 +429,11 @@ static void ap_app_host_scene_will_connect(id self, SEL _cmd, UIScene *scene,
         } else {
             // Crystal logged the failure; say so on screen too, so a developer sees it.
             ap_app_host_log_failure("the root view could not be rendered");
-            UILabel *label = [[[UILabel alloc] init] autorelease];
-            label.text = @"The app's view could not be shown. See the log.";
-            label.numberOfLines = 0;
-            label.textAlignment = NSTextAlignmentCenter;
-            label.textColor = [UIColor secondaryLabelColor];
-            label.translatesAutoresizingMaskIntoConstraints = NO;
-            [controller.view addSubview:label];
-            UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
-            [NSLayoutConstraint activateConstraints:@[
-                [label.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-                [label.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
-                [label.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-40],
-            ]];
+            ap_app_host_show_failure_label(controller);
         }
     } @catch (NSException *exception) {
         NSLog(@"UI::App.run: Objective-C exception %@: %@", exception.name, exception.reason);
+        ap_app_host_show_failure_label(controller);
     }
     ap_app_host_set_window(window);
     [window makeKeyAndVisible];

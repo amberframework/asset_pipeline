@@ -211,6 +211,13 @@ require "../../src/ui"
         AppHostSpec.expect_run(result, ["ready 1", "will_terminate", "first run returned 0", "ready 2",
                                         "will_terminate", "run returned 0", "at_exit"], 0)
       end
+
+      it "drops a stop left over from an earlier run" do
+        result = AppHostSpec.run_fixture("stale_stop", ready_marker: "ready 2") { }
+        AppHostSpec.expect_run(result, ["ready 1", "modal session ended", "will_terminate", "first run returned 0",
+                                        "building 2", "ready 2", "will_terminate", "run returned 0", "at_exit"], 0)
+      end
+
       it "gives processes it starts the default signal dispositions and restores its own after run" do
         result = AppHostSpec.run_fixture("child_signal") { }
         AppHostSpec.expect_run(result, ["ready", "child wait status 15", "will_terminate", "run returned 0",
@@ -232,6 +239,18 @@ require "../../src/ui"
       it "returns 1 and still runs will_terminate once when the view block raises" do
         result = AppHostSpec.run_fixture("fail_render", wait_until_ready: false) { }
         AppHostSpec.expect_run(result, ["will_terminate", "run returned 1", "at_exit"], 1)
+      end
+
+      it "returns 4 when one of the host's own AppKit calls raises an Objective-C exception" do
+        result = AppHostSpec.run_fixture("objc_exception", wait_until_ready: false) { }
+        AppHostSpec.expect_run(result, ["will_terminate", "run returned 4", "at_exit"], 4)
+        result.error_output.should contain("Objective-C exception FixtureException: raised by -[NSWindow center]")
+      end
+
+      it "ends the process with status 70, skipping at_exit, when the main fiber left the main thread" do
+        result = AppHostSpec.run_fixture("migration_abort", wait_until_ready: false) { }
+        AppHostSpec.expect_run(result, ["checking off the main thread"], 70)
+        result.error_output.should contain("the main fiber left the main thread while a spec step (crimson-knight/crystal#118)")
       end
 
       it "runs a failing will_terminate once and still returns 0" do

@@ -28,6 +28,14 @@
 #                     "modal session open", and waits for the spec to end it
 #   sequential        runs the app twice: the first run quits itself, the second
 #                     writes "ready 2" and waits for the spec to end it
+#   objc_exception    -[NSWindow center] throws an NSException, so one of the
+#                     host's own AppKit calls raises
+#   stale_stop        runs the app twice; the first run ends by a close while a
+#                     SIGTERM's modal retry is still queued, and the second run's
+#                     view block spins the run loop for 200 ms while that stale
+#                     retry lands, then quits itself
+#   migration_abort   calls UI::AppHost.abort_unless_on_main_thread from a
+#                     thread other than the main one
 require "../../../src/ui"
 
 # macOS only: the spec builds this file with -Dmacos.
@@ -39,6 +47,9 @@ require "../../../src/ui"
     fun CGColorGetAlpha(color : Void*) : Float64
     fun CFRunLoopRunInMode(mode : Void*, seconds : Float64, return_after_source_handled : UInt8) : Int32
     fun system(command : LibC::Char*) : LibC::Int
+    fun class_getInstanceMethod(cls : Void*, selector : Void*) : Void*
+    fun method_setImplementation(method : Void*, implementation : Void*) : Void*
+    fun objc_exception_throw(exception : Void*) : NoReturn
   end
 
   module AppHostFixture
@@ -52,6 +63,12 @@ require "../../../src/ui"
     @@queued_work = [] of Void*
 
     @@run_number = 0
+
+    # stale_stop: the modal session the first run begins, and the original
+    # -[NSApplication abortModal] the fixture wraps.
+    @@modal_session = Pointer(Void).null
+    @@original_abort_modal = Pointer(Void).null
+    @@abort_modal_seen = false
 
     # Appends `line` to the markers file with plain open/write/close calls.
     # Crystal's File IO can hand the main fiber to another thread when a call
@@ -106,12 +123,63 @@ require "../../../src/ui"
       Pointer(Void).null
     end
 
+    # Replaces the implementation of `-[class selector]` with `implementation`
+    # and returns the one it had.
+    def self.replace_method(class_name : String, selector : String, implementation : Void*) : Void*
+      method = LibAppHostFixture.class_getInstanceMethod(Bridge.objc_getClass(class_name), Bridge.sel_registerName(selector))
+      LibAppHostFixture.method_setImplementation(method, implementation)
+    end
+
+    # objc_exception: -[NSWindow center], which the host calls after it adds
+    # the root view, throws an NSException. The replacement has no rescue, so
+    # the exception unwinds straight to the host's @catch.
+    def self.make_window_center_throw : Nil
+      throwing_center = ->(_window : Void*, _selector : Void*) {
+        exception = Bridge.objc_send_id_id_id(Bridge.objc_getClass("NSException"),
+          Bridge.sel_registerName("exceptionWithName:reason:userInfo:"),
+          Bridge.nsstring_from_cstr("FixtureException"), Bridge.nsstring_from_cstr("raised by -[NSWindow center]"),
+          Pointer(Void).null)
+        LibAppHostFixture.objc_exception_throw(exception)
+      }
+      replace_method("NSWindow", "center", throwing_center.pointer)
+    end
+
+    # stale_stop: wraps -[NSApplication abortModal]. The host calls it when a
+    # stop meets a modal, then queues a retry 20 ms out; on the first call the
+    # fixture ends the modal session and closes the window on the next turn of
+    # the main queue, so the first run returns while that retry is queued.
+    def self.watch_abort_modal : Nil
+      watching_abort_modal = ->(application : Void*, selector : Void*) {
+        Proc(Void*, Void*, Nil).new(AppHostFixture.original_abort_modal, Pointer(Void).null).call(application, selector)
+        AppHostFixture.end_first_run_after_abort_modal
+      }
+      @@original_abort_modal = replace_method("NSApplication", "abortModal", watching_abort_modal.pointer)
+    end
+
+    def self.original_abort_modal : Void*
+      @@original_abort_modal
+    end
+
+    def self.end_first_run_after_abort_modal : Nil
+      return if @@abort_modal_seen
+      @@abort_modal_seen = true
+      on_main_queue do
+        Bridge.objc_send_id(shared_application, Bridge.sel_registerName("endModalSession:"), @@modal_session)
+        mark("modal session ended")
+        send_with_nil(window_titled("App host fixture"), "performClose:")
+      end
+    end
+
     def self.root_view : UI::View
       raise "the view could not be built" if MODE == "fail_render"
 
       if MODE == "build_spins"
         mark("building")
         LibAppHostFixture.CFRunLoopRunInMode(LibAppHostFixture.kCFRunLoopDefaultMode, 4.0, 0)
+      elsif MODE == "stale_stop" && @@run_number == 2
+        mark("building 2")
+        LibAppHostFixture.CFRunLoopRunInMode(LibAppHostFixture.kCFRunLoopDefaultMode, 0.2, 0)
+        on_main_queue { act_once_running }
       else
         on_main_queue { act_once_running }
       end
@@ -123,10 +191,19 @@ require "../../../src/ui"
 
     # What the mode does once the run loop runs.
     def self.act_once_running : Nil
-      mark(MODE == "sequential" ? "ready #{@@run_number}" : "ready")
+      mark(MODE.in?("sequential", "stale_stop") ? "ready #{@@run_number}" : "ready")
       case MODE
       when "sequential"
         send_with_nil(shared_application, "terminate:") if @@run_number == 1
+      when "stale_stop"
+        if @@run_number == 1
+          alert = new_alert
+          @@modal_session = Bridge.objc_send_id(shared_application, Bridge.sel_registerName("beginModalSessionForWindow:"),
+            send(alert, "window"))
+          LibC.kill(Process.pid, Signal::TERM.value)
+        else
+          send_with_nil(shared_application, "terminate:")
+        end
       when "modal_session"
         alert = new_alert
         Bridge.objc_send_id(shared_application, Bridge.sel_registerName("beginModalSessionForWindow:"), send(alert, "window"))
@@ -219,7 +296,20 @@ require "../../../src/ui"
     exit 0
   end
 
-  if AppHostFixture::MODE == "sequential"
+  if AppHostFixture::MODE == "migration_abort"
+    context = Fiber::ExecutionContext::Isolated.new("migrated") do
+      AppHostFixture.mark("checking off the main thread")
+      UI::AppHost.abort_unless_on_main_thread("a spec step")
+      AppHostFixture.mark("check returned")
+    end
+    context.wait
+    exit 0
+  end
+
+  AppHostFixture.make_window_center_throw if AppHostFixture::MODE == "objc_exception"
+  AppHostFixture.watch_abort_modal if AppHostFixture::MODE == "stale_stop"
+
+  if AppHostFixture::MODE.in?("sequential", "stale_stop")
     AppHostFixture.mark("first run returned #{AppHostFixture.run_app}")
   end
   exit_code = AppHostFixture.run_app

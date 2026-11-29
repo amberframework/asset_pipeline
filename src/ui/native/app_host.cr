@@ -18,6 +18,10 @@
       ALREADY_RUNNING    = 3
       OBJC_EXCEPTION     = 4
 
+      # The process exit status when the main fiber left the main thread
+      # (`abort_unless_on_main_thread`); 70 is EX_SOFTWARE.
+      MAIN_FIBER_MIGRATED = 70
+
       # From app_host.o in libasset_pipeline_bridge.a.
       @[Link(framework: {{ flag?(:macos) ? "AppKit" : "UIKit" }})]
       @[Link(framework: "Foundation")]
@@ -82,18 +86,21 @@
         end
       end
 
-      # Ends the process when the main fiber has moved to another thread during
-      # `step`. The Objective-C frames below a callback belong to the main
-      # thread's run loop, and AppKit run from any other thread corrupts its
-      # state. Crystal can move the main fiber when a call in the callback
-      # blocks (crimson-knight/crystal#118); this turns that into one named
-      # failure instead of a crash somewhere later in AppKit.
+      # Ends the process with status 70 when the main fiber has moved to
+      # another thread during `step`. The Objective-C frames below a callback
+      # belong to the main thread's run loop, and AppKit run from any other
+      # thread corrupts its state. Crystal can move the main fiber when a call
+      # in the callback blocks (crimson-knight/crystal#118); this turns that
+      # into one named failure instead of a crash somewhere later in AppKit.
+      # It leaves through `_exit`, so neither `will_terminate` nor at_exit
+      # handlers run: both would run Crystal code off the main thread.
       def self.abort_unless_on_main_thread(step : String) : Nil
         return unless LibAppHost.pthread_main_np == 0
         LibAppHost.ap_app_host_log_failure(
           "the main fiber left the main thread while #{step} (crimson-knight/crystal#118); stopping")
-        LibC._exit(70)
+        LibC._exit(MAIN_FIBER_MIGRATED)
       end
+
       # Logs a host failure through `Log` and, right away, through the platform
       # log, so it is visible while the run loop holds the main thread (on iOS,
       # for the life of the app).
@@ -117,16 +124,21 @@
       # Called by the native host once it has made the window (on iOS, each
       # time a scene connects). The app's block runs once: a later call hands
       # back the same root view, which the host moves into the new window. An
-      # exception must not unwind through the Objective-C frames, so a failure
-      # is logged and reported as a null view, which makes `run` return 1 on
-      # macOS.
+      # exception must not unwind through the Objective-C frames, so a Crystal
+      # failure is logged and reported as a null view, which makes `run` return
+      # 1 on macOS. An Objective-C exception raised in here is not one: until
+      # crimson-knight/crystal#119 is fixed, the rescue below catches it as a
+      # malformed Crystal exception and the process crashes.
       def render_root_view : Void*
         if existing_root_view = @root_view
           return existing_root_view.handle.ptr!
         end
 
+        view = @build_view.call
+        # Before the renderer's AppKit work, so a migrated fiber never lays out views.
+        AppHost.abort_unless_on_main_thread("running the view block")
         renderer = new_renderer
-        root_view = renderer.render(@build_view.call)
+        root_view = renderer.render(view)
         @renderer = renderer
         @root_view = root_view
         root_view.handle.ptr!
