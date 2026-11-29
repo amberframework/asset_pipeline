@@ -1,7 +1,7 @@
 # The effect catalog's capture tool (BUILD_PLAN 3): renders
 # `UI::ValidationScenes::EffectsScene` through the real AppKit renderer into
 # a key window on a 2x screen and writes PNGs of each section as the window
-# server composites it, so each loop is caught mid-motion: three moments in
+# server composites it (at the screen's scale; 2x on a Retina screen), so each loop is caught mid-motion: three moments in
 # light and in dark, the Reduce Motion form, and a busy-trigger loop at rest
 # and busy. Needs a logged-in GUI session (run it on the mini).
 #
@@ -47,7 +47,8 @@ module EffectsSceneCapture
   def self.run(out_dir : String) : Nil
     Dir.mkdir_p(out_dir)
     scale = LibEffectsCapture.capture_screen_scale
-    raise "the main screen is #{scale}x; the catalog captures at 2x" unless scale >= 2.0
+    raise "no screen: run this in a logged-in GUI session" unless scale > 0.0
+    STDOUT.puts "note: the main screen is #{scale}x; catalog captures are 2x on a Retina screen" if scale < 2.0
     LibEffectsCapture.capture_create_window(1040.0, 860.0)
     renderer = UI::AppKit::Renderer.new
     sections = UI::ValidationScenes::EffectsScene::LIST_OF_SECTION_IDS
