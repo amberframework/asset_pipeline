@@ -422,8 +422,15 @@
         # Text legibility is preserved because NSTextField uses NSColor.labelColor,
         # which the live-compositor window applies correctly via its appearance.
         #
-        # When no backdrop is set (offscreen path for non-glass slugs), fall back to
-        # the iter-21 opaque fill so standalone VStack captures remain legible.
+        # A renderer drawing into a live window (`renders_for_a_live_window?`, set by
+        # the `UI::App.run` host) leaves the VStack transparent: the window paints
+        # windowBackgroundColor, which follows the system appearance, including a
+        # change while the app runs, so labels (labelColor) stay legible in light
+        # and dark (amberframework/asset_pipeline#40).
+        #
+        # Otherwise, when no backdrop is set (offscreen path for non-glass slugs),
+        # fall back to the iter-21 opaque fill so standalone VStack captures remain
+        # legible.
         LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
         layer_ptr = LibObjCBridge.objc_send(ptr, sel("layer"))
         unless layer_ptr.null?
@@ -437,13 +444,19 @@
                     # appearance-correct surface; opaque fills here would block the glass compositor.
                     # Tier 2 platform default: fully-transparent fallback (alpha=0).
                     LibObjCBridge.nscolor_rgba(0.0, 0.0, 0.0, 0.0)
+                  elsif renders_for_a_live_window?
+                    # A live window: no fill of its own; the window background shows through.
+                    # Tier 2 platform default: fully-transparent (alpha=0).
+                    LibObjCBridge.nscolor_rgba(0.0, 0.0, 0.0, 0.0)
                   else
                     # No backdrop — apply the dark-mode legibility fix (gaps.md iter-21).
                     # Tier 2 platform defaults: NSColor.windowBackgroundColor approximations
                     # for dark/light appearance in the offscreen capture path.
-                    dark_mode = (ENV["HIG_APPEARANCE"]? == "dark")
-                    dark_mode ? LibObjCBridge.nscolor_rgba(0.12, 0.12, 0.12, 1.0) :  # Tier 2 dark
-LibObjCBridge.nscolor_rgba(1.0, 1.0, 1.0, 1.0)                                       # Tier 2 light
+                    if ENV["HIG_APPEARANCE"]? == "dark"
+                      LibObjCBridge.nscolor_rgba(0.12, 0.12, 0.12, 1.0) # Tier 2 dark
+                    else
+                      LibObjCBridge.nscolor_rgba(1.0, 1.0, 1.0, 1.0) # Tier 2 light
+                    end
                   end
           unless bg_ns.null?
             cg_bg = LibObjCBridge.objc_send(bg_ns, sel("CGColor"))
@@ -4013,6 +4026,12 @@ LibObjCBridge.nscolor_rgba(1.0, 1.0, 1.0, 1.0)                                  
       # token bag.
       property design_tokens : UI::DesignTokens::Tokens = UI::DesignTokens::Tokens.default
 
+      # Whether the views go into a live window that paints its own
+      # appearance-following background (the `UI::App.run` host sets this).
+      # Containers without an explicit background then stay transparent instead
+      # of baking the offscreen-capture fill.
+      property? renders_for_a_live_window : Bool = false
+
       # Current appearance (light / dark) resolved from HIG_APPEARANCE — the
       # same env var the validation capture harness sets before launching the
       # host binary. Production apps should substitute their own runtime
@@ -4162,15 +4181,15 @@ LibObjCBridge.nscolor_rgba(1.0, 1.0, 1.0, 1.0)                                  
       private def appkit_visual_effect_material_for_semantic(semantic : UI::DesignTokens::AppleSemantic) : Int64
         # AppKit material translation table — only allowed hard-coded glass switch
         case semantic
-        in .menu?              then  5_i64 # NSVisualEffectMaterialMenu
-        in .popover?           then  6_i64 # NSVisualEffectMaterialPopover
-        in .sidebar?           then  7_i64 # NSVisualEffectMaterialSidebar
+        in .menu?              then 5_i64  # NSVisualEffectMaterialMenu
+        in .popover?           then 6_i64  # NSVisualEffectMaterialPopover
+        in .sidebar?           then 7_i64  # NSVisualEffectMaterialSidebar
         in .header_view?       then 10_i64 # NSVisualEffectMaterialHeaderView
         in .sheet?             then 11_i64 # NSVisualEffectMaterialSheet
         in .window_background? then 12_i64 # NSVisualEffectMaterialWindowBackground
         in .hud_window?        then 13_i64 # NSVisualEffectMaterialHUDWindow
-        in .titlebar?          then  3_i64 # NSVisualEffectMaterialTitlebar
-        in .system_resolved?   then  0_i64 # SENTINEL — caller must skip setMaterial:
+        in .titlebar?          then 3_i64  # NSVisualEffectMaterialTitlebar
+        in .system_resolved?   then 0_i64  # SENTINEL — caller must skip setMaterial:
         end
       end
 

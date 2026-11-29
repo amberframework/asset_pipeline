@@ -4,8 +4,9 @@
 #
 # Platforms: macos, ios-simulator, ios.
 #
-# Compiles every src/ui/native/objc_bridge*.m source and swiftkit_bridge.m
-# for the platform and archives them into DIR/libasset_pipeline_bridge.a.
+# Compiles every src/ui/native/objc_bridge*.m source, swiftkit_bridge.m and
+# app_host.m (the `UI::App.run` host) for the platform and archives them
+# into DIR/libasset_pipeline_bridge.a.
 # The archive is the only bridge input an app links: the linker pulls just the
 # members the app's Crystal code calls, and the `@[Link(framework: ...)]`
 # annotations on the matching `lib` blocks add each member's frameworks. With
@@ -70,7 +71,8 @@ sdk_path = run("xcrun", "--sdk", platform[:sdk], "--show-sdk-path").strip
 FileUtils.rm_rf(object_dir)
 FileUtils.mkdir_p(object_dir)
 
-sources = Dir[File.join(NATIVE_DIR, "objc_bridge*.m")].sort + [File.join(NATIVE_DIR, "swiftkit_bridge.m")]
+sources = Dir[File.join(NATIVE_DIR, "objc_bridge*.m")].sort +
+  [File.join(NATIVE_DIR, "swiftkit_bridge.m"), File.join(NATIVE_DIR, "app_host.m")]
 objects = sources.map do |source|
   object = File.join(object_dir, File.basename(source, ".m") + ".o")
   run("xcrun", "--sdk", platform[:sdk], "clang", "-target", triple, "-isysroot", sdk_path,

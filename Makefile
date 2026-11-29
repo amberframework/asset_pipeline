@@ -35,6 +35,7 @@ NATIVE_LINK_FLAGS := $(NATIVE_BUILD)/link_flags
 NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
                      src/ui/native/objc_bridge_internal.h \
                      src/ui/native/swiftkit_bridge.m \
+                     src/ui/native/app_host.m \
                      $(wildcard swift/AssetPipelineSwiftKit/Sources/*/*.swift) \
                      $(wildcard swift/AssetPipelineSwiftKit/Sources/*/*/*.swift) \
                      swift/AssetPipelineSwiftKit/Package.swift
