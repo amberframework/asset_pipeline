@@ -11,6 +11,8 @@
   require "../native/swiftkit_bridge"
   require "../native/swiftkit_overrides"
   require "../design_tokens"
+  require "../main_queue"
+  require "./appkit/visible_rows"
 
   module UI::AppKit
     # ObjC bridge function bindings for the type-safe ARM64 wrappers
@@ -259,10 +261,16 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Label -> NSTextField (non-editable)
+      # Visit: Label -> NSTextField label (phase 3 of the view-layer plan)
+      #
+      # An AppKit label mounts in about a tenth of the main-thread time of
+      # a hosted SwiftUI `Text` and lays out in AppKit's own pass. A label
+      # that sets a background, padding, border, shadow, corner radius or
+      # frame keeps the SwiftUI facade (`apsk_make_appkit_label` decides),
+      # so its look stays the one SwiftUI's modifiers draw. Both answer
+      # `apsk_label_set_text`, so `UI::Label#text=` and the patch work the
+      # same for either.
       # -----------------------------------------------------------------
-      # Visit: Label -> SwiftUI Text hosted in NSHostingView.
-      # See Button visit comment for the Phase 3 migration rationale.
       def visit(view : UI::Label)
         overrides_ptr = LibSwiftKitBridge.apsk_label_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
@@ -274,11 +282,9 @@
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
         text = view.text
-        ptr = LibSwiftKitBridge.apsk_make_label_reactive(
-          text.to_unsafe, overrides_ptr, state_box,
-        )
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
 
-        handle = ObjC.owned(ptr, label: "NSHostingView[Label]")
+        handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
@@ -470,12 +476,20 @@
         handle = ObjC.owned(ptr, label: "NSStackView[v]")
         native = NativeView.new(handle)
 
-        # Push onto stack, visit children, pop
-        push_stack(native, is_nsstack: true)
-        view.children.each do |child|
-          child.accept(self)
+        request = @visible_rows_request
+        if request && request.stack.same?(view)
+          # The content of a vertical scroll view: only the rows on screen
+          # are mounted (VisibleRows).
+          @visible_rows_request = nil
+          native.row_mounter = VisibleRows.new(self, native, request.scroll_pointer, view.children, view.spacing)
+        else
+          # Push onto stack, visit children, pop
+          push_stack(native, is_nsstack: true)
+          view.children.each do |child|
+            child.accept(self)
+          end
+          pop_stack
         end
-        pop_stack
 
         # Each child NativeView was added to native.children and its raw
         # ptr was added as an arranged subview during push_native.
@@ -667,7 +681,15 @@
         # can grow vertically.  Without the width constraint the NSStackView has
         # no reference width and collapses to zero.
         if content = view.content
-          if content_nv = render_detached(content)
+          if content.is_a?(UI::VStack) && mounts_only_visible_rows? && view.scroll_vertical && !view.scroll_horizontal
+            @visible_rows_request = VisibleRowsRequest.new(content, ptr)
+          end
+          content_nv = begin
+            render_detached(content)
+          ensure
+            @visible_rows_request = nil
+          end
+          if content_nv
             native.add_child(content_nv)
             if content_nv.handle.valid?
               LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
@@ -4033,6 +4055,18 @@
       # Containers without an explicit background then stay transparent instead
       # of baking the offscreen-capture fill.
       property? renders_for_a_live_window : Bool = false
+
+      # Whether a vertical `UI::ScrollView` whose content is a `UI::VStack`
+      # mounts only the rows on screen (phase 3 of the view-layer plan,
+      # `VisibleRows`): rows scrolled into view are mounted then, and rows
+      # far out of view are taken out again. A renderer that must mount
+      # every row (an offscreen capture of the whole list) turns it off.
+      property? mounts_only_visible_rows : Bool = true
+
+      # The VStack a scroll view is mounting as its content, and the scroll
+      # view (set for the length of that one render).
+      record VisibleRowsRequest, stack : UI::VStack, scroll_pointer : Void*
+      @visible_rows_request : VisibleRowsRequest? = nil
 
       # Current appearance (light / dark) resolved from HIG_APPEARANCE — the
       # same env var the validation capture harness sets before launching the

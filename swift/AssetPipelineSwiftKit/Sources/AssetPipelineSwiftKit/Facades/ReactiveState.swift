@@ -153,10 +153,17 @@ public func apskLabelSetText(
     _ stateHandle: UnsafeMutableRawPointer,
     _ cText: UnsafePointer<CChar>?
 ) {
-    let state = Unmanaged<APSKLabelState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    // A SwiftUI label (`APSKLabelState`) or, on macOS, an AppKit label
+    // (`APSKAppKitLabelState`, AppKitLeaves/AppKitLabel.swift).
+    let object = Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue()
     let newText = cText.map { String(cString: $0) } ?? ""
+    #if os(macOS)
+    guard let carrier = object as? APSKTextCarrier else { return }
+    apskMainAsync { carrier.apskSetText(newText) }
+    #else
+    guard let state = object as? APSKLabelState else { return }
     apskMainAsync { state.text = newText }
+    #endif
 }
 
 @_cdecl("apsk_button_set_background_color")

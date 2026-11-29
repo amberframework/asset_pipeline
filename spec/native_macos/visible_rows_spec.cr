@@ -1,0 +1,237 @@
+require "spec"
+require "../../src/ui"
+
+# Phase 3 of the view-layer plan: plain AppKit labels (`NSTextField`) and a
+# scrolling `UI::VStack` that mounts only the rows on screen
+# (`UI::AppKit::VisibleRows`). The specs render through the real AppKit
+# renderer and SwiftKit, in-process, and lay the scroll view out detached
+# from any window.
+{% if flag?(:macos) %}
+  module VisibleRowsSpec
+    alias Bridge = UI::AppKit::LibObjCBridge
+
+    def self.sel(name : String) : Void*
+      Bridge.sel_registerName(name)
+    end
+
+    # A screen of *row_count* rows of (label, button, toggle) in a scroll
+    # view *height* points tall.
+    # With *list_of_ids*, row n is keyed by its n-th id.
+    def self.build(row_count : Int32, height : Float64, tap : Int32 = 0, list_of_ids : Array(String)? = nil) : UI::View
+      list = UI::VStack.new(spacing: 6.0)
+      row_count.times do |index|
+        row = UI::HStack.new(spacing: 8.0)
+        row.id = list_of_ids.try(&.[index])
+        row << UI::Label.new("Row #{index} tap #{tap}")
+        row << UI::Button.new("Edit #{index}") { }
+        row << UI::Toggle.new("On", index.even?)
+        list << row
+      end
+      scroller = UI::ScrollView.new(list)
+      scroller.frame_height = height
+      root = UI::VStack.new
+      root << scroller
+      root
+    end
+
+    def self.scroll_view(mounted : UI::MountedScreen) : UI::NativeView
+      mounted.native_view.children[0]
+    end
+
+    def self.row_stack(mounted : UI::MountedScreen) : UI::NativeView
+      scroll_view(mounted).children[0]
+    end
+
+    def self.visible_rows(mounted : UI::MountedScreen) : UI::AppKit::VisibleRows
+      row_mounter = row_stack(mounted).row_mounter
+      raise "the row stack has no row mounter" unless row_mounter.is_a?(UI::AppKit::VisibleRows)
+      row_mounter
+    end
+
+    # Sizes the scroll view and lays it out, as a window would.
+    def self.lay_out(mounted : UI::MountedScreen, width : Float64, height : Float64) : Nil
+      scroll_pointer = scroll_view(mounted).handle.ptr!
+      Bridge.objc_send_bool(scroll_pointer, sel("setTranslatesAutoresizingMaskIntoConstraints:"), 1)
+      Bridge.objc_set_frame(scroll_pointer, Bridge::CGRect.new(x: 0.0, y: 0.0, width: width, height: height))
+      Bridge.objc_send(scroll_pointer, sel("layoutSubtreeIfNeeded"))
+    end
+
+    # Scrolls row *index* (mounted or a placeholder) into view, and lays out
+    # again.
+    def self.scroll_to_row(mounted : UI::MountedScreen, index : Int32) : Nil
+      row_pointer = row_stack(mounted).children[index].handle.ptr!
+      Bridge.objc_send_rect_void(row_pointer, sel("scrollRectToVisible:"), Bridge::CGRect.new(x: 0.0, y: 0.0, width: 1.0, height: 1.0))
+      Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("layoutSubtreeIfNeeded"))
+    end
+
+    # The text an AppKit label shows.
+    def self.label_text(native : UI::NativeView) : String
+      string = Bridge.objc_send(native.handle.ptr!, sel("stringValue"))
+      String.new(Bridge.objc_send(string, sel("UTF8String")).as(UInt8*))
+    end
+
+    def self.appkit_leaf?(native : UI::NativeView) : Bool
+      LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!) == 1
+    end
+  end
+
+  describe UI::AppKit::VisibleRows do
+    it "mounts only the rows that fit the scroll view's height" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      rows = VisibleRowsSpec.visible_rows(mounted)
+
+      rows.mounted_row_count.should be > 0
+      rows.mounted_row_count.should be < 20
+      VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
+      rows.mounted?(0).should be_true
+      rows.mounted?(119).should be_false
+    end
+
+    it "mounts every row when the renderer is told to" do
+      renderer = UI::AppKit::Renderer.new
+      renderer.mounts_only_visible_rows = false
+      mounted = UI::MountedScreen.new(renderer, VisibleRowsSpec.build(30, 200.0))
+
+      VisibleRowsSpec.row_stack(mounted).row_mounter.should be_nil
+      VisibleRowsSpec.row_stack(mounted).children.size.should eq(30)
+    end
+
+    it "patches the mounted rows in place and mounts no row that is off screen" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      mounted_before = rows.mounted_row_count
+      first_row = VisibleRowsSpec.row_stack(mounted).children[0]
+
+      summary = mounted.update(VisibleRowsSpec.build(120, 200.0, tap: 1))
+
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(mounted_before)
+      rows.mounted_row_count.should eq(mounted_before)
+      VisibleRowsSpec.row_stack(mounted).children[0].should be(first_row)
+      VisibleRowsSpec.label_text(first_row.children[0]).should eq("Row 0 tap 1")
+    end
+
+    it "mounts a row scrolled into view from the newest screen" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      mounted.update(VisibleRowsSpec.build(120, 200.0, tap: 7))
+      rows.mounted?(60).should be_false
+
+      VisibleRowsSpec.scroll_to_row(mounted, 60)
+      rows.show_rows_in_view
+
+      rows.mounted?(60).should be_true
+      row = VisibleRowsSpec.row_stack(mounted).children[60]
+      VisibleRowsSpec.label_text(row.children[0]).should eq("Row 60 tap 7")
+    end
+
+    it "takes rows far out of view out again" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.mounted?(0).should be_true
+
+      VisibleRowsSpec.scroll_to_row(mounted, 80)
+      rows.show_rows_in_view
+
+      rows.mounted?(0).should be_false
+      rows.mounted_row_count.should be < 30
+      VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
+    end
+
+    it "removes a row in place and keeps the scroll view and its mounted rows" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      scroll_before = VisibleRowsSpec.scroll_view(mounted)
+      first_row = VisibleRowsSpec.row_stack(mounted).children[0]
+
+      summary = mounted.update(VisibleRowsSpec.build(119, 200.0, tap: 1))
+
+      summary.root_replaced?.should be_false
+      summary.mounted_view_count.should eq(0)
+      VisibleRowsSpec.scroll_view(mounted).should be(scroll_before)
+      VisibleRowsSpec.row_stack(mounted).children.size.should eq(119)
+      VisibleRowsSpec.row_stack(mounted).children[0].should be(first_row)
+      VisibleRowsSpec.label_text(first_row.children[0]).should eq("Row 0 tap 1")
+    end
+
+    it "mounts a keyed row inserted among the mounted rows at once" do
+      list_of_ids = (0...120).map { |index| "row-#{index}" }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0, list_of_ids: list_of_ids))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      first_row = VisibleRowsSpec.row_stack(mounted).children[0]
+      rows = VisibleRowsSpec.visible_rows(mounted)
+
+      summary = mounted.update(VisibleRowsSpec.build(121, 200.0, list_of_ids: ["new"] + list_of_ids))
+
+      summary.mounted_view_count.should eq(1)
+      VisibleRowsSpec.row_stack(mounted).children.size.should eq(121)
+      VisibleRowsSpec.row_stack(mounted).children[1].should be(first_row)
+      rows.mounted?(0).should be_true
+      rows.mounted?(1).should be_true
+      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[0].children[0]).should eq("Row 0 tap 0")
+    end
+
+    it "gives a keyed row inserted off screen a placeholder, mounted once it is in view" do
+      list_of_ids = (0...120).map { |index| "row-#{index}" }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0, list_of_ids: list_of_ids))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      list_of_new_ids = list_of_ids[0...100] + ["new"] + list_of_ids[100..]
+
+      summary = mounted.update(VisibleRowsSpec.build(121, 200.0, list_of_ids: list_of_new_ids))
+
+      summary.mounted_view_count.should eq(0)
+      rows.mounted?(100).should be_false
+
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec.scroll_to_row(mounted, 100)
+      rows.show_rows_in_view
+
+      rows.mounted?(100).should be_true
+      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[100].children[0]).should eq("Row 100 tap 0")
+    end
+
+    it "stops mounting rows once the screen is torn down" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      mounted_before = rows.mounted_row_count
+
+      mounted.teardown!
+      rows.show_rows_in_view
+
+      rows.mounted_row_count.should eq(mounted_before)
+      rows.stopped?.should be_true
+    end
+  end
+
+  describe "UI::Label on AppKit" do
+    it "mounts a plain label as an AppKit text field and sets its text in place" do
+      root = UI::VStack.new
+      root << UI::Label.new("Hello")
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, root)
+      label = mounted.native_view.children[0]
+
+      VisibleRowsSpec.appkit_leaf?(label).should be_true
+      VisibleRowsSpec.label_text(label).should eq("Hello")
+
+      next_root = UI::VStack.new
+      next_root << UI::Label.new("Goodbye")
+      mounted.update(next_root)
+
+      mounted.native_view.children[0].should be(label)
+      VisibleRowsSpec.label_text(label).should eq("Goodbye")
+    end
+
+    it "keeps the SwiftUI facade for a label with padding" do
+      padded = UI::Label.new("Padded")
+      padded.padding = UI::EdgeInsets.new(top: 4.0, leading: 4.0, bottom: 4.0, trailing: 4.0)
+      root = UI::VStack.new
+      root << padded
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, root)
+
+      VisibleRowsSpec.appkit_leaf?(mounted.native_view.children[0]).should be_false
+    end
+  end
+{% end %}

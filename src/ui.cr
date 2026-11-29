@@ -55,6 +55,9 @@ require "./ui/renderers/appkit_renderer"
 require "./ui/renderers/uikit_renderer"
 require "./ui/renderers/android_renderer"
 
+# The effect seam on the AppKit and UIKit renderers (compile-time gated inside)
+require "./ui/effect/native_renderer_hook"
+
 # A mounted screen that patches instead of rebuilding (compile-time gated inside)
 require "./ui/mounted_screen"
 

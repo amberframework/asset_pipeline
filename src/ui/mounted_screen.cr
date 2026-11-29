@@ -167,6 +167,8 @@
       end
 
       private def retire(native : NativeView) : Nil
+        # A retired scroll list stops mounting rows before it is torn down.
+        native.stop_row_mounters
         @list_of_retired_views << native
       end
 
@@ -220,8 +222,95 @@
         return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
         # One native child per child view is what the stack patch relies on.
         return false unless native.children.size == previous.children.size
+        if row_mounter = native.row_mounter
+          return patch_visible_rows(previous.children, native, view.children, row_mounter, summary)
+        end
         patch_stack_children(previous.children, native, view.children, summary)
         true
+      end
+
+      # The rows of a scrolling stack that mounts only the rows on screen:
+      # rows are matched by key as in `patch_stack_children`; a mounted row
+      # is patched in place (or mounted again), a row not mounted keeps its
+      # placeholder, and an added row gets a placeholder the mounter fills
+      # when the row is in view. The mounter keeps the newest views.
+      private def patch_visible_rows(list_of_previous : Array(View), container : NativeView, list_of_views : Array(View), row_mounter : RowMounter, summary : PatchSummary) : Bool
+        if children_line_up?(list_of_previous, list_of_views)
+          patch_visible_rows_in_order(list_of_previous, container, list_of_views, row_mounter, summary)
+          return true
+        end
+        previous_keys = child_keys(list_of_previous)
+        view_keys = child_keys(list_of_views)
+        unless previous_keys && view_keys
+          previous_keys = positional_keys(list_of_previous)
+          view_keys = positional_keys(list_of_views)
+        end
+
+        previous_by_key = {} of String => Int32
+        previous_keys.each_with_index { |key, index| previous_by_key[key] = index }
+
+        list_of_removed = [] of NativeView
+        list_of_mounted = Array(Bool).new(list_of_views.size, false)
+        list_of_previous_indexes = view_keys.map { |key| previous_by_key[key]? }
+        list_of_natives = list_of_views.map_with_index do |view, index|
+          previous_index = previous_by_key.delete(view_keys[index])
+          if previous_index.nil?
+            # A row added between mounted rows is on screen: mount it now,
+            # so it never shows as an empty placeholder.
+            if beside_a_mounted_row?(list_of_previous_indexes, index, row_mounter)
+              list_of_mounted[index] = true
+              summary.count_mounted_view
+              @renderer.render_subtree(view)
+            else
+              row_mounter.placeholder_for_new_row
+            end
+          else
+            previous_native = container.children[previous_index]
+            if row_mounter.mounted?(previous_index)
+              list_of_mounted[index] = true
+              native = patch_or_mount(list_of_previous[previous_index], previous_native, view, summary)
+              list_of_removed << previous_native unless native.same?(previous_native)
+              native
+            else
+              previous_native
+            end
+          end
+        end
+        previous_by_key.each_value { |previous_index| list_of_removed << container.children[previous_index] }
+
+        arrange_children(container, list_of_natives, list_of_removed, summary)
+        row_mounter.update_rows(list_of_views, list_of_mounted)
+        true
+      end
+
+      # Whether the rows that were next to position *index* (the nearest kept
+      # row before it, and the one after it) are both mounted, or the one that
+      # exists when *index* is at an end of the list.
+      private def beside_a_mounted_row?(list_of_previous_indexes : Array(Int32?), index : Int32, row_mounter : RowMounter) : Bool
+        before = list_of_previous_indexes[0...index].reverse.find(&.itself)
+        after = list_of_previous_indexes[(index + 1)..].find(&.itself)
+        return false if before.nil? && after.nil?
+        (before.nil? || row_mounter.mounted?(before)) && (after.nil? || row_mounter.mounted?(after))
+      end
+
+      # The usual tap: every row keeps its place, and only mounted rows are
+      # patched.
+      private def patch_visible_rows_in_order(list_of_previous : Array(View), container : NativeView, list_of_views : Array(View), row_mounter : RowMounter, summary : PatchSummary) : Nil
+        list_of_natives = container.children.dup
+        list_of_mounted = Array(Bool).new(list_of_views.size) { |index| row_mounter.mounted?(index) }
+        list_of_views.each_with_index do |view, index|
+          next unless list_of_mounted[index]
+          previous_native = list_of_natives[index]
+          native = patch_or_mount(list_of_previous[index], previous_native, view, summary)
+          next if native.same?(previous_native)
+          @renderer.remove_arranged_child(container, previous_native)
+          retire(previous_native)
+          summary.count_removed_view
+          @renderer.insert_arranged_child(container, native, index)
+          list_of_natives[index] = native
+        end
+        container.replace_children(list_of_natives)
+        row_mounter.update_rows(list_of_views, list_of_mounted)
       end
 
       # Matches the children by key, patches or mounts each, then puts the
@@ -257,6 +346,12 @@
         end
         previous_by_key.each_value { |entry| list_of_removed << entry[1] }
 
+        arrange_children(container, list_of_natives, list_of_removed, summary)
+      end
+
+      # Takes *list_of_removed* out of *container* and puts *list_of_natives*
+      # in order with as few stack changes as it can.
+      private def arrange_children(container : NativeView, list_of_natives : Array(NativeView), list_of_removed : Array(NativeView), summary : PatchSummary) : Nil
         list_of_current = container.children.reject { |child| list_of_removed.any?(&.same?(child)) }
         list_of_removed.each do |removed|
           @renderer.remove_arranged_child(container, removed)

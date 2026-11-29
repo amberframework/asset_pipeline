@@ -41,11 +41,12 @@ lib LibTapLatencyProbe
   fun probe_mark(kind : Int32, v : Int64) : Void
   fun probe_create_window(w : Float64, h : Float64) : Void*
   fun probe_set_content(view : Void*) : Void
-  fun probe_retarget(n : Int32) : Void
+  fun probe_set_targets(target : Void*, result_target : Void*) : Void
+  fun probe_lay_out_window(marks_first_mount : Int32) : Void
   fun probe_reset_rest : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, done : ->) : Void
-  fun probe_watch_action(result_hosting_index : Int32) : Void
-  fun probe_watch_result(result_hosting_index : Int32) : Void
+  fun probe_watch_action : Void
+  fun probe_watch_result : Void
   fun probe_capture_tap(directory : UInt8*, tap_number : Int32) : Void
   fun probe_dump(path : UInt8*) : Void
   fun probe_run_app : Void
@@ -67,9 +68,6 @@ module TapLatencyProbe
 
   LIST_OF_SCENARIOS    = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist"}
   LIST_OF_UPDATE_MODES = {"patch", "rebuild"}
-
-  # The hosting-view index of the result label (the probe button is 0).
-  RESULT_LABEL_HOSTING_INDEX = 1
 
   # The probe's command line, read once at program start.
   record ProbeSettings,
@@ -138,6 +136,8 @@ module TapLatencyProbe
   # The window's screen; holding it keeps the native views reachable, so the
   # collector cannot free them while AppKit shows them.
   @@mounted_screen : UI::MountedScreen? = nil
+  # The warm-up screen, kept so its native views outlive the window's hold.
+  @@warm_up_screen : UI::MountedScreen? = nil
   @@list_of_retained_records = [] of Array(String)
   # The label an action's outcome patches (action rows).
   @@result_label = UI::Label.new("Taps: 0")
@@ -185,14 +185,18 @@ module TapLatencyProbe
     root
   end
 
-  # Mounts the screen (the first time, or every time with PROBE_UPDATE=rebuild,
-  # when the previous tree becomes garbage) and shows it in the window.
+  # Mounts the screen (the first time, or every time with PROBE_UPDATE=rebuild)
+  # and shows it in the window. The screen it replaces is torn down on a later
+  # main-queue turn, as a navigation releases the screen it leaves (the tap's
+  # own control may still be on the stack, see `UI::MountedScreen`).
   def self.mount_screen : Nil
+    previous_screen = @@mounted_screen
     LibTapLatencyProbe.probe_mark(MARK_RENDER_START, @@tap_count.to_i64)
     mounted_screen = UI::MountedScreen.new(@@renderer, build_screen)
     show_root(mounted_screen)
     @@mounted_screen = mounted_screen
     LibTapLatencyProbe.probe_mark(MARK_RENDER_END, @@tap_count.to_i64)
+    UI::MainQueue.post { previous_screen.teardown! } if previous_screen
   end
 
   # A state change: builds the tree again and patches the mounted screen
@@ -211,8 +215,11 @@ module TapLatencyProbe
   end
 
   private def self.show_root(mounted_screen : UI::MountedScreen) : Nil
-    LibTapLatencyProbe.probe_set_content(mounted_screen.native_view.handle.ptr!)
-    LibTapLatencyProbe.probe_retarget(0)
+    root = mounted_screen.native_view
+    LibTapLatencyProbe.probe_set_content(root.handle.ptr!)
+    # The probe button and the result label are the root stack's first two
+    # children (build_screen), whatever native view backs each.
+    LibTapLatencyProbe.probe_set_targets(root.children[0].handle.ptr!, root.children[1].handle.ptr!)
     LibTapLatencyProbe.probe_reset_rest
   end
 
@@ -242,6 +249,23 @@ module TapLatencyProbe
     end
     LibTapLatencyProbe.probe_mark(MARK_HEAP, GC.stats.heap_size.to_i64)
     LibTapLatencyProbe.probe_mark(MARK_ACTION_END, @@tap_count.to_i64)
+  end
+
+  # Mounts and shows a one-row screen first, so the measured first mount is
+  # the first mount of this screen in a running app: AppKit's and SwiftUI's
+  # one-time start-up (loading the frameworks, the first hosting view, the
+  # fonts) happens here instead, as it does before an app's second screen.
+  def self.warm_up_the_toolkit : Nil
+    warm_up_screen = UI::VStack.new(spacing: 6.0)
+    row = UI::HStack.new(spacing: 8.0)
+    row << UI::Label.new("Warm-up")
+    row << UI::Button.new("Warm-up") { }
+    row << UI::Toggle.new("On", true)
+    warm_up_screen << row
+    mounted_screen = UI::MountedScreen.new(@@renderer, warm_up_screen)
+    LibTapLatencyProbe.probe_set_content(mounted_screen.native_view.handle.ptr!)
+    LibTapLatencyProbe.probe_lay_out_window(0)
+    @@warm_up_screen = mounted_screen
   end
 
   # A resident model the size of a modest app cache (PROBE_RETAIN x 100 strings).
@@ -277,12 +301,14 @@ module TapLatencyProbe
     retain_resident_model
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
+    warm_up_the_toolkit
     mount_screen
-    LibTapLatencyProbe.probe_watch_action(RESULT_LABEL_HOSTING_INDEX) if SETTINGS.runs_an_action?
+    LibTapLatencyProbe.probe_lay_out_window(1)
+    LibTapLatencyProbe.probe_watch_action if SETTINGS.runs_an_action?
     # The screen-changing rows watch the result label too: the first pass
     # after mouse-up whose label picture changed is when the new view was
     # committed ("view after the tap" in the measurements table).
-    LibTapLatencyProbe.probe_watch_result(RESULT_LABEL_HOSTING_INDEX) if SETTINGS.updates_the_screen?
+    LibTapLatencyProbe.probe_watch_result if SETTINGS.updates_the_screen?
     if SETTINGS.capture_tap > 0
       frames_directory = File.join(SETTINGS.output_directory, "frames")
       Dir.mkdir_p(frames_directory)
