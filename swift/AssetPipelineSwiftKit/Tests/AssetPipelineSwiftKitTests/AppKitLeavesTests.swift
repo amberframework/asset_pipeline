@@ -222,6 +222,72 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertEqual(field.frame.height, oneLineHeight, accuracy: 0.5)
     }
 
+    func testACappedLabelIsAsTallAsAppKitsOwnAtEverySize() {
+        let text = String(repeating: "A paragraph that wraps when its column is narrow. ", count: 6)
+        for size in [11.0, 13.0, 15.0, 20.0] {
+            for cap in [2, 3] {
+                let overrides = LabelOverrides()
+                overrides.fontSize = NSNumber(value: size)
+                overrides.numberOfLines = NSNumber(value: cap)
+                let (field, _) = APSKAppKitLabel.make(text: text, overrides: overrides)
+                let reference = NSTextField(wrappingLabelWithString: text)
+                reference.font = field.font
+                reference.maximumNumberOfLines = cap
+                for view in [field, reference] {
+                    view.translatesAutoresizingMaskIntoConstraints = false
+                }
+                let column = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 600))
+                let stack = NSStackView(views: [field, reference])
+                stack.orientation = .vertical
+                stack.alignment = .leading
+                stack.translatesAutoresizingMaskIntoConstraints = false
+                column.addSubview(stack)
+                NSLayoutConstraint.activate([
+                    column.widthAnchor.constraint(equalToConstant: 200),
+                    stack.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+                    stack.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+                    stack.topAnchor.constraint(equalTo: column.topAnchor),
+                ])
+                column.layoutSubtreeIfNeeded()
+                column.layoutSubtreeIfNeeded()
+                XCTAssertEqual(field.frame.height, reference.frame.height, accuracy: 0.5, "\(size) pt, \(cap) lines")
+            }
+        }
+    }
+
+    func testAWrappingLabelIsAsWideAsAOneLineLabel() {
+        let (wrapping, _) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: LabelOverrides())
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let (single, _) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: oneLine)
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, single.intrinsicContentSize.width, accuracy: 0.5)
+    }
+
+    func testARowsControlsKeepTheirWidthWhileItsLabelWraps() {
+        let text = "A row label long enough to wrap beside its controls"
+        let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let button = NSButton(title: "Edit 14", target: nil, action: nil)
+        let toggle = NSSwitch()
+        let row = NSStackView(views: [field, button, toggle])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 200))
+        column.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            column.widthAnchor.constraint(equalToConstant: 220),
+            row.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            row.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        XCTAssertEqual(button.frame.width, button.intrinsicContentSize.width, accuracy: 0.5)
+        XCTAssertEqual(toggle.frame.width, toggle.intrinsicContentSize.width, accuracy: 0.5)
+        XCTAssertGreaterThan(field.frame.height, 20)
+    }
+
     func testOnlyAppKitControlsCountAsLeaves() {
         let (field, _) = APSKAppKitLabel.make(text: "Leaf", overrides: LabelOverrides())
         XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(field).toOpaque()), 1)

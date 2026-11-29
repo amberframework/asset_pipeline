@@ -79,20 +79,20 @@ final class APSKWrappingLabelField: NSTextField {
     /// The width the current intrinsic height was measured at.
     private var measuredWidth: CGFloat = 0
 
+    /// In alignment-rect terms, as Auto Layout reads it: the cell's size less
+    /// the field's alignment insets (AppKit adds them back to the frame). The
+    /// cell honors `maximumNumberOfLines` itself.
     override var intrinsicContentSize: NSSize {
         guard let cell else { return super.intrinsicContentSize }
+        let insets = alignmentRectInsets
         let unbounded = CGFloat.greatestFiniteMagnitude
         let oneLine = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: unbounded, height: unbounded))
         let width = bounds.width
-        guard width > 0, width < oneLine.width - 0.5 else {
-            return NSSize(width: ceil(oneLine.width), height: ceil(oneLine.height))
+        var size = oneLine
+        if width > 0, width < oneLine.width - 0.5 {
+            size.height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: unbounded)).height
         }
-        var height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: unbounded)).height
-        if maximumNumberOfLines > 1, let font {
-            let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
-            height = min(height, CGFloat(maximumNumberOfLines) * lineHeight + (oneLine.height - lineHeight))
-        }
-        return NSSize(width: ceil(oneLine.width), height: ceil(height))
+        return NSSize(width: ceil(oneLine.width - insets.left - insets.right), height: ceil(size.height - insets.top - insets.bottom))
     }
 
     override func layout() {
@@ -124,6 +124,9 @@ enum APSKAppKitLabel {
         // tail; otherwise it wraps where its width runs out, like `Text`.
         let lineCap = overrides.numberOfLines?.intValue ?? 0
         let field: NSTextField = lineCap == 1 ? NSTextField(labelWithString: "") : APSKWrappingLabelField(labelWithString: "")
+        // A wrapping label gives way before the controls beside it in a row
+        // (a tie at 750 could squeeze a button instead).
+        if lineCap != 1 { field.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(749), for: .horizontal) }
         field.translatesAutoresizingMaskIntoConstraints = false
         // SwiftUI's `Text` on macOS: the body font (13 pt) unless the
         // label sets a size; the weight alone keeps the body size.
