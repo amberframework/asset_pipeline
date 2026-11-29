@@ -55,6 +55,20 @@ module EffectSpecSupport
   def self.render_html(view : UI::View) : String
     UI::Web::Renderer.new.render(view)
   end
+
+  # Every view type that renders through a `fallback_view`.
+  def self.list_of_fallback_views : Array(UI::View)
+    [
+      UI::OutlineView.new,
+      UI::ColumnView.new,
+      UI::TokenField.new(placeholder: "Add a tag"),
+      UI::ImageWell.new(label: "Avatar"),
+      UI::Panel.new("Inspector", UI::Label.new("Body")),
+      UI::Gauge.new(value: 40.0),
+      UI::ActivityRing.new(value: 40.0),
+      UI::ActivityRings.new(move: 0.5, exercise: 0.3, stand: 0.8),
+    ] of UI::View
+  end
 end
 
 describe UI::Effect do
@@ -165,7 +179,23 @@ end
 
 describe "UI::View#with_effect" do
   it "starts every view with no effects" do
-    UI::Button.new("Save").list_of_effects.should be_empty
+    button = UI::Button.new("Save")
+    button.has_effects?.should be_false
+    button.list_of_effects.should be_empty
+  end
+
+  it "yields each effect in order" do
+    button = UI::Button.new("Save").with_effect(EffectSpecSupport::GlowRing.new).with_effect(EffectSpecSupport::ScrollTint.new)
+    list_of_yielded_types = [] of String
+    button.each_effect { |effect| list_of_yielded_types << effect.class.name }
+    list_of_yielded_types.should eq(["EffectSpecSupport::GlowRing", "EffectSpecSupport::ScrollTint"])
+    button.has_effects?.should be_true
+  end
+
+  it "hands out a copy, so the one-per-type rule holds" do
+    button = UI::Button.new("Save").with_effect(EffectSpecSupport::GlowRing.new)
+    button.list_of_effects << EffectSpecSupport::GlowRing.new(9.0)
+    button.list_of_effects.should eq([EffectSpecSupport::GlowRing.new] of UI::Effect)
   end
 
   it "adds effects in order and returns the view" do
@@ -218,6 +248,14 @@ describe UI::Effect::WebHost do
     view = UI::Label.new("Inbox").with_effect(EffectSpecSupport::GlowRing.new)
     UI::Effect::WebHost.apply_effects(element, view)
     element["data-ap-effect"].should eq("glow-ring host-owned")
+  end
+
+  it "reaches every view that renders through a fallback view" do
+    EffectSpecSupport.list_of_fallback_views.each do |view|
+      html = EffectSpecSupport.render_html(view.with_effect(EffectSpecSupport::GlowRing.new))
+      fail "#{view.class} wrote no data-ap-effect" unless html.includes?(%(data-ap-effect="glow-ring"))
+      html.scan(%(data-ap-effect=")).size.should eq(1)
+    end
   end
 
   it "reaches containers as well as controls" do

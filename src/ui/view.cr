@@ -222,9 +222,9 @@ module UI
       self
     end
 
-    # The visual effects applied to this view, in the order they were added
-    # (see `UI::Effect`). Empty by default. Add one with `with_effect`.
-    getter list_of_effects : Array(UI::Effect) = [] of UI::Effect
+    # The visual effects applied to this view (see `UI::Effect`). Nil until
+    # the first `with_effect`, so a view with no effects allocates nothing.
+    @list_of_effects : Array(UI::Effect)? = nil
 
     # Chainable: applies *effect* to this view and returns self. A view holds
     # one effect of each type, so adding a second of the same type replaces the
@@ -234,12 +234,38 @@ module UI
     # UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
     # ```
     def with_effect(effect : UI::Effect) : self
-      if index = @list_of_effects.index { |existing| existing.class == effect.class }
-        @list_of_effects[index] = effect
+      list_of_effects = @list_of_effects ||= [] of UI::Effect
+      if index = list_of_effects.index { |existing| existing.class == effect.class }
+        list_of_effects[index] = effect
       else
-        @list_of_effects << effect
+        list_of_effects << effect
       end
       self
+    end
+
+    # Whether any effect is applied to this view.
+    def has_effects? : Bool
+      list_of_effects = @list_of_effects
+      !list_of_effects.nil? && !list_of_effects.empty?
+    end
+
+    # Yields each effect applied to this view, in the order it was added.
+    def each_effect(& : UI::Effect ->) : Nil
+      @list_of_effects.try &.each { |effect| yield effect }
+    end
+
+    # A copy of the effects applied to this view, in the order they were
+    # added. Change them with `with_effect`.
+    def list_of_effects : Array(UI::Effect)
+      @list_of_effects.try(&.dup) || [] of UI::Effect
+    end
+
+    # :nodoc:
+    # Gives this view the effects of *source*. A view that renders through a
+    # fallback view calls it on the fallback, so the effects reach the
+    # fallback's native view and element.
+    def adopt_effects_from(source : View) : Nil
+      source.each_effect { |effect| with_effect(effect) }
     end
 
     # SwiftKit reactive-state opaque pointer (Phase 3 Remediation 4).

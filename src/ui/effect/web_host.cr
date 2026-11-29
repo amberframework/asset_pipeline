@@ -12,11 +12,10 @@ module UI
       # Writes the effects of *view* onto *element*. Names an element already
       # carries in `data-ap-effect` stay first; a name is written once.
       def self.apply_effects(element : Components::Elements::HTMLElement, view : UI::View) : Nil
-        list_of_effects = view.list_of_effects
-        return if list_of_effects.empty?
+        return unless view.has_effects?
 
         list_of_effect_names = (element["data-ap-effect"] || "").split(' ', remove_empty: true)
-        list_of_effects.each do |effect|
+        view.each_effect do |effect|
           attributes = effect.web_attributes
           list_of_effect_names << attributes.effect_name unless list_of_effect_names.includes?(attributes.effect_name)
           attributes.list_of_custom_properties.each do |custom_property|

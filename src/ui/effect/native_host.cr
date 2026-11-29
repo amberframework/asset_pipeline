@@ -28,18 +28,17 @@ module UI
     {% end %}
 
     # Applies a view's effects to its rendered native view. The AppKit and
-    # UIKit renderers call this once per view, last in
-    # `apply_common_properties`, on the main thread.
+    # UIKit renderers reach it through `UI::Effect::NativeRendererHook`, once
+    # per view, after its visit has placed the native view, on the main thread.
     module NativeHost
       # Attaches every effect in *view* to the layer behind *native_view*.
       # A view with no effects costs one emptiness check.
       def self.apply_effects(native_view : Void*, view : UI::View) : Nil
-        list_of_effects = view.list_of_effects
-        return if list_of_effects.empty?
+        return unless view.has_effects?
         {% if flag?(:macos) || flag?(:ios) %}
           layer = LibSwiftKitEffects.apsk_effect_host_layer(native_view)
           return if layer.null?
-          list_of_effects.each { |effect| effect.attach_native(layer) }
+          view.each_effect { |effect| effect.attach_native(layer) }
         {% end %}
       end
     end

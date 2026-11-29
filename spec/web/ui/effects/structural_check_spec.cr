@@ -51,10 +51,27 @@ describe UI::Effect::StructuralCheck do
     end
   end
 
-  it "leaves a file marked as a main-thread effect to the per-frame cost check" do
-    source = "#{UI::Effect::StructuralCheck::MAIN_THREAD_MARKER}\nlet link = CADisplayLink(target: self, selector: #selector(step))\n"
+  it "leaves a file marked with a main-thread effect type to the per-frame cost check" do
+    source = "#{UI::Effect::StructuralCheck::MAIN_THREAD_MARKER} Spec::ScrollLinked\nlet link = CADisplayLink(target: self, selector: #selector(step))\n"
+    list_of_declarations = [UI::Effect::Declaration.new("Spec::ScrollLinked", UI::Effect::RunsOn::MainThread)]
     StructuralCheckSpecSupport.with_swift_files({"ScrollLinked.swift" => source}) do |directory|
-      UI::Effect::StructuralCheck.new(directory).passes?.should be_true
+      UI::Effect::StructuralCheck.new(directory, list_of_declarations).passes?.should be_true
+    end
+  end
+
+  it "reports a marker whose type is not declared on the main thread, or names no type" do
+    list_of_declarations = [UI::Effect::Declaration.new("Spec::Shimmer", UI::Effect::RunsOn::RenderServer)]
+    files = {
+      "Shimmer.swift" => "#{UI::Effect::StructuralCheck::MAIN_THREAD_MARKER} Spec::Shimmer\nlet link = CADisplayLink(target: self, selector: #selector(step))\n",
+      "Unnamed.swift" => "#{UI::Effect::StructuralCheck::MAIN_THREAD_MARKER}\nlet value = 1\n",
+    }
+    StructuralCheckSpecSupport.with_swift_files(files) do |directory|
+      findings = UI::Effect::StructuralCheck.new(directory, list_of_declarations).list_of_findings
+      findings.size.should eq(2)
+      findings.map(&.api_name).should eq([
+        %(a main-thread marker naming "Spec::Shimmer", which no effect type declares runs_on :main_thread),
+        %(a main-thread marker naming "", which no effect type declares runs_on :main_thread),
+      ])
     end
   end
 end

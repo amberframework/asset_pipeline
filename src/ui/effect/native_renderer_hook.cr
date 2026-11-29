@@ -13,13 +13,18 @@ module UI
     # is wrapped once, at the end of compilation (`macro finished`): the
     # wrapper runs the visit (`previous_def`), finds the native view it
     # placed, and hands it to `UI::Effect::NativeHost.apply_effects`.
+    #
+    # A visit that renders the view through its fallback view (its body calls
+    # `fallback_view`, as do the inherited `PlatformVisitor` visits, which are
+    # never wrapped) is left unwrapped: the view copies its effects onto the
+    # fallback, whose own visit attaches them, so they are attached once.
     module NativeRendererHook
       macro included
         macro finished
-          \{% for visit_method in @type.methods.select { |method| method.name == "visit" && method.args.size == 1 && method.args.first.restriction } %}
+          \{% for visit_method in @type.methods.select { |method| method.name == "visit" && method.args.size == 1 && method.args.first.restriction && !method.body.stringify.includes?("fallback_view") } %}
             def visit(\{{ visit_method.args.first }})
               # A view with no effects runs its visit untouched.
-              return previous_def if \{{ visit_method.args.first.name }}.list_of_effects.empty?
+              return previous_def unless \{{ visit_method.args.first.name }}.has_effects?
               parent_before = @stack.last?
               child_count_before = parent_before ? parent_before.children.size : 0
               result_before = @result

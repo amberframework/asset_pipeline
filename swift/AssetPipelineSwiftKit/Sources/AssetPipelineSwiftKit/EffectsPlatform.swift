@@ -44,8 +44,9 @@ enum APSKEffectPlatform {
 }
 
 /// The `CALayer` behind a rendered `NSView` or `UIView`, as an opaque
-/// pointer (+0). On AppKit it turns on layer backing first. NULL when the
-/// view has no layer.
+/// pointer (+0). On AppKit it turns on layer backing first, which changes how
+/// a plain AppKit control (a text field, a scroll view) draws: only a view
+/// that carries an effect is affected. NULL when the view has no layer.
 @_cdecl("apsk_effect_host_layer")
 public func apskEffectHostLayer(_ viewPointer: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer? {
     #if canImport(UIKit)

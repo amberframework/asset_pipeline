@@ -13,14 +13,14 @@ UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
 | Piece | Where | What it does |
 |---|---|---|
 | `UI::Effect` | `src/ui/effect.cr` | Abstract struct every effect subclasses. |
-| `UI::View#with_effect`, `#list_of_effects` | `src/ui/view.cr` | One effect of each type per view; a second of the same type replaces the first. |
+| `UI::View#with_effect`, `#has_effects?`, `#each_effect` | `src/ui/view.cr` | One effect of each type per view; a second of the same type replaces the first. A view with no effects allocates nothing. A view that renders through a fallback view copies its effects onto the fallback (`adopt_effects_from`). |
 | `UI::Effect::WebHost` | `src/ui/effect/web_host.cr` | Writes `data-ap-effect="name …"` and the effect's `--ap-*` custom properties. Called last in the web renderer's `apply_common_styles`. |
-| `UI::Effect::NativeRendererHook` | `src/ui/effect/native_renderer_hook.cr` | Wraps every `visit` of the AppKit and UIKit renderers: once a visit has placed its native view, the view's effects are attached to that view's layer. |
+| `UI::Effect::NativeRendererHook` | `src/ui/effect/native_renderer_hook.cr` | Wraps every `visit` of the AppKit and UIKit renderers: once a visit has placed its native view, the view's effects are attached to that view's layer. A visit that renders through `fallback_view` is left to the fallback's own visit. |
 | `UI::Effect::NativeHost` | `src/ui/effect/native_host.cr` | Gets the `CALayer` behind the native view and calls each effect's `attach_native(layer)`. |
 | `UI::Effect::UnsupportedHost` | `src/ui/effect/unsupported_host.cr` | Android: the control keeps its static look; a debug build logs the skip once. |
 | `UI::Effect::StructuralCheck` | `src/ui/effect/structural_check.cr` | Lists per-frame APIs (display links, timers, `TimelineView`) in a Swift folder. |
 | `Effects/` | `swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/` | `APSKEffect`, `APSKEffectHost`, `APSKEffectEnvironment`, the layer builders, the spring builder and the probe effect. Foundation and QuartzCore only, so it builds for macOS and iOS. |
-| `EffectsPlatform.swift` | next to `Effects/` | The layer behind an `NSView` / `UIView`, and the Reduce Motion setting. |
+| `EffectsPlatform.swift` | next to `Effects/` | The layer behind an `NSView` / `UIView` (on AppKit it turns on layer backing, which changes how a plain AppKit control such as a text field draws; only views that carry an effect get it), and the Reduce Motion setting. |
 
 ## Writing an effect
 
@@ -65,8 +65,11 @@ UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
   `UI::Effect::StructuralCheck` over `Effects/`; a shard with its own Swift
   effects runs it over its own folder.
 - `:main_thread`: the Swift file starts with
-  `// apsk-effect-runs-on: main_thread`, and the effect ships only if its
-  per-frame cost stays at 4 ms or less at p95 with no frame over 16 ms.
+  `// apsk-effect-runs-on: main_thread <Crystal type>` (for example
+  `// apsk-effect-runs-on: main_thread UI::Effects::ScrollTint`). The check
+  reports a marker whose type is not declared `runs_on :main_thread`. The
+  effect ships only if its per-frame cost stays at 4 ms or less at p95 with
+  no frame over 16 ms.
 
 ## Effects from another shard
 

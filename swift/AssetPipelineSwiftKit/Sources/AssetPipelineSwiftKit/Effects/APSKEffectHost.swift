@@ -168,7 +168,9 @@ public func apskEffectIsAttached(
 }
 
 /// Sends a control state (an `APSKEffectState` raw value) to every effect on
-/// the layer. Callable from any thread.
+/// the layer. Callable from any thread; the caller keeps the native view that
+/// owns the layer alive until the call returns (Crystal does, through its
+/// `NativeView`), and the hop to the main thread retains the layer from there.
 @_cdecl("apsk_effect_apply_state")
 public func apskEffectApplyState(_ layerPointer: UnsafeMutableRawPointer, _ rawState: Int32) {
     guard let state = APSKEffectState(rawValue: rawState) else { return }
@@ -176,7 +178,8 @@ public func apskEffectApplyState(_ layerPointer: UnsafeMutableRawPointer, _ rawS
     apskEffectOnMain { APSKEffectHost.apply(state: state, to: layer) }
 }
 
-/// Detaches every effect on the layer. Callable from any thread.
+/// Detaches every effect on the layer. Callable from any thread, under the
+/// same lifetime rule as `apsk_effect_apply_state`.
 @_cdecl("apsk_effect_detach_all")
 public func apskEffectDetachAll(_ layerPointer: UnsafeMutableRawPointer) {
     let layer = APSKEffectHost.layer(from: layerPointer)

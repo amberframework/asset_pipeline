@@ -2,10 +2,12 @@
 # stroke draw, value roll and the rest of the effect library, in this shard
 # and in any shard that depends on it.
 #
-# A view carries its effects in `UI::View#list_of_effects`; a builder adds
-# one with `UI::View#with_effect`. Each renderer makes one call at the end of
-# its common-properties pass, and each effect does its own platform work, so
-# a new effect type (core or from another shard) needs no renderer change.
+# A view carries its effects in `UI::View#each_effect`; a builder adds
+# one with `UI::View#with_effect`. The web renderer writes each view's effects
+# last in `apply_common_styles`; the AppKit and UIKit renderers attach them
+# after every visit (`UI::Effect::NativeRendererHook`). Each effect does its
+# own platform work, so a new effect type (core or from another shard) needs
+# no renderer change.
 
 module UI
   # One visual effect applied to a view: a typed value that knows how to

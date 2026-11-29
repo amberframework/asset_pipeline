@@ -36,11 +36,59 @@ require "../../src/ui"
       end
     end
 
+    # A second probe type, so one view can carry two effects.
+    struct SecondProbeEffect < UI::Effect
+      runs_on :render_server
+
+      getter effect_name : String
+
+      def initialize(@effect_name : String)
+      end
+
+      def web_attributes : UI::Effect::WebAttributes
+        UI::Effect::WebAttributes.new(effect_name)
+      end
+
+      def attach_native(layer : Void*) : Nil
+        Effects.apsk_effect_probe_attach(layer, effect_name)
+      end
+
+      def reduced_motion_form : UI::Effect::ReducedMotionForm
+        UI::Effect::ReducedMotionForm::Stop
+      end
+
+      def linux_fallback : UI::Effect::LinuxFallback
+        UI::Effect::LinuxFallback.new(static_look: "unchanged", gtk_technique: "none")
+      end
+    end
+
+    # Every view type that renders through a `fallback_view`, plus one view
+    # of each other visit shape (leaf, SwiftUI-hosted, container, detached).
+    def self.list_of_visit_shapes : Array(UI::View)
+      [
+        UI::Label.new("Inbox"),
+        UI::Toggle.new("Wi-Fi"),
+        UI::TextField.new,
+        UI::ScrollView.new(UI::Label.new("Body")),
+        UI::Card.new(UI::Label.new("Body")),
+        UI::Tooltip.new("Tip").tap { |tooltip| tooltip.content = UI::Label.new("Body") },
+        UI::OutlineView.new,
+        UI::ColumnView.new,
+        UI::TokenField.new(placeholder: "Add a tag"),
+        UI::ImageWell.new(label: "Avatar"),
+        UI::Panel.new("Inspector", UI::Label.new("Body")),
+        UI::Gauge.new(value: 40.0),
+        UI::ActivityRing.new(value: 40.0),
+        UI::ActivityRings.new(move: 0.5, exercise: 0.3, stand: 0.8),
+      ] of UI::View
+    end
+
     def self.layer_of(native : UI::NativeView) : Void*
       Bridge.objc_send(native.handle.ptr!, Bridge.sel_registerName("layer"))
     end
 
     def self.attached?(layer : Void*, effect_name : String) : Bool
+      return false if layer.null?
       Effects.apsk_effect_is_attached(layer, effect_name) == 1
     end
   end
@@ -49,7 +97,7 @@ require "../../src/ui"
     it "attaches a button's effects to the layer behind it, in order" do
       button = UI::Button.new("Save")
         .with_effect(EffectSeamSpec::ProbeEffect.new("first-probe"))
-      button.list_of_effects << EffectSeamSpec::ProbeEffect.new("second-probe")
+        .with_effect(EffectSeamSpec::SecondProbeEffect.new("second-probe"))
       native = UI::AppKit::Renderer.new.render(button)
       layer = EffectSeamSpec.layer_of(native)
       layer.null?.should be_false
@@ -66,6 +114,23 @@ require "../../src/ui"
       native.children.each do |child|
         child_layer = EffectSeamSpec.layer_of(child)
         UI::Effect::LibSwiftKitEffects.apsk_effect_count(child_layer).should eq(0) unless child_layer.null?
+      end
+    end
+
+    it "attaches each visit shape's effect to its own native view, at the top level and in a stack" do
+      EffectSeamSpec.list_of_visit_shapes.each do |view|
+        view.with_effect(EffectSeamSpec::ProbeEffect.new)
+        top_level = UI::AppKit::Renderer.new.render(view)
+        fail "#{view.class} at the top level has no effect" unless EffectSeamSpec.attached?(EffectSeamSpec.layer_of(top_level), "probe")
+        UI::Effect::LibSwiftKitEffects.apsk_effect_count(EffectSeamSpec.layer_of(top_level)).should eq(1)
+
+        stack = UI::VStack.new
+        stack << UI::Label.new("Before")
+        stack << view
+        in_stack = UI::AppKit::Renderer.new.render(stack)
+        fail "#{view.class} in a stack has no effect" unless EffectSeamSpec.attached?(EffectSeamSpec.layer_of(in_stack.children.last), "probe")
+        EffectSeamSpec.attached?(EffectSeamSpec.layer_of(in_stack.children.first), "probe").should be_false
+        EffectSeamSpec.attached?(EffectSeamSpec.layer_of(in_stack), "probe").should be_false
       end
     end
 
