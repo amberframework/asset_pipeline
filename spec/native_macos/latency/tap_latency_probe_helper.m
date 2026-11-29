@@ -113,8 +113,16 @@ static ViewPixels view_pixels(NSView *v) {
                                                kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
   CGColorSpaceRelease(space);
   if (!context) return px;
+  // The window's background under the view: a plain AppKit label draws its
+  // text on a clear layer, and dark text on clear reads as zero luma.
+  __block CGColorRef background = NULL;
+  [v.effectiveAppearance performAsCurrentDrawingAppearance:^{
+    background = CGColorRetain([[NSColor windowBackgroundColor] CGColor]);
+  }];
+  CGContextSetFillColorWithColor(context, background);
+  CGContextFillRect(context, CGRectMake(0, 0, px.width, px.height));
+  CGColorRelease(background);
   CGContextScaleCTM(context, scale, scale);
-  if (![v isFlipped]) {} // the layer's own geometry already matches its view
   [layer renderInContext:context];
   CGContextRelease(context);
   px.data = buffer;
@@ -286,12 +294,13 @@ void probe_set_content(void *view) {
   [g_win setContentView:v];
 }
 
-// The first mount's layout and draw, forced at once so its whole cost lands
-// in one place (the method of phase2-evidence/BACKING.md); marks the end.
-void probe_lay_out_first_mount(void) {
+// Lays out and draws the window's content at once, so a mount's whole cost
+// lands in one place (the method of phase2-evidence/BACKING.md). With
+// marks_first_mount set, marks the end of the first mount.
+void probe_lay_out_window(int marks_first_mount) {
   [[g_win contentView] layoutSubtreeIfNeeded];
   [g_win displayIfNeeded];
-  probe_mark(K_FIRST_MOUNT_LAID_OUT, 0);
+  if (marks_first_mount) probe_mark(K_FIRST_MOUNT_LAID_OUT, 0);
 }
 
 // The views the probe clicks and watches, handed over by the Crystal side

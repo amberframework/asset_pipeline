@@ -19,7 +19,25 @@ module UI
     abstract def rebind(view : View) : Bool
   end
 
+  # :nodoc:
+  # Mounts only some children of a stack: the rows a scroll view shows
+  # (phase 3 of the view-layer plan, `UI::AppKit::VisibleRows`). The other
+  # children of the stack's `NativeView` are placeholders. `UI::MountedScreen`
+  # patches the mounted rows and hands the mounter the newest row views, so a
+  # row mounted later (scrolled into view) shows the screen as it is then.
+  abstract class RowMounter
+    # Whether row *index* is mounted (else its native child is a placeholder).
+    abstract def mounted?(index : Int32) : Bool
+
+    # The row views, after a patch replaced them.
+    abstract def list_of_views=(list_of_views : Array(View))
+
+    # Stops watching the scroll view (the stack is torn down).
+    abstract def stop! : Nil
+  end
+
   # A rendered native view tree node wrapping a platform-specific handle.
+
   #
   # `NativeView` is the output of a platform renderer (AppKit, UIKit, Android).
   # It forms a tree structure mirroring the native view hierarchy, with each
@@ -80,6 +98,11 @@ module UI
     # The control's callback, for the controls whose views a patch can
     # replace (`UI::MountedScreen`); nil for every other view.
     getter control_binding : ControlBinding? = nil
+
+    # :nodoc:
+    # The mounter of a stack whose rows are mounted only while on screen;
+    # nil for every other view.
+    property row_mounter : RowMounter? = nil
 
     def initialize(@handle : NativeHandle, @children : Array(NativeView) = [] of NativeView)
       @state = State::Created
@@ -194,6 +217,9 @@ module UI
     # is a safe no-op.
     def teardown! : Nil
       return if @state.torn_down?
+
+      # A stack that mounts its rows on scroll stops watching first.
+      @row_mounter.try(&.stop!)
 
       # Post-order: children first
       @children.each(&.teardown!)

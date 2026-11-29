@@ -42,7 +42,7 @@ lib LibTapLatencyProbe
   fun probe_create_window(w : Float64, h : Float64) : Void*
   fun probe_set_content(view : Void*) : Void
   fun probe_set_targets(target : Void*, result_target : Void*) : Void
-  fun probe_lay_out_first_mount : Void
+  fun probe_lay_out_window(marks_first_mount : Int32) : Void
   fun probe_reset_rest : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, done : ->) : Void
   fun probe_watch_action : Void
@@ -136,6 +136,8 @@ module TapLatencyProbe
   # The window's screen; holding it keeps the native views reachable, so the
   # collector cannot free them while AppKit shows them.
   @@mounted_screen : UI::MountedScreen? = nil
+  # The warm-up screen, kept so its native views outlive the window's hold.
+  @@warm_up_screen : UI::MountedScreen? = nil
   @@list_of_retained_records = [] of Array(String)
   # The label an action's outcome patches (action rows).
   @@result_label = UI::Label.new("Taps: 0")
@@ -245,6 +247,23 @@ module TapLatencyProbe
     LibTapLatencyProbe.probe_mark(MARK_ACTION_END, @@tap_count.to_i64)
   end
 
+  # Mounts and shows a one-row screen first, so the measured first mount is
+  # the first mount of this screen in a running app: AppKit's and SwiftUI's
+  # one-time start-up (loading the frameworks, the first hosting view, the
+  # fonts) happens here instead, as it does before an app's second screen.
+  def self.warm_up_the_toolkit : Nil
+    warm_up_screen = UI::VStack.new(spacing: 6.0)
+    row = UI::HStack.new(spacing: 8.0)
+    row << UI::Label.new("Warm-up")
+    row << UI::Button.new("Warm-up") { }
+    row << UI::Toggle.new("On", true)
+    warm_up_screen << row
+    mounted_screen = UI::MountedScreen.new(@@renderer, warm_up_screen)
+    LibTapLatencyProbe.probe_set_content(mounted_screen.native_view.handle.ptr!)
+    LibTapLatencyProbe.probe_lay_out_window(0)
+    @@warm_up_screen = mounted_screen
+  end
+
   # A resident model the size of a modest app cache (PROBE_RETAIN x 100 strings).
   def self.retain_resident_model : Nil
     SETTINGS.retained_record_count.times do |index|
@@ -278,8 +297,9 @@ module TapLatencyProbe
     retain_resident_model
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
+    warm_up_the_toolkit
     mount_screen
-    LibTapLatencyProbe.probe_lay_out_first_mount
+    LibTapLatencyProbe.probe_lay_out_window(1)
     LibTapLatencyProbe.probe_watch_action if SETTINGS.runs_an_action?
     # The screen-changing rows watch the result label too: the first pass
     # after mouse-up whose label picture changed is when the new view was

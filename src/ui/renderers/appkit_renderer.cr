@@ -11,6 +11,8 @@
   require "../native/swiftkit_bridge"
   require "../native/swiftkit_overrides"
   require "../design_tokens"
+  require "../main_queue"
+  require "./appkit/visible_rows"
 
   module UI::AppKit
     # ObjC bridge function bindings for the type-safe ARM64 wrappers
@@ -474,12 +476,20 @@
         handle = ObjC.owned(ptr, label: "NSStackView[v]")
         native = NativeView.new(handle)
 
-        # Push onto stack, visit children, pop
-        push_stack(native, is_nsstack: true)
-        view.children.each do |child|
-          child.accept(self)
+        request = @visible_rows_request
+        if request && request[0].same?(view)
+          # The content of a vertical scroll view: only the rows on screen
+          # are mounted (VisibleRows).
+          @visible_rows_request = nil
+          native.row_mounter = VisibleRows.new(self, native, request[1], view.children, view.spacing)
+        else
+          # Push onto stack, visit children, pop
+          push_stack(native, is_nsstack: true)
+          view.children.each do |child|
+            child.accept(self)
+          end
+          pop_stack
         end
-        pop_stack
 
         # Each child NativeView was added to native.children and its raw
         # ptr was added as an arranged subview during push_native.
@@ -671,7 +681,15 @@
         # can grow vertically.  Without the width constraint the NSStackView has
         # no reference width and collapses to zero.
         if content = view.content
-          if content_nv = render_detached(content)
+          if content.is_a?(UI::VStack) && mounts_only_visible_rows? && view.scroll_vertical && !view.scroll_horizontal
+            @visible_rows_request = {content, ptr}
+          end
+          content_nv = begin
+            render_detached(content)
+          ensure
+            @visible_rows_request = nil
+          end
+          if content_nv
             native.add_child(content_nv)
             if content_nv.handle.valid?
               LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
@@ -4037,6 +4055,17 @@
       # Containers without an explicit background then stay transparent instead
       # of baking the offscreen-capture fill.
       property? renders_for_a_live_window : Bool = false
+
+      # Whether a vertical `UI::ScrollView` whose content is a `UI::VStack`
+      # mounts only the rows on screen (phase 3 of the view-layer plan,
+      # `VisibleRows`): rows scrolled into view are mounted then, and rows
+      # far out of view are taken out again. A renderer that must mount
+      # every row (an offscreen capture of the whole list) turns it off.
+      property? mounts_only_visible_rows : Bool = true
+
+      # The VStack a scroll view is mounting as its content, and the scroll
+      # view (set for the length of that one render).
+      @visible_rows_request : {UI::VStack, Void*}? = nil
 
       # Current appearance (light / dark) resolved from HIG_APPEARANCE — the
       # same env var the validation capture harness sets before launching the

@@ -72,12 +72,28 @@
 #                                      changed (the view after the tap on glass)
 #   view_missing_taps                  taps whose changed view never appeared
 #
+# Mount gates (phase 3 of the view-layer plan: plain AppKit leaf controls and
+# visible-row mounting):
+#
+#   first_mount_ms                     the screen's first mount, from the
+#                                      start of its render to the end of its
+#                                      first layout and draw (forced at once);
+#                                      the probe mounts a one-row screen
+#                                      first, so AppKit's and SwiftUI's
+#                                      one-time start-up is not in it
+#   render_to_commit_p95_ms            p95, the start of a tap's render to the
+#                                      end of the main-thread pass that
+#                                      commits it; on the `remount` row each
+#                                      tap mounts the whole screen again
+#                                      (PROBE_UPDATE=rebuild), so this is the
+#                                      full re-mount
+#
 # Row gates the lane adds itself: `extra_actions_started` (a row with
 # second_tap_ms clicks again while busy; no second tap may start an action)
 # and `runs_completed` (a row with `repeat: N` must finish N runs in a row).
 #
 # Stalls are counted from 100 ms before the first click; the probe's start-up
-# (first window layout) belongs to the mount gates of phase 3.
+# (first window layout) belongs to the mount gates above.
 
 tolerance:
   # Contract known failures regress when worse than
@@ -99,6 +115,8 @@ tolerance:
   apply_p95_ms: { relative: 0.25, absolute: 1.0 }
   view_on_glass_p95_ms: { relative: 0.25, absolute: 8.0 }
   view_missing_taps: { relative: 0.25, absolute: 1 }
+  first_mount_ms: { relative: 0.25, absolute: 10.0 }
+  render_to_commit_p95_ms: { relative: 0.25, absolute: 4.0 }
 
 gates:
   pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
@@ -118,6 +136,8 @@ gates:
   apply_p95_ms: { at_most: 4.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
   view_on_glass_p95_ms: { at_most: 33.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
   view_missing_taps: { at_most: 0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
+  first_mount_ms: { at_most: 50.0, rows: [press, rerender] }
+  render_to_commit_p95_ms: { at_most: 16.0, rows: [remount] }
 
 rows:
   press:
@@ -160,6 +180,10 @@ rows:
     # three passes of 17 to 21 ms in other runs);
     # the 40-row screen has none. The view is on glass within 33 ms.
     known_failures: [stall_count, stall_p95_ms]
+  remount:
+    description: "Each tap mounts the whole 40-row screen again (a navigation)"
+    probe: { scenario: rerender, rows: 40, taps: 20, interval_ms: 800, update: rebuild }
+    known_failures: []
   slow:
     description: "action: makes a 1 s blocking call off the main thread; the outcome patches a label"
     probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }

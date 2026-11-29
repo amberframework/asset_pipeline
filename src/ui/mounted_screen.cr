@@ -220,7 +220,34 @@
         return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
         # One native child per child view is what the stack patch relies on.
         return false unless native.children.size == previous.children.size
+        if row_mounter = native.row_mounter
+          return patch_visible_rows(previous.children, native, view.children, row_mounter, summary)
+        end
         patch_stack_children(previous.children, native, view.children, summary)
+        true
+      end
+
+      # The rows of a scrolling stack that mounts only the rows on screen:
+      # the mounted rows are patched in place, and the mounter keeps the
+      # newest views of the others for when they come into view. A change to
+      # the rows themselves (added, removed or moved) mounts the scroll view
+      # again (false).
+      private def patch_visible_rows(list_of_previous : Array(View), container : NativeView, list_of_views : Array(View), row_mounter : RowMounter, summary : PatchSummary) : Bool
+        return false unless children_line_up?(list_of_previous, list_of_views)
+        list_of_natives = container.children.dup
+        list_of_views.each_with_index do |view, index|
+          next unless row_mounter.mounted?(index)
+          previous_native = list_of_natives[index]
+          native = patch_or_mount(list_of_previous[index], previous_native, view, summary)
+          next if native.same?(previous_native)
+          @renderer.remove_arranged_child(container, previous_native)
+          retire(previous_native)
+          summary.count_removed_view
+          @renderer.insert_arranged_child(container, native, index)
+          list_of_natives[index] = native
+        end
+        container.replace_children(list_of_natives)
+        row_mounter.list_of_views = list_of_views
         true
       end
 

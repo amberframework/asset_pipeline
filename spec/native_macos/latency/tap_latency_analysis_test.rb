@@ -67,6 +67,27 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 0, analyze(rows)["taps"]
   end
 
+  # Phase 3: the first mount runs from its render's start (before the first
+  # click) to the forced first layout and draw; a re-mount runs from a tap's
+  # render start to the end of the pass after it.
+  def test_the_first_mount_and_the_render_to_commit_time
+    mount = [[ANALYSIS::RENDER_START, 500 * MS, 0], [ANALYSIS::RENDER_END, 530 * MS, 0],
+             [ANALYSIS::FIRST_MOUNT_LAID_OUT, 541 * MS, 0]]
+    renders = (0...10).flat_map do |index|
+      up = 1_000 * MS + index * 300 * MS + 102 * MS
+      [[ANALYSIS::RENDER_START, up + 1 * MS, index], [ANALYSIS::RENDER_END, up + 9 * MS, index],
+       [ANALYSIS::ITER_START, up, 0], [ANALYSIS::ITER_END, up + 14 * MS, 0]]
+    end
+    summary = analyze(build_rows(10, extra_rows: mount + renders))
+    assert_equal 41.0, summary["first_mount_ms"]
+    assert_equal 13.0, summary["render_to_commit_p95_ms"]
+    assert_equal 8.0, summary["apply_p95_ms"]
+  end
+
+  def test_no_first_mount_mark_reads_as_zero
+    assert_equal 0.0, analyze(build_rows(5))["first_mount_ms"]
+  end
+
   def test_a_missing_press_is_counted_and_kept_out_of_the_p95
     summary = analyze(build_rows(20, skip_pixels: [3, 4]))
     assert_equal 2, summary["pressed_missing_taps"]
