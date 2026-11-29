@@ -2612,6 +2612,8 @@ module UI
         if tid = view.test_id
           el.set_attribute("data-testid", tid)
         end
+
+        UI::Effect::WebHost.apply_effects(el, view)
       end
 
       # Apply font properties as inline CSS.

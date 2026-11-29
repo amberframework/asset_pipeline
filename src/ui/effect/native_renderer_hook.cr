@@ -1,0 +1,60 @@
+# Hooks the effect seam into the AppKit and UIKit renderers without touching
+# their visit methods. Many visits build a SwiftUI-hosted control and never
+# reach `apply_common_properties`, so the seam wraps every `visit` instead:
+# after the visit has produced and placed its native view, that view's
+# effects are attached to it. A visit added later (in this shard or in a
+# phase 3 rebuild) is covered with no extra line.
+
+module UI
+  abstract struct Effect
+    # Included by a native renderer whose visits place each produced
+    # `NativeView` either as the last child of the parent on `@stack` or, at
+    # the top level, as `@result`. Every `visit` overload the renderer defines
+    # is wrapped once, at the end of compilation (`macro finished`): the
+    # wrapper runs the visit (`previous_def`), finds the native view it
+    # placed, and hands it to `UI::Effect::NativeHost.apply_effects`.
+    module NativeRendererHook
+      macro included
+        macro finished
+          \{% for visit_method in @type.methods.select { |method| method.name == "visit" && method.args.size == 1 && method.args.first.restriction } %}
+            def visit(\{{ visit_method.args.first }})
+              # A view with no effects runs its visit untouched.
+              return previous_def if \{{ visit_method.args.first.name }}.list_of_effects.empty?
+              parent_before = @stack.last?
+              child_count_before = parent_before ? parent_before.children.size : 0
+              result_before = @result
+              previous_def
+              attach_effects_to_visited(\{{ visit_method.args.first.name }}, parent_before, child_count_before, result_before)
+            end
+          \{% end %}
+
+          # The native view the visit just placed: the parent's new last
+          # child, or the new top-level result. Nil when the visit placed
+          # none (a view that presents instead of embedding).
+          private def attach_effects_to_visited(view : ::UI::View, parent_before : ::UI::NativeView?, child_count_before : Int32, result_before : ::UI::NativeView?) : Nil
+            placed_native = if parent_before
+                              parent_before.children.last? if parent_before.children.size > child_count_before
+                            else
+                              placed_result = @result
+                              placed_result unless placed_result.same?(result_before)
+                            end
+            return unless placed_native && placed_native.handle.valid?
+            ::UI::Effect::NativeHost.apply_effects(placed_native.handle.ptr!, view)
+          end
+        end
+      end
+    end
+  end
+end
+
+{% if flag?(:macos) %}
+  class UI::AppKit::Renderer
+    include UI::Effect::NativeRendererHook
+  end
+{% end %}
+
+{% if flag?(:ios) %}
+  class UI::UIKit::Renderer
+    include UI::Effect::NativeRendererHook
+  end
+{% end %}

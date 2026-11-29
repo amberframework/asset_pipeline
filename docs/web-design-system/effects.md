@@ -1,0 +1,86 @@
+# The effect seam
+
+An effect is a visual behavior applied to a view: a shimmer, a drawn check
+mark, a value roll. Every effect, in this shard or in a shard that depends on
+it, plugs into the same seam, so adding one needs no renderer change.
+
+```crystal
+UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
+```
+
+## The pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| `UI::Effect` | `src/ui/effect.cr` | Abstract struct every effect subclasses. |
+| `UI::View#with_effect`, `#list_of_effects` | `src/ui/view.cr` | One effect of each type per view; a second of the same type replaces the first. |
+| `UI::Effect::WebHost` | `src/ui/effect/web_host.cr` | Writes `data-ap-effect="name …"` and the effect's `--ap-*` custom properties. Called last in the web renderer's `apply_common_styles`. |
+| `UI::Effect::NativeRendererHook` | `src/ui/effect/native_renderer_hook.cr` | Wraps every `visit` of the AppKit and UIKit renderers: once a visit has placed its native view, the view's effects are attached to that view's layer. |
+| `UI::Effect::NativeHost` | `src/ui/effect/native_host.cr` | Gets the `CALayer` behind the native view and calls each effect's `attach_native(layer)`. |
+| `UI::Effect::UnsupportedHost` | `src/ui/effect/unsupported_host.cr` | Android: the control keeps its static look; a debug build logs the skip once. |
+| `UI::Effect::StructuralCheck` | `src/ui/effect/structural_check.cr` | Lists per-frame APIs (display links, timers, `TimelineView`) in a Swift folder. |
+| `Effects/` | `swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/` | `APSKEffect`, `APSKEffectHost`, `APSKEffectEnvironment`, the layer builders, the spring builder and the probe effect. Foundation and QuartzCore only, so it builds for macOS and iOS. |
+| `EffectsPlatform.swift` | next to `Effects/` | The layer behind an `NSView` / `UIView`, and the Reduce Motion setting. |
+
+## Writing an effect
+
+1. **Crystal type.** A struct that subclasses `UI::Effect`, declares
+   `runs_on :render_server` or `runs_on :main_thread` (the build fails
+   without one), carries its options as typed getters, and implements:
+   - `web_attributes`: its kebab-case `data-ap-effect` name and any
+     `UI::Effect::CustomProperty` (`--ap-` names only; values limited to the
+     characters CSS values need);
+   - `attach_native(layer : Void*)`: calls the effect's own `@_cdecl` Swift
+     entry point, inside `{% if flag?(:macos) || flag?(:ios) %}`;
+   - `reduced_motion_form`: `CrossFade`, `Stop` or `Continue` (design guide
+     1.6);
+   - `linux_fallback`: the static look and the GTK technique for when a GTK
+     renderer exists.
+2. **Swift class.** Adopts `APSKEffect` (`attach(to:)`, `detach()`, and
+   optionally `apply(state:)` and `reduceMotionDidChange(on:)`). Its
+   `@_cdecl` entry point calls
+   `APSKEffectHost.attach(effect, named: "<data-ap-effect name>", to: APSKEffectHost.layer(from: pointer))`.
+   The layer keeps the effect alive; attaching the same name again replaces
+   it, so a repeated render leaves one effect.
+3. **Web.** CSS keyed off `[data-ap-effect~="name"]` and, for state,
+   `[data-ap-state="busy"]`. An effect that needs script registers with the
+   web runtime's `registerEffect("name", { attach, detach })`.
+4. **Timing.** Every duration, curve and spring comes from the motion tokens
+   (`UI::DesignTokens::MotionScale`); `APSKEffectSpring.animation` converts a
+   token's response and damping fraction into a `CASpringAnimation`.
+5. **Reduce Motion.** Read `APSKEffectEnvironment.isReduceMotionOn` in
+   `attach(to:)`. A move becomes `APSKEffectEnvironment.reducedMotionCrossFade()`
+   (100 ms); a loop stops; a spinner keeps turning. On the web, the effect's
+   CSS has a `@media (prefers-reduced-motion: reduce)` block.
+
+## Where it runs, and the gate
+
+`runs_on` is a declaration the performance gate reads
+(`UI::Effect.list_of_declarations`):
+
+- `:render_server`: the effect's Swift file holds no `CADisplayLink`,
+  `CVDisplayLink`, `displayLink(target:selector:)`, `Timer`,
+  `DispatchSourceTimer`, `makeTimerSource` or `TimelineView`.
+  `spec/web/ui/effects/structural_check_spec.cr` runs
+  `UI::Effect::StructuralCheck` over `Effects/`; a shard with its own Swift
+  effects runs it over its own folder.
+- `:main_thread`: the Swift file starts with
+  `// apsk-effect-runs-on: main_thread`, and the effect ships only if its
+  per-frame cost stays at 4 ms or less at p95 with no frame over 16 ms.
+
+## Effects from another shard
+
+A shard such as `premium_asset_pipeline` defines its effect structs in its
+own namespace, subclassing `UI::Effect`, and its Swift effects in its own
+package that depends on `AssetPipelineSwiftKit`. Its Crystal `lib` declares
+its own `@_cdecl` entry points. Nothing in this shard's renderers changes:
+`with_effect` takes any `UI::Effect`, and the renderers call
+`attach_native` on whatever the view holds.
+
+## Testing the seam itself
+
+`APSKProbeEffect` draws nothing and records the calls it receives. Attach it
+with `UI::Effect::LibSwiftKitEffects.apsk_effect_probe_attach(layer, name)`
+and read it back with `apsk_effect_count` and `apsk_effect_is_attached`
+(`spec/native_macos/effect_seam_spec.cr`). The tap-latency lane can use it to
+measure the seam's own cost.

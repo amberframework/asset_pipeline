@@ -1,6 +1,8 @@
 # Defines `UI::View`, the abstract base for every cross-platform view, plus the
 # `RenderContext` and `RenderError` types used by the platform-visitor renderers.
 
+require "./effect"
+
 module UI
   # Phase 6.11 iter-3 — Raised by a platform visitor when a child view
   # cannot be rendered to its native handle. The previous behavior emitted
@@ -217,6 +219,26 @@ module UI
     # Chainable shortcut for `self.root_fill = true`. Returns self.
     def fill_screen! : self
       @root_fill = true
+      self
+    end
+
+    # The visual effects applied to this view, in the order they were added
+    # (see `UI::Effect`). Empty by default. Add one with `with_effect`.
+    getter list_of_effects : Array(UI::Effect) = [] of UI::Effect
+
+    # Chainable: applies *effect* to this view and returns self. A view holds
+    # one effect of each type, so adding a second of the same type replaces the
+    # first in its place.
+    #
+    # ```
+    # UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
+    # ```
+    def with_effect(effect : UI::Effect) : self
+      if index = @list_of_effects.index { |existing| existing.class == effect.class }
+        @list_of_effects[index] = effect
+      else
+        @list_of_effects << effect
+      end
       self
     end
 

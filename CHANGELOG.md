@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
+  typed struct that declares where it runs (`runs_on :render_server` or
+  `runs_on :main_thread`; the build fails without one) and draws itself on
+  each platform: `web_attributes` (its `data-ap-effect` name and `--ap-*`
+  custom properties), `attach_native(layer)` (its own `@_cdecl` Swift entry
+  point), `reduced_motion_form` and `linux_fallback`. The web renderer writes
+  the attributes; the AppKit and UIKit renderers attach every view's effects
+  to the layer behind its native view after each visit, so an effect from
+  another shard needs no renderer change; Android keeps the static look. The
+  Swift side is a new `Effects/` folder (Foundation and QuartzCore only, for
+  macOS and iOS): the `APSKEffect` protocol, `APSKEffectHost` (one effect per
+  name on a layer, kept alive by the layer), Reduce Motion with change
+  notifications, gradient, shape and replicator layer builders, a bounds
+  follower, a spring builder in the design guide's response and damping form,
+  and a probe effect for specs. `UI::Effect::StructuralCheck` lists per-frame
+  APIs in an effect folder for the performance gate. See
+  `docs/web-design-system/effects.md`.
 - **A state change patches the screen instead of rebuilding it.**
   `UI::MountedScreen` keeps a screen mounted on the AppKit or UIKit renderer;
   `update(view)` matches the new `UI::View` tree against the mounted one by
