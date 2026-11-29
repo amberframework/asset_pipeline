@@ -160,6 +160,7 @@
       def update_view : UI::MountedScreen::PatchSummary?
         mounted_screen = @mounted_screen
         return nil unless mounted_screen
+        AppHost.abort_unless_on_main_thread("UI::App.update_view")
         previous_root = mounted_screen.native_view.handle.ptr!
         view = @build_view.call
         AppHost.abort_unless_on_main_thread("running the view block")

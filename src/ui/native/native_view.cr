@@ -164,6 +164,7 @@ module UI
       register_callback(block)
     end
 
+    # :nodoc:
     # Keeps *binding* with this native view and its token with the view's
     # callbacks, which `teardown!` unregisters.
     def attach_control_binding(binding : ControlBinding?) : Nil
@@ -173,6 +174,7 @@ module UI
       @callback_ids << binding.token
     end
 
+    # :nodoc:
     # Replaces the child list after a patch moved, added or removed native
     # children (`UI::MountedScreen`); the native views are already in place.
     def replace_children(list_of_children : Array(NativeView)) : Nil

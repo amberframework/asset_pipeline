@@ -156,7 +156,7 @@ require "../../src/ui"
       list_after.children[0].should be(three)
       list_after.children[1].should be(one)
       list_after.children[2].should_not be(two)
-      two.torn_down?.should be_false # released on the main queue's next turn
+      two.torn_down?.should be_false # released by the next main-queue drain
       UI::MainQueue.drain
       two.torn_down?.should be_true
       summary.mounted_view_count.should eq(1)
@@ -259,12 +259,16 @@ require "../../src/ui"
       mounted.native_view.children[1].should_not be(field)
     end
 
-    it "leaves a toggle the person flipped alone when the screen does not override it" do
+    it "keeps a toggle the person flipped when the screen keeps the flip" do
+      wifi_is_on = false
       list_of_flips = [] of Bool
       build = ->(label : String) {
         root = UI::VStack.new
         root << UI::Label.new(label)
-        root << UI::Toggle.new("Wi-Fi", false) { |is_on| list_of_flips << is_on }
+        root << UI::Toggle.new("Wi-Fi", wifi_is_on) { |is_on|
+          wifi_is_on = is_on
+          list_of_flips << is_on
+        }
         root.as(UI::View)
       }
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("a"))
@@ -280,6 +284,42 @@ require "../../src/ui"
       list_of_flips.should eq([true, false])
     end
 
+    it "sets a flipped toggle back when the screen does not keep the flip" do
+      build = -> {
+        root = UI::VStack.new
+        root << UI::Toggle.new("Wi-Fi", false) { |_is_on| }
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call)
+      toggle = mounted.native_view.children[0]
+
+      UI::CallbackRegistry.invoke_swiftkit(MountedScreenSpec.token_of(toggle), 1.0)
+      summary = mounted.update(build.call)
+
+      summary.patched_view_count.should eq(1)
+      mounted.native_view.children[0].should be(toggle)
+      mounted.update(build.call).patched_view_count.should eq(0)
+    end
+
+    it "mounts a text field again when the screen's text differs from the text it shows" do
+      draft = ""
+      build = -> {
+        root = UI::VStack.new
+        root << UI::TextField.new("Message", text: draft) { |_text| }
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call)
+      field = mounted.native_view.children[0]
+
+      # The field reports the typing, but this screen keeps no draft: the
+      # send reads it elsewhere and leaves the screen's text empty.
+      UI::CallbackRegistry.invoke_swiftkit_string(MountedScreenSpec.token_of(field), "hello")
+      summary = mounted.update(build.call)
+
+      summary.mounted_view_count.should eq(1)
+      mounted.native_view.children[0].should_not be(field)
+    end
+
     it "mounts a button again when it gains a tap handler" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, UI::VStack.new.tap { |root| root << UI::Button.new("Go") })
       before = mounted.native_view.children[0]
@@ -288,7 +328,7 @@ require "../../src/ui"
       mounted.native_view.children[0].should_not be(before)
     end
 
-    it "keeps a control its own tap removed alive until the main queue's next turn" do
+    it "keeps a control its own tap removed alive until the next main-queue drain" do
       list_of_rows = ["keep", "delete me"]
       holder = [] of UI::MountedScreen
       build = uninitialized Proc(UI::View)

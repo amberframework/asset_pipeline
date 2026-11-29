@@ -135,7 +135,6 @@ class TapLatencyAnalysis
     @actions ||= spans(ACTION_START, ACTION_END)
   end
 
-  # An `action:` runs on a worker thread: its perform is the work span.
   # The renders after the first click: each tap's change.
   def tap_renders
     first_click = times(MOUSE_DOWN_POSTED).first
@@ -143,6 +142,7 @@ class TapLatencyAnalysis
     renders.select { |start, _| start >= first_click }
   end
 
+  # An `action:` runs on a worker thread: its perform is the work span.
   def works
     @works ||= spans(WORK_START, WORK_END)
   end

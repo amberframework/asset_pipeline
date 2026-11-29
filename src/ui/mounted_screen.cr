@@ -33,8 +33,8 @@
     # tree sets a different text, and a toggle keeps a flip the screen does
     # not override.
     #
-    # Native views a patch takes out of the screen are released on a later
-    # main-queue turn, not during the patch: an `update` called from a
+    # Native views a patch takes out of the screen are released by a later
+    # `UI::MainQueue` drain, not during the patch: an `update` called from a
     # control's own tap may remove that control while its native action is
     # still on the stack, and a host swapping the root still sends messages
     # to the old one.
@@ -103,8 +103,8 @@
       # The view tree the native views show now.
       getter view : View
 
-      # Native views taken out of the screen, released by the next main-queue
-      # turn (see `release_retired_views_later`).
+      # Native views taken out of the screen, released by the next
+      # `UI::MainQueue` drain (see `release_retired_views_later`).
       @list_of_retired_views = [] of NativeView
 
       def initialize(@renderer : NativeRenderer, @view : View)
@@ -319,29 +319,41 @@
 
       private def patch_toggle(previous : UI::Toggle, native : NativeView, view : UI::Toggle, summary : PatchSummary) : Bool
         return false unless view.native_inputs_match?(previous, except: TOGGLE_PATCHED_INPUTS)
-        if binding = native.control_binding
+        return false unless previous.swiftkit_state_handle
+        binding = native.control_binding
+        if binding.is_a?(Native::ChangeBinding)
           return false unless binding.rebind(view)
         else
           return false if Native::ChangeBinding.answers_flips?(view)
         end
         # While the previous view's action runs, the switch shows the
         # person's flip and the outcome settles it; a patch leaves it alone.
-        return keep_state(previous, view) if view.is_on == previous.is_on || previous.running_an_action?
-        return false unless previous.swiftkit_state_handle
+        return keep_state(previous, view) if previous.running_an_action?
+        # The switch shows the person's last flip, or else the last value
+        # set; the screen's value wins when it differs.
+        shown_value = previous.is_on
+        if binding.is_a?(Native::ChangeBinding)
+          reported_value = binding.last_reported_value
+          shown_value = reported_value unless reported_value.nil?
+        end
+        return keep_state(previous, view) if view.is_on == shown_value
         view.adopt_native_state_from(previous)
         view.is_on = view.is_on
+        binding.forget_reported_value if binding.is_a?(Native::ChangeBinding)
         summary.count_patched_view
         true
       end
 
-      # A text field has no text setter: it keeps what the person typed, and
-      # is mounted again only when the screen sets a text that is neither
-      # the previous one nor the one typed.
+      # A text field has no text setter. It is kept while the screen's text
+      # is the text it shows (the person's last keystroke, or else the text
+      # it was mounted with), and mounted again with the screen's text
+      # otherwise, so clearing a field after a send clears it.
       private def patch_text_field(previous : UI::TextField, native : NativeView, view : UI::TextField) : Bool
         return false unless view.native_inputs_match?(previous, except: TEXT_FIELD_PATCHED_INPUTS)
         binding = native.control_binding
         if binding.is_a?(Native::TextBinding)
-          return false unless view.text == previous.text || view.text == binding.last_reported_text
+          shown_text = binding.last_reported_text || previous.text
+          return false unless view.text == shown_text
           return false unless binding.rebind(view)
         else
           return false unless view.on_change.nil? && view.name.nil? && view.text == previous.text
