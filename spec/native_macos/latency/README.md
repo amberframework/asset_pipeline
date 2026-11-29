@@ -12,8 +12,8 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 
 | File | What it is |
 |---|---|
-| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`): a tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
-| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
+| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
+| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
 | `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
@@ -34,6 +34,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `slow_failure` | the same action fails; the button shows the error, 10 taps every 2 s |
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
+| `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 
 The update rows (every `rerender*` row and `persist`) also print a third
@@ -134,6 +135,15 @@ Three kinds of gate, in `thresholds.yml`:
   gates: `extra_actions_started <= 0` for a row with `second_tap_ms` (a tap
   while busy must not start a second action) and `runs_completed` for a row
   with `repeat:` (every run must finish; a hung run is sampled and killed).
+- **Mount gates** (phase 3): `first_mount_ms <= 50` on `press` and
+  `rerender` (the 40-row screen's first mount, from the start of its render
+  to the end of its first layout and draw, forced at once) and
+  `render_to_commit_p95_ms <= 16` on `remount` (a tap's render start to the
+  end of the pass that commits it; on that row each tap mounts the whole
+  screen again). The probe finds the button and the result label by native
+  view pointer, so a control backed by an AppKit view or a SwiftUI hosting
+  view is watched the same way, and it reads pixels over the window
+  background, since a plain AppKit label draws on a clear layer.
 - **The count gate.** Every planned tap must reach the handler. It is never
   a known failure, because a tap that never fires would drop out of the
   per-tap gates and leave them reading better than the app is.
