@@ -59,6 +59,16 @@
 # when the check itself broke; success with a note for a commit that predates
 # the lane). On a pull request it also comments the two
 # tables. Logs and run folders stay in WORK for 14 days.
+#
+# Pardons: the lane re-runs a row once when one event explains a crossed
+# gate, and prints `pardoned:` when the re-run holds. This script keeps, per
+# row, whether each of its last ten runs (any commit) was pardoned, in
+# WORK/state/pardon_history.json, out of the lane's reach. A row pardoned a
+# third time within its last ten runs fails the commit instead, and an
+# investigation note opens in WORK/investigations/<row>.md (the token cannot
+# open issues; the pull request comment names the note). A branch that edits
+# the lane can print its own pardon lines, as it can its own verdict; the
+# history records each run's commit.
 require "json"
 require "net/http"
 require "openssl"
@@ -77,6 +87,8 @@ class CheckTapLatencyForOpenBranches
   # says so (prefixes end in /).
   LIST_OF_GATE_PATHS = %w[spec/native_macos/latency/ Makefile].freeze
   RETENTION_SECONDS = 14 * 24 * 3600
+  PARDON_WINDOW_RUNS = 10
+  PARDON_LIMIT = 3
   STALE_PENDING_SECONDS = 2 * 3600
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
   # Files a sandboxed child must not be able to read (the pass refuses to run
@@ -129,10 +141,12 @@ class CheckTapLatencyForOpenBranches
     @runs_dir = File.join(@work_dir, "runs")
     @lanes_dir = File.join(@work_dir, "lanes")
     @profiles_dir = File.join(@work_dir, "profiles")
+    @state_dir = File.join(@work_dir, "state")
+    @investigations_dir = File.join(@work_dir, "investigations")
   end
 
   def perform
-    FileUtils.mkdir_p([@log_dir, @runs_dir, @lanes_dir, @profiles_dir])
+    FileUtils.mkdir_p([@log_dir, @runs_dir, @lanes_dir, @profiles_dir, @state_dir, @investigations_dir])
     File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
       return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
       sweep_lane_processes
@@ -270,10 +284,11 @@ class CheckTapLatencyForOpenBranches
       _output, status = sandboxed("/bin/cat", target)
       raise CheckRefused, "the lane sandbox can read #{target}; refusing to run branch code" if status.success?
     end
-    # Another run's folders and the kept output stand for the next run: a
-    # process this run leaves behind must not reach them.
+    # Another run's folders, the kept output and the pardon history stand for
+    # the next run: a process this run leaves behind must not reach them.
     other_run = File.join(@lanes_dir, "other-#{SecureRandom.hex(8)}")
     writable = [File.join(other_run, "checkout", "canary"), File.join(other_run, "cache", "canary"), File.join(@runs_dir, "canary"),
+                File.join(@state_dir, "canary"), File.join(@investigations_dir, "canary"),
                 File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
                 File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary"), "/Users/Shared/tap-latency-canary"] +
                ["/opt/homebrew/bin", "/usr/local/bin", "/Applications"].select { |dir| File.directory?(dir) }.map { |dir| File.join(dir, ".tap-latency-canary") }
@@ -605,7 +620,8 @@ class CheckTapLatencyForOpenBranches
     end
     post_status(sha, "pending", "Running make test-latency-macos")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect})")
-    state, verdict, tables = run_lane(sha)
+    state, verdict, tables, output = run_lane(sha)
+    state, verdict = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s)
     gate_files = (list_of_paths || []).select do |changed|
       LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
     end
@@ -755,20 +771,81 @@ class CheckTapLatencyForOpenBranches
     command = lane_command(sha)
     output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds)
     File.write(log_path, output)
-    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see #{log_path} on #{@host_label}", ""] if status.nil?
+    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see #{log_path} on #{@host_label}", "", output] if status.nil?
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
-    tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:") }.join
-    return ["error", "the lane did not finish; see #{log_path} on #{@host_label}", tables] if verdict.empty?
+    tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join
+    return ["error", "the lane did not finish; see #{log_path} on #{@host_label}", tables, output] if verdict.empty?
     state = if status.success? && verdict.start_with?("tap-latency lane: PASS") then "success"
             elsif verdict.start_with?("tap-latency lane: FAIL") then "failure"
             else "error"
             end
-    [state, verdict, tables]
+    [state, verdict, tables, output]
+  end
+
+  # Records, for every row the lane ran, whether this run pardoned it, keeping
+  # each row's last PARDON_WINDOW_RUNS runs. A row pardoned again while it
+  # already has PARDON_LIMIT - 1 pardons in its window fails the commit and
+  # opens an investigation note. Runs without a verdict leave no record.
+  def apply_pardon_history(sha, pull_number, state, verdict, output)
+    rows_line = output.lines.find { |line| line.start_with?("rows run:") }
+    return [state, verdict] unless rows_line && %w[success failure].include?(state)
+    list_of_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).reject(&:empty?)
+    list_of_pardoned_rows = output.lines.map { |line| line[/\Apardoned: (\S+) \//, 1] }.compact.uniq
+    history = read_pardon_history
+    recorded_at = Time.now.utc.iso8601
+    list_of_rows_over_limit = []
+    list_of_rows.each do |row|
+      entries = (history[row] ||= [])
+      entries << { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "pardoned" => list_of_pardoned_rows.include?(row) }
+      entries.shift while entries.size > PARDON_WINDOW_RUNS
+      pardons = entries.count { |entry| entry["pardoned"] }
+      list_of_rows_over_limit << [row, pardons, entries.size] if list_of_pardoned_rows.include?(row) && pardons >= PARDON_LIMIT
+    end
+    write_pardon_history(history)
+    return [state, verdict] if list_of_rows_over_limit.empty?
+    list_of_rows_over_limit.each { |row, _pardons, _runs| open_investigation(row, history[row], sha) }
+    rows_text = list_of_rows_over_limit.map { |row, pardons, runs| "#{row} pardoned in #{pardons} of its last #{runs} runs" }.join("; ")
+    log("#{sha}: pardon refused: #{rows_text}")
+    ["failure", "tap-latency lane: FAIL (#{rows_text}; investigation opened on #{@host_label})"]
+  end
+
+  def pardon_history_path
+    File.join(@state_dir, "pardon_history.json")
+  end
+
+  def read_pardon_history
+    return {} unless File.exist?(pardon_history_path)
+    JSON.parse(File.read(pardon_history_path))
+  end
+
+  # Written to a temporary file and renamed, so a pass that dies mid-write
+  # never leaves half a history.
+  def write_pardon_history(history)
+    temporary = "#{pardon_history_path}.tmp"
+    File.write(temporary, JSON.pretty_generate(history) + "\n")
+    File.rename(temporary, pardon_history_path)
+  end
+
+  def open_investigation(row, entries, sha)
+    path = File.join(@investigations_dir, "#{row}.md")
+    File.open(path, "a") do |file|
+      file.puts "## #{Time.now.utc.iso8601}: #{row} refused a pardon at #{sha}"
+      file.puts
+      file.puts "The row was pardoned for a single-event miss in #{entries.count { |entry| entry["pardoned"] }} of its last #{entries.size} runs."
+      file.puts "Find what makes it miss once per run (lane logs in #{@log_dir}, run output in #{@runs_dir}), fix it,"
+      file.puts "then remove the row from #{pardon_history_path} so its window starts again."
+      file.puts
+      entries.each { |entry| file.puts "- #{entry["at"]} #{entry["sha"]} (pull #{entry["pull"].inspect}): #{entry["pardoned"] ? "pardoned" : "clean"}" }
+      file.puts
+    end
+    path
   end
 
   def comment_tables(pull_number, sha, verdict, tables, gate_files)
+    pardon_count = tables.lines.count { |line| line.start_with?("pardoned:") }
+    pardon_line = pardon_count.zero? ? "" : "\n\nSingle-event misses pardoned after a re-run: #{pardon_count} (each is listed under Measurements and gates)."
     notice = gate_files.empty? ? "" : "\n\n> [!WARNING]\n> This branch changes its own gate files (#{gate_files.join(", ")}); review those diffs before trusting the verdict."
-    body = "**#{@context}** at #{sha[0, 12]}: #{verdict}#{notice}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
+    body = "**#{@context}** at #{sha[0, 12]}: #{verdict}#{pardon_line}#{notice}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
     github_post("repos/#{@repo}/issues/#{pull_number}/comments", "body" => body)
   end
 end

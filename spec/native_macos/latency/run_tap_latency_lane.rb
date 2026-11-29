@@ -11,6 +11,13 @@
 #     --report-only        print both tables and never fail on timing; still exit 2
 #                          when a probe does not finish (hosts whose timing is not
 #                          steady enough to gate)
+#
+# A crossed gate that one event explains (one late or missing tap, one stall,
+# or a p95, p50 or mean that holds without its worst value) re-runs its row
+# once, and the gate fails only if it is crossed again. Every limit stays
+# the same. Each pardon is printed as a `pardoned:` line and counted in the
+# verdict; the CI poster keeps them per row across runs and refuses a row's
+# third pardon in ten runs (scripts/check_tap_latency_for_open_branches.rb).
 require "json"
 require "yaml"
 require "optparse"
@@ -23,6 +30,9 @@ class RunTapLatencyLane
   LANE_DIR = File.expand_path(__dir__)
   EXIT_GATE_CROSSED = 1
   EXIT_PROBE_FAILED = 2
+  # Gates no single slow event explains: a tap that never reached its
+  # handler, a run that hung, a second tap that started a second action.
+  LIST_OF_GATES_NEVER_PARDONED = %w[taps_analyzed runs_completed extra_actions_started].freeze
 
   GATE_LABELS = {
     "taps_analyzed" => "taps that reached the handler",
@@ -85,6 +95,7 @@ class RunTapLatencyLane
     write_baseline([summaries], File.join(@out_dir, "candidate_baseline.json")) if probe_failures.empty?
 
     results = evaluate_gates(rows, summaries)
+    pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
     puts gate_table(results)
     puts
     crossed = results.select { |result| result[:status] == "FAIL" }
@@ -99,19 +110,76 @@ class RunTapLatencyLane
       return probe_failures.empty? ? 0 : EXIT_PROBE_FAILED
     end
     abort_with(EXIT_PROBE_FAILED, probe_failures) unless probe_failures.empty?
+    pardoned.each do |result|
+      puts "pardoned: #{result[:row]} / #{result[:gate]}: #{result[:reason]}"
+    end
+    puts "rows run: #{rows.keys.join(",")}"
+    pardon_note = pardoned.empty? ? "" : "; #{pardoned.size} single-event #{pardoned.size == 1 ? "miss" : "misses"} pardoned after a re-run"
     if crossed.empty?
-      puts "tap-latency lane: PASS (#{results.size} gates; #{results.count { |result| result[:status] == "KNOWN FAIL" }} known failures held at baseline)"
+      puts "tap-latency lane: PASS (#{results.size} gates; #{results.count { |result| result[:status] == "KNOWN FAIL" }} known failures held at baseline#{pardon_note})"
       0
     else
       crossed.each do |result|
         puts "gate crossed: #{result[:row]} / #{result[:gate]}: measured #{format_value(result[:measured])}, #{result[:reason]}"
       end
-      puts "tap-latency lane: FAIL (#{crossed.size} of #{results.size} gates crossed)"
+      puts "tap-latency lane: FAIL (#{crossed.size} of #{results.size} gates crossed#{pardon_note})"
       EXIT_GATE_CROSSED
     end
   end
 
   private
+
+  # Gives each crossed gate one event explains one re-run of its row, in
+  # OUT/rerun; the gate becomes PARDONED when the re-run does not cross it,
+  # and stays FAIL (with the re-run's value) when it does. Returns the
+  # pardoned results; `results` is updated in place.
+  def pardon_single_event_misses(rows, summaries, results)
+    list_of_candidates = results.select { |result| result[:status] == "FAIL" && single_event_miss?(result, summaries.fetch(result[:row])) }
+    list_of_pardoned = []
+    list_of_candidates.group_by { |result| result[:row] }.each do |name, list_of_crossed|
+      puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
+      summary, failure = run_repeated_row(name, rows.fetch(name), File.join(@out_dir, "rerun"))
+      again = summary ? evaluate_gates({ name => rows.fetch(name) }, { name => summary }).to_h { |result| [result[:gate], result] } : {}
+      list_of_crossed.each do |result|
+        second = again[result[:gate]]
+        if second && second[:status] != "FAIL"
+          result[:status] = "PARDONED"
+          result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"
+          list_of_pardoned << result
+        else
+          result[:reason] = "#{result[:reason]}; crossed again in the re-run (#{second ? format_value(second[:measured]) : failure})"
+        end
+      end
+    end
+    list_of_pardoned
+  end
+
+  # True when the gate would hold with one event taken out: one late tap in a
+  # share, one missing tap or one stall in a count, or the worst value of a
+  # p95, p50 or mean. Known failures compare with their band.
+  def single_event_miss?(result, summary)
+    gate = result[:gate]
+    return false if LIST_OF_GATES_NEVER_PARDONED.include?(gate)
+    allowed = result[:ceiling] || result[:limit]
+    return false if allowed.nil? || result[:measured].nil?
+    if gate.end_with?("_percent")
+      taps = summary["taps"].to_i
+      return false if taps < 2
+      (result[:measured] + 100.0 / taps).round(1) >= allowed
+    elsif gate.end_with?("_missing_taps") || gate == "stall_count"
+      result[:measured] - 1 <= allowed
+    elsif (samples = summary.dig("gate_samples", gate))
+      return false if samples.empty?
+      rest = samples.sort[0...-1]
+      without = if gate.end_with?("_mean_ms") then TapLatencyAnalysis.mean(rest)
+                elsif gate.end_with?("_p50_ms") then TapLatencyAnalysis.stat(rest).fetch("p50", 0.0)
+                else TapLatencyAnalysis.stat(rest).fetch("p95", 0.0)
+                end
+      result[:higher_is_better] ? without >= allowed : without <= allowed
+    else
+      false
+    end
+  end
 
   # Runs every row once into out_dir and prints the measurements table.
   def run_rows(rows, out_dir)
