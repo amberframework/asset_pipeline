@@ -161,7 +161,9 @@
         mounted_screen = @mounted_screen
         return nil unless mounted_screen
         previous_root = mounted_screen.native_view.handle.ptr!
-        summary = mounted_screen.update(@build_view.call)
+        view = @build_view.call
+        AppHost.abort_unless_on_main_thread("running the view block")
+        summary = mounted_screen.update(view)
         if summary.root_replaced?
           LibAppHost.ap_app_host_replace_root_view(previous_root, mounted_screen.native_view.handle.ptr!)
         end
