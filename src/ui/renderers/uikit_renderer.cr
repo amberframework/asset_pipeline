@@ -287,7 +287,7 @@
         state_box = pointerof(state_slot)
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
-        text = view.text
+        text = view.displayed_text
         ptr = LibSwiftKitBridge.apsk_make_label_reactive(
           text.to_unsafe, overrides_ptr, state_box,
         )
@@ -482,7 +482,9 @@
       # on top. Each child gets an autoresizing mask to fill the parent.
       # -----------------------------------------------------------------
       def visit(view : UI::ZStack)
-        ptr = alloc_init("UIView")
+        # An `APSKOverlayStackView`: lays its children out by the stack's
+        # alignment (survey row 67).
+        ptr = UI::Layout::LibSwiftKitLayout.apsk_layout_make_overlay_stack(view.alignment.value)
 
         # Common properties
         apply_common_properties(ptr, view)
@@ -2058,6 +2060,11 @@
       def visit(view : UI::AsyncImage)
         ptr = alloc_init("UIImageView")
         apply_common_properties(ptr, view)
+        unless view.url.empty?
+          LibObjCBridge.objc_send_long(ptr, sel("setContentMode:"), async_image_content_mode(view.content_mode))
+          LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
+          UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(ptr, view.url, view.load_priority.url_session_priority)
+        end
         emit(ptr, "UIImageView[async]")
       end
 
@@ -3996,6 +4003,15 @@
 
       # Allocate and init a UIKit class by name.
       # Returns the raw Void* pointer to the initialized object.
+      # The `UIViewContentMode` for an async image's content mode.
+      private def async_image_content_mode(mode : UI::ContentMode) : Int64
+        case mode
+        in UI::ContentMode::Fit     then 1_i64 # UIViewContentModeScaleAspectFit
+        in UI::ContentMode::Fill    then 2_i64 # UIViewContentModeScaleAspectFill
+        in UI::ContentMode::Stretch then 0_i64 # UIViewContentModeScaleToFill
+        end
+      end
+
       private def alloc_init(class_name : String) : Void*
         cls = LibObjCBridge.objc_getClass(class_name.to_unsafe)
         obj = LibObjCBridge.objc_send(cls, sel("alloc"))

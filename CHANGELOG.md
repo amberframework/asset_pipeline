@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Layout utilities (effect library wave C2).** New typed properties:
+  `UI::View#aspect_ratio` (CSS `aspect-ratio`; a priority-999 Auto Layout
+  ratio constraint on macOS and iOS), `UI::View#hit_testing` /
+  `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled`
+  off on iOS; skipped by the ZStack's hit test on macOS),
+  `UI::Label#whitespace` (`UI::Whitespace`, applied in Crystal on every
+  platform plus `white-space-collapse` on the web), and
+  `UI::Image#load_priority` / `UI::AsyncImage#load_priority`
+  (`fetchpriority` and `loading` on the web; `URLSessionTask.priority`
+  natively). `UI::CounterStyle` formats list markers, including the Chinese
+  formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
+  places its children by its alignment on every platform, as SwiftUI does
+  (web: `display: grid; place-items`, each child in one grid cell; macOS and
+  iOS: `APSKOverlayStackView`); on the web, overlays are no longer pinned to
+  the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
+  Every rendered page sets `user-select: none` on control labels and drag
+  handles and `scrollbar-gutter: stable` on the page and on vertical scroll
+  views. New utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
+  `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
+  `select-*` classes add the `-webkit-` prefix. `component_css` takes
+  `scope:` to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
 - **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
   typed struct that declares where it runs (`runs_on :render_server` or
   `runs_on :main_thread`; the build fails without one) and draws itself on

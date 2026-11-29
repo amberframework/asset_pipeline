@@ -28,7 +28,8 @@ module UI
       @text = new_text
       {% if flag?(:macos) || flag?(:ios) %}
         if sh = @swiftkit_state_handle
-          LibSwiftKitBridge.apsk_label_set_text(sh, new_text.to_unsafe)
+          shown_text = displayed_text
+          LibSwiftKitBridge.apsk_label_set_text(sh, shown_text.to_unsafe)
         end
       {% end %}
       new_text
@@ -71,6 +72,20 @@ module UI
     # Voyager Todos screen sets this `true` on a row's title label when
     # the underlying todo is `completed`.
     property strikethrough : Bool = false
+
+    # How runs of spaces and line breaks in `text` are treated (see
+    # `UI::Whitespace`). Nil keeps each platform's own default: the web
+    # collapses them and native text views keep them.
+    property whitespace : UI::Whitespace? = nil
+
+    # The text as every platform draws it: `text` with `whitespace` applied.
+    def displayed_text : String
+      if rule = @whitespace
+        rule.apply(@text)
+      else
+        @text
+      end
+    end
 
     def initialize(@text : String)
     end

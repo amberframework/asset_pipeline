@@ -19,6 +19,10 @@ module UI
     # Tint color applied over the image (nil means no tint)
     property tint_color : Color? = nil
 
+    # How soon the image downloads compared with the page's other requests
+    # (see `UI::LoadPriority`). Mark the hero image `High`.
+    property load_priority : UI::LoadPriority = UI::LoadPriority::Automatic
+
     def initialize(@source : String)
     end
 

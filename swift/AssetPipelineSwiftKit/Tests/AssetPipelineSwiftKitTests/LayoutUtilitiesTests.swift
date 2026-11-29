@@ -1,0 +1,153 @@
+// The layout utilities' native side (BUILD_PLAN wave C2): the aspect-ratio
+// constraint, pass-through hit testing on the macOS overlay stack, and the
+// async image loader's URLSessionTask priority.
+
+import XCTest
+@testable import AssetPipelineSwiftKit
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+final class LayoutUtilitiesTests: XCTestCase {
+    func testAspectRatioIsOneReplaceableConstraint() {
+        let view = APSKPlatformView()
+        APSKLayout.setAspectRatio(16.0 / 9.0, on: view)
+        APSKLayout.setAspectRatio(4.0 / 3.0, on: view)
+        let ratios = view.constraints.filter { $0.identifier == APSKLayout.aspectRatioConstraintIdentifier && $0.isActive }
+        XCTAssertEqual(ratios.count, 1)
+        XCTAssertEqual(Double(ratios[0].multiplier), 4.0 / 3.0, accuracy: 0.0001)
+        XCTAssertEqual(ratios[0].priority.rawValue, 999)
+        XCTAssertFalse(view.translatesAutoresizingMaskIntoConstraints)
+    }
+
+    func testAspectRatioHoldsUnderLayout() {
+        let container = APSKPlatformView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let media = APSKPlatformView()
+        container.addSubview(media)
+        APSKLayout.setAspectRatio(16.0 / 9.0, on: media)
+        NSLayoutConstraint.activate([
+            media.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            media.topAnchor.constraint(equalTo: container.topAnchor),
+            media.widthAnchor.constraint(equalToConstant: 320),
+        ])
+        #if canImport(UIKit)
+        container.layoutIfNeeded()
+        #else
+        container.layoutSubtreeIfNeeded()
+        #endif
+        XCTAssertEqual(media.frame.height, 180, accuracy: 0.5)
+    }
+
+    func testPassThroughMarkRoundTrips() {
+        let view = APSKPlatformView()
+        XCTAssertFalse(APSKLayout.passesHitsThrough(view))
+        APSKLayout.setPassesHitsThrough(true, on: view)
+        XCTAssertTrue(APSKLayout.passesHitsThrough(view))
+        #if canImport(UIKit)
+        XCTAssertFalse(view.isUserInteractionEnabled)
+        #endif
+        APSKLayout.setPassesHitsThrough(false, on: view)
+        XCTAssertFalse(APSKLayout.passesHitsThrough(view))
+        #if canImport(UIKit)
+        XCTAssertTrue(view.isUserInteractionEnabled)
+        #endif
+    }
+
+    #if canImport(AppKit) && !canImport(UIKit)
+    /// A stack holding a control and an overlay over the control's center.
+    private func makeOverlayStack() -> (stack: APSKOverlayStackView, control: NSView, overlay: NSView) {
+        let stack = APSKOverlayStackView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let control = NSView()
+        let overlay = NSView()
+        stack.addSubview(control)
+        stack.addSubview(overlay)
+        // The control fills the stack (no natural size); the overlay is 100 x 50, centered.
+        NSLayoutConstraint.activate([
+            overlay.widthAnchor.constraint(equalToConstant: 100),
+            overlay.heightAnchor.constraint(equalToConstant: 50),
+        ])
+        stack.layoutSubtreeIfNeeded()
+        return (stack, control, overlay)
+    }
+
+    func testOverlayStackTakesTheFrontChildByDefault() {
+        let made = makeOverlayStack()
+        XCTAssertTrue(made.stack.hitTest(NSPoint(x: 100, y: 50)) === made.overlay)
+    }
+
+    func testOverlayStackSkipsAPassThroughChild() {
+        let made = makeOverlayStack()
+        APSKLayout.setPassesHitsThrough(true, on: made.overlay)
+        XCTAssertTrue(made.stack.hitTest(NSPoint(x: 100, y: 50)) === made.control)
+        XCTAssertTrue(made.stack.hitTest(NSPoint(x: 10, y: 10)) === made.control)
+        XCTAssertNil(made.stack.hitTest(NSPoint(x: 300, y: 50)))
+    }
+
+    func testOverlayStackSkipsEverythingInsideAPassThroughChild() {
+        let made = makeOverlayStack()
+        let badge = NSView(frame: NSRect(x: 10, y: 10, width: 20, height: 20))
+        badge.translatesAutoresizingMaskIntoConstraints = true
+        made.overlay.addSubview(badge)
+        APSKLayout.setPassesHitsThrough(true, on: made.overlay)
+        XCTAssertTrue(made.stack.hitTest(NSPoint(x: 70, y: 45)) === made.control)
+    }
+
+    func testOverlayStackInsideASuperviewUsesTheSuperviewsCoordinates() {
+        let window = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let made = makeOverlayStack()
+        window.addSubview(made.stack)
+        made.stack.frame = NSRect(x: 100, y: 100, width: 200, height: 100)
+        made.stack.layoutSubtreeIfNeeded()
+        APSKLayout.setPassesHitsThrough(true, on: made.overlay)
+        XCTAssertTrue(window.hitTest(NSPoint(x: 200, y: 150)) === made.control)
+        XCTAssertTrue(window.hitTest(NSPoint(x: 20, y: 20)) === window)
+    }
+
+    func testMakeOverlayStackReturnsTheOverlayStackClass() {
+        let pointer = apskLayoutMakeOverlayStack(APSKOverlayAlignment.top.rawValue)
+        let view = Unmanaged<NSView>.fromOpaque(pointer).takeRetainedValue()
+        XCTAssertEqual((view as? APSKOverlayStackView)?.alignment, .top)
+    }
+
+    func testOverlayStackCentersAChildAtItsNaturalSizeAndFillsAGreedyOne() {
+        let stack = APSKOverlayStackView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let label = NSTextField(labelWithString: "Centered")
+        let backdrop = NSView()
+        stack.addSubview(backdrop)
+        stack.addSubview(label)
+        stack.layoutSubtreeIfNeeded()
+        XCTAssertEqual(backdrop.frame, stack.bounds)
+        XCTAssertEqual(label.frame.midX, 100, accuracy: 1)
+        XCTAssertEqual(label.frame.midY, 50, accuracy: 1)
+        XCTAssertLessThan(label.frame.width, 200)
+    }
+    #endif
+
+    func testAsyncImageLoaderSetsThePriorityAndLoadsTheImage() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("apsk-layout-test-\(UUID().uuidString).png")
+        try Self.onePixelPNG.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        #if canImport(UIKit)
+        let imageView = UIImageView()
+        #else
+        let imageView = NSImageView()
+        #endif
+        let task = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.highPriority)
+        XCTAssertEqual(task.priority, URLSessionTask.highPriority)
+
+        let loaded = expectation(description: "image set on the main queue")
+        func poll() {
+            if imageView.image != nil { loaded.fulfill(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+        }
+        poll()
+        wait(for: [loaded], timeout: 5)
+    }
+
+    /// A 1 x 1 PNG.
+    static let onePixelPNG = Data(base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+}

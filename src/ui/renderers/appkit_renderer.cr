@@ -281,7 +281,7 @@
         state_box = pointerof(state_slot)
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
-        text = view.text
+        text = view.displayed_text
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
 
         handle = ObjC.owned(ptr, label: "NSView[Label]")
@@ -561,7 +561,10 @@
       # on top. Each child gets an autoresizing mask to fill the parent.
       # -----------------------------------------------------------------
       def visit(view : UI::ZStack)
-        ptr = alloc_init("NSView")
+        # An `APSKOverlayStackView`: lays its children out by the stack's
+        # alignment (survey row 67) and skips a child marked
+        # `hit_testing: PassThrough` when it finds the view under the pointer.
+        ptr = UI::Layout::LibSwiftKitLayout.apsk_layout_make_overlay_stack(view.alignment.value)
 
         # Common properties
         apply_common_properties(ptr, view)
@@ -2102,6 +2105,10 @@
       def visit(view : UI::AsyncImage)
         ptr = alloc_init("NSImageView")
         apply_common_properties(ptr, view)
+        unless view.url.empty?
+          LibObjCBridge.objc_send_long(ptr, sel("setImageScaling:"), async_image_scaling(view.content_mode))
+          UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(ptr, view.url, view.load_priority.url_session_priority)
+        end
         emit(ptr, "NSImageView[async]")
       end
 
@@ -3929,6 +3936,15 @@
 
       # Allocate and init an ObjC class by name.
       # Returns the raw Void* pointer to the initialized object.
+      # The `NSImageScaling` for an async image's content mode. AppKit has no
+      # aspect fill, so `Fill` scales proportionally, as `Fit` does.
+      private def async_image_scaling(mode : UI::ContentMode) : Int64
+        case mode
+        in UI::ContentMode::Fit, UI::ContentMode::Fill then 3_i64 # NSImageScaleProportionallyUpOrDown
+        in UI::ContentMode::Stretch                    then 1_i64 # NSImageScaleAxesIndependently
+        end
+      end
+
       private def alloc_init(class_name : String) : Void*
         cls = LibObjCBridge.objc_getClass(class_name.to_unsafe)
         obj = LibObjCBridge.objc_send(cls, sel("alloc"))
