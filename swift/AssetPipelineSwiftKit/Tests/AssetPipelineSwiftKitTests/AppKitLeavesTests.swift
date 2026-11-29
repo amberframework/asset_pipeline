@@ -108,6 +108,68 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertEqual(field.preferredMaxLayoutWidth, wrapWidth)
     }
 
+    /// A paragraph in a leading stack that fills a column of the given width
+    /// (a required width constraint, as a window's width would be).
+    private func paragraphInColumn(width: CGFloat) -> (NSView, NSLayoutConstraint, NSTextField, APSKAppKitLabelState) {
+        let text = String(repeating: "A paragraph that wraps when its column is narrow. ", count: 4)
+        let (field, state) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let stack = NSStackView(views: [field])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 400))
+        column.translatesAutoresizingMaskIntoConstraints = false
+        column.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let columnWidth = column.widthAnchor.constraint(equalToConstant: width)
+        NSLayoutConstraint.activate([
+            columnWidth,
+            stack.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        return (column, columnWidth, field, state)
+    }
+
+    func testAWrappedParagraphReflowsWhenItsColumnWidens() {
+        let (column, columnWidth, field, _) = paragraphInColumn(width: 200)
+        let narrowHeight = field.frame.height
+        XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200.5)
+        columnWidth.constant = 600
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(field.frame.width, 400)
+        XCTAssertLessThan(field.frame.height, narrowHeight)
+    }
+
+    func testAWrappedParagraphKeepsItsWidthThroughNewText() {
+        let (_, _, field, state) = paragraphInColumn(width: 200)
+        let wrapWidth = field.preferredMaxLayoutWidth
+        state.apskSetText(String(repeating: "Other words that still wrap in the same narrow column. ", count: 4))
+        XCTAssertEqual(field.preferredMaxLayoutWidth, wrapWidth)
+    }
+
+    func testAStruckThroughLabelAlsoTakesItsRowsRoom() throws {
+        let overrides = LabelOverrides()
+        overrides.strikethrough = true
+        let (field, state) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: overrides)
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        column.addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            field.trailingAnchor.constraint(lessThanOrEqualTo: column.trailingAnchor),
+            field.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        let oneLineHeight = field.frame.height
+        state.apskSetText("Row 14 · item 100")
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(field.frame.height, oneLineHeight, accuracy: 0.5)
+    }
+
     func testOnlyAppKitControlsCountAsLeaves() {
         let (field, _) = APSKAppKitLabel.make(text: "Leaf", overrides: LabelOverrides())
         XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(field).toOpaque()), 1)

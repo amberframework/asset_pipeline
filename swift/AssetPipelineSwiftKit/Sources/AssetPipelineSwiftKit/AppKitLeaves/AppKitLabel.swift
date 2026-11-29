@@ -72,27 +72,73 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
 /// it, so its intrinsic height is that of the wrapped text (a plain
 /// `NSTextField` measures one unbroken line).
 ///
-/// New text releases that width first. A label hugging its text would
-/// otherwise keep the old text's width as its wrap width, and longer text
-/// ("item 99" to "item 100") would wrap onto a second line instead of
-/// taking the room its row has.
+/// That width is released (set to 0, so the next layout measures one
+/// unbroken line again) in the two cases where keeping it would wrap text
+/// that has room:
+/// - new text that no longer fits the width, on a label whose old text fit
+///   on one line ("item 99" to "item 100" in a row with room to spare);
+/// - a wrapped label whose superview got wider (a window widened again).
+///
+/// A paragraph that wraps because its column is narrow keeps its width
+/// through text changes. Text set through `objectValue` or `integerValue`
+/// skips the release; `UI::Label` sets `stringValue` or
+/// `attributedStringValue` only.
 final class APSKWrappingLabelField: NSTextField {
+    /// Whether the text fit on one line at the last layout.
+    private var textFitOnOneLine = true
+    private var superviewWidth: CGFloat = 0
+    private var superviewObserver: NSObjectProtocol?
+
+    deinit {
+        if let superviewObserver { NotificationCenter.default.removeObserver(superviewObserver) }
+    }
+
     override var stringValue: String {
-        didSet { releaseWrapWidth() }
+        didSet { releaseWrapWidthForNewText() }
     }
 
     override var attributedStringValue: NSAttributedString {
-        didSet { releaseWrapWidth() }
+        didSet { releaseWrapWidthForNewText() }
     }
 
-    /// Only text wider on one line than the wrap width can be forced to
-    /// wrap by it, so shorter text costs no extra layout pass.
-    private func releaseWrapWidth() {
-        guard preferredMaxLayoutWidth != 0, let cell else { return }
+    private var oneLineWidth: CGFloat {
         let unbounded = NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        guard cell.cellSize(forBounds: unbounded).width > preferredMaxLayoutWidth else { return }
+        return cell?.cellSize(forBounds: unbounded).width ?? 0
+    }
+
+    private func releaseWrapWidth() {
         preferredMaxLayoutWidth = 0
         invalidateIntrinsicContentSize()
+    }
+
+    private func releaseWrapWidthForNewText() {
+        guard preferredMaxLayoutWidth != 0, textFitOnOneLine, oneLineWidth > preferredMaxLayoutWidth else { return }
+        releaseWrapWidth()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if let superviewObserver { NotificationCenter.default.removeObserver(superviewObserver) }
+        superviewObserver = nil
+        guard let superview else { return }
+        superviewWidth = superview.bounds.width
+        superview.postsFrameChangedNotifications = true
+        superviewObserver = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: superview, queue: nil
+        ) { [weak self] _ in
+            self?.superviewDidChangeFrame()
+        }
+    }
+
+    /// Only a wider superview releases the width, so a height change (this
+    /// label's own, after a release) never starts another release.
+    private func superviewDidChangeFrame() {
+        guard let superview else { return }
+        let width = superview.bounds.width
+        let grew = width > superviewWidth + 0.5
+        superviewWidth = width
+        guard grew, preferredMaxLayoutWidth != 0, !textFitOnOneLine else { return }
+        releaseWrapWidth()
     }
 
     override func layout() {
@@ -102,6 +148,7 @@ final class APSKWrappingLabelField: NSTextField {
             preferredMaxLayoutWidth = width
             invalidateIntrinsicContentSize()
         }
+        if width > 0 { textFitOnOneLine = oneLineWidth <= width + 0.5 }
     }
 }
 
