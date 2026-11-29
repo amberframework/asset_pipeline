@@ -15,6 +15,12 @@ gates:
   # skipped frame.
   - metric: input_frames_skipped
     max: 0
+  # The same sampling on a copy of the page without its hover, press and
+  # focus rules: no input may read as changed, so the gate above can fail.
+  - metric: input_changed_on_unstyled_page
+    max: 0
+  - metric: input_samples_on_unstyled_page
+    min: 13
   # 30 hovers, 30 presses and 10 focus moves are compared.
   - metric: input_first_paint_samples
     min: 70
@@ -35,8 +41,12 @@ gates:
     max: 16.7
   - metric: motion_duration_error_ms.hold_success
     max: 16.7
-  - metric: transition_duration_error_ms
-    max: 16.7
+  # The catalog's duration-fast transition, median of seven: within one
+  # frame of the token, in frames of the measured interval (transition
+  # events land on frame boundaries, so one frame of error is built in;
+  # 0.05 covers the browser's timestamp clamping).
+  - metric: transition_duration_error_frames
+    max: 1.05
   # No long frames while controls move; main-thread work per frame stays
   # inside a quarter of a 60 Hz frame at p95 (the effect gate, 4 ms).
   - metric: long_animation_frames

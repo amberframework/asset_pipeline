@@ -659,11 +659,18 @@ function createDebugChecker() {
     return ` Main thread busy ${Math.round(blocking)} ms${where}.`;
   }
 
+  // Draws the breach on the control: a red outline that fades over
+  // `duration-slow` on the ease-out curve, or holds for the reduced-motion
+  // cross-fade when Reduce Motion is on. `<html data-ap-debug="console">`
+  // prints the line alone.
   function flash(el) {
-    el.animate(
-      [{ outline: "2px solid rgb(220 38 38)", outlineOffset: "2px" }, { outline: "2px solid transparent", outlineOffset: "2px" }],
-      { duration: 600, easing: "ease-out" },
-    );
+    if (document.documentElement.getAttribute(`${AP_PREFIX}debug`) === "console") return;
+    const tokens = motion();
+    const reduced = prefersReducedMotion();
+    const duration = tokenDelay(reduced ? tokens.durationReducedMotion : tokens.durationSlow);
+    const easing = getComputedStyle(document.documentElement).getPropertyValue("--ap-motion-ease-out").trim() || "linear";
+    const ring = { outline: "2px solid rgb(220 38 38)", outlineOffset: "2px" };
+    el.animate(reduced ? [ring, ring] : [ring, { ...ring, outline: "2px solid transparent" }], { duration, easing });
   }
 
   function report(el, line, detail) {

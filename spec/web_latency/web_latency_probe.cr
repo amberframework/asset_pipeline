@@ -22,7 +22,15 @@ require "../../scripts/cdp_probes/devtools"
 module WebLatencyProbe
   REPO_ROOT    = File.expand_path("../..", __DIR__)
   CATALOG_PATH = "/docs/web-design-system/catalog/control-lifecycle.html"
-  ACTION_PATH  = %r{\A/docs/web-design-system/catalog/actions/(success|failure)\z}
+  # Asks the server for the catalog page without its hover, press and focus
+  # rules, the page the input gate must fail on.
+  UNSTYLED_QUERY            = "unstyled-inputs"
+  LIST_OF_INPUT_STYLE_RULES = [
+    ".control:hover { background: var(--ap-color-surface-sunken); }",
+    ".control:active { transform: scale(0.97); transition-duration: 0ms; }",
+    ".control:focus-visible { outline: 2px solid var(--ap-color-border-focus); outline-offset: 2px; }",
+  ]
+  ACTION_PATH = %r{\A/docs/web-design-system/catalog/actions/(success|failure)\z}
 
   # The only folders the server reads, so the page can load its tokens and
   # module but nothing else in the repo.
@@ -136,7 +144,7 @@ module WebLatencyProbe
       getter frame : Float64 = 0.0
       # From the input to the end of that frame's paint.
       getter latency : Float64 = 0.0
-      # Whether the look differed from the rest look in that frame.
+      # Whether that frame showed the catalog's change for the input.
       getter changed : Bool = false
       # Whether the sample is compared (press out is timed only).
       getter checked : Bool = false
@@ -227,6 +235,8 @@ module WebLatencyProbe
     property input_first_paint_p95_ms : Float64 = -1.0
     property input_first_paint_max_ms : Float64 = -1.0
     property input_first_paint_samples : Int32 = 0
+    property input_samples_on_unstyled_page : Int32 = 0
+    property input_changed_on_unstyled_page : Int32 = -1
     property event_timing_max_ms : Float64 = -1.0
     property event_timing_processing_max_ms : Float64 = -1.0
     property list_of_busy_first_paint_ms : Array(Float64) = [] of Float64
@@ -243,6 +253,8 @@ module WebLatencyProbe
     property effect_registry : Hash(String, Bool) = {} of String => Bool
     property debug_checker_reports_breach : Bool = false
     property transition_duration_error_ms : Float64 = -1.0
+    property transition_duration_error_frames : Float64 = -1.0
+    property list_of_transition_samples_ms : Array(Float64) = [] of Float64
     property inp_ms : Float64 = -1.0
     property inp_interactions : Int32 = 0
     property list_of_reduced_motion_events : Array(String) = [] of String
@@ -302,7 +314,19 @@ module WebLatencyProbe
       end
       context.response.content_type = CONTENT_TYPES.fetch(File.extname(file), "application/octet-stream")
       context.response.headers["Cache-Control"] = "no-store"
-      File.open(file) { |io| IO.copy(io, context.response) }
+      if path == CATALOG_PATH && context.request.query == UNSTYLED_QUERY
+        context.response.print(unstyled_catalog(File.read(file)))
+      else
+        File.open(file) { |io| IO.copy(io, context.response) }
+      end
+    end
+
+    # The catalog page with its hover, press and focus rules taken out.
+    private def unstyled_catalog(page : String) : String
+      LIST_OF_INPUT_STYLE_RULES.reduce(page) do |text, rule|
+        raise "the catalog page no longer holds #{rule}; update LIST_OF_INPUT_STYLE_RULES" unless text.includes?(rule)
+        text.sub(rule, "")
+      end
     end
   end
 
@@ -312,6 +336,10 @@ module WebLatencyProbe
 
     @[JSON::Field(key: "webSocketDebuggerUrl")]
     getter web_socket_debugger_url : String
+  end
+
+  # Chrome exited, or never answered, before the lane could connect.
+  class BrowserStartError < Exception
   end
 
   # Starts a headless Chrome and returns the page target. Chrome picks a
@@ -333,6 +361,7 @@ module WebLatencyProbe
     private def devtools_port : Int32
       port_file = File.join(@profile_dir, "DevToolsActivePort")
       200.times do
+        raise BrowserStartError.new("Chrome exited before it wrote #{port_file}") if @process.terminated?
         if File.exists?(port_file)
           if port = File.read_lines(port_file).first?.try(&.to_i?)
             return port
@@ -340,7 +369,7 @@ module WebLatencyProbe
         end
         sleep(100.milliseconds)
       end
-      raise "Chrome never wrote #{port_file}"
+      raise BrowserStartError.new("Chrome never wrote #{port_file}")
     end
 
     private def connect(client : HTTP::Client) : CDPProbes::DevTools
@@ -391,6 +420,7 @@ module WebLatencyProbe
       load_page(reduced_motion: true)
       @result.reduced_motion_tokens = motion_tokens
       measure_reduced_motion_lifecycle
+      check_input_gate_on_unstyled_page
       @result
     end
 
@@ -409,9 +439,10 @@ module WebLatencyProbe
       evaluate_as(Bool?, expression) == true
     end
 
-    private def load_page(reduced_motion : Bool) : Nil
+    private def load_page(reduced_motion : Bool, query : String? = nil) : Nil
       @devtools.set_emulated_media([{name: "prefers-reduced-motion", value: reduced_motion ? "reduce" : "no-preference"}])
-      @devtools.call("Page.navigate", {url: "#{@base_url}#{CATALOG_PATH}"}.to_json)
+      url = query ? "#{@base_url}#{CATALOG_PATH}?#{query}" : "#{@base_url}#{CATALOG_PATH}"
+      @devtools.call("Page.navigate", {url: url}.to_json)
       200.times do
         break if evaluate_bool("document.readyState === 'complete' && typeof globalThis.APControls === 'object'")
         sleep(50.milliseconds)
@@ -426,16 +457,39 @@ module WebLatencyProbe
       (() => {
         const lane = globalThis.__lane = { apEvents: [], eventEntries: [], interactions: [], loaf: [], inputPaints: [], excluded: [] };
         // The plain button's look: the properties hover, press and focus
-        // change, plus any transition running on one of them.
+        // change, plus the CSS transitions running on the button.
         const LOOK_PROPERTIES = ["background-color", "transform", "outline-style", "outline-color", "outline-width"];
         lane.lookOf = (el) => {
           const style = getComputedStyle(el);
-          const running = el.getAnimations()
-            .filter((a) => a.playState === "running" && LOOK_PROPERTIES.includes(a.transitionProperty))
+          const transitions = el.getAnimations()
+            .filter((a) => a instanceof CSSTransition && a.playState === "running")
             .map((a) => a.transitionProperty);
-          return { values: LOOK_PROPERTIES.map((name) => style.getPropertyValue(name)), running };
+          return { values: LOOK_PROPERTIES.map((name) => style.getPropertyValue(name)), transitions };
         };
-        lane.lookChanged = (rest, now) => now.running.length > 0 || now.values.some((value, i) => value !== rest.values[i]);
+        // The catalog's focus ring color, resolved the way the button's is.
+        lane.focusRingColor = (() => {
+          const swatch = document.createElement("span");
+          swatch.style.outlineColor = "var(--ap-color-border-focus)";
+          document.body.append(swatch);
+          const color = getComputedStyle(swatch).outlineColor;
+          swatch.remove();
+          return color;
+        })();
+        // Each input must make the catalog's own change, against the
+        // settled look taken just before it: hover starts the background
+        // change, press the transform, focus draws the 2px solid ring in
+        // --ap-color-border-focus. The probe waits for every transition on
+        // the button to end before each input, so a transition seen in the
+        // frame began with that input.
+        const EXPECTED_PROPERTY = { pointerover: 0, pointerdown: 1 };
+        lane.expectedChange = (type, before, now) => {
+          if (type === "keydown") {
+            return now.values[2] === "solid" && now.values[4] === "2px" && now.values[3] === lane.focusRingColor && before.values[2] !== "solid";
+          }
+          const index = EXPECTED_PROPERTY[type];
+          const name = LOOK_PROPERTIES[index];
+          return now.values[index] !== before.values[index] || (now.transitions.includes(name) && !before.transitions.includes(name));
+        };
         // After a hover, press or focus input, two times from the input
         // event's own timestamp: when the frame that carries the change
         // begins (the rAF callback's time), and when that frame has painted
@@ -446,8 +500,8 @@ module WebLatencyProbe
           channel.port1.onmessage = () => done(frameStart, performance.now());
           channel.port2.postMessage(null);
         });
-        // Hover in, press in and focus in, each compared with the rest look
-        // the probe takes before it starts; press out is timed only.
+        // Hover in, press in and focus in, each compared with the settled
+        // look the probe takes just before the input; press out is timed only.
         for (const type of ["pointerover", "pointerdown", "pointerup", "keydown"]) {
           addEventListener(type, (event) => {
             const button = document.getElementById("plain-button");
@@ -455,8 +509,8 @@ module WebLatencyProbe
             if (!onTarget && type !== "keydown") return;
             const stamp = event.timeStamp;
             requestAnimationFrame((frameStart) => {
-              const checked = type !== "pointerup" && lane.restLook;
-              const changed = checked ? lane.lookChanged(lane.restLook, lane.lookOf(button)) : true;
+              const checked = type !== "pointerup" && lane.beforeLook;
+              const changed = checked ? lane.expectedChange(type, lane.beforeLook, lane.lookOf(button)) : true;
               const focused = type !== "keydown" || document.activeElement === button;
               const channel = new MessageChannel();
               channel.port1.onmessage = () => lane.inputPaints.push({ type, frame: frameStart - stamp, latency: performance.now() - stamp, changed: changed && focused, checked: Boolean(checked), focus: document.activeElement?.id || document.activeElement?.tagName || "", look: JSON.stringify(lane.lookOf(button)) });
@@ -534,41 +588,14 @@ module WebLatencyProbe
     end
 
     # Hover, press and focus: CSS draws them, so the look must change in
-    # the first frame after the input. Each sample reads the plain button's
-    # computed look in that frame's rAF callback and compares it with its
-    # rest look; it also times the frame from the input's own timestamp.
+    # the first frame after the input. Before each input the probe waits for
+    # every transition on the plain button to end and takes its settled
+    # look; in the first frame after the input, the page checks that the
+    # catalog's change for that input began (see `lane.expectedChange`).
+    # The same sampling on a copy of the page without its hover, press and
+    # focus rules must find no change at all, which shows the gate can fail.
     private def measure_input_first_paint : Nil
-      clear_lane
-      scroll_into_view("#plain-button")
-      x, y = center_of("#plain-button")
-      # Warm up: the first input after a load waits on the first frame.
-      mouse("mouseMoved", x, y)
-      mouse("mouseMoved", 5.0, 5.0)
-      sleep(300.milliseconds)
-      evaluate(%(document.activeElement?.blur(); __lane.restLook = __lane.lookOf(document.getElementById("plain-button"))))
-      clear_lane
-      30.times do
-        mouse("mouseMoved", 5.0, 5.0)
-        sleep(40.milliseconds)
-        mouse("mouseMoved", x, y)
-        sleep(40.milliseconds)
-        mouse("mousePressed", x, y)
-        sleep(40.milliseconds)
-        mouse("mouseReleased", x, y)
-        sleep(40.milliseconds)
-      end
-      # Focus in: Tab from the page heading lands on the plain button, the
-      # page's first focusable control.
-      mouse("mouseMoved", 5.0, 5.0)
-      sleep(200.milliseconds)
-      10.times do
-        evaluate(%((() => { const heading = document.querySelector("h1"); heading.tabIndex = -1; heading.focus(); })()))
-        sleep(40.milliseconds)
-        @devtools.press_key("Tab", "Tab", 9)
-        sleep(60.milliseconds)
-      end
-      sleep(300.milliseconds)
-      paints = evaluate_as(Array(PageValues::InputPaint), "__lane.inputPaints")
+      paints = sample_input_looks(cycles: 30, focus_moves: 10)
       checked = paints.select(&.checked)
       frame_interval = measure_frame_interval
       frames = paints.map(&.frame).sort!
@@ -588,11 +615,77 @@ module WebLatencyProbe
       @result.input_first_paint_samples = checked.size
       # Event Timing as Chrome reports it. Headless Chrome has no display, so
       # its presentation times are not a screen's; the lane reports them and
-      # gates on the next-paint numbers above.
+      # gates on the frame numbers above.
       entries = evaluate_as(Array(PageValues::EventEntry), "__lane.eventEntries")
       relevant = entries.select { |entry| %w[pointerover pointerdown pointerup click keydown].includes?(entry.event_name) }
       @result.event_timing_max_ms = relevant.max_of?(&.duration) || 0.0
       @result.event_timing_processing_max_ms = relevant.max_of? { |entry| entry.processing_end - entry.start_time } || 0.0
+    end
+
+    # Loads the copy of the catalog page without its hover, press and focus
+    # rules and samples it the same way; every input must read unchanged.
+    private def check_input_gate_on_unstyled_page : Nil
+      load_page(reduced_motion: false, query: UNSTYLED_QUERY)
+      paints = sample_input_looks(cycles: 5, focus_moves: 3).select(&.checked)
+      @result.input_samples_on_unstyled_page = paints.size
+      @result.input_changed_on_unstyled_page = paints.count(&.changed)
+    end
+
+    private def sample_input_looks(cycles : Int32, focus_moves : Int32) : Array(PageValues::InputPaint)
+      scroll_into_view("#plain-button")
+      x, y = center_of("#plain-button")
+      # Warm up: the first input after a load waits on the first frame.
+      mouse("mouseMoved", x, y)
+      mouse("mouseMoved", 5.0, 5.0)
+      sleep(300.milliseconds)
+      # The checker's breach flash is an outline animation; this phase keeps
+      # its console line and leaves the button's look to the catalog's CSS.
+      evaluate(%(document.documentElement.setAttribute("data-ap-debug", "console"); document.activeElement?.blur()))
+      clear_lane
+      cycles.times do
+        mouse("mouseMoved", 5.0, 5.0)
+        settle_plain_button
+        mouse("mouseMoved", x, y)
+        settle_plain_button
+        mouse("mousePressed", x, y)
+        settle_plain_button
+        mouse("mouseReleased", x, y)
+        settle_plain_button
+      end
+      # Focus in: Tab from the page heading lands on the plain button, the
+      # page's first focusable control.
+      mouse("mouseMoved", 5.0, 5.0)
+      focus_moves.times do
+        evaluate(%((() => { const heading = document.querySelector("h1"); heading.tabIndex = -1; heading.focus(); })()))
+        settle_plain_button
+        @devtools.press_key("Tab", "Tab", 9)
+        settle_plain_button
+      end
+      sleep(100.milliseconds)
+      paints = evaluate_as(Array(PageValues::InputPaint), "__lane.inputPaints")
+      evaluate(%(document.documentElement.setAttribute("data-ap-debug", ""); __lane.beforeLook = null))
+      paints
+    end
+
+    # Waits until no transition runs on the plain button (at most two
+    # seconds, ten times the longest motion token), then records its look
+    # as the one the next input is compared with.
+    private def settle_plain_button : Nil
+      evaluate_as(Bool, <<-JS)
+        new Promise((resolve) => {
+          const button = document.getElementById("plain-button");
+          const deadline = performance.now() + 2000;
+          const step = () => {
+            if (button.getAnimations().length === 0 || performance.now() > deadline) {
+              __lane.beforeLook = __lane.lookOf(button);
+              resolve(true);
+            } else {
+              requestAnimationFrame(step);
+            }
+          };
+          requestAnimationFrame(step);
+        })
+        JS
     end
 
     private def percentile(sorted : Array(Float64), fraction : Float64) : Float64
@@ -859,13 +952,16 @@ module WebLatencyProbe
     end
 
     # The probe's background change runs on `duration-fast`; its measured
-    # length must match the token within one frame.
+    # length must match the token within one frame. Transition events fire
+    # on frame boundaries, so a correct transition already reads up to one
+    # frame long: the gate is the median of seven samples, in frames of the
+    # page's measured interval.
     private def measure_transition_duration : Nil
       result = evaluate_as(PageValues::TransitionSamples, <<-JS)
         (async () => {
           const probe = document.querySelector("#duration-probe");
           const samples = [];
-          for (let i = 0; i < 5; i += 1) {
+          for (let i = 0; i < 7; i += 1) {
             const elapsed = await new Promise((resolve) => {
               let started = null;
               probe.addEventListener("transitionrun", (e) => { started = e.timeStamp; }, { once: true });
@@ -878,8 +974,14 @@ module WebLatencyProbe
           return { samples, token: APControls.motion().durationFast };
         })()
         JS
-      errors = result.samples.map { |sample| (sample - result.token).abs }
-      @result.transition_duration_error_ms = errors.max? || -1.0
+      samples = result.samples.sort
+      @result.list_of_transition_samples_ms = samples.map(&.round(2))
+      return if samples.empty?
+      median = samples[samples.size // 2]
+      error = (median - result.token).abs
+      @result.transition_duration_error_ms = error.round(2)
+      interval = @result.frame_interval_ms > 0 ? @result.frame_interval_ms : 1000.0 / 60
+      @result.transition_duration_error_frames = (error / interval).round(3)
     end
 
     # INP as browsers define it: each interaction's longest event, then the

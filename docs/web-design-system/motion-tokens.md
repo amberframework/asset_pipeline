@@ -182,7 +182,10 @@ the action stays inside its budget class (1 s target and 3 s limit for
 durationThreshold: 16 })` and `long-animation-frame` entries; an input whose
 next paint comes more than two frames later (Event Timing rounds to 8 ms and
 counts until presentation, so the next frame reads 16 to 32 ms) has missed
-its frame. A breach prints one line and flashes the control's outline once:
+its frame. A breach prints one line and flashes the control's outline once,
+fading over `duration-slow` on `ease-out` (held for the reduced-motion
+cross-fade under Reduce Motion); `<html data-ap-debug="console">` prints the
+line alone:
 
 ```
 [experience] SaveDraftButton (button) rest → pending: action started 41 ms after the input (budget 16 ms). Main thread busy 40 ms in onClick.
@@ -208,12 +211,14 @@ in headless Chrome over the repo's own CDP harness
 
 | Gate | Pass |
 |---|---|
-| hover, press and focus | the look changes in the first frame after the input, every time (computed style read in that frame) |
+| hover, press and focus | in the first frame after each input, against the settled look just before it, the catalog's own change has begun (hover: the background transition; press: the transform; focus: the 2px solid ring in `--ap-color-border-focus`), every time |
+| the same check on a copy of the page without those three rules | no input reads as changed (the gate can fail) |
 | frames skipped after an input | 0 (a frame that begins more than 1.5 frames after the input) |
 | busy first paint | at most 120 ms after the tap |
 | success or error first paint | at most 50 ms after the work ends |
 | busy hold | at least 300 ms |
-| timers and transitions against their token | within one frame (16.7 ms) |
+| timers against their token | within one frame (16.7 ms) |
+| the `duration-fast` transition, median of seven | within 1.05 frames of the token (transition events land on frame boundaries) |
 | long animation frames, frames with over 16 ms of main-thread work | 0 |
 | main-thread time per frame | at most 4 ms at p95 |
 | INP for the catalog page | at most 200 ms |
