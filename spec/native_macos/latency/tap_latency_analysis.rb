@@ -365,6 +365,21 @@ class TapLatencyAnalysis
       "gc_pause_ms" => self.class.stat(collections.map { |start, finish| ms(finish - start) }),
       "collection_pause_p95_ms" => p95.(collections.map { |start, finish| ms(finish - start) }),
       "dropped_frames" => dropped,
+      # The values behind each p95, p50 and mean gate, so the lane can tell a
+      # miss one event explains (the gate holds without that event) from a
+      # slower row.
+      "gate_samples" => {
+        "pressed_p95_ms" => pick.("press_pixels_from_post_ms").compact,
+        "pressed_from_dispatch_p95_ms" => pick.("press_pixels_from_dispatch_ms").compact,
+        "action_start_p95_ms" => pick.("action_start_after_up_ms").compact,
+        "action_start_from_dispatch_p95_ms" => pick.("action_start_after_up_dispatch_ms").compact,
+        "input_queue_p50_ms" => pick.("input_queue_ms").compact,
+        "input_queue_mean_ms" => pick.("input_queue_ms").compact,
+        "apply_p95_ms" => tap_renders.map { |start, finish| ms(finish - start) },
+        "view_on_glass_p95_ms" => pick.("view_on_glass_after_up_ms").compact,
+        "stall_p95_ms" => stalls.map { |stall| stall["ms"] },
+        "collection_pause_p95_ms" => collections.map { |start, finish| ms(finish - start) },
+      },
     }
   end
 end

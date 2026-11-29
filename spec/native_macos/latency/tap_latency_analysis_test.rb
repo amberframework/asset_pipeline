@@ -54,6 +54,13 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 100.0, summary["pressed_within_16ms_percent"]
   end
 
+  def test_the_values_behind_each_gate_are_kept
+    samples = analyze(build_rows(4, pixels_ms: 3)).fetch("gate_samples")
+    assert_equal 4, samples.fetch("pressed_p95_ms").size
+    assert_equal samples.fetch("input_queue_p50_ms"), samples.fetch("input_queue_mean_ms")
+    assert_equal [], samples.fetch("stall_p95_ms")
+  end
+
   def test_a_tap_whose_handler_never_ran_is_not_counted
     summary = analyze(build_rows(20, skip_action: [7]))
     assert_equal 19, summary["taps"]
@@ -318,5 +325,108 @@ class TapLatencyActionGateTest < Minitest::Test
     summary = gates.keys.to_h { |gate| [gate, 0] }.merge("taps" => 20, "runs_completed" => 19)
     result = lane.send(:evaluate_gates, { "persist" => row }, { "persist" => summary })
     assert_equal "FAIL", result.find { |entry| entry[:gate] == "runs_completed" }[:status]
+  end
+end
+
+class TapLatencyPardonTest < Minitest::Test
+  # A lane whose re-run returns the given summary (nil: the re-run hung).
+  class LaneWithRerun < RunTapLatencyLane
+    attr_accessor :rerun_summary, :reruns
+
+    def run_repeated_row(name, _row, _out_dir)
+      (@reruns ||= []) << name
+      @rerun_summary ? [@rerun_summary, nil] : [nil, "#{name}: no exit"]
+    end
+  end
+
+  BASELINE = { "r" => { "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0, "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0 } }.freeze
+
+  def lane(rerun_summary = nil)
+    lane = LaneWithRerun.allocate
+    lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
+    lane.instance_variable_set(:@baseline, { "rows" => BASELINE })
+    lane.instance_variable_set(:@out_dir, Dir.tmpdir)
+    lane.rerun_summary = rerun_summary
+    lane
+  end
+
+  def summary(overrides = {})
+    { "taps" => 100, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
+      "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
+      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0,
+      "gate_samples" => { "stall_p95_ms" => [] } }.merge(overrides)
+  end
+
+  def rows
+    { "r" => { "probe" => { "taps" => 100 }, "known_failures" => [] } }
+  end
+
+  # Runs the gates and the pardon step; returns gate => status and the lane.
+  def judge(first, rerun)
+    lane = lane(rerun)
+    results = lane.send(:evaluate_gates, rows, { "r" => first })
+    lane.send(:pardon_single_event_misses, rows, { "r" => first }, results)
+    [results.to_h { |result| [result[:gate], result[:status]] }, lane]
+  end
+
+  def one_stall
+    summary("stall_count" => 1, "stall_p95_ms" => 18.0, "gate_samples" => { "stall_p95_ms" => [18.0] })
+  end
+
+  def test_one_stall_that_does_not_repeat_is_pardoned
+    statuses, lane = judge(one_stall, summary)
+    assert_equal "PARDONED", statuses["stall_count"]
+    assert_equal "PARDONED", statuses["stall_p95_ms"]
+    assert_equal ["r"], lane.reruns
+  end
+
+  def test_one_stall_that_repeats_fails
+    statuses, = judge(one_stall, one_stall)
+    assert_equal "FAIL", statuses["stall_count"]
+    assert_equal "FAIL", statuses["stall_p95_ms"]
+  end
+
+  def test_one_late_press_in_a_hundred_is_one_event
+    statuses, = judge(summary("pressed_within_16ms_percent" => 99.0), summary)
+    assert_equal "PARDONED", statuses["pressed_within_16ms_percent"]
+  end
+
+  def test_two_late_presses_are_not_re_run
+    statuses, lane = judge(summary("pressed_within_16ms_percent" => 98.0), summary)
+    assert_equal "FAIL", statuses["pressed_within_16ms_percent"]
+    assert_nil lane.reruns
+  end
+
+  def test_a_p95_that_holds_without_its_worst_value_is_one_event
+    few = summary("pressed_p95_ms" => 30.0, "gate_samples" => { "pressed_p95_ms" => [5.0] * 9 + [30.0] })
+    assert_equal "PARDONED", judge(few, summary).first["pressed_p95_ms"]
+    many = summary("pressed_p95_ms" => 30.0, "gate_samples" => { "pressed_p95_ms" => [5.0] * 90 + [30.0] * 10 })
+    assert_equal "FAIL", judge(many, summary).first["pressed_p95_ms"]
+  end
+
+  def test_a_regression_mean_moved_by_one_click_is_one_event
+    # Baseline 8.0 ms; band 2 ms; one 300 ms wait in 100 lifts the mean to 10.9.
+    samples = [7.9] * 99 + [300.0]
+    first = summary("input_queue_mean_ms" => TapLatencyAnalysis.mean(samples), "gate_samples" => { "input_queue_mean_ms" => samples })
+    assert_equal "PARDONED", judge(first, summary).first["input_queue_mean_ms"]
+  end
+
+  def test_a_lost_tap_and_a_hung_re_run_are_never_pardoned
+    statuses, lane = judge(summary("taps" => 99), summary)
+    assert_equal "FAIL", statuses["taps_analyzed"]
+    assert_nil lane.reruns
+    assert_equal "FAIL", judge(one_stall, nil).first["stall_count"]
+  end
+
+  def test_a_re_run_that_loses_a_tap_pardons_nothing
+    statuses, = judge(one_stall, summary("taps" => 99))
+    assert_equal "FAIL", statuses["stall_count"]
+    assert_equal "FAIL", statuses["stall_p95_ms"]
+  end
+
+  def test_a_gate_without_samples_is_not_re_run
+    statuses, lane = judge(summary("pressed_p95_ms" => 30.0, "gate_samples" => {}), summary)
+    assert_equal "FAIL", statuses["pressed_p95_ms"]
+    assert_nil lane.reruns
   end
 end
