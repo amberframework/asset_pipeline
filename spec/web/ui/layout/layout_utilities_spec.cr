@@ -159,9 +159,25 @@ describe "UI::View layout utilities" do
   end
 
   describe "#fills_overlay?" do
-    it "is true for containers and false for views with a natural size" do
-      [UI::VStack.new, UI::HStack.new, UI::ZStack.new, UI::Spacer.new].each(&.fills_overlay?.should(be_true))
-      [UI::Label.new("Hi"), UI::Button.new("Go"), UI::Image.new("photo"), UI::Rectangle.new].each(&.fills_overlay?.should(be_false))
+    it "is true for containers and content views with no natural size" do
+      [UI::VStack.new, UI::HStack.new, UI::ZStack.new, UI::Spacer.new, UI::MapView.new,
+       UI::WebViewComponent.new, UI::Card.new].each { |view| fail "#{view.class} does not fill" unless view.fills_overlay? }
+    end
+
+    it "is false for every control, image and sized shape" do
+      [UI::Label.new("Hi"), UI::Button.new("Go"), UI::Image.new("photo"), UI::AsyncImage.new,
+       UI::Toggle.new("On"), UI::TextField.new, UI::Slider.new, UI::Rectangle.new].each do |view|
+        fail "#{view.class} fills" if view.fills_overlay?
+      end
+      list_of_leaf_files = %w[label button icon_button link_button menu_button toggle_button image async_image
+        toggle checkbox radio_group stepper segmented_control picker date_picker time_picker color_picker
+        slider text_field secure_field search_field progress_view activity_indicator rectangle
+        rounded_rectangle circle capsule canvas path_view divider gauge activity_ring activity_rings
+        rating_indicator page_control combo_box]
+      list_of_leaf_files.each do |name|
+        source = File.read(File.join(__DIR__, "../../../../src/ui/views/#{name}.cr"))
+        fail "#{name}.cr does not keep its natural size" unless source.includes?("def fills_overlay? : Bool\n      false\n")
+      end
     end
   end
 
@@ -298,6 +314,11 @@ describe "UI::Web::Renderer layout utilities" do
 
     it "reserves the page scrollbar's width" do
       css.should contain("html { scrollbar-gutter: stable; }")
+    end
+
+    it "states the layer order before its base layer, so base stays above reset" do
+      order = css.index("@layer reset, tokens, base, components, utilities;").not_nil!
+      order.should be < css.index("@layer base {").not_nil!
     end
 
     it "puts the base rules in @layer base, so utilities and components override them" do

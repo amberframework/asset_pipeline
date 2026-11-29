@@ -12,6 +12,11 @@ module UI
   # arc operations plus existing stack/label views. Native bridges can come
   # later without changing the public shared API.
   class ActivityRing < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property value : Float64 = 0.0
     property minimum_value : Float64 = 0.0
     property maximum_value : Float64 = 100.0

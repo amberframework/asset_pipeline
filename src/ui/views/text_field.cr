@@ -10,6 +10,11 @@ module UI
   # Provides placeholder text, secure entry mode for passwords,
   # keyboard type hints, and a change callback.
   class TextField < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # Current text value
     property text : String = ""
 

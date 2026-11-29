@@ -13,6 +13,11 @@ module UI
   # can later map this to a platform gauge or chart control without changing
   # the shared API.
   class Gauge < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property value : Float64 = 0.0
     property minimum_value : Float64 = 0.0
     property maximum_value : Float64 = 100.0

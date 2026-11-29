@@ -7,6 +7,11 @@ require "../view"
 module UI
   # AsyncImage — Image view that loads its content asynchronously from a URL.
   class AsyncImage < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property url : String = ""
     property placeholder : View? = nil
     property content_mode : ContentMode = ContentMode::Fit

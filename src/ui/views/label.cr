@@ -14,6 +14,11 @@ module UI
   # Displays a single or multi-line string with configurable font,
   # color, alignment, and line limit.
   class Label < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # The text content to display
     #
     # Setting `text` after the renderer has emitted the SwiftUI hosting

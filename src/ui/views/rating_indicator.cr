@@ -24,6 +24,11 @@ module UI
   # the value to display complete symbols only." — Rating indicators,
   # abstract.
   class RatingIndicator < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # Current rating value.  Clamped to 0..max at render time.
     # Fractional values are rounded to the nearest integer star.
     property value : Float64

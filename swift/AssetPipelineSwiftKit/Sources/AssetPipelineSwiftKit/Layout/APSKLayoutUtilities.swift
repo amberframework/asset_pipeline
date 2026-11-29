@@ -81,9 +81,10 @@ public enum APSKOverlayAlignment: Int32 {
 }
 
 /// How an overlay stack sizes its children. One rule on every platform:
-/// a child that fills (`UI::View#fills_overlay?`: stacks, grids, scroll
-/// views, surfaces) or any child of a `Fill` stack is stretched to the
-/// stack; every other child keeps its natural size; then each is placed by
+/// a child the renderer marks to fill (`UI::View#fills_overlay?`: every
+/// view with no natural size, such as stacks, maps and web views) or any
+/// child of a `Fill` stack is stretched to the stack; every other child
+/// (controls, images, sized shapes) keeps its natural size; then each is placed by
 /// the stack's alignment. The stack's own explicit size always wins.
 public enum APSKOverlayLayout {
     /// The fill constraints sit just below the renderer's explicit size pins
@@ -242,13 +243,26 @@ public enum APSKAsyncImageLoader {
         return image.preparingForDisplay() ?? image
     }
     #else
+    /// Decodes *data* now, on the calling queue, with its EXIF orientation
+    /// applied and its point size taken from its DPI (72 when it has none),
+    /// as `NSImage(data:)` would size it.
     static func decodedImage(from data: Data) -> NSImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(
-                  source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
-              )
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let pixelWidth = properties[kCGImagePropertyPixelWidth] as? Int,
+              let pixelHeight = properties[kCGImagePropertyPixelHeight] as? Int
         else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(pixelWidth, pixelHeight),
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let dotsPerInch = CGFloat((properties[kCGImagePropertyDPIWidth] as? Double) ?? 72)
+        let scale = dotsPerInch > 0 ? 72 / dotsPerInch : 1
+        return NSImage(cgImage: cgImage, size: NSSize(width: CGFloat(cgImage.width) * scale,
+                                                      height: CGFloat(cgImage.height) * scale))
     }
     #endif
 }

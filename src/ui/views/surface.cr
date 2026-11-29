@@ -7,15 +7,10 @@ require "../view"
 module UI
   # Surface — Generic themed surface used as a background for other content.
   class Surface < View
-    # A `UI::ZStack` stretches this view to fill it (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      true
-    end
-
     property content : View? = nil
     property elevation : Float64 = 0.0
     property tonal_elevation : Float64 = 0.0
-    property shape : Symbol = :rectangle # :rectangle, :rounded, :circle
+    property shape : Symbol = :rectangle  # :rectangle, :rounded, :circle
 
     def initialize(@content : View? = nil)
     end

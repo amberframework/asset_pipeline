@@ -11,11 +11,6 @@ module UI
   # on top of earlier ones. Alignment controls positioning
   # within the stack bounds.
   class ZStack < View
-    # A `UI::ZStack` stretches this view to fill it (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      true
-    end
-
     # Alignment of children within the overlay
     property alignment : Alignment = Alignment::Center
 

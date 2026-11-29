@@ -15,10 +15,11 @@
   formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
   places its children by its alignment on every platform, as SwiftUI does
   (web: `display: grid; place-items`, each child in one grid cell; macOS and
-  iOS: `APSKOverlayStackView`): container children (`UI::View#fills_overlay?`:
-  stacks, grids, scroll views, surfaces, spacers) fill the stack, and every
-  other child keeps its natural size. **Breaking:** a label, button or image
-  in a ZStack is no longer stretched to the stack on macOS and iOS; pass
+  iOS: `APSKOverlayStackView`): children with no natural size
+  (`UI::View#fills_overlay?`, true by default: stacks, grids, scroll views,
+  cards, maps, web views) fill the stack, and controls, images and sized
+  shapes keep their natural size. **Breaking:** a label, button, other
+  control or image in a ZStack is no longer stretched to the stack on macOS and iOS; pass
   `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
   longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
   Every rendered page sets `user-select: none` on control labels and drag

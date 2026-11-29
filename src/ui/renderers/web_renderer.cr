@@ -67,6 +67,7 @@ module UI
       # They sit in `@layer base`, so any utility class (`select-text`,
       # `scrollbar-gutter-auto`) or component rule overrides them.
       CONTROL_BASE_CSS = <<-CSS
+  @layer reset, tokens, base, components, utilities;
   @layer base {
     html { scrollbar-gutter: stable; }
     button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }

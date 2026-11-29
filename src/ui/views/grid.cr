@@ -7,11 +7,6 @@ require "../view"
 module UI
   # Grid — Two-dimensional layout that arranges children in rows and columns.
   class Grid < View
-    # A `UI::ZStack` stretches this view to fill it (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      true
-    end
-
     record Column,
       alignment : Alignment = Alignment::Leading,
       minimum_width : Float64? = nil

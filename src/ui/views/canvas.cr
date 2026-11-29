@@ -35,6 +35,11 @@ module UI
 
   # Canvas — Low-level drawing surface backed by the native platform 2D drawing API.
   class Canvas < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property width : Float64 = 300.0
     property height : Float64 = 150.0
     property operations : Array(CanvasOp) = [] of CanvasOp

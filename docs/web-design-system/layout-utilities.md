@@ -33,21 +33,22 @@ back to `cjk-decimal`, as in browsers.
 A `UI::ZStack` now places its children the way SwiftUI's ZStack does, with
 one rule on every platform:
 
-- a container child (`UI::View#fills_overlay?` is true for `VStack`,
-  `HStack`, `ZStack`, `Grid`, `ScrollView`, `Surface`, `GlassBackground` and
-  `Spacer`) stretches to fill the stack, so the common backdrop pattern
-  `ZStack { VStack(background) { ... }, content }` looks as it did before;
-- every other child (a label, a button, an image, a sized shape) keeps its
-  natural size and is placed by the stack's `alignment` (center by default);
+- a child with no natural size of its own fills the stack: stacks, grids,
+  scroll views, cards, maps, web views, video players, lists, tabs and
+  navigation (`UI::View#fills_overlay?` is true by default), so the common
+  backdrop pattern `ZStack { VStack(background) { ... }, content }` and a map
+  behind floating controls look as they did before;
+- a label, a button or other control, an image, or a sized shape returns
+  false from `fills_overlay?`, keeps its natural size and is placed by the stack's `alignment` (center by default);
 - `Alignment::Fill` stretches every child.
 
 An explicit width or height on the stack or on a child always wins. The
 stack is as large as its largest child. On the web this is one grid cell
-(`grid-area: 1 / 1` on each child, `place-self: stretch` on a container
-child); on macOS and iOS it is `APSKOverlayStackView`, whose fill constraints
+(`grid-area: 1 / 1` on each child, `place-self: stretch` on a child that
+fills); on macOS and iOS it is `APSKOverlayStackView`, whose fill constraints
 sit at priority 990, below the renderer's explicit size pins (999) and above
-content hugging. **Breaking:** a label, button or image inside a ZStack used
-to be stretched to the stack's size; it is now centered at its natural size.
+content hugging. **Breaking:** a label, button, other control or image inside a
+ZStack used to be stretched to the stack's size; it is now centered at its natural size.
 Pass `Alignment::Fill` to keep the old stretch. On the web, overlays are no
 longer pinned to the top-left corner, and the first child no longer sizes the
 stack on its own.
@@ -66,7 +67,8 @@ stack on its own.
   `UI::ScrollView`, so content does not move sideways when a scrollbar
   appears. macOS and iOS overlay scrollbars take no space (row 20).
 
-Both sit in `@layer base`, so a utility class or component rule overrides
+Both sit in `@layer base`, after the layer order statement
+(`@layer reset, tokens, base, components, utilities;`), so a utility class or component rule overrides
 them: `select-text` makes a label selectable again, and
 `scrollbar-gutter-auto` on `<html>` gives a page back its gutter.
 
