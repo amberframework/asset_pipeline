@@ -479,8 +479,9 @@
       # Visit: ZStack -> UIView (overlay container)
       #
       # Children are added as subviews in order. Later children are drawn
-      # on top. Containers fill the stack; every other child keeps its
-      # natural size and is placed by the alignment (`APSKOverlayLayout`).
+      # on top. Views with no natural size fill the stack; controls, images
+      # and sized shapes keep their natural size and are placed by the
+      # alignment (`APSKOverlayLayout`).
       # -----------------------------------------------------------------
       def visit(view : UI::ZStack)
         # An `APSKOverlayStackView`: lays its children out by the stack's
@@ -505,7 +506,7 @@
       end
 
       # Marks the native view *child* just added to the overlay stack *stack*
-      # to fill it when the child is a container (`UI::View#fills_overlay?`).
+      # to fill it unless the child has a natural size (`UI::View#fills_overlay?`).
       private def mark_overlay_fill(stack : NativeView, count_before_child : Int32, child : UI::View) : Nil
         return unless child.fills_overlay?
         return unless stack.children.size > count_before_child

@@ -272,9 +272,9 @@ module UI
       def visit(view : UI::ZStack)
         # Every child sits in the same grid cell, layered in order, and the
         # stack's alignment places them in it (`place-items`, survey row 67), as
-        # SwiftUI's ZStack does. A container child (`View#fills_overlay?`)
-        # stretches to fill the cell. The first child no longer sizes the stack
-        # on its own: the cell is as large as the largest child.
+        # SwiftUI's ZStack does. A child with no natural size
+        # (`View#fills_overlay?`) stretches to fill the cell. The first child no
+        # longer sizes the stack on its own: the cell is as large as the largest child.
         el = Components::Elements::Div.new
         el.add_style("position: relative; display: grid; place-items: #{zstack_place_items(view.alignment)}")
 
