@@ -148,6 +148,14 @@ private func apskMainAsync(_ block: @escaping () -> Void) {
     }
 }
 
+/// The text a label state holds now, as a new C string the caller frees
+/// with `free`. Lets native specs read back what a label draws.
+@_cdecl("apsk_label_text")
+public func apskLabelText(_ stateHandle: UnsafeMutableRawPointer) -> UnsafeMutablePointer<CChar>? {
+    let state = Unmanaged<APSKLabelState>.fromOpaque(stateHandle).takeUnretainedValue()
+    return strdup(state.text)
+}
+
 @_cdecl("apsk_label_set_text")
 public func apskLabelSetText(
     _ stateHandle: UnsafeMutableRawPointer,

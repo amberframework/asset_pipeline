@@ -74,6 +74,10 @@ describe "Layout utility classes (BUILD_PLAN C2)" do
       })
     end
 
+    it "is not a utility for line-clamp-0" do
+      Components::CSS::Engine::Parser.parse_utility("line-clamp-0", Components::CSS::Config.new).should be_nil
+    end
+
     it "removes the clamp with line-clamp-none" do
       declarations_for("line-clamp-none")["-webkit-line-clamp"].should eq("unset")
     end

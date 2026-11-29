@@ -55,6 +55,19 @@ describe UI::Whitespace do
     it "keeps spaces and turns breaks into spaces for preserve-spaces" do
       UI::Whitespace::PreserveSpaces.apply(text).should eq("  Name:    Ada \tRole:  Admin   ")
     end
+
+    it "collapses only spaces, tabs and line breaks, as CSS does" do
+      UI::Whitespace::Collapse.apply("10\u00A0kg  x").should eq("10\u00A0kg x")
+      UI::Whitespace::Collapse.apply("a \u3000b").should eq("a \u3000b")
+      UI::Whitespace::Collapse.apply("a\fb").should eq("a\fb")
+      UI::Whitespace::Collapse.apply("\u00A0a ").should eq("\u00A0a")
+    end
+
+    it "treats a lone carriage return as a space in every mode" do
+      UI::Whitespace::Preserve.apply("a\rb").should eq("a b")
+      UI::Whitespace::PreserveSpaces.apply("a\rb").should eq("a b")
+      UI::Whitespace::Collapse.apply("a \r b").should eq("a b")
+    end
   end
 
   describe "#css_value" do
@@ -91,6 +104,11 @@ describe UI::CounterStyle do
     it "falls back to cjk-decimal outside -9999 to 9999" do
       UI::CounterStyle::SimpChineseFormal.representation(10_000).should eq("一〇〇〇〇")
       UI::CounterStyle::CjkDecimal.representation(2026).should eq("二〇二六")
+    end
+
+    it "formats the minimum integer without overflowing" do
+      UI::CounterStyle::CjkDecimal.representation(Int32::MIN).should eq("-二一四七四八三六四八")
+      UI::CounterStyle::SimpChineseFormal.representation(Int64::MIN).should start_with("-九二二")
     end
   end
 
@@ -137,6 +155,13 @@ describe "UI::View layout utilities" do
       label.hit_testing.interactive?.should be_true
       label.pass_hits_through.should be(label)
       label.hit_testing.pass_through?.should be_true
+    end
+  end
+
+  describe "#fills_overlay?" do
+    it "is true for containers and false for views with a natural size" do
+      [UI::VStack.new, UI::HStack.new, UI::ZStack.new, UI::Spacer.new].each(&.fills_overlay?.should(be_true))
+      [UI::Label.new("Hi"), UI::Button.new("Go"), UI::Image.new("photo"), UI::Rectangle.new].each(&.fills_overlay?.should(be_false))
     end
   end
 
@@ -273,6 +298,31 @@ describe "UI::Web::Renderer layout utilities" do
 
     it "reserves the page scrollbar's width" do
       css.should contain("html { scrollbar-gutter: stable; }")
+    end
+
+    it "puts the base rules in @layer base, so utilities and components override them" do
+      base_layer = css[/@layer base \{\n  html \{.*?\n\}/m]?
+      base_layer.should_not be_nil
+      base_layer.not_nil!.should contain("html { scrollbar-gutter: stable; }")
+      base_layer.not_nil!.should contain("user-select: none")
+      css.scan(/scrollbar-gutter: stable/).size.should eq(1)
+    end
+  end
+
+  describe "ZStack children" do
+    it "stretches a container child to fill the cell and leaves a label at its natural size" do
+      stack = UI::ZStack.new
+      stack << UI::VStack.new
+      stack << UI::Label.new("Centered")
+      html = UI::Web::Renderer.new.render(stack)
+      html.scan(/place-self: stretch/).size.should eq(1)
+      html.should match(/<div[^>]*grid-area: 1 \/ 1; place-self: stretch/)
+    end
+
+    it "adds nothing to the children of a Fill stack, which already stretches them" do
+      stack = UI::ZStack.new(UI::Alignment::Fill)
+      stack << UI::VStack.new
+      UI::Web::Renderer.new.render(stack).should_not contain("place-self")
     end
   end
 end

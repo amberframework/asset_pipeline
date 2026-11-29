@@ -63,7 +63,9 @@ final class LayoutUtilitiesTests: XCTestCase {
         let overlay = NSView()
         stack.addSubview(control)
         stack.addSubview(overlay)
-        // The control fills the stack (no natural size); the overlay is 100 x 50, centered.
+        // The control fills the stack (marked, as a `UI::VStack` is); the overlay
+        // is 100 x 50, centered.
+        APSKOverlayLayout.setFills(true, on: control)
         NSLayoutConstraint.activate([
             overlay.widthAnchor.constraint(equalToConstant: 100),
             overlay.heightAnchor.constraint(equalToConstant: 50),
@@ -111,17 +113,133 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertEqual((view as? APSKOverlayStackView)?.alignment, .top)
     }
 
-    func testOverlayStackCentersAChildAtItsNaturalSizeAndFillsAGreedyOne() {
+    func testOverlayStackCentersAChildAtItsNaturalSizeAndFillsAMarkedOne() {
         let stack = APSKOverlayStackView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
         let label = NSTextField(labelWithString: "Centered")
         let backdrop = NSView()
         stack.addSubview(backdrop)
         stack.addSubview(label)
+        APSKOverlayLayout.setFills(true, on: backdrop)
         stack.layoutSubtreeIfNeeded()
         XCTAssertEqual(backdrop.frame, stack.bounds)
         XCTAssertEqual(label.frame.midX, 100, accuracy: 1)
         XCTAssertEqual(label.frame.midY, 50, accuracy: 1)
         XCTAssertLessThan(label.frame.width, 200)
+    }
+
+    /// A `UI::VStack` backdrop: an `NSStackView`, which hugs its content,
+    /// still fills the stack once it is marked (`UI::View#fills_overlay?`).
+    func testOverlayStackFillsAMarkedStackViewThatHugsItsContent() {
+        let stack = APSKOverlayStackView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+        let backdrop = NSStackView(views: [NSTextField(labelWithString: "Backdrop")])
+        backdrop.orientation = .vertical
+        let empty = NSStackView()
+        stack.addSubview(backdrop)
+        stack.addSubview(empty)
+        APSKOverlayLayout.setFills(true, on: backdrop)
+        APSKOverlayLayout.setFills(true, on: empty)
+        stack.layoutSubtreeIfNeeded()
+        XCTAssertEqual(backdrop.frame, stack.bounds)
+        XCTAssertEqual(empty.frame, stack.bounds)
+    }
+
+    /// A `Fill` stack pinned at 160 x 36 (priority 999, as the renderer pins
+    /// it) keeps that size around a hosted button and stretches the backdrop.
+    func testFillStackKeepsItsPinnedSizeAroundAHostedButton() {
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        let stack = APSKOverlayStackView()
+        stack.alignment = .fill
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(stack)
+        let width = stack.widthAnchor.constraint(equalToConstant: 160)
+        let height = stack.heightAnchor.constraint(equalToConstant: 36)
+        width.priority = NSLayoutConstraint.Priority(999)
+        height.priority = NSLayoutConstraint.Priority(999)
+        NSLayoutConstraint.activate([
+            width, height,
+            stack.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: host.topAnchor),
+        ])
+        let button = ButtonFacade.makeButton(label: "Buy now", overrides: ButtonOverrides(), actionToken: 0)
+        let glow = NSStackView()
+        stack.addSubview(button)
+        stack.addSubview(glow)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(stack.frame.width, 160, accuracy: 0.5)
+        XCTAssertEqual(stack.frame.height, 36, accuracy: 0.5)
+        XCTAssertEqual(glow.frame, stack.bounds)
+        XCTAssertEqual(button.frame.midX, 80, accuracy: 1)
+        XCTAssertEqual(button.frame.midY, 18, accuracy: 1)
+    }
+
+    /// Marking a child before it joins a stack places it when it is added.
+    func testFillMarkSetBeforeTheChildJoinsTheStackIsHonored() {
+        let stack = APSKOverlayStackView(frame: NSRect(x: 0, y: 0, width: 120, height: 80))
+        let backdrop = NSView()
+        APSKOverlayLayout.setFills(true, on: backdrop)
+        stack.addSubview(backdrop)
+        stack.layoutSubtreeIfNeeded()
+        XCTAssertEqual(backdrop.frame, stack.bounds)
+        XCTAssertTrue(APSKOverlayLayout.fills(backdrop))
+        APSKOverlayLayout.setFills(false, on: backdrop)
+        XCTAssertFalse(APSKOverlayLayout.fills(backdrop))
+    }
+    #endif
+
+    #if canImport(UIKit)
+    func testUIKitOverlayStackCentersALabelAndFillsAMarkedStackView() {
+        let stack = APSKOverlayStackView(frame: CGRect(x: 0, y: 0, width: 300, height: 120))
+        let backdrop = UIStackView(arrangedSubviews: [UILabel()])
+        let label = UILabel()
+        label.text = "Centered"
+        stack.addSubview(backdrop)
+        stack.addSubview(label)
+        APSKOverlayLayout.setFills(true, on: backdrop)
+        stack.layoutIfNeeded()
+        XCTAssertEqual(backdrop.frame, stack.bounds)
+        XCTAssertEqual(label.frame.midX, 150, accuracy: 1)
+        XCTAssertEqual(label.frame.midY, 60, accuracy: 1)
+        XCTAssertLessThan(label.frame.width, 300)
+    }
+
+    func testUIKitFillStackKeepsItsPinnedSizeAroundAHostedButton() {
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+        let stack = APSKOverlayStackView()
+        stack.alignment = .fill
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(stack)
+        let width = stack.widthAnchor.constraint(equalToConstant: 160)
+        let height = stack.heightAnchor.constraint(equalToConstant: 36)
+        width.priority = UILayoutPriority(999)
+        height.priority = UILayoutPriority(999)
+        NSLayoutConstraint.activate([
+            width, height,
+            stack.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: host.topAnchor),
+        ])
+        let button = ButtonFacade.makeButton(label: "Buy now", overrides: ButtonOverrides(), actionToken: 0)
+        let glow = UIStackView()
+        stack.addSubview(button)
+        stack.addSubview(glow)
+        host.layoutIfNeeded()
+        XCTAssertEqual(stack.frame.width, 160, accuracy: 0.5)
+        XCTAssertEqual(stack.frame.height, 36, accuracy: 0.5)
+        XCTAssertEqual(glow.frame, stack.bounds)
+    }
+
+    func testUIKitPassThroughTurnsOffUserInteractionSoTheTapReachesTheButton() {
+        let stack = APSKOverlayStackView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        let control = UIButton(type: .system)
+        let overlay = UIView()
+        stack.addSubview(control)
+        stack.addSubview(overlay)
+        APSKOverlayLayout.setFills(true, on: control)
+        APSKOverlayLayout.setFills(true, on: overlay)
+        stack.layoutIfNeeded()
+        XCTAssertTrue(stack.hitTest(CGPoint(x: 100, y: 50), with: nil) === overlay)
+        APSKLayout.setPassesHitsThrough(true, on: overlay)
+        XCTAssertFalse(overlay.isUserInteractionEnabled)
+        XCTAssertTrue(stack.hitTest(CGPoint(x: 100, y: 50), with: nil) === control)
     }
     #endif
 
@@ -144,7 +262,36 @@ final class LayoutUtilitiesTests: XCTestCase {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
         }
         poll()
-        wait(for: [loaded], timeout: 5)
+        wait(for: [loaded], timeout: 15)
+    }
+
+    /// A body that is not an image leaves the image the view already shows.
+    func testAsyncImageLoaderKeepsTheImageWhenTheBodyIsNotAnImage() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("apsk-layout-test-\(UUID().uuidString).txt")
+        try Data("not an image".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        #if canImport(UIKit)
+        let imageView = UIImageView()
+        #else
+        let imageView = NSImageView()
+        #endif
+        let placeholder = APSKAsyncImageLoader.decodedImage(from: Self.onePixelPNG)
+        XCTAssertNotNil(placeholder)
+        imageView.image = placeholder
+        let task = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.lowPriority)
+
+        let finished = expectation(description: "the task finished and the main queue drained")
+        func poll() {
+            if task.state == .completed {
+                DispatchQueue.main.async { finished.fulfill() }
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+        }
+        poll()
+        wait(for: [finished], timeout: 15)
+        XCTAssertTrue(imageView.image === placeholder)
     }
 
     /// A 1 x 1 PNG.

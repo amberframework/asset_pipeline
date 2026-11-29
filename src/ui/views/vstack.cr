@@ -10,6 +10,11 @@ module UI
   # Children are laid out sequentially along the vertical axis
   # with configurable spacing and alignment.
   class VStack < View
+    # A `UI::ZStack` stretches this view to fill it (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      true
+    end
+
     # The HIG-conformant default vertical rhythm for stacked form
     # content. Phase 6.10 Rem 1 raised this from 8pt to 12pt because
     # 8pt produced visually-overlapping form fields on iOS (the

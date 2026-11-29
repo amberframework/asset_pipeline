@@ -558,7 +558,8 @@
       # Visit: ZStack -> NSView (overlay container)
       #
       # Children are added as subviews in order. Later children are drawn
-      # on top. Each child gets an autoresizing mask to fill the parent.
+      # on top. Containers fill the stack; every other child keeps its
+      # natural size and is placed by the alignment (`APSKOverlayLayout`).
       # -----------------------------------------------------------------
       def visit(view : UI::ZStack)
         # An `APSKOverlayStackView`: lays its children out by the stack's
@@ -574,20 +575,23 @@
 
         push_stack(native, is_nsstack: false)
         view.children.each do |child|
+          count_before_child = native.children.size
           child.accept(self)
+          mark_overlay_fill(native, count_before_child, child)
         end
         pop_stack
 
-        # For ZStack children, set autoresizing mask to fill parent:
-        # NSViewWidthSizable (2) | NSViewHeightSizable (16) = 18
-        native.children.each do |child_nv|
-          if child_nv.handle.valid?
-            child_ptr = child_nv.handle.ptr!
-            LibObjCBridge.objc_set_autoresize(child_ptr, 18_u64)
-          end
-        end
-
         push_native(native)
+      end
+
+      # Marks the native view *child* just added to the overlay stack *stack*
+      # to fill it when the child is a container (`UI::View#fills_overlay?`).
+      private def mark_overlay_fill(stack : NativeView, count_before_child : Int32, child : UI::View) : Nil
+        return unless child.fills_overlay?
+        return unless stack.children.size > count_before_child
+        child_handle = stack.children.last.handle
+        return unless child_handle.valid?
+        UI::Layout::LibSwiftKitLayout.apsk_layout_set_fills_overlay(child_handle.ptr!, 1)
       end
 
       # -----------------------------------------------------------------

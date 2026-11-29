@@ -240,6 +240,15 @@ module UI
       self
     end
 
+    # Whether a `UI::ZStack` stretches this view to fill it, whatever the
+    # stack's alignment. Containers (stacks, grids, scroll views, surfaces,
+    # spacers) have no natural size of their own and return true; a view with a
+    # natural size (a label, a button, an image, a sized shape) keeps it and is
+    # placed by the stack's alignment. An explicit width or height still wins.
+    def fills_overlay? : Bool
+      false
+    end
+
     # Whether this view carries a layout utility the AppKit and UIKit
     # renderers apply to its native view (`UI::Layout::NativeHost`).
     def has_native_layout_utilities? : Bool

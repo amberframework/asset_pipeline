@@ -10,6 +10,11 @@ module UI
   # Wraps content that may exceed the visible area, allowing
   # the user to scroll horizontally, vertically, or both.
   class ScrollView < View
+    # A `UI::ZStack` stretches this view to fill it (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      true
+    end
+
     # The content view (typically a stack)
     property content : View? = nil
 

@@ -70,7 +70,9 @@ module UI
     end
 
     private def cjk_decimal(value : Int) : String
-      digits = value.abs.to_s.each_char.join { |digit| CounterStyleGlyphs::CJK_DECIMAL_DIGITS[digit.to_i] }
+      # The digits come from `to_s` with the sign dropped, so the minimum
+      # integer (whose `abs` overflows) formats too.
+      digits = value.to_s.lchop('-').each_char.join { |digit| CounterStyleGlyphs::CJK_DECIMAL_DIGITS[digit.to_i] }
       value < 0 ? "-#{digits}" : digits
     end
 

@@ -64,10 +64,14 @@ module UI
       #   a label stay selectable;
       # - the page reserves its scrollbar's width, so content does not move
       #   sideways when the page grows long enough to scroll.
+      # They sit in `@layer base`, so any utility class (`select-text`,
+      # `scrollbar-gutter-auto`) or component rule overrides them.
       CONTROL_BASE_CSS = <<-CSS
-  html { scrollbar-gutter: stable; }
-  button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
-  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  @layer base {
+    html { scrollbar-gutter: stable; }
+    button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
+    input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  }
 
   CSS
 
@@ -267,8 +271,9 @@ module UI
       def visit(view : UI::ZStack)
         # Every child sits in the same grid cell, layered in order, and the
         # stack's alignment places them in it (`place-items`, survey row 67), as
-        # SwiftUI's ZStack does. The first child no longer sizes the stack on its
-        # own: the cell is as large as the largest child.
+        # SwiftUI's ZStack does. A container child (`View#fills_overlay?`)
+        # stretches to fill the cell. The first child no longer sizes the stack
+        # on its own: the cell is as large as the largest child.
         el = Components::Elements::Div.new
         el.add_style("position: relative; display: grid; place-items: #{zstack_place_items(view.alignment)}")
 
@@ -280,6 +285,7 @@ module UI
           last_child = el.children.last?
           if last_child.is_a?(Components::Elements::HTMLElement)
             last_child.add_style("grid-area: 1 / 1")
+            last_child.add_style("place-self: stretch") if child.fills_overlay? && !view.alignment.fill?
           end
         end
         @element_stack.pop

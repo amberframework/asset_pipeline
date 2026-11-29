@@ -30,13 +30,27 @@ back to `cjk-decimal`, as in browsers.
 
 ### ZStack alignment
 
-A `UI::ZStack` now places its children the way SwiftUI's ZStack does, on
-every platform: a child keeps its natural size and is aligned by the stack's
-`alignment` (center by default); a child with no natural size (a shape, an
-empty stack) fills the stack; `Alignment::Fill` stretches every child. The
+A `UI::ZStack` now places its children the way SwiftUI's ZStack does, with
+one rule on every platform:
+
+- a container child (`UI::View#fills_overlay?` is true for `VStack`,
+  `HStack`, `ZStack`, `Grid`, `ScrollView`, `Surface`, `GlassBackground` and
+  `Spacer`) stretches to fill the stack, so the common backdrop pattern
+  `ZStack { VStack(background) { ... }, content }` looks as it did before;
+- every other child (a label, a button, an image, a sized shape) keeps its
+  natural size and is placed by the stack's `alignment` (center by default);
+- `Alignment::Fill` stretches every child.
+
+An explicit width or height on the stack or on a child always wins. The
 stack is as large as its largest child. On the web this is one grid cell
-(`grid-area: 1 / 1` on each child); the first child no longer sizes the stack
-on its own, and overlays are no longer pinned to the top-left corner.
+(`grid-area: 1 / 1` on each child, `place-self: stretch` on a container
+child); on macOS and iOS it is `APSKOverlayStackView`, whose fill constraints
+sit at priority 990, below the renderer's explicit size pins (999) and above
+content hugging. **Breaking:** a label, button or image inside a ZStack used
+to be stretched to the stack's size; it is now centered at its natural size.
+Pass `Alignment::Fill` to keep the old stretch. On the web, overlays are no
+longer pinned to the top-left corner, and the first child no longer sizes the
+stack on its own.
 
 ## Base rules on every rendered page (web)
 
@@ -51,6 +65,10 @@ on its own, and overlays are no longer pinned to the top-left corner.
 - `scrollbar-gutter: stable` on the page, and on every vertical
   `UI::ScrollView`, so content does not move sideways when a scrollbar
   appears. macOS and iOS overlay scrollbars take no space (row 20).
+
+Both sit in `@layer base`, so a utility class or component rule overrides
+them: `select-text` makes a label selectable again, and
+`scrollbar-gutter-auto` on `<html>` gives a page back its gutter.
 
 ## Utility classes (`Components::CSS`)
 

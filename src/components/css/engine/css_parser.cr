@@ -370,7 +370,7 @@ module Components
           when /^place-self-(auto|start|end|center|stretch)$/
             {"place-self" => $1}
             # Line clamp: cut text to N lines with an ellipsis
-          when /^line-clamp-(\d+)$/
+          when /^line-clamp-([1-9]\d*)$/
             {
               "overflow"           => "hidden",
               "display"            => "-webkit-box",

@@ -16,7 +16,7 @@ module UI
   #   same Crystal transform applies.
   enum Whitespace
     # Every run of spaces, tabs and line breaks becomes one space, and the
-    # text is trimmed (CSS `collapse`, the browser default).
+    # text is trimmed of them (CSS `collapse`, the browser default).
     Collapse
     # Spaces, tabs and line breaks are kept as written (CSS `preserve`).
     Preserve
@@ -38,12 +38,16 @@ module UI
       collapse? ? "normal" : "pre-wrap"
     end
 
-    # *text* with this rule applied. Windows line endings count as one break.
+    # *text* with this rule applied. Only CSS document white space collapses:
+    # spaces, tabs and line breaks. A no-break space (U+00A0), an ideographic
+    # space (U+3000) and the other Unicode spaces stay as written. A Windows
+    # line ending counts as one break, and a lone carriage return counts as a
+    # space, as CSS treats it.
     def apply(text : String) : String
-      normalized = text.gsub("\r\n", "\n")
+      normalized = text.gsub("\r\n", "\n").tr("\r", " ")
       case self
       in .collapse?
-        normalized.gsub(/\s+/, " ").strip
+        normalized.gsub(/[ \t\n]+/, " ").strip(' ')
       in .preserve?
         normalized
       in .preserve_breaks?

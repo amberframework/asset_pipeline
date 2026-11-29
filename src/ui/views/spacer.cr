@@ -10,6 +10,11 @@ module UI
   # When placed inside a VStack or HStack, Spacer pushes adjacent
   # views apart. An optional `min_length` sets a minimum size.
   class Spacer < View
+    # A `UI::ZStack` stretches this view to fill it (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      true
+    end
+
     # Minimum length of the spacer in points
     property min_length : Float64 = 0.0
 

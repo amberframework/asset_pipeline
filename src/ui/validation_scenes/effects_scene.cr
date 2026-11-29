@@ -35,7 +35,7 @@ module UI
         CardSpec.new("44", "Spaces and line breaks kept as written", "whitespace = Preserve: the same Crystal transform on every platform, plus white-space-collapse on the web."),
         CardSpec.new("46", "A glow over the button lets clicks reach it", "pass_hits_through: pointer-events: none on the web, isUserInteractionEnabled off on iOS, skipped by the ZStack's hit test on macOS."),
         CardSpec.new("52", "Formal Chinese numerals", "UI::CounterStyle::SimpChineseFormal: list-style-type on the web, the same marker text from Crystal on macOS and iOS."),
-        CardSpec.new("67", "Centered in both directions", "A ZStack with center alignment: display: grid; place-items: center on the web (also the grid place-items-center utility), the hosted label centered in its frame on macOS and iOS."),
+        CardSpec.new("67", "Centered in both directions", "A ZStack with center alignment: display: grid; place-items: center on the web (also the grid place-items-center utility), the overlay stack centers the label at its natural size on macOS and iOS."),
       ]
 
       # Every C2 card in one column.
@@ -63,8 +63,7 @@ module UI
         note = Label.new(spec.native_note)
         note.text_color_role = LabelRole::Secondary
         note.font = Font.new(size: 12.0)
-        note.maximum_width = 560.0
-        card << note
+        card << wrapping_at(note, 560.0)
         card
       end
 
@@ -91,9 +90,21 @@ module UI
         row
       end
 
-      # A tinted box with its label centered in both directions: a ZStack, which
-      # centers on the web (`place-items: center`) and in the SwiftUI-hosted label
-      # that fills it on macOS and iOS.
+      # *label*, wrapping its lines at *width*. A native label wraps only when
+      # its width is fixed (minimum equal to maximum); with a maximum alone it
+      # stays on one line. The web keeps the maximum alone, so the text still
+      # narrows on a phone.
+      private def self.wrapping_at(label : Label, width : Float64) : Label
+        label.maximum_width = width
+        {% if flag?(:macos) || flag?(:ios) %}
+          label.minimum_width = width
+        {% end %}
+        label
+      end
+
+      # A tinted box with its label centered in both directions: a ZStack,
+      # which centers its label on every platform (`place-items: center` on the
+      # web, `APSKOverlayStackView` on macOS and iOS).
       private def self.tinted_box(width : Float64, label_text : String) : ZStack
         box = ZStack.new(Alignment::Center)
         box.background = Color.new(r: 0.36, g: 0.42, b: 0.95, a: 0.18)
@@ -128,9 +139,8 @@ module UI
       private def self.clamped_text : View
         text = Label.new("Field notes from the grain: every board remembers the tree it came from, the season it was cut and the hands that planed it smooth, long after the shop has closed for the night.")
         text.number_of_lines = 2
-        text.maximum_width = 320.0
         text.preferred_max_layout_width = 320.0
-        text
+        wrapping_at(text, 320.0)
       end
 
       private def self.scoped_styles : View

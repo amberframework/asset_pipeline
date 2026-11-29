@@ -24,6 +24,9 @@ module UI
         # by *alignment* (a `UI::Alignment` value); on macOS it also skips
         # pass-through children when it finds the view under the pointer.
         fun apsk_layout_make_overlay_stack(alignment : Int32) : Void*
+        # Marks *view* (1) to fill the overlay stack it sits in, whatever the
+        # stack's alignment (`UI::View#fills_overlay?`), and places it again.
+        fun apsk_layout_set_fills_overlay(view : Void*, fills : Int32)
         # Starts loading *url* into the image view at *priority* (0 to 1),
         # off the main thread; the image is set on the main queue.
         fun apsk_layout_load_async_image(view : Void*, url : UInt8*, priority : Float32)

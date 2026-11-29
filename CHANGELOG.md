@@ -15,11 +15,15 @@
   formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
   places its children by its alignment on every platform, as SwiftUI does
   (web: `display: grid; place-items`, each child in one grid cell; macOS and
-  iOS: `APSKOverlayStackView`); on the web, overlays are no longer pinned to
-  the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
+  iOS: `APSKOverlayStackView`): container children (`UI::View#fills_overlay?`:
+  stacks, grids, scroll views, surfaces, spacers) fill the stack, and every
+  other child keeps its natural size. **Breaking:** a label, button or image
+  in a ZStack is no longer stretched to the stack on macOS and iOS; pass
+  `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
+  longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
   Every rendered page sets `user-select: none` on control labels and drag
   handles and `scrollbar-gutter: stable` on the page and on vertical scroll
-  views. New utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
+  views, inside `@layer base` so utilities override them. New utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
   `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
   `select-*` classes add the `-webkit-` prefix. `component_css` takes
   `scope:` to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
