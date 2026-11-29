@@ -54,7 +54,15 @@
 <tr><th>Web only</th><td>None. The web uses sibling-index() where the browser has it, and an index ap-controls.js writes once where it does not.</td></tr>
 </tbody></table>
 <h2>Gate numbers</h2>
-<p class="prose">Not measured yet.</p>
+<p class="prose">Measured m4-mini-01, 2026-11-29.</p>
+<table><thead><tr><th>Gate</th><th>Limit</th><th>Web</th><th>macOS</th></tr></thead><tbody>
+<tr><td>Main-thread time added per frame, p95</td><td>4 ms or less</td><td>1.25 ms</td><td>0.77 ms over press (effect_49_dot_ring, worst of 2 runs)</td></tr>
+<tr><td>Frames over 16 ms</td><td>0</td><td>0</td><td>0 (largest frame 8.598 ms of main-thread work)</td></tr>
+<tr><td>Long animation frames</td><td>0</td><td>0</td><td>n/a</td></tr>
+<tr><td>Loop length against its token</td><td>within 16.7 ms</td><td>0.00 ms off</td><td>token passed to Core Animation (Swift tests)</td></tr>
+<tr><td>Reduce Motion form</td><td>as specified</td><td>pass</td><td>pass (Swift tests)</td></tr>
+<tr><td>Page checks</td><td>all true</td><td>all 5 true</td><td>n/a</td></tr>
+</tbody></table>
 </main>
   <script type="module">
     // Replay a staggered entrance: put a fresh copy of the list in place.

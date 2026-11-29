@@ -53,7 +53,15 @@
 <tr><th>Modern replacement</th><td>Logo walls have read as dated since about 2021. The same seamless technique, paused on hover and stopped under Reduce Motion, is current; or show a still logo grid with a slow cross-fade.</td></tr>
 </tbody></table>
 <h2>Gate numbers</h2>
-<p class="prose">Not measured yet.</p>
+<p class="prose">Measured m4-mini-01, 2026-11-29.</p>
+<table><thead><tr><th>Gate</th><th>Limit</th><th>Web</th><th>macOS</th></tr></thead><tbody>
+<tr><td>Main-thread time added per frame, p95</td><td>4 ms or less</td><td>0.04 ms</td><td>0.24 ms over press (effect_05_marquee, worst of 2 runs)</td></tr>
+<tr><td>Frames over 16 ms</td><td>0</td><td>0</td><td>0 (largest frame 7.487 ms of main-thread work)</td></tr>
+<tr><td>Long animation frames</td><td>0</td><td>0</td><td>n/a</td></tr>
+<tr><td>Loop length against its token</td><td>within 16.7 ms</td><td>0.00 ms off</td><td>token passed to Core Animation (Swift tests)</td></tr>
+<tr><td>Reduce Motion form</td><td>as specified</td><td>pass</td><td>pass (Swift tests)</td></tr>
+<tr><td>Page checks</td><td>all true</td><td>all 2 true</td><td>n/a</td></tr>
+</tbody></table>
 </main>
 <script type="module" src="../../../../public/js/ap-controls.js"></script>
 </body>
