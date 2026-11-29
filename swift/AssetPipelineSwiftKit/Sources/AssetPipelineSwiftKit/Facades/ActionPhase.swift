@@ -58,17 +58,29 @@ public protocol APSKActionPhaseCarrier: AnyObject {
 }
 
 public final class APSKActionPhaseState: ObservableObject {
-    /// How long a control stays pending before it shows busy.
-    public static let busyDelay: DispatchTimeInterval = .milliseconds(100)
+    /// How long a control stays pending before it shows busy. SwiftUI
+    /// commits the change in the next frame, so the busy look is on screen
+    /// about 100 ms after touch-up (the lane gates it at 120 ms).
+    public static let busyDelay: DispatchTimeInterval = .milliseconds(85)
     /// How long the success look holds before the control is idle again.
     public static let successHold: DispatchTimeInterval = .milliseconds(1000)
 
     @Published public private(set) var phase: APSKActionPhaseKind = .idle
     /// The error text under the control (error phase only).
-    @Published public private(set) var message: String? = nil
+    @Published public private(set) var message: String? = nil {
+        didSet {
+            guard (oldValue == nil) != (message == nil), let refit = sizeMayChange else { return }
+            DispatchQueue.main.async(execute: refit)
+        }
+    }
     /// How far a long action has got (0 to 1), when it reports it; shown
     /// as a bar under the control while busy.
     @Published public private(set) var progress: Double? = nil
+
+    /// Called (on the main thread, after SwiftUI has applied it) when the
+    /// error message under the control appears or goes, so a control with
+    /// a pinned size can take its new height (`apsk_action_pin_size`).
+    var sizeMayChange: (() -> Void)?
 
     /// Set by `apsk_action_enable` once Crystal wired an action.
     @Published public var runsActions = false
@@ -268,6 +280,49 @@ private struct APSKBusyName: ViewModifier {
         }
     }
 }
+
+#if canImport(AppKit) && !canImport(UIKit)
+/// Pins an action control's hosting view to its fitting size. A SwiftUI
+/// update inside an `NSHostingView` with sizing constraints makes AppKit
+/// re-solve the whole window's constraints (25 to 30 ms on a 40-row
+/// screen of hosting views), so the busy and outcome looks, which keep the
+/// control's size, would each stall the main thread. Pinned, they touch
+/// only the control's own layers. The error message under the control
+/// changes its height: the pin is refitted then, one window layout.
+enum APSKPinnedSize {
+    private static var constraintsKey = 0
+
+    static func pin(_ view: NSView, phase: APSKActionPhaseState) {
+        guard let hosting = view as? NSHostingView<AnyView> else { return }
+        let fitting = hosting.fittingSize
+        hosting.sizingOptions = []
+        let width = hosting.widthAnchor.constraint(equalToConstant: fitting.width)
+        let height = hosting.heightAnchor.constraint(equalToConstant: fitting.height)
+        NSLayoutConstraint.activate([width, height])
+        phase.sizeMayChange = { [weak hosting] in
+            guard let hosting else { return }
+            NSLayoutConstraint.deactivate([width, height])
+            hosting.sizingOptions = [.intrinsicContentSize]
+            let refitted = hosting.fittingSize
+            hosting.sizingOptions = []
+            width.constant = refitted.width
+            height.constant = refitted.height
+            NSLayoutConstraint.activate([width, height])
+        }
+    }
+}
+
+/// Pins the action control's hosting view (`viewHandle`) to its fitting
+/// size; see `APSKPinnedSize`. Main thread.
+@_cdecl("apsk_action_pin_size")
+public func apskActionPinSize(_ stateHandle: UnsafeMutableRawPointer, _ viewHandle: UnsafeMutableRawPointer) {
+    guard let carrier = apskActionCarrier(stateHandle) else { return }
+    let view = Unmanaged<NSView>.fromOpaque(viewHandle).takeUnretainedValue()
+    // After SwiftUI has applied `runsActions` (a toggle gains its spinner
+    // slot), so the pinned size is the action control's own.
+    DispatchQueue.main.async { APSKPinnedSize.pin(view, phase: carrier.actionPhase) }
+}
+#endif
 
 // MARK: - C entry points
 

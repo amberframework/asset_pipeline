@@ -38,10 +38,15 @@
       end
 
       # Turns the native action phases on for a rendered control that has an
-      # `action:`; a control without one keeps firing on every tap.
-      def self.enable_phases(view : UI::Button | UI::IconButton | UI::Toggle, state_handle : Void*) : Nil
+      # `action:`; a control without one keeps firing on every tap. On macOS
+      # it also pins the control's hosting view (*native_view*) to its size
+      # (`apsk_action_pin_size`).
+      def self.enable_phases(view : UI::Button | UI::IconButton | UI::Toggle, state_handle : Void*, native_view : Void*) : Nil
         return unless view.has_an_action?
         if LibSwiftKitBridge.apsk_action_enable(state_handle) != 0
+          {% if flag?(:macos) %}
+            LibSwiftKitBridge.apsk_action_pin_size(state_handle, native_view)
+          {% end %}
           # Rendered again while its action runs: show busy and the outcome.
           view.show_running_action_on(state_handle)
           return

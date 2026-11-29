@@ -412,7 +412,9 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
           capture_frame(g_capture_start);
         }
         g_rest_luma = view_luma(g_target); g_pixel_watch = 1;
-        if (g_watch_busy) { g_rest_ink = label_ink(g_target); g_busy_watch = 0; }
+        // The label's ink at rest: the most seen at any mouse-down, since a
+        // tap can land while the control still shows the last check mark.
+        if (g_watch_busy) { long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0; }
       } else {
         g_pixel_watch = 0;
         if (g_watch_busy) {

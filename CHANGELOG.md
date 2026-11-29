@@ -8,9 +8,10 @@
   execution context, `UI::ActionWorkers`); `UI::Form#submit_button` copies
   the typed values on the main thread and submits them the same way. The
   SwiftUI facades own the phases after touch-up (`Facades/ActionPhase.swift`):
-  pending at once (further taps are dropped), busy 100 ms later (a spinner in
-  place of the label, the control keeps its size and is disabled, VoiceOver
-  hears "Busy"), then the outcome the action returns
+  pending at once (further taps are dropped), busy about 100 ms after
+  touch-up (an 85 ms timer, then SwiftUI's next frame; a spinner in place
+  of the label, the control keeps its size and is disabled, VoiceOver hears
+  "Busy"), then the outcome the action returns
   (`UI::ActionOutcome::Success` shows a check mark, `::Failure` shows its
   message under the control, `::Changed` runs its main-thread patch). A long
   action can call `report_progress(fraction)` from `perform`; the control
@@ -22,6 +23,9 @@
   (the `Log` writer, plain `spawn`s) a turn at the end of every run-loop
   pass (`UI::MainQueue.install_run_loop_turns`).
   `on_tap` and `on_change` keep working for instant main-thread changes.
+  On macOS an action control's hosting view is pinned to its fitting size:
+  a SwiftUI update inside a hosting view with sizing constraints re-solves
+  the whole window's constraints (25 to 30 ms on a 40-row screen).
 - **The main fiber stays on the main thread.** `UI::MainThread`
   (`src/ui/native/main_thread.cr`) keeps the main thread's scheduler out of
   Crystal's syscall handoff, so a blocking call on the main thread no longer

@@ -21,7 +21,7 @@ final class ActionPhaseTests: XCTestCase {
         XCTAssertEqual(phase.phase, .idle)
     }
 
-    func testTouchUpPendsThenShowsBusyAfterAbout100ms() {
+    func testTouchUpPendsThenShowsBusyAfterTheBusyDelay() {
         let phase = APSKActionPhaseState()
         phase.runsActions = true
         let started = Date()
@@ -32,7 +32,7 @@ final class ActionPhaseTests: XCTestCase {
         }
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertEqual(phase.phase, .busy)
-        XCTAssertGreaterThanOrEqual(elapsed, 0.099)
+        XCTAssertGreaterThanOrEqual(elapsed, 0.084)
         // The upper bound leaves room for a loaded CI host; the lane on the
         // reference mini gates the real timing (busy within 120 ms).
         XCTAssertLessThan(elapsed, 0.25)
@@ -86,8 +86,8 @@ final class ActionPhaseTests: XCTestCase {
         pumpMainRunloop(0.06)
         phase.finish(.changed, message: nil)
         XCTAssertTrue(phase.begin())
-        // 70 ms after the second begin, the first timer's deadline has passed.
-        pumpMainRunloop(0.07)
+        // 50 ms after the second begin, the first timer's deadline has passed.
+        pumpMainRunloop(0.05)
         XCTAssertEqual(phase.phase, .pending)
         pumpMainRunloop(0.08)
         XCTAssertEqual(phase.phase, .busy)

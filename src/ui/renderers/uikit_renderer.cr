@@ -363,7 +363,7 @@
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
-          UI::Native::ActionWiring.enable_phases(view, state_slot)
+          UI::Native::ActionWiring.enable_phases(view, state_slot, ptr)
         end
 
         # 5. Force UIKit-side minimum_height / minimum_width constraints
@@ -678,7 +678,7 @@
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
-          UI::Native::ActionWiring.enable_phases(view, state_slot)
+          UI::Native::ActionWiring.enable_phases(view, state_slot, ptr)
         end
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
@@ -1078,7 +1078,7 @@
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
-          UI::Native::ActionWiring.enable_phases(view, state_slot)
+          UI::Native::ActionWiring.enable_phases(view, state_slot, ptr)
         end
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
