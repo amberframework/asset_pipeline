@@ -19,6 +19,11 @@
   `UI::Button#label=` (reactive), `UI::View#native_inputs_match?`,
   `UI::View#adopt_native_state_from` and the `@[UI::RuntimeState]`
   annotation for instance variables a patch never compares.
+- **The macOS app window sets explicit full-screen content limits**
+  (200x150 to 100000x100000). Without them, every size change inside the
+  window ran a second, window-wide constraint solve in a later frame (about
+  13 ms on a 40-row screen); with them, that pass is gone. Full screen and
+  tiling work as before.
 - **A programmatic toggle or slider value equal to the current one no longer
   swallows the person's next change** (`BoolStorage` / `DoubleStorage`
   `setProgrammatically` left their suppress flag set).
