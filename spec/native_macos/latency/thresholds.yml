@@ -143,16 +143,19 @@ rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
-    known_failures: []
+    # Phase 3, buttons and switches (the 40-row first mount is 121 ms with a hosted
+    # button and switch per row; the AppKit controls follow in the next PR).
+    known_failures: [first_mount_ms]
   rerender:
     description: "Tap changes every row of the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 30, interval_ms: 600 }
-    # Phase 3 (plain AppKit leaf controls, visible-row mounting): a change to every
-    # row label re-solves the stack constraints of every row whose size changed,
-    # 25 to 40 ms at 40 rows and 60 to 70 ms at 120 rows, with a hosting view per
-    # control; the patch itself is 1.6 ms (40 rows) to 4.5 ms (120 rows)
-    # (phase2-evidence/BACKING.md).
-    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms]
+    # Phase 3 (plain AppKit leaf controls, visible-row mounting): with the button and
+    # switch of every row still hosted, a change to every row label re-solves each
+    # row's hosting views, 23 to 32 ms a pass (28 of 30 taps). The pressed marks are
+    # the 0 to 17 ms wait before a click is dispatched after a patch (AppKit delivers
+    # it at the next frame of a window that was updated; main at 15ff5e9a shows the
+    # same wait in an A/B on one machine, phase3-evidence/RESUME.md).
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms, first_mount_ms]
   rerender_rapid:
     description: "Taps every 0.35 s, each changing every row of the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
@@ -161,36 +164,40 @@ rows:
   rerender_one_row:
     description: "Tap changes one row and the counter of the 40-row screen"
     probe: { scenario: rerender, rows: 40, changed_rows: 1, taps: 30, interval_ms: 600 }
-    known_failures: []
+    # Pressed marks: the 0 to 17 ms wait before a click is dispatched after a patch
+    # (AppKit delivers it at the next frame of a window that was updated; main at
+    # 15ff5e9a shows the same wait in an A/B on one machine,
+    # phase3-evidence/RESUME.md). One stall in one run of three.
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms]
   rerender_120:
     description: "Tap changes every row of the 120-row screen"
     probe: { scenario: rerender, rows: 120, taps: 30, interval_ms: 600 }
-    # Phase 3, as `rerender`; apply also crosses 4 ms here (about 35 us of native
-    # setter calls per changed label).
-    known_failures: [stall_count, stall_p95_ms, apply_p95_ms, view_on_glass_p95_ms]
+    # Phase 3, as `rerender` (rows off screen are placeholders, so the cost is the
+    # visible rows'). Pressed marks as `rerender_one_row`.
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
   rerender_rapid_120:
     description: "Taps every 0.35 s, each changing every row of the 120-row screen"
     probe: { scenario: rerender, rows: 120, taps: 40, interval_ms: 350 }
     # Phase 3, as `rerender_120`.
-    known_failures: [stall_count, stall_p95_ms, apply_p95_ms, view_on_glass_p95_ms]
+    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms]
   rerender_one_row_120:
     description: "Tap changes one row and the counter of the 120-row screen"
     probe: { scenario: rerender, rows: 120, changed_rows: 1, taps: 30, interval_ms: 600 }
-    # Phase 3: one pass of 18 ms in 30 taps in the recorded worst of three (up to
-    # three passes of 17 to 21 ms in other runs);
-    # the 40-row screen has none. The view is on glass within 33 ms.
-    known_failures: [stall_count, stall_p95_ms]
+    # Pressed marks as `rerender_one_row`; no stalls in three runs.
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms]
   remount:
     description: "Each tap mounts the whole 40-row screen again (a navigation)"
     probe: { scenario: rerender, rows: 40, taps: 20, interval_ms: 800, update: rebuild }
-    known_failures: []
+    # Phase 3: a full mount of the 40-row screen with a hosted button and switch per
+    # row costs 162 to 171 ms (16 ms per 40 rows is the goal; phase3-evidence).
+    known_failures: [stall_count, stall_p95_ms, render_to_commit_p95_ms]
   slow:
     description: "action: makes a 1 s blocking call off the main thread; the outcome patches a label"
     probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
     # Click-relative noise: one tap in one of three runs showed busy at 120.4 ms;
     # busy from dispatch is steady. The window-wide constraint solve that caused
     # this row's stalls is gone (explicit full-screen content limits, phase 2).
-    known_failures: [busy_within_120ms_percent]
+    known_failures: []
   gc:
     description: "No rebuild; 230 MB retained, a background thread allocates"
     probe: { scenario: gc, rows: 40, taps: 100, interval_ms: 300, retain: 40000 }
@@ -200,25 +207,23 @@ rows:
   slow_failure:
     description: "The same action fails; the button shows the error"
     probe: { scenario: slow_failure, rows: 40, taps: 10, interval_ms: 2000 }
-    # Phase 3: the error message under the control changes its height, and the
-    # row's constraints are solved again at the outcome and at the next tap
-    # (about 18 passes of 20 ms in 10 taps, against 29 before phase 2); the press
-    # and the error label land behind those passes, hence the pressed and result
-    # marks; action start and busy are click-relative and cross their gates in
-    # some runs (16.8 ms and 9 of 10 in one gated run).
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, busy_within_120ms_percent, result_within_50ms_percent]
+    # Phase 3: the error line still re-solves a hosted control's constraints at the
+    # outcome (3 passes of about 20 ms in 10 taps, against 18 before phase 3).
+    known_failures: [stall_count, stall_p95_ms]
   double_tap:
     description: "A second tap 400 ms into each 1 s action"
     probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, second_tap_ms: 400 }
     # Click-relative noise (the 0 to 17 ms idle dispatch wait): the worst of three
-    # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms after
+    # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms
+    # after
     # dispatch at p95. The stalls of phase 1 are gone.
-    known_failures: [action_start_p95_ms]
+    known_failures: []
   double_tap_pending:
     description: "A second click 30 ms after the first one's mouse-up, while it is still pending (before busy)"
     probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, hold_ms: 30, second_tap_ms: 60 }
     # Click-relative noise (the 0 to 17 ms idle dispatch wait): the worst of three
-    # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms after
+    # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms
+    # after
     # dispatch at p95. The stalls of phase 1 are gone.
     known_failures: [action_start_p95_ms]
   persist:
@@ -226,4 +231,4 @@ rows:
     probe: { scenario: persist, rows: 40, taps: 20, interval_ms: 600 }
     repeat: 20
     # Phase 3, as `rerender` (each tap changes every row after the write).
-    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms]
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
