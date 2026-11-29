@@ -92,6 +92,340 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(field.frame.height, oneLine * 2)
     }
 
+    func testLongerTextTakesTheRoomItsRowHasInsteadOfWrapping() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: LabelOverrides())
+        let row = NSStackView(views: [field])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        column.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: column.trailingAnchor),
+            row.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        let oneLineHeight = field.frame.height
+        state.apskSetText("Row 14 · item 100")
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(field.frame.height, oneLineHeight, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(ceil(field.frame.width), floor(try XCTUnwrap(field.cell).cellSize.width))
+    }
+
+    /// A paragraph in a leading stack that fills a column of the given width
+    /// (a required width constraint, as a window's width would be).
+    private func paragraphInColumn(width: CGFloat) -> (NSView, NSLayoutConstraint, NSTextField, APSKAppKitLabelState) {
+        let text = String(repeating: "A paragraph that wraps when its column is narrow. ", count: 4)
+        let (field, state) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let stack = NSStackView(views: [field])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 400))
+        column.translatesAutoresizingMaskIntoConstraints = false
+        column.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let columnWidth = column.widthAnchor.constraint(equalToConstant: width)
+        NSLayoutConstraint.activate([
+            columnWidth,
+            stack.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        return (column, columnWidth, field, state)
+    }
+
+    func testAWrappedParagraphReflowsWhenItsColumnWidens() {
+        let (column, columnWidth, field, _) = paragraphInColumn(width: 200)
+        let narrowHeight = field.frame.height
+        XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200.5)
+        columnWidth.constant = 600
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(field.frame.width, 400)
+        XCTAssertLessThan(field.frame.height, narrowHeight)
+    }
+
+    func testAWrappedParagraphKeepsItsWidthThroughNewText() {
+        let (column, _, field, state) = paragraphInColumn(width: 200)
+        let height = field.frame.height
+        state.apskSetText(String(repeating: "Other words that wrap in the same narrow column. ", count: 4))
+        column.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200.5)
+        XCTAssertEqual(field.frame.height, height, accuracy: 0.5)
+    }
+
+    /// A paragraph in a leading stack under a window's content view, or in a
+    /// card (that stack inside a centered root stack), at a required width.
+    private func paragraphInWindow(width: CGFloat, nested: Bool) throws -> (NSView, NSLayoutConstraint, NSTextField, NSWindow) {
+        let text = String(repeating: "A paragraph that wraps when its column is narrow. ", count: 4)
+        let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let inner = NSStackView(views: [field])
+        inner.orientation = .vertical
+        inner.alignment = .leading
+        var top: NSView = inner
+        if nested {
+            let root = NSStackView(views: [inner])
+            root.orientation = .vertical
+            root.alignment = .centerX
+            top = root
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 400), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = try XCTUnwrap(window.contentView)
+        content.addSubview(top)
+        top.translatesAutoresizingMaskIntoConstraints = false
+        let windowWidth = content.widthAnchor.constraint(equalToConstant: width)
+        NSLayoutConstraint.activate([
+            windowWidth,
+            top.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            top.topAnchor.constraint(equalTo: content.topAnchor),
+        ])
+        content.layoutSubtreeIfNeeded()
+        content.layoutSubtreeIfNeeded()
+        return (content, windowWidth, field, window)
+    }
+
+    func testAWrappedParagraphReflowsAtEveryWindowWidth() throws {
+        for nested in [false, true] {
+            for widths: [CGFloat] in [[200, 600], [300, 500], [400, 300, 600], [600, 300, 500]] {
+                let (content, windowWidth, field, window) = try paragraphInWindow(width: widths[0], nested: nested)
+                for width in widths.dropFirst() {
+                    let before = field.frame.height
+                    windowWidth.constant = width
+                    content.layoutSubtreeIfNeeded()
+                    content.layoutSubtreeIfNeeded()
+                    let label = "\(nested ? "card" : "flat") \(widths) at \(width)"
+                    XCTAssertEqual(field.alignmentRect(forFrame: field.frame).width, width, accuracy: 1, label)
+                    if width > widths[widths.firstIndex(of: width)! - 1] {
+                        XCTAssertLessThan(field.frame.height, before, label)
+                    } else {
+                        XCTAssertGreaterThan(field.frame.height, before, label)
+                    }
+                }
+                window.close()
+            }
+        }
+    }
+
+    func testAStruckThroughLabelAlsoTakesItsRowsRoom() throws {
+        let overrides = LabelOverrides()
+        overrides.strikethrough = true
+        let (field, state) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: overrides)
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        column.addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            field.trailingAnchor.constraint(lessThanOrEqualTo: column.trailingAnchor),
+            field.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        let oneLineHeight = field.frame.height
+        state.apskSetText("Row 14 · item 100")
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(field.frame.height, oneLineHeight, accuracy: 0.5)
+    }
+
+    func testACappedLabelIsAsTallAsAppKitsOwnAtEverySize() {
+        let text = String(repeating: "A paragraph that wraps when its column is narrow. ", count: 6)
+        for size in [11.0, 13.0, 15.0, 20.0] {
+            for cap in [2, 3] {
+                let overrides = LabelOverrides()
+                overrides.fontSize = NSNumber(value: size)
+                overrides.numberOfLines = NSNumber(value: cap)
+                let (field, _) = APSKAppKitLabel.make(text: text, overrides: overrides)
+                let reference = NSTextField(wrappingLabelWithString: text)
+                reference.font = field.font
+                reference.maximumNumberOfLines = cap
+                for view in [field, reference] {
+                    view.translatesAutoresizingMaskIntoConstraints = false
+                }
+                let column = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 600))
+                let stack = NSStackView(views: [field, reference])
+                stack.orientation = .vertical
+                stack.alignment = .leading
+                stack.translatesAutoresizingMaskIntoConstraints = false
+                column.addSubview(stack)
+                NSLayoutConstraint.activate([
+                    column.widthAnchor.constraint(equalToConstant: 200),
+                    stack.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+                    stack.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+                    stack.topAnchor.constraint(equalTo: column.topAnchor),
+                ])
+                column.layoutSubtreeIfNeeded()
+                column.layoutSubtreeIfNeeded()
+                XCTAssertEqual(field.frame.height, reference.frame.height, accuracy: 0.5, "\(size) pt, \(cap) lines")
+            }
+        }
+    }
+
+    func testAWrappingLabelIsAsWideAsAOneLineLabel() {
+        let (wrapping, _) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: LabelOverrides())
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let (single, _) = APSKAppKitLabel.make(text: "Row 14 · item 99", overrides: oneLine)
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, single.intrinsicContentSize.width, accuracy: 0.5)
+    }
+
+    func testARowsControlsKeepTheirWidthWhileItsLabelWraps() {
+        let text = "A row label long enough to wrap beside its controls"
+        let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let button = NSButton(title: "Edit 14", target: nil, action: nil)
+        let toggle = NSSwitch()
+        let row = NSStackView(views: [field, button, toggle])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 200))
+        column.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            column.widthAnchor.constraint(equalToConstant: 220),
+            row.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            row.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        XCTAssertEqual(button.frame.width, button.intrinsicContentSize.width, accuracy: 0.5)
+        XCTAssertEqual(toggle.frame.width, toggle.intrinsicContentSize.width, accuracy: 0.5)
+        XCTAssertGreaterThan(field.frame.height, 20)
+    }
+
+    private func row(of fields: [NSView], width: CGFloat) -> NSStackView {
+        let row = NSStackView(views: fields)
+        row.orientation = .horizontal
+        row.alignment = .top
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 300))
+        column.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            column.widthAnchor.constraint(equalToConstant: width),
+            row.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            row.topAnchor.constraint(equalTo: column.topAnchor),
+        ])
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        return row
+    }
+
+    func testTwoLongLabelsSplitTheRowEvenly() {
+        let text = "A long label with enough words to wrap across several lines in a narrow row"
+        for width: CGFloat in [400, 600] {
+            let (first, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+            let (second, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+            let row = row(of: [first, second], width: width)
+            XCTAssertFalse(row.hasAmbiguousLayout, "\(width)")
+            XCTAssertGreaterThanOrEqual(first.frame.width, width * 0.4, "\(width)")
+            XCTAssertGreaterThanOrEqual(second.frame.width, width * 0.4, "\(width)")
+            XCTAssertLessThanOrEqual(first.frame.maxX, second.frame.minX)
+        }
+    }
+
+    func testAShortLabelBesideALongOneKeepsItsTextWidth() {
+        let (short, _) = APSKAppKitLabel.make(text: "On", overrides: LabelOverrides())
+        let (long, _) = APSKAppKitLabel.make(text: String(repeating: "A long label that wraps beside a short one. ", count: 3), overrides: LabelOverrides())
+        let row = row(of: [long, short], width: 400)
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        XCTAssertEqual(short.alignmentRect(forFrame: short.frame).width, short.intrinsicContentSize.width, accuracy: 0.5)
+    }
+
+    func testAOneLineLabelAndAWrappingLabelSplitTheRowInEitherOrder() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        for wrappingFirst in [false, true] {
+            let (single, _) = APSKAppKitLabel.make(text: "First: a one-line label that is far too long for its half of the row", overrides: oneLine)
+            let (wrapping, _) = APSKAppKitLabel.make(text: "Second: a wrapping label with words that wrap down its half of the row column.", overrides: LabelOverrides())
+            let row = row(of: wrappingFirst ? [wrapping, single] : [single, wrapping], width: 400)
+            XCTAssertFalse(row.hasAmbiguousLayout, "wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThanOrEqual(wrapping.frame.width, 160, "wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThanOrEqual(single.frame.width, 120, "wrapping first: \(wrappingFirst)")
+            XCTAssertLessThan(single.frame.width, single.intrinsicContentSize.width, "truncated, wrapping first: \(wrappingFirst)")
+        }
+    }
+
+    func testAOneLineLabelsNewTextResharesTheRow() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let long = "A one-line status that is far too long for its half of the row"
+        for wrappingFirst in [false, true] {
+            let (single, singleState) = APSKAppKitLabel.make(text: "Hi", overrides: oneLine)
+            let (wrapping, _) = APSKAppKitLabel.make(text: "A wrapping label with words that wrap down its half of the row column.", overrides: LabelOverrides())
+            let row = row(of: wrappingFirst ? [wrapping, single] : [single, wrapping], width: 400)
+            // Short to long: the one-line label takes its share and truncates.
+            singleState.apskSetText(long)
+            row.superview?.layoutSubtreeIfNeeded()
+            XCTAssertFalse(row.hasAmbiguousLayout, "wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThanOrEqual(single.frame.width, 120, "short to long, wrapping first: \(wrappingFirst)")
+            XCTAssertLessThan(single.frame.width, single.intrinsicContentSize.width, "truncated, wrapping first: \(wrappingFirst)")
+            // Long to short: the wrapping label gets the room back.
+            singleState.apskSetText("Hi")
+            row.superview?.layoutSubtreeIfNeeded()
+            XCTAssertFalse(row.hasAmbiguousLayout, "wrapping first: \(wrappingFirst)")
+            XCTAssertEqual(single.alignmentRect(forFrame: single.frame).width, single.intrinsicContentSize.width, accuracy: 0.5, "long to short, wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThan(wrapping.frame.width, 300, "long to short, wrapping first: \(wrappingFirst)")
+        }
+    }
+
+    func testAOneLineLabelLeavingItsRowDropsItsShare() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let (single, singleState) = APSKAppKitLabel.make(text: "A one-line status that is far too long for its half of the row", overrides: oneLine)
+        let (wrapping, _) = APSKAppKitLabel.make(text: "A wrapping label with words that wrap down its half of the row column.", overrides: LabelOverrides())
+        let row = row(of: [single, wrapping], width: 400)
+        XCTAssertGreaterThanOrEqual(single.frame.width, 120)
+        // Out of the row, it is as wide as its text.
+        singleState.apskSetText("Hi")
+        row.removeArrangedSubview(single)
+        single.removeFromSuperview()
+        let column = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        column.addSubview(single)
+        NSLayoutConstraint.activate([single.leadingAnchor.constraint(equalTo: column.leadingAnchor), single.topAnchor.constraint(equalTo: column.topAnchor)])
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(single.alignmentRect(forFrame: single.frame).width, single.intrinsicContentSize.width, accuracy: 0.5)
+        // The row it left gives the wrapping label its whole width.
+        row.superview?.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(wrapping.frame.width, 380)
+    }
+
+    func testControlsKeepTheirWidthBesideUnbreakableText() {
+        for text in ["https://example.com/a/very/long/path/that/has/no/spaces/at/all", "これは空白のない長い日本語のラベルで折り返す必要があります"] {
+            let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+            let button = NSButton(title: "Delete", target: nil, action: nil)
+            let toggle = NSSwitch()
+            let row = row(of: [field, button, toggle], width: 260)
+            XCTAssertFalse(row.hasAmbiguousLayout)
+            XCTAssertEqual(button.frame.width, button.intrinsicContentSize.width, accuracy: 0.5, text)
+            XCTAssertEqual(toggle.frame.width, toggle.intrinsicContentSize.width, accuracy: 0.5, text)
+            XCTAssertGreaterThan(field.frame.height, 20, text)
+        }
+    }
+
+    func testAOneLineLabelBesideAWrappingLabelLeavesItAWord() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        let (single, _) = APSKAppKitLabel.make(text: String(repeating: "A one-line label that is far too long. ", count: 3), overrides: oneLine)
+        let (wrapping, state) = APSKAppKitLabel.make(text: "Wrapping words beside it", overrides: LabelOverrides())
+        let row = row(of: [single, wrapping], width: 400)
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        let word = NSTextFieldCell(textCell: "Wrapping")
+        word.font = wrapping.font
+        XCTAssertGreaterThanOrEqual(wrapping.frame.width + 0.5, word.cellSize.width)
+        // The minimum follows new text.
+        state.apskSetText("Extraordinarily")
+        row.superview?.layoutSubtreeIfNeeded()
+        word.stringValue = "Extraordinarily"
+        XCTAssertGreaterThanOrEqual(wrapping.frame.width + 0.5, word.cellSize.width)
+    }
+
     func testOnlyAppKitControlsCountAsLeaves() {
         let (field, _) = APSKAppKitLabel.make(text: "Leaf", overrides: LabelOverrides())
         XCTAssertEqual(apskViewIsAppKitLeaf(Unmanaged.passUnretained(field).toOpaque()), 1)
@@ -185,7 +519,67 @@ final class AppKitLeavesTests: XCTestCase {
         overrides.toggleStyle = "checkbox"
         let (view, _) = APSKAppKitToggleFactory.make(label: "Remember", isOn: false, overrides: overrides, actionToken: 0)
         XCTAssertFalse(view.control is NSSwitch)
-        XCTAssertTrue(view.control is NSButton)
+        // The box carries its own title after it (a click on the title
+        // flips it), as SwiftUI's checkbox does; no separate label.
+        XCTAssertEqual((view.control as? NSButton)?.title, "Remember")
+        XCTAssertNil(view.label)
+        XCTAssertNil(view.well)
+    }
+
+    func testHiddenButtonAndToggleTakeNoClicksOrFocus() {
+        let buttonOverrides = ButtonOverrides()
+        buttonOverrides.hidden = 1
+        let (button, _) = APSKAppKitButtonFactory.make(label: "Delete", overrides: buttonOverrides, actionToken: 0)
+        let toggleOverrides = ToggleOverrides()
+        toggleOverrides.hidden = 1
+        let (toggle, _) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: toggleOverrides, actionToken: 0)
+        for (view, control) in [(button as NSView, button.button as NSControl), (toggle as NSView, toggle.control)] {
+            view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+            view.layoutSubtreeIfNeeded()
+            let center = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+            XCTAssertNil(view.hitTest(view.convert(center, to: view.superview)), "\(type(of: control)) still takes clicks")
+            // Holds with Full Keyboard Access off too, unlike acceptsFirstResponder.
+            XCTAssertTrue(control.refusesFirstResponder, "\(type(of: control)) still takes focus")
+            XCTAssertFalse(control.isAccessibilityElement())
+            XCTAssertEqual(view.alphaValue, 0)
+        }
+    }
+
+    func testRetitledButtonIsReadByItsNewTitle() {
+        let (view, state) = APSKAppKitButtonFactory.make(label: "Save", overrides: ButtonOverrides(), actionToken: 0)
+        state.apskSetLabel("Save 3 items")
+        XCTAssertEqual(view.button.accessibilityLabel(), "Save 3 items")
+        state.actionPhase.runsActions = true
+        _ = state.actionPhase.begin()
+        pumpMainRunloop(0.15)
+        XCTAssertEqual(view.button.accessibilityLabel(), "Save 3 items, busy")
+    }
+
+    func testToggleLabelGetsTheWidthItDraws() throws {
+        let (view, _) = APSKAppKitToggleFactory.make(label: "Sync", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        let field = try XCTUnwrap(view.label)
+        // The cell draws the text with its padding; the frame must hold it.
+        XCTAssertGreaterThanOrEqual(field.frame.width, try XCTUnwrap(field.cell).cellSize.width)
+        XCTAssertLessThanOrEqual(field.frame.maxX + APSKAppKitToggleMetrics.labelSpacing - APSKAppKitSwitchWell.markOutset,
+                                 try XCTUnwrap(view.well).frame.minX + 0.5)
+    }
+
+    func testErrorMessageGetsTheWidthItDraws() throws {
+        let line = APSKAppKitErrorLine()
+        line.text = "Could not save"
+        line.isHidden = false
+        line.frame = NSRect(origin: .zero, size: line.intrinsicContentSize)
+        line.layoutSubtreeIfNeeded()
+        let message = try XCTUnwrap(line.subviews.compactMap { $0 as? NSTextField }.first)
+        XCTAssertGreaterThanOrEqual(message.frame.width, try XCTUnwrap(message.cell).cellSize.width)
+    }
+
+    func testToggleTitleIsReadOnceThroughTheSwitch() {
+        let (view, _) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        XCTAssertEqual(view.control.accessibilityLabel(), "Sync")
+        XCTAssertEqual(view.label?.isAccessibilityElement(), false)
     }
 
     func testToggleWithAButtonStyleOrTintKeepsSwiftUI() {
@@ -218,5 +612,325 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertTrue(isHosting(view))
         if let state { Unmanaged<AnyObject>.fromOpaque(state).release() }
     }
+
+    // MARK: - Toggle look (Seth's review of the phase 3 captures, 2026-11-29)
+
+    func testOnSwitchMatchesAStockNSSwitchInLightAndDark() throws {
+        let capture = try XCTUnwrap(windowServerCapture(), "CGWindowListCreateImage is not available")
+        try requireCompositedScreen(capture)
+        drawAsTheFrontmostApp(during: self)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+            let window = hostInFrontmostWindow(view, appearance: appearance)
+            let stock = NSSwitch(frame: .zero)
+            stock.state = .on
+            stock.frame = NSRect(origin: NSPoint(x: 140, y: 23), size: stock.intrinsicContentSize)
+            window.contentView?.addSubview(stock)
+            pumpMainRunloop(0.5)
+            let ours = try XCTUnwrap(view.well).toggle
+            XCTAssertEqual(ours.frame.size, stock.frame.size)
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
+            let difference = meanDifference(image, ours.convert(ours.bounds, to: nil), stock.frame, in: window)
+            // Whatever the screen draws for an "on" switch (the accent color
+            // in the frontmost app), ours draws the same.
+            XCTAssertLessThan(difference, 0.02, "\(appearance.rawValue): our on switch differs from a stock NSSwitch by \(difference)")
+            window.orderOut(nil)
+        }
+    }
+
+    func testPressedSwitchKeepsItsKnob() throws {
+        let capture = try XCTUnwrap(windowServerCapture(), "CGWindowListCreateImage is not available")
+        try requireCompositedScreen(capture)
+        drawAsTheFrontmostApp(during: self)
+        let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let ours = try heldSwitchLumaRange(try XCTUnwrap(view.well).toggle, hostedAs: view, capture: capture, name: "pressed_switch_knob")
+        let stockSwitch = NSSwitch()
+        stockSwitch.state = .on
+        stockSwitch.frame.size = stockSwitch.intrinsicContentSize
+        let stock = try heldSwitchLumaRange(stockSwitch, hostedAs: stockSwitch, capture: capture, name: "pressed_switch_knob_stock")
+        // macOS 26 draws the held knob as glass, which a layer render leaves
+        // out (the track then reads as one flat color); the window server
+        // composites it. The knob's rim crosses the track's middle rows, as
+        // far as on a stock switch held the same way on the same screen
+        // (the rim is thinner at 1x than at 2x).
+        XCTAssertGreaterThan(stock, 8, "the stock held switch shows its knob on this screen")
+        XCTAssertGreaterThanOrEqual(ours, stock * 0.8, "the held switch shows its knob as a stock one does (ours \(ours), stock \(stock))")
+    }
+
+    /// Holds the mouse down on *toggle* (inside *view*, hosted in a frontmost
+    /// window), reads the screen while AppKit tracks it, lets go, and returns
+    /// the luma range across the track's middle rows.
+    private func heldSwitchLumaRange(_ toggle: NSSwitch, hostedAs view: NSView, capture: @escaping (NSWindow) -> CGImage?, name: String) throws -> Double {
+        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        defer { window.orderOut(nil) }
+        pumpMainRunloop(0.4)
+        let frame = toggle.convert(toggle.bounds, to: nil)
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        var pressed: CGImage?
+        let release = Timer(timeInterval: 0.35, repeats: false) { _ in
+            pressed = capture(window)
+            NSApp.postEvent(mouseEvent(.leftMouseUp, at: center, in: window), atStart: false)
+        }
+        RunLoop.main.add(release, forMode: .common)
+        NSApp.sendEvent(mouseEvent(.leftMouseDown, at: center, in: window))
+        dispatchEvents(for: 0.6)
+        let image = try XCTUnwrap(pressed)
+        saveCapture(image, named: name)
+        return lumaRange(of: image, acrossTheMiddleOf: frame, in: window)
+    }
+
+    func testFailedActionSlidesTheSwitchBack() throws {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        view.reducesMotion = { false }
+        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        let toggle = try XCTUnwrap(view.well).toggle
+        state.actionPhase.runsActions = true
+        toggle.state = .on
+        view.flipped(toggle)
+        pumpMainRunloop(0.5) // the flip's own slide settles
+        let onKnob = knobCenter(of: toggle)
+        state.actionPhase.finish(.failure, message: "Could not save")
+        state.apskSetValueProgrammatically(false) // Crystal puts the old value back
+        XCTAssertEqual(toggle.state, .off)
+        var positions: [CGFloat] = []
+        let end = Date().addingTimeInterval(0.5)
+        while Date() < end {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.016))
+            positions.append(knobCenter(of: toggle))
+        }
+        let offKnob = try XCTUnwrap(positions.last)
+        XCTAssertLessThan(offKnob, onKnob - 4, "the knob ended where it started")
+        let between = Set(positions.filter { $0 < onKnob - 1 && $0 > offKnob + 1 }.map { Int($0.rounded()) })
+        XCTAssertGreaterThanOrEqual(between.count, 3, "the knob jumped instead of sliding: \(positions)")
+        window.orderOut(nil)
+    }
+
+    func testFailedActionCrossFadesWithReduceMotion() throws {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        view.reducesMotion = { true }
+        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        let toggle = try XCTUnwrap(view.well).toggle
+        pumpMainRunloop(0.2)
+        state.actionPhase.runsActions = true
+        state.actionPhase.finish(.failure, message: "Could not save")
+        state.apskSetValueProgrammatically(false)
+        XCTAssertEqual(toggle.state, .off)
+        let fade = toggle.layer?.animation(forKey: kCATransition) as? CATransition
+        XCTAssertEqual(fade?.type, .fade, "no cross-fade on the switch")
+        XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.001)
+        // A later value from the app while the error shows is not a revert:
+        // it changes at once, with no cross-fade.
+        toggle.layer?.removeAllAnimations()
+        state.apskSetValueProgrammatically(true)
+        XCTAssertEqual(toggle.state, .on)
+        XCTAssertNil(toggle.layer?.animation(forKey: kCATransition), "a later set faded as a revert")
+        window.orderOut(nil)
+    }
+
+    func testFailedActionShowsTheErrorColorOnTheSwitchUntilTheNextFlip() throws {
+        let capture = try XCTUnwrap(windowServerCapture(), "CGWindowListCreateImage is not available")
+        try requireCompositedScreen(capture)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+            let window = hostInFrontmostWindow(view, appearance: appearance)
+            let well = try XCTUnwrap(view.well)
+            let swatch = NSView(frame: NSRect(x: 180, y: 40, width: 16, height: 16))
+            swatch.wantsLayer = true
+            swatch.effectiveAppearance.performAsCurrentDrawingAppearance { swatch.layer?.backgroundColor = NSColor.systemRed.cgColor }
+            window.contentView?.addSubview(swatch)
+            state.actionPhase.runsActions = true
+            well.toggle.state = .on
+            view.flipped(well.toggle)
+            XCTAssertFalse(well.showsError)
+            state.actionPhase.finish(.failure, message: "Could not save")
+            state.apskSetValueProgrammatically(false)
+            pumpMainRunloop(0.5)
+            XCTAssertTrue(well.showsError)
+            XCTAssertFalse(view.look.errorLine.isHidden, "the message still shows underneath")
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
+            // The ring, just outside the track along its top edge.
+            // The system red as this screen draws it (the swatch), so the
+            // display's color profile drops out.
+            let ring = screenColor(image, at: well.convert(NSPoint(x: well.bounds.midX, y: 1), to: nil), in: window)
+            let red = screenColor(image, at: NSPoint(x: swatch.frame.midX, y: swatch.frame.midY), in: window)
+            XCTAssertLessThan(distance(ring, red), 0.04, "\(appearance.rawValue): ring \(ring) is not the system red \(red)")
+            // The off track (knob at the leading end) over the tint reads red:
+            // red leads green and blue.
+            let trackPoint = NSPoint(x: well.bounds.maxX - APSKAppKitSwitchWell.markOutset - 8, y: well.bounds.midY)
+            let track = screenColor(image, at: well.convert(trackPoint, to: nil), in: window)
+            XCTAssertGreaterThan(track.red - max(track.green, track.blue), 0.08, "\(appearance.rawValue): track \(track) has no error tint")
+            // The person flips again: the error color goes.
+            well.toggle.state = .on
+            view.flipped(well.toggle)
+            XCTAssertFalse(well.showsError)
+            window.orderOut(nil)
+        }
+    }
+}
+
+// MARK: - Drawing as the person sees it
+
+/// The test runner is never the active app (a runner with a locked screen
+/// cannot be), and AppKit draws an inactive window's "on" switch gray.
+/// These stand in for the frontmost app's key window.
+private final class FrontmostTestApplication: NSApplication {
+    override var isActive: Bool { true }
+}
+
+private final class FrontmostKeyWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    override var canBecomeKey: Bool { true }
+}
+
+/// Swaps the process-wide app's class for the length of *test* only.
+private func drawAsTheFrontmostApp(during test: XCTestCase) {
+    let app = NSApplication.shared
+    guard !(app is FrontmostTestApplication), let original = object_getClass(app) else { return }
+    object_setClass(app, FrontmostTestApplication.self)
+    test.addTeardownBlock { object_setClass(app, original) }
+}
+
+private func hostInFrontmostWindow(_ view: NSView, appearance: NSAppearance.Name) -> NSWindow {
+    let window = FrontmostKeyWindow(contentRect: NSRect(x: 120, y: 120, width: 240, height: 80),
+                                    styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: appearance)
+    let content = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+    content.wantsLayer = true
+    window.contentView = content
+    view.frame = NSRect(origin: NSPoint(x: 20, y: 20), size: view.intrinsicContentSize)
+    content.addSubview(view)
+    window.orderFrontRegardless()
+    content.layoutSubtreeIfNeeded()
+    return window
+}
+
+private struct RGB: CustomStringConvertible {
+    let red: CGFloat, green: CGFloat, blue: CGFloat
+    var description: String { String(format: "(%.2f, %.2f, %.2f)", red, green, blue) }
+}
+
+private func rgb(_ color: NSColor) -> RGB {
+    let srgb = color.usingColorSpace(.sRGB) ?? color
+    return RGB(red: srgb.redComponent, green: srgb.greenComponent, blue: srgb.blueComponent)
+}
+
+private func distance(_ a: RGB, _ b: RGB) -> CGFloat {
+    max(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
+}
+
+/// The color at *point* (window coordinates) in a window-server capture
+/// of a borderless *window*.
+private func screenColor(_ image: NSBitmapImageRep, at point: NSPoint, in window: NSWindow) -> RGB {
+    let scale = CGFloat(image.pixelsWide) / window.frame.width
+    return rgb(image.colorAt(x: Int(point.x * scale), y: Int((window.frame.height - point.y) * scale))!)
+}
+
+/// The mean per-channel difference between two same-size rectangles
+/// (window coordinates) of a window-server capture.
+private func meanDifference(_ image: NSBitmapImageRep, _ first: NSRect, _ second: NSRect, in window: NSWindow) -> CGFloat {
+    let scale = CGFloat(image.pixelsWide) / window.frame.width
+    let columns = Int(first.width * scale), rows = Int(first.height * scale)
+    var total: CGFloat = 0
+    for row in 0..<rows {
+        for column in 0..<columns {
+            let offset = NSPoint(x: (CGFloat(column) + 0.5) / scale, y: (CGFloat(row) + 0.5) / scale)
+            let a = screenColor(image, at: NSPoint(x: first.minX + offset.x, y: first.minY + offset.y), in: window)
+            let b = screenColor(image, at: NSPoint(x: second.minX + offset.x, y: second.minY + offset.y), in: window)
+            total += (abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)) / 3
+        }
+    }
+    return total / CGFloat(max(columns * rows, 1))
+}
+
+/// The middle of the brightest run of pixels along the switch's middle row:
+/// the knob, in points from the switch's leading edge.
+private func knobCenter(of toggle: NSSwitch) -> CGFloat {
+    let rep = toggle.bitmapImageRepForCachingDisplay(in: toggle.bounds)!
+    toggle.cacheDisplay(in: toggle.bounds, to: rep)
+    let row = rep.pixelsHigh / 2
+    let lumas = (0..<rep.pixelsWide).map { x -> CGFloat in
+        let c = rgb(rep.colorAt(x: x, y: row)!)
+        return 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue
+    }
+    let brightest = lumas.max() ?? 0
+    let knob = lumas.indices.filter { lumas[$0] > brightest - 0.02 }
+    let middle = CGFloat(knob.reduce(0, +)) / CGFloat(max(knob.count, 1))
+    return middle * toggle.bounds.width / CGFloat(rep.pixelsWide)
+}
+
+private func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) -> NSEvent {
+    NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                       pressure: type == .leftMouseDown ? 1 : 0)!
+}
+
+/// Hands queued events to AppKit for *seconds* (the test has no event loop).
+private func dispatchEvents(for seconds: TimeInterval) {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        if let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(event)
+        }
+    }
+}
+
+/// The window as the window server composites it (glass included). The
+/// call is gone from the macOS 15 SDK's headers but still in CoreGraphics.
+private func windowServerCapture() -> ((NSWindow) -> CGImage?)? {
+    typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+    let createImage = unsafeBitCast(symbol, to: CreateImage.self)
+    let includingWindow: UInt32 = 1 << 3, boundsIgnoreFraming: UInt32 = 1 << 0, bestResolution: UInt32 = 1 << 3
+    return { window in
+        createImage(.null, includingWindow, UInt32(window.windowNumber), boundsIgnoreFraming | bestResolution)?.takeRetainedValue()
+    }
+}
+
+/// Writes *image* as a PNG into `APSK_TEST_CAPTURE_DIR` when it is set, so a
+/// screen check that fails on another Mac leaves the pixels it read.
+private func saveCapture(_ image: CGImage, named name: String) {
+    guard let dir = ProcessInfo.processInfo.environment["APSK_TEST_CAPTURE_DIR"] else { return }
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    try? data?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+}
+
+/// Skips a screen test where the window server does not composite window
+/// content, as on a Mac whose screen is locked: such a capture reads blank,
+/// and comparing blank against blank would pass without checking anything.
+/// Draws a solid magenta window and reads its middle pixel back.
+private func requireCompositedScreen(_ capture: (NSWindow) -> CGImage?) throws {
+    let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    pumpMainRunloop(0.2)
+    guard let image = capture(window) else {
+        throw XCTSkip("the window server returned no image of a test window")
+    }
+    let rep = NSBitmapImageRep(cgImage: image)
+    let c = rgb(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2) ?? .black)
+    if !(c.red > 0.8 && c.green < 0.5 && c.blue > 0.8) { // magenta, after the display's color profile
+        throw XCTSkip("this screen does not composite window content (a locked display reads \(c)), so on-screen pixels cannot be checked here")
+    }
+}
+
+/// The largest luma range (0 to 255) along the five middle rows of *frame*
+/// (window coordinates, 4 points in from each end) in a capture of a
+/// borderless *window*.
+private func lumaRange(of image: CGImage, acrossTheMiddleOf frame: NSRect, in window: NSWindow) -> Double {
+    let rep = NSBitmapImageRep(cgImage: image)
+    let scale = CGFloat(rep.pixelsWide) / window.frame.width
+    let middle = Int((window.frame.height - frame.midY) * scale)
+    return (middle - 2...middle + 2).map { row -> Double in
+        let lumas = (Int((frame.minX + 4) * scale)..<Int((frame.maxX - 4) * scale)).map { x -> Double in
+            let c = rgb(rep.colorAt(x: x, y: row)!)
+            return Double(0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) * 255
+        }
+        return (lumas.max() ?? 0) - (lumas.min() ?? 0)
+    }.max() ?? 0
 }
 #endif

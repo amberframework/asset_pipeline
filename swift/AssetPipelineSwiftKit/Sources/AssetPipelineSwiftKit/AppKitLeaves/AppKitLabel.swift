@@ -57,16 +57,250 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
     }
 }
 
-/// A label that wraps: its preferred width follows the width layout gives
-/// it, so its intrinsic height is that of the wrapped text (a plain
-/// `NSTextField` measures one unbroken line).
+/// A label that wraps. Its intrinsic width is always its text on one line,
+/// so it takes the room its row has, as a one-line label does; its intrinsic
+/// height is the text wrapped at the width layout gave it. When that width
+/// changes (a narrower column, a wider window, new text), the label asks for
+/// one more pass with the new height. Nothing is pinned, so no earlier width
+/// can hold the text narrow. (AppKit's own wrapping label reports no
+/// intrinsic width, so a row that does not pin its width squeezes it away.)
 final class APSKWrappingLabelField: NSTextField {
+    /// Priorities, all below a control's compression resistance (750), so a
+    /// button or switch beside the label keeps its size: the longest word,
+    /// then an even share of the row, then the label's own text width.
+    static let wordPriority = NSLayoutConstraint.Priority(749.6)
+    static let sharePriority = NSLayoutConstraint.Priority(749.5)
+    static let compressionPriority = NSLayoutConstraint.Priority(749)
+    /// A word wider than this wraps inside itself, as AppKit wraps any
+    /// token wider than the line.
+    static let longestWordCap: CGFloat = 120
+    /// One cell measures words for every wrapping label (main thread only).
+    private static let wordCell = NSTextFieldCell(textCell: "")
+
+    /// The width the current intrinsic height was measured at.
+    private var measuredWidth: CGFloat = 0
+    /// New text since the last layout: its height is measured once layout
+    /// has given it a width, not at the old text's width.
+    private var textChangedSinceLayout = false
+    private var oneLineWidth: CGFloat = 0
+    private var wordMinimum: NSLayoutConstraint?
+    private var shareMinimum: NSLayoutConstraint?
+
+    override var stringValue: String {
+        didSet { textDidChange() }
+    }
+
+    override var attributedStringValue: NSAttributedString {
+        didSet { textDidChange() }
+    }
+
+    private var unbounded: NSRect {
+        NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    }
+
+    private func textDidChange() {
+        let insets = alignmentRectInsets
+        let newWidth = (cell?.cellSize(forBounds: unbounded).width ?? 0) - insets.left - insets.right
+        // Only text that may wrap at the current width needs a fresh height.
+        if newWidth > bounds.width - insets.left - insets.right - 0.5 || measuredWidth < oneLineWidth { textChangedSinceLayout = true }
+        oneLineWidth = newWidth
+        updateWordMinimum()
+    }
+
+    /// In alignment-rect terms, as Auto Layout reads it: the cell's size less
+    /// the field's alignment insets (AppKit adds them back to the frame). The
+    /// cell honors `maximumNumberOfLines` itself.
+    override var intrinsicContentSize: NSSize {
+        guard let cell else { return super.intrinsicContentSize }
+        let insets = alignmentRectInsets
+        let oneLine = cell.cellSize(forBounds: unbounded)
+        let width = bounds.width
+        var size = oneLine
+        if !textChangedSinceLayout, width > 0, width < oneLine.width - 0.5 {
+            size.height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        return NSSize(width: ceil(oneLine.width - insets.left - insets.right), height: ceil(size.height - insets.top - insets.bottom))
+    }
+
     override func layout() {
         super.layout()
-        let width = bounds.width
-        if width > 0, preferredMaxLayoutWidth != width {
-            preferredMaxLayoutWidth = width
+        updateShareMinimum()
+        if textChangedSinceLayout || abs(bounds.width - measuredWidth) > 0.5 {
+            textChangedSinceLayout = false
+            measuredWidth = bounds.width
             invalidateIntrinsicContentSize()
+        }
+    }
+
+    /// The longest word (split at whitespace, so punctuation stays with its
+    /// word), capped: a URL or text without spaces is one long token, which
+    /// the cap lets wrap inside itself. Text no wider than the cap on one
+    /// line is its own minimum, with no word pass.
+    private func updateWordMinimum() {
+        let insets = alignmentRectInsets
+        var width = oneLineWidth
+        if oneLineWidth > Self.longestWordCap {
+            let cell = Self.wordCell
+            cell.font = font
+            var longest: CGFloat = 0
+            for word in stringValue.split(whereSeparator: { $0.isWhitespace }) {
+                cell.stringValue = String(word)
+                longest = max(longest, cell.cellSize(forBounds: unbounded).width - insets.left - insets.right)
+                if longest >= Self.longestWordCap { break }
+            }
+            width = min(longest, Self.longestWordCap)
+        }
+        width = max(ceil(width), 0)
+        if let wordMinimum {
+            if abs(wordMinimum.constant - width) > 0.5 { wordMinimum.constant = width }
+        } else {
+            let constraint = widthAnchor.constraint(greaterThanOrEqualToConstant: width)
+            constraint.priority = Self.wordPriority
+            constraint.isActive = true
+            wordMinimum = constraint
+        }
+    }
+
+    /// The horizontal stack this label is laid out in (itself or an
+    /// enclosing view being one of the stack's arranged views), and that
+    /// arranged view.
+    static func enclosingRow(of view: NSView) -> (NSStackView, NSView)? {
+        var child: NSView = view
+        while let parent = child.superview {
+            if let stack = parent as? NSStackView, stack.orientation == .horizontal, stack.arrangedSubviews.contains(child) {
+                return (stack, child)
+            }
+            if let stack = parent as? NSStackView, stack.orientation == .vertical { return nil }
+            child = parent
+        }
+        return nil
+    }
+
+    /// What the share was last computed from; layout returns early while it
+    /// holds.
+    private var shareInputs: (rowWidth: CGFloat, count: Int, oneLine: CGFloat) = (-1, -1, -1)
+
+    /// Whether a view is a text label (a wrapping label, a one-line label,
+    /// or a wrapper around one).
+    static func label(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, !field.isEditable, !field.isBezeled { return field }
+        if view.subviews.count == 1, let field = view.subviews.first as? NSTextField, !field.isEditable, !field.isBezeled { return field }
+        return nil
+    }
+
+    /// A one-line label in the row changed its text, or left the row: the
+    /// share is computed again at the next layout.
+    func invalidateShare() {
+        shareInputs = (-1, -1, -1)
+        needsLayout = true
+    }
+
+    /// Asks every wrapping label in *row* to compute its share again.
+    static func invalidateShares(in row: NSStackView) {
+        for view in row.arrangedSubviews {
+            (label(in: view) as? APSKWrappingLabelField)?.invalidateShare()
+        }
+    }
+
+    static let oneLineShareIdentifier = "apsk.one-line-share"
+
+    /// A one-line label in the row gets the same share, so it truncates to
+    /// its part of the row instead of giving all of it away.
+    private static func shareOneLineLabel(_ field: NSTextField, share: CGFloat) {
+        let width = min(field.intrinsicContentSize.width, share)
+        if let existing = field.constraints.first(where: { $0.identifier == oneLineShareIdentifier }) {
+            if abs(existing.constant - width) > 0.5 { existing.constant = width }
+            return
+        }
+        let constraint = field.widthAnchor.constraint(greaterThanOrEqualToConstant: width)
+        constraint.priority = sharePriority
+        constraint.identifier = oneLineShareIdentifier
+        constraint.isActive = true
+    }
+
+    /// An even share of the row's free width (after its controls) for each
+    /// text label in it, never more than this label's own text width, so
+    /// short labels keep their size and long ones split the row. One-line
+    /// labels in the row truncate before any wrapping label gives up its
+    /// share (700), and among wrapping labels the later one gives way first,
+    /// so the row has one answer.
+    private func updateShareMinimum() {
+        guard let (row, _) = Self.enclosingRow(of: self) else {
+            shareMinimum?.isActive = false
+            shareInputs = (-1, -1, -1)
+            return
+        }
+        let inputs = (rowWidth: row.bounds.width, count: row.arrangedSubviews.count, oneLine: oneLineWidth)
+        if inputs == shareInputs { return }
+        shareInputs = inputs
+        let visible = row.arrangedSubviews.filter { !$0.isHidden }
+        let labels = visible.filter { Self.label(in: $0) != nil }
+        let controls = visible.filter { Self.label(in: $0) == nil }
+        let spacing = row.spacing * CGFloat(max(visible.count - 1, 0))
+        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + $1.fittingSize.width }
+        let share = max(floor(free / CGFloat(max(labels.count, 1))), 0)
+        let width = min(oneLineWidth, share)
+        if let shareMinimum {
+            if abs(shareMinimum.constant - width) > 0.5 { shareMinimum.constant = width }
+            shareMinimum.isActive = true
+        } else {
+            let constraint = widthAnchor.constraint(greaterThanOrEqualToConstant: width)
+            constraint.priority = Self.sharePriority
+            constraint.isActive = true
+            shareMinimum = constraint
+        }
+        var wrappingPosition = 0
+        for view in labels {
+            guard let field = Self.label(in: view) else { continue }
+            let priority: NSLayoutConstraint.Priority
+            if field is APSKWrappingLabelField {
+                priority = NSLayoutConstraint.Priority(Float(749 - min(wrappingPosition, 40)))
+                wrappingPosition += 1
+            } else {
+                priority = NSLayoutConstraint.Priority(700)
+                Self.shareOneLineLabel(field, share: share)
+            }
+            if field.contentCompressionResistancePriority(for: .horizontal) != priority {
+                field.setContentCompressionResistancePriority(priority, for: .horizontal)
+            }
+        }
+    }
+}
+
+/// A one-line label. Its share of a row is set by the wrapping labels in that
+/// row (`APSKWrappingLabelField.updateShareMinimum`), so new text asks them to
+/// compute the share again, and leaving the row drops the share.
+final class APSKOneLineLabelField: NSTextField {
+    override var stringValue: String {
+        didSet { textDidChange() }
+    }
+
+    override var attributedStringValue: NSAttributedString {
+        didSet { textDidChange() }
+    }
+
+    private func textDidChange() {
+        guard let row = APSKWrappingLabelField.enclosingRow(of: self)?.0 else { return }
+        APSKWrappingLabelField.invalidateShares(in: row)
+    }
+
+    /// Moving drops the share; the wrapping labels of a new row set it again
+    /// at their next layout, and those of the row it left take the room back
+    /// (its view count is part of their share's inputs). On screen the row
+    /// being left is also told directly. Off screen it may be deallocating,
+    /// and the new superview may still be initializing (`NSStackView(views:)`),
+    /// so neither is asked about its views.
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        if newSuperview !== superview, window != nil, let row = APSKWrappingLabelField.enclosingRow(of: self)?.0 {
+            APSKWrappingLabelField.invalidateShares(in: row)
+        }
+        super.viewWillMove(toSuperview: newSuperview)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if let share = constraints.first(where: { $0.identifier == APSKWrappingLabelField.oneLineShareIdentifier }) {
+            removeConstraint(share)
         }
     }
 }
@@ -90,7 +324,11 @@ enum APSKAppKitLabel {
         // A line cap of one keeps the label on one line and truncates the
         // tail; otherwise it wraps where its width runs out, like `Text`.
         let lineCap = overrides.numberOfLines?.intValue ?? 0
-        let field: NSTextField = lineCap == 1 ? NSTextField(labelWithString: "") : APSKWrappingLabelField(labelWithString: "")
+        let field: NSTextField = lineCap == 1 ? APSKOneLineLabelField(labelWithString: "") : APSKWrappingLabelField(labelWithString: "")
+        // Labels give way before the controls beside them in a row (750): a
+        // one-line label truncates, a wrapping label wraps down to its share
+        // of the row and its longest word (APSKWrappingLabelField).
+        field.setContentCompressionResistancePriority(APSKWrappingLabelField.compressionPriority, for: .horizontal)
         field.translatesAutoresizingMaskIntoConstraints = false
         // SwiftUI's `Text` on macOS: the body font (13 pt) unless the
         // label sets a size; the weight alone keeps the body size.

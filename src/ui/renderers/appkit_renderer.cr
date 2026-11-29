@@ -349,18 +349,17 @@
         control_binding = UI::Native::ActionWiring.tap_binding(view)
         action_token = control_binding ? control_binding.token : 0_u64
 
-        # 3. Build the SwiftUI Button and hand the underlying NSView back.
-        #    Reactive entry so Crystal-side property mutations (background,
-        #    foreground_color, corner_radius) re-render through SwiftUI.
+        # 3. Build the button and hand its NSView back. Phase 3 of the
+        #    view-layer plan: a plain AppKit NSButton when it draws every
+        #    override the button sets (default, bordered or borderless style,
+        #    default role), else the reactive SwiftUI facade
+        #    (AppKitLeaves/AppKitButton.swift decides). Both states answer the
+        #    same mutators and the action contract; a color or radius patch
+        #    on an AppKit button mounts the facade (`MountedScreen#patch_button`).
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
         # Pin `label` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
-        #    Phase 3 of the view-layer plan: a plain AppKit NSButton when it
-        #    draws every override the button sets (default, bordered or
-        #    borderless style, default role), else the SwiftUI facade
-        #    (AppKitLeaves/AppKitButton.swift decides). Both states answer
-        #    the same mutators and the action contract.
         button_label = view.label
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_button(
           button_label.to_unsafe, overrides_ptr, action_token, state_box,

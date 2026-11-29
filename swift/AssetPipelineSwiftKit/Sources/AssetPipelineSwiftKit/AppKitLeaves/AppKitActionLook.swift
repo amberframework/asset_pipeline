@@ -55,8 +55,15 @@ final class APSKAppKitErrorLine: NSView {
     override var intrinsicContentSize: NSSize {
         guard !isHidden else { return .zero }
         let iconSize = self.iconSize
-        let textSize = message.intrinsicContentSize
+        let textSize = messageSize
         return NSSize(width: iconSize.width + APSKAppKitErrorLine.iconSpacing + textSize.width, height: max(iconSize.height, textSize.height))
+    }
+
+    /// The message's drawn size: on macOS 26 a label's intrinsic width
+    /// leaves out the cell's padding, which cut off the last letter.
+    private var messageSize: NSSize {
+        let cell = message.cell?.cellSize ?? message.intrinsicContentSize
+        return NSSize(width: ceil(cell.width), height: ceil(cell.height))
     }
 
     /// The symbol's own size (an `NSImageView` reports a shorter
@@ -67,7 +74,7 @@ final class APSKAppKitErrorLine: NSView {
     override func layout() {
         super.layout()
         let iconSize = self.iconSize
-        let textSize = message.intrinsicContentSize
+        let textSize = messageSize
         let height = bounds.height
         icon.frame = NSRect(x: 0, y: (height - iconSize.height) / 2, width: iconSize.width, height: iconSize.height)
         let textX = iconSize.width + APSKAppKitErrorLine.iconSpacing

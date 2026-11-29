@@ -142,6 +142,7 @@ module UI
       target.maximum_width = maximum_width
       target.maximum_height = maximum_height
       target.test_id = test_id
+      target.adopt_effects_from(self)
     end
   end
 end

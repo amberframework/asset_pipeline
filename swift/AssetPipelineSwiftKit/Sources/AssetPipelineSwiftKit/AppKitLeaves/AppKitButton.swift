@@ -81,12 +81,21 @@ final class APSKAppKitButton: NSButton {
 final class APSKAppKitButtonView: NSView {
     let button: APSKAppKitButton
     let look: APSKAppKitActionLook
-    let name: String
+    /// The app's accessibility label, when it set one.
+    let fixedName: String?
 
-    init(button: APSKAppKitButton, look: APSKAppKitActionLook, name: String) {
+    /// What VoiceOver reads: the app's label, else the current title, else
+    /// the symbol's description.
+    var name: String {
+        if let fixedName { return fixedName }
+        if !button.plainTitle.isEmpty { return button.plainTitle }
+        return button.plainImage?.accessibilityDescription ?? ""
+    }
+
+    init(button: APSKAppKitButton, look: APSKAppKitActionLook, fixedName: String?) {
         self.button = button
         self.look = look
-        self.name = name
+        self.fixedName = fixedName
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
@@ -132,6 +141,7 @@ final class APSKAppKitButtonView: NSView {
         button.plainTitle = title
         button.coveredSize = nil
         showTitle()
+        showAccessibilityName()
         button.invalidateIntrinsicContentSize()
         invalidateIntrinsicContentSize()
     }
@@ -156,10 +166,29 @@ final class APSKAppKitButtonView: NSView {
         didSet { button.isEnabled = !isDisabledByScreen && !look.isBusy }
     }
 
+    /// SwiftUI's `.hidden()`: the button keeps its space, but is not drawn
+    /// and takes no clicks and no keyboard focus.
+    var keepsSpaceWhileHidden = false {
+        didSet {
+            alphaValue = keepsSpaceWhileHidden ? 0 : 1
+            button.refusesFirstResponder = keepsSpaceWhileHidden
+            button.setAccessibilityElement(!keepsSpaceWhileHidden)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        keepsSpaceWhileHidden ? nil : super.hitTest(point)
+    }
+
+    private func showAccessibilityName() {
+        let name = self.name
+        button.setAccessibilityLabel(name.isEmpty ? nil : (look.isBusy ? "\(name), busy" : name))
+    }
+
     private func showPhase() {
         showTitle()
         button.isEnabled = !isDisabledByScreen && !look.isBusy
-        if !name.isEmpty { button.setAccessibilityLabel(look.isBusy ? "\(name), busy" : name) }
+        showAccessibilityName()
         invalidateIntrinsicContentSize()
         needsLayout = true
     }
@@ -223,18 +252,14 @@ enum APSKAppKitButtonFactory {
         button.target = button
         button.action = #selector(APSKAppKitButton.fire(_:))
         button.translatesAutoresizingMaskIntoConstraints = true
-        let name = overrides.apskAccessibilityLabel ?? label
-        let view = APSKAppKitButtonView(button: button, look: APSKAppKitActionLook(state.actionPhase), name: name)
+        let view = APSKAppKitButtonView(button: button, look: APSKAppKitActionLook(state.actionPhase),
+                                        fixedName: overrides.apskAccessibilityLabel)
         view.setTitle(label)
         view.isDisabledByScreen = overrides.disabled?.boolValue ?? false
-        if let name = overrides.apskAccessibilityLabel { button.setAccessibilityLabel(name) }
         if let identifier = overrides.accessibilityIdentifier { button.setAccessibilityIdentifier(identifier) }
         if let opacity = overrides.opacity { view.alphaValue = CGFloat(opacity.doubleValue) }
         // SwiftUI's `.hidden()` keeps the control's space in its stack.
-        if let hidden = overrides.hidden, hidden.boolValue {
-            view.alphaValue = 0
-            view.button.setAccessibilityElement(false)
-        }
+        if let hidden = overrides.hidden, hidden.boolValue { view.keepsSpaceWhileHidden = true }
         state.view = view
         return (view, state)
     }
