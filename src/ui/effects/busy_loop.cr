@@ -27,12 +27,13 @@ module UI
       "rgb(#{(color.r * 255).round.to_i} #{(color.g * 255).round.to_i} #{(color.b * 255).round.to_i} / #{color.a.round(3)})"
     end
 
-    # The `data-ap-loop` attribute a `WhileBusy` loop writes, so its CSS runs
-    # only while `data-ap-state="busy"`.
+    # The attribute a `WhileBusy` loop writes, named for the pseudo-element
+    # it draws on (`data-ap-loop-after="busy"`), so its CSS runs only while
+    # `data-ap-state="busy"` and leaves another loop on the element alone.
     # :nodoc:
-    def self.loop_trigger_attributes(trigger : LoopTrigger) : Array(UI::Effect::DataAttribute)
+    def self.loop_trigger_attributes(trigger : LoopTrigger, pseudo_element : UI::Effect::PseudoElement) : Array(UI::Effect::DataAttribute)
       return [] of UI::Effect::DataAttribute if trigger.while_shown?
-      [UI::Effect::DataAttribute.new("data-ap-loop", "busy")]
+      [UI::Effect::DataAttribute.new("data-ap-loop-#{pseudo_element.to_s.downcase}", "busy")]
     end
 
     {% if flag?(:macos) || flag?(:ios) %}

@@ -13,7 +13,26 @@ module UI
       # carries in `data-ap-effect` stay first; a name is written once.
       def self.apply_effects(element : Components::Elements::HTMLElement, view : UI::View) : Nil
         return unless view.has_effects?
+        check_pseudo_elements(view.list_of_effects)
         view.each_effect { |effect| apply_effect(element, effect) }
+      end
+
+      # Raises `UI::Effect::ConflictingWebEffectsError` when two of the
+      # effects one element will carry draw on the same pseudo-element. A
+      # renderer that writes a view's own effect with `apply_effect` passes it
+      # here with the view's added effects first.
+      def self.check_pseudo_elements(list_of_effects : Array(UI::Effect)) : Nil
+        claimed = {} of UI::Effect::PseudoElement => String
+        list_of_effects.each do |effect|
+          attributes = effect.web_attributes
+          pseudo_element = attributes.pseudo_element
+          next if pseudo_element.neither?
+          if earlier = claimed[pseudo_element]?
+            raise UI::Effect::ConflictingWebEffectsError.new(
+              "#{earlier} and #{attributes.effect_name} both draw on ::#{pseudo_element.to_s.downcase} on the web; put one on a child view")
+          end
+          claimed[pseudo_element] = attributes.effect_name
+        end
       end
 
       # Writes one *effect* onto *element*. A view drawn from several

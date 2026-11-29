@@ -93,6 +93,8 @@ gates:
     max: 16.7
   - metric: effects.05-scrolling-marquee.reduced_motion_loops_stopped
     equals: true
+  - metric: effects.05-scrolling-marquee.checks
+    all_true: true
   - metric: effects.18-skeleton-shimmer.main_thread.p95_ms
     max: 4
   - metric: effects.18-skeleton-shimmer.main_thread.max_ms
@@ -119,6 +121,8 @@ gates:
     max: 16.7
   - metric: effects.30-pulsating-dot.reduced_motion_loops_stopped
     equals: true
+  - metric: effects.30-pulsating-dot.checks
+    all_true: true
   - metric: effects.49-stagger-and-dot-ring.main_thread.p95_ms
     max: 4
   - metric: effects.49-stagger-and-dot-ring.main_thread.max_ms
@@ -145,6 +149,8 @@ gates:
     max: 16.7
   - metric: effects.66-thinking-bar.reduced_motion_loops_stopped
     equals: true
+  - metric: effects.66-thinking-bar.checks
+    all_true: true
   # The shimmer page's busy-trigger loop: busy holds at least hold-busy-min.
   - metric: effects.18-skeleton-shimmer.busy_loop_hold_ms
     min: 300

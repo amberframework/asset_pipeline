@@ -110,7 +110,8 @@ effect; each effect also works on its own, on any view.
 - **Busy trigger.** `SweepingShimmer`, `FlowingGradient` and `PulseRing` take
   `trigger: :while_busy`: the loop runs only while its control shows busy,
   and once started it runs at least `hold-busy-min`, so it never flashes. On
-  the web the effect writes `data-ap-loop="busy"` and the CSS runs only under
+  the web the effect writes `data-ap-loop-after="busy"` (`-before` for the
+  pulse ring, which draws on `::before`) and the CSS runs only under
   `[data-ap-state="busy"]`, which `ap-controls.js` holds for
   `hold-busy-min`. Natively `APSKBusyLoop` starts on `apply(state: .busy)`
   and schedules its stop for the end of the hold (one `asyncAfter`, never a
@@ -119,6 +120,10 @@ effect; each effect also works on its own, on any view.
 - **Reduce Motion.** The shimmer, pulse, flow and marquee stop and show their
   static look; the staggered entrance becomes one 100 ms cross-fade; the dot
   ring keeps turning, because a spinner carries meaning (design guide 1.6).
+- **One element, two loops.** The shimmer and the flowing gradient draw on
+  `::after`, the pulse ring on `::before`, so a pulse ring can join either.
+  Two effects on one view that need the same pseudo-element raise
+  `UI::Effect::ConflictingWebEffectsError`; put one on a child view.
 - **Where it runs.** Every one is `runs_on :render_server`: Core Animation
   plays the loops and the web animates only `transform` and `opacity`, so the
   main thread does no work per frame. The web lane measures each catalog page

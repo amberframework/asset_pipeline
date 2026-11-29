@@ -10,7 +10,7 @@
  * web_tokens.css. Every loop animates `transform` or `opacity` only, so the
  * compositor runs it and the main thread does no work per frame.
  *
- * Loops with `data-ap-loop="busy"` run only while their control shows busy
+ * Loops with `data-ap-loop-after="busy"` (or `-before`) run only while their control shows busy
  * (`data-ap-state="busy"`, which ap-controls.js holds at least
  * hold-busy-min). Under `prefers-reduced-motion: reduce`, the shimmer, the
  * pulse, the flow and the marquee stop, a staggered entrance becomes one
@@ -87,7 +87,7 @@
 [data-ap-effect~="pulse-ring"] {
   position: relative;
 }
-[data-ap-effect~="pulse-ring"]::after {
+[data-ap-effect~="pulse-ring"]::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -168,7 +168,8 @@
 
 /* ---- loops that run only while their control is busy ---- */
 
-[data-ap-loop="busy"]:not([data-ap-state="busy"])::after {
+[data-ap-loop-after="busy"]:not([data-ap-state="busy"])::after,
+[data-ap-loop-before="busy"]:not([data-ap-state="busy"])::before {
   animation: none;
   opacity: 0;
 }
@@ -177,7 +178,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-ap-effect~="sweeping-shimmer"]::after,
-  [data-ap-effect~="pulse-ring"]::after {
+  [data-ap-effect~="pulse-ring"]::before {
     animation: none;
     opacity: 0;
   }

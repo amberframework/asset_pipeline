@@ -5,6 +5,9 @@
 
 import Foundation
 import QuartzCore
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// A ring that grows out of the host to `ringScale` times its size while it
 /// fades from 0.7 to 0, every `period` seconds.
@@ -20,6 +23,8 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
     private let trigger: APSKBusyLoop.Trigger
     private let holdBusyMin: CFTimeInterval
     private let follower = APSKEffectLayerFollower()
+    private weak var hostLayer: CALayer?
+    private var hostClippedBefore = false
 
     public init(period: CFTimeInterval, ringScale: Double, timing: CAMediaTimingFunction, trigger: APSKBusyLoop.Trigger, holdBusyMin: CFTimeInterval) {
         self.period = period
@@ -30,6 +35,11 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
     }
 
     public func attach(to layer: CALayer) {
+        // The ring grows past the host, so the host must not clip it. An
+        // AppKit view clips its layer unless told otherwise.
+        hostLayer = layer
+        hostClippedBefore = APSKPulseRing.clipsContent(of: layer)
+        APSKPulseRing.setClipsContent(false, of: layer)
         let ring = CALayer()
         APSKEffectLayers.disableImplicitAnimations(on: ring)
         ring.backgroundColor = layer.backgroundColor
@@ -71,6 +81,10 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
     public func detach() {
         loop?.detached()
         loop = nil
+        if let hostLayer, hostClippedBefore {
+            APSKPulseRing.setClipsContent(true, of: hostLayer)
+        }
+        hostLayer = nil
         follower.onResize = nil
         follower.removeAll()
         ringLayer = nil
@@ -78,6 +92,27 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
 
     public func apply(state: APSKEffectState) {
         loop?.apply(state: state)
+    }
+
+    /// Whether the host (its AppKit view, where it has one) clips its content.
+    static func clipsContent(of layer: CALayer) -> Bool {
+        #if canImport(AppKit)
+        if #available(macOS 14, *), let view = layer.delegate as? NSView {
+            return view.clipsToBounds
+        }
+        #endif
+        return layer.masksToBounds
+    }
+
+    /// Sets whether the host clips its content, through its AppKit view where
+    /// it has one (AppKit would otherwise set the layer back).
+    static func setClipsContent(_ clips: Bool, of layer: CALayer) {
+        #if canImport(AppKit)
+        if #available(macOS 14, *), let view = layer.delegate as? NSView {
+            view.clipsToBounds = clips
+        }
+        #endif
+        layer.masksToBounds = clips
     }
 }
 
@@ -101,3 +136,4 @@ public func apskEffectPulseRingAttach(
     )
     APSKEffectHost.attach(effect, named: "pulse-ring", to: APSKEffectHost.layer(from: layerPointer))
 }
+

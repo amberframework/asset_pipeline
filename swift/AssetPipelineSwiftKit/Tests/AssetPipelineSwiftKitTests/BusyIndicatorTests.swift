@@ -5,6 +5,9 @@
 
 import XCTest
 import QuartzCore
+#if canImport(AppKit)
+import AppKit
+#endif
 @testable import AssetPipelineSwiftKit
 
 final class BusyIndicatorTests: XCTestCase {
@@ -199,6 +202,21 @@ final class BusyIndicatorTests: XCTestCase {
         XCTAssertEqual(parts[0].toValue as? Double, 2.4)
         XCTAssertEqual(parts[1].fromValue as? Double, 0.7)
     }
+
+    #if canImport(AppKit)
+    func testPulseRingLetsItsRingGrowPastAClippingViewAndRestoresItsClipping() {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        view.wantsLayer = true
+        view.clipsToBounds = true
+        guard let layer = view.layer else { return XCTFail("the view has no layer") }
+        let pulse = APSKPulseRing(period: AssetPipelineMotion.loopPulse, ringScale: 2.4, timing: AssetPipelineMotion.easeOut.timingFunction, trigger: .whileShown, holdBusyMin: 0.3)
+        APSKEffectHost.attach(pulse, named: "pulse-ring", to: layer)
+        XCTAssertFalse(view.clipsToBounds, "a clipped ring never shows past the dot")
+        XCTAssertFalse(layer.masksToBounds)
+        APSKEffectHost.detach(named: "pulse-ring", from: layer)
+        XCTAssertTrue(view.clipsToBounds, "detaching gives the view back its clipping")
+    }
+    #endif
 
     func testPulseRingStopsUnderReduceMotion() throws {
         APSKEffectEnvironment.reduceMotionOverride = true

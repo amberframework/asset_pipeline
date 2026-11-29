@@ -83,10 +83,26 @@ describe UI::Effects do
       gradient.css_gradient.should eq("linear-gradient(90deg, rgb(255 0 0 / 1.0), rgb(0 0 255 / 1.0), rgb(255 0 0 / 1.0))")
     end
 
-    it "marks a busy-trigger loop with data-ap-loop, so its CSS waits for busy" do
+    it "marks a busy-trigger loop with the pseudo-element it draws on, so its CSS waits for busy" do
       html = BusyIndicatorsWebSpec.render(UI::Button.new("Sync").with_effect(UI::Effects::SweepingShimmer.new(trigger: :while_busy)))
-      html.should contain(%(data-ap-loop="busy"))
+      html.should contain(%(data-ap-loop-after="busy"))
+      pulse = BusyIndicatorsWebSpec.render(UI::Button.new("Live").with_effect(UI::Effects::PulseRing.new(trigger: :while_busy)))
+      pulse.should contain(%(data-ap-loop-before="busy"))
       BusyIndicatorsWebSpec.render(UI::Skeleton.new).should_not contain("data-ap-loop")
+    end
+
+    it "lets a flowing gradient and a pulse ring share one element, each on its own pseudo-element" do
+      html = BusyIndicatorsWebSpec.render(UI::ThinkingBar.new.with_effect(UI::Effects::PulseRing.new))
+      html.should contain("flowing-gradient pulse-ring")
+      BusyIndicatorsWebSpec::EFFECTS_CSS.should contain(%([data-ap-effect~="pulse-ring"]::before {))
+      BusyIndicatorsWebSpec::EFFECTS_CSS.should contain(%([data-ap-effect~="flowing-gradient"]::after {))
+    end
+
+    it "refuses two effects on one view that draw on the same pseudo-element" do
+      view = UI::Skeleton.new.with_effect(UI::Effects::FlowingGradient.new)
+      expect_raises(UI::Effect::ConflictingWebEffectsError, /sweeping-shimmer and flowing-gradient/) do
+        BusyIndicatorsWebSpec.render(view)
+      end
     end
   end
 end
@@ -234,7 +250,8 @@ describe "ap-effects.css" do
   end
 
   it "runs a busy-trigger loop only while its control is busy" do
-    BusyIndicatorsWebSpec::EFFECTS_CSS.should contain(%([data-ap-loop="busy"]:not([data-ap-state="busy"])::after))
+    BusyIndicatorsWebSpec::EFFECTS_CSS.should contain(%([data-ap-loop-after="busy"]:not([data-ap-state="busy"])::after))
+    BusyIndicatorsWebSpec::EFFECTS_CSS.should contain(%([data-ap-loop-before="busy"]:not([data-ap-state="busy"])::before))
   end
 end
 

@@ -30,7 +30,7 @@ module UI
       def web_attributes : UI::Effect::WebAttributes
         UI::Effect::WebAttributes.new("sweeping-shimmer",
           [UI::Effect::CustomProperty.new("--ap-shimmer-band", "#{(band_width_fraction * 100).round.to_i}%")],
-          Effects.loop_trigger_attributes(trigger))
+          Effects.loop_trigger_attributes(trigger, :after), :after)
       end
 
       def attach_native(layer : Void*) : Nil

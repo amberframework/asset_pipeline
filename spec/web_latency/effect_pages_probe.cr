@@ -19,6 +19,20 @@ module WebLatencyProbe
     "66-thinking-bar"         => {"ap-flowing-gradient", "ap-sweeping-shimmer"},
   }
 
+  # The loops each page must be running (not under Reduce Motion), so a
+  # page whose animation was removed fails rather than measuring nothing.
+  LIST_OF_RUNNING_LOOPS = {
+    "05-scrolling-marquee"    => {"ap-marquee-scroll"},
+    "18-skeleton-shimmer"     => {"ap-sweeping-shimmer"},
+    "30-pulsating-dot"        => {"ap-pulse-ring"},
+    "49-stagger-and-dot-ring" => {"ap-dot-ring"},
+    "66-thinking-bar"         => {"ap-flowing-gradient"},
+  }
+
+  # The motion-duration error a page reports when no loop with a known
+  # length ran: above every gate, so it fails.
+  NO_LOOP_MEASURED_MS = 1_000_000.0
+
   # How long the main thread is traced while a page's effects run.
   EFFECT_TRACE_WINDOW = 3.seconds
 
@@ -95,10 +109,12 @@ module WebLatencyProbe
           new PerformanceObserver((list) => { lane.loaf += list.getEntries().length; }).observe({ type: "long-animation-frame" });
           for (const type of ["pending", "busy", "success", "error", "rest"]) {
             document.addEventListener(`ap:${type}`, (event) => {
+              // detail.at is the moment ap-controls.js changed the state, not
+              // the frame the check below lands on.
               const id = event.target.id;
               requestAnimationFrame(() => {
                 const running = document.getAnimations().filter((a) => a.animationName === "ap-sweeping-shimmer" && a.effect.target === event.target).length;
-                lane.apEvents.push({ type, id, at: performance.now(), shimmer_running: running });
+                lane.apEvents.push({ type, id, at: event.detail?.at ?? event.timeStamp, shimmer_running: running });
               });
             });
           }
@@ -134,6 +150,11 @@ module WebLatencyProbe
         if slug == "49-stagger-and-dot-ring"
           checks["dot_rings_turn"] = animations.count(&.name.==("ap-dot-ring")) == 8 + 8 + 12
         end
+        running_names = animations.map(&.name)
+        LIST_OF_RUNNING_LOOPS[slug].each { |name| checks["#{name}_runs"] = running_names.includes?(name) }
+        if slug == "05-scrolling-marquee"
+          checks["marquee_strip_moves"] = marquee_strip_moves?
+        end
 
         load_effect_page(slug, reduced_motion: true)
         if slug == "49-stagger-and-dot-ring"
@@ -150,8 +171,16 @@ module WebLatencyProbe
         end
 
         @result.effects[slug] = EffectPageResult.new(cost, long_frames, animations.map(&.name).uniq.sort,
-          errors.max? || 0.0, stopped, reduced_names.sort, checks, busy_hold)
+          errors.max? || NO_LOOP_MEASURED_MS, stopped, reduced_names.sort, checks, busy_hold)
       end
+    end
+
+    # The first marquee strip on the page has moved between two frames.
+    private def marquee_strip_moves? : Bool
+      first = evaluate_as(Float64, %(new DOMMatrix(getComputedStyle(document.querySelector('.ap-marquee__track')).transform).m41))
+      sleep(200.milliseconds)
+      second = evaluate_as(Float64, %(new DOMMatrix(getComputedStyle(document.querySelector('.ap-marquee__track')).transform).m41))
+      (second - first).abs > 1.0
     end
 
     # The staggered list's children start one stagger-step apart.

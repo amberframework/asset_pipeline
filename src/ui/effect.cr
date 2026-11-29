@@ -114,7 +114,7 @@ module UI
 
     # One `data-ap-*` attribute an effect sets on its element, for an option
     # the effect's CSS selects on (CSS cannot select on a custom property),
-    # for example `data-ap-loop="busy"`. The name must start with `data-ap-`
+    # for example `data-ap-loop-after="busy"`. The name must start with `data-ap-`
     # and the value must be kebab-case, so neither can break out of the
     # attribute.
     struct DataAttribute
@@ -146,14 +146,29 @@ module UI
     # effect's CSS keys off `[data-ap-effect~="name"]`; an effect that needs
     # script registers under the same name with the web runtime's
     # `registerEffect`.
+    # The pseudo-element an effect's CSS draws on. One element has one of
+    # each, so two effects on one view must not claim the same one.
+    enum PseudoElement
+      Neither
+      Before
+      After
+    end
+
+    # Raised when two effects on one view need the same pseudo-element on the
+    # web, where they would overwrite each other.
+    class ConflictingWebEffectsError < ArgumentError
+    end
+
     struct WebAttributes
       EFFECT_NAME_PATTERN = /\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/
 
       getter effect_name : String
       getter list_of_custom_properties : Array(CustomProperty)
       getter list_of_data_attributes : Array(DataAttribute)
+      # The pseudo-element the effect's CSS draws on, if any.
+      getter pseudo_element : PseudoElement
 
-      def initialize(@effect_name : String, @list_of_custom_properties : Array(CustomProperty) = [] of CustomProperty, @list_of_data_attributes : Array(DataAttribute) = [] of DataAttribute)
+      def initialize(@effect_name : String, @list_of_custom_properties : Array(CustomProperty) = [] of CustomProperty, @list_of_data_attributes : Array(DataAttribute) = [] of DataAttribute, @pseudo_element : PseudoElement = PseudoElement::Neither)
         unless EFFECT_NAME_PATTERN.matches?(@effect_name)
           raise InvalidWebAttributeError.new("effect name #{@effect_name.inspect} must be kebab-case, for example \"sweeping-shimmer\"")
         end
