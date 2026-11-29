@@ -147,9 +147,10 @@ final class APSKAppKitToggleView: NSView {
     let name: String
     let controlSize: NSSize
     var actionToken: UInt64 = 0
-    /// Whether the person turned on Reduce Motion; a failed action's revert
-    /// then cross-fades instead of sliding. Read at each revert.
-    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// Whether Reduce Motion is on (the platform setting, or the effects'
+    /// override); a failed action's revert then cross-fades instead of
+    /// sliding, as every effect does. Read at each revert.
+    var reducesMotion: () -> Bool = { APSKEffectEnvironment.isReduceMotionOn }
     /// The value the switch shows when Crystal set it last, or the
     /// person's last flip.
     private(set) var isOn: Bool
@@ -295,12 +296,7 @@ final class APSKAppKitToggleView: NSView {
             toggle.animator().state = state
             return
         }
-        if let layer = toggle.layer {
-            let fade = CATransition()
-            fade.type = .fade
-            fade.duration = 0.1
-            layer.add(fade, forKey: kCATransition)
-        }
+        toggle.layer?.add(APSKEffectEnvironment.reducedMotionCrossFade(), forKey: kCATransition)
         toggle.state = state
     }
 

@@ -99,9 +99,12 @@
 #   error_missing_taps                 failed taps that never showed it
 #   revert_visible_p95_ms              p95, until the knob has left its place
 #                                      (read from the knob's position on the
-#                                      switch alone). AppKit starts its own
-#                                      slide two to four frames after the
-#                                      value is set, so the gate is 100 ms
+#                                      switch alone). The guide asks for
+#                                      100 ms. AppKit's own slide eases in, so
+#                                      the knob moves under a point in the
+#                                      first passes (about 1 pt by 63 ms in
+#                                      a trace); the record reads 118 ms, a
+#                                      known failure of toggle_failure
 #   revert_settled_p95_ms              p95, until the last pass that moved
 #                                      the knob (the motion settled)
 #   revert_motion_min_ms               the shortest revert, first knob move
@@ -253,6 +256,10 @@ rows:
     # in the first passes; the error color is the first visible change. A held
     # NSSwitch draws its pressed knob as glass, which the probe's layer read does
     # not see, so the pressed gates read the flip (66 ms) and are reported.
+    # The action starts 17.2 ms after touch-up at p95 but 2.8 ms after AppKit
+    # sends it: the rest is NSSwitch's own click tracking (SwiftUI inside it on
+    # macOS 26), before any of our code runs. The 2 stalls (22.6 ms p95) are
+    # the switch's display pass after the flip, as in the rerender rows.
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, revert_visible_p95_ms]
   double_tap:
     description: "A second tap 400 ms into each 1 s action"

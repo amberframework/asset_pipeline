@@ -30,6 +30,7 @@
 // times and posted from the main queue, so a busy main thread shows up as
 // queued input latency, the way a person's real click would wait.
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
 #include <mach/mach_time.h>
 #include <stdatomic.h>
@@ -371,6 +372,11 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
 @end
 
 void *probe_create_window(double w, double h) {
+  // The app answers as frontmost; one made earlier (by a framework or a
+  // test runner) takes the probe's class, so it never stays a plain app.
+  if (NSApp && ![NSApp isKindOfClass:[ProbeFrontmostApplication class]]) {
+    object_setClass(NSApp, [ProbeFrontmostApplication class]);
+  }
   NSApplication *app = NSApp ? NSApp : [ProbeFrontmostApplication sharedApplication];
   [app setActivationPolicy:NSApplicationActivationPolicyRegular];
   g_win = [[ProbeKeyWindow alloc] initWithContentRect:NSMakeRect(80, 80, w, h)
@@ -496,9 +502,13 @@ static void post_warm_up_click(void) {
     });
     usleep(80 * 1000);
   }
-  // Both events are dispatched before the first measured tap posts.
-  usleep(300 * 1000);
-  dispatch_sync(dispatch_get_main_queue(), ^{ atomic_store(&g_warming_up, 0); });
+  // The event monitor clears the flag when it sees the warm-up's own
+  // mouse-up, so no measured tap posts before both events are dispatched.
+  for (int i = 0; i < 300 && atomic_load(&g_warming_up); i++) usleep(10 * 1000);
+  if (atomic_load(&g_warming_up)) {
+    fprintf(stderr, "probe: the warm-up click's mouse-up was not dispatched within 3 s\n");
+    atomic_store(&g_warming_up, 0);
+  }
 }
 
 // second_tap_ms > 0: each cycle clicks again that long after its first click
@@ -563,7 +573,10 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
 
   [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp)
                                         handler:^NSEvent *(NSEvent *e) {
-    if (atomic_load(&g_warming_up)) return e;
+    if (atomic_load(&g_warming_up)) {
+      if (e.type == NSEventTypeLeftMouseUp) atomic_store(&g_warming_up, 0);
+      return e;
+    }
     probe_mark(e.type == NSEventTypeLeftMouseDown ? K_MD_DISPATCH : K_MU_DISPATCH, 0);
     if (watch_pixels) {
       // Watch from mouse-down until the pressed pixels appear; mouse-up ends

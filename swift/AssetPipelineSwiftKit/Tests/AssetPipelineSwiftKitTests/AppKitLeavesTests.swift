@@ -629,13 +629,28 @@ final class AppKitLeavesTests: XCTestCase {
             pumpMainRunloop(0.5)
             let ours = try XCTUnwrap(view.well).toggle
             XCTAssertEqual(ours.frame.size, stock.frame.size)
-            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
+            let shot = try XCTUnwrap(capture(window))
+            saveCapture(shot, named: "on_switch_\(appearance.rawValue)")
+            let image = NSBitmapImageRep(cgImage: shot)
             let difference = meanDifference(image, ours.convert(ours.bounds, to: nil), stock.frame, in: window)
-            // Whatever the screen draws for an "on" switch (the accent color
-            // in the frontmost app), ours draws the same.
+            // Whatever the screen draws for an "on" switch, ours draws the
+            // same. A test process draws both in the inactive look (macOS
+            // 26's switch draws through SwiftUI, which takes the active look
+            // only from an app that is frontmost from launch). The accent
+            // itself shows in the review captures, made by such an app
+            // (phase3-evidence/review-captures/toggle_switch_style_normal_*).
             XCTAssertLessThan(difference, 0.02, "\(appearance.rawValue): our on switch differs from a stock NSSwitch by \(difference)")
             window.orderOut(nil)
         }
+    }
+
+    func testTheSwitchFollowsTheEffectsReduceMotionSetting() {
+        let (view, _) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        defer { APSKEffectEnvironment.reduceMotionOverride = nil }
+        APSKEffectEnvironment.reduceMotionOverride = true
+        XCTAssertTrue(view.reducesMotion())
+        APSKEffectEnvironment.reduceMotionOverride = false
+        XCTAssertFalse(view.reducesMotion())
     }
 
     func testPressedSwitchKeepsItsKnob() throws {
@@ -643,40 +658,45 @@ final class AppKitLeavesTests: XCTestCase {
         try requireCompositedScreen(capture)
         drawAsTheFrontmostApp(during: self)
         let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
-        let ours = try heldSwitchLumaRange(try XCTUnwrap(view.well).toggle, hostedAs: view, capture: capture, name: "pressed_switch_knob")
-        let stockSwitch = NSSwitch()
-        stockSwitch.state = .on
-        stockSwitch.frame.size = stockSwitch.intrinsicContentSize
-        let stock = try heldSwitchLumaRange(stockSwitch, hostedAs: stockSwitch, capture: capture, name: "pressed_switch_knob_stock")
-        // macOS 26 draws the held knob as glass, which a layer render leaves
-        // out (the track then reads as one flat color); the window server
-        // composites it. The knob's rim crosses the track's middle rows, as
-        // far as on a stock switch held the same way on the same screen
-        // (the rim is thinner at 1x than at 2x).
-        XCTAssertGreaterThan(stock, 8, "the stock held switch shows its knob on this screen")
-        XCTAssertGreaterThanOrEqual(ours, stock * 0.8, "the held switch shows its knob as a stock one does (ours \(ours), stock \(stock))")
+        let ours = try XCTUnwrap(view.well).toggle
+        let oursChange = try heldSwitchChange(ours, hostedAs: view, capture: capture, name: "pressed_switch_knob")
+        let stock = NSSwitch()
+        stock.state = .on
+        let stockChange = try heldSwitchChange(stock, hostedAs: stock, capture: capture, name: "pressed_switch_knob_stock")
+        // The press reached each switch: letting go flipped it.
+        XCTAssertEqual(ours.state, .off, "our switch took the press")
+        XCTAssertEqual(stock.state, .off, "the stock switch took the press")
+        // macOS 26 draws the held knob as a glass lens, which a layer render
+        // leaves out; the window server composites it. Holding ours changes
+        // its pixels as much as holding a stock switch on the same screen
+        // changes the stock one's (the lens's rim is thinner at 1x than 2x).
+        XCTAssertGreaterThan(stockChange, 0.01, "holding the stock switch changes how it draws on this screen")
+        XCTAssertGreaterThanOrEqual(oursChange, stockChange * 0.6, "holding our switch shows its lens as a stock one does (ours \(oursChange), stock \(stockChange))")
     }
 
-    /// Holds the mouse down on *toggle* (inside *view*, hosted in a frontmost
-    /// window), reads the screen while AppKit tracks it, lets go, and returns
-    /// the luma range across the track's middle rows.
-    private func heldSwitchLumaRange(_ toggle: NSSwitch, hostedAs view: NSView, capture: @escaping (NSWindow) -> CGImage?, name: String) throws -> Double {
+    /// Captures *toggle* (inside *view*, hosted in a frontmost window) at
+    /// rest, holds the mouse down on it, captures it again while AppKit
+    /// tracks the press, lets go, and returns how much the press changed
+    /// its pixels (mean per-channel difference over the switch).
+    private func heldSwitchChange(_ toggle: NSSwitch, hostedAs view: NSView, capture: @escaping (NSWindow) -> CGImage?, name: String) throws -> CGFloat {
+        if view === toggle { toggle.frame.size = toggle.intrinsicContentSize }
         let window = hostInFrontmostWindow(view, appearance: .aqua)
         defer { window.orderOut(nil) }
         pumpMainRunloop(0.4)
         let frame = toggle.convert(toggle.bounds, to: nil)
         let center = NSPoint(x: frame.midX, y: frame.midY)
-        var pressed: CGImage?
+        let rest = try XCTUnwrap(capture(window))
+        var held: CGImage?
         let release = Timer(timeInterval: 0.35, repeats: false) { _ in
-            pressed = capture(window)
+            held = capture(window)
             NSApp.postEvent(mouseEvent(.leftMouseUp, at: center, in: window), atStart: false)
         }
         RunLoop.main.add(release, forMode: .common)
         NSApp.sendEvent(mouseEvent(.leftMouseDown, at: center, in: window))
         dispatchEvents(for: 0.6)
-        let image = try XCTUnwrap(pressed)
+        let image = try XCTUnwrap(held)
         saveCapture(image, named: name)
-        return lumaRange(of: image, acrossTheMiddleOf: frame, in: window)
+        return meanChange(NSBitmapImageRep(cgImage: rest), NSBitmapImageRep(cgImage: image), over: frame, in: window)
     }
 
     func testFailedActionSlidesTheSwitchBack() throws {
@@ -759,10 +779,14 @@ final class AppKitLeavesTests: XCTestCase {
             let trackPoint = NSPoint(x: well.bounds.maxX - APSKAppKitSwitchWell.markOutset - 8, y: well.bounds.midY)
             let track = screenColor(image, at: well.convert(trackPoint, to: nil), in: window)
             XCTAssertGreaterThan(track.red - max(track.green, track.blue), 0.08, "\(appearance.rawValue): track \(track) has no error tint")
-            // The person flips again: the error color goes.
+            // The person flips again: the error color goes, on screen too.
             well.toggle.state = .on
             view.flipped(well.toggle)
             XCTAssertFalse(well.showsError)
+            pumpMainRunloop(0.5)
+            let cleared = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
+            let ringAfter = screenColor(cleared, at: well.convert(NSPoint(x: well.bounds.midX, y: 1), to: nil), in: window)
+            XCTAssertGreaterThan(distance(ringAfter, red), 0.2, "\(appearance.rawValue): the ring \(ringAfter) still reads red after the next flip")
             window.orderOut(nil)
         }
     }
@@ -825,6 +849,22 @@ private func distance(_ a: RGB, _ b: RGB) -> CGFloat {
 private func screenColor(_ image: NSBitmapImageRep, at point: NSPoint, in window: NSWindow) -> RGB {
     let scale = CGFloat(image.pixelsWide) / window.frame.width
     return rgb(image.colorAt(x: Int(point.x * scale), y: Int((window.frame.height - point.y) * scale))!)
+}
+
+/// The mean per-channel difference over *frame* (window coordinates)
+/// between two window-server captures of the same borderless *window*.
+private func meanChange(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep, over frame: NSRect, in window: NSWindow) -> CGFloat {
+    let scale = CGFloat(before.pixelsWide) / window.frame.width
+    let top = Int((window.frame.height - frame.maxY) * scale)
+    var total: CGFloat = 0, count = 0
+    for y in top..<(top + Int(frame.height * scale)) {
+        for x in Int(frame.minX * scale)..<Int(frame.maxX * scale) {
+            let a = rgb(before.colorAt(x: x, y: y)!), b = rgb(after.colorAt(x: x, y: y)!)
+            total += (abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)) / 3
+            count += 1
+        }
+    }
+    return total / CGFloat(max(count, 1))
 }
 
 /// The mean per-channel difference between two same-size rectangles
