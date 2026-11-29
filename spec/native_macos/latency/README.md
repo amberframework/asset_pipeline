@@ -166,11 +166,22 @@ under `build/latency-macos/runs/<stamp>/`.
   when the lane exits 0 and prints its PASS line; a run with no verdict line
   is an error. A branch that edits the lane folder or the Makefile gets the
   verdict marked and a warning in its comment.
+- **The token's permissions.** A fine-grained token for
+  `amberframework/asset_pipeline` only, with exactly these permissions (every
+  call the status check makes is listed; git fetches the public repository
+  without credentials):
+
+  | Permission | Why | API calls |
+  |---|---|---|
+  | Commit statuses: Read and write | read whether a commit already has this check's status, and post it | `GET /repos/{repo}/commits/{sha}/status`, `POST /repos/{repo}/statuses/{sha}` |
+  | Pull requests: Read and write | list open pull requests and their changed files, and comment the tables (the issue-comments endpoint accepts Pull requests write) | `GET /repos/{repo}/pulls`, `GET /repos/{repo}/pulls/{n}/files`, `POST /repos/{repo}/issues/{n}/comments` |
+  | Contents: Read-only | find the head of main, the recent main commits and the files changed since the last reported one | `GET /repos/{repo}/commits/main`, `GET /repos/{repo}/commits?sha=main`, `GET /repos/{repo}/compare/{base}...{head}` |
+  | Metadata: Read-only | required by GitHub for every fine-grained token | none directly |
+
+  Everything else, Issues included, stays at No access.
 - **Install** (as the logged-in user of the mini, from a commit on main):
-  create a fine-grained token for `amberframework/asset_pipeline` only, with
-  Commit statuses and Pull requests set to read and write; write it to
-  `~/build/tap-latency-ci/secrets/github_token` with mode 600; copy the
-  script to `~/build/tap-latency-ci/` and the plist to
+  write the token to `~/build/tap-latency-ci/secrets/github_token` with mode
+  600; copy the script to `~/build/tap-latency-ci/` and the plist to
   `~/Library/LaunchAgents/`; then
   `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/consulting.agentc.tap-latency-check.plist`.
 - **Report: GitHub's hosted runner.** `.github/workflows/tap-latency-macos.yml`

@@ -382,10 +382,10 @@ class CheckTapLatencyForOpenBranches
   end
 
   # The repository stays in WORK/repo, out of the lane's reach; the lane gets
-  # a fresh tree of the commit with no .git. Hooks and fsmonitor are off for
-  # every git command.
+  # a fresh tree of the commit with no .git. Hooks, fsmonitor and credential
+  # helpers are off for every git command (the repository is public).
   def prepare_checkout(sha)
-    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "credential.helper="]
     unless Dir.exist?(File.join(@repo_dir, "objects"))
       FileUtils.rm_rf(@repo_dir)
       system(*git, "clone", "--quiet", "--bare", "https://github.com/#{@repo}.git", @repo_dir, exception: true)
