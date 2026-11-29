@@ -63,6 +63,7 @@ require "json"
 require "net/http"
 require "openssl"
 require "fiddle"
+require "securerandom"
 require "open3"
 require "optparse"
 require "fileutils"
@@ -95,6 +96,10 @@ class CheckTapLatencyForOpenBranches
   SANDBOX_FILTER_NONE = 0
   LANE_PROFILE_SIGNATURE = { "lsopen" => 1, "process-exec*" => 0, "mach-register" => 0 }.freeze
   SWEEP_ROUNDS = 5
+  # A lane run without cluster-pool gets an hour; through it, the pool's own
+  # 2-hour wait and 45-minute limit plus ten minutes.
+  LANE_DEADLINE_SECONDS = 3600
+  POOLED_LANE_DEADLINE_SECONDS = (120 + 45 + 10) * 60
   KEYCHAIN_CANARY_SERVICE = "consulting.agentc.tap-latency-canary"
   PREFERENCES_CANARY_DOMAIN = "consulting.agentc.tap-latency-canary"
 
@@ -112,22 +117,26 @@ class CheckTapLatencyForOpenBranches
     @token_file = File.join(@work_dir, "secrets", "github_token")
     @context = "tap-latency (#{@host_label}, our runner)"
     @repo_dir = File.join(@work_dir, "repo")
-    @checkout_dir = File.join(@work_dir, "checkout")
-    @cache_dir = File.join(@work_dir, "cache")
     @canary_dir = File.join(@work_dir, "secrets", "canary")
     @log_dir = File.join(@work_dir, "logs")
     @runs_dir = File.join(@work_dir, "runs")
+    @lanes_dir = File.join(@work_dir, "lanes")
+    @profiles_dir = File.join(@work_dir, "profiles")
     @sweep_marker = File.join(@work_dir, "lane_started_at")
-    @sandbox_profile = File.join(@work_dir, "lane.sb")
   end
 
   def perform
-    FileUtils.mkdir_p([@log_dir, @runs_dir, @cache_dir, @checkout_dir, File.join(@work_dir, "tmp")])
+    FileUtils.mkdir_p([@log_dir, @runs_dir, @lanes_dir, @profiles_dir])
     File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
       return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
-      write_sandbox_profile
       sweep_lane_processes
-      prove_sandbox
+      remove_stale_lanes
+      start_run("proof")
+      begin
+        prove_sandbox
+      ensure
+        finish_run
+      end
       @token = read_token
       remove_old_output
       list_of_candidates.each { |candidate| check_and_report(candidate) }
@@ -139,6 +148,38 @@ class CheckTapLatencyForOpenBranches
   end
 
   private
+
+  # Every sandboxed run gets its own folders under WORK/lanes/<id> and its own
+  # profile that allows writes to those folders only. A process a run leaves
+  # behind keeps that run's profile, whose folders are removed when the run
+  # ends, so it cannot write the next run's tree, output or cache, however it
+  # dodges the sweep.
+  def start_run(label)
+    @run_id = "#{label}-#{SecureRandom.hex(8)}"
+    root = File.join(@lanes_dir, @run_id)
+    @checkout_dir = File.join(root, "checkout")
+    @cache_dir = File.join(root, "cache")
+    @lane_tmp = File.join(root, "tmp")
+    @lane_output = File.join(root, "output")
+    FileUtils.mkdir_p([@checkout_dir, @cache_dir, @lane_tmp, @lane_output])
+    @sandbox_profile = File.join(@profiles_dir, "#{@run_id}.sb")
+    write_sandbox_profile
+  end
+
+  # Sweeps, keeps the run's output under WORK/runs (no profile allows writes
+  # there), and removes the run's folders and profile.
+  def finish_run
+    sweep_lane_processes
+    FileUtils.mv(@lane_output, File.join(@runs_dir, @run_id)) if File.directory?(@lane_output)
+    FileUtils.rm_rf([File.join(@lanes_dir, @run_id), @sandbox_profile])
+    @run_id = nil
+  end
+
+  # A pass holds the lock, so any lane folder or profile left at its start
+  # belongs to a pass that died.
+  def remove_stale_lanes
+    FileUtils.rm_rf(Dir.glob(File.join(@lanes_dir, "*")) + Dir.glob(File.join(@profiles_dir, "*")))
+  end
 
   def sandbox_quote(path)
     "\"" + path.gsub("\\", "\\\\").gsub("\"", "\\\"") + "\""
@@ -156,7 +197,7 @@ class CheckTapLatencyForOpenBranches
   def write_sandbox_profile
     home = File.realpath(Dir.home)
     work = File.realpath(@work_dir)
-    allowed = [@checkout_dir, @runs_dir, File.join(@work_dir, "tmp"), @cache_dir].map { |dir| File.realpath(dir) } +
+    allowed = [@checkout_dir, @lane_output, @lane_tmp, @cache_dir].map { |dir| File.realpath(dir) } +
               LIST_OF_LANE_HOME_PATHS.map { |relative| File.join(home, relative) }
     profile = [
       "(version 1)",
@@ -181,8 +222,8 @@ class CheckTapLatencyForOpenBranches
       "(deny network-outbound (remote unix-socket))",
       "(allow network-outbound #{LIST_OF_LANE_SOCKETS.map { |socket| "(remote unix-socket (path-literal #{sandbox_quote(socket)}))" }.join(" ")})",
       # Last, so no allowed folder can contain them: the repository, the token
-      # and canaries, and this profile.
-      "(deny file-read* file-write* (subpath #{sandbox_quote(File.join(work, "repo"))}) (subpath #{sandbox_quote(File.join(work, "secrets"))}) (literal #{sandbox_quote(File.join(work, "lane.sb"))}))",
+      # and canaries, and the profiles.
+      "(deny file-read* file-write* (subpath #{sandbox_quote(File.join(work, "repo"))}) (subpath #{sandbox_quote(File.join(work, "secrets"))}) (subpath #{sandbox_quote(File.join(work, "profiles"))}))",
       "",
     ].join("\n")
     File.write(@sandbox_profile, profile)
@@ -223,7 +264,11 @@ class CheckTapLatencyForOpenBranches
       _output, status = sandboxed("/bin/cat", target)
       raise CheckRefused, "the lane sandbox can read #{target}; refusing to run branch code" if status.success?
     end
-    writable = [File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
+    # Another run's folders and the kept output stand for the next run: a
+    # process this run leaves behind must not reach them.
+    other_run = File.join(@lanes_dir, "other-#{SecureRandom.hex(8)}")
+    writable = [File.join(other_run, "checkout", "canary"), File.join(other_run, "cache", "canary"), File.join(@runs_dir, "canary"),
+                File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
                 File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary"), "/Users/Shared/tap-latency-canary"] +
                ["/opt/homebrew/bin", "/usr/local/bin", "/Applications"].select { |dir| File.directory?(dir) }.map { |dir| File.join(dir, ".tap-latency-canary") }
     writable.each do |target|
@@ -232,6 +277,7 @@ class CheckTapLatencyForOpenBranches
       File.delete(target) if File.exist?(target)
       raise CheckRefused, "the lane sandbox can write #{target}; refusing to run branch code" if status.success?
     end
+    FileUtils.rm_rf(other_run)
     File.delete(home_canary)
     prove_preferences_closed
     prove_open_denied
@@ -328,8 +374,8 @@ class CheckTapLatencyForOpenBranches
   # A program started through LaunchServices runs outside the sandbox, so a
   # sandboxed `open` of a canary app must fail and the app must not run.
   def prove_open_denied
-    bundle = File.join(@work_dir, "tmp", "TapLatencyCanary.app")
-    marker = File.join(@work_dir, "tmp", "canary-app-ran")
+    bundle = File.join(@lane_tmp, "TapLatencyCanary.app")
+    marker = File.join(@lane_tmp, "canary-app-ran")
     FileUtils.rm_rf([bundle, marker])
     FileUtils.mkdir_p(File.join(bundle, "Contents", "MacOS"))
     File.write(File.join(bundle, "Contents", "Info.plist"), <<~PLIST)
@@ -355,7 +401,7 @@ class CheckTapLatencyForOpenBranches
   # agent: ssh-add exits 2 when it cannot connect.
   def prove_sockets_closed
     require "socket"
-    socket_path = File.join(@work_dir, "tmp", "canary.sock")
+    socket_path = File.join(@lane_tmp, "canary.sock")
     File.delete(socket_path) if File.exist?(socket_path)
     server = UNIXServer.new(socket_path)
     connect = ["/usr/bin/ruby", "--disable-gems", "-rsocket", "-e", "UNIXSocket.new(ARGV[0]).close", socket_path]
@@ -434,7 +480,7 @@ class CheckTapLatencyForOpenBranches
     Dir.glob(File.join(@log_dir, "*.lane.log")).each do |path|
       File.delete(path) if Time.now - File.mtime(path) > RETENTION_SECONDS
     end
-    Dir.glob([File.join(@runs_dir, "*"), File.join(@work_dir, "tmp", "*")]).each do |path|
+    Dir.glob(File.join(@runs_dir, "*")).each do |path|
       FileUtils.rm_rf(path) if File.directory?(path) && Time.now - File.mtime(path) > RETENTION_SECONDS
     end
   end
@@ -501,6 +547,7 @@ class CheckTapLatencyForOpenBranches
       post_status(sha, "success", "Native UI unchanged; the lane is not needed")
       return
     end
+    start_run(sha[0, 12])
     prepare_checkout(sha)
     unless File.exist?(File.join(@checkout_dir, "spec/native_macos/latency/thresholds.yml"))
       post_status(sha, "success", "No tap-latency lane at this commit")
@@ -523,6 +570,8 @@ class CheckTapLatencyForOpenBranches
     rescue StandardError => post_error
       log("#{sha}: could not post the error status: #{post_error.message}")
     end
+  ensure
+    finish_run if @run_id && @run_id.start_with?(sha[0, 12])
   end
 
   # The repository stays in WORK/repo, out of the lane's reach; the lane gets
@@ -571,15 +620,17 @@ class CheckTapLatencyForOpenBranches
   # (about 1-3 cores) still fits; cluster-pool counts that load, so a
   # 10-core request would never be granted. Otherwise it runs make directly.
   def lane_command(sha)
-    lane_tmp = File.join(@work_dir, "tmp", sha)
-    FileUtils.mkdir_p(lane_tmp)
     # TMPDIR is set inside the sandboxed command: cluster-pool points it at
     # its own scratch folder, which the sandbox denies.
-    make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{lane_tmp}",
-            "make", "-C", @checkout_dir, "test-latency-macos", "LATENCY_OUT=#{File.join(@runs_dir, sha)}",
+    make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}",
+            "make", "-C", @checkout_dir, "test-latency-macos", "LATENCY_OUT=#{@lane_output}",
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     pool = File.expand_path("~/.local/bin/cluster-pool")
-    return make unless File.executable?(pool)
+    unless File.executable?(pool)
+      @lane_deadline_seconds = LANE_DEADLINE_SECONDS
+      return make
+    end
+    @lane_deadline_seconds = POOLED_LANE_DEADLINE_SECONDS
     [pool, "dispatch", "--on", @host_label, "--no-copy", "--label", "tap-latency #{sha[0, 8]}",
      "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--"] + make
   end
@@ -595,9 +646,10 @@ class CheckTapLatencyForOpenBranches
   # Runs the lane and returns its output and exit status. A process the lane
   # leaves behind can hold the output pipe open, so the read never waits for
   # end of file: once the lane itself exits, the sweep kills what is left, and
-  # the reader gets a few seconds to drain.
-  def capture_lane(environment, command)
-    Open3.popen2e(environment, *command, chdir: @checkout_dir, unsetenv_others: true) do |stdin, output, wait_thread|
+  # the reader gets a few seconds to drain. A lane still running at its
+  # deadline is killed with its process group, and the status is nil.
+  def capture_lane(environment, command, deadline_seconds)
+    Open3.popen2e(environment, *command, chdir: @checkout_dir, unsetenv_others: true, pgroup: true) do |stdin, output, wait_thread|
       stdin.close
       collected = +""
       reader = Thread.new do
@@ -607,7 +659,17 @@ class CheckTapLatencyForOpenBranches
           nil
         end
       end
-      status = wait_thread.value
+      status = nil
+      if wait_thread.join(deadline_seconds)
+        status = wait_thread.value
+      else
+        begin
+          Process.kill("KILL", -wait_thread.pid)
+        rescue Errno::ESRCH
+          nil
+        end
+        wait_thread.join
+      end
       sweep_lane_processes
       output.close unless reader.join(5)
       reader.join
@@ -619,16 +681,16 @@ class CheckTapLatencyForOpenBranches
   # no verdict line (a pool timeout, a build failure) is an error, not a
   # failure of the gates.
   #
-  # Each run starts after a sweep, from an empty build cache and temp folder,
-  # so nothing an earlier branch left behind can change this commit's result.
+  # Each run starts after a sweep, in its own folders (start_run), so nothing
+  # an earlier branch left behind can change this commit's result.
   def run_lane(sha)
     log_path = File.join(@log_dir, "#{sha}.lane.log")
     sweep_lane_processes
-    FileUtils.rm_rf([@cache_dir, File.join(@work_dir, "tmp", sha)])
-    FileUtils.mkdir_p(@cache_dir)
     mark_lane_start
-    output, status = capture_lane(lane_environment(sha), lane_command(sha))
+    command = lane_command(sha)
+    output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds)
     File.write(log_path, output)
+    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see #{log_path} on #{@host_label}", ""] if status.nil?
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
     tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:") }.join
     return ["error", "the lane did not finish; see #{log_path} on #{@host_label}", tables] if verdict.empty?
