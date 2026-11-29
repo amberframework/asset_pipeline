@@ -1,18 +1,29 @@
 # Pixel check for the icon set: renders every icon on the web (the shipped
 # sprite through <use>, in headless Chrome) and on macOS (the generated
 # APSKIcons paths through APSKIconLayer), outline and filled, and checks that
-# the two outlines agree within 1 pt.
+# the two agree within 1 pt.
 #
-# The measure is the symmetric Hausdorff distance between the two ink masks
-# at 4 px per point: every inked pixel on one side must have an inked pixel on
-# the other side within 4 px. Overlap (intersection over union) is printed too.
+# The measure is the symmetric Hausdorff distance between the edges of the
+# two ink masks at 4 px per point: every edge pixel on one side must have an
+# edge pixel on the other side within 4 px. Comparing edges, not filled
+# areas, catches a missing detail, such as a cut-out that vanished on a
+# filled body.
+#
+# The native side renders twice: as the root of a y-up layer tree (an AppKit
+# view) and inside a geometry-flipped parent (a flipped NSView, and the same
+# y-down geometry UIKit uses). Both must match the web.
+#
+# Then it checks itself: a renderer with the filled cut-outs removed must
+# fail for the icons whose filled form has details (success, warning, info,
+# question, note). If it does not, the check is blind and fails.
 #
 # Usage:
-#   /usr/bin/ruby scripts/icon_outline_check.rb --chrome PATH [--chrome-sha256 HEX] [--out DIR]
+#   /usr/bin/ruby scripts/icon_outline_check.rb --chrome PATH --chrome-sha256 HEX [--out DIR]
 #
-# Pass the Chrome for Testing binary the web lane pins, with its sha256; a
-# mismatch stops the check before anything runs. Exits nonzero when any icon
-# is more than 1 pt apart.
+# Pass the Chrome for Testing binary the web lane pins and its sha256; a
+# mismatch stops the check before anything runs. Exits nonzero when any
+# render is more than 1 pt apart, or when the self-check passes a broken
+# renderer.
 
 require "digest"
 require "fileutils"
@@ -38,14 +49,14 @@ OptionParser.new do |parser|
 end.parse!
 
 chrome = options[:chrome] or abort("--chrome PATH is required")
-if (expected = options[:chrome_sha256])
-  actual = Digest::SHA256.file(chrome).hexdigest
-  abort("Chrome sha256 mismatch: expected #{expected}, got #{actual}") unless actual == expected
-end
+expected = options[:chrome_sha256] or abort("--chrome-sha256 HEX is required")
+actual = Digest::SHA256.file(chrome).hexdigest
+abort("Chrome sha256 mismatch: expected #{expected}, got #{actual}") unless actual == expected
 
 out_dir = options[:out]
-native_dir = File.join(out_dir, "native")
-FileUtils.mkdir_p(native_dir)
+NATIVE_MODES = %w[plain flipped-host no-cutouts]
+native_dirs = NATIVE_MODES.map { |mode| [mode, File.join(out_dir, "native-#{mode}")] }.to_h
+native_dirs.each_value { |dir| FileUtils.mkdir_p(dir) }
 
 names = File.read(File.join(ROOT, "public/icons/ap-icons.svg")).scan(/<symbol id="ap-icon-([a-z-]+)"/).flatten
 cells = names.flat_map { |name| [[name, false], [name, true]] }
@@ -56,7 +67,7 @@ renderer = File.join(out_dir, "render_native")
 system("swiftc", "-O", "-target", "arm64-apple-macosx13.0",
   File.join(icons_dir, "APSKIcons.swift"), File.join(icons_dir, "APSKIconLayer.swift"),
   File.join(__dir__, "icon_outline_check", "main.swift"), "-o", renderer, exception: true)
-system(renderer, native_dir, ICON_PX.to_s, exception: true)
+native_dirs.each { |mode, dir| system(renderer, dir, ICON_PX.to_s, mode, exception: true) }
 
 # 2. Web: serve the repository and screenshot the grid page at 4x.
 server = TCPServer.new("127.0.0.1", 0)
@@ -170,31 +181,68 @@ def distance_field(points)
   field.map { |value| value / 3.0 }
 end
 
+# Edge pixels: inked pixels with an uninked 4-neighbor (or on the border).
+def edge_points(coverage)
+  ink_points(coverage).select do |index|
+    x = index % ICON_PX
+    y = index / ICON_PX
+    x.zero? || y.zero? || x == ICON_PX - 1 || y == ICON_PX - 1 ||
+      coverage[index - 1] < 128 || coverage[index + 1] < 128 ||
+      coverage[index - ICON_PX] < 128 || coverage[index + ICON_PX] < 128
+  end
+end
+
+def compare(web, native)
+  web_edges = edge_points(web)
+  native_edges = edge_points(native)
+  web_field = distance_field(web_edges)
+  native_field = distance_field(native_edges)
+  distance = [web_edges.map { |i| native_field[i] }.max || 0, native_edges.map { |i| web_field[i] }.max || 0].max
+  web_ink = ink_points(web)
+  native_ink = ink_points(native)
+  union = (web_ink | native_ink).size
+  overlap = union.zero? ? 1.0 : (web_ink & native_ink).size.to_f / union
+  [distance, overlap]
+end
+
 page_width, _page_height, page = read_png(screenshot)
-results = cells.each_with_index.map do |(name, filled), index|
+web_masks = cells.each_with_index.map do |(name, filled), index|
   left = (index % COLUMNS) * CELL_PX + OFFSET_PX
   top = (index / COLUMNS) * CELL_PX + OFFSET_PX
-  web = Array.new(ICON_PX * ICON_PX) do |i|
-    255 - page[(top + i / ICON_PX) * page_width + left + i % ICON_PX]
+  [[name, filled], Array.new(ICON_PX * ICON_PX) { |i| 255 - page[(top + i / ICON_PX) * page_width + left + i % ICON_PX] }]
+end.to_h
+
+def native_mask(dir, name, filled)
+  File.binread(File.join(dir, "#{name}#{filled ? ".filled" : ""}.mask")).bytes
+end
+
+results = %w[plain flipped-host].flat_map do |mode|
+  cells.map do |name, filled|
+    distance, overlap = compare(web_masks[[name, filled]], native_mask(native_dirs[mode], name, filled))
+    {mode: mode, name: name, filled: filled, distance_pt: (distance / SCALE).round(3), overlap: overlap.round(4),
+     pass: distance <= TOLERANCE_PX}
   end
-  native = File.binread(File.join(native_dir, "#{name}#{filled ? ".filled" : ""}.mask")).bytes
-  web_points = ink_points(web)
-  native_points = ink_points(native)
-  web_field = distance_field(web_points)
-  native_field = distance_field(native_points)
-  distance = [web_points.map { |i| native_field[i] }.max || 0, native_points.map { |i| web_field[i] }.max || 0].max
-  union = (web_points | native_points).size
-  overlap = union.zero? ? 1.0 : (web_points & native_points).size.to_f / union
-  {name: name, filled: filled, distance_pt: (distance / SCALE).round(3), overlap: overlap.round(4),
-   pass: distance <= TOLERANCE_PX}
+end
+
+# The self-check: a renderer with no cut-outs must fail where cut-outs exist.
+MUST_CATCH = %w[success warning info question note]
+missed = MUST_CATCH.select do |name|
+  distance, _ = compare(web_masks[[name, true]], native_mask(native_dirs["no-cutouts"], name, true))
+  distance <= TOLERANCE_PX
 end
 
 File.write(File.join(out_dir, "results.json"), JSON.pretty_generate(results))
 failures = results.reject { |result| result[:pass] }
 worst = results.max_by { |result| result[:distance_pt] }
-puts "icons: #{names.size}, renders compared: #{results.size}"
-puts "largest outline distance: #{worst[:distance_pt]} pt (#{worst[:name]}#{worst[:filled] ? ", filled" : ""}); limit 1 pt"
+puts "icons: #{names.size}, renders compared: #{results.size} (web against native, y-up and flipped hosts)"
+puts "largest edge distance: #{worst[:distance_pt]} pt (#{worst[:name]}#{worst[:filled] ? ", filled" : ""}, #{worst[:mode]}); limit 1 pt"
 puts "lowest overlap: #{results.map { |result| result[:overlap] }.min}"
-failures.each { |result| puts "FAIL #{result[:name]}#{result[:filled] ? " (filled)" : ""}: #{result[:distance_pt]} pt" }
-puts failures.empty? ? "PASS" : "FAIL: #{failures.size} renders over 1 pt"
-exit(failures.empty? ? 0 : 1)
+failures.each { |result| puts "FAIL #{result[:mode]} #{result[:name]}#{result[:filled] ? " (filled)" : ""}: #{result[:distance_pt]} pt" }
+if missed.empty?
+  puts "self-check: a renderer without filled cut-outs fails for #{MUST_CATCH.join(", ")}, as it must"
+else
+  puts "SELF-CHECK FAIL: the broken renderer passed for #{missed.join(", ")}"
+end
+ok = failures.empty? && missed.empty?
+puts ok ? "PASS" : "FAIL"
+exit(ok ? 0 : 1)

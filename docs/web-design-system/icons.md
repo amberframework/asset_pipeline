@@ -6,8 +6,12 @@ accent dot; action glyphs stay pure line. It replaces every emoji icon in the
 catalog and demo pages.
 
 The catalog page, `output/icons.html`, shows every icon at 16, 24 and 32 pt,
-then filled at 24 pt, on a light panel and a dark panel. Serve the repository
-over HTTP to open it (`/usr/bin/ruby -run -e httpd . -p 8000`, then
+then filled at 24 pt, on a light panel and a dark panel. A capture of it:
+
+![Every icon at 16, 24 and 32 pt and filled, on light and dark](images/icons-catalog.png)
+
+The page itself needs the repository served
+over HTTP (`/usr/bin/ruby -run -e httpd . -p 8000`, then
 `http://localhost:8000/output/icons.html`): browsers load an external sprite
 through `<use>` only over HTTP.
 
@@ -70,12 +74,13 @@ Each `<use>` instance reads these from the `<svg>` it sits in:
 | Property | Default | Effect |
 |---|---|---|
 | `--ap-icon-size` | `1.5rem` | Width and height (set by `ap-icons.css`). |
-| `--ap-icon-accent` | `--ap-color-brand-accent` | The accent dot. |
+| `--ap-icon-accent` | `--ap-color-brand-accent` | The accent dot. Set it on the icon or any ancestor. |
 | `--ap-icon-stroke-width` | `1.75` | Stroke on the 24-unit grid. |
 | `--ap-icon-fill` | `0` | `1` fills the body (the filled variant). |
 | `--ap-icon-inner` | `currentColor` | Detail color on a filled body. |
 | `--ap-icon-on-fill` | `--ap-color-surface-panel` | What `data-ap-icon-filled` sets `--ap-icon-inner` to. |
-| `--ap-icon-dash`, `--ap-icon-dash-offset` | none, `0` | Stroke draw-in (`data-ap-icon-draw`). |
+| `--ap-icon-dash`, `--ap-icon-dash-offset` | none, `0` | Stroke draw-in (set by `data-ap-icon-draw`). |
+| `--ap-icon-draw-duration`, `--ap-icon-draw-curve` | `--ap-motion-spring-smooth-duration`, `--ap-motion-spring-smooth` | Draw-in timing; falls back to `--ap-motion-duration-base` and `--ap-motion-ease-standard` until the spring tokens exist. |
 
 ### Filled variant
 
@@ -87,40 +92,68 @@ selected state (survey row 65). Add `data-ap-icon-filled`:
 ```
 
 The body fills with the icon color and the details on it switch to the
-surface color. Line-only icons (arrows, chevrons, add, close) look the same
-filled. Sparkle-filled is the one icon whose fill is always on.
+surface color. 41 icons have a filled form. The other 19 are drawn from open lines: add,
+remove, close, check, chevron-down, chevron-right, arrow-right, arrow-down,
+press, menu, upload, hourglass, reset, refresh, hand, broadcast, gauge, link
+and share. Like SF Symbols, they have no filled form and look the same with
+`data-ap-icon-filled`. Sparkle-filled is the one icon
+whose fill is always on.
 
 ### Motion
 
 - **Fill:** the fill fades in over `--ap-motion-duration-base` (240 ms) on
   `--ap-motion-ease-standard`, the success-motion window in the timing table.
-- **Draw-in:** with `data-ap-icon-draw`, the strokes start undrawn; adding
-  `data-ap-icon-drawn` draws them over the same token. Every stroke carries
-  `pathLength="1"`.
-- **Reduce Motion:** the strokes draw at once and the icon cross-fades in over
+- **Draw-in:** with `data-ap-icon-draw`, the strokes start hidden; adding
+  `data-ap-icon-drawn` draws them on `spring-smooth`, as the timing table
+  draws the success check mark. Every stroked element is one subpath with
+  `pathLength="1"`, so each stroke takes the whole duration, on the web and
+  natively. Removing `data-ap-icon-drawn` hides the strokes at once, so a draw
+  never plays backward.
+- **Reduce Motion:** the strokes appear whole and the icon cross-fades in over
   100 ms; the fill and color changes take 100 ms. Deadlines do not change.
-- All of it runs on the compositor; no script runs per frame.
+- No script runs per frame. The browser repaints the small SVG on each frame
+  of a fill or draw-in (SVG fill and dash changes are paint work, not
+  compositor-only), so effects built on them still run the per-frame gate.
 
 ## macOS and iOS
 
-`APSKIcons.glyph(.bell)` returns the icon as Core Graphics paths on the
-24-unit grid, one path per drawing role. `APSKIconLayer` draws it:
+`APSKIcons.glyph(.bell)` returns the icon as its elements, in the sprite's
+paint order, each with its drawing role and one Core Graphics path on the
+24-unit grid. Every stroked element starts where the SVG element starts (a
+circle at its rightmost point, a rounded rectangle at the left end of its
+top edge), so a draw-in follows the same course as on the web.
+`APSKIconLayer` draws the icon with one shape layer per element:
 
 ```swift
 let icon = APSKIconLayer(iconName: .bell)
 icon.frame = CGRect(x: 0, y: 0, width: 24, height: 24)
 icon.tintColor = NSColor.labelColor.cgColor
 icon.accentColor = NSColor.controlAccentColor.cgColor
-icon.onFillColor = NSColor.windowBackgroundColor.cgColor
-icon.isFilled = true      // inside an animated CATransaction, the fill fades
-icon.drawProgress = 0     // then animate to 1 to draw the strokes in
+icon.onFillColor = NSColor.windowBackgroundColor.cgColor   // the surface behind the icon
+let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+icon.setFilled(true, duration: 0.24, timing: CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1),
+               reduceMotion: reduceMotion)
+icon.drawIn(duration: 0.31, timing: springSmoothCurve, reduceMotion: reduceMotion)
 ```
 
-The layer flips its geometry, so the same paths draw upright in AppKit and
-UIKit. It imports only QuartzCore and never animates on its own: the effect
-that changes `isFilled` or `drawProgress` sets the duration and curve from
-the motion tokens, and the animation runs on the render server. The icon
-code holds no display link or timer (a spec checks this).
+- **No motion of its own.** Setting a property, laying out or resizing
+  changes the layer at once: every implicit Core Animation action is off.
+  Motion comes only from `setFilled(_:duration:timing:reduceMotion:)` and
+  `drawIn(duration:timing:reduceMotion:)`, with the duration and curve from
+  the motion tokens. Both run on the render server.
+- **Reduce Motion.** Pass the system setting (`accessibilityDisplayShouldReduceMotion`
+  on macOS, `UIAccessibility.isReduceMotionEnabled` on iOS). The fill becomes
+  a 100 ms linear cross-fade, and the draw-in becomes a 100 ms fade with the
+  strokes whole.
+- **On-fill color.** `onFillColor` is drawn for the details on a filled body.
+  Set it to the surface behind the icon in each appearance (it defaults to
+  white), so the details read as cut-outs in light and in dark.
+- **Upright everywhere.** The grid is y-down. UIKit layers are y-down, so
+  the paths draw as they are. On macOS the layer flips its paths unless it
+  sits in flipped geometry (a flipped `NSView`, whose backing layer is
+  geometry-flipped), so the icon is upright in both kinds of view.
+- The icon code imports only QuartzCore and holds no display link or timer
+  (a spec checks this).
 
 No SVG is parsed at runtime. The generator reads the sprite at build time;
 arcs become cubic curves there.
@@ -150,13 +183,17 @@ the same roles, so web and native paint each part alike:
 ## Adding or changing an icon
 
 1. Edit `public/icons/ap-icons.svg`: draw on the 24-unit grid, give every
-   element its role class, and `pathLength="1"` on every stroked element.
+   element its role class, make every stroked element one subpath, and give
+   it `pathLength="1"`. The generator rejects anything else, including an
+   attribute it would not draw (such as `transform`).
 2. Run `crystal run scripts/regenerate_icons.cr`.
 3. Run `crystal spec spec/web/ui/icons/`. It checks that the sprite, the
    Swift file and the Crystal enum name the same icons, and that the
    generated files match the sprite.
-4. Run the outline check, which renders every icon on the web and through
-   `APSKIconLayer` and fails when the two outlines differ by more than 1 pt:
+4. Run the outline check. It renders every icon on the web and through
+   `APSKIconLayer`, in a y-up and a flipped host, and fails when their edges
+   differ by more than 1 pt. It also proves it would catch a renderer that
+   drops the filled cut-outs:
 
    ```bash
    /usr/bin/ruby scripts/icon_outline_check.rb \

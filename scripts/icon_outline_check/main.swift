@@ -1,7 +1,11 @@
 // Renders every icon through APSKIconLayer (the shipped Swift code) into an
 // 8-bit coverage mask per icon, outline and filled, for icon_outline_check.rb.
 // Built and run by that script (main.swift, so it may hold top-level code);
-// usage: render_native OUT_DIR SIZE_PX
+// usage: render_native OUT_DIR SIZE_PX [MODE]
+//   MODE plain (default): the icon layer as an AppKit layer tree holds it (y-up);
+//   flipped-host: the icon inside a geometry-flipped parent (a flipped NSView);
+//   no-cutouts: a deliberately broken renderer whose filled details vanish,
+//               which the check must catch.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -10,6 +14,7 @@ import UniformTypeIdentifiers
 
 let outDir = CommandLine.arguments[1]
 let size = Int(CommandLine.arguments[2]) ?? 96
+let mode = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "plain"
 let black = CGColor(gray: 0, alpha: 1)
 
 func render(_ name: APSKIconName, filled: Bool) -> CGImage {
@@ -19,18 +24,30 @@ func render(_ name: APSKIconName, filled: Bool) -> CGImage {
     layer.accentColor = black
     // On a filled body the inner details are a hole; render them clear so
     // the mask matches the web, which draws them in the surface color.
-    layer.onFillColor = CGColor(gray: 1, alpha: 1)
+    layer.onFillColor = mode == "no-cutouts" ? black : CGColor(gray: 1, alpha: 1)
     layer.isFilled = filled
+    var root: CALayer = layer
+    if mode == "flipped-host" {
+        // render(in:) ignores the root layer's own geometryFlipped, so the
+        // flipped parent sits inside a plain root, as in a view tree.
+        let flippedHost = CALayer()
+        flippedHost.isGeometryFlipped = true
+        flippedHost.frame = layer.frame
+        flippedHost.addSublayer(layer)
+        let plainRoot = CALayer()
+        plainRoot.frame = layer.frame
+        plainRoot.addSublayer(flippedHost)
+        root = plainRoot
+    }
+    root.layoutIfNeeded()
     layer.layoutIfNeeded()
     let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
                             bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     context.setFillColor(CGColor(gray: 1, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: size, height: size))
-    // A bitmap context's origin is bottom-left; CALayer.render expects top-left.
-    context.translateBy(x: 0, y: CGFloat(size))
-    context.scaleBy(x: 1, y: -1)
-    layer.render(in: context)
+    // The bitmap context is y-up, like the root of an AppKit layer tree.
+    root.render(in: context)
     return context.makeImage()!
 }
 

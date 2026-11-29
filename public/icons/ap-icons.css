@@ -20,7 +20,6 @@
   flex: none;
   vertical-align: -0.25em;
   overflow: visible;
-  --ap-icon-accent: var(--ap-color-brand-accent, currentColor);
 }
 
 /* The filled variant (survey row 65): the body fills with the icon color and

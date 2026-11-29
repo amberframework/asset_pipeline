@@ -100,16 +100,25 @@ describe UI::Icons::Generator do
     it "writes each role's shapes as Core Graphics calls" do
       sprite = UI::Icons::Sprite.parse(<<-SVG)
         <svg xmlns="http://www.w3.org/2000/svg"><defs>
-        <symbol id="ap-icon-sample" viewBox="0 0 24 24"><rect class="ap-i-body" x="4" y="5" width="16" height="14" rx="2.5"/><path class="ap-i-inner" d="M4 10h16"/><circle class="ap-i-dot" cx="15.5" cy="15" r="1.6"/></symbol>
+        <symbol id="ap-icon-sample" viewBox="0 0 24 24"><rect class="ap-i-body" pathLength="1" x="4" y="5" width="16" height="14" rx="2.5"/><path class="ap-i-inner" pathLength="1" d="M4 10h16"/><circle class="ap-i-dot" cx="15.5" cy="15" r="1.6"/></symbol>
         </defs></svg>
         SVG
       swift = UI::Icons::Generator.swift_source(sprite)
       swift.should contain(%(case sample = "sample"))
-      swift.should contain("body.addRoundedRect(in: CGRect(x: 4, y: 5, width: 16, height: 14), cornerWidth: 2.5, cornerHeight: 2.5)")
-      swift.should contain("inner.move(to: CGPoint(x: 4, y: 10))")
-      swift.should contain("inner.addLine(to: CGPoint(x: 20, y: 10))")
-      swift.should contain("dot.addEllipse(in: CGRect(x: 13.9, y: 13.4, width: 3.2, height: 3.2))")
-      swift.should contain("line: CGMutablePath()")
+      # The rounded rectangle starts where SVG starts it: the left end of the top edge.
+      swift.should contain("path.move(to: CGPoint(x: 6.5, y: 5))\n            path.addLine(to: CGPoint(x: 17.5, y: 5))")
+      swift.should contain("path.move(to: CGPoint(x: 4, y: 10))\n            path.addLine(to: CGPoint(x: 20, y: 10))")
+      # The circle starts at its rightmost point, as SVG does.
+      swift.should contain("path.move(to: CGPoint(x: 17.1, y: 15))")
+      roles = swift.scan(/role: \.(\w+)/).map { |match| match[1] }
+      roles.should eq(%w[body inner dot])
+    end
+
+    it "keeps the sprite's element order in each glyph" do
+      sprite = UI::Icons::Sprite.parse(<<-SVG)
+        <svg><symbol id="ap-icon-sample" viewBox="0 0 24 24"><circle class="ap-i-dot" cx="5" cy="5" r="1"/><path class="ap-i-line" pathLength="1" d="M1 1h2"/></symbol></svg>
+        SVG
+      UI::Icons::Generator.swift_source(sprite).scan(/role: \.(\w+)/).map { |match| match[1] }.should eq(%w[dot line])
     end
   end
 end
@@ -124,7 +133,7 @@ describe UI::Icons::Sprite do
 
     it "raises on an unknown role" do
       expect_raises(UI::Icons::SpriteError, /unknown drawing role/) do
-        UI::Icons::Sprite.parse(%(<svg><symbol id="ap-icon-x" viewBox="0 0 24 24"><path class="ap-i-glow" d="M1 1h2"/></symbol></svg>))
+        UI::Icons::Sprite.parse(%(<svg><symbol id="ap-icon-x" viewBox="0 0 24 24"><path class="ap-i-glow" pathLength="1" d="M1 1h2"/></symbol></svg>))
       end
     end
 
@@ -132,6 +141,29 @@ describe UI::Icons::Sprite do
       expect_raises(UI::Icons::SpriteError, /viewBox/) do
         UI::Icons::Sprite.parse(%(<svg><symbol id="ap-icon-x" viewBox="0 0 16 16"></symbol></svg>))
       end
+    end
+
+    it "raises on an attribute the generator does not draw" do
+      expect_raises(UI::Icons::SpriteError, /does not draw: transform/) do
+        UI::Icons::Sprite.parse(%(<svg><symbol id="ap-icon-x" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" transform="scale(2)" d="M1 1h2"/></symbol></svg>))
+      end
+    end
+
+    it "raises on a stroked element without pathLength 1" do
+      expect_raises(UI::Icons::SpriteError, /pathLength/) do
+        UI::Icons::Sprite.parse(%(<svg><symbol id="ap-icon-x" viewBox="0 0 24 24"><path class="ap-i-line" d="M1 1h2"/></symbol></svg>))
+      end
+    end
+
+    it "raises on a stroked path with more than one subpath" do
+      expect_raises(UI::Icons::SpriteError, /more than one subpath/) do
+        UI::Icons::Sprite.parse(%(<svg><symbol id="ap-icon-x" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M1 1h2M5 5h2"/></symbol></svg>))
+      end
+    end
+
+    it "skips the style block even when it holds a <" do
+      sprite = UI::Icons::Sprite.parse(%(<svg><style>.a{content:"<b>"}</style><symbol id="ap-icon-x" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M1 1h2"/></symbol></svg>))
+      sprite.list_of_icon_names.should eq(["x"])
     end
 
     it "raises on an unexpected tag" do

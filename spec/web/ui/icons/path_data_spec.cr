@@ -61,6 +61,49 @@ describe UI::Icons::PathData do
       end_point(curves.first).y.should be_close(20.7, 1e-6)
     end
 
+    it "places a quarter circle's control points on the standard handle" do
+      curve = UI::Icons::PathData.parse("M10 0a10 10 0 0 1 10 10")[1].as(UI::Icons::CurveTo)
+      handle = 10 * 4.0 / 3.0 * Math.tan(Math::PI / 8)
+      curve.first_control.x.should be_close(10 + handle, 1e-9)
+      curve.first_control.y.should be_close(0, 1e-9)
+      curve.second_control.x.should be_close(20, 1e-9)
+      curve.second_control.y.should be_close(10 - handle, 1e-9)
+    end
+
+    it "rotates an elliptical arc" do
+      # An ellipse 4 wide and 2 tall turned 90 degrees reaches 2 to the side.
+      curves = UI::Icons::PathData.parse("M0 0a4 2 90 0 1 0 8")[1..]
+      widest = curves.map { |segment| end_point(segment).x.abs }.max
+      widest.should be_close(2, 1e-6)
+      end_point(curves.last).should eq(point(0, 8))
+    end
+
+    it "scales up radii too small to reach the end point" do
+      curves = UI::Icons::PathData.parse("M0 0a1 1 0 0 1 10 0")[1..]
+      end_point(curves.last).should eq(point(10, 0))
+      # The radius grows to 5; with the sweep flag set the half circle passes
+      # through the point above the chord's middle (y grows downward).
+      end_point(curves.first).x.should be_close(5, 1e-6)
+      end_point(curves.first).y.should be_close(-5, 1e-6)
+    end
+
+    it "draws a line for an arc with a zero radius" do
+      segments = UI::Icons::PathData.parse("M1 1a0 3 0 0 1 4 4")
+      segments[1].should eq(UI::Icons::LineTo.new(point(5, 5)))
+    end
+
+    it "gives S after an arc no control point to mirror" do
+      segments = UI::Icons::PathData.parse("M0 0a5 5 0 0 1 5 5s5 5 5 0")
+      smooth = segments.last.as(UI::Icons::CurveTo)
+      smooth.first_control.should eq(point(5, 5))
+    end
+
+    it "raises on numbers after Z instead of looping" do
+      expect_raises(UI::Icons::PathDataError, /follows Z/) do
+        UI::Icons::PathData.parse("M0 0Z 5 5")
+      end
+    end
+
     it "reads packed arc flags" do
       packed = UI::Icons::PathData.parse("M10 14a4 4 0 005.7 0")
       spaced = UI::Icons::PathData.parse("M10 14a4 4 0 0 0 5.7 0")

@@ -12,7 +12,7 @@
   `APSKIconLayer`, and into the `UI::Icon::Glyph` enum, so
   `UI::Icon.named(:typo)` fails the build. The catalog page is
   `output/icons.html`; `scripts/icon_outline_check.rb` checks that web and
-  macOS outlines agree within 1 pt. See `docs/web-design-system/icons.md`.
+  macOS edges agree within 1 pt, in y-up and flipped hosts. See `docs/web-design-system/icons.md`.
 - **A state change patches the screen instead of rebuilding it.**
   `UI::MountedScreen` keeps a screen mounted on the AppKit or UIKit renderer;
   `update(view)` matches the new `UI::View` tree against the mounted one by

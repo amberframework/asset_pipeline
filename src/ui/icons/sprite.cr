@@ -5,6 +5,7 @@
 
 require "./errors"
 require "./path_data"
+require "../icon"
 
 module UI
   module Icons
@@ -79,7 +80,7 @@ module UI
     # sprite.list_of_symbols.size # => 60
     # ```
     class Sprite
-      ID_PREFIX = "ap-icon-"
+      ID_PREFIX = UI::Icon::SPRITE_ID_PREFIX
 
       # The sprite file inside this shard.
       SOURCE_PATH = File.expand_path("../../../public/icons/ap-icons.svg", __DIR__)
@@ -113,6 +114,14 @@ module UI
     private class SpriteScanner
       CONTAINER_TAGS = {"svg", "defs"}
 
+      # Every attribute an element may carry; anything else is an error, so
+      # nothing the browser would draw is silently left out of the Swift paths.
+      ALLOWED_ATTRIBUTES = {
+        "path"   => {"class", "pathLength", "d"},
+        "circle" => {"class", "pathLength", "cx", "cy", "r"},
+        "rect"   => {"class", "pathLength", "x", "y", "width", "height", "rx"},
+      }
+
       getter list_of_symbols = [] of SpriteSymbol
 
       @open_symbol_name : String? = nil
@@ -131,8 +140,10 @@ module UI
             next
           end
           tag_end = @svg_text.index('>', tag_start) || raise SpriteError.new("unclosed tag at #{tag_start}")
-          read_tag(@svg_text[(tag_start + 1)...tag_end])
+          # Move past the tag first, so a tag that skips its content (style)
+          # can move the position further.
           @position = tag_end + 1
+          read_tag(@svg_text[(tag_start + 1)...tag_end])
         end
         raise SpriteError.new("symbol #{@open_symbol_name} is never closed") if @open_symbol_name
       end
@@ -182,7 +193,18 @@ module UI
         symbol_name = @open_symbol_name || raise SpriteError.new("<#{tag_name}> outside a symbol")
         role_class = attributes["class"]? || raise SpriteError.new("<#{tag_name}> in #{symbol_name} has no role class")
         role = DrawingRole.from_css_class(role_class)
-        @open_symbol_elements << SpriteElement.new(shape_for(tag_name, attributes, symbol_name), role)
+        unknown = attributes.keys.reject { |key| ALLOWED_ATTRIBUTES[tag_name].includes?(key) }
+        unless unknown.empty?
+          raise SpriteError.new("<#{tag_name}> in #{symbol_name} has attributes the generator does not draw: #{unknown.join(", ")}")
+        end
+        if role.stroked? && attributes["pathLength"]? != "1"
+          raise SpriteError.new("stroked <#{tag_name}> in #{symbol_name} needs pathLength=\"1\" for draw-in")
+        end
+        shape = shape_for(tag_name, attributes, symbol_name)
+        if role.stroked? && shape.is_a?(PathShape) && shape.list_of_segments.count(&.is_a?(MoveTo)) > 1
+          raise SpriteError.new("stroked <path> in #{symbol_name} has more than one subpath; draw-in needs one element per subpath")
+        end
+        @open_symbol_elements << SpriteElement.new(shape, role)
       end
 
       private def shape_for(tag_name : String, attributes : Hash(String, String), symbol_name : String) : Shape

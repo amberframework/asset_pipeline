@@ -12,6 +12,7 @@
 # committed files against it.
 
 require "./sprite"
+require "./catalog_page"
 
 module UI
   module Icons
@@ -84,27 +85,42 @@ module UI
           io << <<-SWIFT
           }
 
-          /// One icon as Core Graphics paths on the 24-unit grid, y growing
-          /// downward as in the SVG sprite. Each path holds every element of
-          /// one drawing role; an icon without that role has an empty path.
-          public struct APSKIconGlyph {
+          /// How one element of an icon is painted; the same roles as the
+          /// sprite's `ap-i-*` classes.
+          public enum APSKIconRole: Sendable {
               /// Stroke only.
-              public let line: CGPath
+              case line
               /// Stroke; filled in the filled variant.
-              public let body: CGPath
+              case body
               /// Stroke drawn on a body; takes the on-fill color when filled.
-              public let inner: CGPath
+              case inner
               /// Accent fill plus stroke.
-              public let ring: CGPath
+              case ring
               /// Accent fill, no stroke.
-              public let dot: CGPath
+              case dot
               /// Fill in the inner color, no stroke.
-              public let innerDot: CGPath
+              case innerDot
               /// Stroke plus a fill that is always on.
-              public let solid: CGPath
+              case solid
+
+              /// Whether the element carries a stroke.
+              public var isStroked: Bool { self != .dot && self != .innerDot }
+          }
+
+          /// One element of an icon: a single subpath for every stroked role,
+          /// starting where the SVG element starts, so a draw-in matches the web.
+          public struct APSKIconElement {
+              public let role: APSKIconRole
+              public let path: CGPath
+          }
+
+          /// One icon as its elements in sprite paint order, on the 24-unit
+          /// grid with y growing downward as in the SVG sprite.
+          public struct APSKIconGlyph {
+              public let elements: [APSKIconElement]
 
               /// Whether the icon has a part that fills in for the filled variant.
-              public var hasFillableBody: Bool { !body.isEmpty || !solid.isEmpty }
+              public var hasFillableBody: Bool { elements.contains { $0.role == .body || $0.role == .solid } }
           }
 
           /// The asset_pipeline icon set, generated from `public/icons/ap-icons.svg`.
@@ -116,7 +132,7 @@ module UI
               /// The number of icons in the set.
               public static let count = #{sprite.list_of_symbols.size}
 
-              /// The paths for one icon.
+              /// The elements of one icon.
               public static func glyph(_ name: APSKIconName) -> APSKIconGlyph {
                   switch name {
 
@@ -131,53 +147,76 @@ module UI
         end
       end
 
+      # The quarter-circle handle length for cubic curves.
+      CIRCLE_HANDLE = 0.5522847498
+
       private def emit_swift_glyph(io : IO, symbol : SpriteSymbol) : Nil
         io << "\n    private static func " << swift_case_name(symbol.icon_name) << "() -> APSKIconGlyph {\n"
-        used_roles = DrawingRole.values.select do |role|
-          symbol.list_of_elements.any? { |element| element.drawing_role == role }
+        io << "        var elements: [APSKIconElement] = []\n"
+        symbol.list_of_elements.each do |element|
+          io << "        do {\n"
+          io << "            let path = CGMutablePath()\n"
+          segments_for(element.shape).each { |segment| emit_swift_segment(io, segment) }
+          io << "            elements.append(APSKIconElement(role: ." << swift_role_name(element.drawing_role) << ", path: path))\n"
+          io << "        }\n"
         end
-        used_roles.each do |role|
-          variable = swift_role_name(role)
-          io << "        let " << variable << " = CGMutablePath()\n"
-          symbol.list_of_elements.each do |element|
-            emit_swift_shape(io, variable, element.shape) if element.drawing_role == role
-          end
-        end
-        io << "        return APSKIconGlyph("
-        io << DrawingRole.values.map { |role|
-          label = swift_role_name(role)
-          used_roles.includes?(role) ? "#{label}: #{label}" : "#{label}: CGMutablePath()"
-        }.join(", ")
-        io << ")\n    }\n"
+        io << "        return APSKIconGlyph(elements: elements)\n    }\n"
       end
 
       private def swift_role_name(role : DrawingRole) : String
         role.inner_dot? ? "innerDot" : role.to_s.downcase
       end
 
-      private def emit_swift_shape(io : IO, variable : String, shape : Shape) : Nil
+      # Every shape as path segments that start where SVG starts drawing that
+      # element and run in the same direction: a circle at its rightmost
+      # point, a rounded rectangle at the left end of its top edge.
+      def segments_for(shape : Shape) : Array(Segment)
         if shape.is_a?(CircleShape)
-          diameter = shape.radius * 2
-          io << "        " << variable << ".addEllipse(in: CGRect(x: " << number_literal(shape.center.x - shape.radius)
-          io << ", y: " << number_literal(shape.center.y - shape.radius) << ", width: " << number_literal(diameter)
-          io << ", height: " << number_literal(diameter) << "))\n"
+          circle_segments(shape)
         elsif shape.is_a?(RectShape)
-          rect = "CGRect(x: #{number_literal(shape.origin.x)}, y: #{number_literal(shape.origin.y)}, " \
-                 "width: #{number_literal(shape.width)}, height: #{number_literal(shape.height)})"
-          if shape.corner_radius > 0
-            radius = number_literal(shape.corner_radius)
-            io << "        " << variable << ".addRoundedRect(in: " << rect << ", cornerWidth: " << radius
-            io << ", cornerHeight: " << radius << ")\n"
-          else
-            io << "        " << variable << ".addRect(" << rect << ")\n"
-          end
-        elsif shape.is_a?(PathShape)
-          shape.list_of_segments.each { |segment| emit_swift_segment(io, variable, segment) }
+          rect_segments(shape)
+        else
+          shape.list_of_segments
         end
       end
 
-      private def emit_swift_segment(io : IO, variable : String, segment : Segment) : Nil
-        io << "        " << variable
+      private def circle_segments(circle : CircleShape) : Array(Segment)
+        center_x = circle.center.x
+        center_y = circle.center.y
+        radius = circle.radius
+        handle = radius * CIRCLE_HANDLE
+        list_of_segments = [MoveTo.new(Point.new(center_x + radius, center_y))] of Segment
+        # Quarter arcs with increasing angle (clockwise on the y-down grid).
+        list_of_segments << CurveTo.new(Point.new(center_x + radius, center_y + handle), Point.new(center_x + handle, center_y + radius), Point.new(center_x, center_y + radius))
+        list_of_segments << CurveTo.new(Point.new(center_x - handle, center_y + radius), Point.new(center_x - radius, center_y + handle), Point.new(center_x - radius, center_y))
+        list_of_segments << CurveTo.new(Point.new(center_x - radius, center_y - handle), Point.new(center_x - handle, center_y - radius), Point.new(center_x, center_y - radius))
+        list_of_segments << CurveTo.new(Point.new(center_x + handle, center_y - radius), Point.new(center_x + radius, center_y - handle), Point.new(center_x + radius, center_y))
+        list_of_segments << ClosePath.new
+        list_of_segments
+      end
+
+      private def rect_segments(rect : RectShape) : Array(Segment)
+        left = rect.origin.x
+        top = rect.origin.y
+        right = left + rect.width
+        bottom = top + rect.height
+        radius = {rect.corner_radius, rect.width / 2, rect.height / 2}.min
+        handle = radius * CIRCLE_HANDLE
+        list_of_segments = [MoveTo.new(Point.new(left + radius, top))] of Segment
+        list_of_segments << LineTo.new(Point.new(right - radius, top))
+        list_of_segments << CurveTo.new(Point.new(right - radius + handle, top), Point.new(right, top + radius - handle), Point.new(right, top + radius)) if radius > 0
+        list_of_segments << LineTo.new(Point.new(right, bottom - radius))
+        list_of_segments << CurveTo.new(Point.new(right, bottom - radius + handle), Point.new(right - radius + handle, bottom), Point.new(right - radius, bottom)) if radius > 0
+        list_of_segments << LineTo.new(Point.new(left + radius, bottom))
+        list_of_segments << CurveTo.new(Point.new(left + radius - handle, bottom), Point.new(left, bottom - radius + handle), Point.new(left, bottom - radius)) if radius > 0
+        list_of_segments << LineTo.new(Point.new(left, top + radius))
+        list_of_segments << CurveTo.new(Point.new(left, top + radius - handle), Point.new(left + radius - handle, top), Point.new(left + radius, top)) if radius > 0
+        list_of_segments << ClosePath.new
+        list_of_segments
+      end
+
+      private def emit_swift_segment(io : IO, segment : Segment) : Nil
+        io << "            path"
         if segment.is_a?(MoveTo)
           io << ".move(to: " << swift_point(segment.to) << ")\n"
         elsif segment.is_a?(LineTo)
@@ -222,5 +261,3 @@ module UI
     end
   end
 end
-
-require "./catalog_page"

@@ -6,6 +6,9 @@ private EMOJI_RANGES = [
   0x1F000..0x1FAFF, # pictographs, emoticons, transport, symbols and extended-A
   0x2600..0x27BF,   # miscellaneous symbols and dingbats
   0x2B00..0x2BFF,   # arrows and stars used as emoji
+  0x231A..0x231B,   # watch and hourglass
+  0x23E9..0x23FA,   # media controls and clocks
+  0x25AA..0x25FE,   # squares and triangles shown as emoji
   0xFE0F..0xFE0F,   # the emoji presentation selector
 ]
 

@@ -54,7 +54,7 @@ module UI
       end
 
       # Reads the whole path text, command by command.
-      def segments_in_absolute_coordinates : Array(Segment)
+      def segments_in_absolute_coordinates : Array(Segment) # :nodoc:
         command : Char? = nil
         loop do
           skip_separators
@@ -66,12 +66,18 @@ module UI
           end
           current_command = command
           unless current_command
-            raise PathDataError.new("path data must start with a command: #{@path_text.inspect}")
+            message = @list_of_segments.empty? ? "path data must start with a command" : "a number follows Z without a command"
+            raise PathDataError.new("#{message}: #{@path_text.inspect}")
           end
           read_command(current_command)
-          # After a move, further coordinate pairs are implicit line-tos.
-          command = 'L' if current_command == 'M'
-          command = 'l' if current_command == 'm'
+          # After a move, further coordinate pairs are implicit line-tos;
+          # Z takes no numbers, so the next pair needs its own command.
+          command = case current_command
+                    when 'M'      then 'L'
+                    when 'm'      then 'l'
+                    when 'Z', 'z' then nil
+                    else               current_command
+                    end
         end
         @list_of_segments
       end
@@ -143,8 +149,10 @@ module UI
         large_arc = read_flag
         sweep = read_flag
         to = read_point(relative)
-        ArcToCurves.new(@current, to, radius_x, radius_y, rotation_degrees, large_arc, sweep)
-          .list_of_segments.each { |segment| add segment }
+        ArcConversion.cubic_segments(@current, to, radius_x, radius_y, rotation_degrees, large_arc, sweep)
+          .each { |segment| add segment }
+        # S after an arc has no control point to mirror.
+        @last_cubic_control = nil
       end
 
       private def read_point(relative : Bool) : Point
@@ -201,16 +209,16 @@ module UI
 
     # Converts one SVG elliptical arc into cubic curves (SVG 1.1 appendix
     # F.6), splitting it into pieces of at most 90 degrees.
-    struct ArcToCurves
-      getter list_of_segments = [] of Segment
+    module ArcConversion
+      extend self
 
-      def initialize(from : Point, to : Point, radius_x : Float64, radius_y : Float64,
-                     rotation_degrees : Float64, large_arc : Bool, sweep : Bool)
-        if radius_x == 0 || radius_y == 0
-          @list_of_segments << LineTo.new(to)
-          return
-        end
-        return if from == to
+      # The cubic curves (or one line, for a zero radius) that draw the arc
+      # from *from* to *to*.
+      def cubic_segments(from : Point, to : Point, radius_x : Float64, radius_y : Float64,
+                         rotation_degrees : Float64, large_arc : Bool, sweep : Bool) : Array(Segment)
+        list_of_segments = [] of Segment
+        return [LineTo.new(to)] of Segment if radius_x == 0 || radius_y == 0
+        return list_of_segments if from == to
 
         phi = rotation_degrees * Math::PI / 180
         cos_phi = Math.cos(phi)
@@ -269,9 +277,10 @@ module UI
             cos_b + handle * sin_b, sin_b - handle * cos_b)
           # The last piece ends exactly on the arc's end point.
           end_point = index == piece_count - 1 ? to : ellipse_point(center_x, center_y, radius_x, radius_y, cos_phi, sin_phi, cos_b, sin_b)
-          @list_of_segments << CurveTo.new(first, second, end_point)
+          list_of_segments << CurveTo.new(first, second, end_point)
           angle = next_angle
         end
+        list_of_segments
       end
 
       private def ellipse_point(center_x : Float64, center_y : Float64, radius_x : Float64, radius_y : Float64,
