@@ -95,7 +95,10 @@ class CheckTapLatencyForOpenBranches
   # so no other process of the user matches all three.
   SANDBOX_FILTER_NONE = 0
   LANE_PROFILE_SIGNATURE = { "lsopen" => 1, "process-exec*" => 0, "mach-register" => 0 }.freeze
-  SWEEP_ROUNDS = 5
+  SWEEP_QUIET_SECONDS = 2.0
+  SWEEP_LIMIT_SECONDS = 30
+  SWEEP_RECHECK_ROUNDS = 50
+  PID_BUFFER_COUNT = 16_384
   # A lane run without cluster-pool gets an hour; through it, the pool's own
   # 2-hour wait and 45-minute limit plus ten minutes.
   LANE_DEADLINE_SECONDS = 3600
@@ -122,7 +125,6 @@ class CheckTapLatencyForOpenBranches
     @runs_dir = File.join(@work_dir, "runs")
     @lanes_dir = File.join(@work_dir, "lanes")
     @profiles_dir = File.join(@work_dir, "profiles")
-    @sweep_marker = File.join(@work_dir, "lane_started_at")
   end
 
   def perform
@@ -248,7 +250,6 @@ class CheckTapLatencyForOpenBranches
   end
 
   def sandboxed(*command)
-    mark_lane_start
     Open3.capture2e("/usr/bin/sandbox-exec", "-f", @sandbox_profile, *command)
   end
 
@@ -310,17 +311,16 @@ class CheckTapLatencyForOpenBranches
   end
 
   # A process the lane starts in the background outlives sandbox-exec; the
-  # sweep must find it and kill it. A fork chain whose members live a few
-  # milliseconds outruns any listing, so the lane's process group is stopped
-  # and killed as a whole: the chain's file must stop growing.
+  # sweep must find it and kill it. So must a fork chain that leaves the
+  # lane's session (setsid) and whose members live about a millisecond: its
+  # file must stop growing.
   def prove_sweep_kills_leftovers
     sandboxed("/bin/sh", "-c", "/usr/bin/nohup /bin/sleep 600 >/dev/null 2>&1 &")
     killed = sweep_lane_processes
     raise CheckRefused, "the sweep missed the canary process the lane left behind; refusing to run branch code" if killed.empty?
     chain = File.join(@lane_tmp, "chain.pl")
     grows = File.join(@lane_tmp, "chain-alive")
-    File.write(chain, "$SIG{CHLD} = 'IGNORE';\nfor (1..20000) {\n  exit 0 if fork;\n  if (open(my $f, '>>', $ARGV[0])) { print $f 'x'; close $f }\n  select(undef, undef, undef, 0.005);\n}\n")
-    mark_lane_start
+    File.write(chain, "use POSIX ();\n$SIG{CHLD} = 'IGNORE';\nexit 0 if fork;\nPOSIX::setsid();\nfor (1..200000) {\n  exit 0 if fork;\n  if (open(my $f, '>>', $ARGV[0])) { print $f 'x'; close $f }\n  select(undef, undef, undef, 0.001);\n}\n")
     capture_lane({ "PATH" => "/usr/bin:/bin" }, ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/bin/sh", "-c",
                                                  "/usr/bin/perl #{chain} #{grows} >/dev/null 2>&1 & /bin/sleep 1"], 60)
     size = File.exist?(grows) ? File.size(grows) : 0
@@ -358,49 +358,63 @@ class CheckTapLatencyForOpenBranches
     LANE_PROFILE_SIGNATURE.all? { |operation, answer| sandbox_check_function.call(pid, operation, SANDBOX_FILTER_NONE) == answer }
   end
 
-  # Written before anything runs in the sandbox and removed by a clean sweep,
-  # so a pass that died still sweeps what its lane left behind.
-  def mark_lane_start
-    File.write(@sweep_marker, Time.now.to_i.to_s) unless File.exist?(@sweep_marker)
+  def list_all_pids_function
+    @list_all_pids_function ||= Fiddle::Function.new(Fiddle::Handle::DEFAULT["proc_listallpids"],
+                                                     [Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
   end
 
-  # Kills every process of this user that runs in the lane profile and
-  # started after the first unswept sandboxed command. Returns the pids it
-  # killed, and refuses to go on when one survives.
+  # Every pid on the Mac, from libproc in this process (no ps child).
+  def list_all_pids
+    @pid_buffer ||= Fiddle::Pointer.malloc(PID_BUFFER_COUNT * 4)
+    count = list_all_pids_function.call(@pid_buffer, PID_BUFFER_COUNT * 4)
+    raise CheckRefused, "proc_listallpids failed" if count <= 0
+    @pid_buffer.to_str([count, PID_BUFFER_COUNT].min * 4).unpack("l*")
+  end
+
+  # Stops and then kills every process of this user that runs in a lane
+  # profile, from any run. A fork chain can outrun a ps listing, so the scan
+  # runs in this process: it lists every pid, checks each pid it has not
+  # seen with sandbox_check, stops a match at once (a stopped process cannot
+  # fork), and keeps scanning until SWEEP_QUIET_SECONDS pass with no match.
+  # Every pid is checked again every SWEEP_RECHECK_ROUNDS rounds, so a reused
+  # pid is not skipped. Returns the pids it killed, and refuses to go on when
+  # matches keep appearing past SWEEP_LIMIT_SECONDS.
   def sweep_lane_processes
-    return [] unless File.exist?(@sweep_marker)
-    since = Time.at(File.read(@sweep_marker).to_i - 1)
-    killed = []
-    SWEEP_ROUNDS.times do
-      found = lane_processes_since(since)
-      break if found.empty?
-      # Stop them all first, so a fork chain cannot replace a killed member
-      # between two kills.
-      %w[STOP KILL].each do |signal|
-        found.each do |pid|
-          begin
-            Process.kill(signal, pid)
-            killed << pid
-          rescue Errno::ESRCH
-            next
-          end
-        end
+    stopped = {}
+    checked = {}
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    last_match = started
+    round = 0
+    loop do
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      break if now - last_match >= SWEEP_QUIET_SECONDS
+      if now - started > SWEEP_LIMIT_SECONDS
+        stopped.each_key { |pid| signal_quietly("KILL", pid) }
+        raise CheckRefused, "processes left by the lane kept appearing for #{SWEEP_LIMIT_SECONDS} s; refusing to run branch code"
       end
-      sleep 0.5
+      round += 1
+      list_all_pids.each do |pid|
+        next if pid <= 1 || pid == Process.pid || stopped[pid]
+        next if checked[pid] && (round % SWEEP_RECHECK_ROUNDS).nonzero?
+        checked[pid] = true
+        next unless in_lane_sandbox?(pid)
+        next unless signal_quietly("STOP", pid)
+        stopped[pid] = true
+        last_match = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
     end
-    remaining = lane_processes_since(since)
-    raise CheckRefused, "processes #{remaining.join(", ")} left by the lane survived the sweep; refusing to run branch code" unless remaining.empty?
-    File.delete(@sweep_marker)
-    log("swept #{killed.uniq.size} process(es) left in the lane sandbox") unless killed.empty?
-    killed.uniq
+    stopped.each_key { |pid| signal_quietly("KILL", pid) }
+    log("swept #{stopped.size} process(es) left in the lane sandbox") unless stopped.empty?
+    stopped.keys
   end
 
-  def lane_processes_since(since)
-    output, status = Open3.capture2("/bin/ps", "-axo", "pid=,uid=,lstart=")
-    raise CheckRefused, "ps failed" unless status.success?
-    output.lines.map(&:split).select do |pid, uid, *started|
-      uid.to_i == Process.uid && pid.to_i != Process.pid && Time.parse(started.join(" ")) >= since && in_lane_sandbox?(pid.to_i)
-    end.map { |pid, _uid| pid.to_i }
+  # True when the signal was delivered; another user's process or one that
+  # is gone is left alone.
+  def signal_quietly(signal, pid)
+    Process.kill(signal, pid)
+    true
+  rescue Errno::ESRCH, Errno::EPERM
+    false
   end
 
   # A program started through LaunchServices runs outside the sandbox, so a
@@ -443,7 +457,6 @@ class CheckTapLatencyForOpenBranches
     raise CheckRefused, "the lane sandbox can connect to a Unix socket; refusing to run branch code" if status.success?
     agent_sockets = Dir.glob("/private/tmp/com.apple.launchd.*/Listeners") + [ENV["SSH_AUTH_SOCK"]].compact
     agent_sockets.uniq.each do |agent_socket|
-      mark_lane_start
       _output, status = Open3.capture2e({ "SSH_AUTH_SOCK" => agent_socket }, "/usr/bin/sandbox-exec", "-f", @sandbox_profile,
                                         "/usr/bin/ssh-add", "-l")
       raise CheckRefused, "the lane sandbox can reach the ssh agent at #{agent_socket}; refusing to run branch code" unless status.exitstatus == 2
@@ -732,7 +745,6 @@ class CheckTapLatencyForOpenBranches
   def run_lane(sha)
     log_path = File.join(@log_dir, "#{sha}.lane.log")
     sweep_lane_processes
-    mark_lane_start
     command = lane_command(sha)
     output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds)
     File.write(log_path, output)
