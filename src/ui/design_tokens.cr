@@ -663,7 +663,18 @@ module UI
       stagger_step_ms : Int32,
       # With Reduce Motion on, every move, scale and spring becomes a
       # cross-fade of this length (spec section 1.6).
-      duration_reduced_motion_ms : Int32
+      duration_reduced_motion_ms : Int32,
+      # One turn of a loading spinner, such as the dot ring. A spinner keeps
+      # turning under Reduce Motion, because it carries meaning.
+      loop_spin_ms : Int32,
+      # One sweep of the skeleton placeholder shimmer.
+      loop_shimmer_ms : Int32,
+      # One ring of a pulsing status dot.
+      loop_pulse_ms : Int32,
+      # One pass of the flowing gradient in a thinking bar.
+      loop_flow_ms : Int32,
+      # The time a marquee strip takes to move 100 points (its speed).
+      marquee_pace_ms : Int32
 
     record Breakpoints,
       sm : Float64,
@@ -793,6 +804,11 @@ module UI
           when "hold_success_ms"            then @motion.hold_success_ms
           when "stagger_step_ms"            then @motion.stagger_step_ms
           when "duration_reduced_motion_ms" then @motion.duration_reduced_motion_ms
+          when "loop_spin_ms"               then @motion.loop_spin_ms
+          when "loop_shimmer_ms"            then @motion.loop_shimmer_ms
+          when "loop_pulse_ms"              then @motion.loop_pulse_ms
+          when "loop_flow_ms"               then @motion.loop_flow_ms
+          when "marquee_pace_ms"            then @motion.marquee_pace_ms
           when "ease_standard"              then @motion.ease_standard.to_css
           when "ease_out"                   then @motion.ease_out.to_css
           when "ease_in"                    then @motion.ease_in.to_css
@@ -1182,6 +1198,13 @@ module UI
           spring_interactive: Spring.new(response_seconds: 0.15, damping_fraction: 0.86),
           stagger_step_ms: 30,
           duration_reduced_motion_ms: 100,
+          # Busy-indicator loops (BUILD_PLAN C4), from the survey videos.
+          loop_spin_ms: 1000,
+          loop_shimmer_ms: 1200,
+          loop_pulse_ms: 1800,
+          loop_flow_ms: 2000,
+          # 40 points a second.
+          marquee_pace_ms: 2500,
         )
       end
 

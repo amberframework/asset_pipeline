@@ -278,6 +278,11 @@ module UI
         yield "holdSuccess", scale.hold_success_ms
         yield "staggerStep", scale.stagger_step_ms
         yield "durationReducedMotion", scale.duration_reduced_motion_ms
+        yield "loopSpin", scale.loop_spin_ms
+        yield "loopShimmer", scale.loop_shimmer_ms
+        yield "loopPulse", scale.loop_pulse_ms
+        yield "loopFlow", scale.loop_flow_ms
+        yield "marqueePace", scale.marquee_pace_ms
       end
 
       private def each_curve(scale : MotionScale, & : String, CubicBezier ->) : Nil

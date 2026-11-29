@@ -138,6 +138,11 @@ public enum AssetPipelineTokens {
         public static let holdSuccess: Double = 1.000
         public static let staggerStep: Double = 0.030
         public static let durationReducedMotion: Double = 0.100
+        public static let loopSpin: Double = 1.000
+        public static let loopShimmer: Double = 1.200
+        public static let loopPulse: Double = 1.800
+        public static let loopFlow: Double = 2.000
+        public static let marqueePace: Double = 2.500
         // easeStandard CSS: cubic-bezier(0.25, 0.1, 0.25, 1)
         @available(macOS 14.0, iOS 17.0, *)
         public static var easeStandard: UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0.25, y: 0.1), endControlPoint: UnitPoint(x: 0.25, y: 1)) }

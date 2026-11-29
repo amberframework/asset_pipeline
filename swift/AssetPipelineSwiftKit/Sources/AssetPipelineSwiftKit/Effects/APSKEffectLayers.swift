@@ -80,6 +80,11 @@ public final class APSKEffectLayerFollower {
     private var observation: NSKeyValueObservation?
     private var followers: [CALayer] = []
 
+    /// Called with the host's bounds after each follower is placed: once
+    /// when the first follower is added, then each time the host is laid
+    /// out again. An effect lays out layers that are not full-size here.
+    public var onResize: ((CGRect) -> Void)?
+
     public init() {}
 
     deinit {
@@ -92,6 +97,7 @@ public final class APSKEffectLayerFollower {
         followers.append(follower)
         host.addSublayer(follower)
         follower.frame = host.bounds
+        onResize?(host.bounds)
         if observation == nil {
             observation = host.observe(\.bounds, options: [.new]) { [weak self] observedHost, _ in
                 self?.matchFrames(to: observedHost.bounds)
@@ -115,6 +121,7 @@ public final class APSKEffectLayerFollower {
         for follower in followers {
             follower.frame = bounds
         }
+        onResize?(bounds)
         CATransaction.commit()
     }
 }

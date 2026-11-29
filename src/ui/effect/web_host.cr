@@ -13,14 +13,21 @@ module UI
       # carries in `data-ap-effect` stay first; a name is written once.
       def self.apply_effects(element : Components::Elements::HTMLElement, view : UI::View) : Nil
         return unless view.has_effects?
+        view.each_effect { |effect| apply_effect(element, effect) }
+      end
 
+      # Writes one *effect* onto *element*. A view drawn from several
+      # elements (a status dot beside its label) uses it to put an effect on
+      # the element it belongs to.
+      def self.apply_effect(element : Components::Elements::HTMLElement, effect : UI::Effect) : Nil
+        attributes = effect.web_attributes
         list_of_effect_names = (element["data-ap-effect"] || "").split(' ', remove_empty: true)
-        view.each_effect do |effect|
-          attributes = effect.web_attributes
-          list_of_effect_names << attributes.effect_name unless list_of_effect_names.includes?(attributes.effect_name)
-          attributes.list_of_custom_properties.each do |custom_property|
-            element.add_style(custom_property.to_css)
-          end
+        list_of_effect_names << attributes.effect_name unless list_of_effect_names.includes?(attributes.effect_name)
+        attributes.list_of_custom_properties.each do |custom_property|
+          element.add_style(custom_property.to_css)
+        end
+        attributes.list_of_data_attributes.each do |data_attribute|
+          element.set_attribute(data_attribute.attribute_name, data_attribute.attribute_value)
         end
         element.set_attribute("data-ap-effect", list_of_effect_names.join(' '))
       end
