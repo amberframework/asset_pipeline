@@ -270,6 +270,11 @@ void *probe_create_window(double w, double h) {
                                         backing:NSBackingStoreBuffered defer:NO];
   [g_win setTitle:@"latency-probe"];
   [g_win setReleasedWhenClosed:NO];
+  // The same full-screen content limits the app host sets (see
+  // ap_app_host_set_full_screen_limits in src/ui/native/app_host.m), so the
+  // probe window lays out the way an app window does.
+  [g_win setMinFullScreenContentSize:NSMakeSize(200, 150)];
+  [g_win setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
   [g_win makeKeyAndOrderFront:nil];
   [app activateIgnoringOtherApps:YES];
   return (__bridge void *)g_win;

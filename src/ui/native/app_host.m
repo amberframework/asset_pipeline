@@ -247,6 +247,17 @@ static NSMenu *ap_app_host_main_menu(NSString *title) {
 
 // Centers the root view in the window's content view, at most its width
 // less a 20-point margin each side.
+// A window with no full-screen content limits of its own re-solves every
+// constraint in the window (NSWindow _doUpdateTilingConstraintsImmediately)
+// whenever a view's size changes, about 13 ms on a 40-row screen, in a second
+// pass after the frame that showed the change. Explicit limits remove that
+// pass. These limits are wide enough that full screen and tiling still work
+// at any display size (phase 2 measurements, view-layer/phase2-evidence).
+static void ap_app_host_set_full_screen_limits(NSWindow *window) {
+    [window setMinFullScreenContentSize:NSMakeSize(200, 150)];
+    [window setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
+}
+
 static void ap_app_host_pin_root(NSView *root, NSView *content) {
     [root setTranslatesAutoresizingMaskIntoConstraints:NO];
     [NSLayoutConstraint activateConstraints:@[
@@ -315,6 +326,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
                                                backing:NSBackingStoreBuffered
                                                  defer:NO];
         [window setReleasedWhenClosed:NO];
+        ap_app_host_set_full_screen_limits(window);
         [window setTitle:window_title];
     
         // The window paints its own background (windowBackgroundColor), which
