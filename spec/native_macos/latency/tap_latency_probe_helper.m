@@ -15,8 +15,10 @@
 //     it and the time AppKit dispatched it on the main thread,
 //   * the first time the pressed pixels of the target view differ from rest
 //     (rest is read at mouse-down dispatch, so it is the look just before the press),
-//   * for action rows: the first pass after mouse-up whose target pixels
-//     differ from both its rest and its pressed look (the busy look), and
+//   * for action rows: the first pass after mouse-up in which the target's
+//     label ink (pixels that stand out from the bezel: the label's text) has
+//     fallen under 40% of its rest amount, which is the busy look (a spinner
+//     in place of the label; the release animation keeps the text), and
 //     the first pass after mouse-up whose result label pixels changed,
 //   * marks written by Crystal (action start/end, rerender start/end, GC).
 //
@@ -69,7 +71,7 @@ static int g_pixel_watch = 0;     // 1 = watching for the pressed pixels
 static double g_rest_luma = -1;
 
 // A coarse picture of a view: mean luma of each cell of an 8 x 4 grid. The
-// busy look is told apart from rest and pressed by its largest cell change.
+// result label's change is its largest cell change.
 #define FP_COLS 8
 #define FP_ROWS 4
 #define FP_CELLS (FP_COLS * FP_ROWS)
@@ -78,17 +80,53 @@ typedef struct { int valid; double cell[FP_CELLS]; } Fingerprint;
 static int g_watch_busy = 0;      // 1 = this row looks for the busy look
 static int g_busy_watch = 0;      // watching from mouse-up for the busy look
 static int g_result_watch = 0;    // watching from mouse-up for the result label to change
-static Fingerprint g_rest_fp, g_pressed_fp, g_result_rest_fp;
+static Fingerprint g_result_rest_fp;
+static long g_rest_ink = 0;
+#define BUSY_INK_FRACTION 0.4
+#define INK_CONTRAST 48
+
+// The pixels of a view as its layer tree draws them right now (premultiplied
+// RGBA, one byte each, backing-scale size). Rendering the view's layer
+// costs about a millisecond; the view's cacheDisplayInRect rebuilt the
+// layer tree after every subview change (the spinner going in or out) and
+// took 20 to 30 ms on the main thread, a stall the probe itself caused.
+typedef struct { unsigned char *data; NSInteger width, height, bytes_per_row; } ViewPixels;
+
+static ViewPixels view_pixels(NSView *v) {
+  ViewPixels px = {0};
+  CALayer *layer = [v layer];
+  if (!layer) return px;
+  CGFloat scale = [[v window] backingScaleFactor];
+  if (scale <= 0) scale = 1;
+  NSRect b = [v bounds];
+  px.width = (NSInteger)ceil(b.size.width * scale);
+  px.height = (NSInteger)ceil(b.size.height * scale);
+  if (px.width <= 0 || px.height <= 0) return px;
+  px.bytes_per_row = px.width * 4;
+  static unsigned char *buffer = NULL; static size_t capacity = 0;
+  size_t needed = (size_t)(px.bytes_per_row * px.height);
+  if (needed > capacity) { free(buffer); buffer = malloc(needed); capacity = needed; }
+  memset(buffer, 0, needed);
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGContextRef context = CGBitmapContextCreate(buffer, px.width, px.height, 8, px.bytes_per_row, space,
+                                               kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+  CGColorSpaceRelease(space);
+  if (!context) return px;
+  CGContextScaleCTM(context, scale, scale);
+  if (![v isFlipped]) {} // the layer's own geometry already matches its view
+  [layer renderInContext:context];
+  CGContextRelease(context);
+  px.data = buffer;
+  return px;
+}
 
 static double view_luma(NSView *v) {
   if (!v) return -1;
-  NSRect b = [v bounds];
-  NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:b];
-  if (!rep) return -1;
-  [v cacheDisplayInRect:b toBitmapImageRep:rep];
-  unsigned char *d = [rep bitmapData];
-  NSInteger bpr = [rep bytesPerRow], w = [rep pixelsWide], h = [rep pixelsHigh];
-  NSInteger spp = [rep samplesPerPixel];
+  ViewPixels px = view_pixels(v);
+  if (!px.data) return -1;
+  unsigned char *d = px.data;
+  NSInteger bpr = px.bytes_per_row, w = px.width, h = px.height;
+  NSInteger spp = 4;
   double sum = 0; long cnt = 0;
   for (NSInteger y = 0; y < h; y += 2)
     for (NSInteger x = 0; x < w; x += 2) {
@@ -101,13 +139,11 @@ static double view_luma(NSView *v) {
 static Fingerprint view_fingerprint(NSView *v) {
   Fingerprint fp = {0};
   if (!v) return fp;
-  NSRect b = [v bounds];
-  NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:b];
-  if (!rep) return fp;
-  [v cacheDisplayInRect:b toBitmapImageRep:rep];
-  unsigned char *d = [rep bitmapData];
-  NSInteger bpr = [rep bytesPerRow], w = [rep pixelsWide], h = [rep pixelsHigh];
-  NSInteger spp = [rep samplesPerPixel];
+  ViewPixels px = view_pixels(v);
+  if (!px.data) return fp;
+  unsigned char *d = px.data;
+  NSInteger bpr = px.bytes_per_row, w = px.width, h = px.height;
+  NSInteger spp = 4;
   if (w < FP_COLS || h < FP_ROWS) return fp;
   double sum[FP_CELLS] = {0}; long cnt[FP_CELLS] = {0};
   for (NSInteger y = 0; y < h; y += 2)
@@ -119,6 +155,29 @@ static Fingerprint view_fingerprint(NSView *v) {
   for (int i = 0; i < FP_CELLS; i++) fp.cell[i] = cnt[i] ? sum[i] / cnt[i] : 0;
   fp.valid = 1;
   return fp;
+}
+
+// Label ink: the pixels whose luma stands more than INK_CONTRAST from the
+// view's median luma (the bezel), so light text on a dark bezel and dark
+// text on a light one both count.
+static long label_ink(NSView *v) {
+  if (!v) return 0;
+  ViewPixels px = view_pixels(v);
+  if (!px.data) return 0;
+  unsigned char *d = px.data;
+  NSInteger bpr = px.bytes_per_row, w = px.width, h = px.height;
+  NSInteger spp = 4;
+  long histogram[256] = {0}; long total = 0;
+  for (NSInteger y = 0; y < h; y++)
+    for (NSInteger x = 0; x < w; x++) {
+      unsigned char *p = d + y * bpr + x * spp;
+      histogram[(int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2])]++; total++;
+    }
+  long seen = 0; int median = 0;
+  for (; median < 256; median++) { seen += histogram[median]; if (seen * 2 >= total) break; }
+  long ink = 0;
+  for (int l = 0; l < 256; l++) if (abs(l - median) > INK_CONTRAST) ink += histogram[l];
+  return ink;
 }
 
 static double fingerprint_distance(Fingerprint a, Fingerprint b) {
@@ -150,19 +209,27 @@ void probe_capture_tap(const char *dir, int tap_number) {
   g_capture_tap = tap_number;
 }
 
-static void capture_frame(uint64_t now) {
-  NSView *content = [g_win contentView];
-  NSRect region = [g_target convertRect:[g_target bounds] toView:content];
-  if (g_result_target) region = NSUnionRect(region, [g_result_target convertRect:[g_result_target bounds] toView:content]);
-  region = NSIntersectionRect(NSInsetRect(region, -24, -16), [content bounds]);
-  NSBitmapImageRep *rep = [content bitmapImageRepForCachingDisplayInRect:region];
-  if (!rep) return;
-  [content cacheDisplayInRect:region toBitmapImageRep:rep];
+// The button and the result label are written as two PNGs per frame (what
+// the watches read), put side by side afterward.
+static void write_view_png(NSView *view, NSString *name) {
+  if (!view) return;
+  ViewPixels px = view_pixels(view);
+  if (!px.data) return;
+  NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:px.width pixelsHigh:px.height
+    bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+    bytesPerRow:px.bytes_per_row bitsPerPixel:32];
+  memcpy([rep bitmapData], px.data, (size_t)(px.bytes_per_row * px.height));
   NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   NSString *dir = [NSString stringWithUTF8String:g_capture_dir];
-  [png writeToFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"frame_%04d.png", g_capture_frame]] atomically:NO];
+  [png writeToFile:[dir stringByAppendingPathComponent:name] atomically:NO];
+}
+
+static void capture_frame(uint64_t now) {
+  write_view_png(g_target, [NSString stringWithFormat:@"button_%04d.png", g_capture_frame]);
+  write_view_png(g_result_target, [NSString stringWithFormat:@"result_%04d.png", g_capture_frame]);
+  NSString *dir = [NSString stringWithUTF8String:g_capture_dir];
   FILE *list = fopen([[dir stringByAppendingPathComponent:@"frames.txt"] fileSystemRepresentation], "a");
-  if (list) { fprintf(list, "frame_%04d.png %.1f\n", g_capture_frame, (now - g_capture_start) / 1e6); fclose(list); }
+  if (list) { fprintf(list, "%04d %.1f\n", g_capture_frame, (now - g_capture_start) / 1e6); fclose(list); }
   g_capture_frame++;
 }
 
@@ -175,15 +242,12 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       double l = view_luma(g_target);
       if (g_pixel_watch == 1 && fabs(l - g_rest_luma) > 1.0) {
         probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
-        if (g_watch_busy) g_pressed_fp = view_fingerprint(g_target);
       }
     }
     if (g_busy_watch && g_target) {
-      Fingerprint now = view_fingerprint(g_target);
-      double from_rest = fingerprint_distance(now, g_rest_fp);
-      double from_pressed = g_pressed_fp.valid ? fingerprint_distance(now, g_pressed_fp) : from_rest;
-      if (from_rest > FP_THRESHOLD && from_pressed > FP_THRESHOLD) {
-        probe_mark(K_BUSY_PIXELS, (int64_t)(from_rest * 1000)); g_busy_watch = 0;
+      long ink = label_ink(g_target);
+      if (g_rest_ink > 0 && ink < (long)(g_rest_ink * BUSY_INK_FRACTION)) {
+        probe_mark(K_BUSY_PIXELS, ink); g_busy_watch = 0;
       }
     }
     if (g_capturing) {
@@ -348,7 +412,7 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
           capture_frame(g_capture_start);
         }
         g_rest_luma = view_luma(g_target); g_pixel_watch = 1;
-        if (g_watch_busy) { g_rest_fp = view_fingerprint(g_target); g_pressed_fp.valid = 0; g_busy_watch = 0; }
+        if (g_watch_busy) { g_rest_ink = label_ink(g_target); g_busy_watch = 0; }
       } else {
         g_pixel_watch = 0;
         if (g_watch_busy) {

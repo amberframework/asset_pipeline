@@ -13,7 +13,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | File | What it is |
 |---|---|
 | `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer`, rebuilding the whole tree on each tap the way the sample hosts do. In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
-| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button pixels differ from both its rest and pressed looks (busy) and whose result label changed. |
+| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
 | `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
@@ -49,7 +49,10 @@ thread, a rebuild or a collection. A tap whose pressed look never appears
 before mouse-up is counted in `pressed_missing_taps`, which must be 0. The
 rest look is read at mouse-down dispatch, so each read of the button's pixels
 runs inside the measured time; that cost is the same for every row and every
-change.
+change. The probe reads a view's pixels by rendering its layer into a small
+bitmap (about 1 ms); the view's own `cacheDisplayInRect` rebuilt the layer
+tree after every subview change, such as the spinner going in, and cost 20
+to 30 ms on the main thread, a stall the probe caused itself.
 
 Taps are paired by order: AppKit dispatches events in the order they were
 posted, so the k-th dispatch belongs to the k-th post (a row whose counts
@@ -69,10 +72,14 @@ helper now runs the window's display link on its own thread, so its ticks
 mark every refresh, and a frame counts as dropped when one main-thread pass
 covers a whole refresh interval.
 
-The busy look is found with a coarse picture of the button (mean luma of an
-8 by 4 grid): the first pass after mouse-up whose largest cell change is over
-6 from both the rest look and the pressed look. The result is the first pass
-after the work finished whose label picture changed by as much.
+The busy look is found by the button label's ink: the pixels whose luma stands
+more than 48 from the button's median (its bezel). At rest and while pressed
+the label gives about 380 such pixels on the reference mini; the spinner that
+takes its place gives under 20, the check mark about 40. Busy is the first
+pass after mouse-up whose ink falls under 40% of the rest amount; the release
+animation keeps the text, so it never counts. The result is the first pass
+after the work finished whose label picture (mean luma of an 8 by 4 grid)
+changed by more than 6 in some cell.
 
 Stalls are counted from 100 ms before the first click. The probe's start-up
 (the window's first layout, 25 to 28 ms, about 0.9 s before the first click)
