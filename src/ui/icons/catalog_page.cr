@@ -38,7 +38,7 @@ module UI
           *{box-sizing:border-box}
           body{margin:0;background:var(--page);color:var(--page-text);font:16px/1.5 Lexend,ui-sans-serif,system-ui,-apple-system,sans-serif}
           main{width:min(100%,75vw);margin:0 auto;padding:32px 0 64px}
-          @media (max-width:700px){main{width:100%;padding:24px 16px 48px}}
+          @media (max-width:700px){main{width:100%;padding:24px 16px 48px}.panel{padding:16px}figure{padding:12px 10px 8px}.sizes{gap:10px}}
           h1{font-size:1.75rem;font-weight:600;margin:0 0 8px}
           h2{font-size:1.25rem;font-weight:600;margin:0}
           h3{font-size:1rem;font-weight:600;margin:24px 0 12px;color:inherit}
@@ -52,7 +52,7 @@ module UI
           .panel.dark{background:#0f1621;color:#f3f1ec;--muted:#9aa6b2;--line:#263040;--ap-color-brand-accent:oklch(0.800 0.140 190);--ap-color-surface-panel:#0f1621;border:1px solid #263040}
           .panel-head{display:flex;align-items:center;gap:10px}
           .panel-head .ap-icon{--ap-icon-size:22px}
-          .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:12px}
+          .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(152px,100%),1fr));gap:12px}
           figure{margin:0;border:1px solid var(--line);border-radius:12px;padding:14px 14px 10px}
           .sizes{display:flex;align-items:flex-end;gap:14px;min-height:36px}
           .sizes .filled{margin-left:auto}
