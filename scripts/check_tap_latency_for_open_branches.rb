@@ -310,11 +310,43 @@ class CheckTapLatencyForOpenBranches
   end
 
   # A process the lane starts in the background outlives sandbox-exec; the
-  # sweep must find it and kill it.
+  # sweep must find it and kill it. A fork chain whose members live a few
+  # milliseconds outruns any listing, so the lane's process group is stopped
+  # and killed as a whole: the chain's file must stop growing.
   def prove_sweep_kills_leftovers
     sandboxed("/bin/sh", "-c", "/usr/bin/nohup /bin/sleep 600 >/dev/null 2>&1 &")
     killed = sweep_lane_processes
     raise CheckRefused, "the sweep missed the canary process the lane left behind; refusing to run branch code" if killed.empty?
+    chain = File.join(@lane_tmp, "chain.pl")
+    grows = File.join(@lane_tmp, "chain-alive")
+    File.write(chain, "$SIG{CHLD} = 'IGNORE';\nfor (1..20000) {\n  exit 0 if fork;\n  if (open(my $f, '>>', $ARGV[0])) { print $f 'x'; close $f }\n  select(undef, undef, undef, 0.005);\n}\n")
+    mark_lane_start
+    capture_lane({ "PATH" => "/usr/bin:/bin" }, ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/bin/sh", "-c",
+                                                 "/usr/bin/perl #{chain} #{grows} >/dev/null 2>&1 & /bin/sleep 1"], 60)
+    size = File.exist?(grows) ? File.size(grows) : 0
+    sleep 1
+    raise CheckRefused, "the fork-chain canary did not start; the check would prove nothing" if size.zero?
+    raise CheckRefused, "a fork chain the lane left behind is still running; refusing to run branch code" if File.size(grows) != size
+  end
+
+  # The process group of cluster-pool's runner for this run's job.
+  def pool_runner_groups
+    output, status = Open3.capture2("/bin/ps", "-axo", "pgid=,command=")
+    return [] unless status.success? && @run_id
+    output.lines.select { |line| line.include?("cluster-pool run") && line.include?(@run_id) }.map { |line| line.split.first.to_i }
+  end
+
+  def kill_process_groups(list_of_groups)
+    groups = list_of_groups.select { |group| group > 1 && group != Process.getpgrp }
+    %w[STOP KILL].each do |signal|
+      groups.each do |group|
+        begin
+          Process.kill(signal, -group)
+        rescue Errno::ESRCH, Errno::EPERM
+          next
+        end
+      end
+    end
   end
 
   def sandbox_check_function
@@ -631,7 +663,7 @@ class CheckTapLatencyForOpenBranches
       return make
     end
     @lane_deadline_seconds = POOLED_LANE_DEADLINE_SECONDS
-    [pool, "dispatch", "--on", @host_label, "--no-copy", "--label", "tap-latency #{sha[0, 8]}",
+    [pool, "dispatch", "--on", @host_label, "--no-copy", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})",
      "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--"] + make
   end
 
@@ -648,9 +680,21 @@ class CheckTapLatencyForOpenBranches
   # end of file: once the lane itself exits, the sweep kills what is left, and
   # the reader gets a few seconds to drain. A lane still running at its
   # deadline is killed with its process group, and the status is nil.
+  #
+  # Every process group the lane ran in is stopped and then killed once it
+  # exits: its own, and the group cluster-pool's runner makes for the job
+  # (found by the run id in the job's label). A fork chain that stays in
+  # its group dies with it, however short-lived its members are.
   def capture_lane(environment, command, deadline_seconds)
     Open3.popen2e(environment, *command, chdir: @checkout_dir, unsetenv_others: true, pgroup: true) do |stdin, output, wait_thread|
       stdin.close
+      lane_groups = [wait_thread.pid]
+      watcher = Thread.new do
+        while wait_thread.alive?
+          lane_groups.concat(pool_runner_groups)
+          sleep 1
+        end
+      end
       collected = +""
       reader = Thread.new do
         begin
@@ -670,6 +714,8 @@ class CheckTapLatencyForOpenBranches
         end
         wait_thread.join
       end
+      watcher.join
+      kill_process_groups(lane_groups.uniq)
       sweep_lane_processes
       output.close unless reader.join(5)
       reader.join
