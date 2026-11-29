@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.41.0 (2026-11-29)
+
+asset_pipeline 0.41.0 stores Brotli in the page cache by default, written in
+Crystal by Mica, and removes the `-Dasset_pipeline_brotli` build flag, so
+this is a minor release. The page cache now guards its compressed copies
+against BREACH with the same rule as Amber's compression pipe. On Apple
+platforms, `UI::App.run` is a native app host for macOS and iOS, and the
+Apple bridge carries its own link requirements.
+
+- **`UI::App.run`, a native app host for macOS and iOS.**
+  `UI::App.run(title:, width:, height:, will_terminate:) { view }` opens the
+  window, renders the root view with the platform renderer and runs the
+  main run loop: an `NSApplication` with standard menus on macOS, a
+  `UIWindowScene` host on iOS. On macOS it returns once the window closes
+  or the user quits (window close, Cmd-Q, a Dock quit, SIGTERM, SIGINT or
+  SIGHUP); `will_terminate` runs exactly once for a run that started. The
+  host is `src/ui/native/app_host.m`, built into
+  `libasset_pipeline_bridge.a`; off Apple targets the call is a compile
+  error that names the build flag. A live AppKit window no longer paints a
+  light root fill: a root `VStack` with no background of its own stays
+  transparent, so the window's background follows the system appearance
+  (#40, #42).
+
 - **The Apple bridge carries its own link requirements.** `objc_bridge.m` is
   split by framework into the core views plus `objc_bridge_web_view.m`
   (WebKit), `_map_view` (MapKit, CoreLocation), `_video_player` (AVKit,
@@ -40,6 +63,14 @@
   fetch metadata whose `Referer` names another host or port, get the
   uncompressed copy. Page-cache answers now carry `Vary: Accept-Encoding,
   Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest`.
+
+- **A macOS tap-latency lane gates native taps** (`make test-latency-macos`,
+  `spec/native_macos/latency/`). It checks that a button's pressed look is
+  committed within about one frame of the click, that main-thread stalls
+  and collection pauses stay near one frame at the 95th percentile, and that
+  every planned tap reaches its handler. The timing gate runs on our own Mac and posts the commit status
+  `tap-latency (m4-mini-01, our runner)`; GitHub's hosted macOS runner runs
+  the lane report-only (#39, #45).
 
 ## 0.40.1 (2026-11-25)
 
