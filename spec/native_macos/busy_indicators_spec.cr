@@ -7,6 +7,18 @@ require "../../src/ui"
 # Reduce Motion forms and busy hold are covered by the Swift package's
 # BusyIndicatorTests.
 {% if flag?(:macos) %}
+  # An NSRect from a no-argument message (an HFA, returned in registers on arm64).
+  lib LibBusyIndicatorsSpecMessage
+    struct Rect
+      x : Float64
+      y : Float64
+      width : Float64
+      height : Float64
+    end
+
+    fun send_rect = objc_msgSend(receiver : Void*, selector : Void*) : Rect
+  end
+
   module BusyIndicatorsSpec
     alias Bridge = UI::AppKit::LibObjCBridge
     alias Indicators = UI::Effects::LibSwiftKitBusyIndicators
@@ -72,6 +84,19 @@ require "../../src/ui"
       carriers.size.should eq(1)
       carriers.first.should_not be(native)
       carriers.first.children.size.should eq(2)
+    end
+
+    it "lets the marquee's strip keep its own width, wider than its window" do
+      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz", "Lumen", "Arcadia"], width: 240.0))
+      sel = ->(name : String) { UI::AppKit::LibObjCBridge.sel_registerName(name) }
+      scroll_view = native.handle.ptr!
+      UI::AppKit::LibObjCBridge.objc_send(scroll_view, sel.call("layoutSubtreeIfNeeded"))
+      document = UI::AppKit::LibObjCBridge.objc_send(scroll_view, sel.call("documentView"))
+      fail "the marquee has no document view" if document.null?
+      strip_width = LibBusyIndicatorsSpecMessage.send_rect(document, sel.call("frame")).width
+      window_width = LibBusyIndicatorsSpecMessage.send_rect(scroll_view, sel.call("bounds")).width
+      window_width.should eq(240.0)
+      fail "the strip is #{strip_width} pt in a #{window_width} pt window" unless strip_width > window_width * 1.5
     end
 
     it "staggers the children of a stack it is put on" do

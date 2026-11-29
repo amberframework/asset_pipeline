@@ -51,6 +51,7 @@ module EffectsSceneCapture
     STDOUT.puts "note: the main screen is #{scale}x; catalog captures are 2x on a Retina screen" if scale < 2.0
     LibEffectsCapture.capture_create_window(1040.0, 860.0)
     renderer = UI::AppKit::Renderer.new
+    renderer.renders_for_a_live_window = true
     sections = UI::ValidationScenes::EffectsScene::LIST_OF_SECTION_IDS
     {"light" => 0, "dark" => 1}.each do |theme, dark|
       LibEffectsCapture.capture_set_appearance(dark)

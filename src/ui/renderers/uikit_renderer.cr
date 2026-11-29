@@ -94,6 +94,7 @@
       fun objc_pin_child_to_layout_margins(parent : Void*, child : Void*) : Void
       fun objc_set_horizontal_fixed_priority(view : Void*) : Void
       fun uiscrollview_pin_content(scroll_view : Void*, content_view : Void*) : Void
+      fun uiscrollview_pin_horizontal_content(scroll_view : Void*, content_view : Void*) : Void
       # Phase 6.11 — swipe-reveal row factory. Builds a horizontal-scroll
       # UIScrollView with [content | action₁ | action₂ ...] children where
       # only `content` is visible initially; user pans left to reveal the
@@ -609,7 +610,12 @@
             if content_nv.handle.valid?
               content_ptr = content_nv.handle.ptr!
               LibObjCBridge.objc_add_subview(ptr, content_ptr)
-              LibObjCBridge.uiscrollview_pin_content(ptr, content_ptr)
+              if view.scroll_horizontal && !view.scroll_vertical
+                # Sideways only: the content keeps its own width.
+                LibObjCBridge.uiscrollview_pin_horizontal_content(ptr, content_ptr)
+              else
+                LibObjCBridge.uiscrollview_pin_content(ptr, content_ptr)
+              end
             end
           end
         end
