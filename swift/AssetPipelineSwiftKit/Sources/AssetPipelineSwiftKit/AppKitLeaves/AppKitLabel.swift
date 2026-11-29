@@ -77,7 +77,9 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
 /// that has room:
 /// - new text that no longer fits the width, on a label whose old text fit
 ///   on one line ("item 99" to "item 100" in a row with room to spare);
-/// - a wrapped label whose superview got wider (a window widened again).
+/// - a wrapped label one of whose enclosing views got wider (a window or a
+///   column widened again). Stacks that do not stretch their children only
+///   widen at some ancestor, so every ancestor is watched.
 ///
 /// A paragraph that wraps because its column is narrow keeps its width
 /// through text changes. Text set through `objectValue` or `integerValue`
@@ -86,24 +88,28 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
 final class APSKWrappingLabelField: NSTextField {
     /// Whether the text fit on one line at the last layout.
     private var textFitOnOneLine = true
-    private var superviewWidth: CGFloat = 0
-    private var superviewObserver: NSObjectProtocol?
+    /// The text's width on one unbroken line, measured once per text.
+    private var cachedOneLineWidth: CGFloat?
+    private var ancestorObservers: [NSObjectProtocol] = []
 
     deinit {
-        if let superviewObserver { NotificationCenter.default.removeObserver(superviewObserver) }
+        ancestorObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     override var stringValue: String {
-        didSet { releaseWrapWidthForNewText() }
+        didSet { textDidChange() }
     }
 
     override var attributedStringValue: NSAttributedString {
-        didSet { releaseWrapWidthForNewText() }
+        didSet { textDidChange() }
     }
 
     private var oneLineWidth: CGFloat {
+        if let cachedOneLineWidth { return cachedOneLineWidth }
         let unbounded = NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        return cell?.cellSize(forBounds: unbounded).width ?? 0
+        let width = cell?.cellSize(forBounds: unbounded).width ?? 0
+        cachedOneLineWidth = width
+        return width
     }
 
     private func releaseWrapWidth() {
@@ -111,34 +117,45 @@ final class APSKWrappingLabelField: NSTextField {
         invalidateIntrinsicContentSize()
     }
 
-    private func releaseWrapWidthForNewText() {
+    private func textDidChange() {
+        cachedOneLineWidth = nil
         guard preferredMaxLayoutWidth != 0, textFitOnOneLine, oneLineWidth > preferredMaxLayoutWidth else { return }
         releaseWrapWidth()
     }
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        if let superviewObserver { NotificationCenter.default.removeObserver(superviewObserver) }
-        superviewObserver = nil
-        guard let superview else { return }
-        superviewWidth = superview.bounds.width
-        superview.postsFrameChangedNotifications = true
-        superviewObserver = NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification, object: superview, queue: nil
-        ) { [weak self] _ in
-            self?.superviewDidChangeFrame()
-        }
+        watchAncestors()
     }
 
-    /// Only a wider superview releases the width, so a height change (this
-    /// label's own, after a release) never starts another release.
-    private func superviewDidChangeFrame() {
-        guard let superview else { return }
-        let width = superview.bounds.width
-        let grew = width > superviewWidth + 0.5
-        superviewWidth = width
-        guard grew, preferredMaxLayoutWidth != 0, !textFitOnOneLine else { return }
-        releaseWrapWidth()
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        watchAncestors()
+    }
+
+    /// One observer per enclosing view; only a wider view releases the
+    /// width, so a height change (this label's own, after a release) never
+    /// starts another release.
+    private func watchAncestors() {
+        ancestorObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        ancestorObservers.removeAll()
+        var ancestor = superview
+        while let view = ancestor {
+            var lastWidth = view.bounds.width
+            view.postsFrameChangedNotifications = true
+            let observer = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: view, queue: nil
+            ) { [weak self, weak view] _ in
+                guard let self, let view else { return }
+                let width = view.bounds.width
+                let grew = width > lastWidth + 0.5
+                lastWidth = width
+                guard grew, self.preferredMaxLayoutWidth != 0, !self.textFitOnOneLine else { return }
+                self.releaseWrapWidth()
+            }
+            ancestorObservers.append(observer)
+            ancestor = view.superview
+        }
     }
 
     override func layout() {

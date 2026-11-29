@@ -144,10 +144,48 @@ final class AppKitLeavesTests: XCTestCase {
     }
 
     func testAWrappedParagraphKeepsItsWidthThroughNewText() {
-        let (_, _, field, state) = paragraphInColumn(width: 200)
+        let (column, _, field, state) = paragraphInColumn(width: 200)
         let wrapWidth = field.preferredMaxLayoutWidth
-        state.apskSetText(String(repeating: "Other words that still wrap in the same narrow column. ", count: 4))
+        let height = field.frame.height
+        state.apskSetText(String(repeating: "Other words that wrap in the same narrow column. ", count: 4))
         XCTAssertEqual(field.preferredMaxLayoutWidth, wrapWidth)
+        column.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200.5)
+        XCTAssertEqual(field.frame.height, height, accuracy: 0.5)
+    }
+
+    func testAWrappedParagraphInANestedStackReflowsWhenTheWindowWidens() throws {
+        // A card in the page stack: neither stack stretches its child, so only
+        // the window's content view gets wider.
+        let text = String(repeating: "A paragraph that wraps when its column is narrow. ", count: 4)
+        let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        let inner = NSStackView(views: [field])
+        inner.orientation = .vertical
+        inner.alignment = .leading
+        let root = NSStackView(views: [inner])
+        root.orientation = .vertical
+        root.alignment = .centerX
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 400), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = try XCTUnwrap(window.contentView)
+        content.addSubview(root)
+        root.translatesAutoresizingMaskIntoConstraints = false
+        let windowWidth = content.widthAnchor.constraint(equalToConstant: 200)
+        NSLayoutConstraint.activate([
+            windowWidth,
+            root.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            root.topAnchor.constraint(equalTo: content.topAnchor),
+        ])
+        content.layoutSubtreeIfNeeded()
+        content.layoutSubtreeIfNeeded()
+        let narrowHeight = field.frame.height
+        XCTAssertLessThanOrEqual(field.alignmentRect(forFrame: field.frame).width, 200.5)
+        windowWidth.constant = 600
+        content.layoutSubtreeIfNeeded()
+        content.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(field.frame.width, 400)
+        XCTAssertLessThan(field.frame.height, narrowHeight)
     }
 
     func testAStruckThroughLabelAlsoTakesItsRowsRoom() throws {
