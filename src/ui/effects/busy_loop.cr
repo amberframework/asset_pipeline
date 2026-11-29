@@ -46,7 +46,8 @@ module UI
       lib LibSwiftKitBusyIndicators
         fun apsk_effect_sweeping_shimmer_attach(layer : Void*, period : Float64, band_width_fraction : Float64, loop_trigger : Int32, hold_busy_min : Float64)
         fun apsk_effect_flowing_gradient_attach(layer : Void*, period : Float64, rgba_components : Float64*, color_count : Int32, loop_trigger : Int32, hold_busy_min : Float64)
-        fun apsk_effect_pulse_ring_attach(layer : Void*, period : Float64, ring_scale : Float64, x1 : Float64, y1 : Float64, x2 : Float64, y2 : Float64, loop_trigger : Int32, hold_busy_min : Float64)
+        fun apsk_effect_pulse_ring_attach(layer : Void*, period : Float64, ring_scale : Float64, x1 : Float64, y1 : Float64, x2 : Float64, y2 : Float64, loop_trigger : Int32, hold_busy_min : Float64,
+                                          has_color : Int32, r : Float64, g : Float64, b : Float64, a : Float64)
         fun apsk_effect_dot_ring_attach(layer : Void*, period : Float64, dot_count : Int32, dot_diameter : Float64, red : Float64, green : Float64, blue : Float64, alpha : Float64)
         fun apsk_effect_staggered_entrance_attach(layer : Void*, step : Float64, duration : Float64, offset : Float64, x1 : Float64, y1 : Float64, x2 : Float64, y2 : Float64)
         fun apsk_effect_marquee_scroll_attach(layer : Void*, pace : Float64)

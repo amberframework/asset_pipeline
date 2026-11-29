@@ -104,7 +104,7 @@ require "./support/objc_rect_message"
     end
 
     it "keeps an effect added to an indicator view on its native view" do
-      native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new))
+      native = UI::AppKit::Renderer.new.render(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new(color: UI::Color.new(r: 0.2, g: 0.5, b: 1.0))))
       BusyIndicatorsSpec.attached?(native, "dot-ring").should be_true
       BusyIndicatorsSpec.loop_state(native, "pulse-ring").should eq(1)
     end

@@ -125,8 +125,12 @@ effect; each effect also works on its own, on any view.
   `::before` and grows past the box. On the web, two effects that need the
   same pseudo-element, or a pulse ring with a shimmer or flow, raise
   `UI::Effect::ConflictingWebEffectsError` at render: put the pulse ring on a
-  parent view, and the shimmer and flow on separate views. A pulse ring can
-  join a dot ring, a marquee or a staggered entrance.
+  parent view, and the shimmer and flow on separate views.
+- **Pulse ring color and room.** The ring copies its view's fill (a status
+  dot's color); a view with no fill of its own, such as a dot ring loader,
+  needs `PulseRing.new(color: ...)`, or the ring is clear. The ring grows
+  past the view, so the view and its ancestors must leave room for it: a
+  marquee clips its strip, so a ring belongs beside it, not on it.
 - **Where it runs.** Every one is `runs_on :render_server`: Core Animation
   plays the loops and the web animates only `transform` and `opacity`, so the
   main thread does no work per frame. The web lane measures each catalog page

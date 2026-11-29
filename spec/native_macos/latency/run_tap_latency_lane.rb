@@ -25,6 +25,7 @@ require "fileutils"
 require "time"
 require "digest"
 require_relative "tap_latency_analysis"
+require_relative "effect_frame_cost"
 
 class RunTapLatencyLane
   LANE_DIR = File.expand_path(__dir__)
@@ -95,6 +96,8 @@ class RunTapLatencyLane
     write_baseline([summaries], File.join(@out_dir, "candidate_baseline.json")) if probe_failures.empty?
 
     results = evaluate_gates(rows, summaries)
+    # BUILD_PLAN C4: the main-thread time each effect row adds per frame.
+    results.concat(EffectFrameCost.gate_results(@out_dir, rows.keys))
     pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
     puts gate_table(results)
     puts

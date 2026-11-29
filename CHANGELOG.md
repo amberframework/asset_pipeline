@@ -25,7 +25,8 @@
   element (two on one pseudo-element, or a pulse ring with a shimmer or flow
   that clips it) raise `UI::Effect::ConflictingWebEffectsError`
   (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
-  `#draws_past_host?`, `WebHost.check_pseudo_elements`). See
+  `#draws_past_host?`, `WebHost.check_pseudo_elements`). `PulseRing` takes
+  `color:` for a view with no fill of its own. See
   `docs/web-design-system/effects.md`.
 - **Fixed: a sideways-only `UI::ScrollView` squeezed its content to the
   viewport width** on AppKit and UIKit, so it never scrolled. Its content now

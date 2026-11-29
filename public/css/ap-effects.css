@@ -97,6 +97,9 @@
   opacity: 0;
   animation: ap-pulse-ring var(--ap-motion-loop-pulse) var(--ap-motion-ease-out) infinite;
 }
+[data-ap-pulse-fill="color"]::before {
+  background: var(--ap-pulse-color);
+}
 @keyframes ap-pulse-ring {
   from { transform: scale(1); opacity: 0.7; }
   to { transform: scale(var(--ap-pulse-scale, 2.4)); opacity: 0; }

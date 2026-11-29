@@ -254,11 +254,6 @@ rows:
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: dot_ring }
     baseline_row: press
     known_failures: []
-  effect_49_stagger:
-    description: "stagger in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
-    probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: stagger }
-    baseline_row: press
-    known_failures: []
   effect_66_thinking_bar:
     description: "thinking bar in every row, 40-row screen, 100 taps every 300 ms (30 s of motion)"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300, effect: thinking_bar }

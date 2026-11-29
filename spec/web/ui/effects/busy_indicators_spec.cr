@@ -107,9 +107,14 @@ describe UI::Effects do
       css.should match(/\[data-ap-effect~="flowing-gradient"\]::after \{[^}]*animation: ap-flowing-gradient /)
     end
 
-    it "lets a pulse ring join an effect that leaves the box unclipped" do
-      html = BusyIndicatorsWebSpec.render(UI::DotRingLoader.new.with_effect(UI::Effects::PulseRing.new))
+    it "gives a pulse ring on a view without a fill the color it is given" do
+      ring = UI::Effects::PulseRing.new(color: UI::Color.new(r: 1.0, g: 0.0, b: 0.0))
+      html = BusyIndicatorsWebSpec.render(UI::DotRingLoader.new.with_effect(ring))
       html.should contain("dot-ring pulse-ring")
+      html.should contain("--ap-pulse-color: rgb(255 0 0 / 1.0)")
+      html.should contain(%(data-ap-pulse-fill="color"))
+      BusyIndicatorsWebSpec::EFFECTS_CSS.should match(/\[data-ap-pulse-fill="color"\]::before \{\s*background: var\(--ap-pulse-color\);/)
+      BusyIndicatorsWebSpec.render(UI::Circle.new(size: 10.0).with_effect(UI::Effects::PulseRing.new)).should_not contain("data-ap-pulse-fill")
     end
 
     it "refuses two effects on one view that draw on the same pseudo-element" do

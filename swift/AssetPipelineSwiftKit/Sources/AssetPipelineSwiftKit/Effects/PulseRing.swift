@@ -17,6 +17,8 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
     public let period: CFTimeInterval
     public let ringScale: Double
     public let timing: CAMediaTimingFunction
+    /// The ring's color; nil copies the host's fill.
+    public let color: CGColor?
     public private(set) var loop: APSKBusyLoop?
     public private(set) var ringLayer: CALayer?
 
@@ -26,7 +28,8 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
     private weak var hostLayer: CALayer?
     private var hostClippedBefore = false
 
-    public init(period: CFTimeInterval, ringScale: Double, timing: CAMediaTimingFunction, trigger: APSKBusyLoop.Trigger, holdBusyMin: CFTimeInterval) {
+    public init(period: CFTimeInterval, ringScale: Double, timing: CAMediaTimingFunction, trigger: APSKBusyLoop.Trigger, holdBusyMin: CFTimeInterval, color: CGColor? = nil) {
+        self.color = color
         self.period = period
         self.ringScale = ringScale
         self.timing = timing
@@ -42,7 +45,7 @@ public final class APSKPulseRing: APSKBusyLoopEffect {
         APSKPulseRing.setClipsContent(false, of: layer)
         let ring = CALayer()
         APSKEffectLayers.disableImplicitAnimations(on: ring)
-        ring.backgroundColor = layer.backgroundColor
+        ring.backgroundColor = color ?? layer.backgroundColor
         ring.cornerRadius = layer.cornerRadius
         ring.opacity = 0
         // Weak: the layer owns this effect (through its effect stack).
@@ -125,14 +128,16 @@ public func apskEffectPulseRingAttach(
     _ ringScale: Double,
     _ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double,
     _ rawTrigger: Int32,
-    _ holdBusyMin: Double
+    _ holdBusyMin: Double,
+    _ hasColor: Int32, _ r: Double, _ g: Double, _ b: Double, _ a: Double
 ) {
     let effect = APSKPulseRing(
         period: period,
         ringScale: ringScale,
         timing: CAMediaTimingFunction(controlPoints: Float(x1), Float(y1), Float(x2), Float(y2)),
         trigger: APSKBusyLoop.Trigger(rawValue: rawTrigger) ?? .whileShown,
-        holdBusyMin: holdBusyMin
+        holdBusyMin: holdBusyMin,
+        color: hasColor == 1 ? CGColor(red: r, green: g, blue: b, alpha: a) : nil
     )
     APSKEffectHost.attach(effect, named: "pulse-ring", to: APSKEffectHost.layer(from: layerPointer))
 }

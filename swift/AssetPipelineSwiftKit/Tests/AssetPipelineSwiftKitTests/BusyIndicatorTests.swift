@@ -218,6 +218,16 @@ final class BusyIndicatorTests: XCTestCase {
     }
     #endif
 
+    func testPulseRingTakesItsColorWhenGivenOne() throws {
+        let layer = hostLayer(width: 28, height: 28, cornerRadius: 0)
+        layer.backgroundColor = CGColor(red: 0, green: 0, blue: 0, alpha: 0)
+        let red = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+        let pulse = APSKPulseRing(period: AssetPipelineMotion.loopPulse, ringScale: 2.4, timing: AssetPipelineMotion.easeOut.timingFunction, trigger: .whileShown, holdBusyMin: 0.3, color: red)
+        APSKEffectHost.attach(pulse, named: "pulse-ring", to: layer)
+        let ring = try XCTUnwrap(pulse.ringLayer)
+        XCTAssertEqual(ring.backgroundColor, red, "a host with a clear fill still sends out a visible ring")
+    }
+
     func testPulseRingStopsUnderReduceMotion() throws {
         APSKEffectEnvironment.reduceMotionOverride = true
         let layer = hostLayer(width: 10, height: 10, cornerRadius: 5)
