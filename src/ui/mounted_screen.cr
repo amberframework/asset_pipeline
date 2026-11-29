@@ -107,17 +107,38 @@
       # `UI::MainQueue` drain (see `release_retired_views_later`).
       @list_of_retired_views = [] of NativeView
 
+      # Whether the last `update` raised partway, so the native views must be
+      # mounted again from the view tree.
+      getter? needs_a_full_mount = false
+
       def initialize(@renderer : NativeRenderer, @view : View)
         @native_view = @renderer.render(@view)
       end
 
       # Patches the mounted native views to show *new_view*, and keeps it as
       # the mounted tree.
+      #
+      # When a patch raises partway (a subtree that fails to render), the
+      # native views no longer match the mounted tree; the error propagates
+      # and the next `update` mounts the whole screen again instead of
+      # patching it.
       def update(new_view : View) : PatchSummary
         UI::MainThread.assert!("UI::MountedScreen#update")
         summary = PatchSummary.new
         previous_root = @native_view
-        @native_view = patch_or_mount(@view, previous_root, new_view, summary)
+        if needs_a_full_mount?
+          @native_view = @renderer.render(new_view)
+          summary.count_mounted_view
+        else
+          begin
+            @native_view = patch_or_mount(@view, previous_root, new_view, summary)
+          rescue error
+            @needs_a_full_mount = true
+            release_retired_views_later
+            raise error
+          end
+        end
+        @needs_a_full_mount = false
         @view = new_view
         unless @native_view.same?(previous_root)
           summary.mark_root_replaced
@@ -284,6 +305,7 @@
 
       private def patch_button(previous : UI::Button, native : NativeView, view : UI::Button, summary : PatchSummary) : Bool
         return false unless view.native_inputs_match?(previous, except: BUTTON_PATCHED_INPUTS)
+        return false unless previous.swiftkit_state_handle
         return false unless rebind_tap(native, view)
         changed_label = view.label != previous.label
         changed_disabled = view.disabled != previous.disabled
@@ -291,7 +313,6 @@
         changed_foreground = view.foreground_color != previous.foreground_color
         changed_radius = view.corner_radius != previous.corner_radius
         return keep_state(previous, view) unless changed_label || changed_disabled || changed_background || changed_foreground || changed_radius
-        return false unless previous.swiftkit_state_handle
         view.adopt_native_state_from(previous)
         # Each setter sends its value to the mounted native state.
         view.label = view.label if changed_label
@@ -353,12 +374,24 @@
         binding = native.control_binding
         if binding.is_a?(Native::TextBinding)
           shown_text = binding.last_reported_text || previous.text
-          return false unless view.text == shown_text
+          return false unless screen_text(view) == shown_text
           return false unless binding.rebind(view)
         else
           return false unless view.on_change.nil? && view.name.nil? && view.text == previous.text
         end
         keep_state(previous, view)
+      end
+
+      # The text the screen wants in *view*: for a named field, the current
+      # `UI::FormState`'s value, which its typing updates; otherwise its
+      # `text`.
+      private def screen_text(view : UI::TextField) : String
+        if (name = view.name) && (form_state = UI::FormState.current)
+          if form_value = form_state[name]?
+            return form_value
+          end
+        end
+        view.text
       end
 
       private def keep_state(previous : View, view : View) : Bool

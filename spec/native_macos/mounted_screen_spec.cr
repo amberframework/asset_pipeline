@@ -31,6 +31,13 @@ require "../../src/ui"
       binding.token
     end
 
+    # A view whose rendering fails, as a subtree with a broken native side would.
+    class FailsToRender < UI::View
+      def accept(visitor : UI::PlatformVisitor)
+        raise UI::RenderError.new("FailsToRender cannot render")
+      end
+    end
+
     # Holds its action open until the spec sends on the gate.
     class WaitForGate < UI::Action
       def initialize(@gate : Channel(Nil))
@@ -477,6 +484,55 @@ require "../../src/ui"
       mounted.native_view.children[0].should be(toggle)
       gate.send(nil)
       MountedScreenSpec.drain_until { !toggle_view.running_an_action? }.should be_true
+    end
+
+    it "keeps what the person typed in a named field while a patch changes other views" do
+      form_state = UI::FormState.new
+      UI::FormState.current = form_state
+      begin
+        build = ->(status : String) {
+          root = UI::VStack.new
+          root << UI::Label.new(status)
+          root << UI::TextField.new("Title", name: "title")
+          root.as(UI::View)
+        }
+        mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("Draft"))
+        field = mounted.native_view.children[1]
+
+        UI::CallbackRegistry.invoke_swiftkit_string(MountedScreenSpec.token_of(field), "Quarterly plan")
+        mounted.update(build.call("Saved")).mounted_view_count.should eq(0)
+        mounted.native_view.children[1].should be(field)
+
+        # Clearing the form's value clears the field.
+        form_state.update("title", "")
+        mounted.update(build.call("Sent")).mounted_view_count.should eq(1)
+        mounted.native_view.children[1].should_not be(field)
+      ensure
+        UI::FormState.current = nil
+      end
+    end
+
+    it "mounts the whole screen again after a patch that raised partway" do
+      build = ->(list_of_children : Array(UI::View)) {
+        root = UI::VStack.new
+        list_of_children.each { |child| root << child }
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call([UI::Label.new("a")] of UI::View))
+      root_before = mounted.native_view
+
+      expect_raises(UI::RenderError, "FailsToRender cannot render") do
+        mounted.update(build.call([UI::Label.new("a"), MountedScreenSpec::FailsToRender.new] of UI::View))
+      end
+      mounted.needs_a_full_mount?.should be_true
+
+      summary = mounted.update(build.call([UI::Label.new("b")] of UI::View))
+
+      summary.root_replaced?.should be_true
+      mounted.needs_a_full_mount?.should be_false
+      mounted.native_view.should_not be(root_before)
+      UI::MainQueue.drain
+      root_before.torn_down?.should be_true
     end
   end
 {% end %}
