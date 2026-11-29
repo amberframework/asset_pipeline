@@ -82,6 +82,13 @@ not change, so the runtime's timers read the same values either way. A
 spinner keeps turning, because it carries meaning; a shimmer or a pulse
 stops (each effect states its own form).
 
+The utility CSS base layer (`Components::CSS::Engine::Generator`) keeps its
+WCAG kill switch, which stops every transition and animation under Reduce
+Motion, but leaves out controls (`data-ap-control`), effects
+(`data-ap-effect`), everything inside them and their `::before` and `::after`.
+Those own a reduced-motion form and take the 100 ms cross-fade from the
+tokens above.
+
 ### Compatibility
 
 `--ap-motion-spring` (the hand-drawn `linear(0, 0.35 25%, 1.08 70%, 1)`) is

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Reduce Motion keeps the 100 ms cross-fade on controls and effects.** The
+  utility CSS base layer's kill switch (`0.01ms !important` under
+  `prefers-reduced-motion: reduce`) no longer applies to `data-ap-control`
+  and `data-ap-effect` elements, their contents or their pseudo-elements, so
+  the spec's reduced-motion cross-fade (`--ap-motion-duration-reduced-motion`)
+  reaches them. Every other element still stops.
 - **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
   typed struct that declares where it runs (`runs_on :render_server` or
   `runs_on :main_thread`; the build fails without one) and draws itself on

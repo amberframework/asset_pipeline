@@ -408,14 +408,21 @@ module Components
               }
             }
 
-            /* WCAG 2.2.2 / 2.3.1: Reduced Motion -- global animation kill switch */
+            /* WCAG 2.2.2 / 2.3.1: Reduced Motion -- animation kill switch.
+               Controls (data-ap-control) and effects (data-ap-effect) own a
+               reduced-motion form: their motion tokens become the 100 ms
+               cross-fade (--ap-motion-duration-reduced-motion) in
+               web_tokens.css, so the switch leaves them, their contents and
+               their pseudo-elements to it. Everything else stops. */
             @media (prefers-reduced-motion: reduce) {
-              *,
-              ::before,
-              ::after {
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *),
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *)::before,
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *)::after {
                 animation-duration: 0.01ms !important;
                 animation-iteration-count: 1 !important;
                 transition-duration: 0.01ms !important;
+              }
+              * {
                 scroll-behavior: auto !important;
               }
             }

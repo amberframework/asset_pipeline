@@ -431,6 +431,19 @@ describe "Phase 2: Modern Values + WCAG Accessibility Utilities" do
       output.should contain("transition-duration: 0.01ms !important;")
     end
 
+    it "leaves controls and effects to their reduced-motion cross-fade" do
+      config = Components::CSS::Config.new
+      generator = Components::CSS::Engine::Generator.new(config)
+      output = generator.generate
+      owners = "[data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *"
+
+      reduced = output[output.index!("@media (prefers-reduced-motion: reduce)")..]
+      reduced.should contain(":not(#{owners}),\n")
+      reduced.should contain(":not(#{owners})::before")
+      reduced.should contain(":not(#{owners})::after")
+      reduced.should_not match(/^\s*\*,\s*$/m)
+    end
+
     it "includes forced-colors focus ring in base layer" do
       config = Components::CSS::Config.new
       generator = Components::CSS::Engine::Generator.new(config)
