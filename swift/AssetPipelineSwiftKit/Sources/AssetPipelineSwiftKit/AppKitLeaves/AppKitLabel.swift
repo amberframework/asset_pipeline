@@ -143,22 +143,25 @@ final class APSKWrappingLabelField: NSTextField {
         }
     }
 
-    /// The longest word (system word boundaries, so a URL or Japanese text
-    /// breaks where AppKit would), capped, so a too-narrow row wraps the
-    /// label down to a word and no further.
+    /// The longest word (split at whitespace, so punctuation stays with its
+    /// word), capped: a URL or text without spaces is one long token, which
+    /// the cap lets wrap inside itself. Text no wider than the cap on one
+    /// line is its own minimum, with no word pass.
     private func updateWordMinimum() {
-        let text = stringValue
-        let cell = Self.wordCell
-        cell.font = font
-        var longest: CGFloat = 0
-        text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .localized]) { word, _, _, stop in
-            guard let word else { return }
-            cell.stringValue = word
-            longest = max(longest, cell.cellSize(forBounds: self.unbounded).width)
-            if longest >= Self.longestWordCap { stop = true }
-        }
         let insets = alignmentRectInsets
-        let width = max(min(ceil(longest - insets.left - insets.right), Self.longestWordCap), 0)
+        var width = oneLineWidth
+        if oneLineWidth > Self.longestWordCap {
+            let cell = Self.wordCell
+            cell.font = font
+            var longest: CGFloat = 0
+            for word in stringValue.split(whereSeparator: { $0.isWhitespace }) {
+                cell.stringValue = String(word)
+                longest = max(longest, cell.cellSize(forBounds: unbounded).width - insets.left - insets.right)
+                if longest >= Self.longestWordCap { break }
+            }
+            width = min(longest, Self.longestWordCap)
+        }
+        width = max(ceil(width), 0)
         if let wordMinimum {
             if abs(wordMinimum.constant - width) > 0.5 { wordMinimum.constant = width }
         } else {
@@ -184,23 +187,39 @@ final class APSKWrappingLabelField: NSTextField {
         return nil
     }
 
-    /// An even share of the row's free width for each wrapping label in it,
-    /// never more than the label's own text width, so short labels keep
-    /// their size and long ones split the row. Among the row's wrapping
-    /// labels the later one gives way first, so the row has one answer.
+    /// What the share was last computed from; layout returns early while it
+    /// holds.
+    private var shareInputs: (rowWidth: CGFloat, count: Int, oneLine: CGFloat) = (-1, -1, -1)
+
+    /// Whether a view is a text label (a wrapping label, a one-line label,
+    /// or a wrapper around one).
+    private static func label(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, !field.isEditable, !field.isBezeled { return field }
+        if view.subviews.count == 1, let field = view.subviews.first as? NSTextField, !field.isEditable, !field.isBezeled { return field }
+        return nil
+    }
+
+    /// An even share of the row's free width (after its controls) for each
+    /// text label in it, never more than this label's own text width, so
+    /// short labels keep their size and long ones split the row. One-line
+    /// labels in the row truncate before any wrapping label gives up its
+    /// share (700), and among wrapping labels the later one gives way first,
+    /// so the row has one answer.
     private func updateShareMinimum() {
-        guard let (row, arranged) = enclosingRow() else {
+        guard let (row, _) = enclosingRow() else {
             shareMinimum?.isActive = false
-            setContentCompressionResistancePriority(Self.compressionPriority, for: .horizontal)
+            shareInputs = (-1, -1, -1)
             return
         }
-        let labelViews = row.arrangedSubviews.filter { view in
-            view is APSKWrappingLabelField || (view.subviews.count == 1 && view.subviews.first is APSKWrappingLabelField)
-        }
-        let others = row.arrangedSubviews.filter { !labelViews.contains($0) && !$0.isHidden }
-        let spacing = row.spacing * CGFloat(max(row.arrangedSubviews.count - 1, 0))
-        let free = row.bounds.width - spacing - others.reduce(0) { $0 + $1.fittingSize.width }
-        let share = max(floor(free / CGFloat(max(labelViews.count, 1))), 0)
+        let inputs = (rowWidth: row.bounds.width, count: row.arrangedSubviews.count, oneLine: oneLineWidth)
+        if inputs == shareInputs { return }
+        shareInputs = inputs
+        let visible = row.arrangedSubviews.filter { !$0.isHidden }
+        let labels = visible.filter { Self.label(in: $0) != nil }
+        let controls = visible.filter { Self.label(in: $0) == nil }
+        let spacing = row.spacing * CGFloat(max(visible.count - 1, 0))
+        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + $1.fittingSize.width }
+        let share = max(floor(free / CGFloat(max(labels.count, 1))), 0)
         let width = min(oneLineWidth, share)
         if let shareMinimum {
             if abs(shareMinimum.constant - width) > 0.5 { shareMinimum.constant = width }
@@ -211,10 +230,19 @@ final class APSKWrappingLabelField: NSTextField {
             constraint.isActive = true
             shareMinimum = constraint
         }
-        let position = labelViews.firstIndex(of: arranged) ?? 0
-        let priority = NSLayoutConstraint.Priority(Float(749 - min(position, 40)))
-        if contentCompressionResistancePriority(for: .horizontal) != priority {
-            setContentCompressionResistancePriority(priority, for: .horizontal)
+        var wrappingPosition = 0
+        for view in labels {
+            guard let field = Self.label(in: view) else { continue }
+            let priority: NSLayoutConstraint.Priority
+            if field is APSKWrappingLabelField {
+                priority = NSLayoutConstraint.Priority(Float(749 - min(wrappingPosition, 40)))
+                wrappingPosition += 1
+            } else {
+                priority = NSLayoutConstraint.Priority(700)
+            }
+            if field.contentCompressionResistancePriority(for: .horizontal) != priority {
+                field.setContentCompressionResistancePriority(priority, for: .horizontal)
+            }
         }
     }
 }

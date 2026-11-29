@@ -327,6 +327,18 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertEqual(short.alignmentRect(forFrame: short.frame).width, short.intrinsicContentSize.width, accuracy: 0.5)
     }
 
+    func testAOneLineLabelAndAWrappingLabelSplitTheRowInEitherOrder() {
+        let oneLine = LabelOverrides()
+        oneLine.numberOfLines = 1
+        for wrappingFirst in [false, true] {
+            let (single, _) = APSKAppKitLabel.make(text: "First: a one-line label that is far too long for its half of the row", overrides: oneLine)
+            let (wrapping, _) = APSKAppKitLabel.make(text: "Second: a wrapping label with words that wrap down its half of the row column.", overrides: LabelOverrides())
+            let row = row(of: wrappingFirst ? [wrapping, single] : [single, wrapping], width: 400)
+            XCTAssertFalse(row.hasAmbiguousLayout, "wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThanOrEqual(wrapping.frame.width, 160, "wrapping first: \(wrappingFirst)")
+        }
+    }
+
     func testControlsKeepTheirWidthBesideUnbreakableText() {
         for text in ["https://example.com/a/very/long/path/that/has/no/spaces/at/all", "これは空白のない長い日本語のラベルで折り返す必要があります"] {
             let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
