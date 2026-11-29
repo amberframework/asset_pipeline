@@ -251,10 +251,19 @@
 
         list_of_removed = [] of NativeView
         list_of_mounted = Array(Bool).new(list_of_views.size, false)
+        list_of_previous_indexes = view_keys.map { |key| previous_by_key[key]? }
         list_of_natives = list_of_views.map_with_index do |view, index|
           previous_index = previous_by_key.delete(view_keys[index])
           if previous_index.nil?
-            row_mounter.placeholder_for_new_row
+            # A row added between mounted rows is on screen: mount it now,
+            # so it never shows as an empty placeholder.
+            if beside_a_mounted_row?(list_of_previous_indexes, index, row_mounter)
+              list_of_mounted[index] = true
+              summary.count_mounted_view
+              @renderer.render_subtree(view)
+            else
+              row_mounter.placeholder_for_new_row
+            end
           else
             previous_native = container.children[previous_index]
             if row_mounter.mounted?(previous_index)
@@ -272,6 +281,16 @@
         arrange_children(container, list_of_natives, list_of_removed, summary)
         row_mounter.update_rows(list_of_views, list_of_mounted)
         true
+      end
+
+      # Whether the rows that were next to position *index* (the nearest kept
+      # row before it, and the one after it) are both mounted, or the one that
+      # exists when *index* is at an end of the list.
+      private def beside_a_mounted_row?(list_of_previous_indexes : Array(Int32?), index : Int32, row_mounter : RowMounter) : Bool
+        before = list_of_previous_indexes[0...index].reverse.find(&.itself)
+        after = list_of_previous_indexes[(index + 1)..].find(&.itself)
+        return false if before.nil? && after.nil?
+        (before.nil? || row_mounter.mounted?(before)) && (after.nil? || row_mounter.mounted?(after))
       end
 
       # The usual tap: every row keeps its place, and only mounted rows are

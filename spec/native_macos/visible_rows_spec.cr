@@ -155,24 +155,41 @@ require "../../src/ui"
       VisibleRowsSpec.label_text(first_row.children[0]).should eq("Row 0 tap 1")
     end
 
-    it "inserts a keyed row above the others and mounts it once it is in view" do
+    it "mounts a keyed row inserted among the mounted rows at once" do
       list_of_ids = (0...120).map { |index| "row-#{index}" }
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0, list_of_ids: list_of_ids))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       first_row = VisibleRowsSpec.row_stack(mounted).children[0]
       rows = VisibleRowsSpec.visible_rows(mounted)
 
-      mounted.update(VisibleRowsSpec.build(121, 200.0, list_of_ids: ["new"] + list_of_ids))
+      summary = mounted.update(VisibleRowsSpec.build(121, 200.0, list_of_ids: ["new"] + list_of_ids))
 
+      summary.mounted_view_count.should eq(1)
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(121)
       VisibleRowsSpec.row_stack(mounted).children[1].should be(first_row)
-      rows.mounted?(0).should be_false
+      rows.mounted?(0).should be_true
       rows.mounted?(1).should be_true
+      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[0].children[0]).should eq("Row 0 tap 0")
+    end
 
+    it "gives a keyed row inserted off screen a placeholder, mounted once it is in view" do
+      list_of_ids = (0...120).map { |index| "row-#{index}" }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0, list_of_ids: list_of_ids))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      list_of_new_ids = list_of_ids[0...100] + ["new"] + list_of_ids[100..]
+
+      summary = mounted.update(VisibleRowsSpec.build(121, 200.0, list_of_ids: list_of_new_ids))
+
+      summary.mounted_view_count.should eq(0)
+      rows.mounted?(100).should be_false
+
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec.scroll_to_row(mounted, 100)
       rows.show_rows_in_view
 
-      rows.mounted?(0).should be_true
-      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[0].children[0]).should eq("Row 0 tap 0")
+      rows.mounted?(100).should be_true
+      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[100].children[0]).should eq("Row 100 tap 0")
     end
 
     it "stops mounting rows once the screen is torn down" do

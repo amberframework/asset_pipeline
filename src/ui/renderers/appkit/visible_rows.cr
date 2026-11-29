@@ -31,8 +31,8 @@
     # of the first row's height. Each time the visible rect moves, the rows
     # that meet it (plus `MARGIN`) are mounted, and rows more than one
     # screen of rows away are replaced by a placeholder of their last
-    # height (a row holding the keyboard focus stays). The stack's `NativeView` children stay one per row, so
-    # `UI::MountedScreen` patches the mounted rows in place (inserting,
+    # height (a row holding the keyboard focus stays). The stack's
+    # `NativeView` children stay one per row, so `UI::MountedScreen` patches the mounted rows in place (inserting,
     # removing and moving rows by key) and hands this mounter the newest
     # views of the others.
     #

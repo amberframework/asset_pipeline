@@ -153,7 +153,7 @@ class TapLatencyAnalysis
     end.compact
   end
 
-# The renders after the first click: each tap's change.
+  # The renders after the first click: each tap's change.
   def tap_renders
     first_click = times(MOUSE_DOWN_POSTED).first
     return [] unless first_click
