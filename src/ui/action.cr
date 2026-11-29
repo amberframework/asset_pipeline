@@ -135,6 +135,11 @@ module UI
       def self.spawn_worker(name : String, &block : -> Nil) : Nil
         context.spawn(name: name, &block)
       end
+    {% elsif flag?(:macos) || flag?(:ios) || flag?(:android) %}
+      # Native targets run actions on worker threads, never on the main one.
+      def self.spawn_worker(name : String, &block : -> Nil) : Nil
+        {% raise "UI actions on native targets run in a Fiber::ExecutionContext::Parallel named ui-work: use crystal-alpha (1.21 or later) and build without -Dwithout_mt / -Dpreview_mt" %}
+      end
     {% else %}
       def self.spawn_worker(name : String, &block : -> Nil) : Nil
         spawn(name: name, &block)
