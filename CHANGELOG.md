@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Busy indicators (BUILD_PLAN C4).** Five views, `UI::Skeleton` (with
+  `UI::Skeleton.text_block`), `UI::StatusDot`, `UI::ThinkingBar`,
+  `UI::DotRingLoader` and `UI::Marquee`, and six effects:
+  `UI::Effects::SweepingShimmer`, `FlowingGradient`, `PulseRing`, `DotRing`,
+  `StaggeredEntrance` and `MarqueeScroll`. Every one runs on the render
+  server (Core Animation natively; `transform` and `opacity` only on the
+  web, in the new `public/css/ap-effects.css`). The three loops take
+  `trigger: :while_busy`, which runs them only while their control is busy
+  and at least `hold-busy-min`. Reduce Motion stops every loop except the
+  dot ring spinner, and turns the staggered entrance into one cross-fade.
+  New motion tokens: `loop-spin`, `loop-shimmer`, `loop-pulse`, `loop-flow`
+  and `marquee-pace`. `UI::Effect::WebAttributes` takes `data-ap-*` option
+  attributes (`UI::Effect::DataAttribute`), and `UI::Effect::WebHost.apply_effect`
+  writes one effect on one element. Swift: `APSKBusyLoop` (the shared loop
+  with its Reduce Motion stop and busy hold), and `LoopingGradient.swift`,
+  `PulseRing.swift`, `Stagger.swift` and `Marquee.swift` in `Effects/`;
+  `APSKEffectLayerFollower.onResize`. The effect catalog pages
+  (`docs/web-design-system/catalog/effects/`), the native
+  `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
+  lane's `effects.*` gates. See `docs/web-design-system/effects.md`.
 - **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
   typed struct that declares where it runs (`runs_on :render_server` or
   `runs_on :main_thread`; the build fails without one) and draws itself on
