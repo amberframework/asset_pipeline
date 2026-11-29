@@ -32,7 +32,7 @@ final class ActionPhaseTests: XCTestCase {
         }
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertEqual(phase.phase, .busy)
-        XCTAssertGreaterThanOrEqual(elapsed, 0.084)
+        XCTAssertGreaterThanOrEqual(elapsed, 0.079)
         // The upper bound leaves room for a loaded CI host; the lane on the
         // reference mini gates the real timing (busy within 120 ms).
         XCTAssertLessThan(elapsed, 0.25)

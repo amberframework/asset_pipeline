@@ -60,8 +60,9 @@ public protocol APSKActionPhaseCarrier: AnyObject {
 public final class APSKActionPhaseState: ObservableObject {
     /// How long a control stays pending before it shows busy. SwiftUI
     /// commits the change in the next frame, so the busy look is on screen
-    /// about 100 ms after touch-up (the lane gates it at 120 ms).
-    public static let busyDelay: DispatchTimeInterval = .milliseconds(85)
+    /// 95 to 115 ms after touch-up (the lane gates it at 120 ms; at 85 ms
+    /// one tap in 60 landed at 121 ms).
+    public static let busyDelay: DispatchTimeInterval = .milliseconds(80)
     /// How long the success look holds before the control is idle again.
     public static let successHold: DispatchTimeInterval = .milliseconds(1000)
 

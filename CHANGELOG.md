@@ -9,7 +9,7 @@
   the typed values on the main thread and submits them the same way. The
   SwiftUI facades own the phases after touch-up (`Facades/ActionPhase.swift`):
   pending at once (further taps are dropped), busy about 100 ms after
-  touch-up (an 85 ms timer, then SwiftUI's next frame; a spinner in place
+  touch-up (an 80 ms timer, then SwiftUI's next frame; a spinner in place
   of the label, the control keeps its size and is disabled, VoiceOver hears
   "Busy"), then the outcome the action returns
   (`UI::ActionOutcome::Success` shows a check mark, `::Failure` shows its
