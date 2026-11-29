@@ -336,6 +336,8 @@ final class AppKitLeavesTests: XCTestCase {
             let row = row(of: wrappingFirst ? [wrapping, single] : [single, wrapping], width: 400)
             XCTAssertFalse(row.hasAmbiguousLayout, "wrapping first: \(wrappingFirst)")
             XCTAssertGreaterThanOrEqual(wrapping.frame.width, 160, "wrapping first: \(wrappingFirst)")
+            XCTAssertGreaterThanOrEqual(single.frame.width, 120, "wrapping first: \(wrappingFirst)")
+            XCTAssertLessThan(single.frame.width, single.intrinsicContentSize.width, "truncated, wrapping first: \(wrappingFirst)")
         }
     }
 

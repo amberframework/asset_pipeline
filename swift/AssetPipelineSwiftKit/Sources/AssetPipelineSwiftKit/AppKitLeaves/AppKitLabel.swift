@@ -199,6 +199,22 @@ final class APSKWrappingLabelField: NSTextField {
         return nil
     }
 
+    static let oneLineShareIdentifier = "apsk.one-line-share"
+
+    /// A one-line label in the row gets the same share, so it truncates to
+    /// its part of the row instead of giving all of it away.
+    private static func shareOneLineLabel(_ field: NSTextField, share: CGFloat) {
+        let width = min(field.intrinsicContentSize.width, share)
+        if let existing = field.constraints.first(where: { $0.identifier == oneLineShareIdentifier }) {
+            if abs(existing.constant - width) > 0.5 { existing.constant = width }
+            return
+        }
+        let constraint = field.widthAnchor.constraint(greaterThanOrEqualToConstant: width)
+        constraint.priority = sharePriority
+        constraint.identifier = oneLineShareIdentifier
+        constraint.isActive = true
+    }
+
     /// An even share of the row's free width (after its controls) for each
     /// text label in it, never more than this label's own text width, so
     /// short labels keep their size and long ones split the row. One-line
@@ -239,6 +255,7 @@ final class APSKWrappingLabelField: NSTextField {
                 wrappingPosition += 1
             } else {
                 priority = NSLayoutConstraint.Priority(700)
+                Self.shareOneLineLabel(field, share: share)
             }
             if field.contentCompressionResistancePriority(for: .horizontal) != priority {
                 field.setContentCompressionResistancePriority(priority, for: .horizontal)
