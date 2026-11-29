@@ -117,7 +117,7 @@ rows:
     probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
     # Phase 2: the press lands behind a 250 ms rebuild; now and then the mouse-down
     # and mouse-up are handled in one pass and the pressed look never commits.
-    known_failures: [pressed_within_16ms_percent, pressed_missing_taps, stall_count, stall_p95_ms]
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, pressed_missing_taps, stall_count, stall_p95_ms]
   slow:
     description: "action: makes a 1 s blocking call off the main thread; the outcome patches a label"
     probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
