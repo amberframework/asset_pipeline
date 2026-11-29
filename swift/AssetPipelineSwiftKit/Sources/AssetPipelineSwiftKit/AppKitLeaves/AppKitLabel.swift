@@ -76,13 +76,26 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
 /// can hold the text narrow. (AppKit's own wrapping label reports no
 /// intrinsic width, so a row that does not pin its width squeezes it away.)
 final class APSKWrappingLabelField: NSTextField {
+    /// Priorities, all below a control's compression resistance (750), so a
+    /// button or switch beside the label keeps its size: the longest word,
+    /// then an even share of the row, then the label's own text width.
+    static let wordPriority = NSLayoutConstraint.Priority(749.6)
+    static let sharePriority = NSLayoutConstraint.Priority(749.5)
+    static let compressionPriority = NSLayoutConstraint.Priority(749)
+    /// A word wider than this wraps inside itself, as AppKit wraps any
+    /// token wider than the line.
+    static let longestWordCap: CGFloat = 120
+    /// One cell measures words for every wrapping label (main thread only).
+    private static let wordCell = NSTextFieldCell(textCell: "")
+
     /// The width the current intrinsic height was measured at.
     private var measuredWidth: CGFloat = 0
     /// New text since the last layout: its height is measured once layout
     /// has given it a width, not at the old text's width.
     private var textChangedSinceLayout = false
-    /// Keeps at least the longest word on screen when a row is too narrow.
-    private var minimumWidth: NSLayoutConstraint?
+    private var oneLineWidth: CGFloat = 0
+    private var wordMinimum: NSLayoutConstraint?
+    private var shareMinimum: NSLayoutConstraint?
 
     override var stringValue: String {
         didSet { textDidChange() }
@@ -92,9 +105,17 @@ final class APSKWrappingLabelField: NSTextField {
         didSet { textDidChange() }
     }
 
+    private var unbounded: NSRect {
+        NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    }
+
     private func textDidChange() {
-        textChangedSinceLayout = true
-        updateMinimumWidth()
+        let insets = alignmentRectInsets
+        let newWidth = (cell?.cellSize(forBounds: unbounded).width ?? 0) - insets.left - insets.right
+        // Only text that may wrap at the current width needs a fresh height.
+        if newWidth > bounds.width - insets.left - insets.right - 0.5 || measuredWidth < oneLineWidth { textChangedSinceLayout = true }
+        oneLineWidth = newWidth
+        updateWordMinimum()
     }
 
     /// In alignment-rect terms, as Auto Layout reads it: the cell's size less
@@ -103,18 +124,18 @@ final class APSKWrappingLabelField: NSTextField {
     override var intrinsicContentSize: NSSize {
         guard let cell else { return super.intrinsicContentSize }
         let insets = alignmentRectInsets
-        let unbounded = CGFloat.greatestFiniteMagnitude
-        let oneLine = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: unbounded, height: unbounded))
+        let oneLine = cell.cellSize(forBounds: unbounded)
         let width = bounds.width
         var size = oneLine
         if !textChangedSinceLayout, width > 0, width < oneLine.width - 0.5 {
-            size.height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: unbounded)).height
+            size.height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude)).height
         }
         return NSSize(width: ceil(oneLine.width - insets.left - insets.right), height: ceil(size.height - insets.top - insets.bottom))
     }
 
     override func layout() {
         super.layout()
+        updateShareMinimum()
         if textChangedSinceLayout || abs(bounds.width - measuredWidth) > 0.5 {
             textChangedSinceLayout = false
             measuredWidth = bounds.width
@@ -122,39 +143,78 @@ final class APSKWrappingLabelField: NSTextField {
         }
     }
 
-    /// The longest word's width (the whole text when it has one word), at
-    /// priority 750: above the label's own compression resistance, so a too
-    /// narrow row wraps the label down to a word and no further.
-    private func updateMinimumWidth() {
-        guard let cell else { return }
-        let words = stringValue.split(whereSeparator: { $0.isWhitespace })
-        let measure = NSTextFieldCell(textCell: "")
-        measure.font = cell.font
-        let unbounded = NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    /// The longest word (system word boundaries, so a URL or Japanese text
+    /// breaks where AppKit would), capped, so a too-narrow row wraps the
+    /// label down to a word and no further.
+    private func updateWordMinimum() {
+        let text = stringValue
+        let cell = Self.wordCell
+        cell.font = font
+        var longest: CGFloat = 0
+        text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .localized]) { word, _, _, stop in
+            guard let word else { return }
+            cell.stringValue = word
+            longest = max(longest, cell.cellSize(forBounds: self.unbounded).width)
+            if longest >= Self.longestWordCap { stop = true }
+        }
         let insets = alignmentRectInsets
-        let longest = words.map { word -> CGFloat in
-            measure.stringValue = String(word)
-            return measure.cellSize(forBounds: unbounded).width
-        }.max() ?? 0
-        let width = max(ceil(longest - insets.left - insets.right), 0)
-        if let minimumWidth {
-            minimumWidth.constant = width
+        let width = max(min(ceil(longest - insets.left - insets.right), Self.longestWordCap), 0)
+        if let wordMinimum {
+            if abs(wordMinimum.constant - width) > 0.5 { wordMinimum.constant = width }
         } else {
             let constraint = widthAnchor.constraint(greaterThanOrEqualToConstant: width)
-            constraint.priority = .defaultHigh
+            constraint.priority = Self.wordPriority
             constraint.isActive = true
-            minimumWidth = constraint
+            wordMinimum = constraint
         }
     }
 
-    /// Among the wrapping labels of one horizontal row, the later one gives
-    /// way first, so a row too narrow for all of them has one answer.
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        guard let row = superview as? NSStackView, row.orientation == .horizontal else { return }
-        let labels = row.arrangedSubviews.compactMap { $0 as? APSKWrappingLabelField }
-        for (index, label) in labels.enumerated() {
-            label.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(Float(max(749 - index, 700))), for: .horizontal)
+    /// The horizontal stack this label is laid out in (itself or an
+    /// enclosing view being one of the stack's arranged views), and that
+    /// arranged view.
+    private func enclosingRow() -> (NSStackView, NSView)? {
+        var child: NSView = self
+        while let parent = child.superview {
+            if let stack = parent as? NSStackView, stack.orientation == .horizontal, stack.arrangedSubviews.contains(child) {
+                return (stack, child)
+            }
+            if let stack = parent as? NSStackView, stack.orientation == .vertical { return nil }
+            child = parent
+        }
+        return nil
+    }
+
+    /// An even share of the row's free width for each wrapping label in it,
+    /// never more than the label's own text width, so short labels keep
+    /// their size and long ones split the row. Among the row's wrapping
+    /// labels the later one gives way first, so the row has one answer.
+    private func updateShareMinimum() {
+        guard let (row, arranged) = enclosingRow() else {
+            shareMinimum?.isActive = false
+            setContentCompressionResistancePriority(Self.compressionPriority, for: .horizontal)
+            return
+        }
+        let labelViews = row.arrangedSubviews.filter { view in
+            view is APSKWrappingLabelField || (view.subviews.count == 1 && view.subviews.first is APSKWrappingLabelField)
+        }
+        let others = row.arrangedSubviews.filter { !labelViews.contains($0) && !$0.isHidden }
+        let spacing = row.spacing * CGFloat(max(row.arrangedSubviews.count - 1, 0))
+        let free = row.bounds.width - spacing - others.reduce(0) { $0 + $1.fittingSize.width }
+        let share = max(floor(free / CGFloat(max(labelViews.count, 1))), 0)
+        let width = min(oneLineWidth, share)
+        if let shareMinimum {
+            if abs(shareMinimum.constant - width) > 0.5 { shareMinimum.constant = width }
+            shareMinimum.isActive = true
+        } else {
+            let constraint = widthAnchor.constraint(greaterThanOrEqualToConstant: width)
+            constraint.priority = Self.sharePriority
+            constraint.isActive = true
+            shareMinimum = constraint
+        }
+        let position = labelViews.firstIndex(of: arranged) ?? 0
+        let priority = NSLayoutConstraint.Priority(Float(749 - min(position, 40)))
+        if contentCompressionResistancePriority(for: .horizontal) != priority {
+            setContentCompressionResistancePriority(priority, for: .horizontal)
         }
     }
 }
@@ -179,9 +239,10 @@ enum APSKAppKitLabel {
         // tail; otherwise it wraps where its width runs out, like `Text`.
         let lineCap = overrides.numberOfLines?.intValue ?? 0
         let field: NSTextField = lineCap == 1 ? NSTextField(labelWithString: "") : APSKWrappingLabelField(labelWithString: "")
-        // A wrapping label gives way before the controls beside it in a row
-        // (a tie at 750 could squeeze a button instead).
-        if lineCap != 1 { field.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(749), for: .horizontal) }
+        // Labels give way before the controls beside them in a row (750): a
+        // one-line label truncates, a wrapping label wraps down to its share
+        // of the row and its longest word (APSKWrappingLabelField).
+        field.setContentCompressionResistancePriority(APSKWrappingLabelField.compressionPriority, for: .horizontal)
         field.translatesAutoresizingMaskIntoConstraints = false
         // SwiftUI's `Text` on macOS: the body font (13 pt) unless the
         // label sets a size; the weight alone keeps the body size.

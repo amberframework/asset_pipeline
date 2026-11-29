@@ -288,7 +288,7 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(field.frame.height, 20)
     }
 
-    private func row(of fields: [NSTextField], width: CGFloat) -> NSStackView {
+    private func row(of fields: [NSView], width: CGFloat) -> NSStackView {
         let row = NSStackView(views: fields)
         row.orientation = .horizontal
         row.alignment = .top
@@ -306,15 +306,38 @@ final class AppKitLeavesTests: XCTestCase {
         return row
     }
 
-    func testTwoLongLabelsInATooNarrowRowBothStayReadable() {
+    func testTwoLongLabelsSplitTheRowEvenly() {
         let text = "A long label with enough words to wrap across several lines in a narrow row"
-        let (first, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
-        let (second, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
-        let row = row(of: [first, second], width: 400)
+        for width: CGFloat in [400, 600] {
+            let (first, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+            let (second, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+            let row = row(of: [first, second], width: width)
+            XCTAssertFalse(row.hasAmbiguousLayout, "\(width)")
+            XCTAssertGreaterThanOrEqual(first.frame.width, width * 0.4, "\(width)")
+            XCTAssertGreaterThanOrEqual(second.frame.width, width * 0.4, "\(width)")
+            XCTAssertLessThanOrEqual(first.frame.maxX, second.frame.minX)
+        }
+    }
+
+    func testAShortLabelBesideALongOneKeepsItsTextWidth() {
+        let (short, _) = APSKAppKitLabel.make(text: "On", overrides: LabelOverrides())
+        let (long, _) = APSKAppKitLabel.make(text: String(repeating: "A long label that wraps beside a short one. ", count: 3), overrides: LabelOverrides())
+        let row = row(of: [long, short], width: 400)
         XCTAssertFalse(row.hasAmbiguousLayout)
-        XCTAssertGreaterThanOrEqual(first.frame.width, 40)
-        XCTAssertGreaterThanOrEqual(second.frame.width, 40)
-        XCTAssertLessThanOrEqual(first.frame.maxX, second.frame.minX)
+        XCTAssertEqual(short.alignmentRect(forFrame: short.frame).width, short.intrinsicContentSize.width, accuracy: 0.5)
+    }
+
+    func testControlsKeepTheirWidthBesideUnbreakableText() {
+        for text in ["https://example.com/a/very/long/path/that/has/no/spaces/at/all", "これは空白のない長い日本語のラベルで折り返す必要があります"] {
+            let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+            let button = NSButton(title: "Delete", target: nil, action: nil)
+            let toggle = NSSwitch()
+            let row = row(of: [field, button, toggle], width: 260)
+            XCTAssertFalse(row.hasAmbiguousLayout)
+            XCTAssertEqual(button.frame.width, button.intrinsicContentSize.width, accuracy: 0.5, text)
+            XCTAssertEqual(toggle.frame.width, toggle.intrinsicContentSize.width, accuracy: 0.5, text)
+            XCTAssertGreaterThan(field.frame.height, 20, text)
+        }
     }
 
     func testAOneLineLabelBesideAWrappingLabelLeavesItAWord() {
