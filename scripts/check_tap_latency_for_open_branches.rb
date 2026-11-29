@@ -296,12 +296,16 @@ class CheckTapLatencyForOpenBranches
     SWEEP_ROUNDS.times do
       found = lane_processes_since(since)
       break if found.empty?
-      found.each do |pid|
-        begin
-          Process.kill("KILL", pid)
-          killed << pid
-        rescue Errno::ESRCH
-          next
+      # Stop them all first, so a fork chain cannot replace a killed member
+      # between two kills.
+      %w[STOP KILL].each do |signal|
+        found.each do |pid|
+          begin
+            Process.kill(signal, pid)
+            killed << pid
+          rescue Errno::ESRCH
+            next
+          end
         end
       end
       sleep 0.5
@@ -412,6 +416,8 @@ class CheckTapLatencyForOpenBranches
       response = github_request(:get, url)
       list_of_items.concat(JSON.parse(response.body))
       url = response["Link"].to_s[/<([^>]+)>;\s*rel="next"/, 1]
+      # The token goes only to GitHub's API host.
+      raise "GitHub pagination link leaves #{GITHUB_API}: #{url}" if url && !url.start_with?("#{GITHUB_API}/")
     end
     list_of_items
   end
@@ -584,6 +590,29 @@ class CheckTapLatencyForOpenBranches
      "--config-path", File.join(swiftpm, "configuration"), "--security-path", File.join(swiftpm, "security")]
   end
 
+  # Runs the lane and returns its output and exit status. A process the lane
+  # leaves behind can hold the output pipe open, so the read never waits for
+  # end of file: once the lane itself exits, the sweep kills what is left, and
+  # the reader gets a few seconds to drain.
+  def capture_lane(environment, command)
+    Open3.popen2e(environment, *command, chdir: @checkout_dir, unsetenv_others: true) do |stdin, output, wait_thread|
+      stdin.close
+      collected = +""
+      reader = Thread.new do
+        begin
+          loop { collected << output.readpartial(65_536) }
+        rescue EOFError, IOError
+          nil
+        end
+      end
+      status = wait_thread.value
+      sweep_lane_processes
+      output.close unless reader.join(5)
+      reader.join
+      [collected, status]
+    end
+  end
+
   # Success needs both a zero exit and the lane's own PASS line; a run with
   # no verdict line (a pool timeout, a build failure) is an error, not a
   # failure of the gates.
@@ -596,8 +625,7 @@ class CheckTapLatencyForOpenBranches
     FileUtils.rm_rf([@cache_dir, File.join(@work_dir, "tmp", sha)])
     FileUtils.mkdir_p(@cache_dir)
     mark_lane_start
-    output, status = Open3.capture2e(lane_environment(sha), *lane_command(sha), chdir: @checkout_dir, unsetenv_others: true)
-    sweep_lane_processes
+    output, status = capture_lane(lane_environment(sha), lane_command(sha))
     File.write(log_path, output)
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
     tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:") }.join
