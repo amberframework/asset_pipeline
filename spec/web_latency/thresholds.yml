@@ -1,0 +1,61 @@
+# Gates of the web latency lane (make test-latency-web). Sources: the design
+# guide's timing table (spec 1.3), its gates (spec 3.2) and BUILD_PLAN 2.5.
+# Each gate names a metric in the probe's JSON (dots reach into objects) and
+# one bound: max, min or equals. "all_true" means every entry must be true.
+gates:
+  # Hover, press and focus: CSS draws them, so the change lands in the next
+  # frame. The spec counts "the next frame" as 16 ms; a 60 Hz frame is
+  # 16.7 ms and page timestamps come in 0.1 ms steps, so p95 is held to 17.
+  # No input may wait two frames.
+  - metric: input_first_paint_p95_ms
+    max: 17
+  - metric: input_first_paint_max_ms
+    max: 33.3
+  - metric: input_first_paint_samples
+    min: 100
+  # Busy shows by 120 ms after the tap (timer at delay-busy, 80 ms).
+  - metric: busy_first_paint_max_ms
+    max: 120
+  # Success or error on screen within 50 ms of the work ending (or of the
+  # busy hold ending, when busy showed).
+  - metric: result_first_paint_max_ms
+    max: 50
+  # Once busy shows it stays at least hold-busy-min.
+  - metric: busy_min_hold_ms
+    min: 300
+  - metric: busy_hold_samples
+    min: 4
+  # Timers and transitions run their token's length within one frame.
+  - metric: motion_duration_error_ms.delay_busy
+    max: 16.7
+  - metric: motion_duration_error_ms.hold_success
+    max: 16.7
+  - metric: transition_duration_error_ms
+    max: 16.7
+  # No long frames while controls move; main-thread work per frame stays
+  # inside a quarter of a 60 Hz frame at p95 (the effect gate, 4 ms).
+  - metric: long_animation_frames
+    max: 0
+  - metric: main_thread.frames_over_16ms
+    max: 0
+  - metric: main_thread.max_ms
+    max: 16
+  - metric: main_thread.p95_ms
+    max: 4
+  # Interaction to Next Paint for the catalog page (spec S20, "good").
+  - metric: inp_ms
+    max: 200
+  # A tap while pending or busy is dropped.
+  - metric: controls_with_undropped_taps
+    max: 0
+  # Every lifecycle state and the effect registry behave as specified.
+  - metric: states
+    all_true: true
+  - metric: effect_registry
+    all_true: true
+  # The debug checker reports a breach it is shown.
+  - metric: debug_checker_reports_breach
+    equals: true
+  # Reduce Motion: the deadlines hold, and the lifecycle still runs.
+  - metric: reduced_motion_busy_first_paint_ms
+    max: 120

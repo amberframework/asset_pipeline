@@ -284,9 +284,11 @@ module Components
             duration_fast: "#{tokens.motion.duration_fast_ms}ms",
             duration_base: "#{tokens.motion.duration_base_ms}ms",
             duration_slow: "#{tokens.motion.duration_slow_ms}ms",
-            ease_standard: tokens.motion.ease_standard,
-            ease_emphasized: tokens.motion.ease_emphasized,
-            spring: tokens.motion.spring,
+            ease_standard: tokens.motion.ease_standard.to_css,
+            ease_emphasized: tokens.motion.ease_emphasized.to_css,
+            # One-release alias: the hand-drawn spring is gone; the name now
+            # carries `spring-snappy`.
+            spring: tokens.motion.spring_snappy.css_linear,
             distance_subtle: "0.375rem",
           )
 
