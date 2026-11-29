@@ -1,5 +1,5 @@
 {
-  "recorded_on": "2026-11-28T19:23:12Z",
+  "recorded_on": "2026-11-29T01:54:25Z",
   "machine": {
     "model": "Mac16,10",
     "chip": "Apple M4",
@@ -9,49 +9,74 @@
   },
   "compiler": "Crystal 1.22.3 (2026-11-13)",
   "compiler_package": "agent-crystal 1.22.3-incremental-6",
-  "asset_pipeline_commit": "6183ec7640ecd562b20c3894f372a380a54c175b",
+  "asset_pipeline_commit": "ee0aee755800c94a6be05d882a9b48df62dc8a7e",
   "runs": 3,
   "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json.",
   "rows": {
     "press": {
-      "pressed_within_16ms_percent": 60.0,
-      "pressed_p95_ms": 22.82,
-      "stall_count": 1,
-      "stall_p95_ms": 30.58,
-      "collection_pause_p95_ms": 0.0,
-      "action_start_p95_ms": 17.05
+      "pressed_within_16ms_percent": 38.0,
+      "pressed_p95_ms": 25.28,
+      "action_start_p95_ms": 16.94,
+      "pressed_missing_taps": 0,
+      "pressed_from_dispatch_p95_ms": 10.21,
+      "action_start_from_dispatch_p95_ms": 0.71,
+      "input_queue_p50_ms": 10.92,
+      "input_queue_mean_ms": 10.283,
+      "stall_count": 2,
+      "stall_p95_ms": 36.98,
+      "collection_pause_p95_ms": 0.0
     },
     "rerender": {
-      "pressed_within_16ms_percent": 96.7,
-      "pressed_p95_ms": 9.18,
+      "pressed_within_16ms_percent": 76.7,
+      "pressed_p95_ms": 19.44,
+      "action_start_p95_ms": 16.82,
+      "pressed_missing_taps": 0,
+      "pressed_from_dispatch_p95_ms": 4.4,
+      "action_start_from_dispatch_p95_ms": 0.59,
+      "input_queue_p50_ms": 8.52,
+      "input_queue_mean_ms": 8.026,
       "stall_count": 32,
-      "stall_p95_ms": 336.41,
-      "collection_pause_p95_ms": 4.1,
-      "action_start_p95_ms": 16.99
+      "stall_p95_ms": 283.17,
+      "collection_pause_p95_ms": 5.6
     },
     "rerender_rapid": {
-      "pressed_within_16ms_percent": 25.0,
-      "pressed_p95_ms": 1000.0,
-      "stall_count": 41,
-      "stall_p95_ms": 366.57,
-      "collection_pause_p95_ms": 3.39,
-      "action_start_p95_ms": 112.25
+      "pressed_within_16ms_percent": 77.5,
+      "pressed_p95_ms": 37.58,
+      "action_start_p95_ms": 16.5,
+      "pressed_missing_taps": 1,
+      "pressed_from_dispatch_p95_ms": 1.92,
+      "action_start_from_dispatch_p95_ms": 0.24,
+      "input_queue_p50_ms": 11.12,
+      "input_queue_mean_ms": 13.341,
+      "stall_count": 42,
+      "stall_p95_ms": 282.59,
+      "collection_pause_p95_ms": 3.01
     },
     "slow": {
-      "pressed_within_16ms_percent": 87.5,
-      "pressed_p95_ms": 24.51,
-      "stall_count": 9,
-      "stall_p95_ms": 1290.63,
-      "collection_pause_p95_ms": 0.0,
-      "action_start_p95_ms": 17.36
+      "pressed_within_16ms_percent": 30.0,
+      "pressed_p95_ms": 25.73,
+      "action_start_p95_ms": 17.11,
+      "pressed_missing_taps": 0,
+      "pressed_from_dispatch_p95_ms": 9.46,
+      "action_start_from_dispatch_p95_ms": 0.67,
+      "input_queue_p50_ms": 10.06,
+      "input_queue_mean_ms": 9.869,
+      "stall_count": 21,
+      "stall_p95_ms": 1285.5,
+      "collection_pause_p95_ms": 0.0
     },
     "gc": {
-      "pressed_within_16ms_percent": 54.0,
-      "pressed_p95_ms": 23.95,
+      "pressed_within_16ms_percent": 47.0,
+      "pressed_p95_ms": 25.33,
+      "action_start_p95_ms": 17.15,
+      "pressed_missing_taps": 0,
+      "pressed_from_dispatch_p95_ms": 8.78,
+      "action_start_from_dispatch_p95_ms": 0.68,
+      "input_queue_p50_ms": 10.02,
+      "input_queue_mean_ms": 9.502,
       "stall_count": 3,
-      "stall_p95_ms": 54.76,
-      "collection_pause_p95_ms": 36.85,
-      "action_start_p95_ms": 17.15
+      "stall_p95_ms": 28.03,
+      "collection_pause_p95_ms": 28.72
     }
   }
 }

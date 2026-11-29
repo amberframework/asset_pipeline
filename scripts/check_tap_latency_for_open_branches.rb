@@ -557,9 +557,11 @@ class CheckTapLatencyForOpenBranches
     # packages with it) must not look for a global config there.
     environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
     # RubyGems scans ~/.gem at start, which the sandbox denies; the lane's
-    # Ruby looks for gems only in the private cache.
+    # Ruby looks for gems in the private cache and the system gem folders
+    # (minitest), never in the home folder.
+    system_gem_paths = Gem.default_path.reject { |path| path.start_with?(File.realpath(Dir.home)) || path.start_with?(Dir.home) }
     environment["GEM_HOME"] = File.join(@cache_dir, "gems")
-    environment["GEM_PATH"] = File.join(@cache_dir, "gems")
+    environment["GEM_PATH"] = ([File.join(@cache_dir, "gems")] + system_gem_paths).join(File::PATH_SEPARATOR)
     environment
   end
 

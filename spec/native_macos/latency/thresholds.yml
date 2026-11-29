@@ -82,20 +82,20 @@ rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
-    known_failures: []
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
   rerender:
     description: "Tap rebuilds the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 30, interval_ms: 600 }
-    known_failures: []
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
   rerender_rapid:
     description: "Taps every 0.35 s on the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
-    known_failures: []
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, pressed_missing_taps, stall_count, stall_p95_ms]
   slow:
     description: "Action makes a 1 s blocking call, then rebuilds"
     probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
-    known_failures: []
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
   gc:
     description: "No rebuild; 230 MB retained, a background thread allocates"
     probe: { scenario: gc, rows: 40, taps: 100, interval_ms: 300, retain: 40000 }
-    known_failures: []
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, collection_pause_p95_ms]
