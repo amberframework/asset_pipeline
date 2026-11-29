@@ -19,6 +19,29 @@ module UI
     abstract def rebind(view : View) : Bool
   end
 
+  # :nodoc:
+  # Mounts only some children of a stack: the rows a scroll view shows
+  # (phase 3 of the view-layer plan, `UI::AppKit::VisibleRows`). The other
+  # children of the stack's `NativeView` are placeholders. `UI::MountedScreen`
+  # patches the mounted rows and hands the mounter the newest row views, so a
+  # row mounted later (scrolled into view) shows the screen as it is then.
+  abstract class RowMounter
+    # Whether row *index* is mounted (else its native child is a placeholder).
+    abstract def mounted?(index : Int32) : Bool
+
+    # The row views and which of them are mounted, after a patch replaced
+    # them (rows may have been added, removed or moved).
+    abstract def update_rows(list_of_views : Array(View), list_of_mounted : Array(Bool)) : Nil
+
+    # A placeholder for a row a patch added (mounted when it comes into
+    # view).
+    abstract def placeholder_for_new_row : NativeView
+
+    # Stops watching the scroll view (the stack is torn down, retired or
+    # collected).
+    abstract def stop! : Nil
+  end
+
   # A rendered native view tree node wrapping a platform-specific handle.
   #
   # `NativeView` is the output of a platform renderer (AppKit, UIKit, Android).
@@ -80,6 +103,11 @@ module UI
     # The control's callback, for the controls whose views a patch can
     # replace (`UI::MountedScreen`); nil for every other view.
     getter control_binding : ControlBinding? = nil
+
+    # :nodoc:
+    # The mounter of a stack whose rows are mounted only while on screen;
+    # nil for every other view.
+    property row_mounter : RowMounter? = nil
 
     def initialize(@handle : NativeHandle, @children : Array(NativeView) = [] of NativeView)
       @state = State::Created
@@ -195,6 +223,11 @@ module UI
     def teardown! : Nil
       return if @state.torn_down?
 
+      # A stack that mounts its rows on scroll stops watching first.
+      if row_mounter = @row_mounter
+        row_mounter.stop!
+      end
+
       # Post-order: children first
       @children.each(&.teardown!)
       @children.clear
@@ -215,9 +248,21 @@ module UI
       return if @state.torn_down?
       # During finalization, children may have already been collected.
       # Only release our own handle and callbacks.
+      if row_mounter = @row_mounter
+        row_mounter.stop!
+      end
       CallbackRegistry.unregister(@callback_ids) unless @callback_ids.empty?
       @handle.release! unless @handle.released?
       @state = State::TornDown
+    end
+
+    # Stops every row mounter in this subtree from mounting rows (the
+    # subtree left the screen and is torn down later).
+    def stop_row_mounters : Nil
+      if mounter = @row_mounter
+        mounter.stop!
+      end
+      @children.each(&.stop_row_mounters)
     end
 
     # Returns `true` if the view has been torn down.
