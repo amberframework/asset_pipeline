@@ -1874,7 +1874,7 @@
         end
         callback_ids << change_token
         sections = view.list_of_sections
-        emit_accordion(sections.map(&.title), sections.map(&.content), view.open_index,
+        emit_accordion(view, sections.map(&.title), sections.map(&.content), view.open_index,
           change_token, 0_u64, callback_ids, "NSView[Accordion]")
       end
 
@@ -1888,11 +1888,11 @@
           view.on_toggle.try &.call(is_expanded)
         end
         callback_ids << toggle_token
-        emit_accordion([view.title], [view.content], view.expanded ? 0 : nil,
+        emit_accordion(view, [view.title], [view.content], view.expanded ? 0 : nil,
           0_u64, toggle_token, callback_ids, "NSView[DisclosureGroup]")
       end
 
-      private def emit_accordion(titles : Array(String), contents : Array(Array(UI::View)), open_index : Int32?,
+      private def emit_accordion(source_view : UI::View, titles : Array(String), contents : Array(Array(UI::View)), open_index : Int32?,
                                  change_token : UInt64, toggle_token : UInt64, callback_ids : Array(UInt64),
                                  label : String) : Nil
         children = [] of NativeView
@@ -1913,6 +1913,7 @@
         native = NativeView.new(ObjC.owned(ptr, label: label))
         callback_ids.each { |id| native.track_callback_id(id) }
         children.each { |child| native.add_child(child) }
+        apply_common_properties(ptr, source_view)
         push_native(native)
       end
 
@@ -1925,6 +1926,7 @@
         text = view.text
         ptr = LibSwiftKitOverlays.apsk_make_share_button(view.label.to_unsafe, view.shared_label.to_unsafe,
           view.url.to_unsafe, text ? text.to_unsafe : Pointer(UInt8).null)
+        apply_common_properties(ptr, view)
         push_native(NativeView.new(ObjC.owned(ptr, label: "NSView[ShareButton]")))
       end
 
@@ -1952,6 +1954,7 @@
           close_token, action_token, dismiss_token)
         native = NativeView.new(ObjC.owned(ptr, label: "NSView[Snackbar]"))
         callback_ids.each { |id| native.track_callback_id(id) }
+        apply_common_properties(ptr, view)
         push_native(native)
       end
 
@@ -1980,6 +1983,7 @@
         native = NativeView.new(ObjC.owned(ptr, label: "NSView[PopoverTrigger]"))
         callback_ids.each { |id| native.track_callback_id(id) }
         native.add_child(content_native) if content_native
+        apply_common_properties(ptr, view)
         push_native(native)
       end
 
