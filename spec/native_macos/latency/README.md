@@ -35,6 +35,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
 | `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
+| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2 s |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 
 The update rows (every `rerender*` row and `persist`) also print a third
@@ -48,6 +49,12 @@ The action rows also print a second table: the busy look after touch-up, the
 result after the work finished, and how many actions started.
 
 ## What "pressed look within 16 ms" measures
+
+The probe window is the frontmost app's key window, where a person's click
+lands. The capture Mac's screen is locked, so no app there is ever active, and
+an AppKit control in an inactive window takes the first click as activation
+only; the probe's app and window therefore answer as active and key
+(`ProbeFrontmostApplication`, `ProbeKeyWindow`).
 
 The pressed time runs from the moment the click is posted (the click thread
 stamps it at its fixed time, the way a person clicks) to the end of the first
@@ -102,6 +109,31 @@ The busy row taps every 350 ms. At 300 ms the rebuild (about 270 ms) kept the
 main thread almost fully busy, and when the Mac carried other load the row
 fell behind on every tap (multi-second waits); 200 ms was worse. At 350 ms each
 press still lands behind the previous rebuild, and the queue stays bounded.
+
+## The revert after a failed action
+
+The `toggle_failure` row times what the person sees when a toggle's action
+fails (design guide sections 1.3 and 2.2): the switch takes the error color
+(a red tint behind its track and a red ring around it) and slides back to
+its old value. The helper reads two things after the end of each action's
+work, at the end of every main-thread pass, for one second:
+
+- the error mark: the first pass whose well (the `NSSwitch` and its error
+  mark) holds more than 20 pixels whose red leads green and blue by 60;
+- the knob: the middle of the brightest run along the switch's middle row.
+  Its place is read once, 450 ms after mouse-up (the flip's own slide has
+  ended; the row's work runs 600 ms). The first pass whose knob is more
+  than 1 pixel from that place marks the revert starting, and each later
+  pass that moves it again marks a step; the last step is the slide
+  settling. A knob that never moves is a missing revert, whatever else
+  changed on the switch.
+
+Times run to the display refresh after the marking pass, as the other
+on-glass columns do. AppKit's switch slides with SwiftUI's animation on the
+main thread, so the run loop turns every frame while the knob moves and
+every frame is read. Its length is AppKit's, near 290 ms on macOS 26,
+whatever an animation context asks for; the 200 ms floor catches a knob that
+jumps.
 
 ## Gates and known failures
 

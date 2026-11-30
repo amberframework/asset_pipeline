@@ -20,12 +20,17 @@
 //     fallen under 40% of its rest amount, which is the busy look (a spinner
 //     in place of the label; the release animation keeps the text), and
 //     the first pass after mouse-up whose result label pixels changed,
+//   * in the toggle_failure row, after the action's work ended: the first
+//     pass whose switch shows the error mark (red pixels in its well), the
+//     first pass whose knob moved from where it sat before the outcome, and
+//     every later pass that moved it (the last is the motion settling),
 //   * marks written by Crystal (action start/end, rerender start/end, GC).
 //
 // Synthetic clicks are stamped by a background thread at fixed wall-clock
 // times and posted from the main queue, so a busy main thread shows up as
 // queued input latency, the way a person's real click would wait.
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
 #include <mach/mach_time.h>
 #include <stdatomic.h>
@@ -33,10 +38,11 @@
 #include <unistd.h>
 
 enum {
-  K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3,
+  K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3, K_ERROR_MARK = 4,
   K_MD_POST = 10, K_MD_DISPATCH = 11, K_MU_POST = 12, K_MU_DISPATCH = 13,
   K_PRESS_PIXELS = 14, K_BUSY_PIXELS = 15, K_RESULT_PIXELS = 16,
   K_FIRST_MOUNT_LAID_OUT = 17,
+  K_REVERT_FIRST = 18, K_REVERT_CHANGE = 19,
   // 20..39 reserved for Crystal marks
 };
 
@@ -55,7 +61,13 @@ uint64_t probe_now_ns(void) {
 
 // A row is reserved, then written; probe_dump stops new marks and waits for
 // the ones in flight, so it never prints a half-written row.
+// The toggle_failure row's revert watch starts at the end of the action's
+// work, a Crystal mark (its kind is handed over by probe_watch_revert).
+static _Atomic int32_t g_work_end_kind = -1;
+static _Atomic uint64_t g_work_ended_at = 0;
+
 void probe_mark(int32_t kind, int64_t v) {
+  if (kind == atomic_load(&g_work_end_kind)) atomic_store(&g_work_ended_at, probe_now_ns());
   atomic_fetch_add(&g_writing, 1);
   if (!atomic_load(&g_stopped)) {
     uint64_t i = atomic_fetch_add(&g_n, 1);
@@ -78,6 +90,18 @@ static double g_rest_luma = -1;
 #define FP_CELLS (FP_COLS * FP_ROWS)
 #define FP_THRESHOLD 6.0
 typedef struct { int valid; double cell[FP_CELLS]; } Fingerprint;
+// The revert watch (toggle_failure row): the NSSwitch (its knob) and its
+// well (the switch with its error mark), and this tap's progress.
+#define REVERT_WATCH_NS 1000000000ull
+#define KNOB_MOVED_PX 1.0     // the knob left its place before the outcome
+#define KNOB_STEP_PX 0.25     // a later pass moved it again
+#define ERROR_RED_PIXELS 20   // pixels whose red leads green and blue by 60
+static int g_watch_revert = 0;
+static NSView *g_revert_switch = nil, *g_revert_well = nil;
+static uint64_t g_revert_stored_at = 0; // when the knob's place was read
+static double g_knob_before = -1, g_knob_last = -1;
+static long g_red_before = 0;   // red pixels before the outcome (a red accent)
+static int g_knob_moved = 0, g_error_seen = 0, g_revert_done = 1;
 static int g_watch_busy = 0;      // 1 = this row looks for the busy look
 static int g_busy_watch = 0;      // watching from mouse-up for the busy look
 static int g_result_watch = 0;    // watching from mouse-up for the result label to change
@@ -196,6 +220,63 @@ static double fingerprint_distance(Fingerprint a, Fingerprint b) {
   return largest;
 }
 
+// The knob: the middle of the brightest run along the switch's middle row,
+// in pixels from its leading edge; -1 when the switch has no pixels.
+static double knob_center(void) {
+  ViewPixels px = view_pixels(g_revert_switch);
+  if (!px.data) return -1;
+  unsigned char *row = px.data + (px.height / 2) * px.bytes_per_row;
+  int brightest = 0;
+  for (NSInteger x = 0; x < px.width; x++) {
+    unsigned char *p = row + x * 4;
+    int luma = (int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]);
+    if (luma > brightest) brightest = luma;
+  }
+  double sum = 0; long count = 0;
+  for (NSInteger x = 0; x < px.width; x++) {
+    unsigned char *p = row + x * 4;
+    if ((int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) >= brightest - 6) { sum += x; count++; }
+  }
+  return count ? sum / count : -1;
+}
+
+// Pixels of the well whose red leads green and blue by 60. The error mark
+// is that count rising past the one read before the outcome, so a red or
+// orange accent on the "on" track does not count.
+static long error_red_pixels(void) {
+  ViewPixels px = view_pixels(g_revert_well);
+  if (!px.data) return 0;
+  long red = 0;
+  for (NSInteger y = 0; y < px.height; y++)
+    for (NSInteger x = 0; x < px.width; x++) {
+      unsigned char *p = px.data + y * px.bytes_per_row + x * 4;
+      if (p[0] > p[1] + 60 && p[0] > p[2] + 60) red++;
+    }
+  return red;
+}
+
+// Each pass for one second after this tap's work ended: the first pass
+// showing the error mark, the first pass whose knob left its place, and
+// every later pass that moved it.
+static void watch_revert(void) {
+  if (g_revert_done) return;
+  uint64_t ended = atomic_load(&g_work_ended_at);
+  if (ended <= g_revert_stored_at) return; // this tap's work is still running
+  if (probe_now_ns() - ended > REVERT_WATCH_NS) { g_revert_done = 1; return; }
+  if (!g_error_seen) {
+    long red = error_red_pixels();
+    if (red > g_red_before + ERROR_RED_PIXELS) { probe_mark(K_ERROR_MARK, red); g_error_seen = 1; }
+  }
+  double knob = knob_center();
+  if (knob < 0 || g_knob_before < 0) return;
+  if (!g_knob_moved) {
+    if (fabs(knob - g_knob_before) > KNOB_MOVED_PX) { probe_mark(K_REVERT_FIRST, (int64_t)(knob * 100)); g_knob_moved = 1; g_knob_last = knob; }
+  } else if (fabs(knob - g_knob_last) > KNOB_STEP_PX) {
+    probe_mark(K_REVERT_CHANGE, (int64_t)(knob * 100));
+    g_knob_last = knob;
+  }
+}
+
 @interface ProbeTicker : NSObject
 @end
 @implementation ProbeTicker
@@ -264,6 +345,7 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       if (now - g_capture_start > 1800000000ull) g_capturing = 0;
       else if (now - g_capture_last >= 16000000ull) { g_capture_last = now; capture_frame(now); }
     }
+    if (g_watch_revert && g_revert_switch) watch_revert();
     if (g_result_watch && g_result_target) {
       double changed = fingerprint_distance(view_fingerprint(g_result_target), g_result_rest_fp);
       if (changed > FP_THRESHOLD) { probe_mark(K_RESULT_PIXELS, (int64_t)(changed * 1000)); g_result_watch = 0; }
@@ -271,10 +353,33 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
   }
 }
 
+// The probe draws as the frontmost app's key window, which is where a
+// person's click lands. The capture Mac's screen is locked, so no app there is
+// ever active, and an AppKit control in an inactive window takes the first
+// click as activation only.
+@interface ProbeKeyWindow : NSWindow
+@end
+@implementation ProbeKeyWindow
+- (BOOL)isKeyWindow { return YES; }
+- (BOOL)isMainWindow { return YES; }
+- (BOOL)canBecomeKeyWindow { return YES; }
+@end
+
+@interface ProbeFrontmostApplication : NSApplication
+@end
+@implementation ProbeFrontmostApplication
+- (BOOL)isActive { return YES; }
+@end
+
 void *probe_create_window(double w, double h) {
-  NSApplication *app = [NSApplication sharedApplication];
+  // The app answers as frontmost; one made earlier (by a framework or a
+  // test runner) takes the probe's class, so it never stays a plain app.
+  if (NSApp && ![NSApp isKindOfClass:[ProbeFrontmostApplication class]]) {
+    object_setClass(NSApp, [ProbeFrontmostApplication class]);
+  }
+  NSApplication *app = NSApp ? NSApp : [ProbeFrontmostApplication sharedApplication];
   [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-  g_win = [[NSWindow alloc] initWithContentRect:NSMakeRect(80, 80, w, h)
+  g_win = [[ProbeKeyWindow alloc] initWithContentRect:NSMakeRect(80, 80, w, h)
                                       styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                         backing:NSBackingStoreBuffered defer:NO];
   [g_win setTitle:@"latency-probe"];
@@ -309,11 +414,26 @@ void probe_lay_out_window(int marks_first_mount) {
 // each control is backed (SwiftUI hosting view or AppKit control).
 static int g_watches_result = 0; // 1 = a row watches the result label
 
+static NSView *first_switch(NSView *view) {
+  if ([view isKindOfClass:[NSSwitch class]]) return view;
+  for (NSView *subview in [view subviews]) {
+    NSView *found = first_switch(subview);
+    if (found) return found;
+  }
+  return nil;
+}
+
 void probe_set_targets(void *target, void *result_target) {
   [[g_win contentView] layoutSubtreeIfNeeded];
   NSView *v = (__bridge NSView *)target;
   g_target = v;
-  NSRect r = [v convertRect:[v bounds] toView:nil];
+  // A toggle is clicked on its switch, not its label; the revert watch reads
+  // the switch (its knob) and its well (the error mark).
+  NSView *toggle_switch = first_switch(v);
+  g_revert_switch = toggle_switch;
+  g_revert_well = toggle_switch ? [toggle_switch superview] : nil;
+  NSView *click_view = toggle_switch ? toggle_switch : v;
+  NSRect r = [click_view convertRect:[click_view bounds] toView:nil];
   g_click_pt = NSMakePoint(NSMidX(r), NSMidY(r));
   fprintf(stderr, "[probe] target %s frame=(%.0f,%.0f %.0fx%.0f)\n",
           [NSStringFromClass([v class]) UTF8String], r.origin.x, r.origin.y, r.size.width, r.size.height);
@@ -325,6 +445,14 @@ void probe_set_targets(void *target, void *result_target) {
 void probe_watch_action(void) {
   g_watch_busy = 1;
   g_watches_result = 1;
+}
+
+// The toggle_failure row: watch the switch from the end of each action's
+// work (Crystal's mark of kind *work_end_kind*) for the error mark and the
+// knob's slide back (README, "The revert after a failed action").
+void probe_watch_revert(int32_t work_end_kind) {
+  atomic_store(&g_work_end_kind, work_end_kind);
+  g_watch_revert = 1;
 }
 
 // Screen-changing rows: watch the result label from each mouse-up for the
@@ -353,6 +481,37 @@ static void post_mouse(NSEventType type) {
   });
 }
 
+// The warm-up click: an AppKit window takes the first click after it is
+// shown as activation only (an NSButton does not accept the first mouse), and
+// that first click pays the activation work. One click near the window's
+// bottom-left corner (4, 4 in window coordinates), on a row's leading label
+// and away from the measured control, before the first measured tap, takes both; it is not marked, and
+// the event monitor skips it.
+static _Atomic int g_warming_up = 0;
+static void post_warm_up_click(void) {
+  atomic_store(&g_warming_up, 1);
+  NSInteger window_number = [g_win windowNumber];
+  NSEventType types[2] = {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp};
+  for (int i = 0; i < 2; i++) {
+    NSEventType type = types[i];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      NSEvent *e = [NSEvent mouseEventWithType:type location:NSMakePoint(4, 4) modifierFlags:0
+                                     timestamp:[[NSProcessInfo processInfo] systemUptime]
+                                  windowNumber:window_number context:nil
+                                   eventNumber:0 clickCount:1 pressure:(type == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
+      [NSApp postEvent:e atStart:NO];
+    });
+    usleep(80 * 1000);
+  }
+  // The event monitor clears the flag when it sees the warm-up's own
+  // mouse-up, so no measured tap posts before both events are dispatched.
+  for (int i = 0; i < 300 && atomic_load(&g_warming_up); i++) usleep(10 * 1000);
+  if (atomic_load(&g_warming_up)) {
+    fprintf(stderr, "probe: the warm-up click's mouse-up was not dispatched within 3 s\n");
+    atomic_store(&g_warming_up, 0);
+  }
+}
+
 // second_tap_ms > 0: each cycle clicks again that long after its first click
 // (the second tap lands while the first tap's action is still running).
 typedef struct { int count; double interval_ms; double hold_ms; double start_delay_ms; double second_tap_ms; } ClickPlan;
@@ -361,6 +520,7 @@ static void (*g_done_cb)(void) = NULL;
 
 static void *click_thread(void *arg) {
   usleep((useconds_t)(g_plan.start_delay_ms * 1000));
+  post_warm_up_click();
   uint64_t base = probe_now_ns();
   for (int i = 0; i < g_plan.count; i++) {
     uint64_t at = base + (uint64_t)(i * g_plan.interval_ms * 1e6) + (uint64_t)arc4random_uniform(17000000); // jitter so taps do not phase-lock to vsync
@@ -414,6 +574,10 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
 
   [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp)
                                         handler:^NSEvent *(NSEvent *e) {
+    if (atomic_load(&g_warming_up)) {
+      if (e.type == NSEventTypeLeftMouseUp) atomic_store(&g_warming_up, 0);
+      return e;
+    }
     probe_mark(e.type == NSEventTypeLeftMouseDown ? K_MD_DISPATCH : K_MU_DISPATCH, 0);
     if (watch_pixels) {
       // Watch from mouse-down until the pressed pixels appear; mouse-up ends
@@ -432,6 +596,19 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
         g_pixel_watch = 0;
         if (g_watch_busy) g_busy_watch = 1;
         if (g_watches_result && g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
+        if (g_watch_revert && g_revert_switch) {
+          // The knob's place before the outcome, 450 ms after mouse-up: the
+          // flip's own slide (about 290 ms) has ended, and the row's work
+          // (600 ms) is still running. The read runs on the main queue,
+          // inside a pass, once a tap.
+          g_revert_done = 1; g_knob_moved = 0; g_error_seen = 0; g_knob_before = -1;
+          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            g_knob_before = knob_center();
+            g_red_before = error_red_pixels();
+            g_revert_stored_at = probe_now_ns();
+            g_revert_done = 0;
+          });
+        }
       }
     }
     return e;

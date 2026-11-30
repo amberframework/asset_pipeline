@@ -1,0 +1,415 @@
+// AppKitToggle — `UI::Toggle` as a plain AppKit `NSSwitch` on macOS (phase 3
+// of the view-layer plan), or an `NSButton` checkbox for the checkbox style.
+//
+// The control draws its own hover, pressed and focus looks. The label sits
+// before the control, as SwiftUI's `Toggle` lays it out; with an `action:`
+// a spinner slot follows the control (busy) and the error line goes under
+// it, from the same `APSKActionPhaseState` the SwiftUI facade uses.
+//
+// The view lays its parts out by frame, with one intrinsic size, so a
+// toggle adds no constraints of its own to the window. The switch's size
+// is measured once.
+//
+// After a failed action (design guide section 2.2) the switch slides back
+// to its old value with AppKit's own switch motion, and the switch itself
+// takes the error color: a system-red tint behind its track and a ring just
+// outside it, faded in over 150 ms. The message shows underneath as before,
+// and the error color stays until the person flips the switch again.
+//
+// A toggle with the button style, a tint, or an override the AppKit
+// control cannot draw (background, padding, border, shadow, corner
+// radius, frame) keeps the SwiftUI facade.
+
+#if os(macOS)
+import AppKit
+import Foundation
+
+enum APSKAppKitToggleMetrics {
+    static let switchSize: NSSize = NSSwitch(frame: .zero).intrinsicContentSize
+    static let labelSpacing: CGFloat = 8
+    static let spinnerSlot: CGFloat = 16
+    static let spinnerSpacing: CGFloat = 6
+}
+
+/// One part of a switch's error mark, in the system red of the view's own
+/// appearance (resolved in `updateLayer`, so it follows light and dark).
+final class APSKAppKitSwitchErrorPart: NSView {
+    enum Part {
+        /// Behind the switch's track, which is translucent while off.
+        case trackTint
+        /// A ring just outside the track, which shows over any track color.
+        case ring
+    }
+
+    static let trackTintAlpha: CGFloat = 0.3
+    static let ringWidth: CGFloat = 2
+    let part: Part
+
+    init(_ part: Part) {
+        self.part = part
+        super.init(frame: .zero)
+        wantsLayer = true
+        alphaValue = 0
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        layer.cornerRadius = bounds.height / 2
+        switch part {
+        case .trackTint:
+            layer.backgroundColor = NSColor.systemRed.withAlphaComponent(Self.trackTintAlpha).cgColor
+        case .ring:
+            layer.borderColor = NSColor.systemRed.cgColor
+            layer.borderWidth = Self.ringWidth
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true // the corner radius follows the height
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// An `NSSwitch` with its error mark: the track tint under the switch and
+/// the ring around it. The well is the switch's frame grown by the ring
+/// (`markOutset` on each side), so the toggle's layout does not change.
+final class APSKAppKitSwitchWell: NSView {
+    /// The ring's 1-point gap from the track plus its width.
+    static let markOutset: CGFloat = 1 + APSKAppKitSwitchErrorPart.ringWidth
+    /// `duration-fast` (150 ms), with `ease-out` in and `ease-standard`
+    /// out: the design guide's error-color timing.
+    static let errorFadeSeconds: TimeInterval = 0.15
+    static let errorFadeIn = CAMediaTimingFunction(controlPoints: 0, 0, 0.58, 1)
+    static let errorFadeOut = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+
+    let toggle: NSSwitch
+    let trackTint = APSKAppKitSwitchErrorPart(.trackTint)
+    let ring = APSKAppKitSwitchErrorPart(.ring)
+    private(set) var showsError = false
+
+    init(_ toggle: NSSwitch) {
+        self.toggle = toggle
+        super.init(frame: .zero)
+        addSubview(trackTint)
+        addSubview(toggle)
+        addSubview(ring)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        let track = bounds.insetBy(dx: Self.markOutset, dy: Self.markOutset)
+        trackTint.frame = track
+        toggle.frame = track
+        ring.frame = bounds
+    }
+
+    /// Fades the error mark in or out; outside a window it is set at once.
+    func showError(_ shows: Bool) {
+        guard shows != showsError else { return }
+        showsError = shows
+        let alpha: CGFloat = shows ? 1 : 0
+        guard window != nil else {
+            trackTint.alphaValue = alpha
+            ring.alphaValue = alpha
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.errorFadeSeconds
+            context.timingFunction = shows ? Self.errorFadeIn : Self.errorFadeOut
+            trackTint.animator().alphaValue = alpha
+            ring.animator().alphaValue = alpha
+        }
+    }
+}
+
+/// The view a toggle mounts as: the switch with its optional label before
+/// it (or a checkbox, which carries its own title after the box, as
+/// SwiftUI's checkbox does), the spinner slot while it runs actions, and
+/// the error line under it.
+final class APSKAppKitToggleView: NSView {
+    let control: NSControl
+    /// The switch's well (track tint and error ring); nil for a checkbox.
+    let well: APSKAppKitSwitchWell?
+    let label: NSTextField?
+    let look: APSKAppKitActionLook
+    let name: String
+    let controlSize: NSSize
+    var actionToken: UInt64 = 0
+    /// Whether Reduce Motion is on (the platform setting, or the effects'
+    /// override); a failed action's revert then cross-fades instead of
+    /// sliding, as every effect does. Read at each revert.
+    var reducesMotion: () -> Bool = { APSKEffectEnvironment.isReduceMotionOn }
+    /// The value the switch shows when Crystal set it last, or the
+    /// person's last flip.
+    private(set) var isOn: Bool
+    /// Set when a failure lands; the next value Crystal sets is the old
+    /// value put back, which slides. Any later set jumps as usual.
+    private var revertIsPending = false
+    private var shownPhase: APSKActionPhaseKind = .idle
+
+    init(control: NSControl, controlSize: NSSize, label: String, isOn: Bool, look: APSKAppKitActionLook, name: String) {
+        self.control = control
+        self.well = (control as? NSSwitch).map { APSKAppKitSwitchWell($0) }
+        self.controlSize = controlSize
+        self.label = label.isEmpty ? nil : NSTextField(labelWithString: label)
+        self.look = look
+        self.name = name
+        self.isOn = isOn
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        if let field = self.label {
+            // The switch carries the name; VoiceOver reads it once.
+            field.setAccessibilityElement(false)
+            addSubview(field)
+        }
+        addSubview(well ?? control)
+        addSubview(look.spinner)
+        addSubview(look.errorLine)
+        setAccessibilityElement(false)
+        look.onChange = { [weak self] in self?.showPhase() }
+        showValue()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+
+    /// The label's drawn size. On macOS 26 a label's intrinsic width is its
+    /// text alone, without the cell's 2-point padding on each side; a
+    /// layer-backed label laid out at that width cuts off its last letter.
+    private func labelSize(_ field: NSTextField) -> NSSize {
+        let cell = field.cell?.cellSize ?? field.intrinsicContentSize
+        return NSSize(width: ceil(cell.width), height: ceil(cell.height))
+    }
+
+    private var rowSize: NSSize {
+        var width = controlSize.width
+        var height = controlSize.height
+        if let field = label {
+            let size = labelSize(field)
+            width += size.width + APSKAppKitToggleMetrics.labelSpacing
+            height = max(height, size.height)
+        }
+        if look.runsActions { width += APSKAppKitToggleMetrics.spinnerSpacing + APSKAppKitToggleMetrics.spinnerSlot }
+        return NSSize(width: width, height: height)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let row = rowSize
+        guard !look.errorLine.isHidden else { return row }
+        let error = look.errorLine.intrinsicContentSize
+        return NSSize(width: max(row.width, error.width), height: row.height + 4 + error.height)
+    }
+
+    override func layout() {
+        super.layout()
+        let row = rowSize
+        var x: CGFloat = 0
+        if let field = label {
+            let size = labelSize(field)
+            field.frame = NSRect(x: 0, y: (row.height - size.height) / 2, width: size.width, height: size.height)
+            x = size.width + APSKAppKitToggleMetrics.labelSpacing
+        }
+        let controlFrame = NSRect(x: x, y: (row.height - controlSize.height) / 2, width: controlSize.width, height: controlSize.height)
+        if let well {
+            let outset = APSKAppKitSwitchWell.markOutset
+            well.frame = controlFrame.insetBy(dx: -outset, dy: -outset)
+        } else {
+            control.frame = controlFrame
+        }
+        x += controlSize.width + APSKAppKitToggleMetrics.spinnerSpacing
+        let slot = APSKAppKitToggleMetrics.spinnerSlot
+        look.spinner.frame = NSRect(x: x, y: (row.height - slot) / 2, width: slot, height: slot)
+        if !look.errorLine.isHidden {
+            let error = look.errorLine.intrinsicContentSize
+            look.errorLine.frame = NSRect(x: 0, y: row.height + 4, width: max(bounds.width, error.width), height: error.height)
+        }
+    }
+
+    var isDisabledByScreen = false {
+        didSet { showEnabled() }
+    }
+
+    /// The control and its label dim together while disabled or busy, as
+    /// SwiftUI's `Toggle` draws them.
+    private func showEnabled() {
+        let isEnabled = !isDisabledByScreen && !look.isBusy
+        control.isEnabled = isEnabled
+        label?.textColor = isEnabled ? .labelColor : .disabledControlTextColor
+    }
+
+    /// Sets the shown value without calling Crystal (Crystal set it). After
+    /// a failed action (Crystal puts the old value back) the switch moves
+    /// back instead of jumping.
+    func setValueProgrammatically(_ newValue: Bool) {
+        isOn = newValue
+        let reverts = revertIsPending
+        revertIsPending = false
+        showValue(revertsAFailure: reverts)
+    }
+
+    /// SwiftUI's `.hidden()`: the toggle keeps its space, but is not drawn
+    /// and takes no clicks and no keyboard focus.
+    var keepsSpaceWhileHidden = false {
+        didSet {
+            alphaValue = keepsSpaceWhileHidden ? 0 : 1
+            control.refusesFirstResponder = keepsSpaceWhileHidden
+            control.setAccessibilityElement(!keepsSpaceWhileHidden)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        keepsSpaceWhileHidden ? nil : super.hitTest(point)
+    }
+
+    private func showValue(revertsAFailure: Bool = false) {
+        let state: NSControl.StateValue = isOn ? .on : .off
+        if let toggle = control as? NSSwitch, toggle.state != state {
+            if revertsAFailure && window != nil {
+                slideBack(toggle, to: state)
+            } else {
+                toggle.state = state
+            }
+        }
+        if let checkbox = control as? NSButton, checkbox.state != state { checkbox.state = state }
+    }
+
+    /// The knob slides back with AppKit's own switch motion, through the
+    /// animator proxy (`NSSwitch.h`). Its length is AppKit's: about 290 ms
+    /// on macOS 26, which ignores an animation context's duration. With
+    /// Reduce Motion on, the switch cross-fades to the old value over
+    /// 100 ms instead (design guide section 1.6).
+    private func slideBack(_ toggle: NSSwitch, to state: NSControl.StateValue) {
+        guard reducesMotion() else {
+            toggle.animator().state = state
+            return
+        }
+        toggle.layer?.add(APSKEffectEnvironment.reducedMotionCrossFade(), forKey: kCATransition)
+        toggle.state = state
+    }
+
+    private var shownValue: Bool {
+        if let toggle = control as? NSSwitch { return toggle.state == .on }
+        if let checkbox = control as? NSButton { return checkbox.state == .on }
+        return isOn
+    }
+
+    /// The person flipped the control. A pending or busy action puts the
+    /// flip back, as in the SwiftUI facade.
+    @objc func flipped(_ sender: Any?) {
+        let newValue = shownValue
+        guard look.actionPhase.begin() else {
+            showValue()
+            return
+        }
+        isOn = newValue
+        CallbackBridge.fire(token: actionToken, value: newValue ? 1.0 : 0.0)
+    }
+
+    private func showPhase() {
+        if look.phase != shownPhase {
+            revertIsPending = look.phase == .error
+            shownPhase = look.phase
+        }
+        showEnabled()
+        well?.showError(look.phase == .error)
+        if !name.isEmpty { control.setAccessibilityLabel(look.isBusy ? "\(name), busy" : name) }
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+}
+
+/// The AppKit toggle's reactive state: the action phase, and the value
+/// setter Crystal's patch and outcome call.
+@objc(APSKAppKitToggleState)
+public final class APSKAppKitToggleState: NSObject, APSKActionPhaseCarrier, APSKToggleValueCarrier {
+    public let actionPhase = APSKActionPhaseState()
+    weak var view: APSKAppKitToggleView?
+
+    public func apskSetValueProgrammatically(_ isOn: Bool) {
+        view?.setValueProgrammatically(isOn)
+    }
+}
+
+enum APSKAppKitToggleFactory {
+    static func supports(_ overrides: ToggleOverrides) -> Bool {
+        let style = overrides.toggleStyle
+        return (style == nil || style == "switch" || style == "checkbox")
+            && overrides.foregroundColor == nil
+            && overrides.backgroundColor == nil && overrides.cornerRadius == nil
+            && overrides.paddingTop == nil && overrides.paddingLeading == nil
+            && overrides.paddingBottom == nil && overrides.paddingTrailing == nil
+            && overrides.borderWidth == nil && overrides.borderColor == nil
+            && overrides.shadowRadius == nil && overrides.shadowColor == nil
+            && overrides.shadowOffsetX == nil && overrides.shadowOffsetY == nil
+            && overrides.minWidth == nil && overrides.minHeight == nil
+            && overrides.maxWidth == nil && overrides.maxHeight == nil
+    }
+
+    static func make(label: String, isOn: Bool, overrides: ToggleOverrides, actionToken: UInt64) -> (APSKAppKitToggleView, APSKAppKitToggleState) {
+        let state = APSKAppKitToggleState()
+        let control: NSControl
+        let size: NSSize
+        // The checkbox draws its title after the box, and a click on the
+        // title flips it; the switch gets a separate label before it.
+        let isCheckbox = overrides.toggleStyle == "checkbox"
+        if isCheckbox {
+            control = NSButton(checkboxWithTitle: label, target: nil, action: nil)
+            size = control.intrinsicContentSize
+        } else {
+            control = NSSwitch(frame: .zero)
+            size = APSKAppKitToggleMetrics.switchSize
+        }
+        control.translatesAutoresizingMaskIntoConstraints = true
+        let name = overrides.apskAccessibilityLabel ?? label
+        let view = APSKAppKitToggleView(control: control, controlSize: size, label: isCheckbox ? "" : label, isOn: isOn,
+                                        look: APSKAppKitActionLook(state.actionPhase), name: name)
+        view.actionToken = actionToken
+        control.target = view
+        control.action = #selector(APSKAppKitToggleView.flipped(_:))
+        if !name.isEmpty { control.setAccessibilityLabel(name) }
+        if let identifier = overrides.accessibilityIdentifier { control.setAccessibilityIdentifier(identifier) }
+        view.isDisabledByScreen = overrides.disabled?.boolValue ?? false
+        if let opacity = overrides.opacity { view.alphaValue = CGFloat(opacity.doubleValue) }
+        // SwiftUI's `.hidden()` keeps the control's space in its stack.
+        if let hidden = overrides.hidden, hidden.boolValue { view.keepsSpaceWhileHidden = true }
+        state.view = view
+        return (view, state)
+    }
+}
+
+/// Builds a `UI::Toggle`: an AppKit `NSSwitch` (or checkbox) when it draws
+/// every override the toggle sets, else the SwiftUI facade. Writes a +1
+/// retained state through `outState` and returns a +1 retained view.
+@_cdecl("apsk_make_appkit_toggle")
+public func apskMakeAppKitToggle(
+    _ cLabel: UnsafePointer<CChar>?,
+    _ isOn: Int32,
+    _ overridesPointer: UnsafeMutableRawPointer,
+    _ actionToken: UInt64,
+    _ outState: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+) -> UnsafeMutableRawPointer {
+    let label = cLabel.map { String(cString: $0) } ?? ""
+    let overrides = Unmanaged<ToggleOverrides>.fromOpaque(overridesPointer).takeUnretainedValue()
+    guard APSKAppKitToggleFactory.supports(overrides) else {
+        let hosted = ToggleFacade.makeReactiveToggle(label: label, isOn: isOn != 0, overrides: overrides,
+                                                     actionToken: actionToken, outState: outState)
+        return Unmanaged.passRetained(hosted).toOpaque()
+    }
+    let (view, state) = APSKAppKitToggleFactory.make(label: label, isOn: isOn != 0, overrides: overrides, actionToken: actionToken)
+    outState?.pointee = Unmanaged.passRetained(state).toOpaque()
+    return Unmanaged.passRetained(view).toOpaque()
+}
+#endif
