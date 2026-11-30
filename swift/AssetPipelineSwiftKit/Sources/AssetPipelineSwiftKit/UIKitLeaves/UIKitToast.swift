@@ -446,6 +446,20 @@ final class APSKUIKitPopoverTrigger: UIButton, UIPopoverPresentationControllerDe
     }
 }
 
+/// Maps `UI::Popover#arrow_edge` to the arrow UIKit draws, through
+/// `APSKPopoverSide` (shared with macOS and the web). The arrow sits on the
+/// popover's edge that faces the trigger and points at it: `.up` opens the
+/// popover below the trigger, `.left` opens it to the right (the trailing
+/// side in left-to-right).
+func apskUIKitArrowDirection(_ raw: Int32) -> UIPopoverArrowDirection {
+    switch APSKPopoverSide.opening(forArrowEdge: raw).arrowPointing {
+    case .up: return .up
+    case .down: return .down
+    case .left: return .left
+    case .right: return .right
+    }
+}
+
 @_cdecl("apsk_make_popover_trigger")
 public func apskMakePopoverTrigger(
     _ cLabel: UnsafePointer<CChar>?,
@@ -456,14 +470,7 @@ public func apskMakePopoverTrigger(
     _ dismissToken: UInt64
 ) -> UnsafeMutableRawPointer {
     let content = contentPointer.map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() }
-    // The arrow sits on the popover's edge that faces the trigger.
-    let direction: UIPopoverArrowDirection
-    switch arrowEdge {
-    case 0: direction = .down
-    case 2: direction = .right
-    case 3: direction = .left
-    default: direction = .up
-    }
+    let direction = apskUIKitArrowDirection(arrowEdge)
     let size = width > 0 && height > 0 ? CGSize(width: width, height: height) : nil
     let trigger = APSKUIKitPopoverTrigger(label: cLabel.map { String(cString: $0) } ?? "", content: content,
                                           arrowDirection: direction, size: size, dismissToken: dismissToken)

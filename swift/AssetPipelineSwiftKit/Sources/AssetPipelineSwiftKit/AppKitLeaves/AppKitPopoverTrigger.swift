@@ -67,19 +67,18 @@ final class APSKAppKitPopoverTrigger: NSButton, NSPopoverDelegate {
     }
 }
 
-/// Maps `UI::Popover#arrow_edge` (0 top, 1 bottom, 2 leading, 3 trailing),
-/// the side of the popover its arrow sits on, to the edge of the trigger
-/// the popover attaches to, matching iOS (`.up` opens below) and the web.
+/// Maps `UI::Popover#arrow_edge` to the edge of the trigger the popover
+/// attaches to, through `APSKPopoverSide` (shared with iOS and the web).
 /// The edge is in the trigger's own geometry, and an `NSButton` is
-/// flipped, so `.maxY` is its bottom edge: an arrow on top opens the
-/// popover below the trigger, an arrow on the leading side opens it on the
-/// trailing side.
+/// flipped, so `.maxY` is its bottom edge. Leading and trailing are the
+/// left-to-right sides (`.minX` leading, `.maxX` trailing), as the iOS
+/// `.left` / `.right` arrows are.
 func apskPopoverEdge(_ raw: Int32) -> NSRectEdge {
-    switch raw {
-    case 0: return .maxY
-    case 2: return .maxX
-    case 3: return .minX
-    default: return .minY
+    switch APSKPopoverSide.opening(forArrowEdge: raw) {
+    case .below: return .maxY
+    case .above: return .minY
+    case .trailing: return .maxX
+    case .leading: return .minX
     }
 }
 

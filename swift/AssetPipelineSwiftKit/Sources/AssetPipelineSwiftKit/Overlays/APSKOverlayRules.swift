@@ -118,6 +118,48 @@ public enum APSKOverlayMotion: Equatable {
     }
 }
 
+/// The side of its trigger a `UI::Popover` opens on. `UI::Popover#arrow_edge`
+/// (0 top, 1 bottom, 2 leading, 3 trailing) names the popover edge its
+/// arrow sits on, and that edge faces the trigger, so the popover opens on
+/// the opposite side: an arrow on top opens it below the trigger, an arrow
+/// on the leading edge opens it on the trailing side. macOS
+/// (`apskPopoverEdge`), iOS (`apskUIKitArrowDirection`) and the web
+/// (`arrow_side` in src/ui/renderers/web/overlays.cr) all read this one map.
+public enum APSKPopoverSide: Equatable {
+    case below
+    case above
+    case trailing
+    case leading
+
+    /// The side for a raw `arrow_edge`; anything unknown is the default
+    /// `:bottom` arrow, which opens above.
+    public static func opening(forArrowEdge raw: Int32) -> APSKPopoverSide {
+        switch raw {
+        case 0: return .below
+        case 2: return .trailing
+        case 3: return .leading
+        default: return .above
+        }
+    }
+
+    /// The way the popover's arrow points, toward the trigger, as UIKit
+    /// names it (`UIPopoverArrowDirection`): open below and the arrow on
+    /// the popover's top edge points up. Leading and trailing are the
+    /// left-to-right sides.
+    public enum ArrowPointing: Equatable {
+        case up, down, left, right
+    }
+
+    public var arrowPointing: ArrowPointing {
+        switch self {
+        case .below: return .up
+        case .above: return .down
+        case .trailing: return .left
+        case .leading: return .right
+        }
+    }
+}
+
 /// Why a toast left.
 public enum APSKToastExit: Int32 {
     case close = 0

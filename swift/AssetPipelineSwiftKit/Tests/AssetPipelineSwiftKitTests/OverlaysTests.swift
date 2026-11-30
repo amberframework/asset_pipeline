@@ -388,6 +388,28 @@ final class OverlaysTests: XCTestCase {
         XCTAssertEqual(plain[0] as? URL, URL(string: "https://example.com"))
     }
 
+    /// One `arrow_edge` opens the popover on the same side on every
+    /// platform: the arrow sits on the popover edge that faces the trigger.
+    /// The web's `arrow_side` (src/ui/renderers/web/overlays.cr) maps top,
+    /// bottom, leading, trailing to bottom, top, trailing, leading, which
+    /// this table mirrors for macOS and iOS.
+    func testPopoverSideFromArrowEdgeMatchesEveryPlatform() {
+        // (arrow_edge, side, macOS trigger edge, iOS arrow direction)
+        let table: [(Int32, APSKPopoverSide, NSRectEdge, APSKPopoverSide.ArrowPointing)] = [
+            (0, .below, .maxY, .up),
+            (1, .above, .minY, .down),
+            (2, .trailing, .maxX, .left),
+            (3, .leading, .minX, .right),
+            (9, .above, .minY, .down),
+        ]
+        for (raw, side, edge, arrow) in table {
+            let opening = APSKPopoverSide.opening(forArrowEdge: raw)
+            XCTAssertEqual(opening, side, "arrow_edge \(raw)")
+            XCTAssertEqual(apskPopoverEdge(raw), edge, "macOS edge for arrow_edge \(raw)")
+            XCTAssertEqual(opening.arrowPointing, arrow, "iOS arrow for arrow_edge \(raw)")
+        }
+    }
+
     func testPopoverEdgesFromArrowEdge() {
         XCTAssertEqual(apskPopoverEdge(0), .maxY)
         XCTAssertEqual(apskPopoverEdge(1), .minY)
