@@ -31,6 +31,52 @@ enum APSKAppKitToggleMetrics {
     static let spinnerSpacing: CGFloat = 6
 }
 
+/// The switch a toggle mounts: an `NSSwitch` that tells the effects on its
+/// toggle when it is pressed (AppKit's highlight, `APSKAppKitPressRelay`)
+/// and when it takes or loses the keyboard focus. It keeps AppKit's own
+/// mouse handling (no `mouseDown` override).
+final class APSKAppKitSwitch: NSSwitch {
+    weak var effectStates: APSKEffectStateObservers?
+
+    override var isHighlighted: Bool {
+        didSet { APSKAppKitPressRelay.highlightChanged(isHighlighted, effectStates: effectStates) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { effectStates?.setFocused(true) }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { effectStates?.setFocused(false) }
+        return resigned
+    }
+}
+
+/// The checkbox a toggle with the checkbox style mounts, with the same
+/// effect hooks as `APSKAppKitSwitch`.
+final class APSKAppKitCheckbox: NSButton {
+    weak var effectStates: APSKEffectStateObservers?
+
+    override var isHighlighted: Bool {
+        didSet { APSKAppKitPressRelay.highlightChanged(isHighlighted, effectStates: effectStates) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { effectStates?.setFocused(true) }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { effectStates?.setFocused(false) }
+        return resigned
+    }
+}
+
 /// One part of a switch's error mark, in the system red of the view's own
 /// appearance (resolved in `updateLayer`, so it follows light and dark).
 final class APSKAppKitSwitchErrorPart: NSView {
@@ -239,7 +285,10 @@ final class APSKAppKitToggleView: NSView {
     }
 
     var isDisabledByScreen = false {
-        didSet { showEnabled() }
+        didSet {
+            showEnabled()
+            look.actionPhase.effectStates.setDisabled(isDisabledByScreen)
+        }
     }
 
     /// The control and its label dim together while disabled or busy, as
@@ -278,6 +327,7 @@ final class APSKAppKitToggleView: NSView {
         let state: NSControl.StateValue = isOn ? .on : .off
         if let toggle = control as? NSSwitch, toggle.state != state {
             if revertsAFailure && window != nil {
+                look.actionPhase.effectStates.sendRevert()
                 slideBack(toggle, to: state)
             } else {
                 toggle.state = state
@@ -366,10 +416,14 @@ enum APSKAppKitToggleFactory {
         // title flips it; the switch gets a separate label before it.
         let isCheckbox = overrides.toggleStyle == "checkbox"
         if isCheckbox {
-            control = NSButton(checkboxWithTitle: label, target: nil, action: nil)
+            let checkbox = APSKAppKitCheckbox(checkboxWithTitle: label, target: nil, action: nil)
+            checkbox.effectStates = state.actionPhase.effectStates
+            control = checkbox
             size = control.intrinsicContentSize
         } else {
-            control = NSSwitch(frame: .zero)
+            let toggle = APSKAppKitSwitch(frame: .zero)
+            toggle.effectStates = state.actionPhase.effectStates
+            control = toggle
             size = APSKAppKitToggleMetrics.switchSize
         }
         control.translatesAutoresizingMaskIntoConstraints = true

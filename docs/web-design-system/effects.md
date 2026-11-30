@@ -71,6 +71,36 @@ UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
   effect ships only if its per-frame cost stays at 4 ms or less at p95 with
   no frame over 16 ms.
 
+## Control states on macOS and iOS
+
+An effect on a control follows the control: `APSKEffect.apply(state:)` is
+called with the control's state each time it changes, inside the control's
+own Core Animation transaction, so the effect's change commits with the
+control's and adds no commit. The states and their raw values are
+`UI::Effect::ControlState` in Crystal and `APSKEffectState` in Swift.
+
+| State | Where it comes from |
+|---|---|
+| hover | an `NSTrackingArea` on the control's view, made when its first effect attaches (macOS; touch screens have no hover) |
+| pressed | AppKit's highlight on the AppKit button, switch and checkbox, until the mouse-up |
+| focus | the AppKit control taking or losing the keyboard focus |
+| disabled | the app disabling the control (`UI::Button#disabled=`, the `disabled` override) |
+| pending, busy, success, error | the action contract (`ActionPhase.swift`); busy stays on screen at least `hold-busy-min` (300 ms) |
+| revert | an AppKit switch sliding back after a failed action, sent once before error |
+
+When several hold at once, the effect is sent the first of: disabled, busy,
+pending, success, error (until the next press), pressed, focus, hover, rest
+(`APSKEffectControlState`). An effect attached to a control already busy or
+disabled starts in that look. A view that is not a control (a label, a shape)
+gets hover; the app can send it any state with
+`UI::Effect::NativeHost.send_state(native_view, :busy)`.
+
+SwiftUI-hosted controls (a button or toggle with a style the AppKit control
+cannot draw) send disabled and the action phases, not pressed or focus.
+
+Each effect gets a row in the tap-latency lane, registered with one line
+(`spec/native_macos/latency/README.md`, "Effect rows").
+
 ## Effects from another shard
 
 A shard such as `premium_asset_pipeline` defines its effect structs in its

@@ -44,7 +44,7 @@ module UI
                               placed_result unless placed_result.same?(result_before)
                             end
             return unless placed_native && placed_native.handle.valid?
-            ::UI::Effect::NativeHost.apply_effects(placed_native.handle.ptr!, view)
+            ::UI::Effect::NativeHost.apply_effects(placed_native.handle.ptr!, view, placed_native.handle.state_handle || Pointer(Void).null)
           end
         end
       end
