@@ -403,6 +403,25 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1)
     }
 
+    func testALabelOutsideAWindowAnswersForNewTextAndFont() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Hi", overrides: LabelOverrides())
+        let wrapping = try XCTUnwrap(field as? APSKWrappingLabelField)
+        _ = wrapping.intrinsicContentSize
+        let long = "A much longer label text than before"
+        state.apskSetText(long)
+        let probe = NSTextField(labelWithString: long)
+        probe.font = wrapping.font
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1, "new text")
+        let large = NSFont.systemFont(ofSize: 24)
+        wrapping.font = large
+        probe.font = large
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1, "new font")
+        // Text set through the cell is measured afresh too.
+        wrapping.cell?.stringValue = "Hi"
+        probe.stringValue = "Hi"
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1, "text set on the cell")
+    }
+
     func testControlsKeepTheirWidthBesideUnbreakableText() {
         for text in ["https://example.com/a/very/long/path/that/has/no/spaces/at/all", "これは空白のない長い日本語のラベルで折り返す必要があります"] {
             let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())

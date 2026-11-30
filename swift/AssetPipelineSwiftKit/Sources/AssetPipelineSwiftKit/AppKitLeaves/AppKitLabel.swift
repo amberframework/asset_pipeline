@@ -113,9 +113,11 @@ final class APSKWrappingLabelField: NSTextField {
         didSet { textDidChange() }
     }
 
-    /// The cell's size for the current text on one line, measured once per
-    /// text (typesetting is most of a label's cost).
+    /// The cell's size on one line, measured once per text and font
+    /// (typesetting is most of a label's cost), with the text and font it
+    /// was measured for, so text arriving any other way is measured afresh.
     private var oneLineCellSize: NSSize?
+    private var oneLineCellKey: (text: NSAttributedString, font: NSFont?)?
     /// The text needs measuring before the next layout.
     private var textNeedsMeasuring = false
 
@@ -123,16 +125,20 @@ final class APSKWrappingLabelField: NSTextField {
     private(set) var textMeasurements = 0
 
     private func measuredOneLine() -> NSSize {
-        if let oneLineCellSize { return oneLineCellSize }
+        let text = attributedStringValue
+        if let oneLineCellSize, let key = oneLineCellKey, key.font == font, key.text.isEqual(to: text) {
+            return oneLineCellSize
+        }
         textMeasurements += 1
         let size = cell?.cellSize(forBounds: unbounded) ?? .zero
         oneLineCellSize = size
+        oneLineCellKey = (text, font)
         return size
     }
 
     /// New text only marks the label: it is measured in the constraint pass
     /// before the next layout (`updateConstraints`), once however many times
-    /// the text changes before then, and never while Crystal applies a change.
+    /// the text changes before then, so setting text does no typesetting.
     private func textDidChange() {
         oneLineCellSize = nil
         textNeedsMeasuring = true
@@ -160,7 +166,6 @@ final class APSKWrappingLabelField: NSTextField {
     /// cell honors `maximumNumberOfLines` itself.
     override var intrinsicContentSize: NSSize {
         guard let cell else { return super.intrinsicContentSize }
-        if textNeedsMeasuring { measureText() }
         let insets = alignmentRectInsets
         let oneLine = measuredOneLine()
         let width = bounds.width
