@@ -171,7 +171,14 @@ module OverlayPagesProbe
       // preferred side has room) opens on the side the renderer asked for,
       // on the first opening and again on the second (re-placement).
       async function sides() {
-        const physical = { top: "top", bottom: "bottom", "inline-start": "left", "inline-end": "right" };
+        // The side the renderer asked for, in physical terms for the
+        // anchor's own direction (the same resolution placeFloating does).
+        const physicalFor = (side, anchor) => {
+          const rtl = getComputedStyle(anchor).direction === "rtl";
+          if (side === "inline-start") return rtl ? "right" : "left";
+          if (side === "inline-end") return rtl ? "left" : "right";
+          return side === "top" || side === "bottom" ? side : "";
+        };
         const out = [];
         const hosts = Array.from(document.querySelectorAll(".ap-tooltip-host, .ap-menu-host")).filter((h) => !h.closest(".edge, .edge-stage"));
         for (const host of hosts) {
@@ -182,9 +189,10 @@ module OverlayPagesProbe
             await nextFrame();
             if (tooltip) { host.setAttribute("data-visible", "true"); host.dispatchEvent(new PointerEvent("pointerenter")); } else floating.showPopover();
             await wait(200);
-            const wanted = physical[floating.getAttribute("data-ap-placement")] || "";
+            const anchor = tooltip ? (Array.from(host.children).find((c) => !c.hasAttribute("data-ap-floating")) || host) : host.querySelector(".ap-menu-trigger");
+            const wanted = physicalFor(floating.getAttribute("data-ap-placement") || "", anchor);
             const placed = floating.getAttribute("data-ap-placed") || "";
-            out.push({ what: (host.textContent || "").trim().slice(0, 24), pass, wanted, placed, matches: wanted !== "" && wanted === placed });
+            out.push({ what: (host.textContent || "").trim().slice(0, 24), pass, wanted, placed, rtl: getComputedStyle(anchor).direction === "rtl", matches: wanted !== "" && wanted === placed });
             if (tooltip) host.removeAttribute("data-visible"); else floating.hidePopover();
             await wait(250);
           }
@@ -485,7 +493,13 @@ module OverlayPagesProbe
       getter pass : Int32 = 0
       getter wanted : String = ""
       getter placed : String = ""
+      getter? rtl : Bool = false
       getter? matches : Bool = false
+
+      # The case this sample covers: the wanted side and the text direction.
+      def case_name : String
+        "#{wanted} #{rtl? ? "rtl" : "ltr"}"
+      end
     end
 
     struct Accordion
@@ -557,6 +571,7 @@ module OverlayPagesProbe
     property list_of_placements_outside : Array(String) = [] of String
     property fallback_side_samples : Int32 = 0
     property fallback_side_mismatches : Int32 = -1
+    property fallback_side_cases : Int32 = 0
     property list_of_fallback_side_mismatches : Array(String) = [] of String
     property accordion_height_error_frames : Float64 = -1.0
     property accordion_chevron_error_frames : Float64 = -1.0
@@ -805,16 +820,19 @@ module OverlayPagesProbe
       force_anchor_fallback(true)
       mismatches = [] of String
       side_samples = 0
+      side_cases = Set(String).new
       {"64-menu-stagger", "04-anchored-tooltip"}.each do |slug|
         load_page(slug, reduced_motion: false)
         list_of_sides = evaluate_as(Array(PageValues::Side), "window.__c6a.sides()")
         side_samples += list_of_sides.size
+        list_of_sides.each { |side| side_cases << side.case_name }
         list_of_sides.reject(&.matches?).each do |side|
           mismatches << "#{slug} #{side.what} pass #{side.pass}: wanted #{side.wanted.inspect}, placed #{side.placed.inspect}"
         end
       end
       @result.fallback_side_samples = side_samples
       @result.fallback_side_mismatches = mismatches.size
+      @result.fallback_side_cases = side_cases.size
       @result.list_of_fallback_side_mismatches = mismatches
       force_anchor_fallback(false)
       @result.placement_samples = samples

@@ -37,7 +37,7 @@ const toasts = new WeakMap();
 function toastRecord(el) {
   let record = toasts.get(el);
   if (!record) {
-    record = { timer: 0, remainingMs: 0, startedAt: 0, pointerInside: false, focusInside: false, leaveTimer: 0, controller: null };
+    record = { timer: 0, remainingMs: 0, startedAt: 0, pointerInside: false, focusInside: false, leaveTimer: 0, controller: null, restoreFrame: 0, pendingText: "" };
     toasts.set(el, record);
   }
   return record;
@@ -88,16 +88,56 @@ export function showToast(el) {
   record.leaveTimer = 0;
   el.removeAttribute("data-ap-toast-state");
   el.removeAttribute("data-ap-toast-paused");
-  // A live region that appears with its text already inside is often not
-  // announced: show it empty, then put the message back in the next frame.
-  const message = el.querySelector(".ap-toast__message");
-  const text = message ? message.textContent : "";
-  if (message) message.textContent = "";
   el.hidden = false;
-  if (message) requestAnimationFrame(() => { message.textContent = text; });
+  announce(el, record);
+  shownToasts.delete(el);
+  shownToasts.add(el);
   record.remainingMs = dismissAfterMs(el);
   runCountdown(el, record);
 }
+
+// A live region that appears with its text already inside is often not
+// announced, so the message is emptied and put back two frames later (one
+// rendered frame with the region empty). The message keeps its measured
+// width meanwhile, so the box does not paint narrow. A second show before
+// the restore keeps the text the first one saved.
+function announce(el, record) {
+  const message = el.querySelector(".ap-toast__message");
+  if (!message) return;
+  const pending = record.restoreFrame !== 0;
+  if (pending) cancelAnimationFrame(record.restoreFrame);
+  const text = pending && message.textContent === "" ? record.pendingText : message.textContent;
+  record.pendingText = text;
+  message.textContent = text;
+  message.style.minInlineSize = `${message.getBoundingClientRect().width}px`;
+  message.textContent = "";
+  record.restoreFrame = requestAnimationFrame(() => {
+    record.restoreFrame = requestAnimationFrame(() => {
+      record.restoreFrame = 0;
+      message.textContent = record.pendingText;
+      message.style.removeProperty("min-inline-size");
+    });
+  });
+}
+
+// Shown toasts, oldest first: Escape closes the newest one.
+const shownToasts = new Set();
+
+function editable(target) {
+  return target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])") !== null;
+}
+
+const POPOVER_OPEN_SELECTOR = typeof CSS !== "undefined" && CSS.supports?.("selector(:popover-open)") ? ":popover-open, " : "";
+
+// Escape belongs first to a text field, an open menu, popover or dialog,
+// and a shown tooltip (whose handler runs in the capture phase and marks
+// the event handled). Otherwise it closes the newest shown toast.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented || editable(event.target)) return;
+  if (document.querySelector(`${POPOVER_OPEN_SELECTOR}dialog[open], [role="dialog"][aria-modal="true"]:not([hidden])`)) return;
+  const newest = Array.from(shownToasts).reverse().find((toast) => toast.isConnected && !toast.hidden && toast.getAttribute("data-ap-toast-state") !== "leaving");
+  if (newest) leaveToast(newest, "close");
+});
 
 /**
  * Plays the exit of `el`, then hides it and dispatches `ap:toast-leave`.
@@ -110,6 +150,7 @@ export function leaveToast(el, reason = "close") {
   clearCountdown(record);
   el.removeAttribute("data-ap-toast-paused");
   el.setAttribute("data-ap-toast-state", "leaving");
+  shownToasts.delete(el);
   const tokens = motion();
   const exitMs = prefersReducedMotion() ? tokens.durationReducedMotion : tokens.durationFast;
   record.leaveTimer = setTimeout(() => {
@@ -147,14 +188,8 @@ registerEffect("toast", {
       const button = event.target instanceof Element ? event.target.closest("[data-ap-toast-leave]") : null;
       if (button && el.contains(button)) leaveToast(el, button.getAttribute("data-ap-toast-leave") || "close");
     }, options);
-    // Escape closes a shown toast from anywhere on the page, unless a menu,
-    // popover or dialog is open (Escape belongs to that first).
-    document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || el.hidden) return;
-      if (document.querySelector(":popover-open, dialog[open]")) return;
-      leaveToast(el, "close");
-    }, options);
     if (!el.hidden) {
+      shownToasts.add(el);
       record.remainingMs = dismissAfterMs(el);
       runCountdown(el, record);
     }
@@ -164,7 +199,9 @@ registerEffect("toast", {
     if (!record) return;
     clearCountdown(record);
     if (record.leaveTimer) clearTimeout(record.leaveTimer);
+    if (record.restoreFrame) cancelAnimationFrame(record.restoreFrame);
     record.controller?.abort();
+    shownToasts.delete(el);
     toasts.delete(el);
   },
 });
@@ -242,7 +279,8 @@ export function placeFloating(floating, anchor, side) {
   let top;
   if (used === "top" || used === "bottom") {
     top = used === "top" ? a.top - FLOATING_GAP_PX - f.height : a.bottom + FLOATING_GAP_PX;
-    left = floating.matches(".ap-menu, .ap-popover") ? a.left : a.left + a.width / 2 - f.width / 2;
+    if (floating.matches(".ap-menu, .ap-popover")) left = rtl ? a.right - f.width : a.left;
+    else left = a.left + a.width / 2 - f.width / 2;
   } else {
     left = used === "left" ? a.left - FLOATING_GAP_PX - f.width : a.right + FLOATING_GAP_PX;
     top = a.top + a.height / 2 - f.height / 2;
@@ -286,8 +324,11 @@ registerEffect("anchored", {
       // Escape hides a shown tooltip until the pointer and focus leave its
       // host (WCAG 1.4.13: dismissible without moving the pointer).
       document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && host.matches(":hover, :focus-within, [data-visible='true']")) host.setAttribute("data-ap-dismissed", "");
-      }, options);
+        if (event.key !== "Escape" || host.hasAttribute("data-ap-dismissed")) return;
+        if (!host.matches(":hover, :focus-within, [data-visible='true']")) return;
+        host.setAttribute("data-ap-dismissed", "");
+        event.preventDefault();
+      }, { ...options, capture: true });
       const undismiss = () => { if (!host.matches(":hover, :focus-within")) host.removeAttribute("data-ap-dismissed"); };
       host.addEventListener("pointerleave", () => requestAnimationFrame(undismiss), options);
       host.addEventListener("focusout", () => requestAnimationFrame(undismiss), options);
@@ -303,6 +344,7 @@ registerEffect("anchored", {
         if (event.newState !== "open") return;
         place();
         floating.style.removeProperty("visibility");
+        if (floating.matches(".ap-menu")) focusFirstMenuItem(floating);
       }, options);
       if (floating.matches(":popover-open")) place();
     } else {
@@ -412,15 +454,22 @@ function menuItems(menuEl) {
   return Array.from(menuEl.querySelectorAll(".ap-menu__item:not([disabled])"));
 }
 
+function focusFirstMenuItem(menuEl) {
+  const first = menuItems(menuEl)[0];
+  if (first) first.focus({ focusVisible: false });
+}
+
+// Where the fallback places the menu, its own toggle listener focuses the
+// first item after placing it (the menu is unfocusable until then).
 document.addEventListener("toggle", (event) => {
   const menuEl = event.target;
   if (!(menuEl instanceof HTMLElement) || !menuEl.matches(".ap-menu") || event.newState !== "open") return;
-  const first = menuItems(menuEl)[0];
-  if (first) first.focus({ focusVisible: false });
+  if (menuEl.style.visibility === "hidden") return;
+  focusFirstMenuItem(menuEl);
 }, true);
 
 document.addEventListener("keydown", (event) => {
-  const menuEl = event.target instanceof Element ? event.target.closest(".ap-menu:popover-open") : null;
+  const menuEl = event.target instanceof Element ? event.target.closest(".ap-menu") : null;
   if (!menuEl) return;
   const items = menuItems(menuEl);
   if (items.length === 0) return;

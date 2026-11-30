@@ -13,8 +13,12 @@ gates:
     max: 0
   # The script fallback opens each demo overlay on the side the renderer
   # asked for (data-ap-placement), on the first and the second opening.
+  # The cases cover all four sides left to right, plus a trailing tooltip
+  # and a menu in a right-to-left page (six side-and-direction pairs).
   - metric: fallback_side_samples
-    min: 10
+    min: 20
+  - metric: fallback_side_cases
+    min: 6
   - metric: fallback_side_mismatches
     max: 0
   # Motion runs its token's length, median of the samples, in frames of the

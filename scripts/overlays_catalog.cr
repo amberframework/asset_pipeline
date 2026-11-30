@@ -177,6 +177,17 @@ module OverlaysCatalog
     row << rating.as(UI::View)
     row << below.as(UI::View)
     row << trailing.as(UI::View)
+    leading = UI::Tooltip.new("Prefers the leading side")
+    leading.position = :leading
+    leading.content = UI::Button.new("Notes")
+    row << leading.as(UI::View)
+
+    rtl_tip = UI::Tooltip.new("Trailing in a right-to-left page is the left side")
+    rtl_tip.position = :trailing
+    rtl_tip.content = UI::Button.new("Right to left")
+    rtl_row = UI::HStack.new(spacing: 24.0)
+    rtl_row << rtl_tip.as(UI::View)
+    rtl = %(<div dir="rtl" data-demo="rtl">) + render(rtl_row) + "</div>"
 
     edges = String.build do |io|
       io << %(<div class="edge-stage" data-edge-stage="tooltip">)
@@ -193,6 +204,7 @@ module OverlaysCatalog
       lede: "A tooltip tied to its control with CSS anchor positioning. It prefers one side, flips to the other when that side has no room, and never leaves the window.",
       list_of_demos: [
         Demo.new("Preferred sides", "Hover or tab to each button. The bubble waits its delay (500 ms), fades in on ease-out over duration-fast and fades out a little slower.", render(row), wide: true),
+        Demo.new("Right to left", "In a right-to-left page the leading and trailing sides swap, as the text direction does.", rtl, wide: true),
         Demo.new("At the window's edges", "Each corner's tooltip flips or slides to stay fully on screen.", edges, wide: true),
       ],
       list_of_timing_rows: [
@@ -277,6 +289,19 @@ module OverlaysCatalog
     row << actions.as(UI::View)
     row << sort.as(UI::View)
     row << info.as(UI::View)
+    above = UI::Popover.new(UI::Label.new("A popover with its arrow on its bottom edge opens above its button."))
+    above.id = "above"
+    above.trigger_label = "Opens above"
+    above.preferred_width = 240.0
+    row << above.as(UI::View)
+
+    rtl_menu = UI::MenuButton.new("RTL menu")
+    rtl_menu.id = "rtl-menu"
+    rtl_menu.is_pull_down = true
+    ["Open", "Share", "Rename"].each { |label| rtl_menu.add_item(label) }
+    rtl_row = UI::HStack.new(spacing: 24.0)
+    rtl_row << rtl_menu.as(UI::View)
+    rtl = %(<div dir="rtl" data-demo="rtl">) + render(rtl_row) + "</div>"
 
     edges = String.build do |io|
       io << %(<div class="edge-stage" data-edge-stage="menu">)
@@ -295,6 +320,7 @@ module OverlaysCatalog
       lede: "Menus and popovers drawn in the top layer and anchored to their button. They flip to the side that fits and cap their size to the window, so none spills out of view, and their items arrive one after another and leave in reverse.",
       list_of_demos: [
         Demo.new("Menus and a popover", "Click a button: the items come in a stagger-step apart. Click outside or press Escape: they leave last-first.", render(row), wide: true),
+        Demo.new("Right to left", "In a right-to-left page a menu lines up with its button's right edge and opens below it.", rtl, wide: true),
         Demo.new("At the window's edges", "Each corner's menu opens toward the room it has (Seth's catalog note: menus and popovers stay fully visible).", edges, wide: true),
       ],
       list_of_timing_rows: [
