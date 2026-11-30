@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Reduce Motion: owners of a reduced-motion form keep a 100 ms change.**
+  The utility CSS base layer's kill switch (`0.01ms !important` under
+  `prefers-reduced-motion: reduce`) still stops every other element. Controls
+  (`data-ap-control`) and what is inside them, effect elements
+  (`data-ap-effect`) and drawing icons (`data-ap-icon-draw`) now run each
+  transition and animation once, in `--ap-motion-duration-reduced-motion`
+  (100 ms), instead of 0.01 ms. A busy control's own spinner and elements
+  marked `data-ap-reduced-motion="continue"` (not their contents) keep turning; `UI::Effect::WebHost`
+  writes that mark when every effect on a view is `ReducedMotionForm::Continue`.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover

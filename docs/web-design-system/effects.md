@@ -50,8 +50,15 @@ UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
    token's response and damping fraction into a `CASpringAnimation`.
 5. **Reduce Motion.** Read `APSKEffectEnvironment.isReduceMotionOn` in
    `attach(to:)`. A move becomes `APSKEffectEnvironment.reducedMotionCrossFade()`
-   (100 ms); a loop stops; a spinner keeps turning. On the web, the effect's
-   CSS has a `@media (prefers-reduced-motion: reduce)` block.
+   (100 ms); a loop stops; a spinner keeps turning. On the web, the base
+   layer holds an effect element (and its `::before` and `::after`) to one
+   100 ms run of each transition and animation; its descendants stop. An
+   effect whose `reduced_motion_form` is `Continue` needs nothing more:
+   `WebHost` writes `data-ap-reduced-motion="continue"` on the element when
+   every effect on the view is `Continue`, and that element keeps turning. A
+   move switches to opacity in the effect's own
+   `@media (prefers-reduced-motion: reduce)` block, because the base layer can
+   shorten motion but cannot turn it into a fade.
 
 ## Where it runs, and the gate
 
