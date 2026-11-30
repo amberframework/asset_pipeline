@@ -214,8 +214,8 @@ final class OverlaysTests: XCTestCase {
     func testPopoverEdgesFromArrowEdge() {
         XCTAssertEqual(apskPopoverEdge(0), .maxY)
         XCTAssertEqual(apskPopoverEdge(1), .minY)
-        XCTAssertEqual(apskPopoverEdge(2), .minX)
-        XCTAssertEqual(apskPopoverEdge(3), .maxX)
+        XCTAssertEqual(apskPopoverEdge(2), .maxX)
+        XCTAssertEqual(apskPopoverEdge(3), .minX)
     }
 
     func testStateCursorSwitchesWhenDisabled() {

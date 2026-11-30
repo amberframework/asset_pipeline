@@ -310,6 +310,39 @@ final class OverlayMotionCostTests: XCTestCase {
         XCTAssertEqual(failures, [])
     }
 
+    func testPopoverArrowEdgeFacesTheTrigger() throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        let window = onScreenWindow(frame: NSRect(x: screen.visibleFrame.midX - 200, y: screen.visibleFrame.midY - 200,
+                                                  width: 400, height: 400))
+        defer { window.orderOut(nil) }
+        var sides: [String] = []
+        for arrow in Int32(0)...3 {
+            let trigger = APSKAppKitPopoverTrigger(label: "Open", content: NSTextField(labelWithString: "Body"),
+                                                   preferredEdge: apskPopoverEdge(arrow), size: NSSize(width: 120, height: 60),
+                                                   dismissToken: 0)
+            trigger.popover.animates = false
+            trigger.translatesAutoresizingMaskIntoConstraints = true
+            trigger.frame = NSRect(x: 165, y: 186, width: 70, height: 28)
+            window.contentView?.addSubview(trigger)
+            trigger.show()
+            spin(0.05)
+            let anchor = window.convertToScreen(trigger.convert(trigger.bounds, to: nil))
+            let popover = trigger.popoverScreenFrame
+            let side: String
+            if popover.minY >= anchor.maxY - 1 { side = "top" }
+            else if popover.maxY <= anchor.minY + 1 { side = "bottom" }
+            else if popover.maxX <= anchor.minX + 1 { side = "leading" }
+            else if popover.minX >= anchor.maxX - 1 { side = "trailing" }
+            else { side = "overlapping" }
+            sides.append(side)
+            trigger.popover.close()
+            spin(0.02)
+            trigger.removeFromSuperview()
+        }
+        print("[C6a popover edge] arrows on the top, bottom, leading, trailing side opened the popover on the trigger's: \(sides)")
+        XCTAssertEqual(sides, ["bottom", "top", "trailing", "leading"], "the arrow sits on the side facing the trigger")
+    }
+
     // MARK: Menu button menu stays on screen
 
     /// The pop-up button AppKit draws inside the SwiftUI menu facade.
