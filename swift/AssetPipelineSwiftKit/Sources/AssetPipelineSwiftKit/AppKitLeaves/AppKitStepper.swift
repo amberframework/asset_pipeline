@@ -21,18 +21,150 @@
 import AppKit
 import Foundation
 
+/// The stepper's cell, which holds the value an `APSKValueStepper` shows.
+/// A value the app sets waits here as `pendingValue` and becomes the cell's
+/// own value the moment anything reads the value: AppKit reads it before it
+/// steps (a click, each autorepeat, an arrow key, VoiceOver's increment and
+/// decrement) and when VoiceOver asks for it, so a step always starts from
+/// the value the app set last.
+final class APSKValueStepperCell: NSStepperCell {
+    /// The value the app set that the cell does not hold yet.
+    private(set) var pendingValue: Double?
+
+    func setPendingValue(_ value: Double) {
+        pendingValue = value
+    }
+
+    /// Makes the pending value the cell's own.
+    func takePendingValue() {
+        guard let value = pendingValue else { return }
+        pendingValue = nil
+        if super.doubleValue != value { super.doubleValue = value }
+    }
+
+    override var doubleValue: Double {
+        get { takePendingValue(); return super.doubleValue }
+        set { pendingValue = nil; super.doubleValue = newValue }
+    }
+
+    override var floatValue: Float {
+        get { takePendingValue(); return super.floatValue }
+        set { pendingValue = nil; super.floatValue = newValue }
+    }
+
+    override var intValue: Int32 {
+        get { takePendingValue(); return super.intValue }
+        set { pendingValue = nil; super.intValue = newValue }
+    }
+
+    override var integerValue: Int {
+        get { takePendingValue(); return super.integerValue }
+        set { pendingValue = nil; super.integerValue = newValue }
+    }
+
+    override var objectValue: Any? {
+        get { takePendingValue(); return super.objectValue }
+        set { pendingValue = nil; super.objectValue = newValue }
+    }
+
+    override var stringValue: String {
+        get { takePendingValue(); return super.stringValue }
+        set { pendingValue = nil; super.stringValue = newValue }
+    }
+}
+
 /// `NSStepper` that tells VoiceOver its value as the text beside it shows
 /// it (with its decimals), read when VoiceOver asks. Setting the stepper's
 /// accessibility value on every change cost a row of steppers more main-thread
 /// time than rolling their digits.
+///
+/// A value the app sets waits in the cell (`APSKValueStepperCell`) and
+/// reaches the control only when the control's own value matters: when
+/// anything reads it, before a person uses the control (a click, a key, a
+/// scroll, VoiceOver's increment and decrement) and before it takes focus.
+/// On macOS 27 setting `doubleValue` updates the control's SwiftUI graph and
+/// lays it out again: a row of 23 steppers that Crystal sets on every tap
+/// spent about 5.5 ms of the tap there (m4-mini-02, 2026-11-30), for a
+/// control that draws the same arrows at any value.
 final class APSKValueStepper: NSStepper {
+    override class var cellClass: AnyClass? {
+        get { APSKValueStepperCell.self }
+        set {}
+    }
+
     /// The value as shown, for VoiceOver.
     var valueText: String?
+
+    private var valueCell: APSKValueStepperCell? { cell as? APSKValueStepperCell }
+
+    /// The value the app set that the control does not hold yet.
+    var pendingValue: Double? { valueCell?.pendingValue }
+
+    /// Sets the value the app wants shown. The control takes it when its
+    /// value next matters (see the type's comment).
+    func setValueFromApp(_ value: Double) {
+        if let valueCell {
+            valueCell.setPendingValue(value)
+        } else if super.doubleValue != value {
+            super.doubleValue = value
+        }
+    }
+
+    /// Hands the pending value to the control.
+    func takePendingValue() {
+        valueCell?.takePendingValue()
+    }
+
+    override var doubleValue: Double {
+        get { takePendingValue(); return super.doubleValue }
+        set { super.doubleValue = newValue }
+    }
+
+    override var intValue: Int32 {
+        get { takePendingValue(); return super.intValue }
+        set { super.intValue = newValue }
+    }
+
+    override var objectValue: Any? {
+        get { takePendingValue(); return super.objectValue }
+        set { super.objectValue = newValue }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        takePendingValue()
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        takePendingValue()
+        super.keyDown(with: event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        takePendingValue()
+        super.scrollWheel(with: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        takePendingValue()
+        return super.becomeFirstResponder()
+    }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        takePendingValue()
+        return super.accessibilityPerformIncrement()
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        takePendingValue()
+        return super.accessibilityPerformDecrement()
+    }
 
     override func accessibilityValue() -> Any? {
         valueText ?? super.accessibilityValue()
     }
 }
+
 
 final class APSKAppKitStepperView: NSView {
     static let spacing: CGFloat = 8
@@ -220,7 +352,7 @@ final class APSKAppKitStepperView: NSView {
     /// Shows `value`: Crystal set it, or the person stepped to it.
     func show(_ value: Double) {
         shownValue = value
-        if stepper.doubleValue != value { stepper.doubleValue = value }
+        stepper.setValueFromApp(value)
         let text = format(value)
         stepper.valueText = text
         guard valueField.stringValue != text else {
