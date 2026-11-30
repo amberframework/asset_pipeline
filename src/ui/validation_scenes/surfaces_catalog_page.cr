@@ -20,8 +20,19 @@ module UI
       PORTRAIT_URL = "../../../../spec/fixtures/images/avatar_portrait.jpg"
       # The face crops a Mac found for the fixtures (scripts/find_face_crops.cr).
       FACE_CROPS_PATH = "spec/fixtures/images/face_crops.json"
-      # The gate numbers from the m4-mini-01 lane run, when one is recorded.
+      # The gate numbers from one tap-latency lane run, when one is recorded.
+      # `scripts/write_surfaces_measured.rb` writes it from the lane log and
+      # documents its format.
       MEASURED_PATH = "docs/web-design-system/catalog/effects/surfaces-measured.json"
+
+      # A gate's status in the lane log's Status column.
+      enum GateStatus
+        Pass         # "PASS"
+        KnownFailure # "KNOWN FAIL": on the known-failures list, within its allowance
+        NowPasses    # "NOW PASSES": on the known-failures list, passed this run
+        Pardoned     # "PARDONED": one event over, passed on the re-run
+        Fail         # "FAIL"
+      end
 
       # One measured gate, as `surfaces-measured.json` stores it.
       struct MeasuredGate
@@ -30,15 +41,71 @@ module UI
         getter gate : String
         getter value : String
         getter limit : String
-        getter? passed : Bool
+        # The known-failure baseline, nil when the gate has none.
+        getter baseline : String?
+        # The ceiling a known failure may reach, nil when the gate has none.
+        getter allowed : String?
+        getter status : GateStatus
+
+        def initialize(@gate, @value, @limit, @status, @baseline = nil, @allowed = nil)
+        end
+
+        def passed? : Bool
+          status.pass? || status.now_passes? || status.pardoned?
+        end
       end
 
-      # The measured gates of one effect row, and where they came from.
+      # The measured gates of one effect: its row on the 40-row screen and
+      # its `_120` row on the 120-row screen.
       struct MeasuredRow
         include JSON::Serializable
 
-        getter source : String
         getter list_of_gates : Array(MeasuredGate)
+        getter list_of_gates_120 : Array(MeasuredGate)
+
+        def initialize(@list_of_gates, @list_of_gates_120)
+        end
+      end
+
+      # A gate the lane run crossed.
+      struct CrossedGate
+        include JSON::Serializable
+
+        getter row : String
+        getter gate : String
+        getter detail : String
+
+        def initialize(@row, @gate, @detail)
+        end
+      end
+
+      # The row the effect rows are measured beside: the plain press row of
+      # the same 40-row screen, with its known failures.
+      struct PlainRow
+        include JSON::Serializable
+
+        getter row : String
+        getter list_of_gates : Array(MeasuredGate)
+
+        def initialize(@row, @list_of_gates)
+        end
+      end
+
+      # One lane run, as `surfaces-measured.json` stores it.
+      struct MeasuredRun
+        include JSON::Serializable
+
+        getter commit : String
+        getter runner : String
+        getter lane_result : String
+        # The log excerpt committed beside the JSON, relative to it.
+        getter excerpt : String
+        getter list_of_crossed_gates : Array(CrossedGate)
+        getter plain_row : PlainRow
+        getter rows : Hash(String, MeasuredRow)
+
+        def initialize(@commit, @runner, @lane_result, @excerpt, @list_of_crossed_gates, @plain_row, @rows)
+        end
       end
 
       # One catalog entry: the facts the page prints beside the demo.
@@ -106,13 +173,12 @@ module UI
       def self.pages(root : String) : Array(Tuple(String, String))
         manifest = AssetPipeline::Images::FaceCropManifest.read(File.join(root, FACE_CROPS_PATH))
         scene = SurfacesScene.new(PORTRAIT_URL, manifest.crop_for("avatar_portrait.jpg"))
-        measured = read_measured(File.join(root, MEASURED_PATH))
-        LIST_OF_ENTRIES.map { |entry| {entry.file_name, page_html(entry, scene, measured[entry.lane_row]?)} }
+        run = read_measured(File.join(root, MEASURED_PATH))
+        LIST_OF_ENTRIES.map { |entry| {entry.file_name, page_html(entry, scene, run)} }
       end
 
-      private def self.read_measured(path : String) : Hash(String, MeasuredRow)
-        return {} of String => MeasuredRow unless File.exists?(path)
-        Hash(String, MeasuredRow).from_json(File.read(path))
+      private def self.read_measured(path : String) : MeasuredRun?
+        MeasuredRun.from_json(File.read(path)) if File.exists?(path)
       end
 
       # The design-system runtime, from the pages' folder.
@@ -132,7 +198,8 @@ module UI
         .facts dd { margin: 0; max-width: 70ch; color: var(--ap-color-text-secondary); }
         .gates { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 16px; }
         .gates th, .gates td { text-align: left; padding: 4px 8px; border-bottom: 1px solid color-mix(in oklch, currentColor 14%, transparent); }
-        .gates-pending { font-size: 14px; color: var(--ap-color-text-secondary); }
+        .gates caption { text-align: left; font-weight: 600; padding: 4px 8px; }
+        .gates-pending, .gates-note { font-size: 14px; color: var(--ap-color-text-secondary); max-width: 70ch; }
         .extras { margin-top: 32px; }
         .extras h2 { font-size: 15px; margin: 0 0 12px; }
         .photo-stage { height: 220px; border-radius: 16px; background-size: cover; background-position: center; display: grid; place-items: center; }
@@ -143,7 +210,7 @@ module UI
         .pattern-demo { width: 120px; height: 96px; border-radius: 12px; border: 1px solid color-mix(in oklch, currentColor 20%, transparent); }
         CSS
 
-      private def self.page_html(entry : Entry, scene : SurfacesScene, measured : MeasuredRow?) : String
+      private def self.page_html(entry : Entry, scene : SurfacesScene, run : MeasuredRun?) : String
         renderer = UI::Web::Renderer.new
         demo_html = renderer.render(scene.section(entry.section_id))
         String.build do |io|
@@ -164,24 +231,83 @@ module UI
             io << "<dt>" << term << "</dt><dd>" << code_spans(text) << "</dd>\n"
           end
           io << "</dl>\n"
-          io << gate_table(entry, measured)
+          io << gate_tables(entry, run)
           io << "</div>\n</div>\n"
           io << entry.web_extras << "\n" unless entry.web_extras.empty?
           io << "</main>\n</body>\n</html>\n"
         end
       end
 
-      private def self.gate_table(entry : Entry, measured : MeasuredRow?) : String
-        unless measured
-          return %(<p class="gates-pending">Gate numbers: the <code>#{entry.lane_row}</code> lane row on m4-mini-01 has not been recorded yet.</p>\n)
-        end
+      # The effect's gate tables (40-row and 120-row screens) from *run*, or
+      # a note that its lane row has not been recorded.
+      def self.gate_tables(entry : Entry, run : MeasuredRun?) : String
+        pending = %(<p class="gates-pending">Gate numbers: the <code>#{entry.lane_row}</code> lane row on m4-mini-01 has not been recorded yet.</p>\n)
+        return pending unless run
+        measured = run.rows[entry.lane_row]?
+        return pending unless measured
         String.build do |io|
-          io << %(<table class="gates"><caption>#{HTML.escape(measured.source)}</caption>\n<tr><th>Gate</th><th>Measured</th><th>Limit</th><th>Result</th></tr>\n)
-          measured.list_of_gates.each do |gate|
-            io << "<tr><td>" << HTML.escape(gate.gate) << "</td><td>" << HTML.escape(gate.value) << "</td><td>" << HTML.escape(gate.limit)
-            io << "</td><td>" << (gate.passed? ? "pass" : "fail") << "</td></tr>\n"
-          end
-          io << "</table>\n"
+          gate_table(io, run, "40-row screen: #{run_source(entry, run)}", "40-row", measured.list_of_gates)
+          gate_table(io, run, "120-row screen (#{entry.lane_row}_120), same run", "120-row", measured.list_of_gates_120)
+        end
+      end
+
+      # Where the numbers come from: the run, its verdict and the excerpt.
+      private def self.run_source(entry : Entry, run : MeasuredRun) : String
+        lane_rows = LIST_OF_ENTRIES.flat_map { |each_entry| [each_entry.lane_row, "#{each_entry.lane_row}_120"] }
+        crossed = run.list_of_crossed_gates
+        source = "lane run of commit #{HTML.escape(run.commit)} on #{HTML.escape(run.runner)} (tap-latency lane)."
+        if crossed.empty?
+          source += " The run passed overall."
+        else
+          outside = crossed.none? { |gate| lane_rows.includes?(gate.row) } ? " outside C5" : ""
+          count = crossed.size == 1 ? "one gate" : "#{crossed.size} gates"
+          names = crossed.map { |gate| "#{HTML.escape(gate.row)} / #{HTML.escape(gate.gate)}, #{HTML.escape(gate.detail)}" }.join("; ")
+          source += " The run failed overall on #{count}#{outside}: #{names}."
+        end
+        excerpt = HTML.escape(run.excerpt)
+        source + %( Log excerpt: <a href="#{excerpt}">#{excerpt}</a>.)
+      end
+
+      private def self.gate_table(io : IO, run : MeasuredRun, caption : String, screen : String, list_of_gates : Array(MeasuredGate)) : Nil
+        io << %(<table class="gates"><caption>#{caption}</caption>\n<tr><th>Gate</th><th>Measured</th><th>Limit</th><th>Result</th></tr>\n)
+        list_of_gates.each do |gate|
+          io << "<tr><td>" << HTML.escape(gate_label(gate.gate, screen)) << "</td><td>" << HTML.escape(gate.value)
+          io << "</td><td>" << HTML.escape(gate.limit) << "</td><td>" << HTML.escape(gate_result(gate)) << "</td></tr>\n"
+        end
+        io << "</table>\n"
+        known_failures = list_of_gates.select(&.status.known_failure?)
+        if known_failures.empty?
+          failed = list_of_gates.count { |gate| !gate.passed? }
+          io << %(<p class="gates-note">) << (failed.zero? ? "Every gate passed." : "#{failed} of #{list_of_gates.size} gates failed.") << "</p>\n"
+        end
+        known_failures.each { |gate| io << %(<p class="gates-note">) << HTML.escape(known_failure_note(gate, screen, run.plain_row)) << "</p>\n" }
+      end
+
+      # The gate's name in words; the lane prints a few as their keys.
+      private def self.gate_label(gate : String, screen : String) : String
+        gate == "first_mount_ms" ? "first mount of the #{screen} screen (ms)" : gate
+      end
+
+      private def self.gate_result(gate : MeasuredGate) : String
+        case gate.status
+        when .known_failure? then "known failure (baseline #{gate.baseline || "none"}, allowed #{gate.allowed || "none"})"
+        when .now_passes?    then "pass (on the known-failures list)"
+        when .pardoned?      then "pardoned (one event over, passed on the re-run)"
+        when .fail?          then "fail"
+        else                      "pass"
+        end
+      end
+
+      # Why a known failure is the screen's, not the effect's: the plain row
+      # of the same screen fails the same gate.
+      private def self.known_failure_note(gate : MeasuredGate, screen : String, plain_row : PlainRow) : String
+        subject = gate.gate == "first_mount_ms" ? "First mount" : gate.gate
+        unit = gate.gate.ends_with?("_ms") ? " ms" : ""
+        held = "the effect is held at its baseline of #{gate.baseline}#{unit} (allowed #{gate.allowed})."
+        if plain_gate = plain_row.list_of_gates.find { |each_gate| each_gate.gate == gate.gate }
+          "#{subject} is a known failure of the #{screen} screen itself (the plain #{plain_row.row} row measures #{plain_gate.value}#{unit}); #{held}"
+        else
+          "#{subject} is on the lane's known-failures list; #{held}"
         end
       end
 

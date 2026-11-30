@@ -154,3 +154,11 @@ side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
   finished photo. The web lane for these pages is
   `spec/web_latency/run_surfaces_pages_lane.rb` (`make test-latency-web-surfaces`,
   gates in `spec/web_latency/surfaces_thresholds.yml`).
+- **Gate numbers on the pages.** Each page prints its effect's gates from one
+  m4-mini-01 tap-latency lane run, on the 40-row screen and on the 120-row
+  screen (the `_120` row), with the lane's status: a gate on the
+  known-failures list shows its baseline and allowance. The numbers live in
+  `catalog/effects/surfaces-measured.json`, beside the log excerpt they came
+  from (`surfaces-lane-<commit>.md`). Refresh both from a lane log with
+  `/usr/bin/ruby scripts/write_surfaces_measured.rb LANE_LOG HEAD_SHA`, whose
+  header documents the JSON format, then regenerate the pages.

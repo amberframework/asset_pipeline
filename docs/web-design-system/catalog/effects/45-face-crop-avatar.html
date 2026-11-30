@@ -476,7 +476,8 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 .facts dd { margin: 0; max-width: 70ch; color: var(--ap-color-text-secondary); }
 .gates { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 16px; }
 .gates th, .gates td { text-align: left; padding: 4px 8px; border-bottom: 1px solid color-mix(in oklch, currentColor 14%, transparent); }
-.gates-pending { font-size: 14px; color: var(--ap-color-text-secondary); }
+.gates caption { text-align: left; font-weight: 600; padding: 4px 8px; }
+.gates-pending, .gates-note { font-size: 14px; color: var(--ap-color-text-secondary); max-width: 70ch; }
 .extras { margin-top: 32px; }
 .extras h2 { font-size: 15px; margin: 0 0 12px; }
 .photo-stage { height: 220px; border-radius: 16px; background-size: cover; background-position: center; display: grid; place-items: center; }
@@ -503,7 +504,7 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 <dt>macOS and iOS</dt><dd>Apple Vision (VNDetectFaceRectanglesRequest) on a ui-work worker; decoding and detection refuse the main thread. The crop is kept per photo, so each photo is detected once.</dd>
 <dt>Linux</dt><dd>The center square: GTK has no face detector. AdwAvatar or border-radius: 50% draws the circle.</dd>
 </dl>
-<table class="gates"><caption>tap-latency lane on m4-mini-01 at bb7e3887 (bb7e3887.lane.log)</caption>
+<table class="gates"><caption>40-row screen: lane run of commit bb7e3887 on m4-mini-01 (tap-latency lane). The run failed overall on one gate outside C5: toggle_failure / input_queue_mean_ms, measured 6.0, slower than the baseline 1.7 (allowed &lt;= 3.7). Log excerpt: <a href="surfaces-lane-bb7e3887.md">surfaces-lane-bb7e3887.md</a>.</caption>
 <tr><th>Gate</th><th>Measured</th><th>Limit</th><th>Result</th></tr>
 <tr><td>taps that reached the handler</td><td>40</td><td>&gt;= 40</td><td>pass</td></tr>
 <tr><td>pressed look committed within 16 ms of the click (% of taps)</td><td>100</td><td>&gt;= 100</td><td>pass</td></tr>
@@ -517,10 +518,29 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 <tr><td>main-thread stalls over 16 ms</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
 <tr><td>main-thread stall length, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
 <tr><td>collection pause, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
-<tr><td>first_mount_ms</td><td>97.5</td><td>&lt;= 50.0</td><td>fail</td></tr>
+<tr><td>first mount of the 40-row screen (ms)</td><td>97.5</td><td>&lt;= 50.0</td><td>known failure (baseline 81.2, allowed &lt;= 102)</td></tr>
 <tr><td>main-thread time the effect adds per frame over its baseline row, p95 (ms)</td><td>-0.8</td><td>&lt;= 4.0</td><td>pass</td></tr>
 <tr><td>frames with more than 16 ms of main-thread work</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
 </table>
+<p class="gates-note">First mount is a known failure of the 40-row screen itself (the plain press row measures 82.1 ms); the effect is held at its baseline of 81.2 ms (allowed &lt;= 102).</p>
+<table class="gates"><caption>120-row screen (effect_45_face_crop_avatar_120), same run</caption>
+<tr><th>Gate</th><th>Measured</th><th>Limit</th><th>Result</th></tr>
+<tr><td>taps that reached the handler</td><td>40</td><td>&gt;= 40</td><td>pass</td></tr>
+<tr><td>pressed look committed within 16 ms of the click (% of taps)</td><td>100</td><td>&gt;= 100</td><td>pass</td></tr>
+<tr><td>pressed look committed after the click, p95 (ms)</td><td>4.8</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>action start after mouse-up, p95 (ms)</td><td>2.2</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>taps whose pressed look never appeared</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+<tr><td>pressed look after AppKit dispatched the click, p95 (ms, vs baseline)</td><td>4.0</td><td>&lt;= 6.5</td><td>pass</td></tr>
+<tr><td>action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)</td><td>0.7</td><td>&lt;= 3.8</td><td>pass</td></tr>
+<tr><td>click wait before AppKit dispatches it, p50 (ms, vs baseline)</td><td>0.4</td><td>&lt;= 5.2</td><td>pass</td></tr>
+<tr><td>click wait before AppKit dispatches it, mean (ms, vs baseline)</td><td>0.5</td><td>&lt;= 3.2</td><td>pass</td></tr>
+<tr><td>main-thread stalls over 16 ms</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+<tr><td>main-thread stall length, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>collection pause, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>main-thread time the effect adds per frame over its baseline row, p95 (ms)</td><td>-0.2</td><td>&lt;= 4.0</td><td>pass</td></tr>
+<tr><td>frames with more than 16 ms of main-thread work</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+</table>
+<p class="gates-note">Every gate passed.</p>
 </div>
 </div>
 </main>
