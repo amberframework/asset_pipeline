@@ -2,6 +2,7 @@
 # `RenderContext` and `RenderError` types used by the platform-visitor renderers.
 
 require "./effect"
+require "./design_tokens/corner_shape"
 
 module UI
   # Phase 6.11 iter-3 — Raised by a platform visitor when a child view
@@ -159,6 +160,9 @@ module UI
 
     # Shape modifiers
     property corner_radius : Float64 = 0.0
+    # How this view's rounded corners meet their edges; nil follows the
+    # app-wide `UI::DesignTokens::Tokens#corner_shape` (squircle by default).
+    property corner_shape : CornerShape? = nil
     property clip_to_bounds : Bool = false
 
     # Shadow modifier

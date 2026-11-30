@@ -4,6 +4,7 @@
 require "./design_tokens/conversion"
 require "./design_tokens/material"
 require "./design_tokens/motion"
+require "./design_tokens/corner_shape"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -696,6 +697,11 @@ module UI
       # WCAG / Apple HIG.
       getter touch_target_minimum_px : Float64
 
+      # How rounded corners meet their edges, app-wide (survey rows 14 and
+      # 57). `Squircle` by default: the continuous corner Apple platforms
+      # draw. A view overrides it with `UI::View#corner_shape`.
+      getter corner_shape : CornerShape
+
       def initialize(
         @colors_light : ColorPalette,
         @colors_dark : ColorPalette,
@@ -707,6 +713,7 @@ module UI
         @breakpoints : Breakpoints,
         @material : Material = Defaults.material,
         @touch_target_minimum_px : Float64 = 44.0,
+        @corner_shape : CornerShape = CornerShape::Squircle,
       )
       end
 
@@ -724,6 +731,7 @@ module UI
         breakpoints : Breakpoints = @breakpoints,
         material : Material = @material,
         touch_target_minimum_px : Float64 = @touch_target_minimum_px,
+        corner_shape : CornerShape = @corner_shape,
       ) : Tokens
         Tokens.new(
           colors_light: colors_light,
@@ -736,6 +744,7 @@ module UI
           breakpoints: breakpoints,
           material: material,
           touch_target_minimum_px: touch_target_minimum_px,
+          corner_shape: corner_shape,
         )
       end
 
@@ -814,6 +823,8 @@ module UI
           end
         when "touch_target_minimum_px"
           @touch_target_minimum_px
+        when "corner_shape"
+          @corner_shape.css_keyword
         else
           nil
         end
@@ -913,6 +924,7 @@ module UI
           breakpoints: override_breakpoints(base.breakpoints),
           material: override_material(base.material),
           touch_target_minimum_px: override_touch_target_minimum_px(base.touch_target_minimum_px),
+          corner_shape: override_corner_shape(base.corner_shape),
         )
       end
 
@@ -958,6 +970,13 @@ module UI
 
       protected def override_touch_target_minimum_px(value : Float64) : Float64
         value
+      end
+
+      # Changes how rounded corners meet their edges across the app, for
+      # example `UI::CornerShape::Round` for a brand that wants quarter
+      # circles everywhere.
+      protected def override_corner_shape(shape : CornerShape) : CornerShape
+        shape
       end
     end
 
@@ -1197,6 +1216,10 @@ module UI
 
       # Phase 5 — glass material defaults.
       #
+      # `luminance` is the backdrop lift the web adds with `brightness()`
+      # (1 + luminance; survey row 61): thinner glass lifts more, so it
+      # still reads as a surface over a dark backdrop.
+      #
       # Per-step values calibrated to preserve every renderer's existing
       # visual behavior at `intensity == 1.0`. Brands override these via
       # `Brand#override_material(material)` returning a new `Material` (use
@@ -1204,11 +1227,11 @@ module UI
       # brand cares about).
       def material : Material
         Material.new(
-          ultra_thin: MaterialStep.new(blur_radius: 10.0, opacity: 0.20, saturation: 1.05, luminance: 0.0),
-          thin: MaterialStep.new(blur_radius: 20.0, opacity: 0.40, saturation: 1.10, luminance: 0.0),
-          regular: MaterialStep.new(blur_radius: 30.0, opacity: 0.60, saturation: 1.15, luminance: 0.0),
-          thick: MaterialStep.new(blur_radius: 40.0, opacity: 0.73, saturation: 1.20, luminance: 0.0),
-          chrome: MaterialStep.new(blur_radius: 50.0, opacity: 0.87, saturation: 1.25, luminance: 0.0),
+          ultra_thin: MaterialStep.new(blur_radius: 10.0, opacity: 0.20, saturation: 1.05, luminance: 0.10),
+          thin: MaterialStep.new(blur_radius: 20.0, opacity: 0.40, saturation: 1.10, luminance: 0.08),
+          regular: MaterialStep.new(blur_radius: 30.0, opacity: 0.60, saturation: 1.15, luminance: 0.06),
+          thick: MaterialStep.new(blur_radius: 40.0, opacity: 0.73, saturation: 1.20, luminance: 0.04),
+          chrome: MaterialStep.new(blur_radius: 50.0, opacity: 0.87, saturation: 1.25, luminance: 0.02),
           intensity: 1.0,
         )
       end
