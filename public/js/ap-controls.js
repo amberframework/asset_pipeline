@@ -1212,10 +1212,41 @@ document.addEventListener("change", (event) => {
 }, true);
 
 // ---------------------------------------------------------------------------
+// Avatar photos
+// ---------------------------------------------------------------------------
+
+// A UI::Avatar photo fades in over duration-fast once it has loaded, not
+// when its element appears. Until it loads it carries
+// data-ap-avatar-waiting, which the token CSS keeps transparent, so the
+// initials show; a photo already loaded is left as it is.
+const AVATAR_PHOTO = "img[data-ap-avatar-photo]";
+const AVATAR_WAITING = `${AP_PREFIX}avatar-waiting`;
+
+function watchAvatarPhoto(img) {
+  if (img.hasAttribute(AVATAR_WAITING) || (img.complete && img.naturalWidth > 0)) return;
+  img.setAttribute(AVATAR_WAITING, "");
+  const loaded = () => img.removeAttribute(AVATAR_WAITING);
+  img.addEventListener("load", loaded, { once: true });
+  img.addEventListener("error", loaded, { once: true });
+}
+
+function avatarPhotosIn(node) {
+  if (!(node instanceof Element)) return [];
+  const photos = Array.from(node.querySelectorAll(AVATAR_PHOTO));
+  if (node.matches(AVATAR_PHOTO)) photos.unshift(node);
+  return photos;
+}
+
+new MutationObserver((mutations) => {
+  for (const mutation of mutations) for (const node of mutation.addedNodes) avatarPhotosIn(node).forEach(watchAvatarPhoto);
+}).observe(document.documentElement, { subtree: true, childList: true });
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 
 for (const el of document.querySelectorAll(`[${EFFECT_ATTRIBUTE}]`)) syncEffects(el);
+for (const img of document.querySelectorAll(AVATAR_PHOTO)) watchAvatarPhoto(img);
 
 const api = Object.freeze({
   registerEffect,

@@ -118,6 +118,10 @@ class RunWebLatencyLane
     stdout
   end
 
+  def thresholds_path
+    File.join(LANE_DIR, "thresholds.yml")
+  end
+
   def metric(result, path)
     path.split(".").reduce(result) { |value, key| value.is_a?(Hash) ? value[key] : nil }
   end
@@ -148,10 +152,13 @@ class RunWebLatencyLane
     }
   end
 
-  # Compares a probe's result with its thresholds file. The lifecycle probe
-  # (label "web") also runs the Reduce Motion token checks.
-  def verdict(result, version, thresholds = "thresholds.yml", label = "web")
-    gates = YAML.safe_load(File.read(File.join(LANE_DIR, thresholds))).fetch("gates")
+  # Compares a probe's result with its thresholds file: *thresholds* names a
+  # file in the lane folder, or nil for `thresholds_path` (a subclass's own
+  # file). The lifecycle probe (label "web") also runs the Reduce Motion
+  # checks, when the lane has any.
+  def verdict(result, version, thresholds = nil, label = "web")
+    path = thresholds ? File.join(LANE_DIR, thresholds) : thresholds_path
+    gates = YAML.safe_load(File.read(path)).fetch("gates")
     rows = gates.map do |gate|
       passed, shown = check(gate, metric(result, gate["metric"]))
       bound = gate.slice("max", "min", "equals", "all_true").map { |key, bound_value| "#{key} #{bound_value}" }.first
@@ -160,7 +167,7 @@ class RunWebLatencyLane
     if label == "web"
       reduced = reduced_motion_checks(result)
       failing = reduced.reject { |_, passed| passed }.keys
-      rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?]
+      rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?] unless reduced.empty?
     end
 
     width = rows.map { |row| row[0].size }.max
@@ -180,4 +187,4 @@ class RunWebLatencyLane
   end
 end
 
-exit RunWebLatencyLane.new(ARGV).perform
+exit RunWebLatencyLane.new(ARGV).perform if $PROGRAM_NAME == __FILE__

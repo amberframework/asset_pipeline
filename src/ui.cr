@@ -16,6 +16,7 @@ require "./ui/platform_visitor"
 require "./ui/theme"
 require "./ui/motion"
 require "./ui/notifications"
+require "./ui/effects/*"
 require "./ui/renderers/web_renderer"
 
 # Reactive state and component bridge

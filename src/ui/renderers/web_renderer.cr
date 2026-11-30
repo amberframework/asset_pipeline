@@ -1539,7 +1539,7 @@ module UI
       def visit(view : UI::Surface)
         el = Components::Elements::Div.new
         case view.shape
-        when :rounded then el.add_style("border-radius: 12px")
+        when :rounded then el.add_style("border-radius: 12px; corner-shape: #{corner_shape_css(view.corner_shape)}")
         when :circle  then el.add_style("border-radius: 50%")
         end
 
@@ -1593,12 +1593,11 @@ module UI
         step_key = material_css_step_key(resolved.name)
         el.add_class("ap-glass")
         el.add_class("ap-glass--#{step_key}")
-        el.add_style(
-          "backdrop-filter: blur(var(--ap-material-blur-#{step_key})) saturate(var(--ap-material-saturation-#{step_key})); " \
-          "-webkit-backdrop-filter: blur(var(--ap-material-blur-#{step_key})) saturate(var(--ap-material-saturation-#{step_key})); " \
-          "background: color-mix(in oklch, var(--ap-color-surface-panel) calc(var(--ap-material-opacity-#{step_key}) * 100%), transparent); " \
-          "border-radius: inherit"
-        )
+        el.add_style("border-radius: inherit; corner-shape: inherit")
+        # One material layer (BUILD_PLAN C5): the glass surface is the frosted
+        # material effect at the effective step, so its blur, saturation,
+        # brightness, fill, edge and fallbacks come from one set of rules.
+        write_effect_attributes(el, UI::Effects::FrostedMaterial.new(thickness: UI::DesignTokens::ThicknessStep.from_symbol(resolved.name)))
 
         if content = view.content
           @element_stack.push(el)
@@ -2426,6 +2425,7 @@ module UI
         # Corner radius
         if view.corner_radius > 0
           el.add_style("border-radius: #{view.corner_radius}px")
+          el.add_style("corner-shape: #{view_corner_shape_css(view)}")
         end
 
         # Clip to bounds
@@ -3281,3 +3281,4 @@ end
 require "./web/busy_indicators"
 require "./web/control_shapes"
 require "./web/overlays"
+require "./web/surfaces"

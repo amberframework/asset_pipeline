@@ -1,3 +1,4 @@
+require "../src/ui"
 require "../src/ui/design_tokens"
 require "../src/ui/design_tokens/generators/web_generator"
 require "../src/ui/design_tokens/generators/apple_generator"

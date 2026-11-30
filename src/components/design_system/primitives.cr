@@ -57,6 +57,7 @@ module Components
         background: var(--ap-color-surface-elevated);
         border: 1px solid var(--ap-color-border-focus);
         border-radius: var(--ap-radius-control);
+        corner-shape: var(--ap-corner-shape);
         box-shadow: var(--ap-elevation-overlay);
         color: var(--ap-color-text-primary);
         left: 1rem;
@@ -808,6 +809,7 @@ module Components
         background: var(--ap-color-surface-panel);
         border: 1px solid var(--ap-color-border-subtle);
         border-radius: var(--ap-radius-card);
+        corner-shape: var(--ap-corner-shape);
         color: var(--ap-color-text-primary);
         display: grid;
         gap: 1rem;
@@ -1279,6 +1281,7 @@ module Components
         background: var(--ap-color-surface-panel);
         border: 1px solid var(--ap-color-border-subtle);
         border-radius: var(--ap-radius-card);
+        corner-shape: var(--ap-corner-shape);
         color: var(--ap-color-text-primary);
         display: grid;
         gap: 0.5rem;
@@ -1354,6 +1357,7 @@ module Components
         align-items: center;
         border: 1px dashed var(--ap-color-border-default);
         border-radius: var(--ap-radius-card);
+        corner-shape: var(--ap-corner-shape);
         color: var(--ap-color-text-secondary);
         display: grid;
         gap: 0.75rem;
@@ -1456,6 +1460,7 @@ module Components
         background: linear-gradient(90deg, var(--ap-color-surface-sunken), var(--ap-color-state-hover), var(--ap-color-surface-sunken));
         background-size: 200% 100%;
         border-radius: var(--ap-radius-control);
+        corner-shape: var(--ap-corner-shape);
         display: block;
         min-height: 0.875rem;
         width: 100%;
@@ -1507,6 +1512,7 @@ module Components
         background: var(--ap-color-surface-elevated);
         border: 1px solid var(--ap-color-border-subtle);
         border-radius: var(--ap-radius-card);
+        corner-shape: var(--ap-corner-shape);
         box-shadow: var(--ap-elevation-overlay);
         color: var(--ap-color-text-primary);
         display: grid;
@@ -1549,6 +1555,7 @@ module Components
         background: transparent;
         border: 0;
         border-radius: var(--ap-radius-control);
+        corner-shape: var(--ap-corner-shape);
         color: var(--ap-color-text-secondary);
         cursor: pointer;
         display: inline-flex;
@@ -1796,6 +1803,7 @@ module Components
       .am-disclosure__panel {
         border: 1px solid var(--ap-color-border-subtle);
         border-radius: var(--ap-radius-card);
+        corner-shape: var(--ap-corner-shape);
         color: var(--ap-color-text-secondary);
         padding: 0.875rem 1rem;
       }
@@ -1851,6 +1859,7 @@ module Components
         background: var(--ap-color-surface-elevated);
         border: 1px solid var(--ap-color-border-subtle);
         border-radius: var(--ap-radius-card);
+        corner-shape: var(--ap-corner-shape);
         color: var(--ap-color-text-secondary);
         line-height: 1.5;
         padding: 0.75rem 0.875rem;

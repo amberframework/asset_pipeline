@@ -141,3 +141,14 @@ public enum APSKEffectPlatformColors {
         #endif
     }
 }
+
+/// Which way "down" points in a plain layer's space on this platform.
+enum APSKEffectPlatformGeometry {
+    /// UIKit layers run top-down; AppKit layers run bottom-up unless their
+    /// view is flipped (then `CALayer.isGeometryFlipped` is set).
+    #if canImport(UIKit)
+    static let layersAreTopDown = true
+    #else
+    static let layersAreTopDown = false
+    #endif
+}

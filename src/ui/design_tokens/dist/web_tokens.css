@@ -180,20 +180,29 @@
   --ap-material-blur-ultra-thin: 10px;
   --ap-material-opacity-ultra-thin: 0.2;
   --ap-material-saturation-ultra-thin: 1.05;
+  --ap-material-brightness-ultra-thin: 1.1;
   --ap-material-blur-thin: 20px;
   --ap-material-opacity-thin: 0.4;
   --ap-material-saturation-thin: 1.1;
+  --ap-material-brightness-thin: 1.08;
   --ap-material-blur-regular: 30px;
   --ap-material-opacity-regular: 0.6;
   --ap-material-saturation-regular: 1.15;
+  --ap-material-brightness-regular: 1.06;
   --ap-material-blur-thick: 40px;
   --ap-material-opacity-thick: 0.73;
   --ap-material-saturation-thick: 1.2;
+  --ap-material-brightness-thick: 1.04;
   --ap-material-blur-chrome: 50px;
   --ap-material-opacity-chrome: 0.87;
   --ap-material-saturation-chrome: 1.25;
+  --ap-material-brightness-chrome: 1.02;
 
   --ap-touch-target-min: 44px;
+
+  /* surfaces — corner shape and material edge (C5) */
+  --ap-corner-shape: squircle;
+  --ap-material-edge: oklch(1 0 0 / 0.55);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -245,6 +254,7 @@
     --ap-color-danger-rgb: 255 114 100;
     --ap-color-info: oklch(0.720 0.120 235.00);
     --ap-color-info-rgb: 76 176 229;
+    --ap-material-edge: oklch(1 0 0 / 0.16);
   }
 }
 
@@ -296,6 +306,7 @@
   --ap-color-danger-rgb: 162 8 12;
   --ap-color-info: oklch(0.480 0.130 235.00);
   --ap-color-info-rgb: 3 101 142;
+  --ap-material-edge: oklch(1 0 0 / 0.55);
 }
 
 [data-ap-theme="dark"] {
@@ -346,6 +357,7 @@
   --ap-color-danger-rgb: 255 114 100;
   --ap-color-info: oklch(0.720 0.120 235.00);
   --ap-color-info-rgb: 76 176 229;
+  --ap-material-edge: oklch(1 0 0 / 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -367,4 +379,48 @@
   .ap-glass--regular { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(var(--ap-material-opacity-regular) * 100%), transparent); }
   .ap-glass--thick { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(var(--ap-material-opacity-thick) * 100%), transparent); }
   .ap-glass--chrome { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(var(--ap-material-opacity-chrome) * 100%), transparent); }
+}
+
+/* surfaces (BUILD_PLAN C5) */
+:where([data-ap-effect~="frosted-material"]) {
+  background: color-mix(in oklch, var(--ap-color-surface-panel) calc(var(--ap-frost-fill, var(--ap-material-opacity-regular)) * 100%), transparent);
+  -webkit-backdrop-filter: blur(var(--ap-frost-blur, var(--ap-material-blur-regular))) saturate(var(--ap-frost-saturate, var(--ap-material-saturation-regular))) brightness(var(--ap-frost-brightness, var(--ap-material-brightness-regular)));
+  backdrop-filter: blur(var(--ap-frost-blur, var(--ap-material-blur-regular))) saturate(var(--ap-frost-saturate, var(--ap-material-saturation-regular))) brightness(var(--ap-frost-brightness, var(--ap-material-brightness-regular)));
+  border: var(--ap-frost-edge-width, 1px) solid var(--ap-material-edge);
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+@starting-style {
+  :where([data-ap-effect~="frosted-material"]) { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where([data-ap-effect~="frosted-material"]) { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :where([data-ap-effect~="frosted-material"]) { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(min(1, var(--ap-frost-fill, var(--ap-material-opacity-regular)) + 0.25) * 100%), transparent); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :where([data-ap-effect~="frosted-material"]) { background: var(--ap-color-surface-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+[data-ap-effect~="pattern-grid"], .ap-bg-grid {
+  background-image: linear-gradient(var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) var(--ap-pattern-mark, 1px), transparent var(--ap-pattern-mark, 1px)), linear-gradient(90deg, var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) var(--ap-pattern-mark, 1px), transparent var(--ap-pattern-mark, 1px));
+  background-size: var(--ap-pattern-cell, 24px) var(--ap-pattern-cell, 24px);
+}
+[data-ap-effect~="pattern-dots"], .ap-bg-dots {
+  background-image: radial-gradient(circle at center, var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) calc(var(--ap-pattern-mark, 3px) / 2), transparent calc(var(--ap-pattern-mark, 3px) / 2 + 0.5px));
+  background-size: var(--ap-pattern-cell, 20px) var(--ap-pattern-cell, 20px);
+}
+[data-ap-effect~="pattern-stripes"], .ap-bg-stripes {
+  background-image: repeating-linear-gradient(45deg, var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) 0 var(--ap-pattern-mark, 8px), transparent var(--ap-pattern-mark, 8px) var(--ap-pattern-cell, 16px));
+  background-size: calc(var(--ap-pattern-cell, 16px) * 1.41421356) calc(var(--ap-pattern-cell, 16px) * 1.41421356);
+}
+[data-ap-effect~="pattern-checkerboard"], .ap-bg-checkerboard {
+  background-image: repeating-conic-gradient(var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) 0 25%, transparent 0 50%);
+  background-size: calc(var(--ap-pattern-cell, 16px) * 2) calc(var(--ap-pattern-cell, 16px) * 2);
+}
+.ap-corner-round { corner-shape: round; }
+.ap-corner-squircle { corner-shape: squircle; }
+[data-ap-avatar-photo] { transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out); }
+[data-ap-avatar-photo][data-ap-avatar-waiting] { opacity: 0; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-avatar-photo] { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
 }

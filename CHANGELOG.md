@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Surfaces: frosted material, squircle corners, background patterns and a
+  face-aware avatar** (BUILD_PLAN C5, survey rows 08, 61, 14, 57, 43, 45).
+  `UI::Effects::FrostedMaterial` is one material layer: `backdrop-filter`
+  blur, saturation and brightness on the web (new
+  `--ap-material-brightness-<step>` tokens), `NSVisualEffectView` /
+  `UIVisualEffectView` natively, with Liquid Glass on 26; `GlassBackground`
+  now renders through it on the web. `UI::CornerShape` is a design token
+  (`Tokens#corner_shape`, default squircle, overridable by a `Brand`) and a
+  per-view `corner_shape`: `corner-shape: squircle` on the web with the plain
+  radius as the fallback, `cornerCurve = .continuous` and continuous SwiftUI
+  rounded rectangles natively. `UI::Effects::BackgroundPattern` tiles a
+  grid, dots, stripes or a checkerboard (CSS gradients and `.ap-bg-*`
+  utilities; one `CGPattern` layer natively). `UI::Avatar` crops a photo to
+  the largest face with Apple Vision on a `ui-work` worker, once per photo
+  and cached; the web uses a crop found ahead of time
+  (`AssetPipeline::Images::FaceCropManifest`, `scripts/find_face_crops.cr`).
+  Each Linux fallback is documented in `docs/web-design-system/effects.md`.
+  New web lane: `make test-latency-web-surfaces`.
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
@@ -153,6 +171,7 @@
   (`TapLatencyProbe::EffectRows`, also from another shard's own probe), with
   a per-frame cost gate (at most 4 ms added at p95), hover, busy-floor and
   motion-against-token gates, and the `quick` and `press_120` rows.
+
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`

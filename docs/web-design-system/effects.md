@@ -264,3 +264,40 @@ picks the right curve each way.
 - **Linux.** Each entry's `linux_fallback` names its static look and the GTK
   technique (`AdwSplitButton`, a `.linked` box with per-corner radii, and
   GTK CSS on `:active`).
+
+## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
+
+Two effects, one design token, one view. Catalog pages:
+`docs/web-design-system/catalog/effects/{08-61-frosted-material,14-57-squircle-corners,43-background-patterns,45-face-crop-avatar}.html`
+(`crystal-alpha run scripts/regenerate_surfaces_catalog.cr`); the native
+side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
+(`scripts/surfaces_capture/capture_surfaces_scene.cr`).
+
+| Piece | Survey rows | Web | macOS / iOS | Linux fallback (documented, no GTK renderer yet) |
+|---|---|---|---|---|
+| `UI::Effects::FrostedMaterial` | 08, 61 | `backdrop-filter: blur() saturate() brightness()` on the material step's tokens, a `color-mix` fill and a 1 px edge | `NSVisualEffectView` (`withinWindow`, material from `apple_role`) / `UIVisualEffectView` + `UIBlurEffect` by thickness; `NSGlassEffectView` / `UIGlassEffect` on 26 whenever `native_material` is `:system_default` (the default); `native_material: :frosted` keeps the blur view there too | a translucent solid fill (the step's fill, alpha + 0.25) and the same edge: GTK4 draws no backdrop blur |
+| `UI::CornerShape` token (`Tokens#corner_shape`, default `Squircle`) and `View#corner_shape` | 14, 57 | `corner-shape: squircle` after every `border-radius` (`var(--ap-corner-shape)`); browsers without it draw the plain radius | `CALayer.cornerCurve = .continuous` on every rounded layer (a circle or capsule keeps `.circular`); the SwiftUI facades' `RoundedRectangle(style: .continuous)`, which read one app-wide shape per process (the last renderer's brand) | a circular `border-radius`: GTK CSS has no superellipse |
+| `UI::Effects::BackgroundPattern` (`grid`, `dots`, `stripes`, `checkerboard`) | 43 | tiled gradients; also as utilities `.ap-bg-grid` and so on | one pattern layer filled with a `CGPattern` color (one tile drawn once, tiled by Core Animation) | GTK CSS `repeating-linear-gradient` / `radial-gradient`, the same as the web |
+| `UI::Avatar` (`crop_mode: :face_aware` or `:center`) | 45 | the photo, which fades in once it has loaded (`ap-controls.js` holds it transparent until then; without the runtime it shows as soon as it decodes), positioned by a crop found ahead of time (`spec/fixtures/images/face_crops.json`, `scripts/find_face_crops.cr`); without one, `object-fit: cover` centered | Apple Vision face detection on a `ui-work` worker, never the main thread (the Swift side refuses there), once per photo, cached; the photo fades in on the main thread | a center crop |
+
+- **Timing.** The material (when it appears) and the avatar photo (when it has loaded) fade in over
+  `duration-fast` (150 ms) on `ease-out`; under Reduce Motion each is the
+  100 ms linear cross-fade (`duration-reduced-motion`). The corner shape and
+  the patterns are static (Reduce Motion: nothing changes).
+- **Web-only parts.** Custom blur, saturation and brightness per material
+  step (`--ap-material-*-<step>`) exist only on the web: Apple's materials
+  are fixed. `prefers-reduced-transparency` makes the web material a solid
+  fill; Apple does the same through its own Reduce Transparency setting.
+- **Where it runs.** Both effects are `runs_on :render_server`: the window
+  server blurs, Core Animation tiles, and the main thread only places the
+  finished photo. The web lane for these pages is
+  `spec/web_latency/run_surfaces_pages_lane.rb` (`make test-latency-web-surfaces`,
+  gates in `spec/web_latency/surfaces_thresholds.yml`).
+- **Gate numbers on the pages.** Each page prints its effect's gates from one
+  m4-mini-01 tap-latency lane run, on the 40-row screen and on the 120-row
+  screen (the `_120` row), with the lane's status: a gate on the
+  known-failures list shows its baseline and allowance. The numbers live in
+  `catalog/effects/surfaces-measured.json`, beside the log excerpt they came
+  from (`surfaces-lane-<commit>.md`). Refresh both from a lane log with
+  `/usr/bin/ruby scripts/write_surfaces_measured.rb LANE_LOG HEAD_SHA`, whose
+  header documents the JSON format, then regenerate the pages.

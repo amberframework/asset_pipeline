@@ -321,7 +321,7 @@ private struct APSKButtonHost: View {
 
         if let cr = state.cornerRadius {
             content = AnyView(
-                content.clipShape(RoundedRectangle(cornerRadius: CGFloat(cr.doubleValue)))
+                content.clipShape(RoundedRectangle(cornerRadius: CGFloat(cr.doubleValue), style: APSKCornerShape.style))
             )
         }
 

@@ -1,0 +1,29 @@
+# Gates of the surfaces wave's web lane (BUILD_PLAN C5,
+# run_surfaces_pages_lane.rb). Sources: BUILD_PLAN 2.5's web gates and the
+# design guide's timing table and motion tokens.
+gates:
+  # Script, style and layout time per frame while each page appears and
+  # scrolls: at most 4 ms at p95 on the worst page.
+  - metric: worst_main_thread_p95_ms
+    max: 4
+  # No frame of main-thread work over 16 ms, and no long animation frame.
+  - metric: worst_frames_over_16ms
+    max: 0
+  - metric: worst_long_animation_frames
+    max: 0
+  # Both fades (the frosted material, the avatar photo) were timed.
+  - metric: fades_measured
+    min: 2
+  # Each fade runs duration-fast within one frame, and the Reduce Motion
+  # cross-fade runs duration-reduced-motion within one frame, in frames of
+  # the measured interval (median of five; transition events land on frame
+  # boundaries, so one frame of error is built in; 0.05 covers the browser's
+  # timestamp clamping, as in the control lane).
+  - metric: worst_fade_error_frames
+    max: 1.05
+  - metric: worst_reduced_fade_error_frames
+    max: 1.05
+  # Every look the pages promise is drawn (patterns, corner shapes, the
+  # face crop, the material), and each fade declares its token and curve.
+  - metric: checks_by_name
+    all_true: true
