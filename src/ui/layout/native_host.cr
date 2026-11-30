@@ -11,10 +11,10 @@ module UI
       @[Link(framework: "Foundation")]
       lib LibSwiftKitLayout
         # Keeps *view* at *ratio* (width divided by height) with one
-        # priority-999 constraint; a second call replaces the first.
+        # priority-999 constraint (none when *view* already pins both its
+        # width and height); a second call replaces the first.
         fun apsk_layout_set_aspect_ratio(view : Void*, ratio : Float64)
-        # The multiplier of *view*'s aspect-ratio constraint, or 0 when it
-        # has none.
+        # The ratio last set on *view*, or 0 when it has none.
         fun apsk_layout_aspect_ratio(view : Void*) : Float64
         # 1 lets taps and clicks pass through *view*; 0 restores them.
         fun apsk_layout_set_passes_hits_through(view : Void*, passes : Int32)
@@ -27,8 +27,9 @@ module UI
         # Marks *view* (1) to fill the overlay stack it sits in, whatever the
         # stack's alignment (`UI::View#fills_overlay?`), and places it again.
         fun apsk_layout_set_fills_overlay(view : Void*, fills : Int32)
-        # Starts loading *url* into the image view at *priority* (0 to 1),
-        # off the main thread; the image is set on the main queue.
+        # Starts loading *url* into the image view at *priority* (0 to 1); the
+        # request and the decode run off the main thread, and the image is
+        # set on the main queue.
         fun apsk_layout_load_async_image(view : Void*, url : UInt8*, priority : Float32)
       end
     {% end %}

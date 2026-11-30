@@ -10,7 +10,9 @@ module UI
   #
   # - Web: `aspect-ratio: 16 / 9`.
   # - macOS and iOS: an Auto Layout constraint, width equal to height times
-  #   the ratio, at priority 999 (`UI::Layout::NativeHost`).
+  #   the ratio, at priority 999 (`UI::Layout::NativeHost`); none when the
+  #   view already pins both its width and height, as the web ignores
+  #   `aspect-ratio` when width and height are both set.
   # - Linux (GTK 4, documented): `GtkAspectFrame` with the same ratio.
   struct AspectRatio
     # The ratio's width term, for example 16 in 16:9.

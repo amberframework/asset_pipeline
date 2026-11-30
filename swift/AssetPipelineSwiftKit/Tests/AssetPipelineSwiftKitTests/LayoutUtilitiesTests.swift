@@ -253,8 +253,7 @@ final class LayoutUtilitiesTests: XCTestCase {
         #else
         let imageView = NSImageView()
         #endif
-        let task = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.highPriority)
-        XCTAssertEqual(task.priority, URLSessionTask.highPriority)
+        let load = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.highPriority)
 
         let loaded = expectation(description: "image set on the main queue")
         func poll() {
@@ -263,6 +262,93 @@ final class LayoutUtilitiesTests: XCTestCase {
         }
         poll()
         wait(for: [loaded], timeout: 15)
+        XCTAssertEqual(load.taskPriority, URLSessionTask.highPriority)
+    }
+
+    /// The session task is made and started on the loader's task queue (the
+    /// first use of `URLSession` sets up the networking stack), after the
+    /// main-queue turn that asked for it, so a screen's loads never run
+    /// beside its mount.
+    func testAsyncImageLoaderStartsTheTaskOffTheMainThreadAfterThisTurn() throws {
+        let url = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let imageView = Self.makeImageView()
+        let load = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.lowPriority)
+        XCTAssertNil(load.taskPriority, "the task was started in the turn that asked for it")
+        waitUntilFinished(load)
+        XCTAssertEqual(load.taskStartedOnMainThread, false)
+        XCTAssertEqual(load.taskPriority, URLSessionTask.lowPriority)
+        XCTAssertNotNil(imageView.image)
+    }
+
+    /// A load replaced in the turn that asked for it never makes its task.
+    func testAsyncImageLoadReplacedBeforeItStartsMakesNoTask() throws {
+        let first = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        let second = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        defer {
+            try? FileManager.default.removeItem(at: first)
+            try? FileManager.default.removeItem(at: second)
+        }
+        let imageView = Self.makeImageView()
+        let replaced = APSKAsyncImageLoader.load(first, into: imageView, priority: URLSessionTask.lowPriority)
+        let latest = APSKAsyncImageLoader.load(second, into: imageView, priority: URLSessionTask.lowPriority)
+        waitUntilFinished(replaced)
+        waitUntilFinished(latest)
+        XCTAssertNil(replaced.taskPriority, "the replaced load made a task")
+        XCTAssertEqual(latest.taskPriority, URLSessionTask.lowPriority)
+        XCTAssertNotNil(imageView.image)
+    }
+
+    /// A finished load drops its task, so the view it stays attached to (as
+    /// its latest load) does not keep the task and its response alive.
+    func testAsyncImageLoadDropsItsTaskWhenItFinishes() throws {
+        let url = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let imageView = Self.makeImageView()
+        let load = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.lowPriority)
+        waitUntilFinished(load)
+        XCTAssertNotNil(imageView.image)
+        XCTAssertTrue(APSKAsyncImageLoader.isCurrentLoad(load, of: imageView))
+        XCTAssertFalse(load.holdsItsTask)
+    }
+
+    /// With both dimensions pinned, the ratio has nothing to decide (as on
+    /// the web): no constraint, the size stays, and the ratio is recorded.
+    func testAspectRatioAddsNoConstraintWhenTheSizeIsPinned() {
+        let view = APSKPlatformView()
+        // The renderers pin a sized shape at 999, below a size the app sets.
+        let width = view.widthAnchor.constraint(equalToConstant: 32)
+        let height = view.heightAnchor.constraint(equalToConstant: 18)
+        width.priority = NSLayoutConstraint.Priority(999)
+        height.priority = NSLayoutConstraint.Priority(999)
+        NSLayoutConstraint.activate([width, height])
+        XCTAssertNil(APSKLayout.setAspectRatio(16.0 / 9.0, on: view))
+        XCTAssertNil(APSKLayout.aspectRatioConstraint(of: view))
+        XCTAssertEqual(Double(APSKLayout.aspectRatio(of: view) ?? 0), 16.0 / 9.0, accuracy: 0.0001)
+    }
+
+    /// With only the width pinned, the ratio is the multiplier constraint
+    /// and decides the height.
+    func testAspectRatioSetsTheHeightForAPinnedWidth() {
+        let container = APSKPlatformView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let media = APSKPlatformView()
+        container.addSubview(media)
+        let width = media.widthAnchor.constraint(equalToConstant: 32)
+        width.priority = NSLayoutConstraint.Priority(999)
+        NSLayoutConstraint.activate([
+            width,
+            media.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            media.topAnchor.constraint(equalTo: container.topAnchor),
+        ])
+        let ratio = APSKLayout.setAspectRatio(16.0 / 9.0, on: media)
+        XCTAssertEqual(Double(ratio?.multiplier ?? 0), 16.0 / 9.0, accuracy: 0.0001)
+        #if canImport(UIKit)
+        container.layoutIfNeeded()
+        #else
+        container.layoutSubtreeIfNeeded()
+        #endif
+        XCTAssertEqual(media.frame.width, 32, accuracy: 0.5)
+        XCTAssertEqual(media.frame.height, 18, accuracy: 0.5)
     }
 
     /// A body that is not an image empties the view, as a view mounted for
@@ -273,8 +359,8 @@ final class LayoutUtilitiesTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let imageView = Self.makeImageView()
         imageView.image = APSKAsyncImageLoader.decodedImage(from: Self.onePixelPNG)
-        let task = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.lowPriority)
-        waitUntilFinished(task)
+        let load = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.lowPriority)
+        waitUntilFinished(load)
         XCTAssertNil(imageView.image)
     }
 
@@ -322,12 +408,12 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertEqual(imageView.image?.size.width, 2)
     }
 
-    /// Waits until *task* finished and the main queue ran what it queued.
-    private func waitUntilFinished(_ task: URLSessionDataTask) {
-        let finished = expectation(description: "the task finished and the main queue drained")
+    /// Waits until the result of *load* was applied or dropped on the main queue.
+    private func waitUntilFinished(_ load: APSKAsyncImageLoad) {
+        let finished = expectation(description: "the load finished on the main queue")
         func poll() {
-            if task.state == .completed {
-                DispatchQueue.main.async { finished.fulfill() }
+            if load.isFinished {
+                finished.fulfill()
                 return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
