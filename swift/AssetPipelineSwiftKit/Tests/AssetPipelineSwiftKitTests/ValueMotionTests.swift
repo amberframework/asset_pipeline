@@ -291,23 +291,35 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(from.m42 > 0, flipped, "a roll up arrives from below")
     }
 
-func testPlusThatWrapsOnATwoValueRangeStillRollsUp() throws {
-    let view = APSKAppKitStepperFactory.make(label: "", value: 1, minimum: 0, maximum: 1,
-                                             overrides: StepperOverrides(), actionToken: 0)
-    view.stepper.valueWraps = true
-    view.stepper.increment = 1
-    view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
-    view.layoutSubtreeIfNeeded()
-    let roll = try XCTUnwrap(view.roll.rollLayer)
-    // Plus from the maximum wraps to the minimum: still the up arrow.
-    view.stepper.doubleValue = 0
-    view.stepped(view.stepper)
-    XCTAssertEqual(roll.text, "0")
-    let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
-    let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
-    let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
-    XCTAssertEqual(from.m42 > 0, roll.contentsAreFlipped(), "a wrap from plus rolls up")
-}
+    func testPlusThatWrapsPastAnOffGridMaximumStillRollsUp() throws {
+        let view = APSKAppKitStepperFactory.make(label: "", value: 9, minimum: 0, maximum: 10,
+                                                 overrides: StepperOverrides(), actionToken: 0)
+        view.stepper.valueWraps = true
+        view.stepper.increment = 3
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        let roll = try XCTUnwrap(view.roll.rollLayer)
+        // Plus from 9 would pass 10, so it wraps to 0: still the up arrow.
+        view.stepper.doubleValue = 0
+        view.stepped(view.stepper)
+        XCTAssertEqual(roll.text, "0")
+        let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
+        let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+        XCTAssertEqual(from.m42 > 0, roll.contentsAreFlipped(), "a wrap from plus rolls up")
+    }
+
+    func testTheValuesTellPlusFromMinusWhenNoEventDoes() {
+        let view = APSKAppKitStepperFactory.make(label: "", value: 0, minimum: 0, maximum: 10,
+                                                 overrides: StepperOverrides(), actionToken: 0)
+        view.stepper.valueWraps = true
+        view.stepper.increment = 3
+        XCTAssertTrue(view.valuesSayUp(from: 3, to: 6))
+        XCTAssertFalse(view.valuesSayUp(from: 6, to: 3))
+        XCTAssertTrue(view.valuesSayUp(from: 9, to: 0), "plus wraps past the maximum")
+        XCTAssertFalse(view.valuesSayUp(from: 0, to: 10), "minus wraps past the minimum")
+        XCTAssertNil(view.pressedArrowIsUp(nil))
+    }
 
     func testAHeldStepperRollsOneWay() {
         let overrides = StepperOverrides()

@@ -68,7 +68,8 @@ private struct StepperHost: View {
         Stepper(value: rollingBinding, in: range, step: step) {
             HStack(spacing: 8) {
                 if !label.isEmpty { Text(label) }
-                rollingValue
+                // The number is the value (below), not part of the name.
+                rollingValue.accessibilityHidden(true)
             }
         }
         // VoiceOver reads the label as the name and the number as the value.

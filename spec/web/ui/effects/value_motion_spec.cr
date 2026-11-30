@@ -93,6 +93,15 @@ describe UI::Stepper do
       html.should match(/<output data-ap-stepper-value="" aria-live="polite" data-ap-effect="digit-roll"[^>]*>9<\/output>/)
     end
 
+    it "names its buttons in the app's language" do
+      stepper = UI::Stepper.new(0.0, 9.0, 3.0)
+      stepper.decrement_label = "Moins"
+      stepper.increment_label = "Plus"
+      html = render(stepper)
+      html.should contain(%(data-ap-step="-1" aria-label="Moins"))
+      html.should contain(%(data-ap-step="1" aria-label="Plus"))
+    end
+
     it "carries a held roll direction" do
       stepper = UI::Stepper.new(0.0, 9.0, 3.0)
       stepper.roll_direction = UI::Effects::DigitRoll::Direction::Up
@@ -135,6 +144,20 @@ describe "the checkbox whose mark draws itself (row 51)" do
     html.should_not contain(%(checked="checked"))
   end
 
+  it "fills a tinted checkbox-style toggle with its tint instead of the brand color" do
+    toggle = UI::Toggle.new("Share with the team", true)
+    toggle.style = UI::ToggleStyle::Checkbox
+    toggle.tint_color = UI::Color.new(r: 1.0, g: 0.5, b: 0.0)
+    html = render(toggle)
+    html.should match(/data-ap-checkbox-box=""[^>]*style="[^"]*--ap-color-brand-primary: rgba\(255, 128, 0, 1.0\)/)
+  end
+
+  it "uses the brand color when no tint is set" do
+    toggle = UI::Toggle.new("Share with the team", true)
+    toggle.style = UI::ToggleStyle::Checkbox
+    render(toggle).should_not contain("--ap-color-brand-primary:")
+  end
+
   it "keeps the touch target on the label" do
     render(UI::Checkbox.new("Email me")).should match(/<label data-ap-checkbox="" style="[^"]*min-width: 44(?:\.0)?px; min-height: 44(?:\.0)?px/)
   end
@@ -144,7 +167,10 @@ describe "the checkbox whose mark draws itself (row 51)" do
   end
 
   it "undraws over the 420 ms revert window after a failed action" do
-    controls_css.should contain(%([data-ap-checkbox-box] > input[data-ap-state="error"] + svg path {\n  transition-duration: var(--ap-motion-duration-slow);))
+    controls_css.should contain(%([data-ap-checkbox-box] > input[data-ap-state="error"] + svg path {\n  transition-duration: var(--ap-motion-duration-slow);\n  transition-timing-function: var(--ap-motion-ease-out);))
+    # The runtime plays the undraw itself, from wherever the mark is.
+    controls_js.should contain("id: CHECK_REVERT_ANIMATION_ID")
+    controls_js.should contain("duration: tokenDelay(motion().durationSlow)")
   end
 
   it "cross-fades under Reduce Motion instead of drawing" do

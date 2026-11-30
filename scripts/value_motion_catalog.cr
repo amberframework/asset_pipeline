@@ -219,6 +219,8 @@ module ValueMotionCatalog
       // The "Share with the team" box runs an action that fails, as the web
       // runtime does it: pending, busy at 80 ms, then the old value back
       // with the error state (the mark undraws over the revert window).
+      // `data-fail-after` on the input sets when it fails (700 ms here; the
+      // latency lane fails it 40 ms in, while the mark is still drawing).
       const box = document.querySelector("#check-share input");
       const message = document.getElementById("check-share-message");
       box.addEventListener("change", () => {
@@ -231,7 +233,7 @@ module ValueMotionCatalog
           box.checked = false;
           box.setAttribute("data-ap-state", "error");
           message.hidden = false;
-        }, 700);
+        }, Number(box.dataset.failAfter || 700));
       });
     </script>
     JS

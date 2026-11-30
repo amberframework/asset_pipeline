@@ -444,10 +444,10 @@ module UI
         box = Components::Elements::Span.new
         box.set_attribute("data-ap-checkbox-box", "")
         if tint
-          # The tint fills the checked box (and its pressed shade), in place
-          # of the brand color.
+          # The tint fills the checked box in place of the brand color, and
+          # a darker mix of it is the pressed shade.
           color = "rgba(#{to_rgb_int(tint.r)}, #{to_rgb_int(tint.g)}, #{to_rgb_int(tint.b)}, #{tint.a})"
-          box.add_style("--ap-color-brand-primary: #{color}; --ap-color-brand-primary-active: #{color}")
+          box.add_style("--ap-color-brand-primary: #{color}; --ap-color-brand-primary-active: color-mix(in srgb, #{color} 85%, black)")
         end
         input = Components::Elements::Input.new
         input.set_attribute("type", "checkbox")

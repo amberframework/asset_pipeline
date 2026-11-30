@@ -136,17 +136,47 @@ final class APSKAppKitStepperView: NSView {
     @objc func stepped(_ sender: Any?) {
         let newValue = stepper.doubleValue
         guard newValue != shownValue else { return }
-        // Plus lands one step up, or wraps from the maximum to the minimum;
-        // anything else was minus. (Comparing distances misreads a wrap on a
-        // range of one or two steps.)
-        let tolerance = stepper.increment * 1e-6
-        let steppedUp = abs(newValue - (shownValue + stepper.increment)) <= tolerance
-        let wrappedUp = stepper.valueWraps && shownValue >= stepper.maxValue - tolerance
-            && newValue <= stepper.minValue + tolerance
-        let pressedUp = steppedUp || wrappedUp
+        // The arrow pressed sets the roll. The event says which one when it can
+        // (the click's half of the stepper, or the arrow key); otherwise the
+        // values do: a step that lands below the old value is minus, unless the
+        // stepper wraps and plus would have passed the maximum.
+        let pressedUp = pressedArrowIsUp(NSApp.currentEvent) ?? valuesSayUp(from: shownValue, to: newValue)
         roll.prepareNextRoll(changeGoesUp: pressedUp, side: pressedUp ? 1 : -1)
         show(newValue)
         CallbackBridge.fire(token: actionToken, value: newValue)
+    }
+
+    /// True for the up arrow, false for the down arrow, nil when `event`
+    /// is not a click on the stepper or an arrow key.
+    func pressedArrowIsUp(_ event: NSEvent?) -> Bool? {
+        guard let event else { return nil }
+        switch event.type {
+        case .leftMouseDown, .leftMouseUp, .leftMouseDragged:
+            guard event.window === stepper.window else { return nil }
+            let point = stepper.convert(event.locationInWindow, from: nil)
+            guard stepper.bounds.contains(point) else { return nil }
+            let upperHalf = stepper.isFlipped ? point.y < stepper.bounds.midY : point.y > stepper.bounds.midY
+            return upperHalf
+        case .keyDown:
+            switch event.specialKey {
+            case .upArrow?: return true
+            case .downArrow?: return false
+            default: return nil
+            }
+        default:
+            return nil
+        }
+    }
+
+    /// Which arrow a change from `old` to `new` came from, read from the
+    /// values alone: one step up or down is plus or minus; any other change
+    /// is a wrap, which goes the other way. (On a range of two values a wrap
+    /// and a step look the same; the event decides those.)
+    func valuesSayUp(from old: Double, to new: Double) -> Bool {
+        let tolerance = stepper.increment * 1e-6
+        if abs(new - (old + stepper.increment)) <= tolerance { return true }
+        if abs(new - (old - stepper.increment)) <= tolerance { return false }
+        return new < old
     }
 
     /// Shows `value`: Crystal set it, or the person stepped to it.
