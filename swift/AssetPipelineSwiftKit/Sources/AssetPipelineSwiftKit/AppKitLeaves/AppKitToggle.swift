@@ -32,6 +32,32 @@ enum APSKAppKitToggleMetrics {
     static let spinnerSpacing: CGFloat = 6
 }
 
+/// The switch a toggle mounts: an `NSSwitch` that tells the effects on its
+/// toggle when it is pressed (AppKit's highlight, `APSKAppKitPressRelay`)
+/// and when it takes or loses the keyboard focus. It keeps AppKit's own
+/// mouse handling (no `mouseDown` override).
+final class APSKAppKitSwitch: NSSwitch {
+    weak var effectStates: APSKEffectStateObservers?
+
+    override var isHighlighted: Bool {
+        didSet { APSKAppKitPressRelay.highlightChanged(isHighlighted, effectStates: effectStates) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { effectStates?.setFocused(true) }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { effectStates?.setFocused(false) }
+        return resigned
+    }
+}
+
+/// The checkbox a toggle with the checkbox style mounts, with the same
+/// effect hooks as `APSKAppKitSwitch`.
 /// One part of a switch's error mark, in the system red of the view's own
 /// appearance (resolved in `updateLayer`, so it follows light and dark).
 final class APSKAppKitSwitchErrorPart: NSView {
@@ -158,6 +184,11 @@ final class APSKAppKitToggleView: NSView {
     /// Set when a failure lands; the next value Crystal sets is the old
     /// value put back, which slides. Any later set jumps as usual.
     private var revertIsPending = false
+    /// A value Crystal set while the action was still pending or busy (the
+    /// busy floor holds the outcome back): shown when the outcome lands, so
+    /// the switch slides back with the error instead of jumping under the
+    /// spinner.
+    private var valueAwaitingOutcome: Bool? = nil
     private var shownPhase: APSKActionPhaseKind = .idle
 
     init(control: NSControl, controlSize: NSSize, label: String, isOn: Bool, look: APSKAppKitActionLook, name: String) {
@@ -240,7 +271,10 @@ final class APSKAppKitToggleView: NSView {
     }
 
     var isDisabledByScreen = false {
-        didSet { showEnabled() }
+        didSet {
+            showEnabled()
+            look.actionPhase.effectStates.setDisabled(isDisabledByScreen)
+        }
     }
 
     /// The control and its label dim together while disabled or busy, as
@@ -255,6 +289,11 @@ final class APSKAppKitToggleView: NSView {
     /// a failed action (Crystal puts the old value back) the switch moves
     /// back instead of jumping.
     func setValueProgrammatically(_ newValue: Bool) {
+        if look.phase == .pending || look.phase == .busy {
+            valueAwaitingOutcome = newValue
+            return
+        }
+        valueAwaitingOutcome = nil
         isOn = newValue
         let reverts = revertIsPending
         revertIsPending = false
@@ -279,6 +318,7 @@ final class APSKAppKitToggleView: NSView {
         let state: NSControl.StateValue = isOn ? .on : .off
         if let toggle = control as? NSSwitch, toggle.state != state {
             if revertsAFailure && window != nil {
+                look.actionPhase.effectStates.sendRevert()
                 slideBack(toggle, to: state)
             } else {
                 toggle.state = state
@@ -334,6 +374,10 @@ final class APSKAppKitToggleView: NSView {
         if look.phase != shownPhase {
             revertIsPending = look.phase == .error
             shownPhase = look.phase
+            if look.phase != .pending && look.phase != .busy, let held = valueAwaitingOutcome {
+                valueAwaitingOutcome = nil
+                setValueProgrammatically(held)
+            }
         }
         showEnabled()
         well?.showError(look.phase == .error)
@@ -384,10 +428,13 @@ enum APSKAppKitToggleFactory {
             let checkbox = APSKDrawnCheckbox(title: label)
             checkbox.state = isOn ? .on : .off
             checkbox.showState(.jump)
+            checkbox.effectStates = state.actionPhase.effectStates
             control = checkbox
             size = control.intrinsicContentSize
         } else {
-            control = NSSwitch(frame: .zero)
+            let toggle = APSKAppKitSwitch(frame: .zero)
+            toggle.effectStates = state.actionPhase.effectStates
+            control = toggle
             size = APSKAppKitToggleMetrics.switchSize
         }
         control.translatesAutoresizingMaskIntoConstraints = true

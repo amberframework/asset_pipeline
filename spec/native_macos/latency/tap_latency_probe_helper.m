@@ -24,7 +24,14 @@
 //     pass whose switch shows the error mark (red pixels in its well), the
 //     first pass whose knob moved from where it sat before the outcome, and
 //     every later pass that moved it (the last is the motion settling),
-//   * marks written by Crystal (action start/end, rerender start/end, GC).
+//   * marks written by Crystal (action start/end, rerender start/end, GC),
+//   * on hover rows (effect rows whose effect changes on hover): the time
+//     the pointer was moved onto the control (an enter event posted for the
+//     effect's tracking area), its dispatch, and the first pass whose
+//     target pixels differ from the look just before it,
+//   * on effect rows and the quick row: each control state the tapped
+//     control's effects receive, and the length of each animation they
+//     start for it (SwiftKit's state and motion listeners).
 //
 // Synthetic clicks are stamped by a background thread at fixed wall-clock
 // times and posted from the main queue, so a busy main thread shows up as
@@ -39,6 +46,9 @@
 
 enum {
   K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3, K_ERROR_MARK = 4,
+  K_HOVER_POST = 5, K_HOVER_DISPATCH = 6, K_HOVER_PIXELS = 7,
+  K_EFFECT_STATE = 8,   // v = the APSKEffectState raw value
+  K_EFFECT_MOTION = 9,  // v = the motion's length in microseconds
   K_MD_POST = 10, K_MD_DISPATCH = 11, K_MU_POST = 12, K_MU_DISPATCH = 13,
   K_PRESS_PIXELS = 14, K_BUSY_PIXELS = 15, K_RESULT_PIXELS = 16,
   K_FIRST_MOUNT_LAID_OUT = 17,
@@ -106,6 +116,8 @@ static int g_watch_busy = 0;      // 1 = this row looks for the busy look
 static int g_busy_watch = 0;      // watching from mouse-up for the busy look
 static int g_result_watch = 0;    // watching from mouse-up for the result label to change
 static Fingerprint g_result_rest_fp;
+static int g_hover_watch = 0;     // watching from the pointer's arrival for the hover look
+static double g_hover_rest_luma = -1;
 static long g_rest_ink = 0;
 #define BUSY_INK_FRACTION 0.4
 #define INK_CONTRAST 48
@@ -334,6 +346,10 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
         probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
       }
     }
+    if (g_hover_watch && g_target) {
+      double l = view_luma(g_target);
+      if (fabs(l - g_hover_rest_luma) > 1.0) { probe_mark(K_HOVER_PIXELS, (int64_t)(l * 1000)); g_hover_watch = 0; }
+    }
     if (g_busy_watch && g_target) {
       long ink = label_ink(g_target);
       if (g_rest_ink > 0 && ink < (long)(g_rest_ink * BUSY_INK_FRACTION)) {
@@ -440,6 +456,52 @@ void probe_set_targets(void *target, void *result_target) {
   g_result_target = result_target ? (__bridge NSView *)result_target : nil;
 }
 
+// Effect rows: SwiftKit calls these after it sends a control state to the
+// effects on a layer, and for each animation they started for it; only the
+// tapped control's layer is marked.
+typedef void (*ProbeStateListener)(void *layer, int32_t state);
+typedef void (*ProbeMotionListener)(void *layer, int32_t state, double seconds);
+extern void apsk_effect_set_state_listener(ProbeStateListener listener);
+extern void apsk_effect_set_motion_listener(ProbeMotionListener listener);
+
+static int is_target_layer(void *layer) {
+  return g_target && layer == (__bridge void *)[g_target layer];
+}
+static void effect_state_received(void *layer, int32_t state) {
+  if (is_target_layer(layer)) probe_mark(K_EFFECT_STATE, state);
+}
+static void effect_motion_started(void *layer, int32_t state, double seconds) {
+  if (is_target_layer(layer)) probe_mark(K_EFFECT_MOTION, (int64_t)llround(seconds * 1e6));
+}
+void probe_watch_effect_states(void) {
+  apsk_effect_set_state_listener(effect_state_received);
+  apsk_effect_set_motion_listener(effect_motion_started);
+}
+
+// Hover rows: the tracking area SwiftKit put on the tapped control for its
+// effects (EffectsPlatform.swift, userInfo apsk = effect-hover). A posted
+// mouse-moved event does not reach tracking areas, so the probe posts the
+// enter and exit events AppKit would make, addressed to that area.
+static NSTrackingArea *effect_hover_area(void) {
+  for (NSTrackingArea *area in [g_target trackingAreas])
+    if ([[area userInfo][@"apsk"] isEqual:@"effect-hover"]) return area;
+  return nil;
+}
+static void post_hover(NSEventType type) {
+  if (type == NSEventTypeMouseEntered) probe_mark(K_HOVER_POST, 0);
+  NSPoint point = g_click_pt;
+  NSInteger window_number = [g_win windowNumber];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSTrackingArea *area = effect_hover_area();
+    if (!area) return;
+    NSEvent *e = [NSEvent enterExitEventWithType:type location:point modifierFlags:0
+                                       timestamp:[[NSProcessInfo processInfo] systemUptime]
+                                    windowNumber:window_number context:nil eventNumber:0
+                                  trackingNumber:(NSInteger)(__bridge void *)area userData:NULL];
+    [NSApp postEvent:e atStart:NO];
+  });
+}
+
 // Action rows: watch the target for the busy look after each mouse-up, and
 // the result label for the outcome.
 void probe_watch_action(void) {
@@ -514,21 +576,35 @@ static void post_warm_up_click(void) {
 
 // second_tap_ms > 0: each cycle clicks again that long after its first click
 // (the second tap lands while the first tap's action is still running).
-typedef struct { int count; double interval_ms; double hold_ms; double start_delay_ms; double second_tap_ms; } ClickPlan;
+// hovers: the pointer arrives on the control HOVER_LEAD_MS before each
+// mouse-down and leaves HOVER_TAIL_MS after the mouse-up.
+#define HOVER_LEAD_MS 120
+#define HOVER_TAIL_MS 60
+typedef struct { int count; double interval_ms; double hold_ms; double start_delay_ms; double second_tap_ms; int hovers; } ClickPlan;
 static ClickPlan g_plan;
 static void (*g_done_cb)(void) = NULL;
 
 static void *click_thread(void *arg) {
   usleep((useconds_t)(g_plan.start_delay_ms * 1000));
   post_warm_up_click();
-  uint64_t base = probe_now_ns();
+  uint64_t base = probe_now_ns() + (g_plan.hovers ? (uint64_t)(HOVER_LEAD_MS * 1e6) : 0);
   for (int i = 0; i < g_plan.count; i++) {
     uint64_t at = base + (uint64_t)(i * g_plan.interval_ms * 1e6) + (uint64_t)arc4random_uniform(17000000); // jitter so taps do not phase-lock to vsync
+    if (g_plan.hovers) {
+      uint64_t arrive = at - (uint64_t)(HOVER_LEAD_MS * 1e6);
+      while (probe_now_ns() < arrive) usleep(200);
+      post_hover(NSEventTypeMouseEntered);
+    }
     while (probe_now_ns() < at) usleep(200);
     post_mouse(NSEventTypeLeftMouseDown);
     uint64_t up = at + (uint64_t)(g_plan.hold_ms * 1e6);
     while (probe_now_ns() < up) usleep(200);
     post_mouse(NSEventTypeLeftMouseUp);
+    if (g_plan.hovers) {
+      uint64_t leave = up + (uint64_t)(HOVER_TAIL_MS * 1e6);
+      while (probe_now_ns() < leave) usleep(200);
+      post_hover(NSEventTypeMouseExited);
+    }
     if (g_plan.second_tap_ms > 0) {
       uint64_t again = at + (uint64_t)(g_plan.second_tap_ms * 1e6);
       while (probe_now_ns() < again) usleep(200);
@@ -557,8 +633,9 @@ static void *display_link_thread(void *arg) {
   return NULL;
 }
 
-void probe_start(int count, double interval_ms, double hold_ms, double second_tap_ms, int watch_pixels, void (*done)(void)) {
+void probe_start(int count, double interval_ms, double hold_ms, double second_tap_ms, int watch_pixels, int hovers, void (*done)(void)) {
   g_plan.count = count; g_plan.interval_ms = interval_ms; g_plan.hold_ms = hold_ms; g_plan.second_tap_ms = second_tap_ms;
+  g_plan.hovers = hovers;
   g_plan.start_delay_ms = 1200; g_done_cb = done;
 
   CFRunLoopObserverRef o = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting,
@@ -572,8 +649,16 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
   [g_link addToRunLoop:g_link_loop forMode:NSDefaultRunLoopMode];
   CFRunLoopWakeUp([g_link_loop getCFRunLoop]);
 
-  [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp)
+  [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskMouseEntered | NSEventMaskMouseExited)
                                         handler:^NSEvent *(NSEvent *e) {
+    if (e.type == NSEventTypeMouseEntered || e.type == NSEventTypeMouseExited) {
+      // Only the probe's own enter events for the effect's tracking area.
+      if (e.type == NSEventTypeMouseEntered && [[[e trackingArea] userInfo][@"apsk"] isEqual:@"effect-hover"]) {
+        probe_mark(K_HOVER_DISPATCH, 0);
+        g_hover_rest_luma = view_luma(g_target); g_hover_watch = 1;
+      }
+      return e;
+    }
     if (atomic_load(&g_warming_up)) {
       if (e.type == NSEventTypeLeftMouseUp) atomic_store(&g_warming_up, 0);
       return e;
@@ -588,6 +673,7 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
           g_capturing = 1; g_capture_start = probe_now_ns(); g_capture_last = 0;
           capture_frame(g_capture_start);
         }
+        g_hover_watch = 0; // a hover look that has not shown by the press never did
         g_rest_luma = view_luma(g_target); g_pixel_watch = 1;
         // The label's ink at rest: the most seen at any mouse-down, since a
         // tap can land while the control still shows the last check mark.
