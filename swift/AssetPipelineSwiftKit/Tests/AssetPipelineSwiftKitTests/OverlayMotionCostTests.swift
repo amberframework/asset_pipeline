@@ -155,6 +155,92 @@ final class OverlayMotionCostTests: XCTestCase {
         XCTAssertEqual(view.followingSiblings(), [below])
     }
 
+    /// An accordion inside a card-like stack inside a column: the label after
+    /// the card in the column glides too, and the walk stops at the window's
+    /// content view.
+    func testViewsAfterAnAncestorOfTheAccordionGlide() throws {
+        let window = onScreenWindow(frame: NSRect(x: 120, y: 120, width: 360, height: 480))
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        let column = NSStackView(frame: NSRect(x: 0, y: 0, width: 320, height: 460))
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.wantsLayer = true
+        let card = NSStackView()
+        card.orientation = .vertical
+        card.alignment = .leading
+        card.wantsLayer = true
+        let view = accordion()
+        card.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        let afterCard = NSTextField(labelWithString: "After the card")
+        afterCard.wantsLayer = true
+        column.addArrangedSubview(card)
+        column.addArrangedSubview(afterCard)
+        content.addSubview(column)
+        content.layoutSubtreeIfNeeded()
+
+        let walk = view.followingViews()
+        XCTAssertEqual(walk.views, [afterCard], "the accordion is the card's last view, so only the view after the card moves")
+        XCTAssertTrue(walk.top === content, "the walk ends at the window's content view")
+
+        let before = afterCard.frame.origin
+        view.clickHeader(at: 0)
+        XCTAssertNotEqual(afterCard.frame.origin, before, "the label after the card moved to its new place at once")
+        let glide = try XCTUnwrap(afterCard.layer?.animation(forKey: "apsk.accordion.sibling.position") as? CABasicAnimation)
+        XCTAssertTrue(glide.isAdditive)
+        XCTAssertTrue(glide is CASpringAnimation)
+        XCTAssertEqual(glide.duration, AssetPipelineMotion.springSmooth.settleDuration, accuracy: displayFrame)
+    }
+
+    /// The walk both platforms use, on plain objects: the views after the
+    /// path at each level, hidden views skipped, stopping below a scroll
+    /// container and at the root.
+    func testFollowingViewsWalkCoversEveryLevelAndStops() {
+        final class Node {
+            let name: String
+            weak var parent: Node?
+            var children: [Node] = []
+            var isHidden = false
+            var isScroll = false
+            var isRoot = false
+            init(_ name: String, _ children: [Node] = []) {
+                self.name = name
+                self.children = children
+                children.forEach { $0.parent = self }
+            }
+        }
+        func walk(_ start: Node) -> APSKFollowingViews.Walk<Node> {
+            APSKFollowingViews.walk(from: start, parent: { $0.parent }, orderedChildren: { $0.children },
+                                    isHidden: { $0.isHidden }, isScrollContainer: { $0.isScroll }, isRoot: { $0.isRoot })
+        }
+        let accordion = Node("accordion")
+        let inCard = Node("in card")
+        let hidden = Node("hidden")
+        hidden.isHidden = true
+        let card = Node("card", [Node("card title"), accordion, inCard, hidden])
+        let afterCard = Node("after card")
+        let column = Node("column", [Node("header"), card, afterCard])
+        let root = Node("root", [column, Node("footer")])
+        root.isRoot = true
+        let window = Node("window", [root, Node("outside the root")])
+        _ = window
+
+        let full = walk(accordion)
+        XCTAssertEqual(full.views.map(\.name), ["in card", "after card", "footer"])
+        XCTAssertTrue(full.top === root)
+
+        root.isRoot = false
+        column.isScroll = true
+        let inScroll = walk(accordion)
+        XCTAssertEqual(inScroll.views.map(\.name), ["in card"], "nothing after a scroll view's document moves")
+        XCTAssertTrue(inScroll.top === card)
+
+        let loose = Node("loose")
+        XCTAssertTrue(walk(loose).views.isEmpty)
+        XCTAssertNil(walk(loose).top)
+    }
+
     // MARK: Per-frame cost and motion tokens
 
     func testAccordionAndToastAddLittleMainThreadTimePerFrame() throws {

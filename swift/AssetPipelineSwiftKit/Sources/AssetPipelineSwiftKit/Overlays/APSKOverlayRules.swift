@@ -393,3 +393,63 @@ public struct APSKLayerGeometryMove {
         #endif
     }
 }
+
+/// The views that move when a view changes height inside nested stacks, so
+/// they can glide with it (the accordion's sections on both platforms).
+/// At each level up from the view, it takes the views laid out after the
+/// child on the path: the arranged views after it in a stack view, else the
+/// later subviews. A section that grows inside a card inside a column moves
+/// the views after the card in the column as well as the views after it in
+/// the card.
+///
+/// The walk stops below a scroll view, whose document grows while nothing
+/// after it moves, and at the root (a window's content view, a view
+/// controller's view), which is the last level it takes. The view types
+/// come in through closures, so AppKit and UIKit share it and the tests
+/// cover it with plain objects.
+public enum APSKFollowingViews {
+    public struct Walk<Node: AnyObject> {
+        /// The views after the path at every level, nearest level first.
+        public let views: [Node]
+        /// The highest container walked; laying it out once places every
+        /// view in `views`. Nil when the view has no container.
+        public let top: Node?
+    }
+
+    public static func walk<Node: AnyObject>(from start: Node,
+                                             parent: (Node) -> Node?,
+                                             orderedChildren: (Node) -> [Node],
+                                             isHidden: (Node) -> Bool,
+                                             isScrollContainer: (Node) -> Bool,
+                                             isRoot: (Node) -> Bool) -> Walk<Node> {
+        var views: [Node] = []
+        var top: Node?
+        var child = start
+        while let container = parent(child), !isScrollContainer(container) {
+            let order = orderedChildren(container)
+            if let index = order.firstIndex(where: { $0 === child }) {
+                views += order[(index + 1)...].filter { !isHidden($0) }
+            }
+            top = container
+            if isRoot(container) { break }
+            child = container
+        }
+        return Walk(views: views, top: top)
+    }
+}
+
+/// What an entry point that acts as the person would (`apsk_accordion_click_header`,
+/// `apsk_toast_present`, `apsk_toast_leave`) did, so a caller such as the
+/// tap-latency lane can tell a driven view from a call that did nothing.
+public enum APSKDriveStatus: Int32 {
+    /// The view was the expected kind and its state changed.
+    case drove = 1
+    /// The view was another kind; nothing happened.
+    case wrongView = 0
+    /// The view was the expected kind, but the call changed nothing (an
+    /// index past the last section, a toast already shown or already gone).
+    case unchanged = -1
+
+    /// The status of a call on the expected kind of view.
+    public static func of(changed: Bool) -> APSKDriveStatus { changed ? .drove : .unchanged }
+}

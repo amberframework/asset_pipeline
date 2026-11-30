@@ -172,6 +172,12 @@ final class APSKUIKitAccordionView: UIView {
         let motion = APSKOverlayMotion.accordion(reduceMotion: isReduceMotionOn)
         var move = APSKLayerGeometryMove()
         if animated && motion.moves { move.record((headers as [UIView] + clips as [UIView]).map(\.layer)) }
+        // The views after the accordion, and after each stack around it, move
+        // when its height changes; record where they are so they glide on
+        // the same spring (as on macOS).
+        var siblingMove = APSKLayerGeometryMove()
+        let following = followingViews()
+        if animated && motion.moves { siblingMove.record(following.views.map(\.layer)) }
         openIndex = next
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -183,6 +189,11 @@ final class APSKUIKitAccordionView: UIView {
             lastMotion = motion
             if motion.moves {
                 move.play(motion, key: "apsk.accordion")
+                // The highest container walked lays out once with the new
+                // height; each following view then slides from its old place
+                // to its new.
+                (following.top ?? superview)?.layoutIfNeeded()
+                siblingMove.playPosition(motion, key: "apsk.accordion.sibling")
             } else {
                 let fade = CATransition()
                 fade.type = .fade
@@ -197,6 +208,19 @@ final class APSKUIKitAccordionView: UIView {
             guard let self, self.toggleGeneration == generation, self.openIndex != closing else { return }
             self.clips[closing].content?.isHidden = true
         }
+    }
+
+    /// The views that move when the accordion changes height: at each level
+    /// up to the nearest scroll view or the view controller's view, the
+    /// views after the accordion (or after the stack that holds it). See
+    /// `APSKFollowingViews`.
+    func followingViews() -> APSKFollowingViews.Walk<UIView> {
+        APSKFollowingViews.walk(from: self as UIView,
+                                parent: { $0.superview },
+                                orderedChildren: { ($0 as? UIStackView)?.arrangedSubviews ?? $0.subviews },
+                                isHidden: { $0.isHidden },
+                                isScrollContainer: { $0 is UIScrollView },
+                                isRoot: { $0 is UIWindow || $0.next is UIViewController })
     }
 
     private func showOpenState(animated: Bool, motion: APSKOverlayMotion) {
