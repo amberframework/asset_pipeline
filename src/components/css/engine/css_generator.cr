@@ -411,28 +411,29 @@ module Components
             /* WCAG 2.2.2 / 2.3.3: Reduced Motion (design guide, section 1.6).
                Owners of a reduced-motion form -- controls (data-ap-control) and
                what is inside them, effect elements (data-ap-effect), drawing icons
-               (data-ap-icon-draw) -- keep a short change: every transition and
+               (data-ap-icon-draw), and the children a staggered entrance
+               cross-fades -- keep a short change: every transition and
                animation on them runs once, in the reduced-motion duration (100 ms).
                Motion that carries meaning keeps running: a busy control and
                its own ::before and ::after (the spinner), and an element
                marked data-ap-reduced-motion="continue" with its own ::before
                and ::after, not its contents. Everything else stops. */
             @media (prefers-reduced-motion: reduce) {
-              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"]),
-              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"])::before,
-              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"])::after {
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"]),
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"])::before,
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"])::after {
                 animation-duration: 0.01ms !important;
                 animation-iteration-count: 1 !important;
                 transition-duration: 0.01ms !important;
               }
-              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"]),
-              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"])::before,
-              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"])::after {
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"]),
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"])::before,
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"])::after {
                 transition-duration: var(--ap-motion-duration-reduced-motion, 100ms) !important;
               }
-              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"]):not([data-ap-state="busy"], [data-ap-reduced-motion="continue"]),
-              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"]):not([data-ap-state="busy"], [data-ap-reduced-motion="continue"])::before,
-              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"]):not([data-ap-state="busy"], [data-ap-reduced-motion="continue"])::after {
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"]):not([data-ap-state="busy"], [data-ap-reduced-motion="continue"]),
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"]):not([data-ap-state="busy"], [data-ap-reduced-motion="continue"])::before,
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"]):not([data-ap-state="busy"], [data-ap-reduced-motion="continue"])::after {
                 animation-duration: var(--ap-motion-duration-reduced-motion, 100ms) !important;
                 animation-iteration-count: 1 !important;
               }

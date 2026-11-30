@@ -37,7 +37,7 @@ module UI
       new(DesignTokens::Defaults.motion_scale)
     end
 
-    {% for name in %w(duration_instant duration_fast duration_base duration_slow delay_busy hold_busy_min hold_success stagger_step duration_reduced_motion) %}
+    {% for name in %w(duration_instant duration_fast duration_base duration_slow delay_busy hold_busy_min hold_success stagger_step duration_reduced_motion loop_spin loop_shimmer loop_pulse loop_flow marquee_pace) %}
       # Returns the `{{name.id}}` token as a span.
       def {{name.id}} : Time::Span
         @scale.{{name.id}}_ms.milliseconds

@@ -119,6 +119,7 @@ class RunWebLatencyLane
   def check(gate, value)
     if gate.key?("all_true")
       failing = value.is_a?(Hash) ? value.reject { |_, passed| passed == true }.keys : ["(missing)"]
+      failing = ["(no checks)"] if value.is_a?(Hash) && value.empty?
       return [failing.empty?, failing.empty? ? "all #{value.size} true" : "false: #{failing.join('; ')}"]
     end
     return [false, "missing"] if value.nil?

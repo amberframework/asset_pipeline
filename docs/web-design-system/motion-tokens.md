@@ -22,6 +22,11 @@ gates). The token source is `UI::DesignTokens::MotionScale` in
 | `hold-success` | 1000 ms | the success look before the control rests |
 | `stagger-step` | 30 ms | the delay between siblings in a staggered entrance |
 | `duration-reduced-motion` | 100 ms | the cross-fade every move becomes under Reduce Motion |
+| `loop-spin` | 1000 ms | one turn of a spinner (the dot ring); it keeps turning under Reduce Motion |
+| `loop-shimmer` | 1200 ms | one sweep of the skeleton shimmer |
+| `loop-pulse` | 1800 ms | one ring of a pulsing status dot |
+| `loop-flow` | 2000 ms | one pass of the thinking bar's gradient |
+| `marquee-pace` | 2500 ms | the time a marquee strip takes to move 100 points (40 points a second) |
 | `ease-standard` | `cubic-bezier(0.25, 0.1, 0.25, 1)` | Core Animation `default` |
 | `ease-out` | `cubic-bezier(0, 0, 0.58, 1)` | Core Animation `easeOut` |
 | `ease-in` | `cubic-bezier(0.42, 0, 1, 1)` | Core Animation `easeIn` |

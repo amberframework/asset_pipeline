@@ -11,6 +11,61 @@
   (100 ms), instead of 0.01 ms. A busy control's own spinner and elements
   marked `data-ap-reduced-motion="continue"` (not their contents) keep turning; `UI::Effect::WebHost`
   writes that mark when every effect on a view is `ReducedMotionForm::Continue`.
+- **Busy indicators (BUILD_PLAN C4).** Five views, `UI::Skeleton` (with
+  `UI::Skeleton.text_block`), `UI::StatusDot`, `UI::ThinkingBar`,
+  `UI::DotRingLoader` and `UI::Marquee`, and six effects:
+  `UI::Effects::SweepingShimmer`, `FlowingGradient`, `PulseRing`, `DotRing`,
+  `StaggeredEntrance` and `MarqueeScroll`. Every one runs on the render
+  server (Core Animation natively; `transform` and `opacity` only on the
+  web, in the new `public/css/ap-effects.css`). The three loops take
+  `trigger: :while_busy`, which runs them only while their control is busy
+  and at least `hold-busy-min`. Reduce Motion stops every loop except the
+  dot ring spinner, and turns the staggered entrance into one cross-fade.
+  New motion tokens: `loop-spin`, `loop-shimmer`, `loop-pulse`, `loop-flow`
+  and `marquee-pace`. `UI::Effect::WebAttributes` takes `data-ap-*` option
+  attributes (`UI::Effect::DataAttribute`), and `UI::Effect::WebHost.apply_effect`
+  writes one effect on one element. Swift: `APSKBusyLoop` (the shared loop
+  with its Reduce Motion stop and busy hold), and `LoopingGradient.swift`,
+  `PulseRing.swift`, `Stagger.swift` and `Marquee.swift` in `Effects/`;
+  `APSKEffectLayerFollower.onResize`. The effect catalog pages
+  (`docs/web-design-system/catalog/effects/`), the native
+  `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
+  lane's `effects.*` gates. On the web, effects that cannot all show on one
+  element (two on one pseudo-element, or a pulse ring with a shimmer or flow
+  that clips it) raise `UI::Effect::ConflictingWebEffectsError`
+  (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
+  `#draws_past_host?`, `WebHost.check_pseudo_elements`). `PulseRing` takes
+  `color:` for a view with no fill of its own. See
+  `docs/web-design-system/effects.md`.
+- **Fixed: a sideways-only `UI::ScrollView` squeezed its content to the
+  viewport width** on AppKit and UIKit, so it never scrolled. Its content now
+  keeps its own width and is at least the viewport's height (`UI::ColumnView`,
+  and the marquee strip on renderers with no marquee view of their own).
+- **`UI::Marquee` mounts as a plain clipping view on AppKit and UIKit.** Its
+  window is a view of the marquee's width and height that clips, holding the
+  strip at its own width, in place of a sideways scroll view, so a swipe no
+  longer scrolls it. On AppKit each copy is one view (`APSKMarqueeCopyView`)
+  that draws its whole bounds into its layer, so text the slide brings in
+  from outside the window is always drawn; its items are isolated (U+2068 to
+  U+2069) on the strip's writing direction, so right-to-left items keep their
+  order, and its joins are widened to `item_spacing`. A strip mounts 4 native
+  views in place of 13, and 40 strips mount in about a quarter of the time.
+- **`UI::Marquee` shows text across the whole loop at any window width.**
+  A strip of two copies slid by one copy left the window past the strip's
+  end late in each loop whenever one copy and its gap (one period) was
+  narrower than the window. AppKit and UIKit now measure the first copy at
+  mount and hold `UI::Marquee#copy_count_to_cover` copies, enough that the
+  window slid by one period still ends inside the strip;
+  `UI::Effects::MarqueeScroll` takes `copy_count:` and slides by the strip's
+  width over that count (`APSKMarqueeScroll(pace:copyCount:)`), still 100
+  points per `marquee-pace`. **The web output changes:** each of the two
+  copies repeats the items `UI::Marquee#item_rounds_per_copy` times, until
+  their gaps alone cover the marquee's `width`, so `translateX(-50%)` stays
+  exact without measuring text; every repeat after the first round is
+  `aria-hidden`. The fallback strip repeats its items the same way. On
+  UIKit every copy after the first is now hidden from assistive technology.
+- **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
+  UIKit, Android and the web already did.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover

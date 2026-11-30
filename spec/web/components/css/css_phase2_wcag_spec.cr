@@ -436,7 +436,7 @@ describe "Phase 2: Modern Values + WCAG Accessibility Utilities" do
       output = Components::CSS::Engine::Generator.new(config).generate
       opening = output.index!("@media (prefers-reduced-motion: reduce)")
       block = output[opening, output.index!("/* WCAG 1.4.1", opening) - opening]
-      owners = %([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"])
+      owners = %([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-effect~="staggered-entrance"] > *, [data-ap-reduced-motion="continue"])
       meaning = %([data-ap-state="busy"], [data-ap-reduced-motion="continue"])
 
       # Everything outside the owners stops.

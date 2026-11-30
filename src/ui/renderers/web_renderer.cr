@@ -3349,3 +3349,5 @@ JS
     end
   end
 end
+
+require "./web/busy_indicators"
