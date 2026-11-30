@@ -294,7 +294,15 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Button -> SwiftUI Button hosted in NSHostingController
+      # Visit: Button -> plain AppKit NSButton, or the SwiftUI facade
+      #
+      # Phase 3 of the view-layer plan: a button whose style is default,
+      # bordered or borderless, with the default role and no color, corner
+      # radius, padding, border, shadow, frame or font weight, mounts as a
+      # plain AppKit NSButton (AppKitLeaves/AppKitButton.swift): AppKit
+      # draws hover, pressed and focus, and the action contract draws busy,
+      # success and error with AppKit views. Every other button keeps the
+      # SwiftUI facade described below.
       #
       # Phase 3a migration (Option B — SwiftUI Default Supremacy):
       #
@@ -341,22 +349,24 @@
         control_binding = UI::Native::ActionWiring.tap_binding(view)
         action_token = control_binding ? control_binding.token : 0_u64
 
-        # 3. Build the SwiftUI Button and hand the underlying NSView back.
-        #    Reactive entry so Crystal-side property mutations (background,
-        #    foreground_color, corner_radius) re-render through SwiftUI.
+        # 3. Build the button and hand its NSView back. Phase 3 of the
+        #    view-layer plan: a plain AppKit NSButton when it draws every
+        #    override the button sets (default, bordered or borderless style,
+        #    default role), else the reactive SwiftUI facade
+        #    (AppKitLeaves/AppKitButton.swift decides). Both states answer the
+        #    same mutators and the action contract; a color or radius patch
+        #    on an AppKit button mounts the facade (`MountedScreen#patch_button`).
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
         # Pin `label` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
         button_label = view.label
-        ptr = LibSwiftKitBridge.apsk_make_button_reactive(
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_button(
           button_label.to_unsafe, overrides_ptr, action_token, state_box,
         )
 
-        # 4. Wrap and track. The NSHostingController is associated with the
-        #    NSView via objc_setAssociatedObject inside HostingHelpers.host,
-        #    so the controller's lifetime tracks the view's.
-        handle = ObjC.owned(ptr, label: "NSHostingController[Button]")
+        # 4. Wrap and track.
+        handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
@@ -737,6 +747,13 @@
       # -----------------------------------------------------------------
       # Visit: Toggle -> NSSwitch (pill-shaped switch, macOS 10.15+)
       #
+      # Phase 3 of the view-layer plan: the switch (or an NSButton checkbox
+      # for the checkbox style) is a plain AppKit control again
+      # (AppKitLeaves/AppKitToggle.swift); a toggle with the button style, a
+      # tint or a layout override keeps the SwiftUI facade. Before phase 3
+      # the facade drew the default style as macOS's default SwiftUI toggle,
+      # a checkbox.
+      #
       # NSSwitch is the HIG-correct control for a binary on/off setting on
       # macOS. It renders as a pill-shaped track (green when on, gray when
       # off) -- the same shape as UISwitch on iOS. NSButton with
@@ -763,11 +780,16 @@
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
-        ptr = LibSwiftKitBridge.apsk_make_toggle_reactive(
-          view.label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
+        # Phase 3 of the view-layer plan: a plain AppKit NSSwitch (or an
+        # NSButton checkbox for the checkbox style) when it draws every
+        # override the toggle sets, else the SwiftUI facade
+        # (AppKitLeaves/AppKitToggle.swift decides).
+        toggle_label = view.label
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_toggle(
+          toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Toggle]")
+        handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot

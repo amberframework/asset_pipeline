@@ -339,6 +339,8 @@
   @[Link(framework: "AppKit")]
   lib LibSwiftKitAppKitLeaves
     fun apsk_make_appkit_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
+    fun apsk_make_appkit_button(label : UInt8*, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    fun apsk_make_appkit_toggle(label : UInt8*, is_on : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
   end

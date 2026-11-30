@@ -3,7 +3,7 @@ require "../src/ui/design_tokens/generators/web_generator"
 require "../src/ui/design_tokens/generators/apple_generator"
 
 # Regenerate every committed design-tokens dist artifact from the current
-# `UI::DesignTokens::Tokens.default`. Run with `crystal run scripts/regenerate_design_tokens.cr`.
+# `UI::DesignTokens::Tokens.default`. Run with `crystal-alpha run scripts/regenerate_design_tokens.cr`.
 #
 # Output is deterministic: invoking the script twice in a row produces
 # identical bytes. The CI / pre-commit guard can re-run this script and
@@ -29,6 +29,14 @@ apple_path = File.join(repo_root, "src/ui/design_tokens/dist/AssetPipelineTokens
 File.write(apple_path, UI::DesignTokens::AppleGenerator.generate(tokens))
 puts "wrote #{apple_path}"
 target_status["apple"] = "ok"
+
+# The motion tokens also compile inside the Swift package, so its facades and
+# effects read the same numbers as the web CSS.
+motion_path = File.join(repo_root, "swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/AssetPipelineMotion.swift")
+Dir.mkdir_p(File.dirname(motion_path))
+File.write(motion_path, UI::DesignTokens::AppleGenerator.generate_motion(tokens))
+puts "wrote #{motion_path}"
+target_status["apple-motion"] = "ok"
 
 # Phase 6.12A — Android target. The Android XML generator is deferred
 # (see phase-01-architect-scope-deferral). Probe the active tokens for

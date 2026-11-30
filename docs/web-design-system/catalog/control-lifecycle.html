@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en" data-ap-debug>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control Lifecycle</title>
+  <!--
+    Catalog entry for F1: the ap-controls.js state lifecycle and the motion
+    tokens. Serve it with the web lane's server, which answers the actions:
+      crystal-alpha run spec/web_latency/web_latency_probe.cr -- --serve
+    The web lane (make test-latency-web) drives every control on this page.
+  -->
+  <link rel="stylesheet" href="../../../src/ui/design_tokens/dist/web_tokens.css">
+  <style>
+    :root {
+      font-family: var(--ap-font-sans);
+      color: var(--ap-color-text-primary);
+      background: var(--ap-color-surface-canvas);
+    }
+    body {
+      margin: 0;
+      background: var(--ap-color-surface-canvas);
+    }
+    main {
+      width: min(100%, 75vw);
+      margin: 0 auto;
+      padding: var(--ap-space-8) 0 var(--ap-space-16);
+    }
+    @media (max-width: 720px) {
+      main { width: auto; padding: var(--ap-space-6) var(--ap-space-4); }
+    }
+    h1 { font-size: var(--ap-type-headline-size); margin: 0 0 var(--ap-space-2); }
+    .lede { color: var(--ap-color-text-secondary); max-width: 70ch; margin: 0 0 var(--ap-space-8); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+      gap: var(--ap-space-6);
+    }
+    .demo {
+      background: var(--ap-color-surface-panel);
+      border: 1px solid var(--ap-color-border-subtle);
+      border-radius: var(--ap-radius-card);
+      padding: var(--ap-space-6);
+      min-height: 11rem;
+      display: flex;
+      flex-direction: column;
+      gap: var(--ap-space-3);
+    }
+    .demo h2 { font-size: var(--ap-type-title-size); margin: 0; }
+    .demo p { margin: 0; color: var(--ap-color-text-secondary); }
+    .timing { font-family: var(--ap-font-mono); font-size: var(--ap-type-caption-size); color: var(--ap-color-text-muted); }
+
+    /* Hover, pressed, focus and disabled: CSS only, one frame. */
+    .control {
+      position: relative;
+      min-height: var(--ap-touch-target-min);
+      min-width: var(--ap-touch-target-min);
+      padding: 0 var(--ap-space-5);
+      border-radius: var(--ap-radius-md);
+      border: 1px solid var(--ap-color-border-default);
+      background: var(--ap-color-surface-elevated);
+      color: var(--ap-color-text-primary);
+      font: inherit;
+      cursor: pointer;
+      align-self: flex-start;
+      transition:
+        background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+        border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+        color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+        transform var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive);
+    }
+    .control:hover { background: var(--ap-color-surface-sunken); }
+    .control:active { transform: scale(0.97); transition-duration: 0ms; }
+    .control:focus-visible { outline: 2px solid var(--ap-color-border-focus); outline-offset: 2px; }
+    .control:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* The action phases, drawn from data-ap-state. The label keeps its width. */
+    .control .label { transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard); }
+    .control[data-ap-state="busy"] .label,
+    .control[data-ap-state="success"] .label { opacity: 0; }
+    .control[data-ap-state="busy"]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 1rem;
+      height: 1rem;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      animation: ap-spin 700ms linear infinite;
+    }
+    .control[data-ap-state="success"]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 0.45rem;
+      height: 0.8rem;
+      border: solid var(--ap-color-success);
+      border-width: 0 2px 2px 0;
+      rotate: 45deg;
+      animation: ap-result-in var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth) both;
+    }
+    .control[data-ap-state="error"],
+    [data-ap-state="error"] { border-color: var(--ap-color-danger); }
+    .ap-control-message {
+      margin: 0;
+      color: var(--ap-color-danger);
+      font-size: var(--ap-type-caption-size);
+      animation: ap-result-in var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth) both;
+    }
+    @keyframes ap-spin { to { transform: rotate(360deg); } }
+    @keyframes ap-result-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    /* Reduce Motion: the tokens already turn springs into a cross-fade; the
+       spinner keeps turning because it carries meaning. */
+
+    .switch { appearance: none; width: 42px; height: 24px; border-radius: 12px; padding: 0; min-width: 0; position: relative;
+      background: var(--ap-color-border-default);
+      transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard); }
+    .switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+      background: white; box-shadow: var(--ap-shadow-raised);
+      transition: transform var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy); }
+    .switch:checked { background: var(--ap-color-brand-primary); }
+    .switch:checked::before { transform: translateX(18px); }
+    .switch[data-ap-state="error"] { background: var(--ap-color-danger); }
+    label.row { display: flex; align-items: center; gap: var(--ap-space-3); min-height: var(--ap-touch-target-min); }
+    select.control, input.control[type="text"] { cursor: auto; }
+    input[type="range"] { width: 100%; accent-color: var(--ap-color-brand-primary); }
+    input[type="range"][data-ap-state="error"] { accent-color: var(--ap-color-danger); }
+
+    .probe {
+      width: 6rem; height: 2rem; border-radius: var(--ap-radius-md);
+      background: var(--ap-color-surface-sunken);
+      transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+    }
+    .probe[data-on] { background: var(--ap-color-brand-secondary); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Control lifecycle</h1>
+  <p class="lede">Every control here runs on <code>ap-controls.js</code>. Tap one: it answers in the next frame, shows busy only when the work runs past <code>delay-busy</code>, keeps busy on screen at least <code>hold-busy-min</code>, and comes back to rest after <code>hold-success</code>. A value control that fails slides back and shows the message underneath.</p>
+
+  <div class="grid">
+    <section class="demo">
+      <h2>Plain button</h2>
+      <p>No action: hover, press and focus are CSS alone and land in the next frame.</p>
+      <button id="plain-button" class="control" data-ap-control="button"><span class="label">Preview</span></button>
+      <span class="timing">hover in · ease-out 150 ms · press · spring-interactive</span>
+    </section>
+
+    <section class="demo">
+      <h2>Quick action</h2>
+      <p>The work ends in 20 ms, before busy is due, so the result shows at once.</p>
+      <button id="quick-save" class="control" data-ap-control="button" data-ap-action="actions/success?delay=20"><span class="label">Save draft</span></button>
+      <span class="timing">pending → success · hold-success 1000 ms</span>
+    </section>
+
+    <section class="demo">
+      <h2>Slow action</h2>
+      <p>The work runs 400 ms, so busy shows at 80 ms. Taps while busy are dropped.</p>
+      <button id="slow-publish" class="control" data-ap-control="button" data-ap-action="actions/success?delay=400"><span class="label">Publish</span></button>
+      <span class="timing">delay-busy 80 ms · busy ≥ 300 ms</span>
+    </section>
+
+    <section class="demo">
+      <h2>Short busy</h2>
+      <p>The work ends at 120 ms, just after busy shows, so busy holds to 300 ms.</p>
+      <button id="short-busy" class="control" data-ap-control="button" data-ap-action="actions/success?delay=120"><span class="label">Sync</span></button>
+      <span class="timing">hold-busy-min 300 ms</span>
+    </section>
+
+    <section class="demo">
+      <h2>Failing action</h2>
+      <p>The server answers failure. The border takes the error color and the message is announced.</p>
+      <button id="failing-send" class="control" data-ap-control="button" data-ap-action="actions/failure?delay=40&amp;message=The%20server%20refused%20the%20draft."><span class="label">Send</span></button>
+      <span class="timing">→ error · result within 50 ms</span>
+    </section>
+
+    <section class="demo">
+      <h2>Checkbox that reverts</h2>
+      <p>The box ticks at once. The save fails, so it unticks and shows why.</p>
+      <label class="row"><input id="revert-checkbox" type="checkbox" data-ap-control="checkbox" data-ap-action="actions/failure?delay=60&amp;message=Could%20not%20save%20this%20setting."> Email me a summary</label>
+      <span class="timing">revert · spring-smooth</span>
+    </section>
+
+    <section class="demo">
+      <h2>Toggle</h2>
+      <p>The switch flips when you let go; the save succeeds.</p>
+      <label class="row"><input id="wifi-toggle" class="switch" type="checkbox" role="switch" data-ap-control="toggle" data-ap-action="actions/success?delay=150"> Wi-Fi</label>
+      <span class="timing">knob · spring-snappy</span>
+    </section>
+
+    <section class="demo">
+      <h2>Select that reverts</h2>
+      <p>The new value shows at once and goes back when the server refuses it.</p>
+      <select id="plan-select" class="control" data-ap-control="select" data-ap-action="actions/failure?delay=30&amp;message=That%20plan%20is%20not%20available.">
+        <option value="starter" selected>Starter</option>
+        <option value="team">Team</option>
+        <option value="business">Business</option>
+      </select>
+      <span class="timing">value cross-fades back</span>
+    </section>
+
+    <section class="demo">
+      <h2>Slider, server confirms</h2>
+      <p>With <code>data-ap-optimistic="false"</code> the old value stays until the server agrees.</p>
+      <input id="volume-slider" type="range" min="0" max="10" value="4" data-ap-control="slider" data-ap-optimistic="false" data-ap-action="actions/success?delay=30">
+      <span class="timing">action runs once, on release</span>
+    </section>
+
+    <section class="demo">
+      <h2>Text field check</h2>
+      <p>The name is checked when the field changes. Typing never waits.</p>
+      <input id="handle-field" class="control" type="text" value="" placeholder="Handle" data-ap-control="text-field" data-ap-action="actions/failure?delay=30&amp;message=That%20handle%20is%20taken." aria-label="Handle">
+      <span class="timing">error clears on the next keystroke</span>
+    </section>
+
+    <section class="demo">
+      <h2>Motion token probe</h2>
+      <p>A background change on <code>duration-fast</code>, timed by the web lane against the token.</p>
+      <div id="duration-probe" class="probe" data-ap-effect="lane-probe"></div>
+      <span class="timing">duration-fast 150 ms · ease-out</span>
+    </section>
+  </div>
+</main>
+<script type="module" src="../../../public/js/ap-controls.js"></script>
+</body>
+</html>

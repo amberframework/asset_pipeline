@@ -1,0 +1,20 @@
+# The one Chrome the web latency lane runs: Chrome for Testing's
+# chrome-headless-shell, pinned to one exact version and checked against its
+# hashes before every run. A mismatch fails the lane; there is no bypass.
+#
+#   md5_base64: the hash Google publishes for the object (the md5Hash field of
+#     https://storage.googleapis.com/storage/v1/b/chrome-for-testing-public/o/<path>)
+#   sha256: recorded by us from the download whose md5 matched Google's.
+#
+# Bump: pick a version at least two weeks old from
+# https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json,
+# download it, check its md5 against Google's, record both hashes here.
+version: "158.0.8127.36"
+published: "2026-11-11T23:51:48Z"
+platforms:
+  mac-arm64:
+    url: "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.36/mac-arm64/chrome-headless-shell-mac-arm64.zip"
+    size_bytes: 105057133
+    md5_base64: "2DIogA0Ml0ZJYGyvmRyJbw=="
+    sha256: "c24d40a3786322ff3a5e3ac6eed162226cbaf07ebe468715407827226b0f8897"
+    binary: "chrome-headless-shell-mac-arm64/chrome-headless-shell"

@@ -161,6 +161,17 @@ public func apskLabelText(_ stateHandle: UnsafeMutableRawPointer) -> UnsafeMutab
     return strdup("")
 }
 
+/// The SwiftUI button state behind *stateHandle*, or nil for another
+/// backing (an AppKit button has no color or corner radius state).
+private func apskSwiftUIButtonState(_ stateHandle: UnsafeMutableRawPointer) -> APSKButtonState? {
+    Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue() as? APSKButtonState
+}
+
+/// A button state of either backing that takes a title and disabled.
+private func apskButtonCarrier(_ stateHandle: UnsafeMutableRawPointer) -> APSKButtonStateCarrier? {
+    Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue() as? APSKButtonStateCarrier
+}
+
 @_cdecl("apsk_label_set_text")
 public func apskLabelSetText(
     _ stateHandle: UnsafeMutableRawPointer,
@@ -170,13 +181,8 @@ public func apskLabelSetText(
     // (`APSKAppKitLabelState`, AppKitLeaves/AppKitLabel.swift).
     let object = Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue()
     let newText = cText.map { String(cString: $0) } ?? ""
-    #if os(macOS)
     guard let carrier = object as? APSKTextCarrier else { return }
     apskMainAsync { carrier.apskSetText(newText) }
-    #else
-    guard let state = object as? APSKLabelState else { return }
-    apskMainAsync { state.text = newText }
-    #endif
 }
 
 @_cdecl("apsk_button_set_background_color")
@@ -184,8 +190,7 @@ public func apskButtonSetBackgroundColor(
     _ stateHandle: UnsafeMutableRawPointer,
     _ r: Double, _ g: Double, _ b: Double, _ a: Double
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let state = apskSwiftUIButtonState(stateHandle) else { return }
     let color = APSKPlatformColor(
         red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)
     )
@@ -196,8 +201,7 @@ public func apskButtonSetBackgroundColor(
 public func apskButtonClearBackgroundColor(
     _ stateHandle: UnsafeMutableRawPointer
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let state = apskSwiftUIButtonState(stateHandle) else { return }
     apskMainAsync { state.backgroundColor = nil }
 }
 
@@ -206,8 +210,7 @@ public func apskButtonSetForegroundColor(
     _ stateHandle: UnsafeMutableRawPointer,
     _ r: Double, _ g: Double, _ b: Double, _ a: Double
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let state = apskSwiftUIButtonState(stateHandle) else { return }
     let color = APSKPlatformColor(
         red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a)
     )
@@ -218,8 +221,7 @@ public func apskButtonSetForegroundColor(
 public func apskButtonClearForegroundColor(
     _ stateHandle: UnsafeMutableRawPointer
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let state = apskSwiftUIButtonState(stateHandle) else { return }
     apskMainAsync { state.foregroundColor = nil }
 }
 
@@ -228,8 +230,7 @@ public func apskButtonSetCornerRadius(
     _ stateHandle: UnsafeMutableRawPointer,
     _ value: Double
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let state = apskSwiftUIButtonState(stateHandle) else { return }
     let boxed = NSNumber(value: value)
     apskMainAsync { state.cornerRadius = boxed }
 }
@@ -238,8 +239,7 @@ public func apskButtonSetCornerRadius(
 public func apskButtonClearCornerRadius(
     _ stateHandle: UnsafeMutableRawPointer
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let state = apskSwiftUIButtonState(stateHandle) else { return }
     apskMainAsync { state.cornerRadius = nil }
 }
 
@@ -252,10 +252,9 @@ public func apskButtonSetDisabled(
     _ stateHandle: UnsafeMutableRawPointer,
     _ disabled: Int32
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let carrier = apskButtonCarrier(stateHandle) else { return }
     let newValue = (disabled != 0)
-    apskMainAsync { state.isDisabled = newValue }
+    apskMainAsync { carrier.apskSetDisabled(newValue) }
 }
 
 // Phase 2 of the view-layer plan: the button's title, so a patched screen
@@ -265,12 +264,9 @@ public func apskButtonSetLabel(
     _ stateHandle: UnsafeMutableRawPointer,
     _ cLabel: UnsafePointer<CChar>?
 ) {
-    let state = Unmanaged<APSKButtonState>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    guard let carrier = apskButtonCarrier(stateHandle) else { return }
     let newLabel = cLabel.map { String(cString: $0) } ?? ""
-    apskMainAsync {
-        if state.label != newLabel { state.label = newLabel }
-    }
+    apskMainAsync { carrier.apskSetLabel(newLabel) }
 }
 
 @_cdecl("apsk_toggle_set_value")
@@ -278,10 +274,12 @@ public func apskToggleSetValue(
     _ stateHandle: UnsafeMutableRawPointer,
     _ isOn: Int32
 ) {
-    let state = Unmanaged<BoolStorage>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
+    let object = Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue()
     let newValue = (isOn != 0)
-    apskMainAsync { state.setProgrammatically(newValue) }
+    // The SwiftUI toggle's storage or, on macOS, the AppKit switch's state
+    // (AppKitLeaves/AppKitToggle.swift).
+    guard let carrier = object as? APSKToggleValueCarrier else { return }
+    apskMainAsync { carrier.apskSetValueProgrammatically(newValue) }
 }
 
 @_cdecl("apsk_slider_set_value")

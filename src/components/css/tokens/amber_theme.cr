@@ -42,7 +42,10 @@ module Components
         ease_standard : String,
         ease_emphasized : String,
         spring : String,
-        distance_subtle : String
+        distance_subtle : String,
+        delay_busy : String,
+        hold_busy_min : String,
+        hold_success : String
 
       record ElevationScale,
         flat : String,
@@ -284,10 +287,16 @@ module Components
             duration_fast: "#{tokens.motion.duration_fast_ms}ms",
             duration_base: "#{tokens.motion.duration_base_ms}ms",
             duration_slow: "#{tokens.motion.duration_slow_ms}ms",
-            ease_standard: tokens.motion.ease_standard,
-            ease_emphasized: tokens.motion.ease_emphasized,
-            spring: tokens.motion.spring,
+            ease_standard: tokens.motion.ease_standard.to_css,
+            ease_emphasized: tokens.motion.ease_emphasized.to_css,
+            # One-release alias: the hand-drawn spring is gone; the name now
+            # carries `spring-snappy`.
+            spring: tokens.motion.spring_snappy.css_linear,
             distance_subtle: "0.375rem",
+            # The control lifecycle's timers (ap-controls.js reads these).
+            delay_busy: "#{tokens.motion.delay_busy_ms}ms",
+            hold_busy_min: "#{tokens.motion.hold_busy_min_ms}ms",
+            hold_success: "#{tokens.motion.hold_success_ms}ms",
           )
 
           new(
@@ -364,6 +373,9 @@ module Components
           add_design_system_variable(vars, "motion-ease-emphasized", motion.ease_emphasized)
           add_design_system_variable(vars, "motion-spring", motion.spring)
           add_design_system_variable(vars, "motion-distance-subtle", motion.distance_subtle)
+          add_design_system_variable(vars, "motion-delay-busy", motion.delay_busy)
+          add_design_system_variable(vars, "motion-hold-busy-min", motion.hold_busy_min)
+          add_design_system_variable(vars, "motion-hold-success", motion.hold_success)
 
           add_design_system_variable(vars, "elevation-flat", elevation.flat)
           add_design_system_variable(vars, "elevation-raised", elevation.raised)

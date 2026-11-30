@@ -12,7 +12,8 @@
 # builds it and `run_tap_latency_lane.rb` runs it once per scenario. The
 # environment is the probe's command line, read once in `ProbeSettings`.
 #
-#   PROBE_SCENARIO     press | rerender | slow | slow_failure | double_tap | gc | persist
+#   PROBE_SCENARIO     press | rerender | slow | slow_failure | double_tap | gc | persist |
+#                      toggle_failure
 #   PROBE_ROWS         rows of (Label, Button, Toggle) under the probe button
 #   PROBE_TAPS         taps in the click plan
 #   PROBE_INTERVAL_MS  time between taps
@@ -47,6 +48,7 @@ lib LibTapLatencyProbe
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, done : ->) : Void
   fun probe_watch_action : Void
   fun probe_watch_result : Void
+  fun probe_watch_revert(work_end_kind : Int32) : Void
   fun probe_capture_tap(directory : UInt8*, tap_number : Int32) : Void
   fun probe_dump(path : UInt8*) : Void
   fun probe_run_app : Void
@@ -66,7 +68,7 @@ module TapLatencyProbe
   MARK_BUILD_END    = 28
   MARK_GC_BASE      = 30
 
-  LIST_OF_SCENARIOS    = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist"}
+  LIST_OF_SCENARIOS    = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist", "toggle_failure"}
   LIST_OF_UPDATE_MODES = {"patch", "rebuild"}
 
   # The probe's command line, read once at program start.
@@ -117,6 +119,12 @@ module TapLatencyProbe
       {"slow", "slow_failure", "double_tap"}.includes?(scenario)
     end
 
+    # The toggle_failure row taps a switch whose `action:` fails after
+    # 600 ms; the toggle puts its old value back with motion.
+    def reverts_a_toggle? : Bool
+      scenario == "toggle_failure"
+    end
+
     # The rows whose tap changes the screen (and so the result label).
     def updates_the_screen? : Bool
       {"rerender", "persist"}.includes?(scenario)
@@ -143,15 +151,15 @@ module TapLatencyProbe
   @@result_label = UI::Label.new("Taps: 0")
   @@persisted_state = {} of String => String
 
-  # The action rows' work: a 1 s blocking call (a network request or a
-  # query), on a ui-work thread.
-  class SaveAfterOneSecond < UI::Action
-    def initialize(@fails : Bool)
+  # The action rows' work: a blocking call (a network request or a query)
+  # of *milliseconds*, on a ui-work thread.
+  class SaveAfterDelay < UI::Action
+    def initialize(@fails : Bool, @milliseconds : Int32 = 1_000)
     end
 
     def perform : UI::ActionOutcome
       LibTapLatencyProbe.probe_mark(MARK_WORK_START, 0_i64)
-      LibTapLatencyProbe.usleep(1_000_000)
+      LibTapLatencyProbe.usleep(@milliseconds.to_u32 * 1_000)
       LibTapLatencyProbe.probe_mark(MARK_WORK_END, 0_i64)
       return UI::ActionOutcome::Failure.new("Could not save") if @fails
       UI::ActionOutcome::Success.new("Saved")
@@ -160,8 +168,14 @@ module TapLatencyProbe
 
   def self.build_screen : UI::View
     root = UI::VStack.new(spacing: 6.0)
-    if SETTINGS.runs_an_action?
-      root << UI::Button.new("Tap me (#{SETTINGS.scenario})", action: SaveAfterOneSecond.new(SETTINGS.scenario == "slow_failure"),
+    if SETTINGS.reverts_a_toggle?
+      # The switch shows its new value at once; the save fails after 600 ms
+      # (after the knob's slide ends) and the toggle slides back.
+      root << UI::Toggle.new("Sync", false,
+        action_builder: Proc(Bool, UI::Action).new { |_is_on| SaveAfterDelay.new(true, 600) },
+        on_outcome: ->(outcome : UI::ActionOutcome) { show_outcome(outcome) })
+    elsif SETTINGS.runs_an_action?
+      root << UI::Button.new("Tap me (#{SETTINGS.scenario})", action: SaveAfterDelay.new(SETTINGS.scenario == "slow_failure"),
         on_outcome: ->(outcome : UI::ActionOutcome) { show_outcome(outcome) })
     else
       root << UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap }
@@ -305,6 +319,7 @@ module TapLatencyProbe
     mount_screen
     LibTapLatencyProbe.probe_lay_out_window(1)
     LibTapLatencyProbe.probe_watch_action if SETTINGS.runs_an_action?
+    LibTapLatencyProbe.probe_watch_revert(MARK_WORK_END) if SETTINGS.reverts_a_toggle?
     # The screen-changing rows watch the result label too: the first pass
     # after mouse-up whose label picture changed is when the new view was
     # committed ("view after the tap" in the measurements table).

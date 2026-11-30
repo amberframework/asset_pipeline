@@ -18,6 +18,14 @@
 #                    measurements table and exits nonzero when a gate in
 #                    thresholds.yml is crossed. Needs a logged-in GUI session.
 #   record-latency-baseline-macos — reruns the lane and rewrites baseline.json.
+#   test-latency-web — runs the web latency lane (spec/web_latency/): pins and
+#                    verifies Chrome for Testing, drives the control lifecycle
+#                    catalog page over the repo's CDP harness, and exits
+#                    nonzero when a gate in spec/web_latency/thresholds.yml
+#                    is crossed.
+#   test-swift-motion — builds AssetPipelineSwiftKit (with the generated
+#                    Tokens/AssetPipelineMotion.swift) for the macOS and iOS
+#                    Simulator slices.
 #   test-latency-ios / test-latency-android — placeholders; see
 #                    spec/native_macos/latency/README.md.
 #   test-all       — runs `test-web` + `test-macos`.
@@ -54,7 +62,8 @@ NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
 SWIFT_BUILD_FLAGS ?=
 
 .PHONY: test-web test-macos test-ios test-android test-all lint clean-bridges \
-	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android
+	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
+	test-latency-web test-swift-motion
 
 test-web:
 	$(CRYSTAL) spec spec/web/
@@ -105,6 +114,20 @@ test-latency-macos: $(LATENCY_PROBE)
 record-latency-baseline-macos: $(LATENCY_PROBE)
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \
 		--probe $(LATENCY_PROBE) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) --record-baseline
+
+# --- Web latency lane --------------------------------------------------
+WEB_LATENCY_FLAGS ?=
+
+test-latency-web:
+	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_web_latency_lane.rb $(WEB_LATENCY_FLAGS)
+
+# --- Swift motion tokens -----------------------------------------------
+SWIFTKIT_DIR := swift/AssetPipelineSwiftKit
+
+test-swift-motion:
+	cd $(SWIFTKIT_DIR) && swift build -c release --product AssetPipelineSwiftKit $(SWIFT_BUILD_FLAGS)
+	cd $(SWIFTKIT_DIR) && swift build -c release --product AssetPipelineSwiftKit $(SWIFT_BUILD_FLAGS) \
+		--triple arm64-apple-ios16.0-simulator --sdk "$$(xcrun --sdk iphonesimulator --show-sdk-path)"
 
 test-latency-ios:
 	@echo "[test-latency-ios] not built yet; see $(LATENCY_DIR)/README.md (iOS Simulator lane)."
