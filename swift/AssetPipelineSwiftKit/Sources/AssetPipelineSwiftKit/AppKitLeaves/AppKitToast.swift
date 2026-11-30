@@ -1,0 +1,316 @@
+// AppKitToast — `UI::Snackbar` as an AppKit toast (wave C6a, catalog
+// "toast close button and exit motion", plan phase 5 "toast with timeout
+// and action").
+//
+// An inverse surface with continuous corners holds the message, the
+// optional action button and an X close button drawn from the shipped
+// `close` icon with a 44-point hit area. The toast comes in on
+// `spring-snappy` (opacity plus an 8-point rise) and leaves on `ease-in`
+// over `duration-fast`, then hides and fires its tokens: close (X only),
+// action (action only) and dismiss (every exit). It closes itself after
+// `dismiss_after` with one scheduled work item per countdown
+// (`APSKToastCountdown`); the countdown pauses while the pointer is inside
+// (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
+// resumes with the time that was left. Under Reduce Motion both moves are
+// a 100 ms cross-fade.
+
+#if os(macOS)
+import AppKit
+import Foundation
+
+/// The X close button: the shipped `close` icon in a 44-point hit area.
+final class APSKToastCloseButton: NSButton {
+    let icon = APSKIconLayer(iconName: .close)
+    private var tracking: NSTrackingArea?
+    private(set) var isHovered = false { didSet { showHover() } }
+    var onFocusChange: ((Bool) -> Void)?
+
+    init(label: String) {
+        super.init(frame: NSRect(x: 0, y: 0, width: APSKToastMetrics.closeHitSize, height: APSKToastMetrics.closeHitSize))
+        isBordered = false
+        title = ""
+        imagePosition = .noImage
+        wantsLayer = true
+        layer?.cornerRadius = APSKToastMetrics.closeHitSize / 2
+        layer?.addSublayer(icon)
+        translatesAutoresizingMaskIntoConstraints = true
+        setAccessibilityLabel(label)
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        let size = APSKToastMetrics.closeIconSize
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        icon.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        icon.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        CATransaction.commit()
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func becomeFirstResponder() -> Bool { onFocusChange?(true); showHover(); return super.becomeFirstResponder() }
+    override func resignFirstResponder() -> Bool { onFocusChange?(false); showHover(); return super.resignFirstResponder() }
+
+    /// The hovered or focused look: a soft circle behind the X.
+    func showHover(forced: Bool = false) {
+        let isFocused = window?.firstResponder === self
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.backgroundColor = (forced || isHovered || isFocused) ? CGColor(gray: 0.5, alpha: 0.28) : nil
+        CATransaction.commit()
+    }
+
+    func applyColors(_ color: CGColor) {
+        icon.tintColor = color
+        icon.accentColor = color
+    }
+}
+
+/// The toast view.
+final class APSKAppKitToastView: NSView {
+    let messageField: NSTextField
+    let actionButton: NSButton?
+    let closeButton: APSKToastCloseButton?
+    let closeToken: UInt64
+    let actionToken: UInt64
+    let dismissToken: UInt64
+    private(set) var countdown: APSKToastCountdown?
+    private var pointerArea: NSTrackingArea?
+    private(set) var isShown = false
+    private(set) var isLeaving = false
+    /// Set by tests: replaces the platform Reduce Motion read.
+    var reduceMotionOverride: Bool?
+    private(set) var lastMotion: APSKOverlayMotion?
+    /// Called after the exit motion with the reason (tests, specs).
+    var onExit: ((APSKToastExit) -> Void)?
+
+    init(message: String, actionLabel: String?, closeLabel: String?, dismissAfter: TimeInterval,
+         pausesOnHover: Bool, closeToken: UInt64, actionToken: UInt64, dismissToken: UInt64) {
+        messageField = NSTextField(labelWithString: message)
+        actionButton = actionLabel.map { NSButton(title: $0, target: nil, action: nil) }
+        closeButton = closeLabel.map { APSKToastCloseButton(label: $0) }
+        self.closeToken = closeToken
+        self.actionToken = actionToken
+        self.dismissToken = dismissToken
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = APSKToastMetrics.cornerRadius
+        layer?.cornerCurve = .continuous
+        translatesAutoresizingMaskIntoConstraints = false
+        messageField.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        messageField.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(messageField)
+        if let actionButton {
+            actionButton.isBordered = false
+            actionButton.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+            actionButton.target = self
+            actionButton.action = #selector(actionClicked)
+            actionButton.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(actionButton)
+        }
+        if let closeButton {
+            closeButton.target = self
+            closeButton.action = #selector(closeClicked)
+            closeButton.onFocusChange = { [weak self] inside in self?.countdown?.setFocusInside(inside) }
+            addSubview(closeButton)
+        }
+        if dismissAfter > 0 {
+            countdown = APSKToastCountdown(total: dismissAfter) { [weak self] in self?.leave(.timeout) }
+        }
+        if pausesOnHover {
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                      owner: self, userInfo: nil)
+            addTrackingArea(area)
+            pointerArea = area
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(message)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+
+    private var isReduceMotionOn: Bool {
+        reduceMotionOverride ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let message = messageField.intrinsicContentSize
+        let action = actionButton?.intrinsicContentSize ?? .zero
+        let close: CGFloat = closeButton == nil ? 0 : APSKToastMetrics.closeHitSize
+        let width = APSKToastMetrics.padding * 2 + message.width + (action.width > 0 ? action.width + 12 : 0) + close
+        return NSSize(width: max(width, 280), height: APSKToastMetrics.minHeight)
+    }
+
+    override func layout() {
+        super.layout()
+        let pad = APSKToastMetrics.padding
+        var trailing = bounds.width - 4
+        if let closeButton {
+            let size = APSKToastMetrics.closeHitSize
+            closeButton.frame = NSRect(x: trailing - size, y: (bounds.height - size) / 2, width: size, height: size)
+            trailing -= size
+        }
+        if let actionButton {
+            let size = actionButton.intrinsicContentSize
+            actionButton.frame = NSRect(x: trailing - size.width - 4, y: (bounds.height - size.height) / 2,
+                                        width: size.width, height: size.height)
+            trailing -= size.width + 12
+        }
+        let message = messageField.intrinsicContentSize
+        messageField.frame = NSRect(x: pad, y: (bounds.height - message.height) / 2,
+                                    width: max(trailing - pad, 0), height: message.height)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyColors()
+    }
+
+    /// The inverse surface: the label color as the fill, the window
+    /// background as the text, so the toast reads dark in light mode and
+    /// light in dark mode.
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let surface = NSColor.labelColor.withAlphaComponent(0.92)
+            let text = NSColor.windowBackgroundColor
+            layer?.backgroundColor = surface.cgColor
+            messageField.textColor = text
+            if let actionButton {
+                actionButton.contentTintColor = NSColor.controlAccentColor.blended(withFraction: 0.35, of: text)
+                actionButton.attributedTitle = NSAttributedString(string: actionButton.title, attributes: [
+                    .foregroundColor: actionButton.contentTintColor ?? text,
+                    .font: actionButton.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
+                ])
+            }
+            closeButton?.applyColors(text.cgColor)
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { countdown?.setPointerInside(true) }
+    override func mouseExited(with event: NSEvent) { countdown?.setPointerInside(false) }
+
+    /// Shows the toast and starts its countdown.
+    func present() {
+        guard !isShown || isLeaving else { return }
+        isShown = true
+        isLeaving = false
+        isHidden = false
+        layer?.removeAllAnimations()
+        let motion = APSKOverlayMotion.toastEnter(reduceMotion: isReduceMotionOn)
+        lastMotion = motion
+        guard let layer else { countdown?.start(); return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.opacity = 1
+        layer.add(motion.animation(keyPath: "opacity", from: 0, to: 1), forKey: "apsk.toast.opacity")
+        if motion.moves {
+            // The rise: from 8 points lower on screen to rest.
+            let rise = motion.animation(keyPath: "position.y", from: riseOffset, to: 0)
+            rise.isAdditive = true
+            layer.add(rise, forKey: "apsk.toast.rise")
+        }
+        CATransaction.commit()
+        countdown?.start()
+    }
+
+    /// Lower on screen is +y in flipped layer geometry and -y otherwise.
+    private var riseOffset: CGFloat {
+        let flipped = superview?.isFlipped ?? false
+        return flipped ? APSKToastMetrics.rise : -APSKToastMetrics.rise
+    }
+
+    @objc func closeClicked() { leave(.close) }
+    @objc func actionClicked() { leave(.action) }
+
+    /// Plays the exit motion, hides the toast and fires its tokens.
+    func leave(_ reason: APSKToastExit) {
+        guard isShown, !isLeaving else { return }
+        isLeaving = true
+        countdown?.cancel()
+        let motion = APSKOverlayMotion.toastExit(reduceMotion: isReduceMotionOn)
+        lastMotion = motion
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in self?.finishLeaving(reason) }
+        if let layer {
+            layer.opacity = 0
+            layer.add(motion.animation(keyPath: "opacity", from: 1, to: 0), forKey: "apsk.toast.opacity")
+        }
+        CATransaction.commit()
+    }
+
+    private func finishLeaving(_ reason: APSKToastExit) {
+        guard isLeaving else { return }
+        isLeaving = false
+        isShown = false
+        isHidden = true
+        if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
+        if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
+        CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))
+        onExit?(reason)
+    }
+}
+
+/// Builds the toast. A NULL `actionLabel` shows no action button and a NULL
+/// `closeLabel` no X. `dismissAfter` in seconds; 0 or less never times out.
+/// Returns a +1 retained view, shown at once when `isPresented` is 1.
+@_cdecl("apsk_make_toast")
+public func apskMakeToast(
+    _ cMessage: UnsafePointer<CChar>?,
+    _ cActionLabel: UnsafePointer<CChar>?,
+    _ cCloseLabel: UnsafePointer<CChar>?,
+    _ dismissAfter: Double,
+    _ pausesOnHover: Int32,
+    _ isPresented: Int32,
+    _ closeToken: UInt64,
+    _ actionToken: UInt64,
+    _ dismissToken: UInt64
+) -> UnsafeMutableRawPointer {
+    let view = APSKAppKitToastView(
+        message: cMessage.map { String(cString: $0) } ?? "",
+        actionLabel: cActionLabel.map { String(cString: $0) },
+        closeLabel: cCloseLabel.map { String(cString: $0) },
+        dismissAfter: dismissAfter, pausesOnHover: pausesOnHover != 0,
+        closeToken: closeToken, actionToken: actionToken, dismissToken: dismissToken)
+    if isPresented != 0 { view.present() }
+    return Unmanaged.passRetained(view).toOpaque()
+}
+
+/// Presents the toast again (native specs and the scene).
+@_cdecl("apsk_toast_present")
+public func apskToastPresent(_ viewPointer: UnsafeMutableRawPointer) {
+    (Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKAppKitToastView)?.present()
+}
+
+/// Leaves the toast as the person would: 0 the X, 1 the action, 2 timeout.
+@_cdecl("apsk_toast_leave")
+public func apskToastLeave(_ viewPointer: UnsafeMutableRawPointer, _ reason: Int32) {
+    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKAppKitToastView
+    view?.leave(APSKToastExit(rawValue: reason) ?? .close)
+}
+
+/// Shows the X's hovered look without a pointer (captures).
+@_cdecl("apsk_toast_show_close_hover")
+public func apskToastShowCloseHover(_ viewPointer: UnsafeMutableRawPointer) {
+    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKAppKitToastView
+    view?.closeButton?.showHover(forced: true)
+}
+#endif

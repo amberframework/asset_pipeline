@@ -1,0 +1,369 @@
+// UIKitToast — `UI::Snackbar` on iOS: the UIKit counterpart of
+// AppKitLeaves/AppKitToast.swift, on the same countdown
+// (`APSKToastCountdown`), motion (`APSKOverlayMotion`) and C entry points.
+// Touch has no hover, so the countdown pauses only while VoiceOver or
+// keyboard focus is inside.
+
+#if os(iOS)
+import Foundation
+import UIKit
+
+final class APSKUIKitToastView: UIView {
+    let messageLabel = UILabel()
+    let actionButton: UIButton?
+    let closeButton: UIButton?
+    let closeIcon = APSKIconLayer(iconName: .close)
+    let closeToken: UInt64
+    let actionToken: UInt64
+    let dismissToken: UInt64
+    private(set) var countdown: APSKToastCountdown?
+    private(set) var isShown = false
+    private(set) var isLeaving = false
+    var reduceMotionOverride: Bool?
+    private(set) var lastMotion: APSKOverlayMotion?
+
+    init(message: String, actionLabel: String?, closeLabel: String?, dismissAfter: TimeInterval,
+         closeToken: UInt64, actionToken: UInt64, dismissToken: UInt64) {
+        actionButton = actionLabel.map { label in
+            let button = UIButton(type: .system)
+            button.setTitle(label, for: .normal)
+            button.titleLabel?.font = UIFont.preferredFont(forTextStyle: .subheadline).withSemibold()
+            return button
+        }
+        closeButton = closeLabel.map { label in
+            let button = UIButton(type: .custom)
+            button.accessibilityLabel = label
+            return button
+        }
+        self.closeToken = closeToken
+        self.actionToken = actionToken
+        self.dismissToken = dismissToken
+        super.init(frame: .zero)
+        layer.cornerRadius = APSKToastMetrics.cornerRadius
+        layer.cornerCurve = .continuous
+        messageLabel.text = message
+        messageLabel.numberOfLines = 2
+        messageLabel.font = UIFont.preferredFont(forTextStyle: .subheadline)
+        addSubview(messageLabel)
+        if let actionButton {
+            actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
+            addSubview(actionButton)
+        }
+        if let closeButton {
+            closeButton.layer.addSublayer(closeIcon)
+            closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+            addSubview(closeButton)
+        }
+        if dismissAfter > 0 {
+            countdown = APSKToastCountdown(total: dismissAfter) { [weak self] in self?.leave(.timeout) }
+        }
+        accessibilityLabel = message
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private var isReduceMotionOn: Bool { reduceMotionOverride ?? UIAccessibility.isReduceMotionEnabled }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: max(APSKToastMetrics.minHeight, messageLabel.intrinsicContentSize.height + 24))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let surface = UIColor.label.resolvedColor(with: traitCollection).withAlphaComponent(0.92)
+        let text = UIColor.systemBackground.resolvedColor(with: traitCollection)
+        backgroundColor = surface
+        messageLabel.textColor = text
+        actionButton?.tintColor = UIColor.tintColor.resolvedColor(with: traitCollection)
+        var trailing = bounds.width - 2
+        if let closeButton {
+            let size = APSKToastMetrics.closeHitSize
+            closeButton.frame = CGRect(x: trailing - size, y: (bounds.height - size) / 2, width: size, height: size)
+            let icon = APSKToastMetrics.closeIconSize
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            closeIcon.bounds = CGRect(x: 0, y: 0, width: icon, height: icon)
+            closeIcon.position = CGPoint(x: size / 2, y: size / 2)
+            closeIcon.tintColor = text.cgColor
+            closeIcon.accentColor = text.cgColor
+            CATransaction.commit()
+            trailing -= size
+        }
+        if let actionButton {
+            let size = actionButton.intrinsicContentSize
+            actionButton.frame = CGRect(x: trailing - size.width - 4, y: (bounds.height - size.height) / 2,
+                                        width: size.width, height: size.height)
+            trailing -= size.width + 12
+        }
+        let pad = APSKToastMetrics.padding
+        messageLabel.frame = CGRect(x: pad, y: 0, width: max(trailing - pad, 0), height: bounds.height)
+    }
+
+    override func accessibilityElementDidBecomeFocused() { countdown?.setFocusInside(true) }
+    override func accessibilityElementDidLoseFocus() { countdown?.setFocusInside(false) }
+
+    func present() {
+        guard !isShown || isLeaving else { return }
+        isShown = true
+        isLeaving = false
+        isHidden = false
+        layer.removeAllAnimations()
+        let motion = APSKOverlayMotion.toastEnter(reduceMotion: isReduceMotionOn)
+        lastMotion = motion
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.opacity = 1
+        layer.add(motion.animation(keyPath: "opacity", from: 0, to: 1), forKey: "apsk.toast.opacity")
+        if motion.moves {
+            let rise = motion.animation(keyPath: "position.y", from: APSKToastMetrics.rise, to: 0)
+            rise.isAdditive = true
+            layer.add(rise, forKey: "apsk.toast.rise")
+        }
+        CATransaction.commit()
+        countdown?.start()
+    }
+
+    @objc func closeTapped() { leave(.close) }
+    @objc func actionTapped() { leave(.action) }
+
+    func leave(_ reason: APSKToastExit) {
+        guard isShown, !isLeaving else { return }
+        isLeaving = true
+        countdown?.cancel()
+        let motion = APSKOverlayMotion.toastExit(reduceMotion: isReduceMotionOn)
+        lastMotion = motion
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in self?.finishLeaving(reason) }
+        layer.opacity = 0
+        layer.add(motion.animation(keyPath: "opacity", from: 1, to: 0), forKey: "apsk.toast.opacity")
+        CATransaction.commit()
+    }
+
+    private func finishLeaving(_ reason: APSKToastExit) {
+        guard isLeaving else { return }
+        isLeaving = false
+        isShown = false
+        isHidden = true
+        if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
+        if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
+        CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))
+    }
+}
+
+private extension UIFont {
+    func withSemibold() -> UIFont { UIFont.systemFont(ofSize: pointSize, weight: .semibold) }
+}
+
+@_cdecl("apsk_make_toast")
+public func apskMakeToast(
+    _ cMessage: UnsafePointer<CChar>?,
+    _ cActionLabel: UnsafePointer<CChar>?,
+    _ cCloseLabel: UnsafePointer<CChar>?,
+    _ dismissAfter: Double,
+    _ pausesOnHover: Int32,
+    _ isPresented: Int32,
+    _ closeToken: UInt64,
+    _ actionToken: UInt64,
+    _ dismissToken: UInt64
+) -> UnsafeMutableRawPointer {
+    let view = APSKUIKitToastView(
+        message: cMessage.map { String(cString: $0) } ?? "",
+        actionLabel: cActionLabel.map { String(cString: $0) },
+        closeLabel: cCloseLabel.map { String(cString: $0) },
+        dismissAfter: dismissAfter, closeToken: closeToken, actionToken: actionToken, dismissToken: dismissToken)
+    if isPresented != 0 { view.present() }
+    return Unmanaged.passRetained(view).toOpaque()
+}
+
+@_cdecl("apsk_toast_present")
+public func apskToastPresent(_ viewPointer: UnsafeMutableRawPointer) {
+    (Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitToastView)?.present()
+}
+
+@_cdecl("apsk_toast_leave")
+public func apskToastLeave(_ viewPointer: UnsafeMutableRawPointer, _ reason: Int32) {
+    let view = Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitToastView
+    view?.leave(APSKToastExit(rawValue: reason) ?? .close)
+}
+
+// MARK: - Share button
+
+/// `UI::ShareButton` on iOS: a button with the shipped `share` icon that
+/// presents `UIActivityViewController` from itself (the popover source is
+/// the button on iPad). A completed share shows `shared_label` for
+/// `hold-success`; a canceled sheet stays at rest.
+final class APSKUIKitShareButton: UIButton {
+    let icon = APSKIconLayer(iconName: .share)
+    let restLabel: String
+    let sharedLabel: String
+    let items: [Any]
+    private(set) var phase: APSKSharePhase = .rest
+    private var restWork: DispatchWorkItem?
+
+    init(label: String, sharedLabel: String, items: [Any]) {
+        self.restLabel = label
+        self.sharedLabel = sharedLabel
+        self.items = items
+        super.init(frame: .zero)
+        var configuration = UIButton.Configuration.gray()
+        configuration.title = label
+        configuration.imagePadding = 6
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 34, bottom: 8, trailing: 14)
+        self.configuration = configuration
+        layer.addSublayer(icon)
+        addTarget(self, action: #selector(share), for: .touchUpInside)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        icon.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
+        icon.position = CGPoint(x: 22, y: bounds.midY)
+        icon.tintColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
+        icon.accentColor = UIColor.tintColor.resolvedColor(with: traitCollection).cgColor
+        CATransaction.commit()
+    }
+
+    @objc func share() {
+        guard let presenter = window?.rootViewController else { return }
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = self
+        sheet.popoverPresentationController?.sourceRect = bounds
+        sheet.completionWithItemsHandler = { [weak self] _, completed, _, _ in
+            if completed { self?.showShared() }
+        }
+        (presenter.presentedViewController ?? presenter).present(sheet, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func showShared() {
+        restWork?.cancel()
+        setPhase(.shared)
+        let work = DispatchWorkItem { [weak self] in self?.setPhase(.rest) }
+        restWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + APSKSharePhase.successHold, execute: work)
+    }
+
+    private func setPhase(_ next: APSKSharePhase) {
+        guard next != phase else { return }
+        phase = next
+        configuration?.title = next == .shared ? sharedLabel : restLabel
+    }
+}
+
+@_cdecl("apsk_make_share_button")
+public func apskMakeShareButton(
+    _ cLabel: UnsafePointer<CChar>?,
+    _ cSharedLabel: UnsafePointer<CChar>?,
+    _ cURL: UnsafePointer<CChar>?,
+    _ cText: UnsafePointer<CChar>?
+) -> UnsafeMutableRawPointer {
+    let address = cURL.map { String(cString: $0) } ?? ""
+    var items: [Any] = [URL(string: address).map { $0 as Any } ?? address as Any]
+    if let cText { items.append(String(cString: cText)) }
+    let button = APSKUIKitShareButton(label: cLabel.map { String(cString: $0) } ?? "Share",
+                                      sharedLabel: cSharedLabel.map { String(cString: $0) } ?? "Shared", items: items)
+    return Unmanaged.passRetained(button).toOpaque()
+}
+
+@_cdecl("apsk_share_button_show_shared")
+public func apskShareButtonShowShared(_ viewPointer: UnsafeMutableRawPointer) {
+    (Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitShareButton)?.showShared()
+}
+
+// MARK: - Popover trigger
+
+/// A `UI::Popover` with a `trigger_label` on iOS: a button that presents
+/// the content as a popover anchored to itself (a sheet on iPhone compact
+/// widths, as UIKit adapts it).
+final class APSKUIKitPopoverTrigger: UIButton, UIPopoverPresentationControllerDelegate {
+    let content: UIView?
+    let arrowDirection: UIPopoverArrowDirection
+    let size: CGSize?
+    let dismissToken: UInt64
+
+    init(label: String, content: UIView?, arrowDirection: UIPopoverArrowDirection, size: CGSize?, dismissToken: UInt64) {
+        self.content = content
+        self.arrowDirection = arrowDirection
+        self.size = size
+        self.dismissToken = dismissToken
+        super.init(frame: .zero)
+        configuration = .gray()
+        configuration?.title = label
+        addTarget(self, action: #selector(show), for: .touchUpInside)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc func show() {
+        guard let presenter = window?.rootViewController else { return }
+        let controller = UIViewController()
+        controller.view.backgroundColor = .clear
+        if let content {
+            content.translatesAutoresizingMaskIntoConstraints = false
+            controller.view.addSubview(content)
+            NSLayoutConstraint.activate([
+                content.leadingAnchor.constraint(equalTo: controller.view.layoutMarginsGuide.leadingAnchor),
+                content.trailingAnchor.constraint(equalTo: controller.view.layoutMarginsGuide.trailingAnchor),
+                content.topAnchor.constraint(equalTo: controller.view.layoutMarginsGuide.topAnchor),
+            ])
+        }
+        controller.modalPresentationStyle = .popover
+        controller.preferredContentSize = size ?? CGSize(width: 280, height: max(content?.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height ?? 80, 80) + 32)
+        controller.popoverPresentationController?.sourceView = self
+        controller.popoverPresentationController?.sourceRect = bounds
+        controller.popoverPresentationController?.permittedArrowDirections = arrowDirection
+        controller.popoverPresentationController?.delegate = self
+        presenter.present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        CallbackBridge.fire(token: dismissToken, value: 0)
+    }
+}
+
+@_cdecl("apsk_make_popover_trigger")
+public func apskMakePopoverTrigger(
+    _ cLabel: UnsafePointer<CChar>?,
+    _ contentPointer: UnsafeMutableRawPointer?,
+    _ arrowEdge: Int32,
+    _ width: Double,
+    _ height: Double,
+    _ dismissToken: UInt64
+) -> UnsafeMutableRawPointer {
+    let content = contentPointer.map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() }
+    // The arrow sits on the popover's edge that faces the trigger.
+    let direction: UIPopoverArrowDirection
+    switch arrowEdge {
+    case 0: direction = .down
+    case 2: direction = .right
+    case 3: direction = .left
+    default: direction = .up
+    }
+    let size = width > 0 && height > 0 ? CGSize(width: width, height: height) : nil
+    let trigger = APSKUIKitPopoverTrigger(label: cLabel.map { String(cString: $0) } ?? "", content: content,
+                                          arrowDirection: direction, size: size, dismissToken: dismissToken)
+    return Unmanaged.passRetained(trigger).toOpaque()
+}
+
+// MARK: - Tooltip
+
+/// Adds a `UIToolTipInteraction` with `text` to the view (pointer hover on
+/// iPad and Mac Catalyst; long press shows nothing extra on iPhone).
+@_cdecl("apsk_uikit_add_tooltip")
+public func apskUIKitAddTooltip(_ viewPointer: UnsafeMutableRawPointer, _ cText: UnsafePointer<CChar>?) {
+    let view = Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue()
+    guard let cText else { return }
+    if #available(iOS 15.0, *) {
+        view.addInteraction(UIToolTipInteraction(defaultToolTip: String(cString: cText)))
+    }
+}
+#endif

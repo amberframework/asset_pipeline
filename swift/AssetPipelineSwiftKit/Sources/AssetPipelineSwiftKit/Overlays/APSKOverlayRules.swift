@@ -1,0 +1,260 @@
+// APSKOverlayRules — the platform-free rules behind the accordion, the toast
+// and the share button (wave C6a): which section is open after a click, the
+// motion each move takes from the generated tokens, the toast's countdown
+// that pauses and resumes, and the share button's phases.
+//
+// The AppKit views (AppKitLeaves/) and the UIKit views (UIKitLeaves/) draw
+// these; this file imports only Foundation and QuartzCore, so the rules are
+// the same on both and the tests cover them once.
+//
+// Threading: every member is used on the main thread.
+
+import Foundation
+import QuartzCore
+
+/// The sizes the accordion and the toast share on both platforms.
+enum APSKAccordionMetrics {
+    static let headerHeight: CGFloat = 32
+    static let chevronSize: CGFloat = 14
+    static let titleInset: CGFloat = 24
+    static let contentIndent: CGFloat = 24
+    static let contentTop: CGFloat = 2
+    static let contentBottom: CGFloat = 10
+}
+
+enum APSKToastMetrics {
+    static let cornerRadius: CGFloat = 12
+    static let closeHitSize: CGFloat = 44
+    static let closeIconSize: CGFloat = 14
+    static let rise: CGFloat = 8
+    static let padding: CGFloat = 14
+    static let minHeight: CGFloat = 48
+}
+
+/// The one-open rule of `UI::Accordion#open_index_after_header_click`: a
+/// click on a closed header opens that section and closes the open one; a
+/// click on the open header closes it.
+public enum APSKAccordionRule {
+    public static func openIndex(afterClickOn index: Int, current: Int?) -> Int? {
+        index == current ? nil : index
+    }
+
+    /// The chevron's turn: 0 pointing at the trailing edge (closed), a
+    /// quarter turn pointing down (open). On macOS the layer's y axis points
+    /// up, so the quarter turn is clockwise there and the sign flips.
+    public static func chevronAngle(isOpen: Bool, yAxisPointsUp: Bool) -> CGFloat {
+        guard isOpen else { return 0 }
+        return yAxisPointsUp ? -CGFloat.pi / 2 : CGFloat.pi / 2
+    }
+}
+
+/// How one move animates: a spring, a curve over a duration, or the Reduce
+/// Motion cross-fade.
+public enum APSKOverlayMotion: Equatable {
+    case spring(APSKMotionSpring)
+    case curve(APSKMotionCurve, TimeInterval)
+    case crossFade(TimeInterval)
+
+    /// The accordion's section height and chevron move on `spring-smooth`;
+    /// under Reduce Motion the change is a 100 ms cross-fade.
+    public static func accordion(reduceMotion: Bool) -> APSKOverlayMotion {
+        reduceMotion ? .crossFade(AssetPipelineMotion.durationReducedMotion) : .spring(AssetPipelineMotion.springSmooth)
+    }
+
+    /// The toast comes in on `spring-snappy` (opacity plus an 8-point rise).
+    public static func toastEnter(reduceMotion: Bool) -> APSKOverlayMotion {
+        reduceMotion ? .crossFade(AssetPipelineMotion.durationReducedMotion) : .spring(AssetPipelineMotion.springSnappy)
+    }
+
+    /// The toast leaves on `ease-in` over `duration-fast`.
+    public static func toastExit(reduceMotion: Bool) -> APSKOverlayMotion {
+        reduceMotion
+            ? .crossFade(AssetPipelineMotion.durationReducedMotion)
+            : .curve(AssetPipelineMotion.easeIn, AssetPipelineMotion.durationFast)
+    }
+
+    /// Whether the move travels (a rise or a height change) or only fades.
+    public var moves: Bool {
+        if case .crossFade = self { return false }
+        return true
+    }
+
+    /// How long the move plays on the render server.
+    public var duration: TimeInterval {
+        switch self {
+        case .spring(let spring): return spring.makeAnimation(keyPath: "opacity").settlingDuration
+        case .curve(_, let duration): return duration
+        case .crossFade(let duration): return duration
+        }
+    }
+
+    /// One Core Animation animation for `keyPath` from `from` to `to`. The
+    /// caller sets the model value to `to` in the same transaction, so the
+    /// render server plays the motion and the main thread does no more work.
+    public func animation(keyPath: String, from: Any?, to: Any?) -> CABasicAnimation {
+        let animation: CABasicAnimation
+        switch self {
+        case .spring(let spring):
+            animation = spring.makeAnimation(keyPath: keyPath)
+        case .curve(let curve, let duration):
+            animation = CABasicAnimation(keyPath: keyPath)
+            animation.duration = duration
+            animation.timingFunction = curve.timingFunction
+        case .crossFade(let duration):
+            animation = CABasicAnimation(keyPath: keyPath)
+            animation.duration = duration
+            animation.timingFunction = AssetPipelineMotion.easeStandard.timingFunction
+        }
+        animation.fromValue = from
+        animation.toValue = to
+        animation.fillMode = .backwards
+        return animation
+    }
+}
+
+/// Why a toast left.
+public enum APSKToastExit: Int32 {
+    case close = 0
+    case action = 1
+    case timeout = 2
+}
+
+/// The toast's own countdown: one scheduled work item per countdown,
+/// cancelled when the pointer or the keyboard focus comes inside and
+/// scheduled again with the time that was left when both leave.
+public final class APSKToastCountdown {
+    /// The time a fresh countdown runs (`UI::Snackbar#dismiss_after`).
+    public let total: TimeInterval
+    /// The time left when the countdown is paused or not yet started.
+    public private(set) var remaining: TimeInterval
+    public private(set) var isRunning = false
+    private var isPointerInside = false
+    private var isFocusInside = false
+    private var startedAt: TimeInterval = 0
+    private var workItem: DispatchWorkItem?
+    private let clock: () -> TimeInterval
+    private let schedule: (TimeInterval, DispatchWorkItem) -> Void
+    private let onExpire: () -> Void
+
+    /// `clock` and `schedule` default to the monotonic clock and the main
+    /// queue; tests pass their own.
+    public init(total: TimeInterval,
+                clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+                schedule: @escaping (TimeInterval, DispatchWorkItem) -> Void = { delay, item in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+                },
+                onExpire: @escaping () -> Void) {
+        self.total = total
+        self.remaining = total
+        self.clock = clock
+        self.schedule = schedule
+        self.onExpire = onExpire
+    }
+
+    /// Whether the countdown waits for the pointer or focus to leave.
+    public var isPaused: Bool { isPointerInside || isFocusInside }
+
+    /// Starts a fresh countdown (the toast was presented).
+    public func start() {
+        cancel()
+        remaining = total
+        resumeIfFree()
+    }
+
+    public func setPointerInside(_ inside: Bool) {
+        guard inside != isPointerInside else { return }
+        isPointerInside = inside
+        inside ? pause() : resumeIfFree()
+    }
+
+    public func setFocusInside(_ inside: Bool) {
+        guard inside != isFocusInside else { return }
+        isFocusInside = inside
+        inside ? pause() : resumeIfFree()
+    }
+
+    /// Stops the countdown for good (the toast left another way).
+    public func cancel() {
+        workItem?.cancel()
+        workItem = nil
+        isRunning = false
+    }
+
+    private func pause() {
+        guard isRunning else { return }
+        remaining = max(remaining - (clock() - startedAt), 0)
+        cancel()
+    }
+
+    private func resumeIfFree() {
+        guard !isRunning, !isPaused, total > 0 else { return }
+        startedAt = clock()
+        isRunning = true
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.isRunning = false
+            self.workItem = nil
+            self.remaining = 0
+            self.onExpire()
+        }
+        workItem = item
+        schedule(remaining, item)
+    }
+}
+
+/// The share button's look: at rest, or showing `shared_label` for
+/// `hold-success` after the person picked a service. Dismissing the picker
+/// keeps it at rest with no error look.
+public enum APSKSharePhase: Equatable {
+    case rest
+    case shared
+
+    public static var successHold: TimeInterval { AssetPipelineMotion.holdSuccess }
+}
+
+/// Moves a set of layers from where they were to where a new layout put
+/// them, as additive Core Animation animations: the caller records each
+/// layer's geometry, sets the new frames once, and the render server plays
+/// the difference. Works the same in flipped and unflipped geometry because
+/// it animates only the change.
+public struct APSKLayerGeometryMove {
+    private struct Snapshot {
+        let layer: CALayer
+        let position: CGPoint
+        let size: CGSize
+    }
+
+    private var snapshots: [Snapshot] = []
+
+    public init() {}
+
+    /// Records where `layers` are now, before the new frames are set.
+    public mutating func record(_ layers: [CALayer]) {
+        snapshots = layers.map { Snapshot(layer: $0, position: $0.position, size: $0.bounds.size) }
+    }
+
+    /// Adds one additive animation per changed coordinate. Returns the
+    /// number of animations added (0 when nothing moved).
+    @discardableResult
+    public func play(_ motion: APSKOverlayMotion, key: String) -> Int {
+        var added = 0
+        for snapshot in snapshots {
+            let layer = snapshot.layer
+            let deltaY = snapshot.position.y - layer.position.y
+            if abs(deltaY) > 0.01 {
+                let move = motion.animation(keyPath: "position.y", from: deltaY, to: 0)
+                move.isAdditive = true
+                layer.add(move, forKey: "\(key).position")
+                added += 1
+            }
+            let deltaHeight = snapshot.size.height - layer.bounds.size.height
+            if abs(deltaHeight) > 0.01 {
+                let grow = motion.animation(keyPath: "bounds.size.height", from: deltaHeight, to: 0)
+                grow.isAdditive = true
+                layer.add(grow, forKey: "\(key).height")
+                added += 1
+            }
+        }
+        return added
+    }
+}
