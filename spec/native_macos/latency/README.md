@@ -319,16 +319,35 @@ under `build/latency-macos/runs/<stamp>/`.
 
 ## CI
 
-- **Gate: our Mac mini.** `scripts/check_tap_latency_for_open_branches.rb`
-  runs as a LaunchAgent in the mini's logged-in GUI session (plist beside
-  it). Every 5 minutes it runs `make test-latency-macos` for each
-  same-repository pull request and push to main that touches the native UI,
-  posts the commit status `tap-latency (m4-mini-01, our runner)`, and
-  comments both tables on the pull request. Each run goes through
+- **Gate: our Mac minis.** `scripts/check_tap_latency_for_open_branches.rb`
+  runs as a LaunchAgent in each lane host's logged-in GUI session (plist
+  beside it): m4-mini-01 and m4-mini-02. Every 5 minutes it runs `make
+  test-latency-macos` for each same-repository pull request and push to main
+  that touches the native UI, posts the commit status `tap-latency (our
+  runner)` with the host at the start of its description, and comments both
+  tables on the pull request. Each run goes through
   `cluster-pool run` on the mini reserving eight of the mini's ten cores, so no
   4-core pool job runs beside a measurement. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
+- **Two hosts, one status.** Whichever host is free takes the next commit
+  that has no fresh status: it posts a pending `claimed; starting the lane`,
+  waits 20 s, and runs the lane only if its claim is the earliest of those
+  posted within two minutes, so two hosts never run one commit. A pending
+  status counts as fresh for the pool's whole deadline plus 15 minutes. A
+  commit that has only the single-host context `tap-latency (m4-mini-01, our
+  runner)` gets that result carried over, with no second run. Each host keeps
+  its own pardon history, investigations, logs and runs in its own
+  `~/build/tap-latency-ci`, and names itself in the first line of
+  `~/build/tap-latency-ci/host_label` (no file means m4-mini-01).
+- **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
+  other host gates against `baseline.<host>.json` beside it, recorded on that
+  host with `make record-latency-baseline-macos
+  LATENCY_BASELINE=spec/native_macos/latency/baseline.<host>.json` (worst of
+  three runs, the same limits and tolerances). A commit without its own copy
+  of that file is measured against main's copy; a commit that edits
+  `baseline.json` re-baselines m4-mini-01 only and is left to m4-mini-01.
+  The comment's tables start with the baseline used.
 - **What branch code can reach.** The lane runs the branch's own Makefile,
   Ruby and probe in the console session (the display link needs it). The
   poster holds only a fine-grained token limited to this repository (the
@@ -419,7 +438,7 @@ under `build/latency-macos/runs/<stamp>/`.
 
   | Permission | Why | API calls |
   |---|---|---|
-  | Commit statuses: Read and write | read whether a commit already has this check's status, and post it | `GET /repos/{repo}/commits/{sha}/status`, `POST /repos/{repo}/statuses/{sha}` |
+  | Commit statuses: Read and write | read whether a commit already has this check's status, read the hosts' claims, and post it | `GET /repos/{repo}/commits/{sha}/status`, `GET /repos/{repo}/commits/{sha}/statuses`, `POST /repos/{repo}/statuses/{sha}` |
   | Pull requests: Read and write | list open pull requests and their changed files, and comment the tables (the issue-comments endpoint accepts Pull requests write) | `GET /repos/{repo}/pulls`, `GET /repos/{repo}/pulls/{n}/files`, `POST /repos/{repo}/issues/{n}/comments` |
   | Contents: Read-only | find the head of main, the recent main commits and the files changed since the last reported one | `GET /repos/{repo}/commits/main`, `GET /repos/{repo}/commits?sha=main`, `GET /repos/{repo}/compare/{base}...{head}` |
   | Metadata: Read-only | required by GitHub for every fine-grained token | none directly |

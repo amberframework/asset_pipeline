@@ -50,6 +50,23 @@
 #     [--work DIR] [--host LABEL]
 #     [--resume-paused-processes RUN_ID --guardian-deadline SECONDS]
 #
+# Two Macs, one status: each lane host (m4-mini-01, m4-mini-02) runs this
+# poster in its own GUI session under its own label (--host, or the first
+# line of WORK/host_label; m4-mini-01 when neither is given). Every host posts
+# the same context, `tap-latency (our runner)`, and names itself at the start
+# of each description. A host takes a commit only when it has no fresh
+# status yet: it posts a pending claim, waits CLAIM_SETTLE_SECONDS, and runs
+# the lane only if its claim is the earliest of those posted within
+# CLAIM_WINDOW_SECONDS. So two hosts never run the same commit, and whichever
+# host is free takes the next one. Pardon history, investigations, logs and
+# runs stay in each host's own WORK.
+#
+# Baselines are per host: m4-mini-01's is spec/native_macos/latency/
+# baseline.json, and every other host's is baseline.<host>.json beside it. A
+# commit without its own copy of this host's file is measured against main's
+# copy, unless it edits baseline.json, which re-baselines m4-mini-01 only;
+# such a commit is left to m4-mini-01.
+#
 # A quiet Mac: while a lane runs (from the moment cluster-pool grants it),
 # the poster pauses the GitHub Actions jobs of the runner user and the
 # aerial wallpaper, and resumes them when the lane ends, fails or is killed
@@ -64,7 +81,7 @@
 # Each pass (launchd starts one every 5 minutes; a lock keeps passes from
 # overlapping) lists the open pull requests and the head of main, skips any
 # commit that already has the status and any fork branch, and posts
-# `tap-latency (<host>, our runner)`: success at once for a commit that does
+# `tap-latency (our runner)`: success at once for a commit that does
 # not touch the native UI; otherwise pending, then `make test-latency-macos`
 # at that commit, then success or failure with the lane's verdict line (error
 # when the check itself broke; success with a note for a commit that predates
@@ -292,7 +309,18 @@ class CheckTapLatencyForOpenBranches
   # Row names come from the branch's output: only plain names are recorded.
   ROW_NAME_PATTERN = /\A[a-z0-9_]{1,64}\z/
   MAXIMUM_ROWS_PER_RUN = 200
-  STALE_PENDING_SECONDS = 2 * 3600
+  # The status every lane host posts. A commit that has only the context of
+  # the single-host days gets that result carried over, not a second run.
+  CONTEXT = "tap-latency (our runner)"
+  LEGACY_CONTEXT = "tap-latency (m4-mini-01, our runner)"
+  # The host whose baseline is baseline.json; any other host's is
+  # baseline.<host>.json beside it.
+  DEFAULT_BASELINE_HOST = "m4-mini-01"
+  LANE_BASELINE_DIR = "spec/native_macos/latency"
+  HOST_LABEL_PATTERN = /\A[a-z0-9][a-z0-9-]{0,31}\z/
+  CLAIM_TEXT = "claimed; starting the lane"
+  CLAIM_SETTLE_SECONDS = 20
+  CLAIM_WINDOW_SECONDS = 120
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
   # Files a sandboxed child must not be able to read (the pass refuses to run
   # when it can), relative to the home directory.
@@ -322,7 +350,13 @@ class CheckTapLatencyForOpenBranches
   # 2-hour wait and 45-minute limit plus ten minutes.
   LANE_DEADLINE_SECONDS = 3600
   POOLED_LANE_DEADLINE_SECONDS = (120 + 45 + 10) * 60
+  # A pending status older than this was left by a pass that died. It
+  # outlasts a pooled lane's whole deadline, so a second host never takes a
+  # commit that is still waiting in the first host's pool queue.
+  STALE_PENDING_SECONDS = POOLED_LANE_DEADLINE_SECONDS + 15 * 60
   KEYCHAIN_CANARY_SERVICE = "consulting.agentc.tap-latency-canary"
+  # Hooks, fsmonitor and credential helpers are off for every git command.
+  GIT_COMMAND = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "credential.helper="].freeze
   PREFERENCES_CANARY_DOMAIN = "consulting.agentc.tap-latency-canary"
 
   class CheckRefused < StandardError; end
@@ -330,7 +364,7 @@ class CheckTapLatencyForOpenBranches
   def initialize(argv)
     @repo = "amberframework/asset_pipeline"
     @work_dir = File.expand_path("~/build/tap-latency-ci")
-    @host_label = "m4-mini-01"
+    @host_label = nil
     OptionParser.new do |options|
       options.on("--repo OWNER/REPO") { |repo| @repo = repo }
       options.on("--work DIR") { |dir| @work_dir = File.expand_path(dir) }
@@ -338,8 +372,10 @@ class CheckTapLatencyForOpenBranches
       options.on("--resume-paused-processes RUN_ID") { |run_id| @guardian_run_id = run_id }
       options.on("--guardian-deadline SECONDS", Integer) { |seconds| @guardian_deadline_seconds = seconds }
     end.parse!(argv)
+    @host_label ||= read_host_label
+    raise ArgumentError, "host label #{@host_label.inspect} must match #{HOST_LABEL_PATTERN.inspect}" unless @host_label.match?(HOST_LABEL_PATTERN)
     @token_file = File.join(@work_dir, "secrets", "github_token")
-    @context = "tap-latency (#{@host_label}, our runner)"
+    @context = CONTEXT
     @repo_dir = File.join(@work_dir, "repo")
     @canary_dir = File.join(@work_dir, "secrets", "canary")
     @log_dir = File.join(@work_dir, "logs")
@@ -381,6 +417,12 @@ class CheckTapLatencyForOpenBranches
   end
 
   private
+
+  # WORK/host_label names the host when its plist passes no --host.
+  def read_host_label
+    path = File.join(@work_dir, "host_label")
+    File.file?(path) ? File.read(path).lines.first.to_s.strip : DEFAULT_BASELINE_HOST
+  end
 
   # The guardian of one lane run. Once it holds the pass lock, the pass that
   # started it is over, and any record is resumed. Past its deadline the
@@ -842,14 +884,51 @@ class CheckTapLatencyForOpenBranches
   end
 
   # A commit is done once it has this status, unless the only report is a
-  # pending one left by a pass that died (older than two hours). The combined
-  # status holds the latest report per context, however many contexts post.
+  # pending one left by a pass that died (older than STALE_PENDING_SECONDS).
+  # The combined status holds the latest report per context, however many
+  # contexts post. A commit whose only result is under the single-host
+  # context gets that result under this context, with no second run.
   def already_reported?(sha)
-    combined = github_get("repos/#{@repo}/commits/#{sha}/status")
-    latest = combined.fetch("statuses", []).find { |status| status["context"] == @context }
-    return false unless latest
+    list_of_statuses = github_get("repos/#{@repo}/commits/#{sha}/status").fetch("statuses", [])
+    latest = list_of_statuses.find { |status| status["context"] == @context }
+    return carry_legacy_status(sha, list_of_statuses) unless latest
     return true unless latest["state"] == "pending"
     Time.now - Time.parse(latest["updated_at"] || latest["created_at"]) < STALE_PENDING_SECONDS
+  end
+
+  def carry_legacy_status(sha, list_of_statuses)
+    legacy = list_of_statuses.find { |status| status["context"] == LEGACY_CONTEXT }
+    return false unless legacy && legacy["state"] != "pending"
+    github_post("repos/#{@repo}/statuses/#{sha}", "state" => legacy["state"], "context" => @context,
+                "description" => "#{DEFAULT_BASELINE_HOST} (carried over): #{legacy["description"]}"[0, 140])
+    log("#{sha}: carried the #{LEGACY_CONTEXT} result (#{legacy["state"]}) over to #{@context}")
+    true
+  end
+
+  # Posts a pending claim, waits for any other host's claim to land, and
+  # returns whether this host's claim is the earliest. Only claims posted
+  # within CLAIM_WINDOW_SECONDS of this one count: an older pending claim
+  # would already have made already_reported? true.
+  def claim(sha)
+    own = JSON.parse(post_status(sha, "pending", CLAIM_TEXT).body)
+    sleep CLAIM_SETTLE_SECONDS
+    list_of_statuses = github_get("repos/#{@repo}/commits/#{sha}/statuses?per_page=100")
+    won = claim_won?(list_of_statuses, own)
+    log("#{sha}: another host claimed it first; left to that host") unless won
+    won
+  end
+
+  # The earliest claim wins (GitHub's created_at, then its id).
+  def claim_won?(list_of_statuses, own)
+    own_at = Time.parse(own.fetch("created_at"))
+    claim_pattern = /\A[a-z0-9][a-z0-9-]{0,31}: #{Regexp.escape(CLAIM_TEXT)}\z/
+    list_of_claims = list_of_statuses.select do |status|
+      status["context"] == @context && status["state"] == "pending" && status["description"].to_s.match?(claim_pattern) &&
+        (Time.parse(status["created_at"]) - own_at).abs <= CLAIM_WINDOW_SECONDS
+    end
+    list_of_claims << own unless list_of_claims.any? { |status| status["id"] == own["id"] }
+    first = list_of_claims.min_by { |status| [Time.parse(status["created_at"]), status["id"].to_i] }
+    first["id"] == own["id"]
   end
 
   # A pull request's whole diff; for main, everything since the last commit
@@ -870,7 +949,7 @@ class CheckTapLatencyForOpenBranches
     commits = github_get("repos/#{@repo}/commits?sha=main&per_page=30")
     commits.drop(1).map { |commit| commit["sha"] }.find do |sha|
       combined = github_get("repos/#{@repo}/commits/#{sha}/status")
-      combined.fetch("statuses", []).any? { |status| status["context"] == @context && status["state"] != "pending" }
+      combined.fetch("statuses", []).any? { |status| [@context, LEGACY_CONTEXT].include?(status["context"]) && status["state"] != "pending" }
     end
   end
 
@@ -881,8 +960,42 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
+  # Every description starts with the host that posted it.
   def post_status(sha, state, description)
-    github_post("repos/#{@repo}/statuses/#{sha}", "state" => state, "context" => @context, "description" => description[0, 140])
+    github_post("repos/#{@repo}/statuses/#{sha}", "state" => state, "context" => @context,
+                "description" => "#{@host_label}: #{description}"[0, 140])
+  end
+
+  def host_baseline_path
+    name = @host_label == DEFAULT_BASELINE_HOST ? "baseline.json" : "baseline.#{@host_label}.json"
+    File.join(LANE_BASELINE_DIR, name)
+  end
+
+  # The baseline this host measures the commit against, as [the path for
+  # LATENCY_BASELINE (nil keeps the Makefile's own), where it came from], or
+  # nil when this host cannot measure the commit and leaves it to another.
+  def resolve_baseline(list_of_paths)
+    return [nil, "#{host_baseline_path} at this commit"] if @host_label == DEFAULT_BASELINE_HOST
+    # A Makefile without LATENCY_BASELINE always reads baseline.json, another host's.
+    return nil unless File.read(File.join(@checkout_dir, "Makefile")).include?("LATENCY_BASELINE")
+    own = File.join(@checkout_dir, host_baseline_path)
+    return [own, "#{host_baseline_path} at this commit"] if File.file?(own)
+    # A commit that re-records baseline.json re-baselines only that host.
+    return nil if (list_of_paths || []).include?(File.join(LANE_BASELINE_DIR, "baseline.json"))
+    main_sha, contents = main_baseline
+    return nil unless contents
+    copy = File.join(@lane_tmp, File.basename(host_baseline_path))
+    File.write(copy, contents)
+    [copy, "#{host_baseline_path} from main at #{main_sha[0, 12]}"]
+  end
+
+  # This host's baseline file on main, from the bare repository.
+  def main_baseline
+    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", "main", exception: true)
+    main_sha, status = Open3.capture2(*GIT_COMMAND, "-C", @repo_dir, "rev-parse", "FETCH_HEAD")
+    raise "git rev-parse FETCH_HEAD failed" unless status.success?
+    contents, status = Open3.capture2(*GIT_COMMAND, "-C", @repo_dir, "show", "#{main_sha.strip}:#{host_baseline_path}")
+    [main_sha.strip, status.success? ? contents : nil]
   end
 
   # One candidate; a failure here is reported on that commit and the pass
@@ -901,9 +1014,16 @@ class CheckTapLatencyForOpenBranches
       post_status(sha, "success", "No tap-latency lane at this commit")
       return
     end
+    @baseline_override, baseline_source = resolve_baseline(list_of_paths)
+    unless baseline_source
+      log("#{sha}: no #{host_baseline_path} this host can use; left to #{DEFAULT_BASELINE_HOST}")
+      return
+    end
+    return unless claim(sha)
     post_status(sha, "pending", "Running make test-latency-macos")
-    log("testing #{sha} (pull #{candidate[:pull_number].inspect})")
+    log("testing #{sha} (pull #{candidate[:pull_number].inspect}) against #{baseline_source}")
     state, verdict, tables, output = run_lane(sha)
+    tables = "baseline: #{baseline_source}\n#{tables}"
     gate_files = (list_of_paths || []).select do |changed|
       LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
     end
@@ -927,15 +1047,14 @@ class CheckTapLatencyForOpenBranches
   # a fresh tree of the commit with no .git. Hooks, fsmonitor and credential
   # helpers are off for every git command (the repository is public).
   def prepare_checkout(sha)
-    git = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "credential.helper="]
     unless Dir.exist?(File.join(@repo_dir, "objects"))
       FileUtils.rm_rf(@repo_dir)
-      system(*git, "clone", "--quiet", "--bare", "https://github.com/#{@repo}.git", @repo_dir, exception: true)
+      system(*GIT_COMMAND, "clone", "--quiet", "--bare", "https://github.com/#{@repo}.git", @repo_dir, exception: true)
     end
-    system(*git, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true)
+    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true)
     FileUtils.rm_rf(@checkout_dir)
     FileUtils.mkdir_p(@checkout_dir)
-    archive, status = Open3.capture2(*git, "-C", @repo_dir, "archive", "--format=tar", sha, binmode: true)
+    archive, status = Open3.capture2(*GIT_COMMAND, "-C", @repo_dir, "archive", "--format=tar", sha, binmode: true)
     raise "git archive #{sha} failed" unless status.success?
     _output, status = Open3.capture2e("/usr/bin/tar", "-x", "-C", @checkout_dir, stdin_data: archive, binmode: true)
     raise "unpacking #{sha} failed" unless status.success?
@@ -974,6 +1093,7 @@ class CheckTapLatencyForOpenBranches
     make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}",
             "make", "-C", @checkout_dir, "test-latency-macos", "LATENCY_OUT=#{@lane_output}",
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
+    make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
     pool = File.expand_path("~/.local/bin/cluster-pool")
     unless File.executable?(pool)
       @lane_deadline_seconds = LANE_DEADLINE_SECONDS
@@ -1161,7 +1281,7 @@ class CheckTapLatencyForOpenBranches
     pardon_count = tables.lines.count { |line| line.start_with?("pardoned:") }
     pardon_line = pardon_count.zero? ? "" : "\n\nSingle-event misses pardoned after a re-run: #{pardon_count} (each is listed under Measurements and gates)."
     notice = gate_files.empty? ? "" : "\n\n> [!WARNING]\n> This branch changes its own gate files (#{gate_files.join(", ")}); review those diffs before trusting the verdict."
-    body = "**#{@context}** at #{sha[0, 12]}: #{verdict}#{pardon_line}#{notice}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
+    body = "**#{@context}** on #{@host_label} at #{sha[0, 12]}: #{verdict}#{pardon_line}#{notice}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
     github_post("repos/#{@repo}/issues/#{pull_number}/comments", "body" => body)
   end
 end

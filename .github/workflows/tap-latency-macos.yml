@@ -6,11 +6,11 @@
 # rebuild row's pressed time was 1.5 s at p50 in one run and 26 s in the
 # next, against 1.9 ms on the reference mini), so its timing cannot gate.
 #
-# The timing gate runs on our own Mac mini, which has a logged-in GUI
+# The timing gate runs on our own Mac minis, which have a logged-in GUI
 # session and steady timing: scripts/check_tap_latency_for_open_branches.rb
 # runs `make test-latency-macos` for every same-repository pull request and
 # push to main that touches the native UI, and posts the commit status
-# "tap-latency (m4-mini-01, our runner)". It is a commit-status check rather
+# "tap-latency (our runner)". It is a commit-status check rather
 # than an Actions runner because this repository is public, and a
 # self-hosted runner would run workflows edited in fork pull requests.
 #
