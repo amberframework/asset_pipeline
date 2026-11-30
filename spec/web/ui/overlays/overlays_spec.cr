@@ -49,9 +49,10 @@ describe UI::Accordion do
       faq = UI::Accordion.new(group_name: "later", open_index: 1)
       faq.add_section(UI::DisclosureGroup.new("First"))
       faq.open_index.should be_nil
-      faq.open_index = 0
       faq.add_section(UI::DisclosureGroup.new("Second"))
-      faq.list_of_sections.map(&.expanded).should eq([true, false])
+      faq.add_section(UI::DisclosureGroup.new("Third"))
+      faq.open_index.should eq(1)
+      faq.list_of_sections.map(&.expanded).should eq([false, true, false])
     end
   end
 
@@ -87,7 +88,7 @@ describe UI::Accordion do
 
     it "draws the chevron from the shipped icon, hidden from assistive technology" do
       html = OverlaysSpecSupport.render(OverlaysSpecSupport.faq)
-      html.should contain(%(class="ap-icon ap-disclosure__chevron" viewBox="0 0 24 24" aria-hidden="true"))
+      html.should contain(%(class="ap-icon ap-disclosure__chevron" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"))
     end
   end
 end
@@ -190,7 +191,16 @@ describe UI::MenuButton do
     menu.add_item("Newest")
     menu.add_item("Oldest")
     menu.selected_index = 1
-    OverlaysSpecSupport.render(menu).scan(%(aria-checked="true")).size.should eq(1)
+    html = OverlaysSpecSupport.render(menu)
+    html.scan(%(aria-checked="true")).size.should eq(1)
+    html.scan(%(role="menuitemradio")).size.should eq(2)
+  end
+
+  it "closes the menu when an item is chosen" do
+    menu = UI::MenuButton.new("Actions")
+    menu.id = "actions"
+    menu.add_item("Rename")
+    OverlaysSpecSupport.render(menu).should contain(%(popovertarget="actions-menu" popovertargetaction="hide"))
   end
 
   it "writes no menu when it has no items" do
@@ -246,7 +256,7 @@ describe UI::Sheet do
     OverlaysSpecSupport.render(sheet).should contain(%( hidden=""))
     sheet.is_presented = true
     html = OverlaysSpecSupport.render(sheet)
-    html.should contain(%(class="ap-sheet" data-component="sheet" role="dialog"))
+    html.should contain(%(class="ap-sheet" data-component="sheet" role="dialog" aria-modal="true"))
     html.should_not contain(%( hidden=""))
   end
 end
@@ -276,6 +286,11 @@ describe UI::Web::InlineIcon do
     UI::Web::InlineIcon::LIST_OF_BODIES.each do |icon_name, body|
       sprite.should contain(%(<symbol id="ap-icon-#{icon_name}" viewBox="0 0 24 24">#{body}</symbol>))
     end
+  end
+
+  # Without ap-overlays.css an icon would otherwise fill its container.
+  it "gives each inline icon an intrinsic size" do
+    UI::Web::InlineIcon.svg("close", "x").to_s.should contain(%(width="20" height="20"))
   end
 end
 

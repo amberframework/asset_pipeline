@@ -36,6 +36,16 @@ contract.
   `AssetPipelineDesignSystem` with the current `AmberDesignSystem`
   compatibility alias; `public/js/ap-controls.js` loads them and adds the
   control lifecycle, the effect registry and the debug checker
+- Disclosure, overlays and toasts (wave C6a): the `UI::Accordion`,
+  `DisclosureGroup`, `Snackbar`, `Tooltip`, `MenuButton`, `Popover`,
+  `ShareButton` and `Sheet` web visits emit classes styled by
+  `public/css/ap-overlays.css` and driven by the module
+  `public/js/ap-overlays.js` (toast countdown, anchored-placement fallback,
+  share). A page that renders any of them links both:
+  `<link rel="stylesheet" href="/css/ap-overlays.css">` and
+  `<script type="module" src="/js/ap-overlays.js"></script>`, beside the
+  design tokens and `ap-controls.js`. Catalog pages:
+  `docs/web-design-system/catalog/effects/`.
 - Font delivery API for CDN and self-hosted strategies
 - Static demo generator: `crystal run examples/web_design_system_demo.cr`
 - Static no-Node demo audit: `crystal run scripts/validate_web_demo.cr`

@@ -72,7 +72,10 @@ function pauseCountdown(el, record) {
   el.setAttribute("data-ap-toast-paused", "");
 }
 
+// Resumes only a countdown that pointer or focus actually paused: a toast
+// that does not pause on hover, or one already leaving, keeps its timer.
 function resumeCountdown(el, record) {
+  if (!el.hasAttribute("data-ap-toast-paused")) return;
   if (record.pointerInside || record.focusInside) return;
   el.removeAttribute("data-ap-toast-paused");
   runCountdown(el, record);
@@ -85,7 +88,13 @@ export function showToast(el) {
   record.leaveTimer = 0;
   el.removeAttribute("data-ap-toast-state");
   el.removeAttribute("data-ap-toast-paused");
+  // A live region that appears with its text already inside is often not
+  // announced: show it empty, then put the message back in the next frame.
+  const message = el.querySelector(".ap-toast__message");
+  const text = message ? message.textContent : "";
+  if (message) message.textContent = "";
   el.hidden = false;
+  if (message) requestAnimationFrame(() => { message.textContent = text; });
   record.remainingMs = dismissAfterMs(el);
   runCountdown(el, record);
 }
@@ -99,6 +108,7 @@ export function leaveToast(el, reason = "close") {
   if (el.hidden || el.getAttribute("data-ap-toast-state") === "leaving") return;
   const record = toastRecord(el);
   clearCountdown(record);
+  el.removeAttribute("data-ap-toast-paused");
   el.setAttribute("data-ap-toast-state", "leaving");
   const tokens = motion();
   const exitMs = prefersReducedMotion() ? tokens.durationReducedMotion : tokens.durationFast;
@@ -137,8 +147,12 @@ registerEffect("toast", {
       const button = event.target instanceof Element ? event.target.closest("[data-ap-toast-leave]") : null;
       if (button && el.contains(button)) leaveToast(el, button.getAttribute("data-ap-toast-leave") || "close");
     }, options);
-    el.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") leaveToast(el, "close");
+    // Escape closes a shown toast from anywhere on the page, unless a menu,
+    // popover or dialog is open (Escape belongs to that first).
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || el.hidden) return;
+      if (document.querySelector(":popover-open, dialog[open]")) return;
+      leaveToast(el, "close");
     }, options);
     if (!el.hidden) {
       record.remainingMs = dismissAfterMs(el);
@@ -176,10 +190,12 @@ const SIDES = Object.freeze({
   "inline-end": { opposite: "inline-start", axis: "inline" },
 });
 
+// The renderer writes the preferred side as `data-ap-placement`, because a
+// browser without anchor positioning drops `position-area` while parsing,
+// and `placeFloating` overwrites it.
 function preferredSide(floating) {
-  const area = floating.style.getPropertyValue("position-area").trim() || getComputedStyle(floating).getPropertyValue("position-area").trim();
-  const first = area.split(/\s+/)[0];
-  return SIDES[first] ? first : floating.matches(".ap-menu, .ap-popover") ? "bottom" : "top";
+  const side = (floating.getAttribute("data-ap-placement") || "").trim();
+  return SIDES[side] ? side : floating.matches(".ap-menu, .ap-popover") ? "bottom" : "top";
 }
 
 function clamp(value, low, high) {
@@ -259,14 +275,30 @@ registerEffect("anchored", {
       list.add(floating.id);
       describedBy.setAttribute("aria-describedby", Array.from(list).join(" "));
     }
-    if (hasAnchorPositioning()) return;
     const controller = new AbortController();
     anchored.set(el, controller);
     const options = { signal: controller.signal };
+    if (describedBy) {
+      // Escape hides a shown tooltip until the pointer and focus leave its
+      // host (WCAG 1.4.13: dismissible without moving the pointer).
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && host.matches(":hover, :focus-within, [data-visible='true']")) host.setAttribute("data-ap-dismissed", "");
+      }, options);
+      const undismiss = () => { if (!host.matches(":hover, :focus-within")) host.removeAttribute("data-ap-dismissed"); };
+      host.addEventListener("pointerleave", () => requestAnimationFrame(undismiss), options);
+      host.addEventListener("focusout", () => requestAnimationFrame(undismiss), options);
+    }
+    if (hasAnchorPositioning()) return;
     const place = () => placeFloating(floating, anchorFor(floating, host), preferredSide(floating));
     if (floating.hasAttribute("popover")) {
+      // Hidden until placed, so no frame paints it at the browser's own spot.
+      floating.addEventListener("beforetoggle", (event) => {
+        if (event.newState === "open") floating.style.visibility = "hidden";
+      }, options);
       floating.addEventListener("toggle", (event) => {
-        if (event.newState === "open") place();
+        if (event.newState !== "open") return;
+        place();
+        floating.style.removeProperty("visibility");
       }, options);
       if (floating.matches(":popover-open")) place();
     } else {
@@ -317,13 +349,23 @@ async function share(el, run) {
   if (run.restTimer) clearTimeout(run.restTimer);
   setShareState(el, "busy", run.restLabel);
   const canShare = typeof navigator.share === "function" && (typeof navigator.canShare !== "function" || navigator.canShare(data));
+  const copyLink = async () => {
+    await navigator.clipboard.writeText(url);
+    setShareState(el, "success", el.getAttribute("data-ap-share-copied-label") || run.restLabel);
+  };
   try {
     if (canShare) {
-      await navigator.share(data);
-      setShareState(el, "success", el.getAttribute("data-ap-share-shared-label") || run.restLabel);
+      try {
+        await navigator.share(data);
+        setShareState(el, "success", el.getAttribute("data-ap-share-shared-label") || run.restLabel);
+      } catch (error) {
+        // Sharing blocked here (a frame without the web-share permission,
+        // or data the sheet refuses): copy the link instead.
+        if (!error || (error.name !== "NotAllowedError" && error.name !== "TypeError")) throw error;
+        await copyLink();
+      }
     } else {
-      await navigator.clipboard.writeText(url);
-      setShareState(el, "success", el.getAttribute("data-ap-share-copied-label") || run.restLabel);
+      await copyLink();
     }
     restAfterHold(el, run);
   } catch (error) {
@@ -355,6 +397,23 @@ registerEffect("share", {
     shareRuns.delete(el);
   },
 });
+
+// ---------------------------------------------------------------------------
+// Accordion: browsers that ignore <details name> (before Firefox 130 and
+// Safari 17.2) get the one-open rule from here.
+// ---------------------------------------------------------------------------
+
+if (typeof HTMLDetailsElement !== "undefined" && !("name" in HTMLDetailsElement.prototype)) {
+  document.addEventListener("toggle", (event) => {
+    const opened = event.target;
+    if (!(opened instanceof HTMLDetailsElement) || !opened.open) return;
+    const group = opened.getAttribute("name");
+    if (!group) return;
+    document.querySelectorAll(`details[name="${CSS.escape(group)}"][open]`).forEach((other) => {
+      if (other !== opened) other.open = false;
+    });
+  }, true);
+}
 
 const api = Object.freeze({ showToast, leaveToast, placeFloating, hasAnchorPositioning });
 globalThis.APOverlays = api;

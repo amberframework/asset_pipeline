@@ -132,8 +132,10 @@
 .ap-toast {
   position: fixed;
   inset-block-end: var(--ap-space-4);
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  /* centered in both writing directions */
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: fit-content;
   z-index: 950;
   display: flex;
   align-items: center;
@@ -280,6 +282,14 @@
   transition:
     opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out) var(--ap-tooltip-delay, 500ms),
     visibility 0s linear var(--ap-tooltip-delay, 500ms);
+}
+
+/* Escape dismisses a tooltip until the pointer or focus leaves its host
+   (WCAG 1.4.13); ap-overlays.js sets and clears the attribute. */
+.ap-tooltip-host[data-ap-dismissed] > .ap-tooltip {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
 }
 
 /* --------------------------------------------------- menus and popovers */
@@ -578,6 +588,21 @@
   .ap-disclosure__chevron,
   .ap-menu-trigger__chevron {
     transition: rotate 0ms;
+  }
+
+  .ap-tooltip {
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard),
+      visibility 0s linear var(--ap-motion-duration-reduced-motion);
+  }
+
+  /* the delay before it shows is kept; only the fade shortens */
+  .ap-tooltip-host:hover > .ap-tooltip,
+  .ap-tooltip-host:focus-within > .ap-tooltip,
+  .ap-tooltip-host[data-visible="true"] > .ap-tooltip {
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard) var(--ap-tooltip-delay, 500ms),
+      visibility 0s linear var(--ap-tooltip-delay, 500ms);
   }
 
   .ap-toast,

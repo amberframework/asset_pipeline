@@ -154,6 +154,65 @@ module OverlayPagesProbe
         return { ...result, corner, what: host.getAttribute("data-component") + " " + (host.textContent || "").trim().slice(0, 24) };
       }
 
+      // Script fallback only: each overlay in the page's own demos (where its
+      // preferred side has room) opens on the side the renderer asked for,
+      // on the first opening and again on the second (re-placement).
+      async function sides() {
+        const physical = { top: "top", bottom: "bottom", "inline-start": "left", "inline-end": "right" };
+        const out = [];
+        const hosts = Array.from(document.querySelectorAll(".ap-tooltip-host, .ap-menu-host")).filter((h) => !h.closest(".edge, .edge-stage"));
+        for (const host of hosts) {
+          const tooltip = host.matches(".ap-tooltip-host");
+          const floating = tooltip ? host.querySelector(":scope > .ap-tooltip") : document.getElementById(host.querySelector(".ap-menu-trigger").getAttribute("popovertarget"));
+          for (const pass of [1, 2]) {
+            host.scrollIntoView({ block: "center" });
+            await nextFrame();
+            if (tooltip) { host.setAttribute("data-visible", "true"); host.dispatchEvent(new PointerEvent("pointerenter")); } else floating.showPopover();
+            await wait(200);
+            const wanted = physical[floating.getAttribute("data-ap-placement")] || "";
+            const placed = floating.getAttribute("data-ap-placed") || "";
+            out.push({ what: (host.textContent || "").trim().slice(0, 24), pass, wanted, placed, matches: wanted !== "" && wanted === placed });
+            if (tooltip) host.removeAttribute("data-visible"); else floating.hidePopover();
+            await wait(250);
+          }
+        }
+        return out;
+      }
+
+      // Plays one page's motions for the main-thread trace, with no probe
+      // sampling while they run. Each motion is bracketed by the marks
+      // c6a-motion-start and c6a-motion-end; only the frames inside those
+      // marks count toward the gate.
+      async function motions(kind) {
+        let count = 0;
+        const play = async (trigger, ms) => {
+          performance.mark("c6a-motion-start");
+          trigger();
+          await wait(ms);
+          performance.mark("c6a-motion-end");
+          count += 1;
+          await wait(120);
+        };
+        if (kind === "accordion") {
+          const sections = Array.from(document.querySelectorAll("#faq > details"));
+          for (let i = 0; i < 6; i++) await play(() => sections[(i + 1) % sections.length].querySelector("summary").click(), 900);
+        } else if (kind === "menu") {
+          const menuEl = document.getElementById("actions-menu");
+          for (let i = 0; i < 4; i++) {
+            await play(() => menuEl.showPopover(), 700);
+            await play(() => menuEl.hidePopover(), 450);
+          }
+        } else if (kind === "toast") {
+          const { showToast } = await import("../../../../public/js/ap-overlays.js");
+          const el = document.getElementById("toast-live");
+          for (let i = 0; i < 5; i++) {
+            await play(() => showToast(el), 600);
+            await play(() => el.querySelector(".ap-toast__close").click(), 300);
+          }
+        }
+        return count;
+      }
+
       async function placements() {
         const hosts = Array.from(document.querySelectorAll(".ap-tooltip-host, .ap-menu-host")).filter((h) => !h.closest(".edge"));
         const out = [];
@@ -333,7 +392,7 @@ module OverlayPagesProbe
       }
 
       window.__c6a = {
-        nextFrame, wait, placements, accordion, toast, menu, share, look, running, settle, inside,
+        nextFrame, wait, motions, placements, sides, accordion, toast, menu, share, look, running, settle, inside,
         eventEntries, loaf,
         inp() { const ids = new Map(); for (const e of eventEntries) if (e.interactionId) ids.set(e.interactionId, Math.max(ids.get(e.interactionId) || 0, e.duration)); return Math.max(0, ...ids.values()); },
         computed(selector, property, pseudo = null) { const el = document.querySelector(selector); return el ? getComputedStyle(el, pseudo).getPropertyValue(property) : ""; },
@@ -366,6 +425,19 @@ module OverlayPagesProbe
     getter args : TraceArguments? = nil
   end
 
+  # The answer to Page.addScriptToEvaluateOnNewDocument.
+  struct AddScriptAnswer
+    include JSON::Serializable
+
+    struct Result
+      include JSON::Serializable
+
+      getter identifier : String = ""
+    end
+
+    getter result : Result = Result.from_json(%({}))
+  end
+
   struct TracingChunk
     include JSON::Serializable
 
@@ -391,6 +463,16 @@ module OverlayPagesProbe
       getter viewport : Array(Int32) = [] of Int32
       getter corner : String = ""
       getter what : String = ""
+    end
+
+    struct Side
+      include JSON::Serializable
+
+      getter what : String = ""
+      getter pass : Int32 = 0
+      getter wanted : String = ""
+      getter placed : String = ""
+      getter? matches : Bool = false
     end
 
     struct Accordion
@@ -460,6 +542,9 @@ module OverlayPagesProbe
     property placement_samples : Int32 = 0
     property placements_outside : Int32 = -1
     property list_of_placements_outside : Array(String) = [] of String
+    property fallback_side_samples : Int32 = 0
+    property fallback_side_mismatches : Int32 = -1
+    property list_of_fallback_side_mismatches : Array(String) = [] of String
     property accordion_height_error_frames : Float64 = -1.0
     property accordion_chevron_error_frames : Float64 = -1.0
     property toast_exit_error_ms : Float64 = -1.0
@@ -580,7 +665,7 @@ module OverlayPagesProbe
 
   # Drives the pages and collects every measurement.
   class Run
-    TRACE_CATEGORIES = ["toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline"]
+    TRACE_CATEGORIES = ["toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline", "blink.user_timing"]
 
     # The controls whose hover and press looks must change in the next
     # frame, by page.
@@ -604,12 +689,10 @@ module OverlayPagesProbe
       @result.motion_tokens = evaluate_as(Hash(String, Float64), "APControls.motion()")
       @result.frame_interval_ms = measure_frame_interval
       check_placement
-      start_trace
       measure_accordion
       measure_menu
       measure_toast
-      main_thread = stop_trace
-      @result.main_thread = main_thread
+      @result.main_thread = trace_motions
       check_share
       measure_inputs
       check_reduced_motion
@@ -646,7 +729,9 @@ module OverlayPagesProbe
     private def force_anchor_fallback(on : Bool) : Nil
       if on
         answer = @devtools.call("Page.addScriptToEvaluateOnNewDocument", {source: FORCE_FALLBACK_SCRIPT}.to_json)
-        @fallback_script_id = answer["result"]["identifier"].as_s
+        script_id = AddScriptAnswer.from_json(answer.to_json).result.identifier
+        raise "Page.addScriptToEvaluateOnNewDocument returned no identifier" if script_id.empty?
+        @fallback_script_id = script_id
       elsif script_id = @fallback_script_id
         @devtools.call("Page.removeScriptToEvaluateOnNewDocument", {identifier: script_id}.to_json)
         @fallback_script_id = nil
@@ -702,9 +787,24 @@ module OverlayPagesProbe
           end
         end
       end
-      force_anchor_fallback(false)
       set_viewport(1280, 900)
+      force_anchor_fallback(true)
+      mismatches = [] of String
+      side_samples = 0
+      {"64-menu-stagger", "04-anchored-tooltip"}.each do |slug|
+        load_page(slug, reduced_motion: false)
+        list_of_sides = evaluate_as(Array(PageValues::Side), "window.__c6a.sides()")
+        side_samples += list_of_sides.size
+        list_of_sides.reject(&.matches?).each do |side|
+          mismatches << "#{slug} #{side.what} pass #{side.pass}: wanted #{side.wanted.inspect}, placed #{side.placed.inspect}"
+        end
+      end
+      @result.fallback_side_samples = side_samples
+      @result.fallback_side_mismatches = mismatches.size
+      @result.list_of_fallback_side_mismatches = mismatches
+      force_anchor_fallback(false)
       @result.placement_samples = samples
+
       @result.placements_outside = outside.size
       @result.list_of_placements_outside = outside
     end
@@ -855,10 +955,32 @@ module OverlayPagesProbe
       @devtools.call("Tracing.start", {transferMode: "ReportEvents", traceConfig: {includedCategories: TRACE_CATEGORIES}}.to_json)
     end
 
-    # Sums the renderer main thread's top-level task time in each 16.7 ms
-    # frame bin of the traced window, and counts long animation frames.
-    private def stop_trace : MainThreadCost
-      @result.long_animation_frames = evaluate_as(Int32, "window.__c6a.loaf.length")
+    # The three motion pages, each traced on its own while window.__c6a
+    # .motions plays its motions, with no probe sampling in the page.
+    LIST_OF_MOTION_PAGES = {"48-exclusive-accordion" => "accordion", "64-menu-stagger" => "menu", "80-toast-close" => "toast"}
+
+    private def trace_motions : MainThreadCost
+      list_of_frame_ms = [] of Float64
+      long_animation_frames = 0
+      LIST_OF_MOTION_PAGES.each do |slug, kind|
+        load_page(slug, reduced_motion: false)
+        start_trace
+        played = evaluate_as(Int32, "window.__c6a.motions(#{kind.to_json})")
+        raise "the #{kind} page played no motions" if played.zero?
+        long_animation_frames += evaluate_as(Int32, "window.__c6a.loaf.length")
+        list_of_frame_ms.concat(stop_trace_frames)
+      end
+      @result.long_animation_frames = long_animation_frames
+      raise "the trace has no frames inside a motion" if list_of_frame_ms.empty?
+      sorted = list_of_frame_ms.sort
+      p95 = sorted[((sorted.size - 1) * 0.95).round.to_i]
+      MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), sorted.count { |ms| ms > 16.0 })
+    end
+
+    # Ends the trace and returns the renderer main thread's top-level task
+    # time in each 16.7 ms frame bin inside a motion window (from a
+    # c6a-motion-start mark to the next c6a-motion-end mark).
+    private def stop_trace_frames : Array(Float64)
       @devtools.call("Tracing.end")
       @devtools.wait_for_event("Tracing.tracingComplete", 60.seconds)
       events = @devtools.take_events("Tracing.dataCollected").flat_map do |message|
@@ -867,24 +989,34 @@ module OverlayPagesProbe
       main = events.find { |event| event.phase == "M" && event.event_name == "thread_name" && event.args.try(&.thread_name) == "CrRendererMain" }
       raise "the trace has no renderer main thread" unless main
       tasks = events.select { |event| event.pid == main.pid && event.tid == main.tid && event.phase == "X" && event.event_name == "RunTask" }
-      raise "the trace has no main-thread tasks" if tasks.empty?
-      first = tasks.min_of(&.timestamp_us)
-      last = tasks.max_of { |task| task.timestamp_us + task.duration_us }
-      bins = Array.new(((last - first) / FRAME_MICROSECONDS).ceil.to_i + 1, 0.0)
-      tasks.each do |task|
-        start = task.timestamp_us
-        finish = task.timestamp_us + task.duration_us
-        index = ((start - first) / FRAME_MICROSECONDS).to_i
-        while start < finish && index < bins.size
-          bin_end = first + (index + 1) * FRAME_MICROSECONDS
-          bins[index] += Math.min(finish, bin_end) - start
-          start = bin_end
-          index += 1
+      marks = events.select { |event| event.pid == main.pid && event.event_name.starts_with?("c6a-motion-") }.sort_by!(&.timestamp_us)
+      list_of_windows = [] of Tuple(Float64, Float64)
+      opened_at = nil
+      marks.each do |mark|
+        if mark.event_name == "c6a-motion-start"
+          opened_at = mark.timestamp_us
+        elsif (started = opened_at) && mark.event_name == "c6a-motion-end"
+          list_of_windows << {started, mark.timestamp_us}
+          opened_at = nil
         end
       end
-      sorted = bins.map { |microseconds| microseconds / 1000.0 }.sort!
-      p95 = sorted[((sorted.size - 1) * 0.95).round.to_i]
-      MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), sorted.count { |ms| ms > 16.0 })
+      raise "the trace has no motion marks (blink.user_timing)" if list_of_windows.empty?
+      list_of_windows.flat_map do |(window_start, window_end)|
+        bins = Array.new(((window_end - window_start) / FRAME_MICROSECONDS).ceil.to_i, 0.0)
+        tasks.each do |task|
+          start = Math.max(task.timestamp_us, window_start)
+          finish = Math.min(task.timestamp_us + task.duration_us, window_end)
+          next unless start < finish
+          index = ((start - window_start) / FRAME_MICROSECONDS).to_i
+          while start < finish && index < bins.size
+            bin_end = window_start + (index + 1) * FRAME_MICROSECONDS
+            bins[index] += Math.min(finish, bin_end) - start
+            start = bin_end
+            index += 1
+          end
+        end
+        bins.map { |microseconds| microseconds / 1000.0 }
+      end
     end
   end
 

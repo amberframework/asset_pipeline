@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Disclosure, overlays and toasts (wave C6a).** New `UI::Accordion` (one
+  section open at a time), `UI::ShareButton` and the
+  `UI::Effects::StateCursor` effect; `UI::Snackbar` gains an X close button,
+  `dismiss_after` (paused on hover and focus) and an exit motion;
+  `Popover#trigger_label` renders a trigger that opens it. On the web,
+  tooltips, menus and popovers are anchored with CSS anchor positioning and
+  stay inside the window (`ap-overlays.js` places them where anchor
+  positioning is missing). Native AppKit and UIKit views for each.
+  **Breaking for web pages:** the Sheet, Popover, Snackbar, MenuButton,
+  Tooltip and DisclosureGroup web visits no longer write inline styles; they
+  emit classes styled by `public/css/ap-overlays.css` and behavior from
+  `public/js/ap-overlays.js`. Link both on any page that renders them (see
+  `docs/web-design-system/README.md`).
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** On macOS and iOS an effect on a control is sent each
   state change (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`):

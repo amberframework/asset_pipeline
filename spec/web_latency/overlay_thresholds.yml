@@ -11,6 +11,12 @@ gates:
     min: 100
   - metric: placements_outside
     max: 0
+  # The script fallback opens each demo overlay on the side the renderer
+  # asked for (data-ap-placement), on the first and the second opening.
+  - metric: fallback_side_samples
+    min: 10
+  - metric: fallback_side_mismatches
+    max: 0
   # Motion runs its token's length, median of the samples, in frames of the
   # measured interval (transition events land on frame boundaries, so one
   # frame of error is built in; 0.05 covers timestamp clamping).
@@ -59,7 +65,12 @@ gates:
   - metric: input_changed_in_next_frame_percent
     min: 100
   # While the accordion, menu and toast move: no long frames, and
-  # main-thread work per frame inside the 4 ms effect gate at p95.
+  # main-thread work per frame inside the 4 ms effect gate at p95. Only the
+  # frames between each motion's c6a-motion-start and c6a-motion-end marks
+  # count (6 accordion moves, 8 menu opens and closes, 10 toast enters and
+  # exits), with no probe sampling in the page while they run.
+  - metric: main_thread.frames
+    min: 600
   - metric: long_animation_frames
     max: 0
   - metric: main_thread.frames_over_16ms

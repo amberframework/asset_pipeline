@@ -42,8 +42,13 @@ module UI
     # The sections, in order.
     getter list_of_sections : Array(DisclosureGroup) = [] of DisclosureGroup
 
-    # The index of the open section, or nil when every section is closed.
-    getter open_index : Int32?
+    # The index of the open section, or nil when every section is closed. An
+    # index given to `new` before its section is added reads nil until that
+    # section arrives, and then opens it.
+    def open_index : Int32?
+      index = @open_index
+      index if index && index < @list_of_sections.size
+    end
 
     # Called with the new open index (nil when the person closes the open
     # section) after a click on a header. Native renderers call it from the
@@ -85,7 +90,7 @@ module UI
     # section, or nil when it was already open. Native renderers and specs
     # use it so the rule lives in one place.
     def open_index_after_header_click(index : Int32) : Int32?
-      index == @open_index ? nil : index
+      index == open_index ? nil : index
     end
 
     # The sections stacked in a `UI::VStack`, for renderers with no visit of
@@ -104,9 +109,6 @@ module UI
 
     private def sync_sections : Nil
       opening = @open_index
-      if opening && opening >= @list_of_sections.size
-        opening = @open_index = nil
-      end
       @list_of_sections.each_with_index do |section, index|
         section.group_name = @group_name
         section.expanded = index == opening

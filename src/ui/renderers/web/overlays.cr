@@ -35,7 +35,7 @@ module UI
       # hidden from assistive technology, with *class_name* added.
       def self.svg(icon_name : String, class_name : String) : Components::Elements::RawHTML
         body = LIST_OF_BODIES[icon_name]
-        Components::Elements::RawHTML.new(%(<svg class="ap-icon #{class_name}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">#{body}</svg>))
+        Components::Elements::RawHTML.new(%(<svg class="ap-icon #{class_name}" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">#{body}</svg>))
       end
     end
 
@@ -52,7 +52,7 @@ module UI
 
       # Accordion -> a group of `<details>` sharing one `name`, so the
       # browser keeps one section open with no script.
-      def visit(view : UI::Accordion)
+      def visit(view : UI::Accordion) : Nil
         el = Components::Elements::Div.new
         el.add_class("ap-accordion")
         el.set_attribute("data-component", "accordion")
@@ -71,7 +71,7 @@ module UI
       # content block. The content is always written, closed or open, so the
       # section can open in the browser; its height moves on `spring-smooth`
       # through `::details-content` (ap-overlays.css).
-      def visit(view : UI::DisclosureGroup)
+      def visit(view : UI::DisclosureGroup) : Nil
         details = Components::Elements::Details.new
         details.add_class("ap-disclosure")
         details.set_attribute("data-component", "disclosure")
@@ -106,7 +106,7 @@ module UI
       # Snackbar -> a toast: the message, the optional action and the X
       # close button. ap-overlays.js runs the countdown (paused on hover and
       # focus) and plays the exit; the toast is `hidden` until presented.
-      def visit(view : UI::Snackbar)
+      def visit(view : UI::Snackbar) : Nil
         el = Components::Elements::Div.new
         el.add_class("ap-toast")
         el.set_attribute("data-component", "toast")
@@ -153,7 +153,7 @@ module UI
       # Tooltip -> the content plus a `role="tooltip"` bubble anchored to it
       # with CSS anchor positioning. The bubble shows on hover and on focus
       # inside the content, after `delay`, and flips to the side that fits.
-      def visit(view : UI::Tooltip)
+      def visit(view : UI::Tooltip) : Nil
         el = Components::Elements::Span.new
         el.add_class("ap-tooltip-host")
         el.set_attribute("data-component", "tooltip")
@@ -170,6 +170,7 @@ module UI
         bubble.set_attribute("role", "tooltip")
         bubble.set_attribute("data-ap-floating", "")
         bubble.add_style("position-area: #{placement_for(view.position)}")
+        bubble.set_attribute("data-ap-placement", placement_for(view.position))
         bubble << view.text
         el.add_child(bubble)
         apply_common_styles(el, view)
@@ -180,7 +181,7 @@ module UI
       # The browser draws the menu in the top layer, flipped to the side that
       # fits and capped to the window, so it never spills out of view; its
       # items come in one after another (`stagger-step`) and leave in reverse.
-      def visit(view : UI::MenuButton)
+      def visit(view : UI::MenuButton) : Nil
         el = Components::Elements::Div.new
         el.add_class("ap-menu-host")
         el.set_attribute("data-component", "menu-button")
@@ -206,15 +207,22 @@ module UI
           menu.set_attribute("role", "menu")
           menu.set_attribute("data-ap-effect", "anchored")
           menu.set_attribute("data-ap-floating", "")
+          menu.set_attribute("data-ap-placement", LIST_OF_PLACEMENTS[:bottom])
           menu.add_style("--ap-stagger-count: #{view.items.size}")
           view.items.each_with_index do |item, index|
             item_el = Components::Elements::Button.new(type: "button")
             item_el.add_class("ap-menu__item")
-            item_el.set_attribute("role", "menuitem")
-            item_el.set_attribute("data-ap-destructive", "") if item.is_destructive
-            if !view.is_pull_down && index == view.selected_index
-              item_el.set_attribute("aria-checked", "true")
+            # Choosing an item closes the menu. A pop-up menu picks one
+            # value, so its items are radio items that carry aria-checked.
+            item_el.set_attribute("popovertarget", menu_id)
+            item_el.set_attribute("popovertargetaction", "hide")
+            if view.is_pull_down
+              item_el.set_attribute("role", "menuitem")
+            else
+              item_el.set_attribute("role", "menuitemradio")
+              item_el.set_attribute("aria-checked", (index == view.selected_index).to_s)
             end
+            item_el.set_attribute("data-ap-destructive", "") if item.is_destructive
             item_el.add_style("--ap-stagger-index: #{index}")
             item_el << item.label
             menu.add_child(item_el)
@@ -228,7 +236,7 @@ module UI
 
       # Popover -> with a `trigger_label`, a button that opens the popover
       # anchored to it (as the menu); without one, the surface on its own.
-      def visit(view : UI::Popover)
+      def visit(view : UI::Popover) : Nil
         surface = Components::Elements::Div.new
         surface.add_class("ap-popover")
         surface.set_attribute("data-component", "popover")
@@ -258,6 +266,7 @@ module UI
         surface.set_attribute("data-ap-effect", "anchored")
         surface.set_attribute("data-ap-floating", "")
         surface.add_style("position-area: #{placement_for(arrow_side(view.arrow_edge))}")
+        surface.set_attribute("data-ap-placement", placement_for(arrow_side(view.arrow_edge)))
 
         host = Components::Elements::Div.new
         host.add_class("ap-menu-host")
@@ -275,7 +284,7 @@ module UI
 
       # ShareButton -> a button that calls the Web Share API, or copies the
       # link where the browser has no share sheet (ap-overlays.js).
-      def visit(view : UI::ShareButton)
+      def visit(view : UI::ShareButton) : Nil
         el = Components::Elements::Button.new(type: "button")
         el.add_class("ap-share-button")
         el.set_attribute("data-component", "share-button")
@@ -303,11 +312,12 @@ module UI
       # Sheet -> a panel along the bottom edge that rises in on
       # `spring-smooth` when presented (ap-overlays.css), with the drag
       # indicator and the content.
-      def visit(view : UI::Sheet)
+      def visit(view : UI::Sheet) : Nil
         el = Components::Elements::Div.new
         el.add_class("ap-sheet")
         el.set_attribute("data-component", "sheet")
         el.set_attribute("role", "dialog")
+        el.set_attribute("aria-modal", "true")
         if view.is_presented
           case view.selected_detent
           when :small  then el.add_style("max-height: 25vh")
