@@ -18,6 +18,7 @@
 require "http/server"
 require "option_parser"
 require "../../scripts/cdp_probes/devtools"
+require "./value_motion_pages_probe"
 
 module WebLatencyProbe
   REPO_ROOT    = File.expand_path("../..", __DIR__)
@@ -34,7 +35,7 @@ module WebLatencyProbe
 
   # The only folders the server reads, so the page can load its tokens and
   # module but nothing else in the repo.
-  LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/", "/public/js/", "/src/ui/design_tokens/dist/"]
+  LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/", "/public/js/", "/public/css/", "/src/ui/design_tokens/dist/"]
 
   # One frame at 60 Hz, the bin the per-frame main-thread time is summed in.
   FRAME_MICROSECONDS = 16_667.0
@@ -421,6 +422,7 @@ module WebLatencyProbe
       @result.reduced_motion_tokens = motion_tokens
       measure_reduced_motion_lifecycle
       check_input_gate_on_unstyled_page
+      measure_value_motion_pages
       @result
     end
 

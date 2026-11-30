@@ -81,6 +81,7 @@ final class APSKDrawnCheckbox: NSButton {
         markLayer.actions?["lineWidth"] = NSNull()
         boxLayer.addSublayer(markLayer)
         layer?.addSublayer(boxLayer)
+        applyTitleColor()
         applyLook(fading: false)
     }
 
@@ -146,7 +147,28 @@ final class APSKDrawnCheckbox: NSButton {
     }
 
     override var isEnabled: Bool {
-        didSet { applyLook(fading: true) }
+        didSet {
+            applyTitleColor()
+            applyLook(fading: true)
+        }
+    }
+
+    override var title: String {
+        didSet { applyTitleColor() }
+    }
+
+    /// The title in the label color (the disabled text color when
+    /// disabled), as a system checkbox draws it: with a custom box image
+    /// AppKit would otherwise draw the title dimmed.
+    private var isColoringTitle = false
+
+    private func applyTitleColor() {
+        guard !isColoringTitle else { return }
+        isColoringTitle = true
+        defer { isColoringTitle = false }
+        let color: NSColor = isEnabled ? .labelColor : .disabledControlTextColor
+        let font = self.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: color, .font: font])
     }
 
     // MARK: - Hover and press

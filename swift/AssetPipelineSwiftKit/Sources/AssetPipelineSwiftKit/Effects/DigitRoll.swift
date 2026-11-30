@@ -524,3 +524,12 @@ public func apskEffectDigitRollAttach(
         spring: APSKEffectSpring.motionSpring(response: response, dampingFraction: dampingFraction))
     APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: layer)
 }
+
+/// Forces Reduce Motion on (1) or off (0) for every effect and drawn
+/// control, or hands it back to the system setting (-1). The value motion
+/// capture tool and probes use it to record the Reduce Motion forms. Main
+/// thread only.
+@_cdecl("apsk_value_motion_override_reduce_motion")
+public func apskValueMotionOverrideReduceMotion(_ setting: Int32) {
+    APSKEffectEnvironment.reduceMotionOverride = setting < 0 ? nil : setting != 0
+}

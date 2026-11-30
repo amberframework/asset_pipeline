@@ -821,6 +821,15 @@ function renderRoll(el, state, text) {
   state.writing = false;
 }
 
+// Changes the roll's own nodes without the observer taking them for a new
+// text set by the page.
+function quietly(state, change) {
+  state.writing = true;
+  change();
+  state.observer.takeRecords();
+  state.writing = false;
+}
+
 function animateGlyph(glyph, keyframes, reduced, tokens) {
   const easing = reduced
     ? "linear"
@@ -887,7 +896,8 @@ export function rollText(el, text, { upward = null, side = 0 } = {}) {
     animateGlyph(glyph, enter, reduced, tokens);
     if (outgoing && outgoing.textContent !== "") {
       outgoing.setAttribute("data-ap-roll-leaving", "");
-      animateGlyph(outgoing, exit, reduced, tokens).finished.then(() => outgoing.remove(), () => outgoing.remove());
+      const drop = () => quietly(state, () => outgoing.remove());
+      animateGlyph(outgoing, exit, reduced, tokens).finished.then(drop, drop);
     } else if (outgoing) {
       outgoing.remove();
     }
@@ -899,7 +909,8 @@ export function rollText(el, text, { upward = null, side = 0 } = {}) {
     const glyph = slot.lastElementChild;
     slot.setAttribute("data-ap-roll-closing", "");
     if (glyph) {
-      animateGlyph(glyph, exit, reduced, tokens).finished.then(() => slot.remove(), () => slot.remove());
+      const close = () => quietly(state, () => slot.remove());
+      animateGlyph(glyph, exit, reduced, tokens).finished.then(close, close);
     } else {
       slot.remove();
     }
