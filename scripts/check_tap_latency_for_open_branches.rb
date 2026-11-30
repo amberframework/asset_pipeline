@@ -611,7 +611,8 @@ class CheckTapLatencyForOpenBranches
   end
 
   # Pauses outside work from the moment the lane starts, and whatever starts
-  # beside it later. The first pause starts the guardian.
+  # beside it later. The first pause starts the guardian, which waits for the
+  # pass lock: a lane runs only inside perform, which holds it.
   def keep_the_mac_quiet(list_of_rows)
     return if @quiet_closed
     return unless @quiet_started || lane_started?(list_of_rows)
