@@ -453,7 +453,8 @@ final class APSKUIKitPopoverTrigger: UIButton, UIPopoverPresentationControllerDe
         controller.preferredContentSize = size ?? CGSize(width: 280, height: max(content?.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height ?? 80, 80) + 32)
         controller.popoverPresentationController?.sourceView = self
         controller.popoverPresentationController?.sourceRect = bounds
-        controller.popoverPresentationController?.permittedArrowDirections = arrowDirection
+        controller.popoverPresentationController?.permittedArrowDirections =
+            apskUIKitArrowDirection(arrowDirection, rightToLeft: effectiveUserInterfaceLayoutDirection == .rightToLeft)
         controller.popoverPresentationController?.delegate = self
         presenter.present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
     }
@@ -479,6 +480,15 @@ func apskUIKitArrowDirection(_ raw: Int32) -> UIPopoverArrowDirection {
     case .left: return .left
     case .right: return .right
     }
+}
+
+/// The arrow for the trigger's layout direction: leading and trailing are
+/// logical (as on the web), so `.left` and `.right` swap in right-to-left.
+func apskUIKitArrowDirection(_ direction: UIPopoverArrowDirection, rightToLeft: Bool) -> UIPopoverArrowDirection {
+    guard rightToLeft else { return direction }
+    if direction == .left { return .right }
+    if direction == .right { return .left }
+    return direction
 }
 
 @_cdecl("apsk_make_popover_trigger")

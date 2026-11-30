@@ -470,6 +470,25 @@ final class OverlaysTests: XCTestCase {
         }
     }
 
+    /// In a right-to-left layout leading and trailing swap physical sides,
+    /// as `position-area: inline-start / inline-end` does on the web.
+    func testPopoverSidesMirrorInRightToLeft() {
+        // (arrow_edge, macOS edge in RTL, iOS arrow in RTL)
+        let table: [(Int32, NSRectEdge, APSKPopoverSide.ArrowPointing)] = [
+            (0, .maxY, .up),
+            (1, .minY, .down),
+            (2, .minX, .right),
+            (3, .maxX, .left),
+        ]
+        for (raw, edge, arrow) in table {
+            XCTAssertEqual(apskPopoverEdge(apskPopoverEdge(raw), rightToLeft: true), edge, "macOS RTL edge for arrow_edge \(raw)")
+            XCTAssertEqual(apskPopoverEdge(apskPopoverEdge(raw), rightToLeft: false), apskPopoverEdge(raw))
+            let side = APSKPopoverSide.opening(forArrowEdge: raw)
+            XCTAssertEqual(side.arrowPointing(rightToLeft: true), arrow, "iOS RTL arrow for arrow_edge \(raw)")
+            XCTAssertEqual(side.arrowPointing(rightToLeft: false), side.arrowPointing)
+        }
+    }
+
     func testPopoverEdgesFromArrowEdge() {
         XCTAssertEqual(apskPopoverEdge(0), .maxY)
         XCTAssertEqual(apskPopoverEdge(1), .minY)

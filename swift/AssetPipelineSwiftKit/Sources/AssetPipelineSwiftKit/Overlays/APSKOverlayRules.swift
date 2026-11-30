@@ -158,6 +158,18 @@ public enum APSKPopoverSide: Equatable {
         case .leading: return .right
         }
     }
+
+    /// `arrowPointing` for the layout direction. Leading and trailing are
+    /// logical, as on the web, so left and right swap in a right-to-left
+    /// layout; up and down stay.
+    public func arrowPointing(rightToLeft: Bool) -> ArrowPointing {
+        guard rightToLeft else { return arrowPointing }
+        switch arrowPointing {
+        case .left: return .right
+        case .right: return .left
+        case let vertical: return vertical
+        }
+    }
 }
 
 /// Why a toast left.

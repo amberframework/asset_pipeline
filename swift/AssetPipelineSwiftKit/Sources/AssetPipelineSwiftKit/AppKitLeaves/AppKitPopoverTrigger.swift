@@ -53,7 +53,9 @@ final class APSKAppKitPopoverTrigger: NSButton, NSPopoverDelegate {
     func show() {
         // Reduce Motion is read each time, so a change while the app runs applies.
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.show(relativeTo: bounds, of: self, preferredEdge: preferredEdge)
+        popover.show(relativeTo: bounds, of: self,
+                     preferredEdge: apskPopoverEdge(preferredEdge,
+                                                    rightToLeft: userInterfaceLayoutDirection == .rightToLeft))
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -79,6 +81,17 @@ func apskPopoverEdge(_ raw: Int32) -> NSRectEdge {
     case .above: return .minY
     case .trailing: return .maxX
     case .leading: return .minX
+    }
+}
+
+/// The edge for the trigger's layout direction: leading and trailing are
+/// logical (as on the web), so `.minX` and `.maxX` swap in right-to-left.
+func apskPopoverEdge(_ edge: NSRectEdge, rightToLeft: Bool) -> NSRectEdge {
+    guard rightToLeft else { return edge }
+    switch edge {
+    case .minX: return .maxX
+    case .maxX: return .minX
+    default: return edge
     }
 }
 
