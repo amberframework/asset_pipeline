@@ -34,7 +34,7 @@ public class SearchFieldFacade: NSObject {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: APSKCornerShape.style))
 
         var content: AnyView = AnyView(body)
         content = CommonModifiers.apply(content, overrides: overrides)

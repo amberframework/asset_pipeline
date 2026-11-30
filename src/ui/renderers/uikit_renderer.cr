@@ -11,6 +11,7 @@
   require "../native/swiftkit_bridge"
   require "../native/swiftkit_overrides"
   require "../design_tokens"
+  require "../native/surfaces_bridge"
 
   module UI::UIKit
     # ObjC bridge function bindings for UIKit rendering on iOS.
@@ -266,6 +267,7 @@
         # cascade contract — see appkit_renderer.cr#render for the design
         # context.
         ensure_swiftkit_runtime!
+        UI::Native::LibSwiftKitSurfaces.apsk_set_corner_shape(@design_tokens.corner_shape.value)
         reset_traversal
         view.accept(self)
         result
@@ -1209,7 +1211,7 @@
               card_layer = LibObjCBridge.objc_send(card_ptr, sel("layer"))
               unless card_layer.null?
                 # token_radius(:card) — inset-grouped card corner.
-                LibObjCBridge.objc_send_1d(card_layer, sel("setCornerRadius:"), token_radius(:card))
+                set_rounded_corner(card_layer, token_radius(:card))
               end
               # Use UIView.setBackgroundColor: (NOT layer.backgroundColor) so that
               # the dynamic UIColor tracks appearance automatically. Setting CGColor
@@ -1918,7 +1920,7 @@
         # token_radius(:card) (~10pt), HIG grouped-container default on iOS 26.
         layer = LibObjCBridge.objc_send(outer, sel("layer"))
         unless layer.null?
-          LibObjCBridge.objc_send_1d(layer, sel("setCornerRadius:"), token_radius(:card))
+          set_rounded_corner(layer, token_radius(:card))
         end
         LibObjCBridge.objc_send_bool(outer, sel("setClipsToBounds:"), 1)
 
@@ -2321,7 +2323,7 @@
         effect_layer = LibObjCBridge.objc_send(effect, sel("layer"))
         unless effect_layer.null?
           # token_radius(:sheet) (14pt) — sheet/glass-card corner.
-          LibObjCBridge.objc_send_1d(effect_layer, sel("setCornerRadius:"), token_radius(:sheet))
+          set_rounded_corner(effect_layer, token_radius(:sheet))
           LibObjCBridge.objc_send_bool(effect_layer, sel("setMasksToBounds:"), 1)
         end
 
@@ -2779,7 +2781,7 @@
               LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
             end
             # token_radius(:lg) (8pt) — plot area background corner.
-            LibObjCBridge.objc_send_1d(plot_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(plot_layer, token_radius(:lg))
           end
           LibObjCBridge.objc_constrain_size(plot_stack, chart_w - 16.0, plot_h + label_h + 4.0)
 
@@ -2815,7 +2817,7 @@
                 LibObjCBridge.objc_send_void_id(bar_layer, sel("setBackgroundColor:"), bar_cg) unless bar_cg.null?
               end
               # token_radius(:xs) (4pt) — individual bar corner.
-              LibObjCBridge.objc_send_1d(bar_layer, sel("setCornerRadius:"), token_radius(:xs))
+              set_rounded_corner(bar_layer, token_radius(:xs))
             end
             LibObjCBridge.objc_send_id(col, sel("addArrangedSubview:"), bar_v)
 
@@ -2850,7 +2852,7 @@
               LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
             end
             # token_radius(:lg) (8pt) — line plot background corner.
-            LibObjCBridge.objc_send_1d(plot_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(plot_layer, token_radius(:lg))
           end
           LibObjCBridge.objc_constrain_size(plot_stack, chart_w - 16.0, plot_h + label_h + 4.0)
 
@@ -3134,7 +3136,7 @@
         eff_layer = LibObjCBridge.objc_send(effect, sel("layer"))
         unless eff_layer.null?
           # token_radius(:x2l) (16pt) — large glass card corner (ActivityView).
-          LibObjCBridge.objc_send_1d(eff_layer, sel("setCornerRadius:"), token_radius(:x2l))
+          set_rounded_corner(eff_layer, token_radius(:x2l))
           # setMaskedCorners: 15 (all four: layerMinXMinYCorner | layerMaxXMinYCorner |
           # layerMinXMaxYCorner | layerMaxXMaxYCorner). Without the explicit mask some
           # SDK versions leave the top-left corner flat when UIGlassEffect is the effect.
@@ -3188,7 +3190,7 @@
           tl = LibObjCBridge.objc_send(thumb_view, sel("layer"))
           unless tl.null?
             # token_radius(:lg) (8pt) — thumbnail corner.
-            LibObjCBridge.objc_send_1d(tl, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(tl, token_radius(:lg))
           end
           LibObjCBridge.objc_send_id(header_stack, sel("addArrangedSubview:"), thumb_view)
         end
@@ -3252,7 +3254,7 @@
           ibtn_layer = LibObjCBridge.objc_send(icon_btn, sel("layer"))
           unless ibtn_layer.null?
             # token_radius(:avatar) (30pt) — 60pt destination icon button (half-side).
-            LibObjCBridge.objc_send_1d(ibtn_layer, sel("setCornerRadius:"), token_radius(:avatar))
+            set_rounded_corner(ibtn_layer, token_radius(:avatar))
           end
           LibObjCBridge.objc_send_id(dest_vstack, sel("addArrangedSubview:"), icon_btn)
 
@@ -3298,7 +3300,7 @@
             tile_layer = LibObjCBridge.objc_send(tile, sel("layer"))
             unless tile_layer.null?
               # token_radius(:card) (10pt) — action tile corner.
-              LibObjCBridge.objc_send_1d(tile_layer, sel("setCornerRadius:"), token_radius(:card))
+              set_rounded_corner(tile_layer, token_radius(:card))
             end
 
             act_btn2 = LibObjCBridge.objc_send_long(
@@ -3387,7 +3389,7 @@
         gc_layer = LibObjCBridge.objc_send(gradient_container, sel("layer"))
         unless gc_layer.null?
           # token_radius(:x2l) (16pt) — large glass card / gradient container.
-          LibObjCBridge.objc_send_1d(gc_layer, sel("setCornerRadius:"), token_radius(:x2l))
+          set_rounded_corner(gc_layer, token_radius(:x2l))
           LibObjCBridge.objc_send_bool(gc_layer, sel("setMasksToBounds:"), 1)
         end
 
@@ -4274,6 +4276,8 @@
           LibObjCBridge.objc_send_id(ptr, sel("setBackgroundColor:"), bg_color)
         end
 
+        apply_corner_shape(ptr, view)
+
         # Corner radius and clipping via CALayer
         if view.corner_radius > 0.0 || view.clip_to_bounds
           layer = LibObjCBridge.objc_send(ptr, sel("layer"))
@@ -4580,3 +4584,4 @@
     end
   end
 {% end %}
+require "./uikit/surfaces"

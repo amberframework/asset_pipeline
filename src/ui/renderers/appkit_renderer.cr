@@ -11,6 +11,7 @@
   require "../native/swiftkit_bridge"
   require "../native/swiftkit_overrides"
   require "../design_tokens"
+  require "../native/surfaces_bridge"
   require "../main_queue"
   require "./appkit/visible_rows"
 
@@ -244,6 +245,7 @@
         # cascade contract surfaced by the Architect handoff
         # `phase-03-stopped-early-2026-05-20.md`.
         ensure_swiftkit_runtime!
+        UI::Native::LibSwiftKitSurfaces.apsk_set_corner_shape(@design_tokens.corner_shape.value)
         reset_traversal
 
         view.accept(self)
@@ -1291,7 +1293,7 @@
                   LibObjCBridge.objc_send_void_id(card_layer, sel("setBackgroundColor:"), cg_card_bg) unless cg_card_bg.null?
                 end
                 # token_radius(:card) (~10pt) matching HIG InsetGrouped card radius.
-                LibObjCBridge.objc_send_1d(card_layer, sel("setCornerRadius:"), token_radius(:card))
+                set_rounded_corner(card_layer, token_radius(:card))
                 # Hairline border.
                 sep_gray : Float64 = dark_mode ? 0.35 : 0.78
                 border_color = LibObjCBridge.nscolor_rgba(sep_gray, sep_gray, sep_gray, 1.0)
@@ -1948,7 +1950,7 @@
         layer = LibObjCBridge.objc_send(ptr, sel("layer"))
         unless layer.null?
           # token_radius(:card) (~10pt) -- matches HIG grouped-container default.
-          LibObjCBridge.objc_send_1d(layer, sel("setCornerRadius:"), token_radius(:card))
+          set_rounded_corner(layer, token_radius(:card))
 
           # Background fill. layer.backgroundColor requires a baked CGColor.
           # Dynamic NSColor -> CGColor bakes the color at call time, before the
@@ -2274,7 +2276,7 @@
         effect_layer = LibObjCBridge.objc_send(effect, sel("layer"))
         unless effect_layer.null?
           # token_radius(:sheet) (14pt) — menu / sheet glass card corner.
-          LibObjCBridge.objc_send_1d(effect_layer, sel("setCornerRadius:"), token_radius(:sheet))
+          set_rounded_corner(effect_layer, token_radius(:sheet))
           LibObjCBridge.objc_send_bool(effect_layer, sel("setMasksToBounds:"), 1)
           sep_color = LibObjCBridge.nscolor_separator
           unless sep_color.null?
@@ -2829,7 +2831,7 @@
               LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
             end
             # token_radius(:lg) (8pt) — bar chart plot background corner.
-            LibObjCBridge.objc_send_1d(plot_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(plot_layer, token_radius(:lg))
           end
           LibObjCBridge.objc_constrain_size(plot_stack, chart_w - 16.0, plot_h + label_h + 4.0)
 
@@ -2875,7 +2877,7 @@
                 LibObjCBridge.objc_send_void_id(bar_layer, sel("setBackgroundColor:"), bar_cg) unless bar_cg.null?
               end
               # token_radius(:xs) (4pt) — individual bar corner.
-              LibObjCBridge.objc_send_1d(bar_layer, sel("setCornerRadius:"), token_radius(:xs))
+              set_rounded_corner(bar_layer, token_radius(:xs))
             end
             LibObjCBridge.objc_send_id(col, sel("addArrangedSubview:"), bar_v)
 
@@ -2917,7 +2919,7 @@
               LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
             end
             # token_radius(:lg) (8pt) — line chart plot background corner.
-            LibObjCBridge.objc_send_1d(plot_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(plot_layer, token_radius(:lg))
           end
           LibObjCBridge.objc_constrain_size(plot_stack, chart_w - 16.0, plot_h + label_h + 4.0)
 
@@ -3211,7 +3213,7 @@
         effect_layer = LibObjCBridge.objc_send(effect, sel("layer"))
         unless effect_layer.null?
           # token_radius(:x2l) (16pt) — large glass card (ActivityView) corner.
-          LibObjCBridge.objc_send_1d(effect_layer, sel("setCornerRadius:"), token_radius(:x2l))
+          set_rounded_corner(effect_layer, token_radius(:x2l))
           LibObjCBridge.objc_send_bool(effect_layer, sel("setMasksToBounds:"), 1)
         end
 
@@ -3249,7 +3251,7 @@
           tl = LibObjCBridge.objc_send(thumb_view, sel("layer"))
           unless tl.null?
             # token_radius(:lg) (8pt) — thumbnail image corner.
-            LibObjCBridge.objc_send_1d(tl, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(tl, token_radius(:lg))
             LibObjCBridge.objc_send_bool(tl, sel("setMasksToBounds:"), 1)
           end
           LibObjCBridge.objc_send_id(header_stack, sel("addArrangedSubview:"), thumb_view)
@@ -3333,7 +3335,7 @@
             amber_cg = LibObjCBridge.objc_send(amber_gold, sel("CGColor"))
             LibObjCBridge.objc_send_id(tile_layer, sel("setBackgroundColor:"), amber_cg) unless amber_cg.null?
             # token_radius(:lg) (8pt) — action tile corner.
-            LibObjCBridge.objc_send_1d(tile_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(tile_layer, token_radius(:lg))
             LibObjCBridge.objc_send_bool(tile_layer, sel("setMasksToBounds:"), 1)
           end
 
@@ -3408,7 +3410,7 @@
             tl2 = LibObjCBridge.objc_send(tile_stack, sel("layer"))
             unless tl2.null?
               # token_radius(:card) (10pt) — action tile corner.
-              LibObjCBridge.objc_send_1d(tl2, sel("setCornerRadius:"), token_radius(:card))
+              set_rounded_corner(tl2, token_radius(:card))
             end
 
             # Action icon: NSImageView with SF Symbol + contentTintColor amber gold.
@@ -4300,6 +4302,8 @@
           end
         end
 
+        apply_corner_shape(ptr, view)
+
         # Size constraints via Auto Layout.
         # When minimum_width == maximum_width: exact-width pin via equality constraint
         #   (NSStackView GravityAreas respects this; used for sidebar columns).
@@ -4505,3 +4509,4 @@
     end
   end
 {% end %}
+require "./appkit/surfaces"
