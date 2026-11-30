@@ -89,10 +89,10 @@ control's and adds no commit. The states and their raw values are
 | revert | an AppKit switch sliding back after a failed action, sent once, after error (macOS only; the checkbox jumps back and sends none) |
 
 When several hold at once, the effect is sent the first of: disabled, busy,
-pending, success, error (until the next press), pressed, focus, hover, rest
-(`APSKEffectControlState`). An effect attached to a control already busy or
-disabled starts in that look. A view that is not a control (a label, a shape)
-gets hover; the app can send it any state with
+pending, success and error (each until the next press), pressed, focus,
+hover, rest (`APSKEffectControlState`). An effect attached to a control
+already busy or disabled starts in that look. A view that is not a control
+(a label, a shape) gets hover; the app can send it any state with
 `UI::Effect::NativeHost.send_state(native_view, :busy)`.
 
 On iOS, and for SwiftUI-hosted controls on macOS (a button or toggle with a
