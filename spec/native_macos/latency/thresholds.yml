@@ -115,6 +115,38 @@
 #                                      200 ms, which only a jump misses
 #   revert_missing_taps                failed taps whose knob never moved
 #
+# Effect gates (BUILD_PLAN section 2.5; the effect rows come from the
+# probe's registered effects, effect_row_registry.cr, not from this file):
+#
+#   hover_first_change_p95_ms          p95, the pointer's arrival on the
+#                                      control (an enter event posted for the
+#                                      effect's tracking area) to the pass
+#                                      whose pixels changed; rows whose effect
+#                                      changes on hover (probe_flag: hover)
+#   hover_missing_taps                 taps whose hover look never appeared
+#   busy_min_hold_ms                   the shortest time busy stayed on screen:
+#                                      the pass that sent busy to the tapped
+#                                      control's effects to the pass that sent
+#                                      the next state; the quick row's 90 ms
+#                                      action ends 10 ms into busy, so this is
+#                                      the `hold-busy-min` floor
+#   motion_duration_error_ms           each animation an effect starts for a
+#                                      state, against the nearest motion token
+#                                      (durations, springs' settle times, the
+#                                      Reduce Motion fade); the worst distance.
+#                                      Only rows whose effect starts a motion
+#                                      (when_measured)
+#
+# The lane also adds two gates per effect row (effect_frame_cost.rb): the
+# main-thread time per display frame the effect adds over its baseline row,
+# at p95 (at most 4 ms), and frames over 16 ms beyond the baseline row's.
+#
+# An effect row takes its baseline row's gates (`rows:` lists name the base
+# row), known failures and baseline values. `effect_rows:` at the end adds
+# known failures for one effect row, as `rows:` does for the others.
+#
+# Rows marked `reference_only` run only when an effect row is built on them.
+#
 # Row gates the lane adds itself: `extra_actions_started` (a row with
 # second_tap_ms clicks again while busy; no second tap may start an action)
 # and `runs_completed` (a row with `repeat: N` must finish N runs in a row).
@@ -150,6 +182,10 @@ tolerance:
   revert_settled_p95_ms: { relative: 0.25, absolute: 16.0 }
   revert_motion_min_ms: { relative: 0.25, absolute: 16.0 }
   revert_missing_taps: { relative: 0.25, absolute: 1 }
+  hover_first_change_p95_ms: { relative: 0.25, absolute: 4.0 }
+  hover_missing_taps: { relative: 0.25, absolute: 1 }
+  busy_min_hold_ms: { relative: 0.0, absolute: 16.0 }
+  motion_duration_error_ms: { relative: 0.0, absolute: 16.7 }
 
 gates:
   pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
@@ -163,8 +199,8 @@ gates:
   stall_count: { at_most: 0 }
   stall_p95_ms: { at_most: 16.0 }
   collection_pause_p95_ms: { at_most: 16.0 }
-  busy_within_120ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap] }
-  busy_missing_taps: { at_most: 0, rows: [slow, slow_failure, double_tap] }
+  busy_within_120ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap, quick] }
+  busy_missing_taps: { at_most: 0, rows: [slow, slow_failure, double_tap, quick] }
   result_within_50ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap] }
   apply_p95_ms: { at_most: 4.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
   view_on_glass_p95_ms: { at_most: 33.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
@@ -177,6 +213,10 @@ gates:
   revert_settled_p95_ms: { at_most: 500.0, rows: [toggle_failure] }
   revert_motion_min_ms: { at_least: 200.0, rows: [toggle_failure] }
   revert_missing_taps: { at_most: 0, rows: [toggle_failure] }
+  hover_first_change_p95_ms: { at_most: 16.0, probe_flag: hover }
+  hover_missing_taps: { at_most: 0, probe_flag: hover }
+  busy_min_hold_ms: { at_least: 300.0, rows: [quick] }
+  motion_duration_error_ms: { at_most: 16.7, when_measured: true }
 
 rows:
   press:
@@ -244,6 +284,18 @@ rows:
     # taps at 19.8 and 24.6 ms beside a 24.1 ms collection), as on main; the
     # three recorded runs had no tap land in one.
     known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms, collection_pause_p95_ms]
+  quick:
+    description: "action: ends 90 ms after touch-up (10 ms into busy); busy holds for hold-busy-min"
+    probe: { scenario: quick, rows: 40, taps: 30, interval_ms: 700 }
+    # The tapped button carries the lane's seam probe effect (draws nothing),
+    # so the probe sees the states it receives. The outcome waits out the
+    # 300 ms busy floor, so result_within_50ms does not apply here.
+    known_failures: []
+  press_120:
+    description: "UI::Button, handler does nothing, 120-row screen (the base of effects used in lists)"
+    probe: { scenario: press, rows: 120, taps: 100, interval_ms: 300 }
+    reference_only: true
+    known_failures: []
   slow_failure:
     description: "The same action fails; the button shows the error"
     probe: { scenario: slow_failure, rows: 40, taps: 10, interval_ms: 2000 }
@@ -285,3 +337,9 @@ rows:
     repeat: 20
     # Phase 3, as `rerender` (each tap changes every row after the write).
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
+
+# Known failures for single effect rows, beyond the ones each inherits from
+# its baseline row, for example:
+#   effect_23_holographic_ticket:
+#     known_failures: [stall_count]
+effect_rows: {}

@@ -12,7 +12,12 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 
 | File | What it is |
 |---|---|
-| `tap_latency_probe.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
+| `tap_latency_probe.cr` | The probe's start: requires `tap_latency_probe_app.cr` and `effect_rows.cr`, then runs. |
+| `effect_row_registry.cr` | The effect rows (BUILD_PLAN 2.5): `TapLatencyProbe::EffectRows.add_effect` and `add_view`, one line per effect; see "Effect rows" below. |
+| `effect_rows.cr` | The effect rows asset_pipeline registers (today the lane's own state probe, `effect_00_state_probe`). |
+| `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per display frame against the row each one is built on. |
+| `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
+| `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
 | `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
@@ -37,6 +42,9 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
 | `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2 s |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
+| `quick` | the button's `action:` ends 90 ms after touch-up, 10 ms into busy, so busy holds for `hold-busy-min` (300 ms); the button carries the lane's seam probe effect (draws nothing), so the probe sees each state it receives; 30 taps every 700 ms |
+| `press_120` | `press` on the 120-row screen; `reference_only`: it runs only when an effect used in lists is built on it |
+| `effect_<NN>_<slug>` | one row per registered effect, on the row its scenario is built on ("Effect rows") |
 
 The update rows (every `rerender*` row and `persist`) also print a third
 table: the view after the tap, on glass after touch-up (the display refresh
@@ -218,6 +226,64 @@ lane gives such a gate one re-run of its row before it fails:
   opens an investigation note in `~/build/tap-latency-ci/investigations/<row>.md`.
   Once the cause is fixed, remove the row from the history file so its
   window starts again. Tests: `/usr/bin/ruby scripts/check_tap_latency_pardon_history_test.rb`.
+
+## Effect rows
+
+Every effect in the effect library gets a row, `effect_<NN>_<slug>`
+(BUILD_PLAN section 2.5): the probe's screen with the effect on every row and
+on the control the probe taps, measured against the row it is built on. A
+wave registers its effect with one line; no entry in `thresholds.yml` is
+needed:
+
+```crystal
+# effect_rows.cr: an effect on a control, every row's and the tapped one
+TapLatencyProbe::EffectRows.add_effect 51, "drawn_check", on: :toggle, motion: :state, scenario: :revert { UI::Effects::StrokeDraw.new }
+# an effect that is a view of its own, added to every row
+TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
+```
+
+| Choice | Values | What it does to the row |
+|---|---|---|
+| number | 0 to 99 | the survey row; catalog items without one take 78 (stepper roll), 79 (transformations), 80 (toast close), 81 (icon set); 0 is the lane's state probe |
+| `on:` | `:button`, `:toggle`, `:label` | which control of each row carries the effect (and the tapped control, when it is of that kind) |
+| `motion:` | `:static`, `:state`, `:loop` | on the press screen, 40 taps (static: proves no regression) or 100 taps every 300 ms (a loop runs 30 s of motion with taps through it) |
+| `scenario:` | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
+| `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
+| `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps` |
+
+`run_tap_latency_lane.rb` asks the probe for its rows
+(`PROBE_LIST_EFFECT_ROWS=1`) and adds them to the run. An effect row takes
+its base row's gates, known failures and baseline values; `effect_rows:` in
+`thresholds.yml` adds known failures for one row. On top, each effect row
+gets:
+
+- `effect_added_p95_ms`: the main-thread time per display frame it adds over
+  its base row in the same run, at p95, at most 4 ms (`effect_frame_cost.rb`);
+- `effect_frames_over_16ms`: frames with more than 16 ms of main-thread work,
+  no more than its base row had (none, for `press`);
+- `motion_duration_error_ms`: each animation its effects start for a state,
+  against the nearest motion token in `web_tokens.css` (durations, each
+  spring's settle time within 0.1 %, the Reduce Motion fade), within one
+  frame (16.7 ms); only rows whose effect starts a motion;
+- with `hover:`, the hover gates above; on `quick`, `busy_min_hold_ms`.
+
+**How the probe sees effect states.** SwiftKit sends a control's state to the
+effects attached to it (`APSKEffectStateObservers`, StateCarriers.swift):
+hover from a tracking area on the control's view, pressed from AppKit's
+highlight, focus, disabled and the action phases from the control, and revert
+when a switch slides back. The probe installs SwiftKit's state and motion
+listeners (`APSKEffectStateAudit`) and marks those of the tapped control. A
+posted mouse-moved event does not reach a tracking area, so the probe posts
+the enter and exit events AppKit would make, addressed to the effect's
+tracking area (its `userInfo` names it).
+
+**Effects from another shard.** The premium shard builds its own probe: a
+main file that requires asset_pipeline's `tap_latency_probe_app.cr` (from its
+locked `lib/asset_pipeline`), then its own rows file, then calls
+`TapLatencyProbe.run`, linked with its Swift package as well as SwiftKit.
+`run_tap_latency_lane.rb --probe <its probe> --only <its effect rows>` runs
+those rows and the base rows they need, against asset_pipeline's
+`baseline.json` on the same mini.
 
 ## Commands
 

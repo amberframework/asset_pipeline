@@ -68,9 +68,57 @@ final class APSKAppKitButton: NSButton {
 
     /// Touch-up (AppKit's action). A pending or busy action drops the tap,
     /// as in the SwiftUI facade.
+    /// The pointer down on the button: effects see `pressed` from AppKit's
+    /// highlight until the mouse-up (`APSKAppKitPressRelay`). The button
+    /// keeps AppKit's own mouse handling: on macOS 26 a subclass that
+    /// overrides `mouseDown` is moved to the old blocking tracking loop.
+    override var isHighlighted: Bool {
+        didSet { APSKAppKitPressRelay.highlightChanged(isHighlighted, effectStates: actionPhase?.effectStates) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { actionPhase?.effectStates.setFocused(true) }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { actionPhase?.effectStates.setFocused(false) }
+        return resigned
+    }
+
     @objc func fire(_ sender: Any?) {
         if let actionPhase, !actionPhase.begin() { return }
         CallbackBridge.fire(token: actionToken, value: 0.0)
+    }
+}
+
+/// Sends `pressed` to a control's effects. AppKit highlights the control at
+/// mouse-down, but on macOS 26 a push button clears its highlight without
+/// telling anyone, so the press ends at the next mouse-up the window
+/// dispatches (one local event monitor for the app, made at the first
+/// press). Main thread only.
+enum APSKAppKitPressRelay {
+    private static weak var pressedStates: APSKEffectStateObservers?
+    private static var mouseUpMonitor: Any?
+
+    static func highlightChanged(_ isHighlighted: Bool, effectStates: APSKEffectStateObservers?) {
+        guard let effectStates else { return }
+        guard isHighlighted else {
+            effectStates.setPressed(false)
+            return
+        }
+        effectStates.setPressed(true)
+        if let previous = pressedStates, previous !== effectStates { previous.setPressed(false) }
+        pressedStates = effectStates
+        if mouseUpMonitor == nil {
+            mouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+                pressedStates?.setPressed(false)
+                pressedStates = nil
+                return event
+            }
+        }
     }
 }
 
@@ -163,7 +211,10 @@ final class APSKAppKitButtonView: NSView {
     }
 
     var isDisabledByScreen = false {
-        didSet { button.isEnabled = !isDisabledByScreen && !look.isBusy }
+        didSet {
+            button.isEnabled = !isDisabledByScreen && !look.isBusy
+            look.actionPhase.effectStates.setDisabled(isDisabledByScreen)
+        }
     }
 
     /// SwiftUI's `.hidden()`: the button keeps its space, but is not drawn

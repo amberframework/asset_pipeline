@@ -1,0 +1,176 @@
+# Unit tests for the effect rows of the tap-latency lane (BUILD_PLAN 2.5):
+# how a registered effect becomes lane rows, which gates and rows it takes
+# from its baseline row, the per-frame cost check, and the hover, busy-floor
+# and motion measures, on rows.txt files built by hand. Standard library only:
+#
+#   /usr/bin/ruby spec/native_macos/latency/effect_rows_test.rb
+require "minitest/autorun"
+require "tmpdir"
+require "fileutils"
+require "yaml"
+require_relative "run_tap_latency_lane"
+
+class EffectRowsTest < Minitest::Test
+  MS = 1_000_000
+
+  def listing(overrides = {})
+    { "row_name" => "effect_18_skeleton", "slug" => "skeleton", "target" => "added_view", "motion" => "loop",
+      "scenario" => "press", "base_row_name" => "press", "used_in_lists" => false, "reacts_to_hover" => false }.merge(overrides)
+  end
+
+  # A lane object with the real thresholds.yml and these registered rows,
+  # without running a probe.
+  def lane(list_of_listings, selected = nil)
+    lane = RunTapLatencyLane.allocate
+    thresholds = YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml")))
+    lane.instance_variable_set(:@thresholds, thresholds)
+    thresholds["rows"] = thresholds["rows"].merge(lane.send(:effect_rows, list_of_listings))
+    lane.instance_variable_set(:@list_of_selected_rows, selected)
+    lane
+  end
+
+  def rows_of(lane)
+    lane.instance_variable_get(:@thresholds).fetch("rows")
+  end
+
+  def test_a_loop_effect_runs_100_taps_on_the_press_row
+    row = rows_of(lane([listing])).fetch("effect_18_skeleton")
+    assert_equal "press", row["baseline_row"]
+    assert_equal 100, row.dig("probe", "taps")
+    assert_equal 300, row.dig("probe", "interval_ms")
+    assert_equal "effect_18_skeleton", row.dig("probe", "effect_row")
+  end
+
+  def test_a_static_effect_runs_40_taps
+    row = rows_of(lane([listing("row_name" => "effect_35_line_clamp", "motion" => "static")])).fetch("effect_35_line_clamp")
+    assert_equal 40, row.dig("probe", "taps")
+  end
+
+  def test_an_effect_used_in_lists_also_runs_on_the_120_row_screen
+    rows = rows_of(lane([listing("used_in_lists" => true)]))
+    assert_equal "press_120", rows.fetch("effect_18_skeleton_120")["baseline_row"]
+    assert_equal 120, rows.fetch("effect_18_skeleton_120").dig("probe", "rows")
+  end
+
+  def test_a_busy_effect_keeps_its_base_rows_shape_and_known_failures
+    rows = rows_of(lane([listing("row_name" => "effect_01_glow", "target" => "button", "scenario" => "slow_failure", "base_row_name" => "slow_failure")]))
+    row = rows.fetch("effect_01_glow")
+    assert_equal rows.fetch("slow_failure").dig("probe", "taps"), row.dig("probe", "taps")
+    assert_equal rows.fetch("slow_failure")["known_failures"], row["known_failures"]
+  end
+
+  def test_thresholds_can_add_known_failures_for_one_effect_row
+    lane = RunTapLatencyLane.allocate
+    thresholds = YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml")))
+    thresholds["effect_rows"] = { "effect_18_skeleton" => { "known_failures" => ["stall_count"] } }
+    lane.instance_variable_set(:@thresholds, thresholds)
+    row = lane.send(:effect_rows, [listing]).fetch("effect_18_skeleton")
+    assert_includes row["known_failures"], "stall_count"
+  end
+
+  def test_only_brings_the_base_row_and_reference_rows_run_only_when_needed
+    plain = lane([listing])
+    refute_includes plain.send(:rows_to_run).keys, "press_120", "no effect is used in lists"
+    selected = lane([listing("used_in_lists" => true)], ["effect_18_skeleton_120"])
+    assert_equal ["press_120", "effect_18_skeleton_120"].sort, selected.send(:rows_to_run).keys.sort
+  end
+
+  def test_an_effect_row_takes_its_base_rows_gates_and_the_hover_gate_only_when_it_hovers
+    lane = lane([listing("row_name" => "effect_02_reveal", "target" => "button", "reacts_to_hover" => true),
+                 listing("row_name" => "effect_05_marquee", "base_row_name" => "quick", "scenario" => "quick", "target" => "button")])
+    hover_gates = lane.send(:gates_for_row, "effect_02_reveal").keys
+    assert_includes hover_gates, "hover_first_change_p95_ms"
+    assert_includes hover_gates, "first_mount_ms", "press's first-mount gate (no regression on the screen)"
+    quick_gates = lane.send(:gates_for_row, "effect_05_marquee").keys
+    assert_includes quick_gates, "busy_min_hold_ms"
+    refute_includes quick_gates, "hover_first_change_p95_ms"
+    refute_includes lane.send(:gates_for_row, "press").keys, "hover_first_change_p95_ms"
+  end
+
+  def test_an_effect_row_is_compared_with_its_base_rows_baseline
+    lane = lane([listing])
+    assert_equal "press", lane.send(:baseline_row_name, "effect_18_skeleton")
+    assert_equal "rerender", lane.send(:baseline_row_name, "rerender")
+  end
+
+  # rows.txt for 30 taps every 300 ms, a display tick every 16 ms, and in
+  # each frame one main-thread pass of *busy_ms*.
+  def write_row(out_dir, name, busy_ms)
+    row_dir = File.join(out_dir, name)
+    FileUtils.mkdir_p(row_dir)
+    lines = []
+    base = 1_000 * MS
+    30.times do |tap|
+      at = base + tap * 300 * MS
+      lines << "10 #{at} 0" << "13 #{at + 100 * MS} 0"
+    end
+    window_end = base + 30 * 300 * MS + 400 * MS
+    (base - 200 * MS).step(window_end, 16 * MS).with_index do |tick, index|
+      lines << "3 #{tick} #{index}" << "1 #{tick + MS} 0" << "2 #{tick + MS + (busy_ms * MS).round} 0"
+    end
+    File.write(File.join(row_dir, "rows.txt"), lines.join("\n") + "\n")
+  end
+
+  def frame_statuses(out_dir, run_rows)
+    EffectFrameCost.gate_results(out_dir, { "effect_18_skeleton" => "press" }, run_rows).to_h { |result| [result[:gate], result[:status]] }
+  end
+
+  def test_a_light_effect_passes_the_frame_cost_check
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", 1.0)
+      write_row(out_dir, "effect_18_skeleton", 2.0)
+      assert_equal({ "effect_added_p95_ms" => "PASS", "effect_frames_over_16ms" => "PASS" }, frame_statuses(out_dir, ["press", "effect_18_skeleton"]))
+    end
+  end
+
+  def test_an_effect_adding_more_than_4_ms_a_frame_fails
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", 1.0)
+      write_row(out_dir, "effect_18_skeleton", 6.0)
+      assert_equal "FAIL", frame_statuses(out_dir, ["press", "effect_18_skeleton"])["effect_added_p95_ms"]
+    end
+  end
+
+  def test_frames_over_16_ms_beyond_the_base_rows_fail
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", 1.0)
+      write_row(out_dir, "effect_18_skeleton", 20.0)
+      assert_equal "FAIL", frame_statuses(out_dir, ["press", "effect_18_skeleton"])["effect_frames_over_16ms"]
+    end
+  end
+
+  def test_a_base_row_left_by_an_earlier_run_does_not_count
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", 1.0)
+      write_row(out_dir, "effect_18_skeleton", 1.0)
+      results = EffectFrameCost.gate_results(out_dir, { "effect_18_skeleton" => "press" }, ["effect_18_skeleton"])
+      assert_equal ["FAIL"], results.map { |result| result[:status] }
+      assert_match(/no press row/, results.first[:reason])
+    end
+  end
+
+  # rows.txt of one hover tap, one busy span and two motions.
+  def test_the_analysis_reads_hover_the_busy_hold_and_motion
+    Dir.mktmpdir do |out_dir|
+      lines = []
+      (0..100).each { |frame| lines << "1 #{frame * 16 * MS + MS} 0" << "2 #{frame * 16 * MS + 3 * MS} 0" << "3 #{frame * 16 * MS} #{frame}" }
+      lines << "5 #{100 * MS} 0" << "6 #{101 * MS} 0" << "7 #{115 * MS} 0"      # pointer posted, dispatched, look changed
+      lines << "10 #{200 * MS} 0" << "11 #{201 * MS} 0" << "12 #{280 * MS} 0" << "13 #{281 * MS} 0" << "14 #{204 * MS} 0"
+      lines << "20 #{282 * MS} 0" << "21 #{283 * MS} 0"
+      lines << "8 #{400 * MS} 6" << "8 #{705 * MS} 7"                           # busy, then success
+      lines << "9 #{400 * MS} 150000" << "9 #{705 * MS} 160000"                 # 150 ms (a token) and 160 ms (10 off)
+      File.write(File.join(out_dir, "rows.txt"), lines.join("\n") + "\n")
+      summary = TapLatencyAnalysis.new(out_dir).summary
+      assert_equal 15.0, summary["hover_first_change_p95_ms"], "from the posted arrival"
+      assert_equal 0, summary["hover_missing_taps"]
+      assert_equal 304.0, summary["busy_min_hold_ms"], "pass end after busy (403 ms) to pass end after success (707 ms)"
+      assert_equal 10.0, summary["motion_duration_error_ms"]
+    end
+  end
+
+  def test_the_motion_tokens_come_from_the_generated_web_tokens
+    tokens = TapLatencyAnalysis.motion_token_ms
+    [80.0, 100.0, 150.0, 240.0, 420.0, 735.0].each { |token| assert_includes tokens, token }
+    refute_includes tokens, 1000.0, "holds and delays are not motion"
+  end
+end
