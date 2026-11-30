@@ -151,6 +151,97 @@ gates:
     equals: true
   - metric: effects.66-thinking-bar.checks
     all_true: true
+  # Control-shape pages (BUILD_PLAN C6b): presses, holds and selections
+  # driven by real input. The press shows in the first frame; every
+  # transition runs its motion token within one frame (press-in on
+  # spring-interactive, release on spring-snappy, color on duration-fast);
+  # main-thread work per frame stays at 4 ms or less at p95 with no frame
+  # over 16 ms and no long animation frame; under Reduce Motion nothing moves
+  # longer than the 100 ms fade; and each page's end states hold.
+  - metric: effects.16-split-button.main_thread.p95_ms
+    max: 4
+  - metric: effects.16-split-button.main_thread.max_ms
+    max: 16
+  - metric: effects.16-split-button.main_thread.frames_over_16ms
+    max: 0
+  - metric: effects.16-split-button.long_animation_frames
+    max: 0
+  - metric: effects.16-split-button.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.16-split-button.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.16-split-button.checks
+    all_true: true
+  - metric: effects.17-connected-buttons.main_thread.p95_ms
+    max: 4
+  - metric: effects.17-connected-buttons.main_thread.max_ms
+    max: 16
+  - metric: effects.17-connected-buttons.main_thread.frames_over_16ms
+    max: 0
+  - metric: effects.17-connected-buttons.long_animation_frames
+    max: 0
+  - metric: effects.17-connected-buttons.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.17-connected-buttons.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.17-connected-buttons.checks
+    all_true: true
+  - metric: effects.36-lit-button.main_thread.p95_ms
+    max: 4
+  - metric: effects.36-lit-button.main_thread.max_ms
+    max: 16
+  - metric: effects.36-lit-button.main_thread.frames_over_16ms
+    max: 0
+  - metric: effects.36-lit-button.long_animation_frames
+    max: 0
+  - metric: effects.36-lit-button.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.36-lit-button.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.36-lit-button.checks
+    all_true: true
+  - metric: effects.47-expressive-switch.main_thread.p95_ms
+    max: 4
+  - metric: effects.47-expressive-switch.main_thread.max_ms
+    max: 16
+  - metric: effects.47-expressive-switch.main_thread.frames_over_16ms
+    max: 0
+  - metric: effects.47-expressive-switch.long_animation_frames
+    max: 0
+  - metric: effects.47-expressive-switch.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.47-expressive-switch.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.47-expressive-switch.checks
+    all_true: true
+  - metric: effects.55-gliding-indicator.main_thread.p95_ms
+    max: 4
+  - metric: effects.55-gliding-indicator.main_thread.max_ms
+    max: 16
+  - metric: effects.55-gliding-indicator.main_thread.frames_over_16ms
+    max: 0
+  - metric: effects.55-gliding-indicator.long_animation_frames
+    max: 0
+  - metric: effects.55-gliding-indicator.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.55-gliding-indicator.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.55-gliding-indicator.checks
+    all_true: true
+  - metric: effects.56-press-squeeze.main_thread.p95_ms
+    max: 4
+  - metric: effects.56-press-squeeze.main_thread.max_ms
+    max: 16
+  - metric: effects.56-press-squeeze.main_thread.frames_over_16ms
+    max: 0
+  - metric: effects.56-press-squeeze.long_animation_frames
+    max: 0
+  - metric: effects.56-press-squeeze.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.56-press-squeeze.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.56-press-squeeze.checks
+    all_true: true
   # The shimmer page's busy-trigger loop: busy holds at least hold-busy-min.
   - metric: effects.18-skeleton-shimmer.busy_loop_hold_ms
     min: 300
