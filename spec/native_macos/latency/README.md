@@ -350,9 +350,12 @@ under `build/latency-macos/runs/<stamp>/`.
   host with `make record-latency-baseline-macos
   LATENCY_BASELINE=spec/native_macos/latency/baseline.<host>.json` (worst of
   three runs, the same limits and tolerances). A commit without its own copy
-  of that file is measured against main's copy; a commit that edits
-  `baseline.json` re-baselines m4-mini-01 only and is left to m4-mini-01.
-  The comment's tables start with the baseline used.
+  of that file is measured against main's copy. A commit that edits
+  `baseline.json` but not `baseline.<host>.json` re-baselines m4-mini-01
+  only and is left to m4-mini-01; re-record every host's file to let any
+  host take it. The comment's tables start with the baseline used.
+  A pending status under the old context counts as a run in progress, so
+  deploy the new poster to every host before the old one starts another run.
 - **What branch code can reach.** The lane runs the branch's own Makefile,
   Ruby and probe in the console session (the display link needs it). The
   poster holds only a fine-grained token limited to this repository (the

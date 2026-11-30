@@ -179,10 +179,29 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
     assert_equal "m4-mini-01 (carried over): tap-latency lane: FAIL (1 of 257 gates crossed)", posted.first[1]["description"]
   end
 
-  def test_a_pending_single_host_status_is_not_carried
+  def test_a_commit_that_rebaselines_both_hosts_can_run_anywhere
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
+    list_of_paths = ["spec/native_macos/latency/baseline.json", "spec/native_macos/latency/baseline.m4-mini-02.json"]
+    path, _source = resolve(poster("--host", "m4-mini-02"), checkout, list_of_paths)
+    assert_equal File.join(checkout, "spec/native_macos/latency/baseline.m4-mini-02.json"), path
+  end
+
+  def test_a_commit_that_rebaselines_only_m4_mini_01_is_left_to_it_once_main_has_both
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
+    assert_nil resolve(poster("--host", "m4-mini-02"), checkout, ["spec/native_macos/latency/baseline.json"])
+  end
+
+  def test_a_fresh_single_host_run_in_progress_counts_as_taken
+    host_poster = poster("--host", "m4-mini-02")
+    host_poster.define_singleton_method(:github_post) { |*_arguments| flunk "nothing may be posted" }
+    running = status(9, Time.now.utc.iso8601, "Running make test-latency-macos", context: CheckTapLatencyForOpenBranches::LEGACY_CONTEXT)
+    assert host_poster.send(:carry_legacy_status, "a" * 40, [running])
+  end
+
+  def test_a_stale_pending_single_host_status_is_not_carried
     host_poster = poster
     host_poster.define_singleton_method(:github_post) { |*_arguments| flunk "nothing may be posted" }
-    legacy = status(8, "2026-11-30T21:00:00Z", "Running make test-latency-macos", context: CheckTapLatencyForOpenBranches::LEGACY_CONTEXT)
+    legacy = status(8, "2026-11-29T12:00:00Z", "Running make test-latency-macos", context: CheckTapLatencyForOpenBranches::LEGACY_CONTEXT)
     refute host_poster.send(:carry_legacy_status, "a" * 40, [legacy])
     refute host_poster.send(:carry_legacy_status, "a" * 40, [])
   end

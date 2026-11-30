@@ -897,9 +897,14 @@ class CheckTapLatencyForOpenBranches
     Time.now - Time.parse(latest["updated_at"] || latest["created_at"]) < STALE_PENDING_SECONDS
   end
 
+  # A fresh pending status under the single-host context is a run in
+  # progress on a poster from before this change: the commit is taken.
   def carry_legacy_status(sha, list_of_statuses)
     legacy = list_of_statuses.find { |status| status["context"] == LEGACY_CONTEXT }
-    return false unless legacy && legacy["state"] != "pending"
+    return false unless legacy
+    if legacy["state"] == "pending"
+      return Time.now - Time.parse(legacy["updated_at"] || legacy["created_at"]) < STALE_PENDING_SECONDS
+    end
     github_post("repos/#{@repo}/statuses/#{sha}", "state" => legacy["state"], "context" => @context,
                 "description" => "#{DEFAULT_BASELINE_HOST} (carried over): #{legacy["description"]}"[0, 140])
     log("#{sha}: carried the #{LEGACY_CONTEXT} result (#{legacy["state"]}) over to #{@context}")
@@ -914,7 +919,13 @@ class CheckTapLatencyForOpenBranches
     return false if already_reported?(sha)
     own = JSON.parse(post_status(sha, "pending", CLAIM_TEXT).body)
     sleep CLAIM_SETTLE_SECONDS
-    list_of_statuses = github_get("repos/#{@repo}/commits/#{sha}/statuses?per_page=100")
+    list_of_statuses = begin
+      github_get("repos/#{@repo}/commits/#{sha}/statuses?per_page=100")
+    rescue StandardError
+      # One retry: a claim that is never judged blocks the commit until it goes stale.
+      sleep CLAIM_SETTLE_SECONDS
+      github_get("repos/#{@repo}/commits/#{sha}/statuses?per_page=100")
+    end
     return true if claim_won?(list_of_statuses, own)
     restore_covered_result(sha, list_of_statuses, own)
     log("#{sha}: another host took it first; left to that host")
@@ -1017,10 +1028,14 @@ class CheckTapLatencyForOpenBranches
     # A Makefile whose lane does not read LATENCY_BASELINE always reads
     # baseline.json, another host's.
     return nil unless File.read(File.join(@checkout_dir, "Makefile")).include?("--baseline $(LATENCY_BASELINE)")
+    # A commit that re-records baseline.json and not this host's file has
+    # re-baselined only m4-mini-01.
+    list_of_edited = list_of_paths || []
+    if list_of_edited.include?(File.join(LANE_BASELINE_DIR, "baseline.json")) && !list_of_edited.include?(host_baseline_path)
+      return nil
+    end
     own = File.join(@checkout_dir, host_baseline_path)
     return [own, "#{host_baseline_path} at this commit"] if File.file?(own)
-    # A commit that re-records baseline.json re-baselines only that host.
-    return nil if (list_of_paths || []).include?(File.join(LANE_BASELINE_DIR, "baseline.json"))
     main_sha, contents = main_baseline
     return nil unless contents
     copy = File.join(@lane_tmp, File.basename(host_baseline_path))
@@ -1239,10 +1254,10 @@ class CheckTapLatencyForOpenBranches
     end
     # The poster's own line, after the lane's output: whether this run was quiet.
     File.write(log_path, output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n")
-    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see #{log_path} on #{@host_label}", "", output] if status.nil?
+    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see #{log_path}", "", output] if status.nil?
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
     tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join
-    return ["error", "the lane did not finish; see #{log_path} on #{@host_label}", tables, output] if verdict.empty?
+    return ["error", "the lane did not finish; see #{log_path}", tables, output] if verdict.empty?
     state = if status.success? && verdict.start_with?("tap-latency lane: PASS") then "success"
             elsif verdict.start_with?("tap-latency lane: FAIL") then "failure"
             else "error"
