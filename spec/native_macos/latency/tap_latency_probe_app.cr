@@ -345,8 +345,15 @@ module TapLatencyProbe
     root = mounted_screen.native_view
     LibTapLatencyProbe.probe_set_content(root.handle.ptr!)
     # The probe button and the result label are the root stack's first two
-    # children (build_screen), whatever native view backs each.
-    LibTapLatencyProbe.probe_set_targets(root.children[0].handle.ptr!, root.children[1].handle.ptr!)
+    # children (build_screen), whatever native view backs each. Under a row
+    # overlay the button is the stack's first child: the probe watches the
+    # button's pixels and clicks its center, which the stack covers, so each
+    # click still passes through the overlay's hit test.
+    tapped = root.children[0]
+    if (row = effect_row) && row.over_tapped_control?
+      tapped = tapped.children[0]
+    end
+    LibTapLatencyProbe.probe_set_targets(tapped.handle.ptr!, root.children[1].handle.ptr!)
     LibTapLatencyProbe.probe_reset_rest
   end
 
@@ -355,6 +362,11 @@ module TapLatencyProbe
   def self.show_outcome(outcome : UI::ActionOutcome) : Nil
     @@tap_count += 1
     @@result_label.text = "#{outcome.message} (#{@@tap_count})"
+  end
+
+  # Taps counted so far; an effect row's view can follow it (`scenario: :patch`).
+  def self.tap_count : Int32
+    @@tap_count
   end
 
   def self.handle_tap : Nil

@@ -122,6 +122,12 @@ module TapLatencyProbe
       if @over_tapped_control && !@target.added_view?
         raise ArgumentError.new("#{row_name}: only a view of its own (add_view) can lie over the tapped control")
       end
+      if @target.added_view? && !(@scenario.press? || @scenario.patch?)
+        raise ArgumentError.new("#{row_name}: a view of its own runs on the press or patch screen only")
+      end
+      if @over_tapped_control && !@scenario.press?
+        raise ArgumentError.new("#{row_name}: a view over the tapped control runs on the press screen only")
+      end
       if @over_tapped_control && @used_in_lists
         raise ArgumentError.new("#{row_name}: a view over the tapped control is not added to list rows, so it takes no 120-row run")
       end
@@ -210,12 +216,15 @@ module TapLatencyProbe
     end
 
     # Registers an effect that is a view of its own, added to every row of
-    # the press screen. With *over_tapped_control*, the view is laid over the
-    # button the probe taps instead (a `UI::ZStack`), for a view that must let
-    # clicks through to the control beneath it.
-    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion, lists : Bool = false,
+    # the press screen. With `scenario: :patch`, every tap patches every row,
+    # so a view whose content follows `TapLatencyProbe.tap_count` changes on
+    # each tap. With *over_tapped_control*, the view is laid over the button
+    # the probe taps instead (a `UI::ZStack`), for a view that must let clicks
+    # through to the control beneath it.
+    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion,
+                      scenario : EffectRow::Scenario = :press, lists : Bool = false,
                       over_tapped_control : Bool = false, &builder : -> UI::View) : EffectRow
-      register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false, view_builder: builder,
+      register(EffectRow.new(number, slug, :added_view, motion, scenario, lists, false, view_builder: builder,
         over_tapped_control: over_tapped_control))
     end
 
