@@ -21,6 +21,9 @@ import Foundation
 /// The X close button: the shipped `close` icon in a 44-point hit area.
 final class APSKToastCloseButton: NSButton {
     let icon = APSKIconLayer(iconName: .close)
+    /// The soft circle behind the X while hovered or focused: smaller than
+    /// the 44-point hit area, so it sits inside the toast with room around it.
+    let hoverCircle = CALayer()
     private var tracking: NSTrackingArea?
     private(set) var isHovered = false { didSet { showHover() } }
     var onFocusChange: ((Bool) -> Void)?
@@ -31,7 +34,8 @@ final class APSKToastCloseButton: NSButton {
         title = ""
         imagePosition = .noImage
         wantsLayer = true
-        layer?.cornerRadius = APSKToastMetrics.closeHitSize / 2
+        hoverCircle.cornerRadius = APSKToastMetrics.closeHoverSize / 2
+        layer?.addSublayer(hoverCircle)
         layer?.addSublayer(icon)
         translatesAutoresizingMaskIntoConstraints = true
         setAccessibilityLabel(label)
@@ -52,6 +56,9 @@ final class APSKToastCloseButton: NSButton {
         CATransaction.setDisableActions(true)
         icon.bounds = CGRect(x: 0, y: 0, width: size, height: size)
         icon.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        let circle = APSKToastMetrics.closeHoverSize
+        hoverCircle.bounds = CGRect(x: 0, y: 0, width: circle, height: circle)
+        hoverCircle.position = icon.position
         CATransaction.commit()
     }
 
@@ -65,7 +72,7 @@ final class APSKToastCloseButton: NSButton {
         let isFocused = window?.firstResponder === self
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.backgroundColor = (forced || isHovered || isFocused) ? CGColor(gray: 0.5, alpha: 0.28) : nil
+        hoverCircle.backgroundColor = (forced || isHovered || isFocused) ? CGColor(gray: 0.5, alpha: 0.28) : nil
         CATransaction.commit()
     }
 

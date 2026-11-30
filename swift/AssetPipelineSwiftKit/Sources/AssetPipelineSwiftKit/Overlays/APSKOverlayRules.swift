@@ -26,6 +26,7 @@ enum APSKToastMetrics {
     static let cornerRadius: CGFloat = 12
     static let closeHitSize: CGFloat = 44
     static let closeIconSize: CGFloat = 14
+    static let closeHoverSize: CGFloat = 30
     static let rise: CGFloat = 8
     static let padding: CGFloat = 14
     static let minHeight: CGFloat = 48
