@@ -89,8 +89,9 @@ animation, except on owners of a reduced-motion form: controls
 (`data-ap-effect`) and drawing icons (`data-ap-icon-draw`). On those, every
 transition and animation runs once, in `--ap-motion-duration-reduced-motion`
 (100 ms). Motion that carries meaning keeps running: a busy control
-(`data-ap-state="busy"`, its spinner) and any element marked
-`data-ap-reduced-motion="continue"`, which the effect seam writes when every
+(`data-ap-state="busy"`, its own `::before` and `::after` spinner) and any
+element marked `data-ap-reduced-motion="continue"` (the element and its
+pseudo-elements, not its contents), which the effect seam writes when every
 effect on a view is `ReducedMotionForm::Continue`. The base layer shortens
 motion; it cannot turn a move into a fade, so an owner whose change is a move
 switches to opacity in its own Reduce Motion block.

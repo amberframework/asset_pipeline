@@ -436,8 +436,8 @@ describe "Phase 2: Modern Values + WCAG Accessibility Utilities" do
       output = Components::CSS::Engine::Generator.new(config).generate
       opening = output.index!("@media (prefers-reduced-motion: reduce)")
       block = output[opening, output.index!("/* WCAG 1.4.1", opening) - opening]
-      owners = %([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)
-      meaning = %([data-ap-state="busy"], [data-ap-state="busy"] *, [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)
+      owners = %([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"])
+      meaning = %([data-ap-state="busy"], [data-ap-reduced-motion="continue"])
 
       # Everything outside the owners stops.
       stop_rule = block[block.index!(":not(#{owners}),")...block.index!(":is(#{owners}),")]
@@ -457,6 +457,10 @@ describe "Phase 2: Modern Values + WCAG Accessibility Utilities" do
       animation_rule.should contain(":is(#{owners}):not(#{meaning})::before")
       animation_rule.should contain("animation-duration: var(--ap-motion-duration-reduced-motion, 100ms) !important;")
       animation_rule.should contain("animation-iteration-count: 1 !important;")
+
+      # The marks cover an element and its pseudo-elements, never its contents.
+      block.should_not contain(%([data-ap-reduced-motion="continue"] *))
+      block.should_not contain(%([data-ap-state="busy"] *))
 
       # Smooth scrolling stops everywhere.
       block[block.index!("* {")..].should contain("scroll-behavior: auto !important;")

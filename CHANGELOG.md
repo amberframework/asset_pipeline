@@ -8,8 +8,8 @@
   (`data-ap-control`) and what is inside them, effect elements
   (`data-ap-effect`) and drawing icons (`data-ap-icon-draw`) now run each
   transition and animation once, in `--ap-motion-duration-reduced-motion`
-  (100 ms), instead of 0.01 ms. A busy control's spinner and elements marked
-  `data-ap-reduced-motion="continue"` keep turning; `UI::Effect::WebHost`
+  (100 ms), instead of 0.01 ms. A busy control's own spinner and elements
+  marked `data-ap-reduced-motion="continue"` (not their contents) keep turning; `UI::Effect::WebHost`
   writes that mark when every effect on a view is `ReducedMotionForm::Continue`.
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
