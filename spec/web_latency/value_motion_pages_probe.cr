@@ -321,6 +321,36 @@ module WebLatencyProbe
         })()
         JS
       checks["tapping_during_a_revert_draws_from_where_the_mark_is"] = redraw_starts_mid_way && redraw_ends_clean
+      # A second failure while that redraw plays (an offline retry): the new
+      # revert starts from where the redraw reached, with no jump, and the box
+      # draws normally again afterward.
+      tap(share) # clear the box (no action runs for a clear)
+      sleep(base_ms.milliseconds + 100.milliseconds)
+      evaluate(%(document.querySelector(#{share.to_json}).dataset.failAfter = "40"))
+      tap(share)
+      sleep(100.milliseconds)
+      evaluate(%(document.querySelector(#{share.to_json}).dataset.failAfter = "60"))
+      tap(share) # the re-tap starts a redraw; its action fails 60 ms in
+      sleep(100.milliseconds)
+      second_revert_from_mid_way = evaluate_bool(<<-JS)
+        (() => {
+          const input = document.querySelector(#{share.to_json});
+          const path = input.parentElement.querySelector("svg path");
+          const revert = path.getAnimations().find((a) => a.id === "ap-checkbox-revert" && a.playState === "running");
+          if (input.checked || !revert) return false;
+          const start = parseFloat(revert.effect.getKeyframes()[0].strokeDashoffset);
+          return start > 0.02 && start < 0.98;
+        })()
+        JS
+      sleep(slow.milliseconds + 100.milliseconds)
+      ends_clean = evaluate_bool(<<-JS)
+        (() => {
+          const path = document.querySelector(#{share.to_json}).parentElement.querySelector("svg path");
+          return path.getAnimations().length === 0 && path.style.transition === "" &&
+            parseFloat(getComputedStyle(path).strokeDashoffset) > 0.999;
+        })()
+        JS
+      checks["a_failure_during_a_redraw_reverts_from_where_the_mark_is"] = second_revert_from_mid_way && ends_clean
       @result.value_motion_readings["late_revert"] = late
       @result.value_motion_readings["early_revert"] = early
       long_frames = evaluate_as(Int32, "__valueLane.loaf")

@@ -1047,11 +1047,13 @@ function checkMarkPath(input) {
 function revertCheckMark(input) {
   const path = checkMarkPath(input);
   if (!path || prefersReducedMotion()) return;
-  cancelCheckAnimation(path);
-  const from = Number.parseFloat(getComputedStyle(path).strokeDashoffset);
+  const from = cancelCheckAnimation(path) ?? Number.parseFloat(getComputedStyle(path).strokeDashoffset);
   const to = input.checked ? 0 : 1;
   // Nothing to move: the mark is already where the old value puts it.
-  if (Math.abs(from - to) < 0.001) return;
+  if (Math.abs(from - to) < 0.001) {
+    path.style.removeProperty("transition");
+    return;
+  }
   path.style.transition = "none";
   const easing = getComputedStyle(document.documentElement).getPropertyValue("--ap-motion-ease-out").trim() || "ease-out";
   const undraw = path.animate([{ strokeDashoffset: String(from) }, { strokeDashoffset: String(to) }], {
@@ -1072,10 +1074,11 @@ function revertCheckMark(input) {
 // the next animation to start from.
 function cancelCheckAnimation(path) {
   const running = checkReverts.get(path);
-  if (!running) return;
-  getComputedStyle(path).strokeDashoffset;
+  if (!running) return undefined;
+  const reached = Number.parseFloat(getComputedStyle(path).strokeDashoffset);
   checkReverts.delete(path);
   running.animation.cancel();
+  return reached;
 }
 
 // The box changed while its revert or redraw plays (the person tapped
