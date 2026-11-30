@@ -12,6 +12,9 @@ import Foundation
 import QuartzCore
 import ImageIO
 import Vision
+#if targetEnvironment(simulator)
+import CoreML
+#endif
 
 #if canImport(UIKit)
 import UIKit
@@ -83,6 +86,7 @@ public enum APSKAvatarPhoto {
 
         APSKAvatarPhotoStats.countDetection()
         let request = VNDetectFaceRectanglesRequest()
+        runOnTheCPUInTheSimulator(request)
         let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
         do {
             try handler.perform([request])
@@ -99,6 +103,25 @@ public enum APSKAvatarPhoto {
             return CGRect(x: box.minX * width, y: (1 - box.maxY) * height, width: box.width * width, height: box.height * height)
         }
         return Loaded(image: image, faceCount: faces.count, largestFace: face)
+    }
+
+    /// The Simulator has no Neural Engine or GPU inference context for
+    /// Vision ("Could not create inference context"), so detection there
+    /// runs on the CPU. Devices and Macs keep Vision's own choice.
+    private static func runOnTheCPUInTheSimulator(_ request: VNRequest) {
+        #if targetEnvironment(simulator)
+        if #available(iOS 17.0, macOS 14.0, *) {
+            let cpu = MLComputeDevice.allComputeDevices.first { device in
+                if case .cpu = device { return true }
+                return false
+            }
+            if let cpu {
+                request.setComputeDevice(cpu, for: .main)
+            }
+        } else {
+            request.usesCPUOnly = true
+        }
+        #endif
     }
 
     /// A square cut of `image`, top-left origin, in pixels. Nil on the main

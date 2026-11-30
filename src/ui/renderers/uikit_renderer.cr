@@ -2491,6 +2491,9 @@
 
       def visit(view : UI::Circle)
         ptr = alloc_init("UIView")
+        # UIStackView: pins the diameter, as the AppKit circle does, so a
+        # circle with no intrinsic size is not collapsed to zero.
+        LibObjCBridge.objc_constrain_size(ptr, view.size, view.size)
         bg_color = resolve_color(view.fill_color)
         LibObjCBridge.objc_send_id(ptr, sel("setBackgroundColor:"), bg_color)
         layer = LibObjCBridge.objc_send(ptr, sel("layer"))
