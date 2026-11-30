@@ -51,6 +51,11 @@ describe UI::DesignTokens::MotionScale do
     scale.hold_success_ms.should eq(1000)
     scale.stagger_step_ms.should eq(30)
     scale.duration_reduced_motion_ms.should eq(100)
+    scale.loop_spin_ms.should eq(1000)
+    scale.loop_shimmer_ms.should eq(1200)
+    scale.loop_pulse_ms.should eq(1800)
+    scale.loop_flow_ms.should eq(2000)
+    scale.marquee_pace_ms.should eq(2500)
   end
 
   it "uses Apple's Core Animation curves" do
@@ -157,6 +162,11 @@ describe "motion tokens in the generated files" do
     "hold-success"            => {"holdSuccess", scale.hold_success_ms},
     "stagger-step"            => {"staggerStep", scale.stagger_step_ms},
     "duration-reduced-motion" => {"durationReducedMotion", scale.duration_reduced_motion_ms},
+    "loop-spin"               => {"loopSpin", scale.loop_spin_ms},
+    "loop-shimmer"            => {"loopShimmer", scale.loop_shimmer_ms},
+    "loop-pulse"              => {"loopPulse", scale.loop_pulse_ms},
+    "loop-flow"               => {"loopFlow", scale.loop_flow_ms},
+    "marquee-pace"            => {"marqueePace", scale.marquee_pace_ms},
   }
   curves = {
     "ease-standard"   => {"easeStandard", scale.ease_standard},

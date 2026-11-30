@@ -706,6 +706,27 @@ void uiscrollview_pin_content(void *scroll_view, void *content_view) {
 #endif
 }
 
+// A scroll view that scrolls only sideways: the content keeps its own width
+// (so a strip wider than the viewport scrolls, or slides under a marquee
+// effect) and is at least the viewport's height, so taller content keeps its
+// height too.
+void uiscrollview_pin_horizontal_content(void *scroll_view, void *content_view) {
+#if !TARGET_OS_OSX
+    UIScrollView *sv = (UIScrollView *)scroll_view;
+    UIView *cv = (UIView *)content_view;
+    cv.translatesAutoresizingMaskIntoConstraints = NO;
+    UILayoutGuide *content = sv.contentLayoutGuide;
+    UILayoutGuide *frame = sv.frameLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [cv.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [cv.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [cv.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [cv.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [cv.heightAnchor constraintGreaterThanOrEqualToAnchor:frame.heightAnchor],
+    ]];
+#endif
+}
+
 // Phase 6.11 — swipe-reveal row factory for iOS.
 //
 // Builds a UIScrollView-based swipe row whose visible area equals the
@@ -833,6 +854,25 @@ void nsscrollview_set_document_view(void *scroll_view, void *doc_view) {
             [dv.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
             [dv.trailingAnchor constraintEqualToAnchor:clip.trailingAnchor],
             [dv.topAnchor constraintEqualToAnchor:clip.topAnchor],
+        ]];
+    }
+#endif
+}
+
+// The macOS side of a sideways-only scroll view: the document view keeps its
+// own width and is at least the clip view's height.
+void nsscrollview_set_horizontal_document_view(void *scroll_view, void *doc_view) {
+#if TARGET_OS_OSX
+    NSScrollView *sv = (NSScrollView *)scroll_view;
+    NSView *dv = (NSView *)doc_view;
+    dv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.documentView = dv;
+    NSView *clip = sv.contentView;
+    if (clip) {
+        [NSLayoutConstraint activateConstraints:@[
+            [dv.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
+            [dv.topAnchor constraintEqualToAnchor:clip.topAnchor],
+            [dv.heightAnchor constraintGreaterThanOrEqualToAnchor:clip.heightAnchor],
         ]];
     }
 #endif

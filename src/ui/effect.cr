@@ -131,18 +131,72 @@ module UI
       end
     end
 
+    # One `data-ap-*` attribute an effect sets on its element, for an option
+    # the effect's CSS selects on (CSS cannot select on a custom property),
+    # for example `data-ap-loop-after="busy"`. The name must start with `data-ap-`
+    # and the value must be kebab-case, so neither can break out of the
+    # attribute.
+    struct DataAttribute
+      ATTRIBUTE_NAME_PATTERN  = /\Adata-ap-[a-z0-9]+(?:-[a-z0-9]+)*\z/
+      ATTRIBUTE_VALUE_PATTERN = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
+      # Attributes the web renderer and the web runtime own; an effect may
+      # not set them.
+      LIST_OF_RESERVED_NAMES = {"data-ap-effect", "data-ap-state", "data-ap-control", "data-ap-action"}
+
+      getter attribute_name : String
+      getter attribute_value : String
+
+      def initialize(@attribute_name : String, @attribute_value : String)
+        unless ATTRIBUTE_NAME_PATTERN.matches?(@attribute_name)
+          raise InvalidWebAttributeError.new("effect data attribute #{@attribute_name.inspect} must look like data-ap-name-in-kebab-case")
+        end
+        if LIST_OF_RESERVED_NAMES.includes?(@attribute_name)
+          raise InvalidWebAttributeError.new("effect data attribute #{@attribute_name} belongs to the web renderer and runtime, not to an effect")
+        end
+        unless ATTRIBUTE_VALUE_PATTERN.matches?(@attribute_value)
+          raise InvalidWebAttributeError.new("effect data attribute #{@attribute_name} needs a kebab-case value, got #{@attribute_value.inspect}")
+        end
+      end
+    end
+
     # What the web renderer writes for one effect: its name in the
-    # element's `data-ap-effect` list, and its custom properties in the
-    # element's inline style. The effect's CSS keys off
-    # `[data-ap-effect~="name"]`; an effect that needs script registers
-    # under the same name with the web runtime's `registerEffect`.
+    # element's `data-ap-effect` list, its custom properties in the
+    # element's inline style, and its `data-ap-*` option attributes. The
+    # effect's CSS keys off `[data-ap-effect~="name"]`; an effect that needs
+    # script registers under the same name with the web runtime's
+    # `registerEffect`.
+    # The pseudo-element an effect's CSS draws on. One element has one of
+    # each, so two effects on one view must not claim the same one.
+    enum PseudoElement
+      Neither
+      Before
+      After
+    end
+
+    # Raised when two effects on one view need the same pseudo-element on the
+    # web, where they would overwrite each other.
+    class ConflictingWebEffectsError < ArgumentError
+    end
+
     struct WebAttributes
       EFFECT_NAME_PATTERN = /\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/
 
       getter effect_name : String
       getter list_of_custom_properties : Array(CustomProperty)
+      getter list_of_data_attributes : Array(DataAttribute)
+      # The pseudo-element the effect's CSS draws on, if any.
+      getter pseudo_element : PseudoElement
+      # True when the effect's CSS clips the element to its box
+      # (`overflow: hidden` or a mask), as the shimmer and flow do.
+      getter? clips_host : Bool
+      # True when the effect draws past the element's box, as the pulse
+      # ring's growing copy does.
+      getter? draws_past_host : Bool
 
-      def initialize(@effect_name : String, @list_of_custom_properties : Array(CustomProperty) = [] of CustomProperty)
+      def initialize(@effect_name : String, @list_of_custom_properties : Array(CustomProperty) = [] of CustomProperty,
+                     @list_of_data_attributes : Array(DataAttribute) = [] of DataAttribute,
+                     @pseudo_element : PseudoElement = PseudoElement::Neither,
+                     @clips_host : Bool = false, @draws_past_host : Bool = false)
         unless EFFECT_NAME_PATTERN.matches?(@effect_name)
           raise InvalidWebAttributeError.new("effect name #{@effect_name.inspect} must be kebab-case, for example \"sweeping-shimmer\"")
         end
@@ -233,3 +287,4 @@ require "./effect/native_host"
 require "./effect/web_host"
 require "./effect/unsupported_host"
 require "./effect/structural_check"
+require "./effects/*"

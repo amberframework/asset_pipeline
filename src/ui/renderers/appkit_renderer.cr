@@ -90,6 +90,7 @@
       fun objc_constrain_minimum_width(view : Void*, min_w : Float64) : Void
       fun objc_constrain_height(view : Void*, h : Float64) : Void
       fun nsscrollview_set_document_view(scroll_view : Void*, doc_view : Void*) : Void
+      fun nsscrollview_set_horizontal_document_view(scroll_view : Void*, doc_view : Void*) : Void
       fun nsbutton_set_colored_title(button : Void*, title : Void*, color : Void*, font : Void*) : Void
       fun nsslider_set_track_fill_color(slider : Void*, color : Void*) : Void
       fun nsimageview_make_symbol(symbol_name : UInt8*, tint_color : Void*, size_pts : Float64) : Void*
@@ -702,7 +703,12 @@
           if content_nv
             native.add_child(content_nv)
             if content_nv.handle.valid?
-              LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
+              if view.scroll_horizontal && !view.scroll_vertical
+                # Sideways only: the content keeps its own width.
+                LibObjCBridge.nsscrollview_set_horizontal_document_view(ptr, content_nv.handle.ptr!)
+              else
+                LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
+              end
             end
           end
         end

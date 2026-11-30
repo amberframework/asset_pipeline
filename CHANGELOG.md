@@ -27,6 +27,36 @@
   `UI::Icon.named(:typo)` fails the build. The catalog page is
   `output/icons.html`; `scripts/icon_outline_check.rb` checks that web and
   macOS edges agree within 1 pt, in y-up and flipped hosts. See `docs/web-design-system/icons.md`.
+- **Busy indicators (BUILD_PLAN C4).** Five views, `UI::Skeleton` (with
+  `UI::Skeleton.text_block`), `UI::StatusDot`, `UI::ThinkingBar`,
+  `UI::DotRingLoader` and `UI::Marquee`, and six effects:
+  `UI::Effects::SweepingShimmer`, `FlowingGradient`, `PulseRing`, `DotRing`,
+  `StaggeredEntrance` and `MarqueeScroll`. Every one runs on the render
+  server (Core Animation natively; `transform` and `opacity` only on the
+  web, in the new `public/css/ap-effects.css`). The three loops take
+  `trigger: :while_busy`, which runs them only while their control is busy
+  and at least `hold-busy-min`. Reduce Motion stops every loop except the
+  dot ring spinner, and turns the staggered entrance into one cross-fade.
+  New motion tokens: `loop-spin`, `loop-shimmer`, `loop-pulse`, `loop-flow`
+  and `marquee-pace`. `UI::Effect::WebAttributes` takes `data-ap-*` option
+  attributes (`UI::Effect::DataAttribute`), and `UI::Effect::WebHost.apply_effect`
+  writes one effect on one element. Swift: `APSKBusyLoop` (the shared loop
+  with its Reduce Motion stop and busy hold), and `LoopingGradient.swift`,
+  `PulseRing.swift`, `Stagger.swift` and `Marquee.swift` in `Effects/`;
+  `APSKEffectLayerFollower.onResize`. The effect catalog pages
+  (`docs/web-design-system/catalog/effects/`), the native
+  `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
+  lane's `effects.*` gates. On the web, effects that cannot all show on one
+  element (two on one pseudo-element, or a pulse ring with a shimmer or flow
+  that clips it) raise `UI::Effect::ConflictingWebEffectsError`
+  (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
+  `#draws_past_host?`, `WebHost.check_pseudo_elements`). `PulseRing` takes
+  `color:` for a view with no fill of its own. See
+  `docs/web-design-system/effects.md`.
+- **Fixed: a sideways-only `UI::ScrollView` squeezed its content to the
+  viewport width** on AppKit and UIKit, so it never scrolled. Its content now
+  keeps its own width and is at least the viewport's height (the marquee
+  strip and `UI::ColumnView`).
 - **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
   typed struct that declares where it runs (`runs_on :render_server` or
   `runs_on :main_thread`; the build fails without one) and draws itself on
