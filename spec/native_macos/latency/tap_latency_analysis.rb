@@ -61,6 +61,7 @@ class TapLatencyAnalysis
   # mount gates of phase 3 measure, not a tap.
   STALL_WINDOW_LEAD_NS = 100_000_000
   # APSKEffectState raw values (SwiftKit Effects/APSKEffect.swift).
+  STATE_PRESSED = 2
   STATE_BUSY = 6
   STATE_REVERT = 9
   # The generated web tokens: the motion durations an effect's motion must
@@ -313,14 +314,15 @@ class TapLatencyAnalysis
     end.compact
   end
 
-  # Taps whose tapped control's effects received no state between the
+  # Taps whose tapped control's effects were not sent pressed between the
   # tap's mouse-down and the next one (rows whose tapped control carries an
-  # effect): proves the hooks deliver, not only that AppKit drew a press.
+  # effect): proves the press reaches the effects, not only that AppKit drew
+  # it (hover and the action phases arrive on their own).
   def effect_state_missing_taps
     downs = times(MOUSE_DOWN_DISPATCHED)
     downs.each_with_index.count do |down, index|
       following = downs[index + 1]
-      @effect_states.none? { |time, _| time >= down && (following.nil? || time < following) }
+      @effect_states.none? { |time, state| state == STATE_PRESSED && time >= down && (following.nil? || time < following) }
     end
   end
 

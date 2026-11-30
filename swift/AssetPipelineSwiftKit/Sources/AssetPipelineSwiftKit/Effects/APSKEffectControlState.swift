@@ -14,8 +14,9 @@
 //              success, error
 //
 // When several hold at once, the state sent is the first that holds of:
-// disabled, busy, pending, success, error (until the next press), pressed,
-// focus, hover, rest. Revert is not a resting state: it is sent once when a
+// disabled, busy, pending, success and error (each until the next press),
+// pressed, focus, hover, rest. A press on a control that shows its outcome
+// starts the next action, so effects see it. Revert is not a resting state: it is sent once when a
 // value control moves back after a failure, followed by the state that then
 // holds (error).
 //
@@ -51,7 +52,9 @@ public struct APSKEffectControlState: Equatable {
         switch actionPhase {
         case .busy: return .busy
         case .pending: return .pending
-        case .success: return .success
+        case .success:
+            // A press during the success hold starts the next action.
+            if !isPressed { return .success }
         case .error:
             // The error clears on the next press (design guide, 2.1).
             if !isPressed { return .error }

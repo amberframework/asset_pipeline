@@ -274,7 +274,7 @@ gets:
   frame (16.7 ms); only rows whose effect starts a motion;
 - with `hover:`, the hover gates above; on `quick`, `busy_min_hold_ms`;
 - when the tapped control carries the effect (and on `quick`),
-  `effect_state_missing_taps`: every tap must reach the effect as a state,
+  `effect_state_missing_taps`: every tap must reach the effect as pressed,
   so the press gates cannot pass on AppKit's own pressed look alone.
 
 A registration that cannot run fails when the probe starts: hover on a
