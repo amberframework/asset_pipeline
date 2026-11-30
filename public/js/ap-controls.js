@@ -1029,37 +1029,94 @@ for (const stepper of document.querySelectorAll(`[${AP_PREFIX}stepper]`)) {
 
 // The id of the undraw animation, which the latency lane reads.
 const CHECK_REVERT_ANIMATION_ID = "ap-checkbox-revert";
+// The id of the draw that takes over when the person taps during a revert.
+const CHECK_REDRAW_ANIMATION_ID = "ap-checkbox-redraw";
 
 // When a drawn checkbox turns to error (its action failed and its old value
 // is back), the mark goes back from wherever it is over the whole
 // `duration-slow` revert window on `ease-out`, so the person sees it go
 // (still moving at 300 ms). A CSS transition cannot promise that: one that
 // reverses a draw-in still running is shortened by the browser.
+// The revert playing on each mark, so a new change can stop it.
+const checkReverts = new WeakMap();
+
+function checkMarkPath(input) {
+  return input.parentElement?.querySelector("svg path") ?? null;
+}
+
 function revertCheckMark(input) {
-  const path = input.parentElement?.querySelector("svg path");
+  const path = checkMarkPath(input);
   if (!path || prefersReducedMotion()) return;
-  const from = getComputedStyle(path).strokeDashoffset;
-  const to = input.checked ? "0" : "1";
+  stopCheckRevert(input);
+  const from = Number.parseFloat(getComputedStyle(path).strokeDashoffset);
+  const to = input.checked ? 0 : 1;
+  // Nothing to move: the mark is already where the old value puts it.
+  if (Math.abs(from - to) < 0.001) return;
   path.style.transition = "none";
   const easing = getComputedStyle(document.documentElement).getPropertyValue("--ap-motion-ease-out").trim() || "ease-out";
-  const undraw = path.animate([{ strokeDashoffset: from }, { strokeDashoffset: to }], {
+  const undraw = path.animate([{ strokeDashoffset: String(from) }, { strokeDashoffset: String(to) }], {
     duration: tokenDelay(motion().durationSlow),
     easing,
     id: CHECK_REVERT_ANIMATION_ID,
   });
-  const settle = () => path.style.removeProperty("transition");
+  checkReverts.set(path, undraw);
+  const settle = () => {
+    if (checkReverts.get(path) !== undraw) return;
+    checkReverts.delete(path);
+    path.style.removeProperty("transition");
+  };
   undraw.finished.then(settle, settle);
+}
+
+// Stops a revert still playing (the person tapped again, or the box left
+// the error state) and carries the mark from the place it reached to the
+// value the box shows now, as the CSS draw does: `spring-smooth` over
+// `duration-base`. (Removing the revert would let the mark jump: the
+// browser starts no transition from a canceled animation's position.)
+function stopCheckRevert(input) {
+  const path = checkMarkPath(input);
+  const undraw = path ? checkReverts.get(path) : undefined;
+  if (!path || !undraw) return;
+  const from = Number.parseFloat(getComputedStyle(path).strokeDashoffset);
+  checkReverts.delete(path);
+  undraw.cancel();
+  const to = input.checked ? 0 : 1;
+  if (prefersReducedMotion() || Math.abs(from - to) < 0.001) {
+    path.style.removeProperty("transition");
+    return;
+  }
+  const easing = getComputedStyle(document.documentElement).getPropertyValue("--ap-motion-spring-smooth").trim() || "ease-out";
+  const draw = path.animate([{ strokeDashoffset: String(from) }, { strokeDashoffset: String(to) }], {
+    duration: tokenDelay(motion().durationBase),
+    easing,
+    id: CHECK_REDRAW_ANIMATION_ID,
+  });
+  checkReverts.set(path, draw);
+  const settle = () => {
+    if (checkReverts.get(path) !== draw) return;
+    checkReverts.delete(path);
+    path.style.removeProperty("transition");
+  };
+  draw.finished.then(settle, settle);
+}
+
+function isDrawnCheckbox(target) {
+  return target instanceof HTMLInputElement && target.matches(`[${AP_PREFIX}checkbox-box] > input`);
 }
 
 new MutationObserver((records) => {
   for (const record of records) {
     const input = record.target;
-    if (input instanceof HTMLInputElement && input.matches(`[${AP_PREFIX}checkbox-box] > input`) &&
-        input.getAttribute("data-ap-state") === "error" && record.oldValue !== "error") {
-      revertCheckMark(input);
-    }
+    if (!isDrawnCheckbox(input)) continue;
+    const isError = input.getAttribute("data-ap-state") === "error";
+    if (isError && record.oldValue !== "error") revertCheckMark(input);
+    if (!isError && record.oldValue === "error") stopCheckRevert(input);
   }
 }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["data-ap-state"], attributeOldValue: true });
+
+document.addEventListener("change", (event) => {
+  if (isDrawnCheckbox(event.target)) stopCheckRevert(event.target);
+}, true);
 
 // ---------------------------------------------------------------------------
 // Start

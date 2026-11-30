@@ -173,6 +173,9 @@ final class APSKAppKitStepperView: NSView {
     /// is a wrap, which goes the other way. (On a range of two values a wrap
     /// and a step look the same; the event decides those.)
     func valuesSayUp(from old: Double, to new: Double) -> Bool {
+        // Without wrapping a value only moves the way its arrow points (a
+        // step that clamps at the limit included).
+        guard stepper.valueWraps else { return new > old }
         let tolerance = stepper.increment * 1e-6
         if abs(new - (old + stepper.increment)) <= tolerance { return true }
         if abs(new - (old - stepper.increment)) <= tolerance { return false }

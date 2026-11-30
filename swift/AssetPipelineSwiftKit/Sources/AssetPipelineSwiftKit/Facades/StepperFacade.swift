@@ -3,9 +3,11 @@
 // The stepper shows its value after its label. On iOS 17 and macOS 14 and
 // later the value rolls digit by digit (`contentTransition(.numericText)`)
 // on `spring-snappy`, down when it decreases and up when it increases: the
-// SwiftUI form of the AppKit stepper's digit roll. Under Reduce Motion
-// SwiftUI cross-fades the digits instead. iOS uses this facade; macOS uses
-// it only for a stepper whose overrides the AppKit stepper cannot draw.
+// SwiftUI form of the AppKit stepper's digit roll. Under Reduce Motion (or
+// the effects' override) the value cross-fades over 100 ms instead. VoiceOver
+// reads the label as the name and the number as the value. iOS uses this
+// facade; macOS uses it only for a stepper whose overrides the AppKit
+// stepper cannot draw.
 
 import SwiftUI
 import Foundation

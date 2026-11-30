@@ -319,6 +319,9 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertTrue(view.valuesSayUp(from: 9, to: 0), "plus wraps past the maximum")
         XCTAssertFalse(view.valuesSayUp(from: 0, to: 10), "minus wraps past the minimum")
         XCTAssertNil(view.pressedArrowIsUp(nil))
+        // Without wrapping, plus that clamps at an off-grid maximum is still plus.
+        view.stepper.valueWraps = false
+        XCTAssertTrue(view.valuesSayUp(from: 9, to: 10))
     }
 
     func testAHeldStepperRollsOneWay() {

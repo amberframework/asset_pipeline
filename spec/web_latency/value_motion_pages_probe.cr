@@ -283,7 +283,7 @@ module WebLatencyProbe
       errors << (late.duration_ms - slow).abs
       # The spec's "done" rule: less than 90 % of the way at 300 ms, so the
       # person still sees the mark going.
-      checks["the_revert_is_still_moving_at_300_ms"] = late.travel_at_300 < 0.9
+      checks["the_revert_is_still_moving_at_300_ms"] = late.running? && late.travel_at_300 < 0.9
 
       # The same action failing 40 ms in, while the mark is still drawing
       # in (an offline request): the revert still takes the whole window.
@@ -291,9 +291,26 @@ module WebLatencyProbe
       tap(share)
       sleep(100.milliseconds)
       early = revert_reading(share)
-      sleep(600.milliseconds)
       errors << (early.duration_ms - slow).abs
       checks["an_early_failure_still_reverts_over_the_window"] = early.running? && early.travel_at_300 < 0.9
+      # The person taps again while that revert plays (its action now slow):
+      # the revert stops and the mark draws in from where it is (on
+      # spring-smooth over duration-base), rather than finishing the undraw
+      # and jumping.
+      evaluate(%(document.querySelector(#{share.to_json}).dataset.failAfter = "5000"))
+      tap(share)
+      sleep(50.milliseconds)
+      checks["tapping_during_a_revert_draws_from_where_the_mark_is"] = evaluate_bool(<<-JS)
+        (() => {
+          const input = document.querySelector(#{share.to_json});
+          const path = input.parentElement.querySelector("svg path");
+          const animations = path.getAnimations();
+          const offset = parseFloat(getComputedStyle(path).strokeDashoffset);
+          return input.checked && !animations.some((a) => a.id === "ap-checkbox-revert") &&
+            animations.some((a) => a.id === "ap-checkbox-redraw" && a.playState === "running") && offset > 0.02 && offset < 0.98;
+        })()
+        JS
+      sleep(600.milliseconds)
       @result.value_motion_readings["late_revert"] = late
       @result.value_motion_readings["early_revert"] = early
       long_frames = evaluate_as(Int32, "__valueLane.loaf")
