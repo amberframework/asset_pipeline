@@ -158,6 +158,7 @@ final class OverlaysTests: XCTestCase {
                                         dismissAfter: dismissAfter, pausesOnHover: true,
                                         closeToken: 11, actionToken: 12, dismissToken: 13)
         toast.reduceMotionOverride = reduceMotion
+        toast.voiceOverOverride = false
         toast.frame = NSRect(x: 0, y: 0, width: 320, height: 48)
         toast.layoutSubtreeIfNeeded()
         if inWindow { mount(toast) }
@@ -312,6 +313,65 @@ final class OverlaysTests: XCTestCase {
         XCTAssertTrue(hidden.isShown)
         XCTAssertTrue(hidden.isHidden, "the host's hidden stays")
         XCTAssertNil(hidden.lastAnnouncement)
+    }
+
+    /// A host un-hide lifts only its own hide: a toast that was never
+    /// presented stays hidden, and a presented one comes back.
+    func testHostUnhideNeverShowsAToastThatWasNotPresented() {
+        let toast = mountedToast()
+        XCTAssertTrue(toast.isHidden)
+        toast.isHidden = false
+        XCTAssertTrue(toast.isHidden, "not presented, so it stays hidden")
+        XCTAssertFalse(toast.isHiddenByHost)
+        toast.present()
+        XCTAssertFalse(toast.isHidden)
+        toast.isHidden = true
+        XCTAssertTrue(toast.isHidden)
+        XCTAssertTrue(toast.isHiddenByHost)
+        toast.isHidden = false
+        XCTAssertFalse(toast.isHidden, "shown, so the host's un-hide brings it back")
+    }
+
+    /// VoiceOver on macOS gives no signal when its cursor lands on the
+    /// message, so while it runs the countdown holds; it resumes with the
+    /// time left once VoiceOver stops.
+    func testVoiceOverRunningHoldsTheCountdown() {
+        let toast = mountedToast(dismissAfter: 0.3)
+        toast.voiceOverOverride = true
+        toast.present()
+        XCTAssertTrue(toast.focus.isScreenReaderHolding)
+        XCTAssertEqual(toast.countdown?.isRunning, false, "held while VoiceOver runs")
+        let wait1 = expectation(description: "held")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { wait1.fulfill() }
+        wait(for: [wait1], timeout: 2)
+        XCTAssertFalse(toast.isHidden, "still shown after its dismiss time")
+        let gone = expectation(description: "timeout")
+        toast.onExit = { reason in XCTAssertEqual(reason, .timeout); gone.fulfill() }
+        toast.voiceOverOverride = false
+        XCTAssertEqual(toast.countdown?.isRunning, true)
+        wait(for: [gone], timeout: 2)
+    }
+
+    /// The entry points the lane drives report what they did, so a hook that
+    /// finds the wrong view, or a call that changes nothing, can fail.
+    func testDriveEntryPointsReportWhatTheyDid() {
+        let accordion = mountedAccordion(open: 0)
+        let accordionPointer = Unmanaged.passUnretained(accordion as NSView).toOpaque()
+        XCTAssertEqual(apskAccordionClickHeader(accordionPointer, 1), APSKDriveStatus.drove.rawValue)
+        XCTAssertEqual(accordion.openIndex, 1)
+        XCTAssertEqual(apskAccordionClickHeader(accordionPointer, 7), APSKDriveStatus.unchanged.rawValue)
+
+        let toast = mountedToast()
+        let toastPointer = Unmanaged.passUnretained(toast as NSView).toOpaque()
+        XCTAssertEqual(apskToastLeave(toastPointer, 0), APSKDriveStatus.unchanged.rawValue, "not shown yet")
+        XCTAssertEqual(apskToastPresent(toastPointer), APSKDriveStatus.drove.rawValue)
+        XCTAssertEqual(apskToastPresent(toastPointer), APSKDriveStatus.unchanged.rawValue, "already shown")
+        XCTAssertEqual(apskToastLeave(toastPointer, 0), APSKDriveStatus.drove.rawValue)
+        XCTAssertEqual(apskToastPresent(toastPointer), APSKDriveStatus.drove.rawValue, "comes back while leaving")
+
+        XCTAssertEqual(apskAccordionClickHeader(toastPointer, 0), APSKDriveStatus.wrongView.rawValue)
+        XCTAssertEqual(apskToastPresent(accordionPointer), APSKDriveStatus.wrongView.rawValue)
+        XCTAssertEqual(apskToastLeave(accordionPointer, 0), APSKDriveStatus.wrongView.rawValue)
     }
 
     func testEscapeLeavesTheToastAsTheCloseButtonDoes() {

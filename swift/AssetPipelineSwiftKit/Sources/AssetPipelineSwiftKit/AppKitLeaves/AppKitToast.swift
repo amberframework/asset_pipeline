@@ -11,7 +11,11 @@
 // `dismiss_after` with one scheduled work item per countdown
 // (`APSKToastCountdown`); the countdown pauses while the pointer is inside
 // (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
-// resumes with the time that was left. Under Reduce Motion both moves are
+// resumes with the time that was left. VoiceOver on macOS tells the app
+// nothing when its cursor lands on the message, so while VoiceOver runs the
+// countdown holds and the toast stays until the person closes it or acts;
+// with VoiceOver's default "keyboard focus follows the cursor", the cursor
+// on a button is keyboard focus as well. Under Reduce Motion both moves are
 // a 100 ms cross-fade. Escape leaves as the X does. A presented toast waits
 // until it is in a window before it comes in, then announces its message.
 
@@ -134,6 +138,9 @@ final class APSKAppKitToastView: NSView {
     private(set) var lastAnnouncement: String?
     /// Set by tests: replaces the platform Reduce Motion read.
     var reduceMotionOverride: Bool?
+    /// Set by tests: replaces the platform VoiceOver read.
+    var voiceOverOverride: Bool? { didSet { syncVoiceOver() } }
+    private var voiceOverObservation: NSKeyValueObservation?
     private(set) var lastMotion: APSKOverlayMotion?
     /// Called after the exit motion with the reason (tests, specs).
     var onExit: ((APSKToastExit) -> Void)?
@@ -182,6 +189,9 @@ final class APSKAppKitToastView: NSView {
         setAccessibilityRole(.group)
         setAccessibilityLabel(message)
         setVisible(false)
+        voiceOverObservation = NSWorkspace.shared.observe(\.isVoiceOverEnabled, options: []) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.syncVoiceOver() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -189,9 +199,16 @@ final class APSKAppKitToastView: NSView {
     override var isFlipped: Bool { true }
 
     /// A hide from outside (the renderer's `hidden`) is remembered, so the
-    /// toast's own show and hide never undo it.
+    /// toast's own show and hide never undo it. An un-hide from outside only
+    /// lifts that hide: a toast that was never presented stays hidden until
+    /// `present()`, so it never appears at rest without its entrance and
+    /// countdown.
     override var isHidden: Bool {
-        didSet { if !isChangingVisibility { isHiddenByHost = isHidden } }
+        didSet {
+            guard !isChangingVisibility else { return }
+            isHiddenByHost = isHidden
+            setVisible(isShown || isPresentPending)
+        }
     }
 
     private func setVisible(_ visible: Bool) {
@@ -202,6 +219,11 @@ final class APSKAppKitToastView: NSView {
 
     private var isReduceMotionOn: Bool {
         reduceMotionOverride ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// While VoiceOver runs, the countdown holds (see the header comment).
+    func syncVoiceOver() {
+        focus.screenReaderRunning(voiceOverOverride ?? NSWorkspace.shared.isVoiceOverEnabled)
     }
 
     override var intrinsicContentSize: NSSize {
@@ -292,7 +314,7 @@ final class APSKAppKitToastView: NSView {
         layer?.removeAllAnimations()
         let motion = APSKOverlayMotion.toastEnter(reduceMotion: isReduceMotionOn)
         lastMotion = motion
-        guard let layer else { countdown?.start(); return }
+        guard let layer else { syncVoiceOver(); countdown?.start(); return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.opacity = 1
@@ -304,6 +326,7 @@ final class APSKAppKitToastView: NSView {
             layer.add(rise, forKey: "apsk.toast.rise")
         }
         CATransaction.commit()
+        syncVoiceOver()
         countdown?.start()
     }
 

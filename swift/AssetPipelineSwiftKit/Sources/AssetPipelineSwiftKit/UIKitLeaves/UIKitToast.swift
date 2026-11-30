@@ -120,9 +120,16 @@ final class APSKUIKitToastView: UIView {
     }
 
     /// A hide from outside (the renderer's `hidden`) is remembered, so the
-    /// toast's own show and hide never undo it.
+    /// toast's own show and hide never undo it. An un-hide from outside only
+    /// lifts that hide: a toast that was never presented stays hidden until
+    /// `present()`, so it never appears at rest without its entrance and
+    /// countdown.
     override var isHidden: Bool {
-        didSet { if !isChangingVisibility { isHiddenByHost = isHidden } }
+        didSet {
+            guard !isChangingVisibility else { return }
+            isHiddenByHost = isHidden
+            setVisible(isShown || isPresentPending)
+        }
     }
 
     private func setVisible(_ visible: Bool) {

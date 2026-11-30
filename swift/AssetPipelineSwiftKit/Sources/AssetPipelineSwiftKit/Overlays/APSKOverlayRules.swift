@@ -269,6 +269,9 @@ public final class APSKToastCountdown {
 public final class APSKToastFocus {
     public private(set) var isAssistiveFocusInside = false
     public private(set) var isKeyboardFocusInside = false
+    /// A screen reader that gives the app no signal when its cursor moves
+    /// (VoiceOver on macOS) holds the countdown for as long as it runs.
+    public private(set) var isScreenReaderHolding = false
     private let onChange: (Bool) -> Void
 
     /// `onChange` receives true when either focus comes inside and false
@@ -277,7 +280,9 @@ public final class APSKToastFocus {
         self.onChange = onChange
     }
 
-    public var isInside: Bool { isAssistiveFocusInside || isKeyboardFocusInside }
+    /// Whether anything holds the countdown: assistive or keyboard focus
+    /// inside, or a running screen reader that holds it.
+    public var isInside: Bool { isAssistiveFocusInside || isKeyboardFocusInside || isScreenReaderHolding }
 
     /// Assistive focus moved to `element`; `parent` walks up from an element
     /// to the view or container that holds it.
@@ -289,6 +294,10 @@ public final class APSKToastFocus {
 
     public func keyboardFocusMoved(inside: Bool) {
         update { isKeyboardFocusInside = inside }
+    }
+
+    public func screenReaderRunning(_ running: Bool) {
+        update { isScreenReaderHolding = running }
     }
 
     /// Whether `element` is `container` or sits under it.
