@@ -98,9 +98,52 @@ final class APSKWrappingLabelField: NSTextField {
         NSRect(x: 0, y: 0, width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
     }
 
+    override var font: NSFont? {
+        didSet { textDidChange() }
+    }
+
+    /// The cell's size on one line, measured once per text and font
+    /// (typesetting is most of a label's cost), with the text and font it
+    /// was measured for, so text arriving any other way is measured afresh.
+    private var oneLineCellSize: NSSize?
+    private var oneLineCellKey: (text: NSAttributedString, font: NSFont?)?
+    /// The text needs measuring before the next layout.
+    private var textNeedsMeasuring = false
+
+    /// How many times this label has typeset its text on one line (specs).
+    private(set) var textMeasurements = 0
+
+    private func measuredOneLine() -> NSSize {
+        let text = attributedStringValue
+        if let oneLineCellSize, let key = oneLineCellKey, key.font == font, key.text.isEqual(to: text) {
+            return oneLineCellSize
+        }
+        textMeasurements += 1
+        let size = cell?.cellSize(forBounds: unbounded) ?? .zero
+        oneLineCellSize = size
+        oneLineCellKey = (text, font)
+        return size
+    }
+
+    /// New text only marks the label: it is measured in the constraint pass
+    /// before the next layout (`updateConstraints`), once however many times
+    /// the text changes before then, so setting text does no typesetting.
     private func textDidChange() {
+        oneLineCellSize = nil
+        textNeedsMeasuring = true
+        needsUpdateConstraints = true
+        invalidateIntrinsicContentSize()
+    }
+
+    override func updateConstraints() {
+        if textNeedsMeasuring { measureText() }
+        super.updateConstraints()
+    }
+
+    private func measureText() {
+        textNeedsMeasuring = false
         let insets = alignmentRectInsets
-        let newWidth = (cell?.cellSize(forBounds: unbounded).width ?? 0) - insets.left - insets.right
+        let newWidth = measuredOneLine().width - insets.left - insets.right
         // Only text that may wrap at the current width needs a fresh height.
         if newWidth > bounds.width - insets.left - insets.right - 0.5 || measuredWidth < oneLineWidth { textChangedSinceLayout = true }
         oneLineWidth = newWidth
@@ -113,10 +156,12 @@ final class APSKWrappingLabelField: NSTextField {
     override var intrinsicContentSize: NSSize {
         guard let cell else { return super.intrinsicContentSize }
         let insets = alignmentRectInsets
-        let oneLine = cell.cellSize(forBounds: unbounded)
+        let oneLine = measuredOneLine()
         let width = bounds.width
         var size = oneLine
-        if !textChangedSinceLayout, width > 0, width < oneLine.width - 0.5 {
+        // New text not yet measured is answered on one line, as AppKit does,
+        // until layout gives it a width.
+        if !textChangedSinceLayout, !textNeedsMeasuring, width > 0, width < oneLine.width - 0.5 {
             size.height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude)).height
         }
         return NSSize(width: ceil(oneLine.width - insets.left - insets.right), height: ceil(size.height - insets.top - insets.bottom))
