@@ -385,6 +385,76 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(wrapping.frame.width, 380)
     }
 
+    func testNewTextIsMeasuredOnceInTheNextLayoutNotWhenSet() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Row 1 · item 7", overrides: LabelOverrides())
+        let wrapping = try XCTUnwrap(field as? APSKWrappingLabelField)
+        let row = row(of: [wrapping, NSButton(title: "Tap", target: nil, action: nil)], width: 400)
+        let before = wrapping.textMeasurements
+        // Setting text only marks the label, however often it changes before
+        // the next layout: applying a change does no typesetting.
+        state.apskSetText("Row 1 · item 14")
+        state.apskSetText("Row 1 · item 21")
+        state.apskSetText("Row 1 · item 28, with more words than before")
+        XCTAssertEqual(wrapping.textMeasurements, before, "setting text typeset it")
+        row.superview?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(wrapping.textMeasurements, before + 1, "the next layout typesets the newest text once")
+        let probe = NSTextField(labelWithString: "Row 1 · item 28, with more words than before")
+        probe.font = wrapping.font
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1)
+    }
+
+    func testALabelOutsideAWindowAnswersForNewTextAndFont() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Hi", overrides: LabelOverrides())
+        let wrapping = try XCTUnwrap(field as? APSKWrappingLabelField)
+        _ = wrapping.intrinsicContentSize
+        let long = "A much longer label text than before"
+        state.apskSetText(long)
+        let probe = NSTextField(labelWithString: long)
+        probe.font = wrapping.font
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1, "new text")
+        let large = NSFont.systemFont(ofSize: 24)
+        wrapping.font = large
+        probe.font = large
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1, "new font")
+        // Text set through the cell is measured afresh too.
+        wrapping.cell?.stringValue = "Hi"
+        probe.stringValue = "Hi"
+        XCTAssertEqual(wrapping.intrinsicContentSize.width, probe.intrinsicContentSize.width, accuracy: 1, "text set on the cell")
+    }
+
+    func testASizeReadBeforeTheNextLayoutIsOneLineAsAppKitsIs() throws {
+        let short = "Row 1 · item 7"
+        let long = String(repeating: "A long paragraph that wraps in its row. ", count: 6)
+        for (from, to) in [(short, long), (long, short)] {
+            let (field, state) = APSKAppKitLabel.make(text: from, overrides: LabelOverrides())
+            let row = row(of: [field, NSButton(title: "Tap", target: nil, action: nil), NSSwitch()], width: 400)
+            state.apskSetText(to)
+            let probe = NSTextField(labelWithString: to)
+            probe.font = field.font
+            XCTAssertEqual(field.intrinsicContentSize.height, probe.intrinsicContentSize.height, accuracy: 1, "read early, \(from.prefix(6)) to \(to.prefix(6))")
+            row.superview?.layoutSubtreeIfNeeded()
+            row.superview?.layoutSubtreeIfNeeded()
+            if to == long { XCTAssertGreaterThan(field.frame.height, 20, "wraps once laid out") }
+        }
+    }
+
+    func testAFontChangeResizesTheLabelInItsRow() throws {
+        let (field, _) = APSKAppKitLabel.make(text: "Row 1 · item 7", overrides: LabelOverrides())
+        let changed = row(of: [field, NSButton(title: "Tap", target: nil, action: nil)], width: 400)
+        let before = field.frame.width
+        field.font = NSFont.systemFont(ofSize: 22)
+        changed.superview?.layoutSubtreeIfNeeded()
+        changed.superview?.layoutSubtreeIfNeeded()
+        let large = LabelOverrides()
+        large.fontSize = 22
+        let (fresh, _) = APSKAppKitLabel.make(text: "Row 1 · item 7", overrides: large)
+        let freshRow = row(of: [fresh, NSButton(title: "Tap", target: nil, action: nil)], width: 400)
+        XCTAssertGreaterThan(field.frame.width, before + 10)
+        XCTAssertEqual(field.frame.width, fresh.frame.width, accuracy: 1, "as wide as a label made at 22 pt")
+        XCTAssertEqual(field.frame.height, fresh.frame.height, accuracy: 1)
+        _ = freshRow
+    }
+
     func testControlsKeepTheirWidthBesideUnbreakableText() {
         for text in ["https://example.com/a/very/long/path/that/has/no/spaces/at/all", "これは空白のない長い日本語のラベルで折り返す必要があります"] {
             let (field, _) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
