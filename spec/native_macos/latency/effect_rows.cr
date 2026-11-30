@@ -14,14 +14,26 @@ TapLatencyProbe::EffectRows.add_effect 0, "state_probe", on: :button, motion: :s
 
 # Wave C6a: the disclosure, overlay and toast rows. Each added view mounts
 # beside the probe's controls so its first frame and per-frame cost are
-# measured with the rest of the screen.
-TapLatencyProbe::EffectRows.add_view 48, "accordion", motion: :state do
+# measured with the rest of the screen. Rows 48 and 80 also act on the first
+# row's view on every tap, as the person would: 48 clicks a header (the
+# other section each time, so every tap opens one and closes one), and 80
+# closes the toast with its X on odd taps and presents it again on even
+# ones; each row gates the main-thread time that action adds.
+TapLatencyProbe::EffectRows.add_view 48, "accordion", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) { LibSwiftKitOverlays.apsk_accordion_click_header(view, tap_number % 2) } do
   accordion = UI::Accordion.new(group_name: "probe-accordion", open_index: 0)
   accordion.add_section("Shipping") { |section| section.content << UI::Label.new("Ships in two days.") }
   accordion.add_section("Returns") { |section| section.content << UI::Label.new("Free returns for 30 days.") }
   accordion.as(UI::View)
 end
-TapLatencyProbe::EffectRows.add_view 80, "toast_close", motion: :state do
+TapLatencyProbe::EffectRows.add_view 80, "toast_close", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) {
+    if tap_number.odd?
+      LibSwiftKitOverlays.apsk_toast_leave(view, 0)
+    else
+      LibSwiftKitOverlays.apsk_toast_present(view)
+    end
+  } do
   toast = UI::Snackbar.new("Draft saved")
   toast.action_label = "Undo"
   toast.is_presented = true

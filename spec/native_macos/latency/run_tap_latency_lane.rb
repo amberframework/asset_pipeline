@@ -200,6 +200,7 @@ class RunTapLatencyLane
       probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => EFFECT_ROW_INTERVAL_MS)
     end
     placement = listing.fetch("target") == "added_view" ? "added to every row" : "on every row's #{listing.fetch("target")} and the tapped one"
+    placement += ", the first one acted on with each tap" if listing.fetch("drives_added_view", false)
     {
       "description" => "#{listing.fetch("slug")} (#{listing.fetch("motion")}) #{placement}, #{probe.fetch("rows")}-row screen, " \
                        "#{probe.fetch("taps")} taps every #{probe.fetch("interval_ms")} ms#{listing.fetch("reacts_to_hover") ? ", pointer onto it before each" : ""}",

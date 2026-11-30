@@ -10,6 +10,12 @@
 # TapLatencyProbe::EffectRows.add_effect 1, "rotating_glow_border", on: :button, motion: :loop, scenario: :busy { RotatingGlowBorder.new }
 # # A view of its own, added to every row.
 # TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
+# # A view of its own that each tap acts on, as the person would: the first
+# # row's mounted view goes to `drive` with the tap number (1, 2, ...).
+# TapLatencyProbe::EffectRows.add_view 48, "accordion", motion: :state,
+#   drive: ->(view : Void*, tap : Int32) { LibSwiftKitOverlays.apsk_accordion_click_header(view, tap % 2) } do
+#   accordion
+# end
 # ```
 #
 # `run_tap_latency_lane.rb` asks the probe for the registered rows
@@ -101,7 +107,8 @@ module TapLatencyProbe
 
     def initialize(@number : Int32, @slug : String, @target : Target, @motion : Motion, @scenario : Scenario,
                    @used_in_lists : Bool, @reacts_to_hover : Bool,
-                   @effect_builder : Proc(UI::Effect)? = nil, @view_builder : Proc(UI::View)? = nil)
+                   @effect_builder : Proc(UI::Effect)? = nil, @view_builder : Proc(UI::View)? = nil,
+                   @view_driver : Proc(Void*, Int32, Nil)? = nil)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
       end
@@ -143,10 +150,25 @@ module TapLatencyProbe
       end
     end
 
+    # True when each tap also acts on the first row's added view (`drive:`).
+    def drives_added_view? : Bool
+      !@view_driver.nil?
+    end
+
+    # Acts on the first row's mounted added view (*native_view*) for tap
+    # number *tap_number*, inside the tap's main-thread turn, so the row
+    # measures the main-thread time the action adds. Does nothing for a row
+    # registered without `drive:`.
+    def drive_added_view(native_view : Void*, tap_number : Int32) : Nil
+      if driver = @view_driver
+        driver.call(native_view, tap_number)
+      end
+    end
+
     # What the lane runner reads for this row.
     def to_listing : Listing
       Listing.new(row_name, slug, target.to_s.underscore, motion.to_s.underscore, PROBE_SCENARIOS[scenario],
-        base_row_name, used_in_lists?, reacts_to_hover?)
+        base_row_name, used_in_lists?, reacts_to_hover?, drives_added_view?)
     end
 
     # One row as `PROBE_LIST_EFFECT_ROWS=1` prints it.
@@ -161,8 +183,10 @@ module TapLatencyProbe
       getter base_row_name : String
       getter used_in_lists : Bool
       getter reacts_to_hover : Bool
+      getter drives_added_view : Bool
 
-      def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover)
+      def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover,
+                     @drives_added_view)
       end
     end
   end
@@ -185,10 +209,12 @@ module TapLatencyProbe
     end
 
     # Registers an effect that is a view of its own, added to every row of
-    # the press screen.
+    # the press screen. With *drive*, each tap also acts on the first row's
+    # mounted view: *drive* gets the native view and the tap number.
     def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion, lists : Bool = false,
-                      &builder : -> UI::View) : EffectRow
-      register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false, view_builder: builder))
+                      drive : Proc(Void*, Int32, Nil)? = nil, &builder : -> UI::View) : EffectRow
+      register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false,
+        view_builder: builder, view_driver: drive))
     end
 
     def self.list_of_rows : Array(EffectRow)
