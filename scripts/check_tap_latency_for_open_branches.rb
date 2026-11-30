@@ -168,8 +168,15 @@ class TapLatencyQuietMac
   # stopped, then removes the record. Only the runner users and this user
   # are signaled, whatever the record says. A record whose signals fail is
   # kept, so the next pass tries again.
-  def resume(list_of_rows = self.class.list_processes)
+  def resume(list_of_rows = nil)
     return 0 unless paused?
+    begin
+      list_of_rows ||= self.class.list_processes
+    rescue StandardError => error
+      # Without a process list, the recorded pids are still resumed.
+      @log.call("quiet: #{error.message}; resuming the recorded processes only")
+      list_of_rows = []
+    end
     list_of_stopped = read_state["list_of_stopped"].select { |entry| allowed_user?(entry["user"]) && entry["pid"].to_i > 1 }
     recorded = list_of_stopped.map { |entry| entry["pid"] }
     list_of_rows_by_pid = list_of_rows.map { |row| [row.pid, row] }.to_h
@@ -238,17 +245,17 @@ class TapLatencyQuietMac
     return true if list_of_pids.empty?
     return false unless allowed_user?(user)
     if user == @current_user
-      delivered = true
       list_of_pids.each do |pid|
         begin
           Process.kill(signal, pid)
         rescue Errno::ESRCH
           next
         rescue Errno::EPERM
-          delivered = false
+          # The pid is no longer this user's (reused): nothing of ours to signal.
+          @log.call("quiet: pid #{pid} is no longer #{@current_user}'s; skipped")
         end
       end
-      return delivered
+      return true
     end
     _output, probe = Open3.capture2e("/usr/bin/sudo", "-n", "-u", user, "/bin/kill", "-l")
     return false unless probe.success?
@@ -343,6 +350,7 @@ class CheckTapLatencyForOpenBranches
     @state_dir = File.join(@work_dir, "state")
     @investigations_dir = File.join(@work_dir, "investigations")
     @quiet = TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log))
+    @quiet_mutex = Mutex.new
   end
 
   def perform
@@ -350,6 +358,7 @@ class CheckTapLatencyForOpenBranches
     return guard_paused_processes if @guardian_run_id
     File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
       return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+      @pass_lock_held = true
       # Holding the lock, no pass is running: a record left here is a dead
       # pass's pause.
       log("quiet: resumed #{@quiet.resume} process(es) a pass left paused") if @quiet.paused?
@@ -613,16 +622,21 @@ class CheckTapLatencyForOpenBranches
   # Pauses outside work from the moment the lane starts, and whatever starts
   # beside it later. The first pause starts the guardian, which waits for the
   # pass lock: a lane runs only inside perform, which holds it.
+  # Runs only inside perform's pass lock, which the guardian waits for, and
+  # under the quiet mutex, so no pause lands after run_lane's resume.
   def keep_the_mac_quiet(list_of_rows)
-    return if @quiet_closed
-    return unless @quiet_started || lane_started?(list_of_rows)
-    unless @quiet_started
-      @quiet_started = true
-      @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, @lane_deadline_seconds + 600)
+    return unless @pass_lock_held
+    @quiet_mutex.synchronize do
+      return if @quiet_closed
+      return unless @quiet_started || lane_started?(list_of_rows)
+      unless @quiet_started
+        @quiet_started = true
+        @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, @lane_deadline_seconds + 600)
+      end
+      count = @quiet.pause(@run_id, list_of_rows)
+      @quiet_paused_count += count
+      log("quiet: paused #{count} process(es) beside the lane (#{@run_id})") if count.positive?
     end
-    count = @quiet.pause(@run_id, list_of_rows)
-    @quiet_paused_count += count
-    log("quiet: paused #{count} process(es) beside the lane (#{@run_id})") if count.positive?
   end
 
   def kill_process_groups(list_of_groups)
@@ -1054,9 +1068,11 @@ class CheckTapLatencyForOpenBranches
       output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds, quiet: true)
     ensure
       # No pause after this point, even from a watcher still running.
-      @quiet_closed = true
-      resumed = @quiet.resume
-      log("quiet: resumed #{resumed} process(es) after the lane (#{@run_id})") if @quiet_started
+      @quiet_mutex.synchronize do
+        @quiet_closed = true
+        resumed = @quiet.resume
+        log("quiet: resumed #{resumed} process(es) after the lane (#{@run_id})") if @quiet_started
+      end
     end
     # The poster's own line, after the lane's output: whether this run was quiet.
     File.write(log_path, output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n")

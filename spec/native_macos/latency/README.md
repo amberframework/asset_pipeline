@@ -255,11 +255,12 @@ under `build/latency-macos/runs/<stamp>/`.
   with hooks, fsmonitor and credential helpers off; each run gets a fresh
   tree of the commit, with no `.git`. Every run gets its own folders (the
   tree, the output, a temp folder and a build cache that starts empty) under
-  `~/build/tap-latency-ci/lanes.noindex/<run id>` (Spotlight skips a folder
-  named `.noindex`, so the build is not indexed during the measurement) and its own profile that allows
-  writes to those only; when the run ends its output moves out of reach and
+  `~/build/tap-latency-ci/lanes.noindex/<run id>` (Spotlight skips any
+  folder whose name ends in `.noindex`, so the build is not indexed during
+  the measurement) and its own profile that allows writes to those only; when the run ends its output moves out of reach and
   the folders and profile are removed. A process a run leaves behind keeps a
-  profile whose folders are gone, so it cannot write the next run. The lane runs in a child with a minimal environment under
+  profile whose folders are gone, so it cannot write the next run.
+  The lane runs in a child with a minimal environment under
   `sandbox-exec`. The profile, written by the poster from main, denies:
   - every file write outside `/dev` and the lane's own folders (the fresh
     tree, the run output, a temp folder and private Crystal, clang,
@@ -316,9 +317,10 @@ under `build/latency-macos/runs/<stamp>/`.
     paused. Each lane run starts a guardian (outside the pass's process
     group, and out of the sandbox's signal reach) that waits for the pass
     lock and then resumes whatever is on record, so a pass that dies, even
-    by SIGKILL, leaves nothing paused. Past the lane's deadline plus ten
-    minutes the guardian resumes its run's pause even while the pass still
-    holds the lock. The next pass also resumes any record at its start.
+    by SIGKILL, leaves nothing paused. Once the lane's whole deadline plus ten
+    minutes has passed since the pause began, the guardian resumes its
+    run's pause even while the pass still holds the lock. The next pass
+    also resumes any record at its start.
   - Runners are found by their processes, so moving a runner to another
     Mac needs no change.
   - The poster signals `ci` processes through `sudo -n -u ci /bin/kill`;

@@ -195,4 +195,53 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
   ensure
     Process.kill("KILL", sleeper) rescue nil
   end
+  def test_resume_falls_back_to_the_recorded_pids_when_ps_fails
+    @quiet.pause("run-a", rows)
+    @signals.clear
+    original = TapLatencyQuietMac.method(:list_processes)
+    TapLatencyQuietMac.define_singleton_method(:list_processes) { raise "ps failed" }
+    @quiet.resume
+    assert_equal [["CONT", "agentc", [200]], ["CONT", "ci", [103, 102]]], @signals
+    refute @quiet.paused?
+  ensure
+    TapLatencyQuietMac.define_singleton_method(:list_processes, original) if original
+  end
+
+  # run_lane resumes when capture_lane raises, and a watcher that tries to
+  # pause after that point pauses nothing.
+  def test_run_lane_resumes_when_the_lane_raises_and_no_pause_lands_after
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@quiet, @quiet)
+    poster.instance_variable_set(:@pass_lock_held, true)
+    poster.instance_variable_set(:@run_id, "run-a")
+    poster.instance_variable_set(:@lane_deadline_seconds, 60)
+    poster.instance_variable_set(:@checkout_dir, "/nonexistent/checkout")
+    lane_rows = rows + [Row.new(400, 1, 400, "agentc", "S", "make -C /nonexistent/checkout test-latency-macos")]
+    test = self
+    poster.define_singleton_method(:sweep_lane_processes) { [] }
+    poster.define_singleton_method(:lane_command) { |_sha| ["/usr/bin/true"] }
+    poster.define_singleton_method(:lane_environment) { |_sha| {} }
+    @quiet.define_singleton_method(:start_guardian) { |*_args| 0 }
+    poster.define_singleton_method(:capture_lane) do |_env, _command, _deadline, quiet: false|
+      test.assert quiet
+      keep_the_mac_quiet(lane_rows)
+      test.assert @quiet.paused?
+      raise Interrupt
+    end
+    assert_raises(Interrupt) { poster.send(:run_lane, "a" * 40) }
+    refute @quiet.paused?
+    assert_includes @signals, ["CONT", "ci", [103, 102]]
+    @signals.clear
+    poster.send(:keep_the_mac_quiet, lane_rows)
+    assert_empty @signals
+    refute @quiet.paused?
+  end
+
+  def test_no_pause_outside_the_pass_lock
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@quiet, @quiet)
+    poster.instance_variable_set(:@checkout_dir, "/nonexistent/checkout")
+    poster.send(:keep_the_mac_quiet, rows + [Row.new(400, 1, 400, "agentc", "S", "make -C /nonexistent/checkout")])
+    assert_empty @signals
+  end
 end
