@@ -71,7 +71,7 @@ class TapLatencyAnalysis
   # The motion durations in ms (durations, the Reduce Motion cross-fade and
   # each spring's settle time), from the light-theme block only.
   def self.motion_token_ms(path = WEB_TOKENS_PATH)
-    root_block = File.read(path).split("@media").first.to_s
+    root_block = File.read(path, encoding: "UTF-8").split("@media").first.to_s
     root_block.scan(MOTION_TOKEN_PATTERN).map { |match| match.first.to_f }.uniq.sort
   end
 

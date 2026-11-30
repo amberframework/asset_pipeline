@@ -297,7 +297,12 @@ rows:
     # The tapped button carries the lane's seam probe effect (draws nothing),
     # so the probe sees the states it receives. The outcome waits out the
     # 300 ms busy floor, so result_within_50ms does not apply here.
-    known_failures: []
+    # On m4-mini-01 (lane at 3c931053, three recorded runs) a few presses
+    # wait 9 to 14 ms in the input queue before the app sees them (6 of 30,
+    # then 3 of 30 in the re-run); from dispatch the pressed look is 4.0 ms
+    # at p95 and no stall passed 16 ms. The press row, at the same screen,
+    # had no such wait in 100 taps. Reported while known.
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms]
   press_120:
     description: "UI::Button, handler does nothing, 120-row screen (the base of effects used in lists)"
     probe: { scenario: press, rows: 120, taps: 100, interval_ms: 300 }
