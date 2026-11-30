@@ -442,7 +442,7 @@ final class OverlaysTests: XCTestCase {
         let button = APSKAppKitShareButton(label: "Share", sharedLabel: "Shared to Mail", items: [URL(string: "https://example.com")!])
         let other = APSKAppKitShareButton(label: "Send", sharedLabel: "Sent", items: [URL(string: "https://example.com")!])
         XCTAssertTrue(button.image === other.image, "one icon image for every share button in an appearance")
-        for title in ["Share", "Shared to Mail", "W", "A much longer share label"] {
+        for title in ["Share", "Shared to Mail", "W", "A much longer share label", ""] {
             let stock = NSButton(frame: .zero)
             stock.bezelStyle = .push
             stock.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -469,6 +469,8 @@ final class OverlaysTests: XCTestCase {
         stock.isBordered = false
         stock.font = font
         XCTAssertEqual(action.intrinsicContentSize, stock.intrinsicContentSize)
+        XCTAssertEqual(action.lineBreakMode, .byTruncatingTail, "one line, cut with an ellipsis")
+        XCTAssertEqual(action.cell?.wraps, false)
     }
 
     func testShareItemsCarryTheTitle() throws {

@@ -88,7 +88,9 @@ final class APSKAppKitShareButton: NSButton, NSSharingServicePickerDelegate {
     }
 
     override var intrinsicContentSize: NSSize {
-        guard let font else { return super.intrinsicContentSize }
+        // An icon-only button keeps AppKit's own size: the chrome is measured
+        // with a title, which adds the title's padding.
+        guard let font, !title.isEmpty else { return super.intrinsicContentSize }
         let chrome = APSKShareButtonMetrics.chrome(font: font)
         return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(title, font: font), height: chrome.height)
     }

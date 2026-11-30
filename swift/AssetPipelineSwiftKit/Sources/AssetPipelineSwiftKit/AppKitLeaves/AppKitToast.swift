@@ -203,6 +203,9 @@ final class APSKAppKitToastView: NSView {
         let button = APSKFocusReportingButton(frame: .zero)
         button.isBordered = false
         button.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        // One line, cut with an ellipsis when the toast is narrow.
+        button.lineBreakMode = .byTruncatingTail
+        button.cell?.wraps = false
         button.title = title
         return button
     }
