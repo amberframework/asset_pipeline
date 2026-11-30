@@ -328,11 +328,21 @@ final class OverlaysTests: XCTestCase {
 
     func testShareButtonPhases() {
         let button = APSKAppKitShareButton(label: "Share", sharedLabel: "Shared", items: [URL(string: "https://example.com")!])
+        button.setAccessibilityLabel("Share invoice 2041")
+        XCTAssertEqual(button.title, "Share", "the icon is the image; the title has no padding")
+        XCTAssertNotNil(button.image)
+        XCTAssertEqual(button.imagePosition, .imageLeading)
         var phases: [APSKSharePhase] = []
         button.onPhaseChange = { phases.append($0) }
         let picker = NSSharingServicePicker(items: button.items)
+        button.beginSharing()
+        XCTAssertEqual(button.phase, .busy, "busy while the picker is open")
+        XCTAssertFalse(button.isEnabled)
+        XCTAssertEqual(button.accessibilityLabel(), "Share invoice 2041, busy")
         button.sharingServicePicker(picker, didChoose: nil)
-        XCTAssertEqual(button.phase, .rest, "dismissing the picker stays at rest")
+        XCTAssertEqual(button.phase, .rest, "dismissing the picker returns to rest")
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertEqual(button.accessibilityLabel(), "Share invoice 2041", "the host's label comes back")
         button.showShared()
         XCTAssertEqual(button.phase, .shared)
         XCTAssertEqual(button.accessibilityLabel(), "Shared")
@@ -340,7 +350,19 @@ final class OverlaysTests: XCTestCase {
         let rest = expectation(description: "rest")
         DispatchQueue.main.asyncAfter(deadline: .now() + AssetPipelineMotion.holdSuccess + 0.1) { rest.fulfill() }
         wait(for: [rest], timeout: 3)
-        XCTAssertEqual(phases, [.shared, .rest])
+        XCTAssertEqual(phases, [.busy, .rest, .shared, .rest])
+    }
+
+    func testShareItemsCarryTheTitle() throws {
+        let titled = apskShareItems(address: "https://example.com/invoices/2041", title: "Invoice 2041", text: "Due Friday")
+        XCTAssertEqual(titled.count, 2)
+        let preview = try XCTUnwrap(titled[0] as? NSPreviewRepresentingActivityItem)
+        XCTAssertEqual(preview.title, "Invoice 2041")
+        XCTAssertEqual(preview.item as? URL, URL(string: "https://example.com/invoices/2041"))
+        XCTAssertEqual(titled[1] as? String, "Due Friday")
+        let plain = apskShareItems(address: "https://example.com", title: nil, text: nil)
+        XCTAssertEqual(plain.count, 1)
+        XCTAssertEqual(plain[0] as? URL, URL(string: "https://example.com"))
     }
 
     func testPopoverEdgesFromArrowEdge() {

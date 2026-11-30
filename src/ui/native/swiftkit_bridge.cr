@@ -347,7 +347,7 @@ lib LibSwiftKitOverlays
                       action_token : UInt64, dismiss_token : UInt64) : Void*
   fun apsk_toast_present(view : Void*)
   fun apsk_toast_leave(view : Void*, reason : Int32)
-  fun apsk_make_share_button(label : UInt8*, shared_label : UInt8*, url : UInt8*, text : UInt8*) : Void*
+  fun apsk_make_share_button(label : UInt8*, shared_label : UInt8*, url : UInt8*, title : UInt8*, text : UInt8*) : Void*
   fun apsk_share_button_show_shared(view : Void*)
   fun apsk_make_popover_trigger(label : UInt8*, content : Void*, arrow_edge : Int32, width : Float64,
                                 height : Float64, dismiss_token : UInt64) : Void*

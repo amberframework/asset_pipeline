@@ -1889,13 +1889,15 @@
 
       # -----------------------------------------------------------------
       # Wave C6a: ShareButton -> a Swift button with the shipped `share`
-      # icon. A click shows the system share picker from the button; a
-      # picked service shows `shared_label` for `hold-success`.
+      # icon. A click shows the system share picker from the button, which
+      # gets `title` as its sheet title; a picked service shows
+      # `shared_label` for `hold-success`.
       # -----------------------------------------------------------------
       def visit(view : UI::ShareButton)
+        title = view.title
         text = view.text
         ptr = LibSwiftKitOverlays.apsk_make_share_button(view.label.to_unsafe, view.shared_label.to_unsafe,
-          view.url.to_unsafe, text ? text.to_unsafe : Pointer(UInt8).null)
+          view.url.to_unsafe, title ? title.to_unsafe : Pointer(UInt8).null, text ? text.to_unsafe : Pointer(UInt8).null)
         apply_common_properties(ptr, view)
         push_native(NativeView.new(ObjC.owned(ptr, label: "UIView[ShareButton]")))
       end

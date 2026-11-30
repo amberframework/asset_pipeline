@@ -9,6 +9,7 @@
 
 #if os(iOS)
 import Foundation
+import LinkPresentation
 import UIKit
 
 final class APSKUIKitToastView: UIView {
@@ -318,16 +319,57 @@ final class APSKUIKitShareButton: UIButton {
     }
 }
 
+/// The shared link with the title the share sheet shows above it.
+final class APSKUIKitShareLinkItem: NSObject, UIActivityItemSource {
+    let link: Any
+    let title: String
+
+    init(link: Any, title: String) {
+        self.link = link
+        self.title = title
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { link }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? { link }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                subjectForActivityType activityType: UIActivity.ActivityType?) -> String { title }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        if let url = link as? URL { metadata.originalURL = url; metadata.url = url }
+        return metadata
+    }
+}
+
+/// The items the share sheet shares: the link as a URL when it parses (else
+/// as text), carrying `title` when one is given, and `text` beside it.
+func apskShareItems(address: String, title: String?, text: String?) -> [Any] {
+    let link: Any = URL(string: address).map { $0 as Any } ?? address as Any
+    var items: [Any] = []
+    if let title, !title.isEmpty {
+        items.append(APSKUIKitShareLinkItem(link: link, title: title))
+    } else {
+        items.append(link)
+    }
+    if let text { items.append(text) }
+    return items
+}
+
 @_cdecl("apsk_make_share_button")
 public func apskMakeShareButton(
     _ cLabel: UnsafePointer<CChar>?,
     _ cSharedLabel: UnsafePointer<CChar>?,
     _ cURL: UnsafePointer<CChar>?,
+    _ cTitle: UnsafePointer<CChar>?,
     _ cText: UnsafePointer<CChar>?
 ) -> UnsafeMutableRawPointer {
-    let address = cURL.map { String(cString: $0) } ?? ""
-    var items: [Any] = [URL(string: address).map { $0 as Any } ?? address as Any]
-    if let cText { items.append(String(cString: cText)) }
+    let items = apskShareItems(address: cURL.map { String(cString: $0) } ?? "",
+                               title: cTitle.map { String(cString: $0) },
+                               text: cText.map { String(cString: $0) })
     let button = APSKUIKitShareButton(label: cLabel.map { String(cString: $0) } ?? "Share",
                                       sharedLabel: cSharedLabel.map { String(cString: $0) } ?? "Shared", items: items)
     return Unmanaged.passRetained(button).toOpaque()

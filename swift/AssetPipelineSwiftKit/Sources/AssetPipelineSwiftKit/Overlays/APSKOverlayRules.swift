@@ -267,11 +267,12 @@ public final class APSKToastFocus {
     }
 }
 
-/// The share button's look: at rest, or showing `shared_label` for
-/// `hold-success` after the person picked a service. Dismissing the picker
-/// keeps it at rest with no error look.
+/// The share button's look: at rest, busy while the share picker is open,
+/// or showing `shared_label` for `hold-success` after the person picked a
+/// service. Dismissing the picker returns it to rest with no error look.
 public enum APSKSharePhase: Equatable {
     case rest
+    case busy
     case shared
 
     public static var successHold: TimeInterval { AssetPipelineMotion.holdSuccess }

@@ -1,20 +1,30 @@
 // AppKitShareButton — `UI::ShareButton` as an AppKit button with the
 // shipped `share` icon and its label (wave C6a, survey row 19). A click
-// shows `NSSharingServicePicker` from the button. When the person picks a
-// service the button shows `shared_label` for `hold-success`, then rest;
-// dismissing the picker leaves it at rest with no error look.
+// shows `NSSharingServicePicker` from the button; while the picker is open
+// the button is busy (disabled, "<name>, busy" to VoiceOver). When the
+// person picks a service the button shows `shared_label` for
+// `hold-success`, then rest; dismissing the picker returns it to rest with
+// no error look. The icon is the button's image (drawn from the icon set's
+// paths), placed before the title by AppKit.
 
 #if os(macOS)
 import AppKit
 import Foundation
 
 final class APSKAppKitShareButton: NSButton, NSSharingServicePickerDelegate {
-    let icon = APSKIconLayer(iconName: .share)
+    static let iconSize: CGFloat = 15
+
     let restLabel: String
     let sharedLabel: String
+    /// What the picker shares: the link (with the share sheet's title when
+    /// one was given) and the optional text.
     let items: [Any]
     private(set) var phase: APSKSharePhase = .rest
     private var restWork: DispatchWorkItem?
+    /// The accessibility label at rest, as the host set it (the view's
+    /// `accessibility_label`) or the button's label; read when the button
+    /// leaves rest, so a label set after init is kept.
+    private var restAccessibilityLabel: String?
     /// Called when the phase changes (tests).
     var onPhaseChange: ((APSKSharePhase) -> Void)?
 
@@ -26,59 +36,93 @@ final class APSKAppKitShareButton: NSButton, NSSharingServicePickerDelegate {
         bezelStyle = .push
         font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         title = label
-        imagePosition = .noImage
+        imagePosition = .imageLeading
+        imageHugsTitle = true
         alignment = .center
-        wantsLayer = true
-        layer?.addSublayer(icon)
         target = self
         action = #selector(showPicker)
         translatesAutoresizingMaskIntoConstraints = false
         setAccessibilityLabel(label)
+        applyLook()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    override func layout() {
-        super.layout()
-        let titleWidth = ceil(attributedTitle.size().width)
-        let iconSize: CGFloat = 15
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        icon.bounds = CGRect(x: 0, y: 0, width: iconSize, height: iconSize)
-        icon.position = CGPoint(x: bounds.midX - titleWidth / 2 + iconSize / 2, y: bounds.midY)
-        CATransaction.commit()
-    }
-
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        applyColors()
+        applyLook()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        applyColors()
+        applyLook()
     }
 
-    private func applyColors() {
+    /// The icon image in this appearance's label and accent colors, and the
+    /// title for the phase.
+    private func applyLook() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            icon.tintColor = NSColor.labelColor.cgColor
-            icon.accentColor = NSColor.controlAccentColor.cgColor
+            image = APSKAppKitShareButton.iconImage(tint: NSColor.labelColor.cgColor,
+                                                    accent: NSColor.controlAccentColor.cgColor)
         }
-        attributedTitle = NSAttributedString(string: "      " + (phase == .shared ? sharedLabel : restLabel), attributes: [
-            .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
-            .foregroundColor: NSColor.labelColor,
-        ])
+        title = phase == .shared ? sharedLabel : restLabel
+    }
+
+    /// The `share` icon as an image: each element's path from the icon set,
+    /// stroked and filled as `APSKIconLayer` paints its role.
+    static func iconImage(tint: CGColor, accent: CGColor) -> NSImage {
+        let side = iconSize
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let scale = rect.width / APSKIcons.gridSize
+            context.scaleBy(x: scale, y: scale)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.setLineWidth(APSKIcons.strokeWidth)
+            for element in APSKIcons.glyph(.share).elements {
+                context.addPath(element.path)
+                switch element.role {
+                case .dot:
+                    context.setFillColor(accent)
+                    context.fillPath()
+                case .innerDot, .solid:
+                    context.setFillColor(tint)
+                    context.setStrokeColor(tint)
+                    context.drawPath(using: element.role == .solid ? .fillStroke : .fill)
+                case .ring:
+                    context.setFillColor(accent)
+                    context.setStrokeColor(tint)
+                    context.drawPath(using: .fillStroke)
+                case .line, .body, .inner:
+                    context.setStrokeColor(tint)
+                    context.strokePath()
+                }
+            }
+            return true
+        }
+        return image
     }
 
     @objc func showPicker() {
+        guard phase != .busy else { return }
         let picker = NSSharingServicePicker(items: items)
         picker.delegate = self
+        beginSharing()
         picker.show(relativeTo: bounds, of: self, preferredEdge: .minY)
     }
 
+    /// Busy from the click until the picker reports a choice or a dismiss.
+    func beginSharing() {
+        restWork?.cancel()
+        setPhase(.busy)
+    }
+
     func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
-        // A nil service is the picker dismissed: stay at rest.
-        guard service != nil else { return }
+        // A nil service is the picker dismissed: back to rest, no error look.
+        guard service != nil else {
+            if phase == .busy { setPhase(.rest) }
+            return
+        }
         showShared()
     }
 
@@ -93,26 +137,49 @@ final class APSKAppKitShareButton: NSButton, NSSharingServicePickerDelegate {
 
     private func setPhase(_ next: APSKSharePhase) {
         guard next != phase else { return }
+        if phase == .rest { restAccessibilityLabel = accessibilityLabel() ?? restLabel }
         phase = next
-        setAccessibilityLabel(next == .shared ? sharedLabel : restLabel)
-        applyColors()
+        let name = restAccessibilityLabel ?? restLabel
+        switch next {
+        case .rest: setAccessibilityLabel(name)
+        case .busy: setAccessibilityLabel("\(name), busy")
+        case .shared: setAccessibilityLabel(sharedLabel)
+        }
+        isEnabled = next != .busy
+        applyLook()
         onPhaseChange?(next)
     }
 }
 
+/// The items the picker shares: the link as a URL when it parses (else as
+/// text), carrying `title` as the share sheet's title when one is given, and
+/// `text` beside it.
+func apskShareItems(address: String, title: String?, text: String?) -> [Any] {
+    let link: Any = URL(string: address).map { $0 as Any } ?? address as Any
+    var items: [Any] = []
+    if let title, !title.isEmpty {
+        items.append(NSPreviewRepresentingActivityItem(item: link, title: title, image: nil, icon: nil))
+    } else {
+        items.append(link)
+    }
+    if let text { items.append(text) }
+    return items
+}
+
 /// Builds the share button. `url` is shared as a URL when it parses, else
-/// as text; `text` (optional) is shared beside it. Returns a +1 retained
-/// view.
+/// as text; `title` (optional) is the share sheet's title; `text`
+/// (optional) is shared beside it. Returns a +1 retained view.
 @_cdecl("apsk_make_share_button")
 public func apskMakeShareButton(
     _ cLabel: UnsafePointer<CChar>?,
     _ cSharedLabel: UnsafePointer<CChar>?,
     _ cURL: UnsafePointer<CChar>?,
+    _ cTitle: UnsafePointer<CChar>?,
     _ cText: UnsafePointer<CChar>?
 ) -> UnsafeMutableRawPointer {
-    let address = cURL.map { String(cString: $0) } ?? ""
-    var items: [Any] = [URL(string: address).map { $0 as Any } ?? address as Any]
-    if let cText { items.append(String(cString: cText)) }
+    let items = apskShareItems(address: cURL.map { String(cString: $0) } ?? "",
+                               title: cTitle.map { String(cString: $0) },
+                               text: cText.map { String(cString: $0) })
     let button = APSKAppKitShareButton(
         label: cLabel.map { String(cString: $0) } ?? "Share",
         sharedLabel: cSharedLabel.map { String(cString: $0) } ?? "Shared",
