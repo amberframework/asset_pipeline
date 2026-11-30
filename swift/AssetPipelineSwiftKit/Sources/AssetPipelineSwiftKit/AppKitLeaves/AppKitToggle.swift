@@ -203,6 +203,11 @@ final class APSKAppKitToggleView: NSView {
     /// Set when a failure lands; the next value Crystal sets is the old
     /// value put back, which slides. Any later set jumps as usual.
     private var revertIsPending = false
+    /// A value Crystal set while the action was still pending or busy (the
+    /// busy floor holds the outcome back): shown when the outcome lands, so
+    /// the switch slides back with the error instead of jumping under the
+    /// spinner.
+    private var valueAwaitingOutcome: Bool? = nil
     private var shownPhase: APSKActionPhaseKind = .idle
 
     init(control: NSControl, controlSize: NSSize, label: String, isOn: Bool, look: APSKAppKitActionLook, name: String) {
@@ -303,6 +308,11 @@ final class APSKAppKitToggleView: NSView {
     /// a failed action (Crystal puts the old value back) the switch moves
     /// back instead of jumping.
     func setValueProgrammatically(_ newValue: Bool) {
+        if look.phase == .pending || look.phase == .busy {
+            valueAwaitingOutcome = newValue
+            return
+        }
+        valueAwaitingOutcome = nil
         isOn = newValue
         let reverts = revertIsPending
         revertIsPending = false
@@ -372,6 +382,10 @@ final class APSKAppKitToggleView: NSView {
         if look.phase != shownPhase {
             revertIsPending = look.phase == .error
             shownPhase = look.phase
+            if look.phase != .pending && look.phase != .busy, let held = valueAwaitingOutcome {
+                valueAwaitingOutcome = nil
+                setValueProgrammatically(held)
+            }
         }
         showEnabled()
         well?.showError(look.phase == .error)

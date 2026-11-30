@@ -81,22 +81,30 @@ control's and adds no commit. The states and their raw values are
 
 | State | Where it comes from |
 |---|---|
-| hover | an `NSTrackingArea` on the control's view, made when its first effect attaches (macOS; touch screens have no hover) |
-| pressed | AppKit's highlight on the AppKit button, switch and checkbox, until the mouse-up |
-| focus | the AppKit control taking or losing the keyboard focus |
-| disabled | the app disabling the control (`UI::Button#disabled=`, the `disabled` override) |
-| pending, busy, success, error | the action contract (`ActionPhase.swift`); busy stays on screen at least `hold-busy-min` (300 ms) |
-| revert | an AppKit switch sliding back after a failed action, sent once before error |
+| hover | an `NSTrackingArea` on the control's view, made when its first effect attaches (macOS only) |
+| pressed | AppKit's highlight on the AppKit button, switch and checkbox, until the mouse-up (macOS only) |
+| focus | the AppKit button, switch or checkbox taking or losing the keyboard focus (macOS only) |
+| disabled | the app disabling a button (`UI::Button#disabled=`, the `disabled` override), or an AppKit toggle's `disabled` override |
+| pending, busy, success, error | the action contract (`ActionPhase.swift`), on macOS and iOS; busy stays on screen at least `hold-busy-min` (300 ms) |
+| revert | an AppKit switch sliding back after a failed action, sent once, after error (macOS only; the checkbox jumps back and sends none) |
 
 When several hold at once, the effect is sent the first of: disabled, busy,
-pending, success, error (until the next press), pressed, focus, hover, rest
-(`APSKEffectControlState`). An effect attached to a control already busy or
-disabled starts in that look. A view that is not a control (a label, a shape)
-gets hover; the app can send it any state with
+pending, success and error (each until the next press), pressed, focus,
+hover, rest (`APSKEffectControlState`). An effect attached to a control
+already busy or disabled starts in that look. A view that is not a control
+(a label, a shape) gets hover; the app can send it any state with
 `UI::Effect::NativeHost.send_state(native_view, :busy)`.
 
-SwiftUI-hosted controls (a button or toggle with a style the AppKit control
-cannot draw) send disabled and the action phases, not pressed or focus.
+On iOS, and for SwiftUI-hosted controls on macOS (a button or toggle with a
+style the AppKit control cannot draw), effects get the action phases; a
+hosted button also sends disabled. Pressed, focus and revert come only from
+the AppKit controls.
+
+The busy floor holds the control's own look, not the app: Crystal's
+`on_outcome` runs when the action returns, so a label the outcome changes
+can show before the button leaves busy (up to 220 ms with a 90 ms action).
+A switch keeps its value while busy shows and slides back when the error
+lands.
 
 Each effect gets a row in the tap-latency lane, registered with one line
 (`spec/native_macos/latency/README.md`, "Effect rows").

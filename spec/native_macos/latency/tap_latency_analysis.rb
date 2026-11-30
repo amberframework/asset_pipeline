@@ -64,6 +64,7 @@ class TapLatencyAnalysis
   # mount gates of phase 3 measure, not a tap.
   STALL_WINDOW_LEAD_NS = 100_000_000
   # APSKEffectState raw values (SwiftKit Effects/APSKEffect.swift).
+  STATE_PRESSED = 2
   STATE_BUSY = 6
   STATE_REVERT = 9
   # The generated web tokens: the motion durations an effect's motion must
@@ -74,7 +75,7 @@ class TapLatencyAnalysis
   # The motion durations in ms (durations, the Reduce Motion cross-fade and
   # each spring's settle time), from the light-theme block only.
   def self.motion_token_ms(path = WEB_TOKENS_PATH)
-    root_block = File.read(path).split("@media").first.to_s
+    root_block = File.read(path, encoding: "UTF-8").split("@media").first.to_s
     root_block.scan(MOTION_TOKEN_PATTERN).map { |match| match.first.to_f }.uniq.sort
   end
 
@@ -317,6 +318,18 @@ class TapLatencyAnalysis
     end.compact
   end
 
+  # Taps whose tapped control's effects were not sent pressed between the
+  # tap's mouse-down and the next one (rows whose tapped control carries an
+  # effect): proves the press reaches the effects, not only that AppKit drew
+  # it (hover and the action phases arrive on their own).
+  def effect_state_missing_taps
+    downs = times(MOUSE_DOWN_DISPATCHED)
+    downs.each_with_index.count do |down, index|
+      following = downs[index + 1]
+      @effect_states.none? { |time, state| state == STATE_PRESSED && time >= down && (following.nil? || time < following) }
+    end
+  end
+
   # Each motion an effect started, against the nearest motion token: the
   # largest distance in ms, or nil when no effect started a motion.
   def motion_duration_error_ms
@@ -477,6 +490,7 @@ class TapLatencyAnalysis
       "driven_taps" => @driven_taps,
       "undriven_taps" => [taps.size - @driven_taps, 0].max,
       "effect_states_received" => @effect_states.size,
+      "effect_state_missing_taps" => effect_state_missing_taps,
       "busy_holds_ms" => self.class.stat(busy_holds),
       "busy_min_hold_ms" => busy_holds.min || 0.0,
       "effect_motion_ms" => self.class.stat(@effect_motion_ms),

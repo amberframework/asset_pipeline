@@ -66,8 +66,6 @@ final class APSKAppKitButton: NSButton {
         return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(plainTitle, font: font), height: chrome.height)
     }
 
-    /// Touch-up (AppKit's action). A pending or busy action drops the tap,
-    /// as in the SwiftUI facade.
     /// The pointer down on the button: effects see `pressed` from AppKit's
     /// highlight until the mouse-up (`APSKAppKitPressRelay`). The button
     /// keeps AppKit's own mouse handling: on macOS 26 a subclass that
@@ -88,6 +86,8 @@ final class APSKAppKitButton: NSButton {
         return resigned
     }
 
+    /// Touch-up (AppKit's action). A pending or busy action drops the tap,
+    /// as in the SwiftUI facade.
     @objc func fire(_ sender: Any?) {
         if let actionPhase, !actionPhase.begin() { return }
         CallbackBridge.fire(token: actionToken, value: 0.0)
@@ -104,7 +104,9 @@ enum APSKAppKitPressRelay {
     private static var mouseUpMonitor: Any?
 
     static func highlightChanged(_ isHighlighted: Bool, effectStates: APSKEffectStateObservers?) {
-        guard let effectStates else { return }
+        // A control with no effect pays this one check, and the app gets no
+        // mouse-up monitor until a control with an effect is pressed.
+        guard let effectStates, effectStates.hasObservers else { return }
         guard isHighlighted else {
             effectStates.setPressed(false)
             return

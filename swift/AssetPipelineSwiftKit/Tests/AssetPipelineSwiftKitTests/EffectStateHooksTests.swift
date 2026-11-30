@@ -52,6 +52,11 @@ final class EffectStateHooksTests: XCTestCase {
         XCTAssertEqual(state.resolvedState, .pressed, "a press clears the error look")
         state.isPressed = false
         XCTAssertEqual(state.resolvedState, .error)
+        state.actionPhase = .success
+        XCTAssertEqual(state.resolvedState, .success)
+        state.isPressed = true
+        XCTAssertEqual(state.resolvedState, .pressed, "a press during the success hold starts the next action")
+        state.isPressed = false
         state.actionPhase = .pending
         XCTAssertEqual(state.resolvedState, .pending)
         state.actionPhase = .busy
@@ -87,6 +92,16 @@ final class EffectStateHooksTests: XCTestCase {
         XCTAssertEqual(second.receivedStates, [.busy], "an effect attached later starts in the control's look")
     }
 
+    func testAControlResumedInBusyShowsItsOutcomeAtOnce() {
+        let phase = APSKActionPhaseState()
+        phase.runsActions = true
+        phase.resumeBusy()
+        // Let the pass end, so the commit observer the busy change armed runs.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        phase.finish(.failure, message: "Offline")
+        XCTAssertEqual(phase.phase, .error, "busy was on screen before the re-render, so no floor applies")
+    }
+    
     func testPressedFocusAndDisabledReachEveryObservingLayer() {
         let observers = APSKEffectStateObservers()
         let first = CALayer(), second = CALayer()

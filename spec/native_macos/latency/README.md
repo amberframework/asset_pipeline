@@ -250,7 +250,7 @@ TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true 
 | `scenario:` | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
 | `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
 | `drive:` | a `Proc(Void*, Int32, Nil)` (`add_view` only) | each tap also acts on the first row's mounted added view, as the person would (row 48 clicks an accordion header, row 80 closes and presents the toast): the proc gets the native view and the tap number inside the tap's main-thread turn, so the frame-cost gates measure what the action adds |
-| `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps` |
+| `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps`. Hover is measured on the tapped control, so a hover effect registers `on: :button` (`:toggle` with `:revert`); an effect meant for a card goes on the button for its row |
 
 `run_tap_latency_lane.rb` asks the probe for its rows
 (`PROBE_LIST_EFFECT_ROWS=1`) and adds them to the run. An effect row takes
@@ -266,7 +266,18 @@ gets:
   against the nearest motion token in `web_tokens.css` (durations, each
   spring's settle time within 0.1 %, the Reduce Motion fade), within one
   frame (16.7 ms); only rows whose effect starts a motion;
-- with `hover:`, the hover gates above; on `quick`, `busy_min_hold_ms`.
+- with `hover:`, the hover gates above; on `quick`, `busy_min_hold_ms`;
+- when the tapped control carries the effect (and on `quick`),
+  `effect_state_missing_taps`: every tap must reach the effect as pressed,
+  so the press gates cannot pass on AppKit's own pressed look alone.
+
+A registration that cannot run fails when the probe starts: hover on a
+control the probe does not tap, or `lists:` on a scenario with no 120-row
+screen. The motion gate takes the nearest token, since an effect does not
+declare which token each motion plays. An effect whose cost comes from
+following the pointer every frame (the holographic ticket) keeps its own
+frame-cost probe; these rows post one arrival per tap, not a stream of
+moves.
 
 **How the probe sees effect states.** SwiftKit sends a control's state to the
 effects attached to it (`APSKEffectStateObservers`, StateCarriers.swift):
@@ -282,9 +293,17 @@ tracking area (its `userInfo` names it).
 main file that requires asset_pipeline's `tap_latency_probe_app.cr` (from its
 locked `lib/asset_pipeline`), then its own rows file, then calls
 `TapLatencyProbe.run`, linked with its Swift package as well as SwiftKit.
-`run_tap_latency_lane.rb --probe <its probe> --only <its effect rows>` runs
-those rows and the base rows they need, against asset_pipeline's
-`baseline.json` on the same mini.
+`run_tap_latency_lane.rb --probe <its probe> --only <its effect rows>
+--effect-thresholds <its thresholds file>` runs those rows and the base rows
+they need, against asset_pipeline's `baseline.json` on the same mini; its
+thresholds file holds only an `effect_rows:` map of known failures. The
+build, from the shard's root, mirrors asset_pipeline's Makefile target:
+
+```
+clang -fobjc-arc -c lib/asset_pipeline/spec/native_macos/latency/tap_latency_probe_helper.m -o build/latency/helper.o
+MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha build spec/latency/premium_probe.cr -o build/latency/probe -Dmacos \
+  --link-flags="$PWD/build/latency/helper.o <bridge archive> -Wl,-force_load,<SwiftKit archive> -Wl,-force_load,<its Swift archive>"
+```
 
 ## Commands
 
@@ -322,10 +341,12 @@ under `build/latency-macos/runs/<stamp>/`.
   with hooks, fsmonitor and credential helpers off; each run gets a fresh
   tree of the commit, with no `.git`. Every run gets its own folders (the
   tree, the output, a temp folder and a build cache that starts empty) under
-  `~/build/tap-latency-ci/lanes/<run id>` and its own profile that allows
-  writes to those only; when the run ends its output moves out of reach and
+  `~/build/tap-latency-ci/lanes.noindex/<run id>` (Spotlight skips any
+  folder whose name ends in `.noindex`, so the build is not indexed during
+  the measurement) and its own profile that allows writes to those only; when the run ends its output moves out of reach and
   the folders and profile are removed. A process a run leaves behind keeps a
-  profile whose folders are gone, so it cannot write the next run. The lane runs in a child with a minimal environment under
+  profile whose folders are gone, so it cannot write the next run.
+  The lane runs in a child with a minimal environment under
   `sandbox-exec`. The profile, written by the poster from main, denies:
   - every file write outside `/dev` and the lane's own folders (the fresh
     tree, the run output, a temp folder and private Crystal, clang,
@@ -341,7 +362,9 @@ under `build/latency-macos/runs/<stamp>/`.
     which would run them outside the sandbox;
   - connections to any Unix socket except DNS, which covers the ssh and gpg
     agents;
-  - keychain lookups and the pasteboard.
+  - keychain lookups and the pasteboard;
+  - signals to any process outside the lane's own sandbox (the poster, the
+    quiet-Mac guardian, other users' processes through sudo).
 
   Before and after every run, the poster also stops and kills every process
   still running in the lane sandbox (found with `sandbox_check`), so what a
@@ -357,8 +380,8 @@ under `build/latency-macos/runs/<stamp>/`.
   `/opt/homebrew/bin`, `/usr/local/bin`, `/Applications`, another run's
   folders or the kept output, a preferences
   write, an `open` of a canary app, a connection to the canary socket,
-  `ssh-add -l` against every agent socket and a lookup of a canary keychain
-  item all fail, and that the sweep kills a canary process the sandbox
+  `ssh-add -l` against every agent socket, a lookup of a canary keychain
+  item, a signal to a process outside the sandbox and `sudo -u ci` all fail, and that the sweep kills a canary process the sandbox
   leaves running.
   The check passes `SWIFT_BUILD_FLAGS` with `--disable-sandbox
   --disable-keychain` (macOS does not nest sandboxes) and SwiftPM's cache,
@@ -366,6 +389,30 @@ under `build/latency-macos/runs/<stamp>/`.
   when the lane exits 0 and prints its PASS line; a run with no verdict line
   is an error. A branch that edits the lane folder or the Makefile gets the
   verdict marked and a warning in its comment.
+- **A quiet Mac.** Outside work on the mini gave single 40-124 ms
+  main-thread stalls in random rows, in which the probe did no work: the
+  GitHub Actions jobs of the `ci` user (headless Chrome, compilers) and the
+  aerial wallpaper. From the moment cluster-pool grants a lane until it
+  ends, the poster pauses (SIGSTOP) every process a `Runner.Worker` of the
+  `ci` user started, and this user's wallpaper extension, and pauses jobs
+  that start during the lane too. The runner's Listener and Worker keep
+  running, so GitHub keeps the job; a paused job only takes longer, and
+  the pause counts toward its `timeout-minutes`. Everything is resumed
+  (SIGCONT) when the lane ends, fails or passes its deadline.
+  - The pids and the run go to `state/quiet_pause.json` before any is
+    paused. Each lane run starts a guardian (outside the pass's process
+    group, and out of the sandbox's signal reach) that waits for the pass
+    lock and then resumes whatever is on record, so a pass that dies, even
+    by SIGKILL, leaves nothing paused. Once the lane's whole deadline plus ten
+    minutes has passed since the pause began, the guardian resumes its
+    run's pause even while the pass still holds the lock. The next pass
+    also resumes any record at its start.
+  - Runners are found by their processes, so moving a runner to another
+    Mac needs no change.
+  - The poster signals `ci` processes through `sudo -n -u ci /bin/kill`;
+    the narrowest sudoers rule is `agentc ALL=(ci) NOPASSWD: /bin/kill`.
+  - Every gate and limit is unchanged. Each lane log ends with a
+    `poster: paused N process(es)` line.
 - **The token's permissions.** A fine-grained token for
   `amberframework/asset_pipeline` only, with exactly these permissions (every
   call the status check makes is listed; git fetches the public repository

@@ -101,6 +101,16 @@ require "./latency/effect_row_registry"
       end
     end
 
+    it "refuses hover off the tapped control and lists on a scenario with no 120-row screen" do
+      expect_raises(ArgumentError, /hover is measured on the control the probe taps/) do
+        TapLatencyProbe::EffectRow.new(2, "clip_reveal", :label, :state, :press, false, true)
+      end
+      expect_raises(ArgumentError, /120-row screen/) do
+        TapLatencyProbe::EffectRow.new(1, "glow", :button, :loop, :busy, true, false)
+      end
+      TapLatencyProbe::EffectRow.new(2, "clip_reveal", :button, :state, :press, false, true).on_tapped_control?.should be_true
+    end
+
     it "lists its row for the lane runner as JSON" do
       row = TapLatencyProbe::EffectRow.new(18, "skeleton", :added_view, :loop, :press, true, false,
         view_builder: -> { UI::Label.new("placeholder").as(UI::View) })

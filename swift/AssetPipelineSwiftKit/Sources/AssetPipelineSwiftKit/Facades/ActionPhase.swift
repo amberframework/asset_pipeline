@@ -81,9 +81,12 @@ public final class APSKActionPhaseState: ObservableObject {
     }
 
     @Published public private(set) var phase: APSKActionPhaseKind = .idle {
+        // Effects take the new phase before the AppKit look draws it (the
+        // look listens to `$phase`, which sends before the value is stored),
+        // so a revert sent from the look follows the phase it belongs to.
+        willSet { effectStates.setActionPhase(APSKEffectActionPhase(newValue)) }
         didSet {
-            if phase == .busy && oldValue != .busy { busyShownAt = DispatchTime.now() }
-            effectStates.setActionPhase(APSKEffectActionPhase(phase))
+            if phase == .busy && oldValue != .busy { markBusyShownAtCommit() }
         }
     }
     /// The error text under the control (error phase only).
@@ -96,8 +99,26 @@ public final class APSKActionPhaseState: ObservableObject {
     /// list (StateCarriers.swift).
     public let effectStates = APSKEffectStateObservers()
 
-    /// When busy last went on screen (for the `hold-busy-min` floor).
+    /// When busy last went on screen (for the `hold-busy-min` floor): the
+    /// end of the main-thread pass that committed it, so the floor is held
+    /// on screen, not from the model change.
     private var busyShownAt: DispatchTime? = nil
+    private var busyGeneration = 0
+
+    /// Stamps `busyShownAt` when the current pass ends (after Core
+    /// Animation's commit observer); until then it holds the change time.
+    private func markBusyShownAtCommit() {
+        busyShownAt = DispatchTime.now()
+        busyGeneration += 1
+        let stampedFor = busyGeneration
+        // Core Animation commits at kCFRunLoopBeforeWaiting with order
+        // 2000000; this one-shot observer runs right after it.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001) { [weak self] _, _ in
+            guard let self, self.busyGeneration == stampedFor, self.phase == .busy else { return }
+            self.busyShownAt = DispatchTime.now()
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
 
     /// Set by `apsk_action_enable` once Crystal wired an action.
     @Published public var runsActions = false
@@ -184,8 +205,10 @@ public final class APSKActionPhaseState: ObservableObject {
         message = nil
         phase = .busy
         // Busy was already on screen on the control this one replaces, so
-        // the outcome is not held to the busy floor.
+        // the outcome is not held to the busy floor. Bumping the generation
+        // retires the commit observer the phase change just armed.
         busyShownAt = nil
+        busyGeneration += 1
     }
 
     /// Records how far the running action has got. Ignored when no action
