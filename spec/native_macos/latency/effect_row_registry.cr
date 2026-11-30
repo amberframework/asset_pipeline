@@ -111,6 +111,19 @@ module TapLatencyProbe
       if @scenario.revert? && !@target.toggle?
         raise ArgumentError.new("#{row_name}: the revert scenario taps a switch, so the effect goes on: :toggle")
       end
+      if @reacts_to_hover && !on_tapped_control?
+        raise ArgumentError.new("#{row_name}: hover is measured on the control the probe taps (a button, or the switch in the revert scenario); register the effect on: #{@scenario.revert? ? ":toggle" : ":button"}")
+      end
+      if @used_in_lists && !(@scenario.press? || @scenario.patch?)
+        raise ArgumentError.new("#{row_name}: the 120-row screen exists for the press and patch scenarios only")
+      end
+    end
+
+    # True when the probe's own tapped control carries the effect: a button,
+    # or the switch in the revert scenario. The lane then reads the states
+    # its effects receive.
+    def on_tapped_control? : Bool
+      scenario.revert? ? target.toggle? : target.button?
     end
 
     # The row's name in the lane: `effect_<NN>_<slug>`.
@@ -146,7 +159,7 @@ module TapLatencyProbe
     # What the lane runner reads for this row.
     def to_listing : Listing
       Listing.new(row_name, slug, target.to_s.underscore, motion.to_s.underscore, PROBE_SCENARIOS[scenario],
-        base_row_name, used_in_lists?, reacts_to_hover?)
+        base_row_name, used_in_lists?, reacts_to_hover?, on_tapped_control?)
     end
 
     # One row as `PROBE_LIST_EFFECT_ROWS=1` prints it.
@@ -161,8 +174,9 @@ module TapLatencyProbe
       getter base_row_name : String
       getter used_in_lists : Bool
       getter reacts_to_hover : Bool
+      getter on_tapped_control : Bool
 
-      def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover)
+      def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover, @on_tapped_control)
       end
     end
   end

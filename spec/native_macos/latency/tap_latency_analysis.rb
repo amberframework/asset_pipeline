@@ -313,6 +313,17 @@ class TapLatencyAnalysis
     end.compact
   end
 
+  # Taps whose tapped control's effects received no state between the
+  # tap's mouse-down and the next one (rows whose tapped control carries an
+  # effect): proves the hooks deliver, not only that AppKit drew a press.
+  def effect_state_missing_taps
+    downs = times(MOUSE_DOWN_DISPATCHED)
+    downs.each_with_index.count do |down, index|
+      following = downs[index + 1]
+      @effect_states.none? { |time, _| time >= down && (following.nil? || time < following) }
+    end
+  end
+
   # Each motion an effect started, against the nearest motion token: the
   # largest distance in ms, or nil when no effect started a motion.
   def motion_duration_error_ms
@@ -469,6 +480,7 @@ class TapLatencyAnalysis
       "hover_first_change_p95_ms" => p95.(hover_changes.compact),
       "hover_missing_taps" => hover_changes.empty? ? taps.size : hover_changes.count(&:nil?) + [taps.size - hover_changes.size, 0].max,
       "effect_states_received" => @effect_states.size,
+      "effect_state_missing_taps" => effect_state_missing_taps,
       "busy_holds_ms" => self.class.stat(busy_holds),
       "busy_min_hold_ms" => busy_holds.min || 0.0,
       "effect_motion_ms" => self.class.stat(@effect_motion_ms),

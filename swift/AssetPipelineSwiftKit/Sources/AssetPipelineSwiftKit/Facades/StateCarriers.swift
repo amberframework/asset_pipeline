@@ -71,6 +71,9 @@ public final class APSKEffectStateObservers {
 
     public init() {}
 
+    /// Whether any layer observes the control; false costs one check.
+    public var hasObservers: Bool { layers.anyObject != nil }
+
     /// The number of layers observing the control.
     public var observerCount: Int { layers.allObjects.count }
 
@@ -107,12 +110,14 @@ public final class APSKEffectStateObservers {
 
     /// A value control is moving back to its old value after a failure.
     public func sendRevert() {
+        guard hasObservers else { return }
         for layer in layers.allObjects {
             APSKEffectHost.sendRevert(on: layer)
         }
     }
 
     private func broadcast() {
+        guard hasObservers else { return }
         for layer in layers.allObjects {
             push(to: layer)
         }

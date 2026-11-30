@@ -9,6 +9,8 @@
 #                          --only, only those rows' entries change
 #     --baseline PATH      compare against this baseline (default: beside this file)
 #     --baseline-runs N    runs to take the worst value from when recording (default 3)
+#     --effect-thresholds PATH  another shard's own `effect_rows:` known failures
+#                          (its probe's rows), merged over this file's
 #     --report-only        print both tables and never fail on timing; still exit 2
 #                          when a probe does not finish (hosts whose timing is not
 #                          steady enough to gate)
@@ -48,6 +50,7 @@ class RunTapLatencyLane
     "hover_first_change_p95_ms" => "hover look committed after the pointer arrived, p95 (ms)",
     "hover_missing_taps" => "taps whose hover look never appeared",
     "busy_min_hold_ms" => "shortest time busy stayed on screen (ms)",
+    "effect_state_missing_taps" => "taps whose control's effects received no state",
     "motion_duration_error_ms" => "effect motion length off the nearest motion token, worst (ms)",
     "taps_analyzed" => "taps that reached the handler",
     "error_visible_p95_ms" => "error color on the switch after the work, p95 (ms)",
@@ -93,9 +96,14 @@ class RunTapLatencyLane
       options.on("--baseline-runs N", Integer) { |count| @baseline_run_count = count }
       options.on("--baseline PATH") { |path| @baseline_path = File.expand_path(path) }
       options.on("--report-only") { @reports_only = true }
+      options.on("--effect-thresholds PATH") { |path| @effect_thresholds_path = File.expand_path(path) }
     end.parse!(argv)
     abort "run_tap_latency_lane.rb: --probe PATH is required" unless @probe_path && File.executable?(@probe_path)
     @thresholds = YAML.safe_load(File.read(File.join(LANE_DIR, "thresholds.yml")))
+    if @effect_thresholds_path
+      overlay = YAML.safe_load(File.read(@effect_thresholds_path)) || {}
+      @thresholds["effect_rows"] = (@thresholds["effect_rows"] || {}).merge(overlay.fetch("effect_rows", nil) || {})
+    end
     @thresholds["rows"] = @thresholds.fetch("rows").merge(effect_rows(registered_effect_rows))
   end
 
@@ -160,6 +168,9 @@ class RunTapLatencyLane
       unknown = @list_of_selected_rows - all_rows.keys
       abort "run_tap_latency_lane.rb: no row named #{unknown.join(", ")}" unless unknown.empty?
       selected = all_rows.select { |name, _| @list_of_selected_rows.include?(name) }
+    elsif @records_baseline
+      # A full recording keeps every row's baseline, reference rows included.
+      selected = all_rows
     else
       selected = all_rows.reject { |_, row| row["reference_only"] }
     end
@@ -195,7 +206,8 @@ class RunTapLatencyLane
   end
 
   def effect_row(name, base_name, base, listing, override)
-    probe = base.fetch("probe").merge("effect_row" => listing.fetch("row_name"), "hover" => listing.fetch("reacts_to_hover"))
+    probe = base.fetch("probe").merge("effect_row" => listing.fetch("row_name"), "hover" => listing.fetch("reacts_to_hover"),
+      "watches_effect_states" => listing.fetch("on_tapped_control"))
     if listing.fetch("scenario") == "press"
       probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => EFFECT_ROW_INTERVAL_MS)
     end

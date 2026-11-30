@@ -249,7 +249,7 @@ TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true 
 | `motion:` | `:static`, `:state`, `:loop` | on the press screen, 40 taps (static: proves no regression) or 100 taps every 300 ms (a loop runs 30 s of motion with taps through it) |
 | `scenario:` | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
 | `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
-| `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps` |
+| `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps`. Hover is measured on the tapped control, so a hover effect registers `on: :button` (`:toggle` with `:revert`); an effect meant for a card goes on the button for its row |
 
 `run_tap_latency_lane.rb` asks the probe for its rows
 (`PROBE_LIST_EFFECT_ROWS=1`) and adds them to the run. An effect row takes
@@ -265,7 +265,18 @@ gets:
   against the nearest motion token in `web_tokens.css` (durations, each
   spring's settle time within 0.1 %, the Reduce Motion fade), within one
   frame (16.7 ms); only rows whose effect starts a motion;
-- with `hover:`, the hover gates above; on `quick`, `busy_min_hold_ms`.
+- with `hover:`, the hover gates above; on `quick`, `busy_min_hold_ms`;
+- when the tapped control carries the effect (and on `quick`),
+  `effect_state_missing_taps`: every tap must reach the effect as a state,
+  so the press gates cannot pass on AppKit's own pressed look alone.
+
+A registration that cannot run fails when the probe starts: hover on a
+control the probe does not tap, or `lists:` on a scenario with no 120-row
+screen. The motion gate takes the nearest token, since an effect does not
+declare which token each motion plays. An effect whose cost comes from
+following the pointer every frame (the holographic ticket) keeps its own
+frame-cost probe; these rows post one arrival per tap, not a stream of
+moves.
 
 **How the probe sees effect states.** SwiftKit sends a control's state to the
 effects attached to it (`APSKEffectStateObservers`, StateCarriers.swift):
@@ -281,9 +292,17 @@ tracking area (its `userInfo` names it).
 main file that requires asset_pipeline's `tap_latency_probe_app.cr` (from its
 locked `lib/asset_pipeline`), then its own rows file, then calls
 `TapLatencyProbe.run`, linked with its Swift package as well as SwiftKit.
-`run_tap_latency_lane.rb --probe <its probe> --only <its effect rows>` runs
-those rows and the base rows they need, against asset_pipeline's
-`baseline.json` on the same mini.
+`run_tap_latency_lane.rb --probe <its probe> --only <its effect rows>
+--effect-thresholds <its thresholds file>` runs those rows and the base rows
+they need, against asset_pipeline's `baseline.json` on the same mini; its
+thresholds file holds only an `effect_rows:` map of known failures. The
+build, from the shard's root, mirrors asset_pipeline's Makefile target:
+
+```
+clang -fobjc-arc -c lib/asset_pipeline/spec/native_macos/latency/tap_latency_probe_helper.m -o build/latency/helper.o
+MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha build spec/latency/premium_probe.cr -o build/latency/probe -Dmacos \
+  --link-flags="$PWD/build/latency/helper.o <bridge archive> -Wl,-force_load,<SwiftKit archive> -Wl,-force_load,<its Swift archive>"
+```
 
 ## Commands
 

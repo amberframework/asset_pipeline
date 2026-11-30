@@ -15,7 +15,7 @@ class EffectRowsTest < Minitest::Test
 
   def listing(overrides = {})
     { "row_name" => "effect_18_skeleton", "slug" => "skeleton", "target" => "added_view", "motion" => "loop",
-      "scenario" => "press", "base_row_name" => "press", "used_in_lists" => false, "reacts_to_hover" => false }.merge(overrides)
+      "scenario" => "press", "base_row_name" => "press", "used_in_lists" => false, "reacts_to_hover" => false, "on_tapped_control" => false }.merge(overrides)
   end
 
   # A lane object with the real thresholds.yml and these registered rows,
@@ -68,6 +68,26 @@ class EffectRowsTest < Minitest::Test
     assert_includes row["known_failures"], "stall_count"
   end
 
+def test_a_full_recording_keeps_the_reference_rows
+  recording = lane([listing])
+  recording.instance_variable_set(:@records_baseline, true)
+  assert_includes recording.send(:rows_to_run).keys, "press_120"
+end
+
+def test_another_shards_thresholds_add_known_failures_for_its_rows
+  Dir.mktmpdir do |dir|
+    overlay = File.join(dir, "premium_thresholds.yml")
+    File.write(overlay, { "effect_rows" => { "effect_23_holographic_ticket" => { "known_failures" => ["stall_count"] } } }.to_yaml)
+    lane = RunTapLatencyLane.allocate
+    thresholds = YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml")))
+    overlay_rows = YAML.safe_load(File.read(overlay)).fetch("effect_rows")
+    thresholds["effect_rows"] = (thresholds["effect_rows"] || {}).merge(overlay_rows)
+    lane.instance_variable_set(:@thresholds, thresholds)
+    row = lane.send(:effect_rows, [listing("row_name" => "effect_23_holographic_ticket")]).fetch("effect_23_holographic_ticket")
+    assert_includes row["known_failures"], "stall_count"
+  end
+end
+
   def test_only_brings_the_base_row_and_reference_rows_run_only_when_needed
     plain = lane([listing])
     refute_includes plain.send(:rows_to_run).keys, "press_120", "no effect is used in lists"
@@ -76,7 +96,7 @@ class EffectRowsTest < Minitest::Test
   end
 
   def test_an_effect_row_takes_its_base_rows_gates_and_the_hover_gate_only_when_it_hovers
-    lane = lane([listing("row_name" => "effect_02_reveal", "target" => "button", "reacts_to_hover" => true),
+    lane = lane([listing("row_name" => "effect_02_reveal", "target" => "button", "reacts_to_hover" => true, "on_tapped_control" => true),
                  listing("row_name" => "effect_05_marquee", "base_row_name" => "quick", "scenario" => "quick", "target" => "button")])
     hover_gates = lane.send(:gates_for_row, "effect_02_reveal").keys
     assert_includes hover_gates, "hover_first_change_p95_ms"
@@ -85,6 +105,8 @@ class EffectRowsTest < Minitest::Test
     assert_includes quick_gates, "busy_min_hold_ms"
     refute_includes quick_gates, "hover_first_change_p95_ms"
     refute_includes lane.send(:gates_for_row, "press").keys, "hover_first_change_p95_ms"
+    assert_includes hover_gates, "effect_state_missing_taps", "the tapped button carries the effect"
+    refute_includes lane.send(:gates_for_row, "press").keys, "effect_state_missing_taps"
   end
 
   def test_an_effect_row_is_compared_with_its_base_rows_baseline
@@ -165,6 +187,7 @@ class EffectRowsTest < Minitest::Test
       assert_equal 0, summary["hover_missing_taps"]
       assert_equal 304.0, summary["busy_min_hold_ms"], "pass end after busy (403 ms) to pass end after success (707 ms)"
       assert_equal 10.0, summary["motion_duration_error_ms"]
+      assert_equal 0, summary["effect_state_missing_taps"], "busy and success follow the one tap"
     end
   end
 

@@ -135,7 +135,12 @@
 #                                      (durations, springs' settle times, the
 #                                      Reduce Motion fade); the worst distance.
 #                                      Only rows whose effect starts a motion
-#                                      (when_measured)
+#                                      (when_measured). It takes the nearest
+#                                      token: an effect does not declare which
+#                                      token each motion plays
+#   effect_state_missing_taps          taps whose tapped control's effects
+#                                      received no state (rows whose tapped
+#                                      control carries an effect, and quick)
 #
 # The lane also adds two gates per effect row (effect_frame_cost.rb): the
 # main-thread time per display frame the effect adds over its baseline row,
@@ -186,6 +191,7 @@ tolerance:
   hover_missing_taps: { relative: 0.25, absolute: 1 }
   busy_min_hold_ms: { relative: 0.0, absolute: 16.0 }
   motion_duration_error_ms: { relative: 0.0, absolute: 16.7 }
+  effect_state_missing_taps: { relative: 0.0, absolute: 1 }
 
 gates:
   pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
@@ -217,6 +223,7 @@ gates:
   hover_missing_taps: { at_most: 0, probe_flag: hover }
   busy_min_hold_ms: { at_least: 300.0, rows: [quick] }
   motion_duration_error_ms: { at_most: 16.7, when_measured: true }
+  effect_state_missing_taps: { at_most: 0, probe_flag: watches_effect_states }
 
 rows:
   press:
@@ -286,7 +293,7 @@ rows:
     known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms, collection_pause_p95_ms]
   quick:
     description: "action: ends 90 ms after touch-up (10 ms into busy); busy holds for hold-busy-min"
-    probe: { scenario: quick, rows: 40, taps: 30, interval_ms: 700 }
+    probe: { scenario: quick, rows: 40, taps: 30, interval_ms: 700, watches_effect_states: true }
     # The tapped button carries the lane's seam probe effect (draws nothing),
     # so the probe sees the states it receives. The outcome waits out the
     # 300 ms busy floor, so result_within_50ms does not apply here.
