@@ -42,7 +42,20 @@ module OverlayPagesProbe
   LIST_OF_VIEWPORTS = [{1280, 900}, {390, 700}]
 
   # Runs before any page script when the anchor fallback is forced.
-  FORCE_FALLBACK_SCRIPT = %(document.documentElement.setAttribute("data-ap-anchor-fallback", ""))
+  # Runs before the parser creates <html>, so it waits for the root element
+  # and marks it before any page script runs.
+  FORCE_FALLBACK_SCRIPT = <<-JS
+    (() => {
+      const mark = () => {
+        if (!document.documentElement) return false;
+        document.documentElement.setAttribute("data-ap-anchor-fallback", "");
+        return true;
+      };
+      if (mark()) return;
+      const watcher = new MutationObserver(() => { if (mark()) watcher.disconnect(); });
+      watcher.observe(document, { childList: true });
+    })()
+    JS
 
   # The page helpers the probe calls. Each returns plain JSON.
   HELPER_SCRIPT = <<-JS
@@ -728,6 +741,7 @@ module OverlayPagesProbe
 
     private def force_anchor_fallback(on : Bool) : Nil
       if on
+        return if @fallback_script_id
         answer = @devtools.call("Page.addScriptToEvaluateOnNewDocument", {source: FORCE_FALLBACK_SCRIPT}.to_json)
         script_id = AddScriptAnswer.from_json(answer.to_json).result.identifier
         raise "Page.addScriptToEvaluateOnNewDocument returned no identifier" if script_id.empty?

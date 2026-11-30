@@ -218,11 +218,15 @@ export function placeFloating(floating, anchor, side) {
   const viewportHeight = document.documentElement.clientHeight;
   const a = anchor.getBoundingClientRect();
   floating.style.setProperty("position-area", "none");
+  // The CSS flip fallbacks would otherwise mirror the left/top set here.
+  floating.style.setProperty("position-try-fallbacks", "none");
   floating.style.inset = "auto";
   floating.style.left = "0px";
   floating.style.top = "0px";
   floating.style.margin = "0px";
-  const f = floating.getBoundingClientRect();
+  // Layout size, not the painted box: a menu or popover opening is still
+  // scaled to 96 % by its enter transition.
+  const f = { width: floating.offsetWidth, height: floating.offsetHeight };
   const room = {
     top: a.top - VIEWPORT_MARGIN_PX,
     bottom: viewportHeight - a.bottom - VIEWPORT_MARGIN_PX,
@@ -396,6 +400,39 @@ registerEffect("share", {
     run.controller.abort();
     shareRuns.delete(el);
   },
+});
+
+// ---------------------------------------------------------------------------
+// Menus: focus moves to the first item on open; Arrow Up and Down move
+// between items (wrapping), Home and End jump to the ends. Escape and a
+// click outside close the menu through the popover itself.
+// ---------------------------------------------------------------------------
+
+function menuItems(menuEl) {
+  return Array.from(menuEl.querySelectorAll(".ap-menu__item:not([disabled])"));
+}
+
+document.addEventListener("toggle", (event) => {
+  const menuEl = event.target;
+  if (!(menuEl instanceof HTMLElement) || !menuEl.matches(".ap-menu") || event.newState !== "open") return;
+  const first = menuItems(menuEl)[0];
+  if (first) first.focus({ focusVisible: false });
+}, true);
+
+document.addEventListener("keydown", (event) => {
+  const menuEl = event.target instanceof Element ? event.target.closest(".ap-menu:popover-open") : null;
+  if (!menuEl) return;
+  const items = menuItems(menuEl);
+  if (items.length === 0) return;
+  const index = items.indexOf(document.activeElement);
+  let next = -1;
+  if (event.key === "ArrowDown") next = (index + 1) % items.length;
+  else if (event.key === "ArrowUp") next = (index - 1 + items.length) % items.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = items.length - 1;
+  if (next < 0) return;
+  event.preventDefault();
+  items[next].focus();
 });
 
 // ---------------------------------------------------------------------------
