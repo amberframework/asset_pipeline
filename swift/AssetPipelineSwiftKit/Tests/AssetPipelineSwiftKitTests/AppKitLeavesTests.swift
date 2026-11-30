@@ -1029,4 +1029,46 @@ private func requireCompositedScreen(_ capture: (NSWindow) -> CGImage?) throws {
     }
 }
 
+/// Records every state an effect is sent (effect seam F2b).
+private final class StateRecordingEffect: APSKEffect {
+    var receivedStates: [APSKEffectState] = []
+    func attach(to layer: CALayer) {}
+    func detach() {}
+    func apply(state: APSKEffectState) { receivedStates.append(state) }
+}
+
+final class AppKitToggleEffectStateTests: XCTestCase {
+    /// A failure that lands inside the 300 ms busy floor: Crystal puts the
+    /// old value back at once, but the switch holds it until the outcome
+    /// shows, then slides back with the error, and its effects get revert.
+    func testAFailureInsideTheBusyFloorSlidesBackWithTheError() throws {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        view.reducesMotion = { false }
+        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        defer { window.orderOut(nil) }
+        let toggle = try XCTUnwrap(view.well).toggle
+        let effect = StateRecordingEffect()
+        view.wantsLayer = true
+        let layer = try XCTUnwrap(view.layer)
+        APSKEffectHost.attach(effect, named: "recording", to: layer)
+        state.actionPhase.effectStates.add(layer)
+        state.actionPhase.runsActions = true
+        toggle.state = .on
+        view.flipped(toggle)
+        let start = Date()
+        while state.actionPhase.phase != .busy && Date().timeIntervalSince(start) < 1 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+        }
+        pumpMainRunloop(0.05)
+        state.actionPhase.finish(.failure, message: "Could not save")
+        state.apskSetValueProgrammatically(false)
+        XCTAssertEqual(state.actionPhase.phase, .busy)
+        XCTAssertEqual(toggle.state, .on, "the switch holds its value while busy is on screen")
+        pumpMainRunloop(0.6)
+        XCTAssertEqual(state.actionPhase.phase, .error)
+        XCTAssertEqual(toggle.state, .off)
+        XCTAssertEqual(effect.receivedStates, [.pending, .busy, .error, .revert, .error])
+    }
+}
+
 #endif

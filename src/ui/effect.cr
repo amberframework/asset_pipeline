@@ -80,6 +80,25 @@ module UI
       Continue
     end
 
+    # The control state a native effect is sent (design guide, section 1.1).
+    # The values are the C ABI shared with SwiftKit's `APSKEffectState`, so
+    # they never change order. On macOS and iOS the control itself sends
+    # them: hover from a tracking area on the view, pressed and focus from
+    # the AppKit controls, disabled and the action phases from the control's
+    # state, and revert when a value control moves back after a failure.
+    enum ControlState
+      Rest     = 0
+      Hover    = 1
+      Pressed  = 2
+      Focus    = 3
+      Disabled = 4
+      Pending  = 5
+      Busy     = 6
+      Success  = 7
+      Error    = 8
+      Revert   = 9
+    end
+
     # Raised when an effect builds web attributes that could break out of
     # the `data-ap-effect` attribute or the inline style they are written to.
     class InvalidWebAttributeError < ArgumentError
