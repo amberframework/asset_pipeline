@@ -210,9 +210,10 @@ public func apskEffectIsAttached(
 
 /// Sends a control state (an `APSKEffectState` raw value) to every effect on
 /// the layer: the app's own word on what the control shows. The next change
-/// of the control's flags sends the state they resolve to. Callable from any thread; the caller keeps the native view that
-/// owns the layer alive until the call returns (Crystal does, through its
-/// `NativeView`), and the hop to the main thread retains the layer from there.
+/// of the control's flags sends the state they resolve to. Callable from
+/// any thread; the caller keeps the native view that owns the layer alive
+/// until the call returns (Crystal does, through its `NativeView`), and the
+/// hop to the main thread retains the layer from there.
 @_cdecl("apsk_effect_apply_state")
 public func apskEffectApplyState(_ layerPointer: UnsafeMutableRawPointer, _ rawState: Int32) {
     guard let state = APSKEffectState(rawValue: rawState) else { return }

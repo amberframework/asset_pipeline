@@ -68,25 +68,33 @@ class EffectRowsTest < Minitest::Test
     assert_includes row["known_failures"], "stall_count"
   end
 
-def test_a_full_recording_keeps_the_reference_rows
-  recording = lane([listing])
-  recording.instance_variable_set(:@records_baseline, true)
-  assert_includes recording.send(:rows_to_run).keys, "press_120"
-end
-
-def test_another_shards_thresholds_add_known_failures_for_its_rows
-  Dir.mktmpdir do |dir|
-    overlay = File.join(dir, "premium_thresholds.yml")
-    File.write(overlay, { "effect_rows" => { "effect_23_holographic_ticket" => { "known_failures" => ["stall_count"] } } }.to_yaml)
-    lane = RunTapLatencyLane.allocate
-    thresholds = YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml")))
-    overlay_rows = YAML.safe_load(File.read(overlay)).fetch("effect_rows")
-    thresholds["effect_rows"] = (thresholds["effect_rows"] || {}).merge(overlay_rows)
-    lane.instance_variable_set(:@thresholds, thresholds)
-    row = lane.send(:effect_rows, [listing("row_name" => "effect_23_holographic_ticket")]).fetch("effect_23_holographic_ticket")
-    assert_includes row["known_failures"], "stall_count"
+  def test_a_full_recording_keeps_the_reference_rows
+    recording = lane([listing])
+    recording.instance_variable_set(:@records_baseline, true)
+    assert_includes recording.send(:rows_to_run).keys, "press_120"
   end
-end
+
+  def test_another_shards_thresholds_add_known_failures_for_its_rows
+    Dir.mktmpdir do |dir|
+      overlay = File.join(dir, "premium_thresholds.yml")
+      File.write(overlay, { "effect_rows" => { "effect_23_holographic_ticket" => { "known_failures" => ["stall_count"] } } }.to_yaml)
+      lane = RunTapLatencyLane.allocate
+      lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
+      lane.send(:merge_effect_thresholds, overlay)
+      row = lane.send(:effect_rows, [listing("row_name" => "effect_23_holographic_ticket")]).fetch("effect_23_holographic_ticket")
+      assert_includes row["known_failures"], "stall_count"
+    end
+  end
+
+  def test_an_only_recording_keeps_the_baselines_header_and_names_where_its_rows_came_from
+    existing = { "asset_pipeline_commit" => "a303191d", "note" => "gc exception", "rows" => { "press" => { "x" => 1 }, "quick" => { "x" => 2 } } }
+    recording = { "recorded_on" => "2026-11-30T00:00:00Z", "asset_pipeline_commit" => "3c931053", "runs" => 3, "note" => "plain", "rows" => { "quick" => { "x" => 3 } } }
+    merged = RunTapLatencyLane.allocate.send(:merge_into_baseline, existing, recording)
+    assert_equal "gc exception", merged["note"]
+    assert_equal "a303191d", merged["asset_pipeline_commit"]
+    assert_equal({ "press" => { "x" => 1 }, "quick" => { "x" => 3 } }, merged["rows"])
+    assert_equal "3c931053", merged.dig("rows_recorded_at", "quick", "asset_pipeline_commit")
+  end
 
   def test_only_brings_the_base_row_and_reference_rows_run_only_when_needed
     plain = lane([listing])
@@ -179,6 +187,7 @@ end
       lines << "5 #{100 * MS} 0" << "6 #{101 * MS} 0" << "7 #{115 * MS} 0"      # pointer posted, dispatched, look changed
       lines << "10 #{200 * MS} 0" << "11 #{201 * MS} 0" << "12 #{280 * MS} 0" << "13 #{281 * MS} 0" << "14 #{204 * MS} 0"
       lines << "20 #{282 * MS} 0" << "21 #{283 * MS} 0"
+      lines << "8 #{201 * MS} 2"                                                # pressed
       lines << "8 #{400 * MS} 6" << "8 #{705 * MS} 7"                           # busy, then success
       lines << "9 #{400 * MS} 150000" << "9 #{705 * MS} 160000"                 # 150 ms (a token) and 160 ms (10 off)
       File.write(File.join(out_dir, "rows.txt"), lines.join("\n") + "\n")
@@ -187,7 +196,7 @@ end
       assert_equal 0, summary["hover_missing_taps"]
       assert_equal 304.0, summary["busy_min_hold_ms"], "pass end after busy (403 ms) to pass end after success (707 ms)"
       assert_equal 10.0, summary["motion_duration_error_ms"]
-      assert_equal 0, summary["effect_state_missing_taps"], "busy and success follow the one tap"
+      assert_equal 0, summary["effect_state_missing_taps"], "the tap reached the effect as pressed"
     end
   end
 

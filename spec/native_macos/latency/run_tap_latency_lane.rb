@@ -50,7 +50,7 @@ class RunTapLatencyLane
     "hover_first_change_p95_ms" => "hover look committed after the pointer arrived, p95 (ms)",
     "hover_missing_taps" => "taps whose hover look never appeared",
     "busy_min_hold_ms" => "shortest time busy stayed on screen (ms)",
-    "effect_state_missing_taps" => "taps whose control's effects received no state",
+    "effect_state_missing_taps" => "taps whose control's effects were not sent pressed",
     "motion_duration_error_ms" => "effect motion length off the nearest motion token, worst (ms)",
     "taps_analyzed" => "taps that reached the handler",
     "error_visible_p95_ms" => "error color on the switch after the work, p95 (ms)",
@@ -100,12 +100,16 @@ class RunTapLatencyLane
     end.parse!(argv)
     abort "run_tap_latency_lane.rb: --probe PATH is required" unless @probe_path && File.executable?(@probe_path)
     @thresholds = YAML.safe_load(File.read(File.join(LANE_DIR, "thresholds.yml")))
-    if @effect_thresholds_path
-      overlay = YAML.safe_load(File.read(@effect_thresholds_path)) || {}
-      @thresholds["effect_rows"] = (@thresholds["effect_rows"] || {}).merge(overlay.fetch("effect_rows", nil) || {})
-    end
+    merge_effect_thresholds(@effect_thresholds_path) if @effect_thresholds_path
     @thresholds["rows"] = @thresholds.fetch("rows").merge(effect_rows(registered_effect_rows))
   end
+
+# Adds the `effect_rows:` known failures of another shard's thresholds
+# file (--effect-thresholds), for effect rows it registers itself.
+def merge_effect_thresholds(path)
+  overlay = YAML.safe_load(File.read(path)) || {}
+  @thresholds["effect_rows"] = (@thresholds["effect_rows"] || {}).merge(overlay.fetch("effect_rows", nil) || {})
+end
 
   def perform
     FileUtils.mkdir_p(@out_dir)
@@ -668,6 +672,18 @@ class RunTapLatencyLane
     ""
   end
 
+  # *recording* (a document of selected rows) laid over the *existing*
+  # baseline: the existing header stays, the recorded rows replace theirs,
+  # and `rows_recorded_at` names each recorded row's date, commit and runs.
+  def merge_into_baseline(existing, recording)
+    provenance = recording.slice("recorded_on", "asset_pipeline_commit", "runs")
+    recorded_at = recording["rows"].keys.map { |name| [name, provenance] }.to_h
+    existing.merge(
+      "rows" => existing.fetch("rows", {}).merge(recording["rows"]),
+      "rows_recorded_at" => existing.fetch("rows_recorded_at", {}).merge(recorded_at),
+    )
+  end
+
   # Per row and gate, the worst value across the given runs.
   def write_baseline(list_of_summaries, path)
     compiler = ENV.fetch("LATENCY_CRYSTAL", "crystal-alpha")
@@ -681,10 +697,6 @@ class RunTapLatencyLane
       end
       [name, values.to_h]
     end.to_h
-    # A recording of selected rows (--only) keeps every other row's entry.
-    if @list_of_selected_rows && path == @baseline_path && File.exist?(path)
-      rows = JSON.parse(File.read(path)).fetch("rows", {}).merge(rows)
-    end
     document = {
       "recorded_on" => Time.now.utc.iso8601,
       "machine" => machine_description,
@@ -695,6 +707,12 @@ class RunTapLatencyLane
       "note" => "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json.",
       "rows" => rows,
     }
+    # A recording of selected rows (--only) keeps the file's header and
+    # every other row's entry, and notes where the new rows came from under
+    # `rows_recorded_at`.
+    if @list_of_selected_rows && path == @baseline_path && File.exist?(path)
+      document = merge_into_baseline(JSON.parse(File.read(path)), document)
+    end
     File.write(path, JSON.pretty_generate(document) + "\n")
   end
 end

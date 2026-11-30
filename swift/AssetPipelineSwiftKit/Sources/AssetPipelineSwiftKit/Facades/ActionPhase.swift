@@ -205,8 +205,10 @@ public final class APSKActionPhaseState: ObservableObject {
         message = nil
         phase = .busy
         // Busy was already on screen on the control this one replaces, so
-        // the outcome is not held to the busy floor.
+        // the outcome is not held to the busy floor. Bumping the generation
+        // retires the commit observer the phase change just armed.
         busyShownAt = nil
+        busyGeneration += 1
     }
 
     /// Records how far the running action has got. Ignored when no action

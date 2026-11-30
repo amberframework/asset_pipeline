@@ -139,7 +139,7 @@
 #                                      token: an effect does not declare which
 #                                      token each motion plays
 #   effect_state_missing_taps          taps whose tapped control's effects
-#                                      received no state (rows whose tapped
+#                                      were not sent pressed (rows whose tapped
 #                                      control carries an effect, and quick)
 #
 # The lane also adds two gates per effect row (effect_frame_cost.rb): the
@@ -297,11 +297,13 @@ rows:
     # The tapped button carries the lane's seam probe effect (draws nothing),
     # so the probe sees the states it receives. The outcome waits out the
     # 300 ms busy floor, so result_within_50ms does not apply here.
-    # On m4-mini-01 (lane at 3c931053, three recorded runs) a few presses
-    # wait 9 to 14 ms in the input queue before the app sees them (6 of 30,
-    # then 3 of 30 in the re-run); from dispatch the pressed look is 4.0 ms
-    # at p95 and no stall passed 16 ms. The press row, at the same screen,
-    # had no such wait in 100 taps. Reported while known.
+    # On m4-mini-01 (3c931053: three recordings, the lane run and its re-run)
+    # 21 of 150 presses waited over 5 ms between the post and AppKit's
+    # dispatch, worst 16.7 ms, while the main thread slept; from dispatch the
+    # pressed look is 4.0 ms at p95, with no stall. press, slow, effect_00 and
+    # press_120 had none in 420 taps: the waits come while the control shows an
+    # action look (double_tap too). Cause tracked in asset_pipeline#62; the
+    # from-dispatch and input-queue regression gates still hold this row.
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms]
   press_120:
     description: "UI::Button, handler does nothing, 120-row screen (the base of effects used in lists)"
