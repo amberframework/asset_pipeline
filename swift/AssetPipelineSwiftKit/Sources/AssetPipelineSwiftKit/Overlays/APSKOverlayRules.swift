@@ -82,7 +82,7 @@ public enum APSKOverlayMotion: Equatable {
     /// How long the move plays on the render server.
     public var duration: TimeInterval {
         switch self {
-        case .spring(let spring): return spring.makeAnimation(keyPath: "opacity").settlingDuration
+        case .spring(let spring): return spring.settleDuration
         case .curve(_, let duration): return duration
         case .crossFade(let duration): return duration
         }
@@ -95,7 +95,12 @@ public enum APSKOverlayMotion: Equatable {
         let animation: CABasicAnimation
         switch self {
         case .spring(let spring):
+            // The token settle time (within 0.1 %), not Core Animation’s own
+            // `settlingDuration`, which runs much longer (1.265 s for
+            // spring-smooth against its 735 ms token). Past the token the
+            // spring is within 0.1 % of rest, so ending there shows no snap.
             animation = spring.makeAnimation(keyPath: keyPath)
+            animation.duration = spring.settleDuration
         case .curve(let curve, let duration):
             animation = CABasicAnimation(keyPath: keyPath)
             animation.duration = duration
@@ -256,5 +261,32 @@ public struct APSKLayerGeometryMove {
             }
         }
         return added
+    }
+
+    /// Adds one additive `position` animation per layer that moved, from
+    /// the difference between its recorded and current position to zero.
+    /// Returns the number of animations added.
+    @discardableResult
+    public func playPosition(_ motion: APSKOverlayMotion, key: String) -> Int {
+        var added = 0
+        for snapshot in snapshots {
+            let layer = snapshot.layer
+            let delta = CGPoint(x: snapshot.position.x - layer.position.x, y: snapshot.position.y - layer.position.y)
+            guard abs(delta.x) > 0.01 || abs(delta.y) > 0.01 else { continue }
+            let move = motion.animation(keyPath: "position", from: APSKLayerGeometryMove.value(delta),
+                                        to: APSKLayerGeometryMove.value(.zero))
+            move.isAdditive = true
+            layer.add(move, forKey: "\(key).position")
+            added += 1
+        }
+        return added
+    }
+
+    private static func value(_ point: CGPoint) -> NSValue {
+        #if os(macOS)
+        return NSValue(point: point)
+        #else
+        return NSValue(cgPoint: point)
+        #endif
     }
 }

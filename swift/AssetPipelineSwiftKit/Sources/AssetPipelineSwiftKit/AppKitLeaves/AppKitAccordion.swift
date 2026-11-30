@@ -225,6 +225,10 @@ final class APSKAppKitAccordionView: NSView {
         var move = APSKLayerGeometryMove()
         let layers = (headers as [NSView] + clips as [NSView]).compactMap(\.layer)
         if animated && motion.moves { move.record(layers) }
+        // The views after the accordion in its superview move when its height
+        // changes; record where they are so they glide on the same spring.
+        var siblingMove = APSKLayerGeometryMove()
+        if animated && motion.moves { siblingMove.record(followingSiblings().compactMap(\.layer)) }
         openIndex = next
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -237,6 +241,10 @@ final class APSKAppKitAccordionView: NSView {
             lastMotion = motion
             if motion.moves {
                 move.play(motion, key: "apsk.accordion")
+                // The superview lays out once with the new height; each
+                // following sibling then slides from its old place to its new.
+                superview?.layoutSubtreeIfNeeded()
+                siblingMove.playPosition(motion, key: "apsk.accordion.sibling")
             } else if let layer {
                 let fade = CATransition()
                 fade.type = .fade
@@ -257,6 +265,15 @@ final class APSKAppKitAccordionView: NSView {
         } else {
             hide()
         }
+    }
+
+    /// The views that follow the accordion in its superview: the arranged
+    /// views after it in a stack view, otherwise the later subviews.
+    func followingSiblings() -> [NSView] {
+        guard let superview else { return [] }
+        let order = (superview as? NSStackView)?.arrangedSubviews ?? superview.subviews
+        guard let index = order.firstIndex(of: self) else { return [] }
+        return Array(order[(index + 1)...]).filter { !$0.isHidden }
     }
 
     private func showOpenState(animated: Bool, motion: APSKOverlayMotion = .crossFade(0)) {
