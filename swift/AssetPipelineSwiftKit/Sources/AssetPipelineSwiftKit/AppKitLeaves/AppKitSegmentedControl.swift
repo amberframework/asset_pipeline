@@ -251,6 +251,10 @@ final class APSKAppKitSegmentedControl: NSView {
         segmentFrames.firstIndex { $0.contains(point) }
     }
 
+    /// A click in a window that is not key presses the control at once, as
+    /// the expressive switch and AppKit's buttons do.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func mouseDown(with event: NSEvent) {
         pressBegan(at: convert(event.locationInWindow, from: nil))
     }

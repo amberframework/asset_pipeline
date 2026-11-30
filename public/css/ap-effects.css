@@ -309,7 +309,7 @@ input[data-ap-toggle-style="expressive"]::after {
   scale: 0.4;
   transition:
     opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
-    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+    scale var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
 }
 input[data-ap-toggle-style="expressive"]:checked {
   border-color: var(--ap-color-brand-primary);

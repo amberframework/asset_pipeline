@@ -1472,6 +1472,7 @@
         handle = ObjC.owned(ptr, label: "NSView[SegmentedControl]")
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
+        apply_common_properties(ptr, view)
         push_native(native)
       end
 
@@ -1507,6 +1508,7 @@
         handle = ObjC.owned(ptr, label: "NSView[SplitButton]")
         native = NativeView.new(handle)
         list_of_callback_ids.each { |id| native.track_callback_id(id) }
+        apply_common_properties(ptr, view)
         push_native(native)
       end
 

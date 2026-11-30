@@ -255,7 +255,7 @@ module WebLatencyProbe
       mouse("mouseReleased", x, y)
       sleep(16.milliseconds)
       host = slug.in?("17-connected-buttons", "55-gliding-indicator") ? target.split(" ").first : target
-      longest_move = transitions_on(host).reject { |transition| transition.property.in?("background-color", "color", "border-color", "box-shadow", "outline-color") }.max_of?(&.duration_ms) || 0.0
+      longest_move = transitions_on(host).reject { |transition| transition.property.in?("background-color", "color", "border-color", "box-shadow", "outline-color", "opacity") }.max_of?(&.duration_ms) || 0.0
       longest_fade = transitions_on(host).max_of?(&.duration_ms) || 0.0
       held_ok && longest_move <= fade + 0.5 && longest_fade <= color_fade + 0.5
     end
