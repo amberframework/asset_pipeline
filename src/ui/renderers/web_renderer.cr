@@ -382,6 +382,10 @@ module UI
       end
 
       def visit(view : UI::Toggle)
+        if view.style.expressive?
+          visit_expressive_toggle(view)
+          return
+        end
         # Render as a label with a checkbox input styled as a switch
         el = Components::Elements::Div.new
         el.add_style("display: flex; align-items: center; gap: 8px")
@@ -925,6 +929,10 @@ module UI
       end
 
       def visit(view : UI::SegmentedControl)
+        unless view.style.automatic?
+          visit_drawn_segmented_control(view)
+          return
+        end
         el = Components::Elements::Div.new
         el.add_style("display: inline-flex; border: 1px solid var(--ap-color-brand-primary); border-radius: var(--ap-radius-control); overflow: hidden")
 
@@ -3351,3 +3359,4 @@ JS
 end
 
 require "./web/busy_indicators"
+require "./web/control_shapes"
