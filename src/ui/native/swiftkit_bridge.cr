@@ -343,6 +343,9 @@
     fun apsk_make_appkit_toggle(label : UInt8*, is_on : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
+    # Spaces the items an AppKit label draws as one line (*items*, separated
+    # by U+001F) as far apart as separate labels *gap* points apart.
+    fun apsk_appkit_label_widen_item_joins(view : Void*, items : UInt8*, gap : Float64) : Void
   end
 {% end %}
 {% end %}

@@ -39,15 +39,45 @@ module UI
       copy
     end
 
-    # The native look: a sideways-only scroll view of `width` holding the
-    # strip of two copies, which the marquee effect slides. (A swipe can
-    # still scroll it.)
+    # The strip the scroll slides: both copies side by side, carrying the
+    # marquee scroll. It keeps its own width, two copies wide, so it is wider
+    # than the window that clips it.
+    def strip : HStack
+      strip = HStack.new(spacing: 0.0, alignment: UI::Alignment::Center)
+      strip << item_copy.as(View)
+      strip << item_copy.as(View)
+      strip.with_effect(marquee_scroll)
+    end
+
+    # The strip with each copy drawn as one label (the items joined by
+    # spaces), the copies `item_spacing` apart and `item_spacing` after the
+    # second, so sliding by half the strip shows no seam. AppKit mounts this
+    # one: it widens the joins inside each label to `item_spacing`
+    # (`copy_items_separated`), so the strip looks like `strip` with three
+    # native views in place of nine.
+    def copy_label_strip : HStack
+      strip = HStack.new(spacing: item_spacing, alignment: UI::Alignment::Center)
+      2.times do
+        copy = Label.new(list_of_items.join(" "))
+        copy.number_of_lines = 1
+        strip << copy.as(View)
+      end
+      strip.padding = EdgeInsets.new(trailing: item_spacing)
+      strip.with_effect(marquee_scroll)
+    end
+
+    # The items separated by U+001F, which no item shows, for the native
+    # call that widens the joins of a copy label.
+    def copy_items_separated : String
+      list_of_items.join('\u{1F}')
+    end
+
+    # The look on a renderer with no marquee view of its own: a sideways-only
+    # scroll view of `width` holding the strip. (A swipe can still scroll it.)
+    # AppKit and UIKit build a plain clipping view instead, which takes no
+    # swipe and mounts fewer native views; the web draws its own markup.
     def fallback_view : View
-      track = HStack.new(spacing: 0.0, alignment: UI::Alignment::Center)
-      track << item_copy.as(View)
-      track << item_copy.as(View)
-      track.with_effect(marquee_scroll)
-      window = ScrollView.new(track)
+      window = ScrollView.new(strip)
       window.scroll_horizontal = true
       window.scroll_vertical = false
       window.shows_indicators = false

@@ -30,8 +30,17 @@
   `docs/web-design-system/effects.md`.
 - **Fixed: a sideways-only `UI::ScrollView` squeezed its content to the
   viewport width** on AppKit and UIKit, so it never scrolled. Its content now
-  keeps its own width and is at least the viewport's height (the marquee
-  strip and `UI::ColumnView`).
+  keeps its own width and is at least the viewport's height (`UI::ColumnView`,
+  and the marquee strip on renderers with no marquee view of their own).
+- **`UI::Marquee` mounts as a plain clipping view on AppKit and UIKit.** Its
+  window is a view of the marquee's width and height that clips, holding the
+  strip at its own width, in place of a sideways scroll view, so a swipe no
+  longer scrolls it. On AppKit each copy is one label whose joins are widened
+  to `item_spacing` (`APSKAppKitItemJoins`): a strip mounts 4 native views in
+  place of 13, and 40 strips mount in about a quarter of the time. The web
+  output is unchanged.
+- **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
+  UIKit, Android and the web already did.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover

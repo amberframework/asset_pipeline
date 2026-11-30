@@ -91,6 +91,7 @@
       fun objc_constrain_height(view : Void*, h : Float64) : Void
       fun nsscrollview_set_document_view(scroll_view : Void*, doc_view : Void*) : Void
       fun nsscrollview_set_horizontal_document_view(scroll_view : Void*, doc_view : Void*) : Void
+      fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
       fun nsbutton_set_colored_title(button : Void*, title : Void*, color : Void*, font : Void*) : Void
       fun nsslider_set_track_fill_color(slider : Void*, color : Void*) : Void
       fun nsimageview_make_symbol(symbol_name : UInt8*, tint_color : Void*, size_pts : Float64) : Void*
@@ -1337,6 +1338,40 @@
 
         pop_stack
 
+        push_native(native)
+      end
+
+      # -----------------------------------------------------------------
+      # Visit: Marquee -> a plain NSView that clips, holding the strip
+      #
+      # The window is the marquee's width and height. The strip inside keeps
+      # its own width, two copies wide, pinned to the window's leading edge
+      # and centered vertically; the marquee scroll on it slides it by one
+      # copy. Each copy is one label whose joins are widened to the item
+      # spacing (`UI::Marquee#copy_label_strip`). Against the fallback's
+      # sideways NSScrollView with a label per item, a strip mounts 4
+      # native views in place of 13, and a swipe does not scroll it.
+      # -----------------------------------------------------------------
+      def visit(view : UI::Marquee)
+        ptr = alloc_init("NSView")
+        LibObjCBridge.objc_constrain_size(ptr, view.width, view.height)
+        LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
+        apply_common_properties(ptr, view)
+        # A container: the items inside stay readable one by one.
+        LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+
+        handle = ObjC.owned(ptr, label: "NSView[marquee]")
+        native = NativeView.new(handle)
+        strip_native = render_detached(view.copy_label_strip)
+        if strip_native && strip_native.handle.valid?
+          items = view.copy_items_separated
+          strip_native.children.each do |copy_native|
+            next unless copy_native.handle.valid?
+            LibSwiftKitAppKitLeaves.apsk_appkit_label_widen_item_joins(copy_native.handle.ptr!, items.to_unsafe, view.item_spacing)
+          end
+          native.add_child(strip_native)
+          LibObjCBridge.objc_embed_marquee_strip(ptr, strip_native.handle.ptr!)
+        end
         push_native(native)
       end
 
@@ -4279,6 +4314,7 @@
       #   - hidden  -> setHidden:
       #   - opacity -> setAlphaValue:
       #   - background -> setWantsLayer: + layer.setBackgroundColor:
+      #   - clip_to_bounds -> setClipsToBounds:
       #   - accessibility_label -> setAccessibilityLabel:
       #   - minimum_width / minimum_height -> NSLayoutConstraint (width/height >= x)
       #   - maximum_width / maximum_height -> NSLayoutConstraint (width/height <= x)
@@ -4304,6 +4340,12 @@
             cg_color = LibObjCBridge.objc_send(bg_nscolor, sel("CGColor"))
             LibObjCBridge.objc_send_id(layer, sel("setBackgroundColor:"), cg_color)
           end
+        end
+
+        # Clipping (NSView.clipsToBounds, macOS 14 and later; the deployment
+        # target is 26).
+        if view.clip_to_bounds
+          LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
         end
 
         # Size constraints via Auto Layout.

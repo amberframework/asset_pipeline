@@ -459,6 +459,43 @@ public func apskMakeAppKitLabel(
     return Unmanaged.passRetained(field).toOpaque()
 }
 
+/// Widens the joins of a label that draws several items as one line, so the
+/// items sit as far apart as separate labels `gap` points apart would. The
+/// label's text must be `items` joined by single spaces. A stack spaces
+/// labels by their alignment rects, which hold the text rounded up to a
+/// whole point, so each joining space is widened to `gap` plus what that
+/// rounding would add after the item before it. `UI::Marquee` draws each of
+/// its two copies this way on macOS: one label in place of one per item.
+enum APSKAppKitItemJoins {
+    static func widen(_ field: NSTextField, items: [String], gap: CGFloat) {
+        let text = field.attributedStringValue
+        guard items.count > 1, text.string == items.joined(separator: " ") else { return }
+        let widened = NSMutableAttributedString(attributedString: text)
+        var offset = 0
+        for item in items.dropLast() {
+            let itemRange = NSRange(location: offset, length: (item as NSString).length)
+            let itemWidth = text.attributedSubstring(from: itemRange).size().width
+            offset += itemRange.length
+            let join = NSRange(location: offset, length: 1)
+            let spaceWidth = text.attributedSubstring(from: join).size().width
+            widened.addAttribute(.kern, value: gap + itemWidth.rounded(.up) - itemWidth - spaceWidth, range: join)
+            offset += 1
+        }
+        field.attributedStringValue = widened
+    }
+}
+
+/// Widens the joins between the items of the AppKit label at `viewPointer`
+/// (`APSKAppKitItemJoins`). `cItems` holds the items separated by U+001F.
+/// A view that is not an AppKit label is left as it is. Main thread only.
+@_cdecl("apsk_appkit_label_widen_item_joins")
+public func apskAppKitLabelWidenItemJoins(_ viewPointer: UnsafeMutableRawPointer, _ cItems: UnsafePointer<CChar>, _ gap: Double) {
+    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
+    guard let field = view as? NSTextField else { return }
+    let items = String(cString: cItems).components(separatedBy: "\u{1F}")
+    APSKAppKitItemJoins.widen(field, items: items, gap: CGFloat(gap))
+}
+
 /// Whether the view is one of the plain AppKit leaf controls (1) rather
 /// than a SwiftUI facade (0). The patch and the specs use it.
 @_cdecl("apsk_view_is_appkit_leaf")

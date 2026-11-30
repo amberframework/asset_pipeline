@@ -95,6 +95,7 @@
       fun objc_set_horizontal_fixed_priority(view : Void*) : Void
       fun uiscrollview_pin_content(scroll_view : Void*, content_view : Void*) : Void
       fun uiscrollview_pin_horizontal_content(scroll_view : Void*, content_view : Void*) : Void
+      fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
       # Phase 6.11 — swipe-reveal row factory. Builds a horizontal-scroll
       # UIScrollView with [content | action₁ | action₂ ...] children where
       # only `content` is visible initially; user pans left to reveal the
@@ -1350,6 +1351,33 @@
 
         pop_stack
 
+        push_native(native)
+      end
+
+      # -----------------------------------------------------------------
+      # Visit: Marquee -> a plain UIView that clips, holding the strip
+      #
+      # The same window as AppKit's: the marquee's width and height, the
+      # strip inside at its own width, two copies wide, pinned to the leading
+      # edge and centered vertically, for the marquee scroll to slide. In
+      # place of the fallback's sideways UIScrollView a swipe does not
+      # scroll it.
+      # -----------------------------------------------------------------
+      def visit(view : UI::Marquee)
+        ptr = alloc_init("UIView")
+        apply_common_properties(ptr, view)
+        LibObjCBridge.objc_constrain_size(ptr, view.width, view.height)
+        LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
+        # A container: the items inside stay readable one by one.
+        LibObjCBridge.objc_send_bool(ptr, sel("setIsAccessibilityElement:"), 0)
+
+        handle = ObjC.owned(ptr, label: "UIView[marquee]")
+        native = NativeView.new(handle)
+        strip_native = render_detached(view.strip)
+        if strip_native && strip_native.handle.valid?
+          native.add_child(strip_native)
+          LibObjCBridge.objc_embed_marquee_strip(ptr, strip_native.handle.ptr!)
+        end
         push_native(native)
       end
 

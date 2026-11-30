@@ -36,6 +36,24 @@ require "./support/objc_rect_message"
       layer = layer_of(native)
       !layer.null? && UI::Effect::LibSwiftKitEffects.apsk_effect_is_attached(layer, effect_name) == 1
     end
+
+    def self.send(receiver : Void*, selector_name : String) : Void*
+      Bridge.objc_send(receiver, Bridge.sel_registerName(selector_name))
+    end
+
+    def self.rect(receiver : Void*, selector_name : String) : LibObjCRectMessage::Rect
+      LibObjCRectMessage.send_rect(receiver, Bridge.sel_registerName(selector_name))
+    end
+
+    # The Objective-C class name of *receiver*.
+    def self.class_name(receiver : Void*) : String
+      String.new(send(send(receiver, "className"), "UTF8String").as(UInt8*))
+    end
+
+    # A BOOL property of *receiver*: arm64 returns it in the low byte.
+    def self.yes?(receiver : Void*, selector_name : String) : Bool
+      send(receiver, selector_name).address & 0xff == 1
+    end
   end
 
   describe "busy indicators on AppKit" do
@@ -75,17 +93,70 @@ require "./support/objc_rect_message"
       carriers.first.children.size.should eq(2)
     end
 
-    it "lets the marquee's strip keep its own width, wider than its window" do
+    it "holds the marquee strip at its own width in a plain window that clips it" do
       native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz", "Lumen", "Arcadia"], width: 240.0))
-      sel = ->(name : String) { UI::AppKit::LibObjCBridge.sel_registerName(name) }
-      scroll_view = native.handle.ptr!
-      UI::AppKit::LibObjCBridge.objc_send(scroll_view, sel.call("layoutSubtreeIfNeeded"))
-      document = UI::AppKit::LibObjCBridge.objc_send(scroll_view, sel.call("documentView"))
-      fail "the marquee has no document view" if document.null?
-      strip_width = LibObjCRectMessage.send_rect(document, sel.call("frame")).width
-      window_width = LibObjCRectMessage.send_rect(scroll_view, sel.call("bounds")).width
-      window_width.should eq(240.0)
-      fail "the strip is #{strip_width} pt in a #{window_width} pt window" unless strip_width > window_width * 1.5
+      window = native.handle.ptr!
+      BusyIndicatorsSpec.send(window, "layoutSubtreeIfNeeded")
+      # A plain view takes no swipe; an NSScrollView would scroll the strip.
+      BusyIndicatorsSpec.class_name(window).should eq("NSView")
+      BusyIndicatorsSpec.yes?(window, "clipsToBounds").should be_true
+      native.children.size.should eq(1)
+      strip = native.children.first
+      BusyIndicatorsSpec.attached?(strip, "marquee-scroll").should be_true
+
+      window_bounds = BusyIndicatorsSpec.rect(window, "bounds")
+      strip_frame = BusyIndicatorsSpec.rect(strip.handle.ptr!, "frame")
+      window_bounds.width.should eq(240.0)
+      window_bounds.height.should eq(28.0)
+      strip_frame.x.should eq(0.0)
+      (strip_frame.y + strip_frame.height / 2).should be_close(window_bounds.height / 2, 0.5)
+      fail "the strip is #{strip_frame.width} pt in a 240 pt window" unless strip_frame.width > window_bounds.width * 1.5
+    end
+
+    it "draws each marquee copy as one label, end to end, so sliding by half the strip shows no seam" do
+      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
+      BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
+      strip = native.children.first
+      strip.children.size.should eq(2)
+      strip.children.each { |copy| LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(copy.handle.ptr!).should eq(1) }
+      first_frame = BusyIndicatorsSpec.rect(strip.children[0].handle.ptr!, "frame")
+      second_frame = BusyIndicatorsSpec.rect(strip.children[1].handle.ptr!, "frame")
+      strip_width = BusyIndicatorsSpec.rect(strip.handle.ptr!, "frame").width
+      # Frames land on whole points here (no window, so 1x), which can
+      # round two equal half-point widths apart by a point.
+      second_frame.width.should be_close(first_frame.width, 1.0)
+      # A stack spaces labels by their alignment rects, which sit inside
+      # their frames; one period is the second copy's offset from the first.
+      (second_frame.x - first_frame.x).should be_close(strip_width / 2, 1.0)
+    end
+
+    it "spaces the items inside a copy label as far apart as separate labels 32 pt apart" do
+      items = ["Nimbus", "Hexlab", "Quartz"]
+      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(items, width: 240.0))
+      BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
+      copies = native.children.first.children
+      # The second copy starts one copy and one 32 pt gap after the first.
+      copy_width = BusyIndicatorsSpec.rect(copies[1].handle.ptr!, "frame").x - BusyIndicatorsSpec.rect(copies[0].handle.ptr!, "frame").x - 32.0
+
+      separate = UI::HStack.new(spacing: 32.0, alignment: UI::Alignment::Center)
+      items.each { |item| separate << UI::Label.new(item).as(UI::View) }
+      separate_native = UI::AppKit::Renderer.new.render(separate)
+      # Laid out at its own width, as the marquee window lays out its strip.
+      holder = BusyIndicatorsSpec.send(BusyIndicatorsSpec.send(UI::AppKit::LibObjCBridge.objc_getClass("NSView".to_unsafe), "alloc"), "init")
+      UI::AppKit::LibObjCBridge.objc_embed_marquee_strip(holder, separate_native.handle.ptr!)
+      BusyIndicatorsSpec.send(holder, "layoutSubtreeIfNeeded")
+      separate_width = BusyIndicatorsSpec.rect(separate_native.handle.ptr!, "frame").width
+
+      # Each separate label rounds its width up to a whole point; the copy
+      # label rounds once, so they agree within a point per item.
+      copy_width.should be_close(separate_width, items.size.to_f)
+    end
+
+    it "clips a view that asks for it, and only that view" do
+      clipped = UI::ZStack.new
+      clipped.clip_to_bounds = true
+      BusyIndicatorsSpec.yes?(UI::AppKit::Renderer.new.render(clipped).handle.ptr!, "clipsToBounds").should be_true
+      BusyIndicatorsSpec.yes?(UI::AppKit::Renderer.new.render(UI::ZStack.new).handle.ptr!, "clipsToBounds").should be_false
     end
 
     it "staggers the children of a stack it is put on" do

@@ -878,6 +878,31 @@ void nsscrollview_set_horizontal_document_view(void *scroll_view, void *doc_view
 #endif
 }
 
+// A marquee's window (macOS and iOS): puts *strip* inside *window* at the
+// strip's own width, which is wider than the window, pinned to the window's
+// leading edge and centered vertically. Nothing ties the strip's trailing
+// edge, so the window never squeezes it; the window clips it, and the
+// marquee scroll slides it by one copy.
+void objc_embed_marquee_strip(void *window, void *strip) {
+    BridgeView *w = (BridgeView *)window;
+    BridgeView *s = (BridgeView *)strip;
+    s.translatesAutoresizingMaskIntoConstraints = NO;
+    // The window keeps its own size: a stack that has room to spare grows
+    // a view that hugs its content less, never the marquee.
+#if TARGET_OS_OSX
+    [w setContentHuggingPriority:999 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [w setContentHuggingPriority:999 forOrientation:NSLayoutConstraintOrientationVertical];
+#else
+    [w setContentHuggingPriority:999 forAxis:UILayoutConstraintAxisHorizontal];
+    [w setContentHuggingPriority:999 forAxis:UILayoutConstraintAxisVertical];
+#endif
+    [w addSubview:s];
+    [NSLayoutConstraint activateConstraints:@[
+        [s.leadingAnchor constraintEqualToAnchor:w.leadingAnchor],
+        [s.centerYAnchor constraintEqualToAnchor:w.centerYAnchor],
+    ]];
+}
+
 // Create an NSImageView (macOS) / UIImageView (iOS) that renders a system
 // SF Symbol image in template mode with an explicit content tint color.
 //
