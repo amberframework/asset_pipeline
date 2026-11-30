@@ -64,7 +64,7 @@ describe "the surfaces wave (C5) on the web" do
     end
 
     it "blurs, saturates and lifts the backdrop under a translucent fill and a 1 px edge" do
-      rule = SurfacesWebSpec.rule(SurfacesWebSpec.theme_css, %([data-ap-effect~="frosted-material"]))
+      rule = SurfacesWebSpec.rule(SurfacesWebSpec.theme_css, %(:where([data-ap-effect~="frosted-material"])))
       rule.should contain("backdrop-filter: blur(var(--ap-frost-blur")
       rule.should contain("saturate(var(--ap-frost-saturate")
       rule.should contain("brightness(var(--ap-frost-brightness")
@@ -75,16 +75,16 @@ describe "the surfaces wave (C5) on the web" do
 
     it "fades in over duration-fast on ease-out, and cross-fades in 100 ms under Reduce Motion" do
       css = SurfacesWebSpec.theme_css
-      SurfacesWebSpec.rule(css, %([data-ap-effect~="frosted-material"])).should contain("transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
-      css.should contain(%(@starting-style {\n  [data-ap-effect~="frosted-material"] { opacity: 0; }))
-      css.should contain(%(@media (prefers-reduced-motion: reduce) {\n  [data-ap-effect~="frosted-material"] { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }))
+      SurfacesWebSpec.rule(css, %(:where([data-ap-effect~="frosted-material"]))).should contain("transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+      css.should contain(%(@starting-style {\n  :where([data-ap-effect~="frosted-material"]) { opacity: 0; }))
+      css.should contain(%(@media (prefers-reduced-motion: reduce) {\n  :where([data-ap-effect~="frosted-material"]) { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }))
       css.should contain("--ap-motion-duration-reduced-motion: 100ms")
     end
 
     it "gives a solid fill where backdrop-filter is missing and to people who ask for reduced transparency" do
       css = SurfacesWebSpec.theme_css
-      css.should contain(%([data-ap-effect~="frosted-material"] { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(min(1, var(--ap-frost-fill, var(--ap-material-opacity-regular)) + 0.25) * 100%), transparent); }))
-      css.should contain(%(@media (prefers-reduced-transparency: reduce) {\n  [data-ap-effect~="frosted-material"] { background: var(--ap-color-surface-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }))
+      css.should contain(%(:where([data-ap-effect~="frosted-material"]) { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(min(1, var(--ap-frost-fill, var(--ap-material-opacity-regular)) + 0.25) * 100%), transparent); }))
+      css.should contain(%(@media (prefers-reduced-transparency: reduce) {\n  :where([data-ap-effect~="frosted-material"]) { background: var(--ap-color-surface-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }))
     end
 
     it "emits each step's brightness and a light and dark edge" do
@@ -112,6 +112,21 @@ describe "the surfaces wave (C5) on the web" do
   end
 
   describe UI::CornerShape do
+    it "keeps a circle or capsule round and leaves other views to the app-wide shape" do
+      capsule = UI::ZStack.new
+      capsule.minimum_height = 40.0
+      capsule.corner_radius = 20.0
+      UI::CornerShape.for_view(capsule, UI::CornerShape::Squircle).should eq(UI::CornerShape::Round)
+      SurfacesWebSpec.render(capsule).should contain("corner-shape: round")
+      card = UI::ZStack.new
+      card.minimum_height = 120.0
+      card.corner_radius = 16.0
+      UI::CornerShape.for_view(card, UI::CornerShape::Squircle).should eq(UI::CornerShape::Squircle)
+      SurfacesWebSpec.render(card).should contain("corner-shape: var(--ap-corner-shape)")
+      card.corner_shape = UI::CornerShape::Round
+      UI::CornerShape.for_view(card, UI::CornerShape::Squircle).should eq(UI::CornerShape::Round)
+    end
+
     it "writes the app-wide shape next to a view's corner radius" do
       panel = UI::VStack.new
       panel.corner_radius = 14.0
@@ -154,6 +169,11 @@ describe "the surfaces wave (C5) on the web" do
   end
 
   describe UI::Effects::BackgroundPattern do
+    it "draws the stripes in the tile the native platforms repeat, cell times the square root of 2" do
+      rule = SurfacesWebSpec.rule(SurfacesWebSpec.theme_css, %([data-ap-effect~="pattern-stripes"], .ap-bg-stripes))
+      rule.should contain("background-size: calc(var(--ap-pattern-cell, 16px) * 1.41421356) calc(var(--ap-pattern-cell, 16px) * 1.41421356)")
+    end
+
     it "names each pattern and carries its sizes and ink" do
       html = SurfacesWebSpec.render(UI::ZStack.new.with_effect(UI::Effects::BackgroundPattern.new(:grid, cell_size: 32.0)))
       html.should contain(%(data-ap-effect="pattern-grid"))
@@ -192,6 +212,16 @@ describe "the surfaces wave (C5) on the web" do
   end
 
   describe AssetPipeline::Images::FaceCrop do
+    it "refuses an image or a square with no area" do
+      expect_raises(AssetPipeline::Images::FaceCrop::InvalidCropError, /positive size/) do
+        AssetPipeline::Images::FaceCrop.center(AssetPipeline::Images::FaceCrop::Size.new(0.0, 800.0))
+      end
+      expect_raises(AssetPipeline::Images::FaceCrop::InvalidCropError, /positive side/) do
+        AssetPipeline::Images::FaceCrop.new(AssetPipeline::Images::FaceCrop::Size.new(100.0, 100.0),
+          AssetPipeline::Images::FaceCrop::Rect.new(0.0, 0.0, 0.0, 0.0), :center)
+      end
+    end
+
     it "cuts a square of 2.2 face widths around the face, kept inside the image" do
       crop = SurfacesWebSpec.portrait_crop
       crop.from_face?.should be_true
@@ -252,14 +282,24 @@ describe "the surfaces wave (C5) on the web" do
       html.should_not contain("<img")
     end
 
-    it "fades the photo in over duration-fast, and in 100 ms under Reduce Motion" do
+    it "fades the photo in over duration-fast once it has loaded, and in 100 ms under Reduce Motion" do
       css = SurfacesWebSpec.theme_css
+      css.should contain("[data-ap-avatar-photo][data-ap-avatar-waiting] { opacity: 0; transition: none; }")
+      css.should_not contain("@starting-style {\n  [data-ap-avatar-photo]")
+      runtime = File.read(File.expand_path("../../../../public/js/ap-controls.js", __DIR__))
+      runtime.should contain(%(img.addEventListener("load", loaded, { once: true })))
       css.should contain("[data-ap-avatar-photo] { transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out); }")
       css.should contain(%(@media (prefers-reduced-motion: reduce) {\n  [data-ap-avatar-photo] { transition-duration: var(--ap-motion-duration-reduced-motion)))
     end
 
     it "refuses a diameter outside 16 to 512 points" do
       expect_raises(ArgumentError, /diameter must be 16/) { UI::Avatar.new(diameter: 8.0) }
+    end
+
+    it "checks the range when the diameter is set later" do
+      avatar = UI::Avatar.new(diameter: 40.0)
+      expect_raises(ArgumentError, /diameter must be 16/) { avatar.diameter = 2.0 }
+      avatar.diameter.should eq(40.0)
     end
 
     it "falls back to the initials circle on renderers with no avatar" do

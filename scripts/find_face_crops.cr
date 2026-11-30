@@ -10,6 +10,7 @@
 # worker, as it does in an app.
 
 require "../src/ui"
+require "../src/asset_pipeline/images/face_crop_manifest"
 
 {% unless flag?(:macos) %}
   {% raise "find_face_crops.cr runs Apple Vision: build it with -Dmacos" %}

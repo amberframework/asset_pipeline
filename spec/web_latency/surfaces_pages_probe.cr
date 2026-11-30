@@ -17,7 +17,7 @@ module SurfacesPagesProbe
   REPO_ROOT  = File.expand_path("../..", __DIR__)
   PAGES_PATH = "/docs/web-design-system/catalog/effects"
   # The folders the server reads: the pages, and the portrait they show.
-  LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/effects/", "/spec/fixtures/images/"]
+  LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/effects/", "/spec/fixtures/images/", "/public/js/"]
   LIST_OF_PAGES           = {"08-61-frosted-material", "14-57-squircle-corners", "43-background-patterns", "45-face-crop-avatar"}
   # The element on each page whose appear fade is timed; nil when the page
   # has no motion.
@@ -27,7 +27,7 @@ module SurfacesPagesProbe
   }
   FRAME_MICROSECONDS = 16_667.0
   TRACE_CATEGORIES   = ["toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline"]
-  CONTENT_TYPES      = {".html" => "text/html; charset=utf-8", ".jpg" => "image/jpeg", ".json" => "application/json"}
+  CONTENT_TYPES      = {".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".jpg" => "image/jpeg", ".json" => "application/json"}
 
   struct TraceArguments
     include JSON::Serializable
@@ -229,14 +229,21 @@ module SurfacesPagesProbe
     end
   end
 
-  # Times one fade: a fresh copy of *selector*'s element is put in the page,
-  # its @starting-style fade runs, and transitionrun/transitionend give the
-  # measured length.
+  # Times one fade: a fresh copy of *selector*'s element is put in the page
+  # and transitionrun/transitionend give the measured length. The frosted
+  # panel fades in when it appears (@starting-style); an avatar photo fades
+  # in when it has loaded, so its copy gets a URL the browser has not cached
+  # and the runtime (ap-controls.js) holds it transparent until it loads.
   FADE_SCRIPT = <<-JS
     (selector) => new Promise((resolve) => {
       const original = document.querySelector(selector);
       if (!original) { resolve(null); return; }
       const copy = original.cloneNode(true);
+      if (copy.matches("img[data-ap-avatar-photo]")) {
+        const url = new URL(copy.getAttribute("src"), document.baseURI);
+        url.searchParams.set("fade", String(Math.random()));
+        copy.src = url.href;
+      }
       let started = 0;
       copy.addEventListener("transitionrun", (event) => { if (event.propertyName === "opacity") started = performance.now(); });
       copy.addEventListener("transitionend", (event) => {
@@ -247,7 +254,7 @@ module SurfacesPagesProbe
         copy.remove();
       });
       original.parentNode.appendChild(copy);
-      setTimeout(() => resolve(null), 3000);
+      setTimeout(() => { copy.remove(); resolve(null); }, 3000);
     })
     JS
 

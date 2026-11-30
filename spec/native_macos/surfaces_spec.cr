@@ -120,7 +120,11 @@ require "../../src/ui"
         native = UI::AppKit::Renderer.new.render(canvas)
         SurfacesSpec.attached?(native, "background-pattern").should be_true
         sublayers = SurfacesSpec::Bridge.objc_send(SurfacesSpec.layer_of(native), SurfacesSpec.sel("sublayers"))
-        pattern_layer = SurfacesSpec::Bridge.objc_send(sublayers, SurfacesSpec.sel("firstObject"))
+        # The first sublayer is the clip; the pattern layer sits inside it.
+        clip_layer = SurfacesSpec::Bridge.objc_send(sublayers, SurfacesSpec.sel("firstObject"))
+        (SurfacesSpec::Bridge.objc_send(clip_layer, SurfacesSpec.sel("masksToBounds")).address & 0xff).should eq(1)
+        clip_sublayers = SurfacesSpec::Bridge.objc_send(clip_layer, SurfacesSpec.sel("sublayers"))
+        pattern_layer = SurfacesSpec::Bridge.objc_send(clip_sublayers, SurfacesSpec.sel("firstObject"))
         SurfacesSpec::Bridge.objc_send(pattern_layer, SurfacesSpec.sel("backgroundColor")).null?.should be_false
       end
     end

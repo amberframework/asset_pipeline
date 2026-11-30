@@ -40,12 +40,12 @@
       layer = LibObjCBridge.objc_send(ptr, sel("layer"))
       return if layer.null?
       LibObjCBridge.objc_send_1d(layer, sel("setCornerRadius:"), view.corner_radius)
-      set_corner_curve(layer, view.corner_shape || @design_tokens.corner_shape)
+      set_corner_curve(layer, UI::CornerShape.for_view(view, @design_tokens.corner_shape))
     end
 
     # Sets a layer's corner radius for a rounded rectangle (a card, a sheet,
-    # a tile), with the app-wide corner shape. Circles and capsules keep the
-    # circular curve, so they stay round.
+    # a tile), with the app-wide corner shape. A circle or capsule sets its
+    # radius directly and keeps the circular curve, so it stays round.
     private def set_rounded_corner(layer : Void*, radius : Float64) : Nil
       LibObjCBridge.objc_send_1d(layer, sel("setCornerRadius:"), radius)
       set_corner_curve(layer, @design_tokens.corner_shape)

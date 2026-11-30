@@ -154,12 +154,92 @@ final class SurfacesTests: XCTestCase {
         layer.addSublayer(content)
         let effect = pattern(.grid, cell: 24, mark: 1)
         APSKEffectHost.attach(effect, named: "background-pattern", to: layer)
+        let clip = try! XCTUnwrap(effect.clipLayer)
         let tiled = try! XCTUnwrap(effect.patternLayer)
-        XCTAssertTrue(layer.sublayers?.first === tiled)
+        XCTAssertTrue(layer.sublayers?.first === clip)
+        XCTAssertTrue(tiled.superlayer === clip)
+        XCTAssertTrue(clip.masksToBounds)
+        XCTAssertEqual(clip.frame, layer.bounds)
         XCTAssertNotNil(tiled.backgroundColor)
-        XCTAssertEqual(tiled.frame, layer.bounds)
         APSKEffectHost.detachAll(from: layer)
-        XCTAssertNil(tiled.superlayer)
+        XCTAssertNil(clip.superlayer)
+    }
+
+    /// CSS starts tiles at the top-left corner. The pattern layer is a whole
+    /// number of tiles tall with its top edge on the host's top edge, on a
+    /// y-up host (AppKit) and on a top-down one (UIKit), at an odd height.
+    func testTheTilesStartAtTheTopEdgeOnBothKindsOfHost() {
+        for topDown in [false, true] {
+            let effect = APSKBackgroundPattern(shape: .grid, cellSize: 24, markWidth: 1, ink: CGColor(gray: 0.5, alpha: 0.22), isTopDown: topDown)
+            let tiled = CALayer()
+            effect.layOut(tiled, in: CGRect(x: 0, y: 0, width: 101, height: 101), tileSize: CGSize(width: 24, height: 24))
+            XCTAssertEqual(tiled.frame.height, 120)
+            XCTAssertEqual(tiled.frame.width, 120)
+            if topDown {
+                XCTAssertEqual(tiled.frame.minY, 0, "top-down: the top edge is minY")
+            } else {
+                XCTAssertEqual(tiled.frame.maxY, 101, "y-up: the top edge is maxY")
+            }
+        }
+    }
+
+    func testTheLayoutFollowsTheHostWhenItResizes() {
+        let layer = CALayer()
+        layer.frame = CGRect(x: 0, y: 0, width: 50, height: 50)
+        let effect = APSKBackgroundPattern(shape: .dots, cellSize: 20, markWidth: 3, ink: CGColor(gray: 0.5, alpha: 0.22), isTopDown: false)
+        APSKEffectHost.attach(effect, named: "background-pattern", to: layer)
+        layer.bounds = CGRect(x: 0, y: 0, width: 90, height: 70)
+        let tiled = try! XCTUnwrap(effect.patternLayer)
+        XCTAssertEqual(tiled.frame.height, 80)
+        XCTAssertEqual(tiled.frame.maxY, 70)
+        APSKEffectHost.detachAll(from: layer)
+    }
+
+    /// The tiles draw y up, as Core Animation draws pattern colors: the ink
+    /// sits where the CSS puts it on screen.
+    func testEachTileInksWhereTheCSSInksOnScreen() {
+        // Grid: the line along the top edge (high y), not the bottom.
+        let grid = Self.render(pattern(.grid, cell: 24, mark: 2).tile())
+        XCTAssertTrue(grid.inked(x: 12, yUp: 23))
+        XCTAssertFalse(grid.inked(x: 12, yUp: 5))
+        // Checkerboard: the top-right and bottom-left cells.
+        let checker = Self.render(pattern(.checkerboard, cell: 8, mark: 1).tile())
+        XCTAssertTrue(checker.inked(x: 12, yUp: 12))
+        XCTAssertTrue(checker.inked(x: 4, yUp: 4))
+        XCTAssertFalse(checker.inked(x: 4, yUp: 12))
+        XCTAssertFalse(checker.inked(x: 12, yUp: 4))
+        // Stripes: bands from top left to bottom right. Points on x + y = 4
+        // lie in the band that starts at the bottom-left corner (its center
+        // line is x + y = 4 for a mark of 4); x + y = 16 lies in the gap.
+        let stripes = Self.render(pattern(.stripes, cell: 16, mark: 4).tile())
+        XCTAssertTrue(stripes.inked(x: 1, yUp: 3))
+        XCTAssertTrue(stripes.inked(x: 3, yUp: 1))
+        XCTAssertTrue(stripes.inked(x: 2, yUp: 2))
+        XCTAssertFalse(stripes.inked(x: 8, yUp: 8))
+        XCTAssertFalse(stripes.inked(x: 4, yUp: 12))
+    }
+
+    /// A tile drawn into a y-up bitmap, read back by y-up coordinates.
+    private struct RenderedTile {
+        let width: Int
+        let height: Int
+        let pixels: [UInt8]
+
+        func inked(x: Int, yUp: Int) -> Bool {
+            // A bitmap context's memory holds the top row first.
+            let row = height - 1 - yUp
+            return pixels[(row * width + x) * 4 + 3] > 20
+        }
+    }
+
+    private static func render(_ tile: APSKBackgroundPattern.Tile) -> RenderedTile {
+        let width = Int(tile.size.width.rounded(.up))
+        let height = Int(tile.size.height.rounded(.up))
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        tile.draw(context)
+        let buffer = UnsafeBufferPointer(start: context.data!.bindMemory(to: UInt8.self, capacity: width * height * 4), count: width * height * 4)
+        return RenderedTile(width: width, height: height, pixels: Array(buffer))
     }
 
     /// The share of the tile's pixels that carry ink, drawn at 1x.

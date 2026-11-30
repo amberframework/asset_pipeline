@@ -3256,8 +3256,9 @@
           LibObjCBridge.objc_send_bool(icon_btn, sel("setClipsToBounds:"), 1)
           ibtn_layer = LibObjCBridge.objc_send(icon_btn, sel("layer"))
           unless ibtn_layer.null?
-            # token_radius(:avatar) (30pt) — 60pt destination icon button (half-side).
-            set_rounded_corner(ibtn_layer, token_radius(:avatar))
+            # token_radius(:avatar) (30pt) — 60pt destination icon button
+            # (half-side): a circle, so it keeps the circular curve.
+            LibObjCBridge.objc_send_1d(ibtn_layer, sel("setCornerRadius:"), token_radius(:avatar))
           end
           LibObjCBridge.objc_send_id(dest_vstack, sel("addArrangedSubview:"), icon_btn)
 

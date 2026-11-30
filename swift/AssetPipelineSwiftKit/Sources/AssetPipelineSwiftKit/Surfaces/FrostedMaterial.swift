@@ -64,7 +64,9 @@ public final class APSKFrostedMaterial: APSKEffect {
 
     public func attach(to layer: CALayer) {
         guard let host = layer.delegate as? APSKFrostedHostView else { return }
-        let material = makeMaterialView(cornerRadius: layer.cornerRadius)
+        // The host's own curve: the renderer set it from the view's corner
+        // shape (or the app-wide one) before the effect attached.
+        let material = makeMaterialView(cornerRadius: layer.cornerRadius, cornerCurve: layer.cornerCurve)
         material.frame = host.bounds
         #if canImport(UIKit)
         material.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -101,7 +103,7 @@ public final class APSKFrostedMaterial: APSKEffect {
         materialLayer.add(fade, forKey: APSKFrostedMaterial.appearAnimationKey)
     }
 
-    private func makeMaterialView(cornerRadius: CGFloat) -> APSKFrostedHostView {
+    private func makeMaterialView(cornerRadius: CGFloat, cornerCurve: CALayerCornerCurve) -> APSKFrostedHostView {
         #if canImport(UIKit)
         let effect: UIVisualEffect
         if prefersSystemGlass, #available(iOS 26.0, *) {
@@ -112,7 +114,7 @@ public final class APSKFrostedMaterial: APSKEffect {
         }
         let material = APSKFrostedMaterialEffectView(effect: effect, hasEdge: hasEdge && !isSystemGlass)
         material.layer.cornerRadius = cornerRadius
-        material.layer.cornerCurve = APSKCornerShape.layerCornerCurve
+        material.layer.cornerCurve = cornerCurve
         material.clipsToBounds = cornerRadius > 0
         return material
         #elseif canImport(AppKit)
@@ -128,7 +130,7 @@ public final class APSKFrostedMaterial: APSKEffect {
         material.state = .active
         material.wantsLayer = true
         material.layer?.cornerRadius = cornerRadius
-        material.layer?.cornerCurve = APSKCornerShape.layerCornerCurve
+        material.layer?.cornerCurve = cornerCurve
         material.layer?.masksToBounds = cornerRadius > 0
         return material
         #endif

@@ -8,6 +8,7 @@
 require "json"
 require "html"
 require "./surfaces_scene"
+require "../../asset_pipeline/images/face_crop_manifest"
 require "../../components"
 
 module UI
@@ -93,7 +94,7 @@ module UI
           "45-face-crop-avatar.html", "effect-45-face-crop-avatar", "effect_45_face_crop_avatar",
           "Face-aware avatar",
           "`UI::Avatar` cuts a photo to a circle around the face in it. The square comes from `AssetPipeline::Images::FaceCrop`, the same math on every platform; no hosted image service.",
-          "The initials show at once; the photo fades in over duration-fast (150 ms) on ease-out, already cropped, so the crop never jumps.",
+          "The initials show at once; once the photo has loaded it fades in over duration-fast (150 ms) on ease-out, already cropped, so the crop never jumps (on the web, ap-controls.js holds it until it loads).",
           "The 100 ms cross-fade.",
           "None. The web shows the crop a Mac found ahead of time (scripts/find_face_crops.cr writes face_crops.json).",
           "Apple Vision (VNDetectFaceRectanglesRequest) on a ui-work worker; decoding and detection refuse the main thread. The crop is kept per photo, so each photo is detected once.",
@@ -113,6 +114,9 @@ module UI
         return {} of String => MeasuredRow unless File.exists?(path)
         Hash(String, MeasuredRow).from_json(File.read(path))
       end
+
+      # The design-system runtime, from the pages' folder.
+      RUNTIME_URL = "../../../../public/js/ap-controls.js"
 
       PAGE_CSS = <<-CSS
         body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary); }
@@ -148,6 +152,8 @@ module UI
           io << "<title>" << HTML.escape(entry.title) << "</title>\n"
           io << renderer.inject_theme_css
           io << "<style>\n" << PAGE_CSS << "</style>\n"
+          # The design-system runtime: it fades the avatar photo in on load.
+          io << %(<script type="module" src="#{RUNTIME_URL}"></script>\n)
           io << "</head>\n<body>\n<main class=\"catalog\" id=\"" << entry.section_id << "\">\n"
           io << "<h1>" << HTML.escape(entry.title) << "</h1>\n"
           io << "<p class=\"summary\">" << code_spans(entry.summary) << "</p>\n"

@@ -17,7 +17,11 @@ module UI
       module SurfaceRules
         extend self
 
-        FROSTED = %([data-ap-effect~="frosted-material"])
+        # Zero specificity (`:where`), so a class an app writes for the panel
+        # (its own border, its own fill) wins over the material's defaults.
+        # An inline `background` on the view replaces the material's fill: a
+        # frosted view takes its fill from the effect.
+        FROSTED = %(:where([data-ap-effect~="frosted-material"]))
 
         # How much more opaque the fill gets where nothing behind it can be
         # blurred, so text on the panel keeps its contrast.
@@ -88,6 +92,10 @@ module UI
               io << "  background-size: #{cell} #{cell};\n"
             when .stripes?
               io << "  background-image: repeating-linear-gradient(45deg, #{ink} 0 #{mark}, transparent #{mark} #{cell});\n"
+              # One tile of side cell * sqrt(2), the tile native platforms
+              # repeat, so both start the bands at each tile's bottom-left
+              # corner and line up from the top-left as every tile does.
+              io << "  background-size: calc(#{cell} * 1.41421356) calc(#{cell} * 1.41421356);\n"
             when .checkerboard?
               io << "  background-image: repeating-conic-gradient(#{ink} 0 25%, transparent 0 50%);\n"
               io << "  background-size: calc(#{cell} * 2) calc(#{cell} * 2);\n"
@@ -102,10 +110,14 @@ module UI
           end
         end
 
+        # The photo fades in once it has loaded: ap-controls.js marks a photo
+        # that is still loading with data-ap-avatar-waiting and removes the
+        # mark on load. A page without the runtime shows the photo as soon as
+        # it decodes, with no fade.
         private def emit_avatar(io : IO) : Nil
           photo = "[data-ap-avatar-photo]"
           io << "#{photo} { transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out); }\n"
-          io << "@starting-style {\n  #{photo} { opacity: 0; }\n}\n"
+          io << "#{photo}[data-ap-avatar-waiting] { opacity: 0; transition: none; }\n"
           io << "@media (prefers-reduced-motion: reduce) {\n"
           io << "  #{photo} { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }\n"
           io << "}\n"

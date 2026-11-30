@@ -19,6 +19,11 @@ module AssetPipeline
     #
     # Coordinates are image pixels with the origin at the top left.
     struct FaceCrop
+      # Raised for an image or a square with no area, whose crop math would
+      # divide by zero.
+      class InvalidCropError < ArgumentError
+      end
+
       # An image's width and height, in pixels.
       record Size, width : Float64, height : Float64
 
@@ -58,6 +63,12 @@ module AssetPipeline
       getter origin : Origin
 
       def initialize(@image_size : Size, @square : Rect, @origin : Origin)
+        unless @image_size.width > 0 && @image_size.height > 0
+          raise InvalidCropError.new("an image to crop needs a positive size, got #{@image_size.width} x #{@image_size.height}")
+        end
+        unless @square.width > 0 && @square.height > 0
+          raise InvalidCropError.new("a crop square needs a positive side, got #{@square.width}")
+        end
       end
 
       # Whether the square was cut around a face.
@@ -113,78 +124,6 @@ module AssetPipeline
       private def percent(fraction : Float64) : String
         value = (fraction * 100.0).round(3)
         value == value.to_i ? "#{value.to_i}%" : "#{value}%"
-      end
-    end
-  end
-end
-
-require "json"
-
-module AssetPipeline
-  module Images
-    # The face crops found ahead of time, kept in a JSON file next to the
-    # images, so a server with no face detector (Linux) cuts the same
-    # squares a Mac found. `scripts/find_face_crops.cr` writes it on a Mac
-    # with Apple Vision; the web renderer reads it through
-    # `UI::Avatar#face_crop`.
-    #
-    # ```
-    # manifest = AssetPipeline::Images::FaceCropManifest.read("public/images/team/face_crops.json")
-    # UI::Avatar.new("/images/team/ada.jpg", face_crop: manifest.crop_for("ada.jpg"))
-    # ```
-    class FaceCropManifest
-      # One image's crop, as stored.
-      struct Entry
-        include JSON::Serializable
-
-        getter image_width : Float64
-        getter image_height : Float64
-        getter square_x : Float64
-        getter square_y : Float64
-        getter square_side : Float64
-        getter? from_face : Bool
-
-        def initialize(@image_width : Float64, @image_height : Float64, @square_x : Float64, @square_y : Float64,
-                       @square_side : Float64, @from_face : Bool)
-        end
-
-        def self.from(crop : FaceCrop) : Entry
-          square = crop.square
-          new(crop.image_size.width, crop.image_size.height, square.x.round(2), square.y.round(2), square.width.round(2), crop.from_face?)
-        end
-
-        def to_face_crop : FaceCrop
-          FaceCrop.new(FaceCrop::Size.new(image_width, image_height),
-            FaceCrop::Rect.new(square_x, square_y, square_side, square_side),
-            from_face? ? FaceCrop::Origin::Face : FaceCrop::Origin::Center)
-        end
-      end
-
-      getter list_of_entries : Hash(String, Entry)
-
-      def initialize(@list_of_entries : Hash(String, Entry) = {} of String => Entry)
-      end
-
-      # Reads the manifest at *path*; an empty manifest when there is none.
-      def self.read(path : String) : FaceCropManifest
-        return new unless File.exists?(path)
-        new(Hash(String, Entry).from_json(File.read(path)))
-      end
-
-      # The crop kept for *image_name*, if any.
-      def crop_for(image_name : String) : FaceCrop?
-        list_of_entries[image_name]?.try(&.to_face_crop)
-      end
-
-      # Keeps *crop* for *image_name*.
-      def record(image_name : String, crop : FaceCrop) : Nil
-        list_of_entries[image_name] = Entry.from(crop)
-      end
-
-      # Writes the manifest to *path*, sorted by image name.
-      def write(path : String) : Nil
-        sorted = list_of_entries.to_a.sort_by!(&.first).to_h
-        File.write(path, sorted.to_pretty_json + "\n")
       end
     end
   end

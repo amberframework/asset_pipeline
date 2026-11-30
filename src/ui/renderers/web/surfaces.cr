@@ -50,6 +50,16 @@ module UI
         shape ? shape.css_keyword : "var(--ap-corner-shape)"
       end
 
+      # The CSS `corner-shape` value for a view's rounded corners: its own
+      # shape, `round` for a circle or capsule (`UI::CornerShape.for_view`),
+      # else the app-wide token.
+      private def view_corner_shape_css(view : UI::View) : String
+        shape = view.corner_shape
+        return shape.css_keyword if shape
+        circular = UI::CornerShape.for_view(view, UI::CornerShape::Squircle).round?
+        circular ? UI::CornerShape::Round.css_keyword : "var(--ap-corner-shape)"
+      end
+
       # Writes *effect* onto an element a visit builds for itself (not the
       # view's own element), the way `UI::Effect::WebHost` writes a view's
       # effects: its name into `data-ap-effect`, its custom properties into

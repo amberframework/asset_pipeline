@@ -20,12 +20,20 @@ public final class APSKBackgroundPattern: APSKEffect {
     public let cellSize: CGFloat
     public let markWidth: CGFloat
     public let ink: CGColor
-    /// Whether "down" on screen is +y in the host layer's space (UIKit
-    /// layers; AppKit layers are bottom-up).
+    /// Whether "down" on screen is +y in the clip layer's space: true on
+    /// UIKit, false on AppKit (the clip cancels a flipped host, see
+    /// `attach`). It sets only where the tiles start, never how a tile draws.
     public let isTopDown: Bool
 
+    /// The layer behind the content that clips the tiles to the host's
+    /// bounds and corners.
+    public private(set) var clipLayer: CALayer?
+    /// The layer the pattern color fills: a whole number of tiles tall, its
+    /// top edge on the host's top edge, so the tiles start at the top left
+    /// as CSS starts them (`background-position: 0 0`).
     public private(set) var patternLayer: CALayer?
     private let follower = APSKEffectLayerFollower()
+    private var boundsObservation: NSKeyValueObservation?
 
     public init(shape: Shape, cellSize: CGFloat, markWidth: CGFloat, ink: CGColor, isTopDown: Bool) {
         self.shape = shape
@@ -35,43 +43,80 @@ public final class APSKBackgroundPattern: APSKEffect {
         self.isTopDown = isTopDown
     }
 
+    deinit {
+        boundsObservation?.invalidate()
+    }
+
     public func attach(to layer: CALayer) {
+        let clip = CALayer()
+        APSKEffectLayers.disableImplicitAnimations(on: clip)
+        clip.cornerRadius = layer.cornerRadius
+        clip.cornerCurve = layer.cornerCurve
+        clip.masksToBounds = true
+        clip.zPosition = -1
+        // On AppKit a flipped host flips everything under it, the pattern
+        // color included; flipping the clip again puts the tiles back in the
+        // window's own y-up space.
+        clip.isGeometryFlipped = !APSKEffectPlatformGeometry.layersAreTopDown && layer.isGeometryFlipped
         let tiled = CALayer()
         APSKEffectLayers.disableImplicitAnimations(on: tiled)
-        tiled.backgroundColor = APSKBackgroundPattern.patternColor(tile: tile())
-        tiled.cornerRadius = layer.cornerRadius
-        tiled.cornerCurve = layer.cornerCurve
-        tiled.masksToBounds = layer.cornerRadius > 0
-        tiled.zPosition = -1
-        follower.add(tiled, to: layer)
+        let tile = tile()
+        tiled.backgroundColor = APSKBackgroundPattern.patternColor(tile: tile)
+        clip.addSublayer(tiled)
+        follower.add(clip, to: layer)
         // Behind the host's own sublayers: the content draws over it.
-        tiled.removeFromSuperlayer()
-        layer.insertSublayer(tiled, at: 0)
+        clip.removeFromSuperlayer()
+        layer.insertSublayer(clip, at: 0)
+        clipLayer = clip
         patternLayer = tiled
+        let tileSize = tile.size
+        layOut(tiled, in: clip.bounds, tileSize: tileSize)
+        boundsObservation = clip.observe(\.bounds, options: [.new]) { [weak self, weak tiled] observedClip, _ in
+            guard let self, let tiled else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.layOut(tiled, in: observedClip.bounds, tileSize: tileSize)
+            CATransaction.commit()
+        }
+    }
+
+    /// Sizes the pattern layer to whole tiles and puts its top edge on the
+    /// clip's top edge. Core Animation starts a pattern color at the layer's
+    /// origin, so whole tiles put a tile boundary on the top edge whichever
+    /// corner that origin is.
+    func layOut(_ tiled: CALayer, in bounds: CGRect, tileSize: CGSize) {
+        let height = (bounds.height / tileSize.height).rounded(.up) * tileSize.height
+        let width = (bounds.width / tileSize.width).rounded(.up) * tileSize.width
+        let top = isTopDown ? bounds.minY : bounds.maxY - height
+        tiled.frame = CGRect(x: bounds.minX, y: top, width: width, height: height)
     }
 
     public func detach() {
+        boundsObservation?.invalidate()
+        boundsObservation = nil
         follower.removeAll()
-        patternLayer?.removeFromSuperlayer()
+        clipLayer?.removeFromSuperlayer()
+        clipLayer = nil
         patternLayer = nil
     }
 
     /// Static: a Reduce Motion change leaves it as it is.
     public func reduceMotionDidChange(on layer: CALayer) {}
 
-    /// The tile: its size and how it draws itself into a context whose
-    /// origin is the tile's top-left corner on screen.
+    /// The tile: its size and how it draws itself. Core Animation draws a
+    /// pattern color in Core Graphics' own space on AppKit and UIKit alike:
+    /// y up, the origin at the tile's bottom-left corner on screen (seen in
+    /// the window-server captures of both). Every tile draws in that space.
     public struct Tile {
         public let size: CGSize
         public let draw: (CGContext) -> Void
     }
 
-    /// The tile for this pattern, in the host layer's coordinate direction.
+    /// The tile for this pattern, y up.
     public func tile() -> Tile {
         let cell = cellSize
         let mark = markWidth
         let color = ink
-        let topDown = isTopDown
         switch shape {
         case .grid:
             let size = CGSize(width: cell, height: cell)
@@ -80,8 +125,7 @@ public final class APSKBackgroundPattern: APSKEffect {
                 // A line along the top edge and one along the left edge of
                 // every cell. Both are filled whole, so the corner where they
                 // cross is darker, as where the two CSS gradients overlap.
-                let topY: CGFloat = topDown ? 0 : cell - mark
-                context.fill(CGRect(x: 0, y: topY, width: cell, height: mark))
+                context.fill(CGRect(x: 0, y: cell - mark, width: cell, height: mark))
                 context.fill(CGRect(x: 0, y: 0, width: mark, height: cell))
             }
         case .dots:
@@ -91,9 +135,12 @@ public final class APSKBackgroundPattern: APSKEffect {
                 context.fillEllipse(in: CGRect(x: (cell - mark) / 2, y: (cell - mark) / 2, width: mark, height: mark))
             }
         case .stripes:
-            // CSS `repeating-linear-gradient(45deg, ink 0 mark, transparent
-            // mark cell)`: bands running from bottom left to top right on
-            // screen, one every `cell` measured across them.
+            // CSS draws the stripes in a tile of the same size with
+            // `repeating-linear-gradient(45deg, ink 0 mark, transparent mark
+            // cell)`: the gradient runs toward the top right from the tile's
+            // bottom-left corner, so the bands run from top left to bottom
+            // right, one every `cell` measured along the gradient. A band's
+            // center line is x + y = sqrt(2) * (k * cell + mark / 2).
             let side = cell * 2.0.squareRoot()
             let size = CGSize(width: side, height: side)
             return Tile(size: size) { context in
@@ -102,15 +149,10 @@ public final class APSKBackgroundPattern: APSKEffect {
                 context.setLineCap(.butt)
                 for step in -2...2 {
                     let offset = 2.0.squareRoot() * (CGFloat(step) * cell + mark / 2)
-                    // Screen "up-right" is (1, -1) top-down and (1, 1)
-                    // bottom-up.
-                    if topDown {
-                        context.move(to: CGPoint(x: -side, y: 2 * side + offset))
-                        context.addLine(to: CGPoint(x: 2 * side, y: -side + offset))
-                    } else {
-                        context.move(to: CGPoint(x: -side, y: -side - offset))
-                        context.addLine(to: CGPoint(x: 2 * side, y: 2 * side - offset))
-                    }
+                    // From (-side, offset + side) to (2 side, offset - 2 side):
+                    // x + y = offset all along.
+                    context.move(to: CGPoint(x: -side, y: offset + side))
+                    context.addLine(to: CGPoint(x: 2 * side, y: offset - 2 * side))
                 }
                 context.strokePath()
             }
@@ -120,13 +162,12 @@ public final class APSKBackgroundPattern: APSKEffect {
                 context.setFillColor(color)
                 // The CSS conic gradient fills the top-right and bottom-left
                 // cells of each 2 x 2 tile.
-                let topY: CGFloat = topDown ? 0 : cell
-                let bottomY: CGFloat = topDown ? cell : 0
-                context.fill(CGRect(x: cell, y: topY, width: cell, height: cell))
-                context.fill(CGRect(x: 0, y: bottomY, width: cell, height: cell))
+                context.fill(CGRect(x: cell, y: cell, width: cell, height: cell))
+                context.fill(CGRect(x: 0, y: 0, width: cell, height: cell))
             }
         }
     }
+
 
     /// A pattern color that repeats `tile`. Core Animation draws it when it
     /// renders the layer; the tile is described once.
@@ -184,7 +225,7 @@ public func apskEffectBackgroundPatternAttach(
         cellSize: CGFloat(cellSize),
         markWidth: CGFloat(markWidth),
         ink: CGColor(colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, components: [r, g, b, a])!,
-        isTopDown: layer.isGeometryFlipped || APSKEffectPlatformGeometry.layersAreTopDown
+        isTopDown: APSKEffectPlatformGeometry.layersAreTopDown
     )
     APSKEffectHost.attach(effect, named: "background-pattern", to: layer)
 }

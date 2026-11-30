@@ -19,9 +19,10 @@ module UI
   # | Web | the square given in `face_crop` (from `AssetPipeline::Images::FaceCrop`, found ahead of time on a Mac or by your own detector); without one, the center |
   # | Linux | the center square: GTK has no face detector (`AdwAvatar` or `border-radius: 50%` draws the circle) |
   #
-  # Timing: the initials show at once. When the photo is ready it fades in
+  # Timing: the initials show at once. Once the photo has loaded it fades in
   # over `duration-fast` (150 ms) on `ease-out`, already cropped, so the crop
-  # never jumps on screen. Under Reduce Motion the fade is the 100 ms
+  # never jumps on screen (on the web, `ap-controls.js` holds it until it
+  # loads). Under Reduce Motion the fade is the 100 ms
   # cross-fade.
   class Avatar < View
     # How the square is chosen.
@@ -37,7 +38,7 @@ module UI
 
     # A path (native) or URL (web) of the photo; empty for initials only.
     property image_source : String
-    property diameter : Float64
+    getter diameter : Float64
     property crop_mode : CropMode
     # The letters shown while the photo loads or when there is none.
     property initials : String
@@ -47,11 +48,21 @@ module UI
     # The circle's fill behind the initials.
     property initials_fill : Color = Color.new(r: 0.55, g: 0.57, b: 0.62, a: 1.0)
 
-    def initialize(@image_source : String = "", @diameter : Float64 = 40.0, @initials : String = "",
+    def initialize(@image_source : String = "", diameter : Float64 = 40.0, @initials : String = "",
                    @crop_mode : CropMode = CropMode::FaceAware, @face_crop : AssetPipeline::Images::FaceCrop? = nil)
-      unless DIAMETER_RANGE.includes?(@diameter)
-        raise ArgumentError.new("UI::Avatar diameter must be #{DIAMETER_RANGE.begin} to #{DIAMETER_RANGE.end} points, got #{@diameter}")
+      @diameter = self.class.checked_diameter(diameter)
+    end
+
+    # Sets the circle's diameter, 16 to 512 points.
+    def diameter=(diameter : Float64) : Float64
+      @diameter = self.class.checked_diameter(diameter)
+    end
+
+    protected def self.checked_diameter(diameter : Float64) : Float64
+      unless DIAMETER_RANGE.includes?(diameter)
+        raise ArgumentError.new("UI::Avatar diameter must be #{DIAMETER_RANGE.begin} to #{DIAMETER_RANGE.end} points, got #{diameter}")
       end
+      diameter
     end
 
     # Whether the avatar has a photo to show.

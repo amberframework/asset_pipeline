@@ -62,6 +62,10 @@ require "../native/main_thread"
         # 2x, so a face cut out of a wide photo stays sharp.
         MAX_DECODE_PIXELS = 1536.0
 
+        # How many crops are kept; past it the oldest is dropped (it is
+        # detected again if its photo shows again).
+        MAX_KEPT_CROPS = 256
+
         @@crop_lock = Mutex.new
         @@list_of_crops = {} of String => AssetPipeline::Images::FaceCrop
 
@@ -87,6 +91,10 @@ require "../native/main_thread"
               UI::MainQueue.post { show(native_view, cropped_image, motion) }
             end
           end
+        rescue UI::ActionWorkers::NoActionWorkersError
+          # A build with no worker contexts keeps the initials: the photo is
+          # never decoded on the main thread.
+          Log.warn { "avatar photo #{image_source} not loaded: this build has no ui-work execution context" }
         end
 
         # Decodes, detects (once per image) and crops. Runs on a worker. Only
@@ -122,7 +130,11 @@ require "../native/main_thread"
         end
 
         private def self.remember(image_source : String, crop : AssetPipeline::Images::FaceCrop) : Nil
-          @@crop_lock.synchronize { @@list_of_crops[image_source] = crop }
+          @@crop_lock.synchronize do
+            @@list_of_crops.delete(image_source)
+            @@list_of_crops.shift if @@list_of_crops.size >= MAX_KEPT_CROPS
+            @@list_of_crops[image_source] = crop
+          end
         end
 
         private def self.show(native_view : UI::NativeView, cropped_image : Void*, motion : UI::Motion) : Nil

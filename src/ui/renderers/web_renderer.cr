@@ -2516,7 +2516,7 @@ module UI
         # Corner radius
         if view.corner_radius > 0
           el.add_style("border-radius: #{view.corner_radius}px")
-          el.add_style("corner-shape: #{corner_shape_css(view.corner_shape)}")
+          el.add_style("corner-shape: #{view_corner_shape_css(view)}")
         end
 
         # Clip to bounds

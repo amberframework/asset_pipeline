@@ -419,7 +419,7 @@
 }
 
 /* surfaces (BUILD_PLAN C5) */
-[data-ap-effect~="frosted-material"] {
+:where([data-ap-effect~="frosted-material"]) {
   background: color-mix(in oklch, var(--ap-color-surface-panel) calc(var(--ap-frost-fill, var(--ap-material-opacity-regular)) * 100%), transparent);
   -webkit-backdrop-filter: blur(var(--ap-frost-blur, var(--ap-material-blur-regular))) saturate(var(--ap-frost-saturate, var(--ap-material-saturation-regular))) brightness(var(--ap-frost-brightness, var(--ap-material-brightness-regular)));
   backdrop-filter: blur(var(--ap-frost-blur, var(--ap-material-blur-regular))) saturate(var(--ap-frost-saturate, var(--ap-material-saturation-regular))) brightness(var(--ap-frost-brightness, var(--ap-material-brightness-regular)));
@@ -427,16 +427,16 @@
   transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
 }
 @starting-style {
-  [data-ap-effect~="frosted-material"] { opacity: 0; }
+  :where([data-ap-effect~="frosted-material"]) { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-ap-effect~="frosted-material"] { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
+  :where([data-ap-effect~="frosted-material"]) { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  [data-ap-effect~="frosted-material"] { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(min(1, var(--ap-frost-fill, var(--ap-material-opacity-regular)) + 0.25) * 100%), transparent); }
+  :where([data-ap-effect~="frosted-material"]) { background: color-mix(in oklch, var(--ap-color-surface-panel) calc(min(1, var(--ap-frost-fill, var(--ap-material-opacity-regular)) + 0.25) * 100%), transparent); }
 }
 @media (prefers-reduced-transparency: reduce) {
-  [data-ap-effect~="frosted-material"] { background: var(--ap-color-surface-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :where([data-ap-effect~="frosted-material"]) { background: var(--ap-color-surface-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 [data-ap-effect~="pattern-grid"], .ap-bg-grid {
   background-image: linear-gradient(var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) var(--ap-pattern-mark, 1px), transparent var(--ap-pattern-mark, 1px)), linear-gradient(90deg, var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) var(--ap-pattern-mark, 1px), transparent var(--ap-pattern-mark, 1px));
@@ -448,6 +448,7 @@
 }
 [data-ap-effect~="pattern-stripes"], .ap-bg-stripes {
   background-image: repeating-linear-gradient(45deg, var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) 0 var(--ap-pattern-mark, 8px), transparent var(--ap-pattern-mark, 8px) var(--ap-pattern-cell, 16px));
+  background-size: calc(var(--ap-pattern-cell, 16px) * 1.41421356) calc(var(--ap-pattern-cell, 16px) * 1.41421356);
 }
 [data-ap-effect~="pattern-checkerboard"], .ap-bg-checkerboard {
   background-image: repeating-conic-gradient(var(--ap-pattern-ink, rgb(128 128 128 / 0.22)) 0 25%, transparent 0 50%);
@@ -456,9 +457,7 @@
 .ap-corner-round { corner-shape: round; }
 .ap-corner-squircle { corner-shape: squircle; }
 [data-ap-avatar-photo] { transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out); }
-@starting-style {
-  [data-ap-avatar-photo] { opacity: 0; }
-}
+[data-ap-avatar-photo][data-ap-avatar-waiting] { opacity: 0; transition: none; }
 @media (prefers-reduced-motion: reduce) {
   [data-ap-avatar-photo] { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
 }
@@ -486,6 +485,7 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 .corner-row figure, .pattern-row figure { margin: 0; text-align: center; font-size: 12px; }
 .corner-demo { width: 96px; height: 96px; border-radius: 30px; background: oklch(0.6 0.17 270); }
 .pattern-demo { width: 120px; height: 96px; border-radius: 12px; border: 1px solid color-mix(in oklch, currentColor 20%, transparent); }</style>
+<script type="module" src="../../../../public/js/ap-controls.js"></script>
 </head>
 <body>
 <main class="catalog" id="effect-08-frosted-material">
