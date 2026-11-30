@@ -13,8 +13,8 @@ module AssetPipeline
     # image_size = AssetPipeline::Images::FaceCrop::Size.new(1200.0, 800.0)
     # face = AssetPipeline::Images::FaceCrop::Rect.new(700.0, 180.0, 160.0, 200.0)
     # crop = AssetPipeline::Images::FaceCrop.around_largest_face([face], image_size)
-    # crop.square      # => a 440 px square around the face, inside the image
-    # crop.from_face?  # => true
+    # crop.square     # => a 440 px square around the face, inside the image
+    # crop.from_face? # => true
     # ```
     #
     # Coordinates are image pixels with the origin at the top left.
