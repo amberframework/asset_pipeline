@@ -255,7 +255,8 @@ under `build/latency-macos/runs/<stamp>/`.
   with hooks, fsmonitor and credential helpers off; each run gets a fresh
   tree of the commit, with no `.git`. Every run gets its own folders (the
   tree, the output, a temp folder and a build cache that starts empty) under
-  `~/build/tap-latency-ci/lanes/<run id>` and its own profile that allows
+  `~/build/tap-latency-ci/lanes.noindex/<run id>` (Spotlight skips a folder
+  named `.noindex`, so the build is not indexed during the measurement) and its own profile that allows
   writes to those only; when the run ends its output moves out of reach and
   the folders and profile are removed. A process a run leaves behind keeps a
   profile whose folders are gone, so it cannot write the next run. The lane runs in a child with a minimal environment under
@@ -299,6 +300,21 @@ under `build/latency-macos/runs/<stamp>/`.
   when the lane exits 0 and prints its PASS line; a run with no verdict line
   is an error. A branch that edits the lane folder or the Makefile gets the
   verdict marked and a warning in its comment.
+- **A quiet Mac.** Outside work on the mini gave single 40-124 ms
+  main-thread stalls in random rows, in which the probe did no work: the
+  GitHub Actions jobs of the `ci` user (headless Chrome, compilers) and the
+  aerial wallpaper. From the moment cluster-pool grants a lane until it
+  ends, the poster pauses (SIGSTOP) every process a `Runner.Worker` of the
+  `ci` user started, and this user's wallpaper extension, and pauses jobs
+  that start during the lane too. The runner's Listener and Worker keep
+  running, so GitHub keeps the job; a paused job only takes longer. They
+  are resumed (SIGCONT) when the lane ends, fails or passes its deadline.
+  The pids go to `state/quiet_pause.json` before any is paused; a guardian
+  process resumes them if the pass dies (even by SIGKILL), and so does the
+  next pass at its start. Runners are found by their processes, so moving
+  a runner to another Mac needs no change. `ci` must be reachable with
+  `sudo -n -u ci`. Every gate and limit is unchanged. Each lane log ends
+  with a `poster: paused N process(es)` line.
 - **The token's permissions.** A fine-grained token for
   `amberframework/asset_pipeline` only, with exactly these permissions (every
   call the status check makes is listed; git fetches the public repository
