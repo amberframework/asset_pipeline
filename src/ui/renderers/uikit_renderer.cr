@@ -1835,7 +1835,7 @@
       # moves on `spring-smooth` on the render server, and reports the new
       # index through `on_open_change`.
       # -----------------------------------------------------------------
-      def visit(view : UI::Accordion)
+      def visit(view : UI::Accordion) : Nil
         callback_ids = [] of UInt64
         change_token = UI::CallbackRegistry.register_action_with_value do |value|
           index = value < 0 ? nil : value.to_i
@@ -1850,7 +1850,7 @@
 
       # A standalone disclosure group is a one-section accordion that
       # reports through `on_toggle`.
-      def visit(view : UI::DisclosureGroup)
+      def visit(view : UI::DisclosureGroup) : Nil
         callback_ids = [] of UInt64
         toggle_token = UI::CallbackRegistry.register_action_with_value do |value|
           is_expanded = value > 0
@@ -1893,7 +1893,7 @@
       # gets `title` as its sheet title; a picked service shows
       # `shared_label` for `hold-success`.
       # -----------------------------------------------------------------
-      def visit(view : UI::ShareButton)
+      def visit(view : UI::ShareButton) : Nil
         title = view.title
         text = view.text
         ptr = LibSwiftKitOverlays.apsk_make_share_button(view.label.to_unsafe, view.shared_label.to_unsafe,
@@ -1909,7 +1909,7 @@
       # and closes itself after `dismiss_after` (paused while the pointer or
       # focus is inside).
       # -----------------------------------------------------------------
-      def visit(view : UI::Snackbar)
+      def visit(view : UI::Snackbar) : Nil
         callback_ids = [] of UInt64
         close_token = register_optional_action(view.on_close, callback_ids)
         action_token = register_optional_action(view.on_action, callback_ids)

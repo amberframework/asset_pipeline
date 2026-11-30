@@ -347,6 +347,7 @@ module OverlaysCatalog
     end
     content << UI::Label.new("By continuing you agree to the terms and the privacy policy.").as(UI::View)
     sheet = UI::Sheet.new(content)
+    sheet.accessibility_label = "Sign in"
     sheet.is_presented = true
     sheet.id = "sign-in-sheet"
     Entry.new(

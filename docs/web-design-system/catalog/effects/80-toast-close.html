@@ -77,14 +77,14 @@
 <tr><th>Web only</th><td>None.</td></tr>
 </tbody></table>
 <h2>Gate numbers</h2>
-<p class="prose">Measured 2026-11-30 (web: m4-mini-01, Chrome for Testing 158.0.8127.36, make test-latency-web at 71eb9aa6; macOS: AssetPipelineSwiftKit XCTests and tap-latency rows 48 and 80 at 40f38d1b).</p>
+<p class="prose">Measured 2026-11-30 (web: m4-mini-01, Chrome for Testing 158.0.8127.36, make test-latency-web at cc50461c; macOS: AssetPipelineSwiftKit XCTests and tap-latency rows 48 and 80 at 40f38d1b (local laptop runs)).</p>
 <table><thead><tr><th>Gate</th><th>Limit</th><th>Web</th><th>macOS</th></tr></thead><tbody>
-<tr><td>Exit vs duration-fast (150 ms)</td><td>16.7 ms</td><td>2.6 ms off</td><td>p50 154.6 ms, max 170 ms</td></tr>
-<tr><td>Fade vs its token</td><td>1.05 frames</td><td>0.04 frames</td><td></td></tr>
-<tr><td>Timeout vs dismiss_after (4 s)</td><td>40 ms</td><td>12.9 ms off</td><td></td></tr>
-<tr><td>Countdown resumes with the time left</td><td>40 ms</td><td>18.8 ms off</td><td></td></tr>
+<tr><td>Exit vs duration-fast (150 ms)</td><td>16.7 ms</td><td>6.5 ms off</td><td>p50 4.6 ms off; max 20 ms off, over the limit (local laptop run under load; m4-mini-01 run pending)</td></tr>
+<tr><td>Fade vs its token</td><td>1.05 frames</td><td>0.39 frames</td><td></td></tr>
+<tr><td>Timeout vs dismiss_after (4 s)</td><td>40 ms</td><td>7.9 ms off</td><td></td></tr>
+<tr><td>Countdown resumes with the time left</td><td>40 ms</td><td>14.5 ms off</td><td></td></tr>
 <tr><td>Close button hit area</td><td>44 px</td><td>44 px</td><td>44 pt</td></tr>
-<tr><td>Main thread per frame while moving, p95</td><td>4 ms</td><td>2.4 ms</td><td>+0.3 ms added (lane row 80)</td></tr>
+<tr><td>Main thread per frame while moving, p95</td><td>4 ms</td><td>2.3 ms</td><td>+0.3 ms added (lane row 80, local laptop run; m4-mini-01 run pending)</td></tr>
 <tr><td>Frames over 16 ms</td><td>0</td><td>0</td><td>0</td></tr>
 <tr><td>Long animation frames</td><td>0</td><td>0</td><td></td></tr>
 </tbody></table>

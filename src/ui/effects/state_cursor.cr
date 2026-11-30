@@ -16,7 +16,7 @@ module UI
     #
     # - Web: CSS `cursor` keyed off `[data-ap-effect~="state-cursor"]`,
     #   `:disabled` and `[data-ap-state="busy"]`, from `--ap-cursor`.
-    # - macOS: an `NSCursor` set from the host view's cursor rect, switched
+    # - macOS: an `NSCursor` set from a cursor-update tracking area on the host view, switched
     #   by the state hooks (`apply(state:)`).
     # - iOS: iPadOS pointer only; the system pointer effect is left as is.
     # - Linux: `gtk_widget_set_cursor` with the named cursor, documented.

@@ -325,7 +325,10 @@ registerEffect("anchored", {
       // host (WCAG 1.4.13: dismissible without moving the pointer).
       document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || host.hasAttribute("data-ap-dismissed")) return;
-        if (!host.matches(":hover, :focus-within, [data-visible='true']")) return;
+        // Escape inside a menu, popover or dialog belongs to that overlay.
+        if (event.target instanceof Element && event.target.closest("[popover], dialog, [role='dialog']")) return;
+        // Only a bubble that is actually shown (past its delay) takes it.
+        if (getComputedStyle(floating).visibility !== "visible") return;
         host.setAttribute("data-ap-dismissed", "");
         event.preventDefault();
       }, { ...options, capture: true });

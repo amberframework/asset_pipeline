@@ -259,6 +259,12 @@ describe UI::Sheet do
     html.should contain(%(class="ap-sheet" data-component="sheet" role="dialog" aria-modal="true"))
     html.should_not contain(%( hidden=""))
   end
+
+  it "takes its dialog name from the accessibility label" do
+    sheet = UI::Sheet.new(UI::Label.new("Sign in"))
+    sheet.accessibility_label = "Sign in"
+    OverlaysSpecSupport.render(sheet).should contain(%(aria-modal="true" aria-label="Sign in"))
+  end
 end
 
 describe UI::Effects::StateCursor do

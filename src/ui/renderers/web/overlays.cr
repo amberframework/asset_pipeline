@@ -318,6 +318,9 @@ module UI
         el.set_attribute("data-component", "sheet")
         el.set_attribute("role", "dialog")
         el.set_attribute("aria-modal", "true")
+        if label = view.accessibility_label
+          el.set_attribute("aria-label", label)
+        end
         if view.is_presented
           case view.selected_detent
           when :small  then el.add_style("max-height: 25vh")

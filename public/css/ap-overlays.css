@@ -177,6 +177,7 @@
 }
 
 .ap-toast__message {
+  box-sizing: border-box;
   padding-block: var(--ap-space-2);
   padding-inline-end: var(--ap-space-2);
 }
