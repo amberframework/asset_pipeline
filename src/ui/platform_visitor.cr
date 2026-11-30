@@ -94,6 +94,12 @@ module UI
       view.fallback_view.accept(self)
     end
 
+    # Split button (BUILD_PLAN C6b). The web and AppKit renderers draw it;
+    # the others draw its fallback, a button and a pull-down menu button.
+    def visit(view : SplitButton)
+      view.fallback_view.accept(self)
+    end
+
     abstract def visit(view : SecureField)
     abstract def visit(view : Stepper)
     abstract def visit(view : SegmentedControl)

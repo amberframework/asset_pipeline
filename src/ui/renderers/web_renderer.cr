@@ -110,6 +110,7 @@ module UI
       # subsequent calls don't leak the previous request's state.
       def render(view : UI::View, *, render_context : UI::RenderContext = UI::RenderContext.empty) : String
         @render_context = render_context
+        @generated_id_count = 0
         view.accept(self)
         output
       ensure
@@ -430,6 +431,11 @@ module UI
       def visit(view : UI::Toggle)
         if view.style == UI::ToggleStyle::Checkbox
           push_container(drawn_checkbox(view, view.label, view.is_on, view.disabled, view.tint_color))
+          return
+        end
+
+        if view.style.expressive?
+          visit_expressive_toggle(view)
           return
         end
 
@@ -1017,6 +1023,10 @@ module UI
       end
 
       def visit(view : UI::SegmentedControl)
+        unless view.style.automatic?
+          visit_drawn_segmented_control(view)
+          return
+        end
         el = Components::Elements::Div.new
         el.add_style("display: inline-flex; border: 1px solid var(--ap-color-brand-primary); border-radius: var(--ap-radius-control); overflow: hidden")
 
@@ -3465,3 +3475,4 @@ JS
 end
 
 require "./web/busy_indicators"
+require "./web/control_shapes"

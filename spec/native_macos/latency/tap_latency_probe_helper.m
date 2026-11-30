@@ -92,6 +92,10 @@ static NSWindow *g_win;
 static NSView *g_target;          // the view the clicks land on
 static NSView *g_result_target;   // the label an action's outcome changes (action rows)
 static NSPoint g_click_pt;        // window coordinates
+static NSRect g_click_rect;       // the clicked view, window coordinates
+static double g_click_fractions[2] = {0.5, 0.5}; // across its width: odd, even taps
+static long g_clicks_posted = 0;  // mouse-downs posted (the background thread only)
+static NSPoint g_down_pt;         // where the last mouse-down landed
 static int g_pixel_watch = 0;     // 1 = watching for the pressed pixels
 static double g_rest_luma = -1;
 
@@ -243,7 +247,27 @@ static double fingerprint_distance(Fingerprint a, Fingerprint b) {
 
 // The knob: the middle of the brightest run along the switch's middle row,
 // in pixels from its leading edge; -1 when the switch has no pixels.
+static CALayer *named_sublayer(CALayer *layer, NSString *name) {
+  if ([[layer name] isEqualToString:name]) return layer;
+  for (CALayer *sublayer in [layer sublayers]) {
+    CALayer *found = named_sublayer(sublayer, name);
+    if (found) return found;
+  }
+  return nil;
+}
+
 static double knob_center(void) {
+  // The expressive switch draws its thumb with Core Animation, which a
+  // render of the view's layers shows at its end point at once: read where
+  // the thumb's presentation layer is instead, in pixels from the leading edge.
+  CALayer *thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-switch.thumb");
+  if (thumb) {
+    CALayer *shown = [thumb presentationLayer] ?: thumb;
+    CALayer *host = [[g_revert_switch layer] presentationLayer] ?: [g_revert_switch layer];
+    CGPoint center = [host convertPoint:[shown position] fromLayer:[shown superlayer]];
+    CGFloat scale = [[g_revert_switch window] backingScaleFactor];
+    return center.x * (scale > 0 ? scale : 1);
+  }
   ViewPixels px = view_pixels(g_revert_switch);
   if (!px.data) return -1;
   unsigned char *row = px.data + (px.height / 2) * px.bytes_per_row;
@@ -533,6 +557,8 @@ static int g_watches_result = 0; // 1 = a row watches the result label
 
 static NSView *first_switch(NSView *view) {
   if ([view isKindOfClass:[NSSwitch class]]) return view;
+  // The expressive switch style draws its own switch (an NSControl).
+  if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSwitch"]) return view;
   for (NSView *subview in [view subviews]) {
     NSView *found = first_switch(subview);
     if (found) return found;
@@ -561,6 +587,13 @@ static CAShapeLayer *first_mark_layer(CALayer *layer) {
   return nil;
 }
 
+// Where taps land across the tapped control: odd taps at *first*, even at
+// *second*, as fractions of its width (0.5 and 0.5 by default, its center).
+void probe_set_click_fractions(double first, double second) {
+  g_click_fractions[0] = first;
+  g_click_fractions[1] = second;
+}
+
 void probe_set_targets(void *target, void *result_target) {
   [[g_win contentView] layoutSubtreeIfNeeded];
   NSView *v = (__bridge NSView *)target;
@@ -586,6 +619,7 @@ void probe_set_targets(void *target, void *result_target) {
     r = [click_view convertRect:[click_view bounds] toView:nil];
   }
   g_click_pt = NSMakePoint(NSMidX(r), NSMidY(r));
+  g_click_rect = r;
   fprintf(stderr, "[probe] target %s frame=(%.0f,%.0f %.0fx%.0f)\n",
           [NSStringFromClass([v class]) UTF8String], r.origin.x, r.origin.y, r.size.width, r.size.height);
   g_result_target = result_target ? (__bridge NSView *)result_target : nil;
@@ -667,7 +701,12 @@ void probe_watch_result(void) {
 // when it is busy, which is the wait a real click sees.
 static void post_mouse(NSEventType type) {
   probe_mark(type == NSEventTypeLeftMouseDown ? K_MD_POST : K_MU_POST, 0);
-  NSPoint point = g_click_pt;
+  if (type == NSEventTypeLeftMouseDown) {
+    double fraction = g_click_fractions[g_clicks_posted % 2];
+    g_down_pt = NSMakePoint(NSMinX(g_click_rect) + NSWidth(g_click_rect) * fraction, NSMidY(g_click_rect));
+    g_clicks_posted++;
+  }
+  NSPoint point = g_down_pt;
   NSInteger window_number = [g_win windowNumber];
   dispatch_async(dispatch_get_main_queue(), ^{
     NSEvent *e = [NSEvent mouseEventWithType:type location:point modifierFlags:0

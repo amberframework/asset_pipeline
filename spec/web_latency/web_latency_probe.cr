@@ -424,6 +424,7 @@ module WebLatencyProbe
       check_input_gate_on_unstyled_page
       measure_effect_pages
       measure_value_motion_pages
+      measure_control_shape_pages
       @result
     end
 
@@ -1047,5 +1048,6 @@ module WebLatencyProbe
 end
 
 require "./effect_pages_probe"
+require "./control_shape_pages_probe"
 
 WebLatencyProbe.main(ARGV)

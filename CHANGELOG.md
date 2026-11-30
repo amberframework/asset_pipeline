@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
+  `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
+  (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
+  `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
+  `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
+  `ToggleStyle::Expressive` (row 47), while `NSSwitch` stays the default.
+  Every press has its own press-in curve (`spring-interactive`, started in
+  the mouse-down's frame) and release curve (`spring-snappy`, colors on
+  `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,
+  `APSKLitButton`, `APSKEffectSurfaceHost` (an AppKit button gives up its
+  bezel to an effect that draws its surface), `APSKShapeMorph`,
+  `APSKGlidingIndicator`, `APSKExpressiveSwitch`,
+  `APSKAppKitSegmentedControl` and `APSKAppKitSplitButton`. Web: the C6b
+  section of `public/css/ap-effects.css` and `UI::Web::Renderer`'s drawn
+  segmented control, split button (a `popover` placed by CSS anchor
+  positioning) and expressive switch. Six catalog pages, the native
+  `UI::ValidationScenes::ControlShapesScene` with its capture tool, six
+  tap-latency rows and the web lane's `effects.*` gates for each page.
+
 - **Value roll and stroke draw (wave C3).** `UI::Effects::DigitRoll` rolls a
   label to its new text on `spring-snappy`, matching characters from the
   right, with `FollowChange`, `Up` or `Down` direction (survey rows 09 and

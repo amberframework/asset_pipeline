@@ -194,3 +194,73 @@ effect; each effect also works on its own, on any view.
 ## Effects built on the seam
 
 - Value roll and stroke draw (digit roll, stepper roll, drawn check mark): [value-motion.md](value-motion.md).
+
+## Control shape and indicator motion (BUILD_PLAN C6b)
+
+Two effects for any button, a new view, and two new styles on existing views.
+Every press uses two curves: the press-in on `spring-interactive`, which
+starts in the frame of the mouse-down, and the release on `spring-snappy`
+for shape and size, with colors fading back on `ease-out` over
+`duration-fast`. On the web the press-in transition is declared on
+`:active` and the release is the element's own transition, so the browser
+picks the right curve each way.
+
+| API | Survey row | Web element | macOS |
+|---|---|---|---|
+| `UI::Effects::PressSqueeze.new(scale: 0.97)` | 56 | `data-ap-effect="press-squeeze"`, `--ap-squeeze-scale` | `APSKPressSqueeze`: the control's `sublayerTransform` scales around its center |
+| `UI::Effects::LitButton.new(color: nil, corner_radius: 10.0)` | 36 | `data-ap-effect="lit-button"`, `--ap-lit-color`, `--ap-lit-radius` | `APSKLitButton`: gradient fill, top highlight, bottom shade, contact shadow and glow layers; the button gives up its bezel through `APSKEffectSurfaceHost` |
+| `UI::SplitButton.new(label) { ... }` with `add_item` | 16 | a pill of two `<button>`s and a `popover` menu placed by CSS anchor positioning | `APSKAppKitSplitButton`: a layer-drawn pill, the arrow half opens an `NSMenu` |
+| `SegmentedControl#style = :connected` | 17 | radio inputs in labels, `data-ap-segmented-style="connected"` | `APSKAppKitSegmentedControl`: the selected segment's corners morph to a full pill (`APSKShapeMorph`) |
+| `SegmentedControl#style = :gliding` | 55 | as above, plus one `data-ap-segment-indicator` pill | `APSKAppKitSegmentedControl` with `APSKGlidingIndicator`: one pill layer glides to the new segment |
+| `Toggle#style = :expressive` | 47 | `input role="switch" data-ap-toggle-style="expressive"` | `APSKExpressiveSwitch`: the thumb grows on press, slides on flip, and a check mark draws in; `NSSwitch` stays the default style |
+
+- **Timing.** Press-in: `spring-interactive`. Release, flip, segment
+  change and glide: `spring-snappy`. The expressive switch's revert after a
+  failed action: `spring-smooth`, held to `duration-slow` so the person sees
+  it go back. Colors: `ease-out` over `duration-fast`.
+- **First frame.** Natively the pressed look is set inside the mouse-down's
+  own Core Animation transaction: colors change at once with actions off,
+  and the scale or sink starts its spring in the same commit. The lit
+  button's light flips with no animation. On the web, `:active` styles
+  apply on the frame of the press. The web lane checks it on each page
+  (part of `effects.<page>.checks`); Swift tests check the native looks.
+- **Reduce Motion.** No springs and no overshoot. The squeeze becomes a dim
+  to 0.85 opacity and the lit button keeps its light flip with no sink, on
+  both platforms. On macOS the morph, the glide and the switch thumb jump to
+  their end state and the change cross-fades over `duration-reduced-motion`
+  (100 ms). On the web the motion tokens collapse to a 100 ms ease, so the
+  corners, the indicator and the thumb still travel, in 100 ms.
+- **Where it runs.** Both effects are `runs_on :render_server`. On macOS
+  every control animates Core Animation layer properties, and the main
+  thread only starts each animation. On the web no script runs per frame:
+  the squeeze and the sink are `scale` and `translate` on the compositor,
+  while the corner radii, the shadows and colors, the switch thumb's `left`,
+  `width` and `height`, and the gliding indicator's anchored insets take
+  one style, layout and paint pass per frame on the main thread. The web
+  lane measures that on each catalog page (seven gates per page, plus the
+  page checks that the morph shows mid-flight). The tap-latency lane has a
+  row for each control (`effect_56_press_squeeze`, `effect_36_lit_button`,
+  `effect_16_split_button`, `effect_17_connected_buttons`,
+  `effect_47_expressive_switch`, `effect_55_gliding_indicator`), and each
+  row presses or selects its control on every tap. A seventh row,
+  `effect_47_expressive_switch_revert`, runs `toggle_failure` with the
+  expressive switch: the helper reads its thumb's place from the thumb
+  layer's presentation layer (named `apsk.expressive-switch.thumb`), since
+  a render of the layers shows a Core Animation slide at its end at once.
+- **Accessibility.** The split button's arrow half carries
+  `menu_accessibility_label` ("More options for <label>"); the drawn segmented
+  controls are radio groups on the web and expose each segment as a radio
+  button natively; the expressive switch keeps the switch role.
+- **What the drawn controls do not have yet.** The layer-drawn segmented
+  control and split button do not receive the F2b effect states, disabled
+  or busy looks, or patch updates; the split button's primary half has no
+  action phases. Use the default styles where those are needed.
+- **Catalog.** Pages 16, 17, 36, 47, 55 and 56 in
+  `docs/web-design-system/catalog/effects/` (entries in
+  `scripts/effects_catalog/control_shapes.cr`), and the native scene
+  `UI::ValidationScenes::ControlShapesScene`, captured at rest, pressed,
+  moving and settled, light and dark, with and without Reduce Motion, by
+  `scripts/effects_capture/capture_control_shapes.cr`.
+- **Linux.** Each entry's `linux_fallback` names its static look and the GTK
+  technique (`AdwSplitButton`, a `.linked` box with per-corner radii, and
+  GTK CSS on `:active`).

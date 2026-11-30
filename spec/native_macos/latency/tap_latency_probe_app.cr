@@ -52,6 +52,7 @@ lib LibTapLatencyProbe
   fun probe_create_window(w : Float64, h : Float64) : Void*
   fun probe_set_content(view : Void*) : Void
   fun probe_set_targets(target : Void*, result_target : Void*) : Void
+  fun probe_set_click_fractions(first : Float64, second : Float64) : Void
   fun probe_lay_out_window(marks_first_mount : Int32) : Void
   fun probe_reset_rest : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, hovers : Int32, done : ->) : Void
@@ -272,6 +273,9 @@ module TapLatencyProbe
         on_outcome: ->(outcome : UI::ActionOutcome) { show_outcome(outcome) })
       button.with_effect(SeamProbeEffect.new) if SETTINGS.scenario == "quick"
       root << with_tapped_control_effect(button)
+    elsif (row = effect_row) && row.taps_added_view? && (tapped_view = row.added_view)
+      # A drawn control is the tapped control itself: every tap presses it.
+      root << tapped_view
     else
       root << under_row_overlay(with_tapped_control_effect(UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap }))
     end
@@ -373,6 +377,10 @@ module TapLatencyProbe
       tapped = tapped.children[0]
     end
     LibTapLatencyProbe.probe_set_targets(tapped.handle.ptr!, root.children[1].handle.ptr!)
+    if row = effect_row
+      first, second = row.click_fractions
+      LibTapLatencyProbe.probe_set_click_fractions(first, second)
+    end
     LibTapLatencyProbe.probe_reset_rest
   end
 
@@ -455,6 +463,7 @@ module TapLatencyProbe
     LibGC.set_on_collection_event(->(event : LibGC::EventType) {
       LibTapLatencyProbe.probe_mark(MARK_GC_BASE + event.value, 0_i64)
     })
+    EffectRows.on_tap { handle_tap }
     retain_resident_model
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
