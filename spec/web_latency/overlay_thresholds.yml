@@ -14,6 +14,23 @@ gates:
   # Motion runs its token's length, median of the samples, in frames of the
   # measured interval (transition events land on frame boundaries, so one
   # frame of error is built in; 0.05 covers timestamp clamping).
+  # A motion the probe could not time reads -1 and fails here.
+  - metric: accordion_height_error_frames
+    min: 0
+  - metric: accordion_chevron_error_frames
+    min: 0
+  - metric: toast_fade_error_frames
+    min: 0
+  - metric: menu_enter_error_frames
+    min: 0
+  - metric: menu_exit_error_frames
+    min: 0
+  - metric: toast_exit_error_ms
+    min: 0
+  - metric: toast_timeout_error_ms
+    min: 0
+  - metric: toast_pause_error_ms
+    min: 0
   - metric: accordion_height_error_frames
     max: 1.05
   - metric: accordion_chevron_error_frames

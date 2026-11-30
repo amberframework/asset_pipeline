@@ -80,20 +80,27 @@ module OverlayPagesProbe
         });
       }
 
-      // Times a transition on a pseudo-element (::details-content fires no
-      // transition events): from its start time to its end on the document
-      // timeline.
-      async function timePseudoTransition(target, pseudo, trigger) {
+      // Times a height change that fires no transition events and is not
+      // listed by getAnimations (the ::details-content block-size): samples
+      // the element's height every frame, and returns the time from the
+      // first frame it moved to the first frame it reached its end height.
+      // The spring's linear() curve reaches 1 only at its last point, so
+      // the end height (to 0.01 px) lands on the token's duration.
+      async function timeHeightChange(target, trigger, settleMs = 1200) {
+        const samples = [];
+        const before = target.getBoundingClientRect().height;
         trigger();
-        for (let i = 0; i < 10; i++) {
+        const begin = performance.now();
+        while (performance.now() - begin < settleMs) {
           await nextFrame();
-          const run = target.getAnimations({ subtree: true }).find((a) => a.effect && a.effect.pseudoElement === pseudo && a.transitionProperty === "block-size");
-          if (run) {
-            await run.finished;
-            return document.timeline.currentTime - run.startTime;
-          }
+          samples.push([document.timeline.currentTime, target.getBoundingClientRect().height]);
         }
-        return -1;
+        const end = samples[samples.length - 1][1];
+        const moved = samples.find(([, h]) => Math.abs(h - before) > 0.01);
+        const settled = samples.find(([, h]) => Math.abs(h - end) <= 0.01);
+        if (!moved || !settled || Math.abs(end - before) < 1) return -1;
+        // The first moved frame already shows one frame of motion.
+        return settled[0] - moved[0] + (samples[1] ? samples[1][0] - samples[0][0] : 16.7);
       }
 
       function inside(el) {
@@ -163,7 +170,7 @@ module OverlayPagesProbe
           const target = sections[(i + 1) % sections.length];
           const chevron = target.querySelector(".ap-disclosure__chevron");
           const chevronRun = timeTransition(chevron, "rotate", null, () => {});
-          heights.push(await timePseudoTransition(target, "::details-content", () => target.querySelector("summary").click()));
+          heights.push(await timeHeightChange(target, () => target.querySelector("summary").click()));
           chevrons.push(await chevronRun);
           await wait(150);
           if (sections.filter((s) => s.open).length !== 1 || !target.open) oneOpen = false;
@@ -436,6 +443,7 @@ module OverlayPagesProbe
 
     property motion_tokens : Hash(String, Float64) = {} of String => Float64
     property placement_samples : Int32 = 0
+    property placements_outside : Int32 = -1
     property list_of_placements_outside : Array(String) = [] of String
     property accordion_height_error_frames : Float64 = -1.0
     property accordion_chevron_error_frames : Float64 = -1.0
@@ -682,6 +690,7 @@ module OverlayPagesProbe
       force_anchor_fallback(false)
       set_viewport(1280, 900)
       @result.placement_samples = samples
+      @result.placements_outside = outside.size
       @result.list_of_placements_outside = outside
     end
 

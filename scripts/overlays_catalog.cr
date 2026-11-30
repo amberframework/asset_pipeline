@@ -138,11 +138,15 @@ module OverlaysCatalog
     sticky = UI::Snackbar.new("You are offline. Changes save when you reconnect.")
     sticky.id = "toast-sticky"
     sticky.dismiss_after = nil
+    at_rest = UI::Snackbar.new("Invoice 2041 sent to Maple & Co.", action_label: "Undo")
+    at_rest.is_presented = true
+    at_rest.dismiss_after = nil
     show_buttons = %(<div class="row"><button type="button" class="catalog-button" data-show-toast="toast-live">Show the timed toast</button><button type="button" class="catalog-button" data-show-toast="toast-sticky">Show the toast that stays</button></div>)
     Entry.new(
       slug: "80-toast-close", survey_row: "catalog", title: "Toast with a close button",
       lede: "A short message at the bottom of the window with an X to close it. It rises in on spring-snappy and leaves on ease-in over duration-fast, whether the person closes it, takes its action or lets it time out.",
       list_of_demos: [
+        Demo.new("At rest", "The toast as it sits on screen: the message, the action and the X close button with its 44-point hit area. This copy is drawn in place and stays.", %(<div class="toast-inline">#{render(at_rest)}</div>), wide: true),
         Demo.new("Timed toast", "Closes itself after 4 s. Rest the pointer on it, or tab into it, and the countdown pauses; leave and it resumes with the time that was left. Escape closes it.", show_buttons + render(live) + render(sticky), wide: true),
       ],
       list_of_timing_rows: [
@@ -356,6 +360,11 @@ module OverlaysCatalog
     .demo > p { margin: 0; color: var(--ap-color-text-secondary); max-width: 70ch; }
     .stage { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--ap-space-4); padding: var(--ap-space-4) var(--ap-space-2); }
     .row { display: flex; flex-wrap: wrap; gap: var(--ap-space-4); align-items: center; }
+    .stage .am-button { font: inherit; padding: var(--ap-space-2) var(--ap-space-4); border-radius: var(--ap-radius-md); border: 1px solid var(--ap-color-border-default); background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard); }
+    .stage .am-button:hover:not(:disabled) { background: var(--ap-color-surface-sunken); transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out); }
+    .stage .am-button:disabled { opacity: 0.5; }
+    .stage .am-button:focus-visible { outline: 2px solid var(--ap-color-border-focus); outline-offset: 2px; }
+    .toast-inline .ap-toast { position: static; transform: none; inline-size: fit-content; }
     .catalog-button { font: inherit; padding: var(--ap-space-2) var(--ap-space-4); border-radius: var(--ap-radius-md); border: 1px solid var(--ap-color-border-default); background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); cursor: pointer; min-height: 44px; }
     .edge-stage { position: relative; min-height: 18rem; border: 1px dashed var(--ap-color-border-default); border-radius: var(--ap-radius-card); }
     .edge { position: absolute; }
@@ -363,6 +372,13 @@ module OverlaysCatalog
     .edge--top-right { top: var(--ap-space-2); right: var(--ap-space-2); }
     .edge--bottom-left { bottom: var(--ap-space-2); left: var(--ap-space-2); }
     .edge--bottom-right { bottom: var(--ap-space-2); right: var(--ap-space-2); }
+    .sheet-frame .ap-sheet { max-inline-size: 28rem; margin-inline: auto; }
+    .sheet-frame .ap-sheet__content > div { align-items: stretch !important; }
+    .sheet-frame .ap-sheet__content > div > span:first-child { font-size: var(--ap-type-title-size) !important; font-weight: 600; }
+    .sheet-frame .ap-sheet__content > div > span:not(:first-child) { font-size: var(--ap-type-body-size) !important; color: var(--ap-color-text-secondary) !important; }
+    .sheet-frame .ap-sheet__content button { inline-size: 100%; min-block-size: 44px; font: inherit; border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-md); background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); cursor: pointer; transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard); }
+    .sheet-frame .ap-sheet__content button:hover { background: var(--ap-color-surface-sunken); }
+    .sheet-frame .ap-sheet__content button:focus-visible { outline: 2px solid var(--ap-color-border-focus); outline-offset: 2px; }
     .sheet-frame { position: relative; min-height: 26rem; overflow: hidden; transform: translateZ(0); border-radius: var(--ap-radius-card); background: var(--ap-color-surface-sunken); }
     table { border-collapse: collapse; width: 100%; margin: 0 0 var(--ap-space-8); }
     th, td { text-align: left; padding: var(--ap-space-2) var(--ap-space-3); border-bottom: 1px solid var(--ap-color-border-subtle); vertical-align: top; }

@@ -23,6 +23,11 @@
   .demo > p { margin: 0; color: var(--ap-color-text-secondary); max-width: 70ch; }
   .stage { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--ap-space-4); padding: var(--ap-space-4) var(--ap-space-2); }
   .row { display: flex; flex-wrap: wrap; gap: var(--ap-space-4); align-items: center; }
+  .stage .am-button { font: inherit; padding: var(--ap-space-2) var(--ap-space-4); border-radius: var(--ap-radius-md); border: 1px solid var(--ap-color-border-default); background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard); }
+  .stage .am-button:hover:not(:disabled) { background: var(--ap-color-surface-sunken); transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out); }
+  .stage .am-button:disabled { opacity: 0.5; }
+  .stage .am-button:focus-visible { outline: 2px solid var(--ap-color-border-focus); outline-offset: 2px; }
+  .toast-inline .ap-toast { position: static; transform: none; inline-size: fit-content; }
   .catalog-button { font: inherit; padding: var(--ap-space-2) var(--ap-space-4); border-radius: var(--ap-radius-md); border: 1px solid var(--ap-color-border-default); background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); cursor: pointer; min-height: 44px; }
   .edge-stage { position: relative; min-height: 18rem; border: 1px dashed var(--ap-color-border-default); border-radius: var(--ap-radius-card); }
   .edge { position: absolute; }
@@ -30,6 +35,13 @@
   .edge--top-right { top: var(--ap-space-2); right: var(--ap-space-2); }
   .edge--bottom-left { bottom: var(--ap-space-2); left: var(--ap-space-2); }
   .edge--bottom-right { bottom: var(--ap-space-2); right: var(--ap-space-2); }
+  .sheet-frame .ap-sheet { max-inline-size: 28rem; margin-inline: auto; }
+  .sheet-frame .ap-sheet__content > div { align-items: stretch !important; }
+  .sheet-frame .ap-sheet__content > div > span:first-child { font-size: var(--ap-type-title-size) !important; font-weight: 600; }
+  .sheet-frame .ap-sheet__content > div > span:not(:first-child) { font-size: var(--ap-type-body-size) !important; color: var(--ap-color-text-secondary) !important; }
+  .sheet-frame .ap-sheet__content button { inline-size: 100%; min-block-size: 44px; font: inherit; border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-md); background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); cursor: pointer; transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard); }
+  .sheet-frame .ap-sheet__content button:hover { background: var(--ap-color-surface-sunken); }
+  .sheet-frame .ap-sheet__content button:focus-visible { outline: 2px solid var(--ap-color-border-focus); outline-offset: 2px; }
   .sheet-frame { position: relative; min-height: 26rem; overflow: hidden; transform: translateZ(0); border-radius: var(--ap-radius-card); background: var(--ap-color-surface-sunken); }
   table { border-collapse: collapse; width: 100%; margin: 0 0 var(--ap-space-8); }
   th, td { text-align: left; padding: var(--ap-space-2) var(--ap-space-3); border-bottom: 1px solid var(--ap-color-border-subtle); vertical-align: top; }
