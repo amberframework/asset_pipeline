@@ -35,10 +35,13 @@
 - **`UI::Marquee` mounts as a plain clipping view on AppKit and UIKit.** Its
   window is a view of the marquee's width and height that clips, holding the
   strip at its own width, in place of a sideways scroll view, so a swipe no
-  longer scrolls it. On AppKit each copy is one label whose joins are widened
-  to `item_spacing` (`APSKAppKitItemJoins`): a strip mounts 4 native views in
-  place of 13, and 40 strips mount in about a quarter of the time. The web
-  output is unchanged.
+  longer scrolls it. On AppKit each copy is one view (`APSKMarqueeCopyView`)
+  that draws its whole bounds into its layer, so text the slide brings in
+  from outside the window is always drawn; its items are isolated (U+2068 to
+  U+2069) on the strip's writing direction, so right-to-left items keep their
+  order, and its joins are widened to `item_spacing`. A strip mounts 4 native
+  views in place of 13, and 40 strips mount in about a quarter of the time.
+  The web output is unchanged.
 - **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
   UIKit, Android and the web already did.
 - **Effects follow their control's state, and every effect gets a lane row

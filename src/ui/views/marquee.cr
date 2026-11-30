@@ -49,25 +49,19 @@ module UI
       strip.with_effect(marquee_scroll)
     end
 
-    # The strip with each copy drawn as one label (the items joined by
-    # spaces), the copies `item_spacing` apart and `item_spacing` after the
-    # second, so sliding by half the strip shows no seam. AppKit mounts this
-    # one: it widens the joins inside each label to `item_spacing`
-    # (`copy_items_separated`), so the strip looks like `strip` with three
-    # native views in place of nine.
-    def copy_label_strip : HStack
+    # The strip AppKit fills with its two copies, each one line of text
+    # drawn over its whole bounds (`APSKMarqueeCopyView`): the copies `item_spacing`
+    # apart and `item_spacing` after the second, so sliding by half the strip
+    # shows no seam. It looks like `strip` with three native views in place
+    # of nine.
+    def copy_strip : HStack
       strip = HStack.new(spacing: item_spacing, alignment: UI::Alignment::Center)
-      2.times do
-        copy = Label.new(list_of_items.join(" "))
-        copy.number_of_lines = 1
-        strip << copy.as(View)
-      end
       strip.padding = EdgeInsets.new(trailing: item_spacing)
       strip.with_effect(marquee_scroll)
     end
 
     # The items separated by U+001F, which no item shows, for the native
-    # call that widens the joins of a copy label.
+    # call that makes a copy label.
     def copy_items_separated : String
       list_of_items.join('\u{1F}')
     end

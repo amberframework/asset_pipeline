@@ -343,9 +343,10 @@
     fun apsk_make_appkit_toggle(label : UInt8*, is_on : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
-    # Spaces the items an AppKit label draws as one line (*items*, separated
-    # by U+001F) as far apart as separate labels *gap* points apart.
-    fun apsk_appkit_label_widen_item_joins(view : Void*, items : UInt8*, gap : Float64) : Void
+    # One copy of a marquee's *items* (separated by U+001F) as one view,
+    # *gap* points between items, drawn over its whole bounds. *copy_index*
+    # 1 is the repeat assistive technology skips. Returns a +1 NSView.
+    fun apsk_make_appkit_marquee_copy(items : UInt8*, gap : Float64, copy_index : Int32) : Void*
   end
 {% end %}
 {% end %}

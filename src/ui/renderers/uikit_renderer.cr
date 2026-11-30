@@ -1368,7 +1368,7 @@
         apply_common_properties(ptr, view)
         LibObjCBridge.objc_constrain_size(ptr, view.width, view.height)
         LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
-        # A container: the items inside stay readable one by one.
+        # A container: assistive technology reaches each item inside.
         LibObjCBridge.objc_send_bool(ptr, sel("setIsAccessibilityElement:"), 0)
 
         handle = ObjC.owned(ptr, label: "UIView[marquee]")

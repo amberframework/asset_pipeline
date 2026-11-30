@@ -1347,30 +1347,33 @@
       # The window is the marquee's width and height. The strip inside keeps
       # its own width, two copies wide, pinned to the window's leading edge
       # and centered vertically; the marquee scroll on it slides it by one
-      # copy. Each copy is one label whose joins are widened to the item
-      # spacing (`UI::Marquee#copy_label_strip`). Against the fallback's
-      # sideways NSScrollView with a label per item, a strip mounts 4
-      # native views in place of 13, and a swipe does not scroll it.
+      # copy. Each copy is one line of text drawn over its whole bounds
+      # (`APSKMarqueeCopyView`): AppKit draws a plain view only inside the
+      # window, and the slide, a Core Animation transform, would bring in
+      # text that was never drawn. A strip mounts 4 native views in place of
+      # the fallback's 13, and a swipe does not scroll it.
       # -----------------------------------------------------------------
       def visit(view : UI::Marquee)
         ptr = alloc_init("NSView")
         LibObjCBridge.objc_constrain_size(ptr, view.width, view.height)
         LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
         apply_common_properties(ptr, view)
-        # A container: the items inside stay readable one by one.
+        # A container: assistive technology reaches the first copy inside.
         LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
 
         handle = ObjC.owned(ptr, label: "NSView[marquee]")
         native = NativeView.new(handle)
-        strip_native = render_detached(view.copy_label_strip)
+        strip_native = render_detached(view.copy_strip)
         if strip_native && strip_native.handle.valid?
+          strip_ptr = strip_native.handle.ptr!
           items = view.copy_items_separated
-          strip_native.children.each do |copy_native|
-            next unless copy_native.handle.valid?
-            LibSwiftKitAppKitLeaves.apsk_appkit_label_widen_item_joins(copy_native.handle.ptr!, items.to_unsafe, view.item_spacing)
+          2.times do |copy_index|
+            copy_ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_marquee_copy(items.to_unsafe, view.item_spacing, copy_index)
+            LibObjCBridge.objc_send_id(strip_ptr, sel("addArrangedSubview:"), copy_ptr)
+            strip_native.add_child(NativeView.new(ObjC.owned(copy_ptr, label: "NSView[marquee copy]")))
           end
           native.add_child(strip_native)
-          LibObjCBridge.objc_embed_marquee_strip(ptr, strip_native.handle.ptr!)
+          LibObjCBridge.objc_embed_marquee_strip(ptr, strip_ptr)
         end
         push_native(native)
       end

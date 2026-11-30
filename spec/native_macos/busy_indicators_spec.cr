@@ -8,6 +8,18 @@ require "./support/objc_rect_message"
 # Reduce Motion forms and busy hold are covered by the Swift package's
 # BusyIndicatorTests.
 {% if flag?(:macos) %}
+  # Reads a layer's drawn contents (a CGImage, 8-bit RGBA).
+  @[Link(framework: "CoreGraphics")]
+  lib LibBusyIndicatorsImage
+    fun CGImageGetWidth(image : Void*) : LibC::SizeT
+    fun CGImageGetHeight(image : Void*) : LibC::SizeT
+    fun CGImageGetBytesPerRow(image : Void*) : LibC::SizeT
+    fun CGImageGetDataProvider(image : Void*) : Void*
+    fun CGDataProviderCopyData(provider : Void*) : Void*
+    fun CFDataGetBytePtr(data : Void*) : UInt8*
+    fun CFRelease(object : Void*) : Void
+  end
+
   module BusyIndicatorsSpec
     alias Bridge = UI::AppKit::LibObjCBridge
     alias Indicators = UI::Effects::LibSwiftKitBusyIndicators
@@ -43,6 +55,19 @@ require "./support/objc_rect_message"
 
     def self.rect(receiver : Void*, selector_name : String) : LibObjCRectMessage::Rect
       LibObjCRectMessage.send_rect(receiver, Bridge.sel_registerName(selector_name))
+    end
+
+    # The first and last pixel columns of *image* that hold any ink, and its
+    # width in pixels.
+    def self.ink_columns(image : Void*) : {Int32, Int32, Int32}
+      width = LibBusyIndicatorsImage.CGImageGetWidth(image).to_i
+      height = LibBusyIndicatorsImage.CGImageGetHeight(image).to_i
+      bytes_per_row = LibBusyIndicatorsImage.CGImageGetBytesPerRow(image).to_i
+      data = LibBusyIndicatorsImage.CGDataProviderCopyData(LibBusyIndicatorsImage.CGImageGetDataProvider(image))
+      bytes = LibBusyIndicatorsImage.CFDataGetBytePtr(data)
+      inked = (0...width).select { |column| (0...height).any? { |row| bytes[row * bytes_per_row + column * 4 + 3] > 0 } }
+      LibBusyIndicatorsImage.CFRelease(data)
+      {inked.first? || -1, inked.last? || -1, width}
     end
 
     # The Objective-C class name of *receiver*.
@@ -113,12 +138,12 @@ require "./support/objc_rect_message"
       fail "the strip is #{strip_frame.width} pt in a 240 pt window" unless strip_frame.width > window_bounds.width * 1.5
     end
 
-    it "draws each marquee copy as one label, end to end, so sliding by half the strip shows no seam" do
+    it "draws each marquee copy as one line of text, end to end, so sliding by half the strip shows no seam" do
       native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
       BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
       strip = native.children.first
       strip.children.size.should eq(2)
-      strip.children.each { |copy| LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(copy.handle.ptr!).should eq(1) }
+      strip.children.each { |copy| BusyIndicatorsSpec.class_name(copy.handle.ptr!).should end_with("APSKMarqueeCopyView") }
       first_frame = BusyIndicatorsSpec.rect(strip.children[0].handle.ptr!, "frame")
       second_frame = BusyIndicatorsSpec.rect(strip.children[1].handle.ptr!, "frame")
       strip_width = BusyIndicatorsSpec.rect(strip.handle.ptr!, "frame").width
@@ -150,6 +175,28 @@ require "./support/objc_rect_message"
       # Each separate label rounds its width up to a whole point; the copy
       # label rounds once, so they agree within a point per item.
       copy_width.should be_close(separate_width, items.size.to_f)
+    end
+
+    it "draws every marquee copy over its whole bounds, also a copy wholly outside the window" do
+      # The lane's strip: 120 pt, three items. The second copy starts past the
+      # window's trailing edge, where only the slide brings it in.
+      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 120.0))
+      BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
+      copies = native.children.first.children
+      BusyIndicatorsSpec.rect(copies[1].handle.ptr!, "frame").x.should be > 120.0
+      copies.each do |copy|
+        layer = BusyIndicatorsSpec.send(copy.handle.ptr!, "layer")
+        image = BusyIndicatorsSpec.send(layer, "contents")
+        fail "a marquee copy has no drawn contents" if image.null?
+        scale = ObjCDoubleMessage.send(layer, UI::AppKit::LibObjCBridge.sel_registerName("contentsScale"))
+        bounds_width = BusyIndicatorsSpec.rect(copy.handle.ptr!, "bounds").width
+        first_ink, last_ink, width_px = BusyIndicatorsSpec.ink_columns(image)
+        width_px.should eq((bounds_width * scale).ceil.to_i)
+        # Text from the first item's start to the last item's end, within the
+        # glyphs' side bearings and the rounding up to whole points.
+        (first_ink / scale).should be < 3.0
+        (last_ink / scale).should be > bounds_width - 4.0
+      end
     end
 
     it "clips a view that asks for it, and only that view" do
