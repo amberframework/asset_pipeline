@@ -144,16 +144,24 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(layer.text, "18")
         // The 8 arrives and the 9 leaves; the 1 stays still.
         XCTAssertEqual(animatedCharacters(layer).count, 2)
-        let move = try XCTUnwrap(animatedCharacters(layer).first?.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: animatedCharacters(layer).first?.animation(forKey: APSKDigitRollLayer.moveKey)))
         XCTAssertEqual(move.keyPath, "transform")
         XCTAssertEqual(Double(move.stiffness), AssetPipelineMotion.springSnappy.stiffness, accuracy: 0.001)
+        // The fade rides the same spring, in the same group.
+        for character in animatedCharacters(layer) {
+            let group = try XCTUnwrap(character.animation(forKey: APSKDigitRollLayer.moveKey) as? CAAnimationGroup)
+            let fade = try XCTUnwrap(group.animations?.first { ($0 as? CASpringAnimation)?.keyPath == "opacity" } as? CASpringAnimation)
+            XCTAssertEqual(fade.duration, move.duration, accuracy: 0.0001)
+            XCTAssertEqual(group.duration, move.duration, accuracy: 0.0001)
+            XCTAssertEqual(fade.toValue as? Float, character.opacity, "the fade ends at the model opacity")
+        }
     }
 
     func testTheLeavingCharacterMovesFromItsPlaceOut() throws {
         let layer = rollLayer("4")
         layer.roll(to: "5", upward: true, side: 0, reduceMotion: false)
         let leaving = try XCTUnwrap((layer.sublayers ?? []).first { ($0 as? CAShapeLayer)?.opacity == 0 })
-        let move = try XCTUnwrap(leaving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: leaving.animation(forKey: APSKDigitRollLayer.moveKey)))
         let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
         let to = try XCTUnwrap(move.toValue as? NSValue).caTransform3DValue
         XCTAssertTrue(CATransform3DIsIdentity(from), "the 4 leaves from where it stood")
@@ -164,10 +172,10 @@ final class ValueMotionTests: XCTestCase {
     func testRepeatedRollsReuseTheSpringButNotTheAnimation() throws {
         let layer = rollLayer("1")
         layer.roll(to: "2", upward: true, side: 0, reduceMotion: false)
-        let first = try XCTUnwrap(animatedCharacters(layer).first?.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let first = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: animatedCharacters(layer).first?.animation(forKey: APSKDigitRollLayer.moveKey)))
         layer.roll(to: "3", upward: true, side: 0, reduceMotion: false)
         let arriving = try XCTUnwrap((layer.sublayers ?? []).last { ($0 as? CAShapeLayer)?.opacity == 1 })
-        let second = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let second = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))
         XCTAssertEqual(Double(second.damping), AssetPipelineMotion.springSnappy.damping, accuracy: 0.001)
         XCTAssertEqual(Double(second.mass), 1, accuracy: 0.0001)
         XCTAssertEqual(second.duration, first.duration, accuracy: 0.0001)
@@ -185,7 +193,7 @@ final class ValueMotionTests: XCTestCase {
             let layer = rollLayer("4")
             layer.roll(to: upward ? "5" : "3", upward: upward, side: 0, reduceMotion: false)
             let arriving = try XCTUnwrap((layer.sublayers ?? []).first { ($0 as? CAShapeLayer)?.opacity == 1 })
-            let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+            let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))
             let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
             // This layer is y-up (not flipped): below is a negative y.
             if upward {
@@ -341,10 +349,72 @@ final class ValueMotionTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(AssetPipelineMotion.springSnappy.settleDuration + 0.1))
         }
         XCTAssertEqual(layer.text, "16")
-        let shown = (layer.sublayers ?? []).filter { !$0.isHidden }
+        let shown = (layer.sublayers ?? []).filter { !$0.isHidden && $0.opacity > 0 }
         XCTAssertEqual(shown.count, 2, "only the two characters of 16 are showing")
-        XCTAssertLessThanOrEqual((layer.sublayers ?? []).count, 2 + APSKDigitRollLayer.spareLimit)
+        // The two characters, the 5 that just left, and the spares.
+        XCTAssertLessThanOrEqual((layer.sublayers ?? []).count, 3 + APSKDigitRollLayer.spareLimit)
         XCTAssertEqual(layer.characterFrames.map { $0.0 }, ["1", "6"])
+    }
+
+    func testAReusedLayerArrivesWithItsNewCharacterInOneTransaction() throws {
+        let layer = rollLayer("10")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView?.wantsLayer = true
+        window.contentView?.layer?.addSublayer(layer)
+        layer.roll(to: "11", upward: true, side: 0, reduceMotion: false)
+        CATransaction.flush()
+        RunLoop.main.run(until: Date().addingTimeInterval(AssetPipelineMotion.springSnappy.settleDuration + 0.1))
+        // The 0 has left and rests out of the line; the next roll reuses its
+        // layer for the 2.
+        let before = Set((layer.sublayers ?? []).map { ObjectIdentifier($0) })
+        layer.roll(to: "12", upward: true, side: 0, reduceMotion: false)
+        let arriving = try XCTUnwrap((layer.sublayers ?? []).first { ($0 as? CAShapeLayer)?.opacity == 1 && $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil })
+        XCTAssertTrue(before.contains(ObjectIdentifier(arriving)), "the layer of the 0 is reused")
+        // Its model is at its place, with the 2's outline and its move, the
+        // moment the roll returns: nothing showed it earlier on its own.
+        let frames = layer.characterFrames
+        XCTAssertEqual(frames.map { $0.0 }, ["1", "2"])
+        XCTAssertEqual(arriving.frame, frames[1].1)
+        XCTAssertTrue(CATransform3DIsIdentity(arriving.transform))
+        XCTAssertNotNil(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))
+        let expected = rollLayer("12")
+        let expectedPath = try XCTUnwrap((expected.sublayers?.last as? CAShapeLayer)?.path)
+        XCTAssertEqual((arriving as? CAShapeLayer)?.path?.boundingBoxOfPath, expectedPath.boundingBoxOfPath)
+    }
+
+    func testARollingLabelResizedWithoutAFrameChangeRollsInItsNewBox() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "12", overrides: LabelOverrides())
+        field.alignment = .center
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 24)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("13")
+        // AppKit posts no frame change for setFrameSize(_:).
+        field.setFrameSize(NSSize(width: 200, height: 24))
+        state.apskSetText("14")
+        let expected = try XCTUnwrap(field.cell?.titleRect(forBounds: field.bounds))
+        XCTAssertEqual(roll.textStyle.textRect, expected)
+    }
+
+    func testARollingLabelFollowsTheAppearanceItIsShownIn() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "12", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 24)
+        field.wantsLayer = true
+        field.appearance = NSAppearance(named: .aqua)
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        let light = roll.textStyle.color
+        field.appearance = NSAppearance(named: .darkAqua)
+        state.apskSetText("13")
+        let dark = roll.textStyle.color
+        XCTAssertNotEqual(light, dark, "the label color resolves for dark")
+        field.appearance = NSAppearance(named: .aqua)
+        state.apskSetText("14")
+        XCTAssertEqual(roll.textStyle.color, light)
     }
 
     func testTheStepperRollsTheWayTheArrowPoints() throws {
@@ -362,7 +432,7 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(view.stepper.accessibilityValue() as? String, "10")
         // The 0 arrives from below: the arrow pressed was up.
         let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
-        let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))
         let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
         let flipped = roll.contentsAreFlipped()
         XCTAssertEqual(from.m42 > 0, flipped, "a roll up arrives from below")
@@ -381,7 +451,7 @@ final class ValueMotionTests: XCTestCase {
         view.stepped(view.stepper)
         XCTAssertEqual(roll.text, "0")
         let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
-        let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))
         let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
         XCTAssertEqual(from.m42 > 0, roll.contentsAreFlipped(), "a wrap from plus rolls up")
     }
