@@ -63,6 +63,14 @@ module UI
     def visit(view : ActivityRings)
       view.fallback_view.accept(self)
     end
+    # C6a: renderers with no visit of their own draw these through their
+    # fallback views (stacked disclosure sections; a plain button).
+    def visit(view : Accordion)
+      view.fallback_view.accept(self)
+    end
+    def visit(view : ShareButton)
+      view.fallback_view.accept(self)
+    end
     abstract def visit(view : SecureField)
     abstract def visit(view : Stepper)
     abstract def visit(view : SegmentedControl)

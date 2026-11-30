@@ -19,6 +19,14 @@ module UI
     # .regularMaterial via .presentationBackground on iOS 16.4+).
     property material_semantic : Symbol? = nil
 
+    # The label of a button that opens and closes the popover, anchored to
+    # it. On the web the popover is a `[popover]` element tied to the button
+    # with CSS anchor positioning, flipped to the side that fits so it stays
+    # fully inside the window; on macOS it is an `NSPopover` shown from the
+    # button, which the system keeps on screen. nil renders the popover on
+    # its own, as before.
+    property trigger_label : String? = nil
+
     def initialize(@content : View? = nil, @arrow_edge : Symbol = :bottom)
     end
 
