@@ -21,7 +21,8 @@
     # siblings), and changes only what differs:
     #
     # - a label's text; a button's title, disabled state and colors; a
-    #   toggle's value: set on the mounted native control, in place;
+    #   toggle's value; an image's URL (the mounted image view loads the new
+    #   one): set on the mounted native control, in place;
     # - a control's tap, flip or typing callback: pointed at the new view, so
     #   the next tap runs the newest block or action;
     # - the children of a `VStack` or `HStack`: added, removed or moved;
@@ -410,16 +411,15 @@
       end
 
       # A new URL loads into the mounted image view, which keeps showing the old
-      # image until the new one is decoded; a load still running for the old URL
-      # is canceled, so its image never lands after the new one.
+      # image until the new one is decoded (or empties if it fails); a load
+      # still running for the old URL is canceled, so its image never lands
+      # after the new one.
       private def patch_async_image(previous : UI::AsyncImage, native : NativeView, view : UI::AsyncImage, summary : PatchSummary) : Bool
         return false unless view.native_inputs_match?(previous, except: ASYNC_IMAGE_PATCHED_INPUTS)
         return keep_state(previous, view) if view.url == previous.url
         return false if view.url.empty? || previous.url.empty?
         view.adopt_native_state_from(previous)
-        {% if flag?(:macos) || flag?(:ios) %}
-          UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(native.handle.ptr!, view.url, view.load_priority.url_session_priority)
-        {% end %}
+        UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(native.handle.ptr!, view.url, view.load_priority.url_session_priority)
         summary.count_patched_view
         true
       end

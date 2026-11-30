@@ -265,22 +265,65 @@ final class LayoutUtilitiesTests: XCTestCase {
         wait(for: [loaded], timeout: 15)
     }
 
-    /// A body that is not an image leaves the image the view already shows.
-    func testAsyncImageLoaderKeepsTheImageWhenTheBodyIsNotAnImage() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("apsk-layout-test-\(UUID().uuidString).txt")
-        try Data("not an image".utf8).write(to: url)
+    /// A body that is not an image empties the view, as a view mounted for
+    /// that URL would be: an image patched in place never keeps the old URL's
+    /// picture.
+    func testAsyncImageLoaderEmptiesTheViewWhenTheBodyIsNotAnImage() throws {
+        let url = try Self.temporaryFile(Data("not an image".utf8), extension: "txt")
         defer { try? FileManager.default.removeItem(at: url) }
-
-        #if canImport(UIKit)
-        let imageView = UIImageView()
-        #else
-        let imageView = NSImageView()
-        #endif
-        let placeholder = APSKAsyncImageLoader.decodedImage(from: Self.onePixelPNG)
-        XCTAssertNotNil(placeholder)
-        imageView.image = placeholder
+        let imageView = Self.makeImageView()
+        imageView.image = APSKAsyncImageLoader.decodedImage(from: Self.onePixelPNG)
         let task = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.lowPriority)
+        waitUntilFinished(task)
+        XCTAssertNil(imageView.image)
+    }
 
+    /// A URL that fails after an image loaded (here a missing file) empties
+    /// the view.
+    func testAsyncImageLoaderEmptiesTheViewWhenTheNextURLFails() throws {
+        let url = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let imageView = Self.makeImageView()
+        waitUntilFinished(APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.highPriority))
+        XCTAssertNotNil(imageView.image)
+
+        let missing = url.deletingLastPathComponent().appendingPathComponent("apsk-missing-\(UUID().uuidString).png")
+        waitUntilFinished(APSKAsyncImageLoader.load(missing, into: imageView, priority: URLSessionTask.highPriority))
+        XCTAssertNil(imageView.image)
+    }
+
+    /// A URL that does not parse empties the view and drops the load still
+    /// running for the earlier URL.
+    func testAsyncImageLoaderEmptiesTheViewForAnUnparsableURL() throws {
+        let url = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let imageView = Self.makeImageView()
+        let earlier = APSKAsyncImageLoader.load(url, into: imageView, priority: URLSessionTask.highPriority)
+        let pointer = Unmanaged.passUnretained(imageView).toOpaque()
+        "".withCString { apskLayoutLoadAsyncImage(pointer, $0, URLSessionTask.highPriority) }
+        waitUntilFinished(earlier)
+        XCTAssertNil(imageView.image)
+    }
+
+    /// Only the view's latest load sets its image: the earlier load is
+    /// canceled, and a result it already had is dropped.
+    func testAsyncImageLoaderShowsOnlyTheLatestLoad() throws {
+        let first = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        let second = try Self.temporaryFile(Self.twoByOnePNG, extension: "png")
+        defer {
+            try? FileManager.default.removeItem(at: first)
+            try? FileManager.default.removeItem(at: second)
+        }
+        let imageView = Self.makeImageView()
+        let earlier = APSKAsyncImageLoader.load(first, into: imageView, priority: URLSessionTask.highPriority)
+        let latest = APSKAsyncImageLoader.load(second, into: imageView, priority: URLSessionTask.highPriority)
+        waitUntilFinished(earlier)
+        waitUntilFinished(latest)
+        XCTAssertEqual(imageView.image?.size.width, 2)
+    }
+
+    /// Waits until *task* finished and the main queue ran what it queued.
+    private func waitUntilFinished(_ task: URLSessionDataTask) {
         let finished = expectation(description: "the task finished and the main queue drained")
         func poll() {
             if task.state == .completed {
@@ -291,8 +334,24 @@ final class LayoutUtilitiesTests: XCTestCase {
         }
         poll()
         wait(for: [finished], timeout: 15)
-        XCTAssertTrue(imageView.image === placeholder)
     }
+
+    #if canImport(UIKit)
+    static func makeImageView() -> UIImageView { UIImageView() }
+    #else
+    static func makeImageView() -> NSImageView { NSImageView() }
+    #endif
+
+    static func temporaryFile(_ data: Data, extension pathExtension: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("apsk-layout-test-\(UUID().uuidString).\(pathExtension)")
+        try data.write(to: url)
+        return url
+    }
+
+    /// A 2 x 1 PNG.
+    static let twoByOnePNG = Data(base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII=")!
 
     /// A 1 x 1 PNG.
     static let onePixelPNG = Data(base64Encoded:

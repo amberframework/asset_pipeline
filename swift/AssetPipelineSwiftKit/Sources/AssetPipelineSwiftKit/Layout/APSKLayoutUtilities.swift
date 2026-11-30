@@ -211,33 +211,37 @@ public final class APSKOverlayStackView: NSView {
 }
 #endif
 
+#if canImport(UIKit)
+/// The image type an image view shows on this platform.
+typealias APSKPlatformImage = UIImage
+#else
+/// The image type an image view shows on this platform.
+typealias APSKPlatformImage = NSImage
+#endif
+
 /// Loads a remote image into an image view at a `URLSessionTask` priority.
 public enum APSKAsyncImageLoader {
     /// Starts loading *url* into *imageView* and returns the task, already
-    /// resumed. The image is decoded on the session's queue and set on the
-    /// main queue, so the first draw does no decoding there. A failed load
-    /// (a transport error, an HTTP status outside 200 to 299, or a body that
-    /// is not an image) leaves the view as it was.
+    /// resumed. Main thread only. The image is decoded on the session's queue
+    /// and set on the main queue, so the first draw does no decoding there.
+    /// Only the view's latest load sets its image: a load that a newer one
+    /// replaced is canceled and its result dropped. A failed load (a transport
+    /// error, an HTTP status outside 200 to 299, or a body that is not an
+    /// image) empties the view, as a view mounted for that URL would be.
     @discardableResult
     public static func load(_ url: URL, into imageView: APSKPlatformView, priority: Float) -> URLSessionDataTask {
-        (objc_getAssociatedObject(imageView, &currentTaskKey) as? URLSessionDataTask)?.cancel()
-        let loadToken = NSObject()
+        let loadToken = startLoad(into: imageView)
         let task = URLSession.shared.dataTask(with: url) { [weak imageView] data, response, _ in
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return }
-            guard let data, let image = decodedImage(from: data) else { return }
+            var image: APSKPlatformImage?
+            let succeeded = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+            if succeeded, let data { image = decodedImage(from: data) }
+            let shown = image
             DispatchQueue.main.async {
-                // Only the view's latest load sets its image: a patch that
-                // changed the URL started a newer one.
                 guard let imageView, isCurrentLoad(loadToken, of: imageView) else { return }
-                #if canImport(UIKit)
-                (imageView as? UIImageView)?.image = image
-                #else
-                (imageView as? NSImageView)?.image = image
-                #endif
+                setImage(shown, on: imageView)
             }
         }
         objc_setAssociatedObject(imageView, &currentTaskKey, task, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        objc_setAssociatedObject(imageView, &currentLoadKey, loadToken, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         task.priority = min(max(priority, 0), 1)
         task.resume()
         return task
@@ -250,6 +254,31 @@ public enum APSKAsyncImageLoader {
 
     static func isCurrentLoad(_ loadToken: NSObject, of imageView: APSKPlatformView) -> Bool {
         objc_getAssociatedObject(imageView, &currentLoadKey) as? NSObject === loadToken
+    }
+
+    /// Cancels the view's running load and marks a new one as its latest;
+    /// returns the new load's token.
+    static func startLoad(into imageView: APSKPlatformView) -> NSObject {
+        (objc_getAssociatedObject(imageView, &currentTaskKey) as? URLSessionDataTask)?.cancel()
+        objc_setAssociatedObject(imageView, &currentTaskKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let loadToken = NSObject()
+        objc_setAssociatedObject(imageView, &currentLoadKey, loadToken, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return loadToken
+    }
+
+    /// Empties the view for a URL that cannot load (one that does not parse),
+    /// and drops any load still running for an earlier URL. Main thread only.
+    public static func showNothing(in imageView: APSKPlatformView) {
+        _ = startLoad(into: imageView)
+        setImage(nil, on: imageView)
+    }
+
+    static func setImage(_ image: APSKPlatformImage?, on imageView: APSKPlatformView) {
+        #if canImport(UIKit)
+        (imageView as? UIImageView)?.image = image
+        #else
+        (imageView as? NSImageView)?.image = image
+        #endif
     }
 
     #if canImport(UIKit)
@@ -326,11 +355,14 @@ public func apskLayoutSetFillsOverlay(_ viewPointer: UnsafeMutableRawPointer, _ 
 }
 
 /// Starts loading *url* into the image view at *priority* (0 to 1). An
-/// unparsable URL loads nothing.
+/// unparsable URL empties the view.
 @_cdecl("apsk_layout_load_async_image")
 public func apskLayoutLoadAsyncImage(
     _ viewPointer: UnsafeMutableRawPointer, _ url: UnsafePointer<CChar>, _ priority: Float
 ) {
-    guard let parsed = URL(string: String(cString: url)) else { return }
+    guard let parsed = URL(string: String(cString: url)) else {
+        APSKAsyncImageLoader.showNothing(in: platformView(viewPointer))
+        return
+    }
     APSKAsyncImageLoader.load(parsed, into: platformView(viewPointer), priority: priority)
 }
