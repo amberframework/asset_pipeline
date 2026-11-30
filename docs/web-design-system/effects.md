@@ -231,7 +231,11 @@ picks the right curve each way.
   row for each control (`effect_56_press_squeeze`, `effect_36_lit_button`,
   `effect_16_split_button`, `effect_17_connected_buttons`,
   `effect_47_expressive_switch`, `effect_55_gliding_indicator`), and each
-  row presses or selects its control on every tap.
+  row presses or selects its control on every tap. A seventh row,
+  `effect_47_expressive_switch_revert`, runs `toggle_failure` with the
+  expressive switch: the helper reads its thumb's place from the thumb
+  layer's presentation layer (named `apsk.expressive-switch.thumb`), since
+  a render of the layers shows a Core Animation slide at its end at once.
 - **Accessibility.** The split button's arrow half carries
   `menu_accessibility_label` ("More options for <label>"); the drawn segmented
   controls are radio groups on the web and expose each segment as a radio

@@ -115,7 +115,7 @@ module EffectsCatalog
           TimingRow.new("Rise back", "spring-snappy", "#{ms(motion.spring_snappy.settle_duration)} to settle"),
         ],
         states: "Rest (lit), pressed (flipped). Hover, focus, disabled and the action phases keep the button's own looks.",
-        reduced_motion: "The light still flips; the button does not sink, and the light comes back with a 100 ms cross-fade.",
+        reduced_motion: "The light still flips and the button does not sink. macOS: the light comes back with a 100 ms cross-fade. Web: the shadows fade back over duration-fast (150 ms) and the gradient returns at once.",
         native: "macOS: the AppKit button hands its surface to the effect (APSKEffectSurfaceHost): it turns borderless, keeps its push-button size and draws its title in white over the effect's layers (a CAGradientLayer fill with 1 and 2 point edge layers, shadow layers with shadowPath for the contact shadow and the glow, an inner shadow from a clipped ring). A view that cannot hand over its surface gets the glow and contact shadow only.",
         where_it_runs: "macOS: Core Animation on the render server. Web: the sink is a compositor translate; the light flips in one frame and its shadows fade with one paint pass per frame on the main thread; the web lane measures that time on this page.",
         effect: UI::Effects::LitButton.new,
