@@ -1047,7 +1047,7 @@ function checkMarkPath(input) {
 function revertCheckMark(input) {
   const path = checkMarkPath(input);
   if (!path || prefersReducedMotion()) return;
-  stopCheckRevert(input);
+  cancelCheckAnimation(path);
   const from = Number.parseFloat(getComputedStyle(path).strokeDashoffset);
   const to = input.checked ? 0 : 1;
   // Nothing to move: the mark is already where the old value puts it.
@@ -1059,28 +1059,41 @@ function revertCheckMark(input) {
     easing,
     id: CHECK_REVERT_ANIMATION_ID,
   });
-  checkReverts.set(path, undraw);
+  checkReverts.set(path, { animation: undraw, to });
   const settle = () => {
-    if (checkReverts.get(path) !== undraw) return;
+    if (checkReverts.get(path)?.animation !== undraw) return;
     checkReverts.delete(path);
     path.style.removeProperty("transition");
   };
   undraw.finished.then(settle, settle);
 }
 
-// Stops a revert still playing (the person tapped again, or the box left
-// the error state) and carries the mark from the place it reached to the
-// value the box shows now, as the CSS draw does: `spring-smooth` over
-// `duration-base`. (Removing the revert would let the mark jump: the
-// browser starts no transition from a canceled animation's position.)
+// Cancels the mark's revert or redraw, leaving the place it reached for
+// the next animation to start from.
+function cancelCheckAnimation(path) {
+  const running = checkReverts.get(path);
+  if (!running) return;
+  getComputedStyle(path).strokeDashoffset;
+  checkReverts.delete(path);
+  running.animation.cancel();
+}
+
+// The box changed while its revert or redraw plays (the person tapped
+// again, or the box left the error state). When the mark is already
+// heading where the box now puts it, the animation keeps going (a press
+// that clears the error keeps the whole revert window). Otherwise the
+// mark is carried from the place it reached to the new value, as the CSS
+// draw does: `spring-smooth` over `duration-base`. (Removing the
+// animation would let the mark jump: the browser starts no transition
+// from a canceled animation's position.)
 function stopCheckRevert(input) {
   const path = checkMarkPath(input);
-  const undraw = path ? checkReverts.get(path) : undefined;
-  if (!path || !undraw) return;
-  const from = Number.parseFloat(getComputedStyle(path).strokeDashoffset);
-  checkReverts.delete(path);
-  undraw.cancel();
+  const running = path ? checkReverts.get(path) : undefined;
+  if (!path || !running) return;
   const to = input.checked ? 0 : 1;
+  if (running.to === to) return;
+  const from = Number.parseFloat(getComputedStyle(path).strokeDashoffset);
+  cancelCheckAnimation(path);
   if (prefersReducedMotion() || Math.abs(from - to) < 0.001) {
     path.style.removeProperty("transition");
     return;
@@ -1091,9 +1104,9 @@ function stopCheckRevert(input) {
     easing,
     id: CHECK_REDRAW_ANIMATION_ID,
   });
-  checkReverts.set(path, draw);
+  checkReverts.set(path, { animation: draw, to });
   const settle = () => {
-    if (checkReverts.get(path) !== draw) return;
+    if (checkReverts.get(path)?.animation !== draw) return;
     checkReverts.delete(path);
     path.style.removeProperty("transition");
   };

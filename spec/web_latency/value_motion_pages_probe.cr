@@ -300,17 +300,27 @@ module WebLatencyProbe
       evaluate(%(document.querySelector(#{share.to_json}).dataset.failAfter = "5000"))
       tap(share)
       sleep(50.milliseconds)
-      checks["tapping_during_a_revert_draws_from_where_the_mark_is"] = evaluate_bool(<<-JS)
+      base_ms = motion_token("durationBase")
+      redraw_starts_mid_way = evaluate_bool(<<-JS)
         (() => {
           const input = document.querySelector(#{share.to_json});
           const path = input.parentElement.querySelector("svg path");
           const animations = path.getAnimations();
-          const offset = parseFloat(getComputedStyle(path).strokeDashoffset);
-          return input.checked && !animations.some((a) => a.id === "ap-checkbox-revert") &&
-            animations.some((a) => a.id === "ap-checkbox-redraw" && a.playState === "running") && offset > 0.02 && offset < 0.98;
+          const redraw = animations.find((a) => a.id === "ap-checkbox-redraw" && a.playState === "running");
+          if (!input.checked || !redraw || animations.some((a) => a.id === "ap-checkbox-revert")) return false;
+          const start = parseFloat(redraw.effect.getKeyframes()[0].strokeDashoffset);
+          return start > 0.02 && start < 0.98 && Math.abs(redraw.effect.getTiming().duration - #{base_ms}) < 0.5;
         })()
         JS
-      sleep(600.milliseconds)
+      sleep(base_ms.milliseconds + 200.milliseconds)
+      redraw_ends_clean = evaluate_bool(<<-JS)
+        (() => {
+          const path = document.querySelector(#{share.to_json}).parentElement.querySelector("svg path");
+          return path.getAnimations().length === 0 && path.style.transition === "" &&
+            parseFloat(getComputedStyle(path).strokeDashoffset) < 0.001;
+        })()
+        JS
+      checks["tapping_during_a_revert_draws_from_where_the_mark_is"] = redraw_starts_mid_way && redraw_ends_clean
       @result.value_motion_readings["late_revert"] = late
       @result.value_motion_readings["early_revert"] = early
       long_frames = evaluate_as(Int32, "__valueLane.loaf")
