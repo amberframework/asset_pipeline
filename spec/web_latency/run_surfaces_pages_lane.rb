@@ -10,13 +10,16 @@
 require_relative "run_web_latency_lane"
 
 class RunSurfacesPagesLane < RunWebLatencyLane
+  # The surfaces lane runs only its own probe; the control lane's overlay
+  # pages are judged there.
+  def extra_probes
+    []
+  end
+
   private
 
-  def build_probe
-    output = File.join(REPO_ROOT, "build/web-latency/surfaces_pages_probe")
-    FileUtils.mkdir_p(File.dirname(output))
-    run!(@crystal, "build", File.join(LANE_DIR, "surfaces_pages_probe.cr"), "-o", output)
-    output
+  def build_probe(name = "surfaces_pages_probe")
+    super(name)
   end
 
   def thresholds_path

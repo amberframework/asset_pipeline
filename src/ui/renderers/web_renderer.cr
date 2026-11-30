@@ -526,8 +526,10 @@ module UI
       end
 
       # The check mark on the 24-unit icon grid, drawn by stroke-dashoffset
-      # over its normalized length of 1.
-      CHECK_MARK_PATH = %(<path pathLength="1" d="M6 12.5l4 4L18 8"/>)
+      # over its normalized length of 1. `data-ap-icon-draw` makes the stroke
+      # an owner of a reduced-motion form in the base layer, so under Reduce
+      # Motion its 100 ms cross-fade (ap-controls.css) runs in full.
+      CHECK_MARK_PATH = %(<path data-ap-icon-draw="" pathLength="1" d="M6 12.5l4 4L18 8"/>)
 
       # Adds *el* to the element being built, or makes it the root.
       private def push_container(el : Components::Elements::HTMLElement) : Nil

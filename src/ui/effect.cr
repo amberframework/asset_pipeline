@@ -78,6 +78,10 @@ module UI
       Stop
       # The motion keeps running because it carries meaning (a spinner).
       Continue
+      # The effect has no motion (a pointer shape), so Reduce Motion changes
+      # nothing. It neither keeps the element's motion running nor stops it:
+      # the element follows its other effects and the base layer.
+      Unchanged
     end
 
     # The control state a native effect is sent (design guide, section 1.1).

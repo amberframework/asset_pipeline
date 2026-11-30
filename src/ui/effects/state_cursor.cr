@@ -80,8 +80,9 @@ module UI
       end
 
       def reduced_motion_form : UI::Effect::ReducedMotionForm
-        # A pointer shape has no motion; it changes at once either way.
-        UI::Effect::ReducedMotionForm::Continue
+        # A pointer shape has no motion; it changes at once either way, and
+        # the control's own motion follows Reduce Motion as usual.
+        UI::Effect::ReducedMotionForm::Unchanged
       end
 
       def linux_fallback : UI::Effect::LinuxFallback

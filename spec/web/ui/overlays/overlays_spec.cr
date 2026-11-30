@@ -256,7 +256,7 @@ describe UI::Sheet do
     OverlaysSpecSupport.render(sheet).should contain(%( hidden=""))
     sheet.is_presented = true
     html = OverlaysSpecSupport.render(sheet)
-    html.should contain(%(class="ap-sheet" data-component="sheet" role="dialog" aria-modal="true"))
+    html.should contain(%(class="ap-sheet" data-component="sheet" data-ap-effect="sheet" role="dialog" aria-modal="true"))
     html.should_not contain(%( hidden=""))
   end
 

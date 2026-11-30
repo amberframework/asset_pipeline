@@ -236,5 +236,34 @@ final class ControlShapeEffectsTests: XCTestCase {
         XCTAssertGreaterThan(lit.glow.shadowOffset.height * (yDown ? 1 : -1), 0, "the glow falls downward on screen")
         lit.detach()
     }
+    /// Attaches the lit button first, then sizes the view the way a stack
+    /// does after mounting, and returns the fill and the bezel frames.
+    private func litFillAfterLateFrame(withActionParts: Bool) -> (fill: CGRect, button: CGRect) {
+        let (view, state) = APSKAppKitButtonFactory.make(label: "Get started", overrides: ButtonOverrides(), actionToken: 0)
+        if withActionParts {
+            state.actionPhase.runsActions = true
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        view.wantsLayer = true
+        let lit = APSKLitButton(color: nil, cornerRadius: 10, timing: litTiming())
+        lit.attach(to: view.layer!)
+        let size = view.intrinsicContentSize
+        view.frame = NSRect(x: 0, y: 0, width: size.width + 40, height: size.height)
+        view.layoutSubtreeIfNeeded()
+        let frames = (fill: lit.fill.frame, button: view.button.frame)
+        lit.detach()
+        return frames
+    }
+
+    func testFillFollowsAButtonWithNoActionWhenItsFrameArrivesAfterAttach() {
+        let frames = litFillAfterLateFrame(withActionParts: false)
+        XCTAssertNotEqual(frames.button.width, 0)
+        XCTAssertEqual(frames.fill, frames.button, "no-action button: fill \(frames.fill) vs button \(frames.button)")
+    }
+
+    func testFillFollowsAButtonWithActionPartsWhenItsFrameArrivesAfterAttach() {
+        let frames = litFillAfterLateFrame(withActionParts: true)
+        XCTAssertEqual(frames.fill, frames.button, "action button: fill \(frames.fill) vs button \(frames.button)")
+    }
     #endif
 }

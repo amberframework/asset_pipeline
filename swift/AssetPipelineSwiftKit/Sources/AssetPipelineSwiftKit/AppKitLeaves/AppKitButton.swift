@@ -191,6 +191,9 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
         super.layout()
         let size = button.intrinsicContentSize
         button.frame = NSRect(x: 0, y: 0, width: bounds.width, height: size.height)
+        // The bezel moved: an effect drawing the surface follows it, whether
+        // or not this button has made its action parts.
+        defer { onEffectSurfaceChange?() }
         guard look.hasParts else { return }
         let spinnerSize: CGFloat = 16
         look.spinner.frame = NSRect(x: (bounds.width - spinnerSize) / 2, y: (size.height - spinnerSize) / 2,
@@ -205,7 +208,6 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
             let error = look.errorLine.intrinsicContentSize
             look.errorLine.frame = NSRect(x: 0, y: size.height + 4, width: max(bounds.width, error.width), height: error.height)
         }
-        onEffectSurfaceChange?()
     }
 
     // MARK: - APSKEffectSurfaceHost

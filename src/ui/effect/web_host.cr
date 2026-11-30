@@ -10,15 +10,23 @@ module UI
     # calls this once per view, last in `apply_common_styles`.
     module WebHost
       # Writes the effects of *view* onto *element*. Names an element already
-      # carries in `data-ap-effect` stay first; a name is written once. When
-      # every effect on the view keeps running under Reduce Motion
-      # (`ReducedMotionForm::Continue`, a spinner), the element is marked
-      # `data-ap-reduced-motion="continue"`, so the base layer leaves its
-      # animation running; any other effect runs once, in 100 ms.
+      # carries in `data-ap-effect` stay first; a name is written once. The
+      # element is marked `data-ap-reduced-motion="continue"`, so the base
+      # layer leaves its animation running, only when every effect name it
+      # carries keeps running under Reduce Motion
+      # (`ReducedMotionForm::Continue`, a spinner). That counts the names the
+      # renderer wrote for the element's own motion (a toast, a sheet) as
+      # well as the view's effects; a name not marked "continue" runs once,
+      # in 100 ms. An effect with no motion (`Unchanged`, a pointer shape)
+      # neither marks the element nor clears the mark; it is written after
+      # the view's other effects, so it never hides them.
       def self.apply_effects(element : Components::Elements::HTMLElement, view : UI::View) : Nil
         return unless view.has_effects?
-        check_pseudo_elements(view.list_of_effects)
-        view.each_effect { |effect| apply_effect(element, effect) }
+        list_of_effects = view.list_of_effects
+        check_pseudo_elements(list_of_effects)
+        list_of_still_effects, list_of_moving_effects = list_of_effects.partition(&.reduced_motion_form.unchanged?)
+        list_of_moving_effects.each { |effect| apply_effect(element, effect) }
+        list_of_still_effects.each { |effect| apply_effect(element, effect) }
       end
 
       # Raises `UI::Effect::ConflictingWebEffectsError` when the effects one
@@ -51,13 +59,16 @@ module UI
       # Writes one *effect* onto *element*. A view drawn from several
       # elements (a status dot beside its label) uses it to put an effect on
       # the element it belongs to. The element keeps
-      # `data-ap-reduced-motion="continue"` only while every effect written on
-      # it keeps running under Reduce Motion.
+      # `data-ap-reduced-motion="continue"` only while every effect name on it
+      # (the renderer's and the effects') keeps running under Reduce Motion;
+      # an `Unchanged` effect leaves the mark as it was, so write it last.
       def self.apply_effect(element : Components::Elements::HTMLElement, effect : UI::Effect) : Nil
         attributes = effect.web_attributes
         list_of_effect_names = (element["data-ap-effect"] || "").split(' ', remove_empty: true)
-        every_earlier_effect_keeps_running = list_of_effect_names.empty? || element["data-ap-reduced-motion"] == "continue"
-        keeps_running_under_reduced_motion = every_earlier_effect_keeps_running && effect.reduced_motion_form.continue?
+        form = effect.reduced_motion_form
+        was_marked_continue = element["data-ap-reduced-motion"] == "continue"
+        every_earlier_effect_keeps_running = list_of_effect_names.empty? || was_marked_continue
+        keeps_running_under_reduced_motion = form.unchanged? ? was_marked_continue : every_earlier_effect_keeps_running && form.continue?
         list_of_effect_names << attributes.effect_name unless list_of_effect_names.includes?(attributes.effect_name)
         attributes.list_of_custom_properties.each do |custom_property|
           element.add_style(custom_property.to_css)

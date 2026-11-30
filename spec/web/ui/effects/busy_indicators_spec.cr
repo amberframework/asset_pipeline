@@ -323,6 +323,16 @@ describe "ap-controls.js core effects" do
     end
   end
 
+  # A dot ring used as an effect on any view gets its dots from the script,
+  # not the renderer; each needs its own Reduce Motion mark to keep turning.
+  it "marks the dots the dot-ring effect adds to keep turning under Reduce Motion" do
+    javascript = BusyIndicatorsWebSpec::CONTROLS_JS
+    start = javascript.index("registerEffect(\"dot-ring\", {") || raise "ap-controls.js registers no dot-ring effect"
+    attach = javascript[start, javascript.index!("detach(el)", start) - start]
+    attach.should contain(%(document.createElement("span")))
+    attach.should contain(%(dot.dataset.apReducedMotion = "continue";))
+  end
+
   it "reads the loop tokens with the rest of the motion tokens" do
     {"--ap-motion-loop-spin", "--ap-motion-loop-shimmer", "--ap-motion-loop-pulse", "--ap-motion-loop-flow", "--ap-motion-marquee-pace"}.each do |token|
       BusyIndicatorsWebSpec::CONTROLS_JS.should contain(token)

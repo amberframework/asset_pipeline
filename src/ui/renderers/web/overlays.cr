@@ -167,6 +167,9 @@ module UI
         end
         bubble = Components::Elements::Span.new
         bubble.add_class("ap-tooltip")
+        # Names the bubble's own motion, so under Reduce Motion the base
+        # layer keeps its 100 ms cross-fade (ap-overlays.css).
+        bubble.set_attribute("data-ap-effect", "tooltip")
         bubble.set_attribute("role", "tooltip")
         bubble.set_attribute("data-ap-floating", "")
         bubble.add_style("position-area: #{placement_for(view.position)}")
@@ -316,6 +319,9 @@ module UI
         el = Components::Elements::Div.new
         el.add_class("ap-sheet")
         el.set_attribute("data-component", "sheet")
+        # Names the sheet's own motion, so under Reduce Motion the base layer
+        # keeps its 100 ms cross-fade (ap-overlays.css).
+        el.set_attribute("data-ap-effect", "sheet")
         el.set_attribute("role", "dialog")
         el.set_attribute("aria-modal", "true")
         if label = view.accessibility_label

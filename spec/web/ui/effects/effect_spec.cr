@@ -291,6 +291,23 @@ describe UI::Effect::WebHost do
     EffectSpecSupport.render_html(tinted).should_not contain("data-ap-reduced-motion")
   end
 
+  it "leaves the mark off for an effect with no motion, such as the state cursor" do
+    button = UI::Button.new("Go").with_effect(UI::Effects::StateCursor.new)
+    UI::Effects::StateCursor.new.reduced_motion_form.should eq(UI::Effect::ReducedMotionForm::Unchanged)
+    EffectSpecSupport.render_html(button).should_not contain("data-ap-reduced-motion")
+  end
+
+  it "keeps the mark when an effect with no motion joins a running one, in either order" do
+    {
+      UI::Label.new("Saving").with_effect(UI::Effects::StateCursor.new).with_effect(EffectSpecSupport::TurningSpinner.new),
+      UI::Label.new("Saving").with_effect(EffectSpecSupport::TurningSpinner.new).with_effect(UI::Effects::StateCursor.new),
+    }.each do |label|
+      html = EffectSpecSupport.render_html(label)
+      html.should contain(%(data-ap-reduced-motion="continue"))
+      html.should contain("state-cursor")
+    end
+  end
+
   it "reaches containers as well as controls" do
     stack = UI::VStack.new.with_effect(EffectSpecSupport::ScrollTint.new)
     stack << UI::Label.new("Inbox")

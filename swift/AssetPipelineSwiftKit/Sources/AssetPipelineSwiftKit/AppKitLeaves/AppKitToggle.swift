@@ -160,6 +160,8 @@ class APSKSwitchWell: NSView {
         setAccessibilityElement(false)
     }
 
+    /// The error mark, made and added (tint below the switch, ring above
+    /// it) on first use, drawn clear.
     private func madeErrorMark() -> (trackTint: APSKAppKitSwitchErrorPart, ring: APSKAppKitSwitchErrorPart) {
         if let errorMark { return errorMark }
         let mark = (trackTint: APSKAppKitSwitchErrorPart(.trackTint), ring: APSKAppKitSwitchErrorPart(.ring))

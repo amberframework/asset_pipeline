@@ -48,16 +48,24 @@ class RunWebLatencyLane
       result_path = File.join(@out_dir, "result.json")
       run!(probe, "--chrome", chrome, "--out", result_path)
       lifecycle = verdict(JSON.parse(File.read(result_path)), pin.fetch("version"))
-      # C6a: the disclosure, overlay and toast catalog pages.
-      overlay_probe = build_probe("overlay_pages_probe")
-      overlay_path = File.join(@out_dir, "overlays.json")
-      run!(overlay_probe, "--chrome", chrome, "--out", overlay_path)
-      overlays = verdict(JSON.parse(File.read(overlay_path)), pin.fetch("version"), "overlay_thresholds.yml", "overlays")
-      [lifecycle, overlays].max
+      extra_probes.reduce(lifecycle) do |worst, (probe_name, thresholds, label)|
+        extra_probe = build_probe(probe_name)
+        extra_path = File.join(@out_dir, "#{label}.json")
+        run!(extra_probe, "--chrome", chrome, "--out", extra_path)
+        [worst, verdict(JSON.parse(File.read(extra_path)), pin.fetch("version"), thresholds, label)].max
+      end
     end
   rescue LaneError => error
     warn "[web-latency] lane error: #{error.message}"
     2
+  end
+
+  # The probes this lane runs after its own, each as [probe name (a .cr file
+  # in the lane folder), thresholds file, label]. The control lane also runs
+  # C6a's disclosure, overlay and toast catalog pages; a subclass lane
+  # overrides this with its own list (often empty).
+  def extra_probes
+    [["overlay_pages_probe", "overlay_thresholds.yml", "overlays"]]
   end
 
   private

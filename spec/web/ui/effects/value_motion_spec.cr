@@ -130,7 +130,7 @@ describe "the checkbox whose mark draws itself (row 51)" do
     html = render(UI::Checkbox.new("Email me updates", true))
     html.should contain(%(<label data-ap-checkbox=""))
     html.should contain(%(<span data-ap-checkbox-box=""><input type="checkbox" data-ap-control="checkbox" checked="checked">))
-    html.should contain(%(<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path pathLength="1" d="M6 12.5l4 4L18 8"/></svg>))
+    html.should contain(%(<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path data-ap-icon-draw="" pathLength="1" d="M6 12.5l4 4L18 8"/></svg>))
     html.should contain("<span>Email me updates</span>")
   end
 

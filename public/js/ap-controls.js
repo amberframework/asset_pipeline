@@ -825,6 +825,10 @@ registerEffect("dot-ring", {
       const dot = document.createElement("span");
       dot.className = "ap-dot-ring__dot";
       dot.dataset.apGenerated = "";
+      // A spinner carries meaning, so each dot keeps turning under Reduce
+      // Motion (design guide 1.6); the base layer's mark covers only the
+      // element it is on, never its contents.
+      dot.dataset.apReducedMotion = "continue";
       dot.style.setProperty("--ap-dot-index", String(index));
       el.append(dot);
     }
