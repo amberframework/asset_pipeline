@@ -32,9 +32,9 @@
     # that meet it (plus `MARGIN`) are mounted, and rows more than one
     # screen of rows away are replaced by a placeholder of their last
     # height (a row holding the keyboard focus stays). The stack's
-    # `NativeView` children stay one per row, so `UI::MountedScreen` patches the mounted rows in place (inserting,
-    # removing and moving rows by key) and hands this mounter the newest
-    # views of the others.
+    # `NativeView` children stay one per row, so `UI::MountedScreen`
+    # patches the mounted rows in place (inserting, removing and moving
+    # rows by key) and hands this mounter the newest views of the others.
     #
     # Main thread only.
     class VisibleRows < UI::RowMounter
@@ -50,6 +50,9 @@
       # The measured height of the first row, the estimate for rows not yet
       # mounted.
       @row_height : Float64 = 1.0
+      # Whether `@row_height` was measured (a list mounted empty measures its
+      # first row when it mounts one).
+      @row_height_measured = false
       # Set by `stop!`: the mounter no longer mounts rows.
       getter? stopped = false
       # Set while the visible rect is being filled: mounting rows lays the
@@ -70,7 +73,7 @@
             @list_of_mounted[index] = true
             # One measured row stands for the height of every row not yet
             # mounted.
-            @row_height = Math.max(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!), 1.0) if index == 0
+            measure_row_height(native) if index == 0
             filled_height += @row_height + spacing
           else
             append(placeholder(@row_height))
@@ -154,9 +157,16 @@
         NativeView.new(ObjC.owned(LibVisibleRows.ap_row_placeholder_new(height), label: "NSView[row-placeholder]"))
       end
 
+      private def measure_row_height(native : NativeView) : Nil
+        @row_height = Math.max(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!), 1.0)
+        @row_height_measured = true
+      end
+
       private def mount_row(index : Int32) : Nil
         row_view = @list_of_views[index]? || return
-        swap(index, @renderer.render_subtree(row_view))
+        native = @renderer.render_subtree(row_view)
+        measure_row_height(native) unless @row_height_measured
+        swap(index, native)
         @list_of_mounted[index] = true
       end
 

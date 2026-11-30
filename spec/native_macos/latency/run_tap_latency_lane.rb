@@ -39,6 +39,12 @@ class RunTapLatencyLane
     "effect_added_p95_ms" => "main-thread time the effect adds per frame over press, p95 (ms)",
     "effect_frames_over_16ms" => "frames with more than 16 ms of main-thread work",
     "taps_analyzed" => "taps that reached the handler",
+    "error_visible_p95_ms" => "error color on the switch after the work, p95 (ms)",
+    "error_missing_taps" => "failed taps whose switch never showed the error color",
+    "revert_visible_p95_ms" => "knob started back after the work, p95 (ms)",
+    "revert_settled_p95_ms" => "knob settled after the work, p95 (ms)",
+    "revert_motion_min_ms" => "shortest knob slide (ms)",
+    "revert_missing_taps" => "failed taps whose knob never moved",
     "pressed_within_16ms_percent" => "pressed look committed within 16 ms of the click (% of taps)",
     "pressed_p95_ms" => "pressed look committed after the click, p95 (ms)",
     "pressed_missing_taps" => "taps whose pressed look never appeared",
@@ -214,6 +220,11 @@ class RunTapLatencyLane
       puts action_table(action_rows, summaries)
       puts
     end
+    revert_rows = rows.select { |name, row| summaries[name] && row.dig("probe", "scenario") == "toggle_failure" }
+    unless revert_rows.empty?
+      puts revert_table(revert_rows, summaries)
+      puts
+    end
     update_rows = rows.select { |name, _| summaries.dig(name, "view_on_glass_after_up_ms", "n").to_i > 0 }
     unless update_rows.empty?
       puts update_table(update_rows, summaries)
@@ -382,6 +393,25 @@ class RunTapLatencyLane
         "#{summary["busy_within_120ms_taps"]} of #{taps}", triple(summary["busy_after_up_dispatch_ms"]),
         triple(summary["result_after_work_ms"]), "#{summary["result_within_50ms_taps"]} of #{taps}",
         summary["work_starts"], summary["stall_count"],
+      ]
+      lines << "| #{cells.join(" | ")} |"
+    end
+    lines.join("\n")
+  end
+
+  # The toggle_failure row: the error color and the knob's slide back after
+  # the failed work, in ms from the end of the work (on glass), p50 / p95 /
+  # max.
+  def revert_table(rows, summaries)
+    header = ["Row (taps)", "Error color after the work", "Knob started back after the work", "Knob settled after the work",
+              "Knob slide", "No error color", "Knob never moved", "Main-thread stalls > 16 ms"]
+    lines = ["| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
+    rows.each do |name, row|
+      summary = summaries[name]
+      cells = [
+        "#{name}: #{row["description"]} (#{summary["taps"]})", triple(summary["error_visible_after_work_ms"]),
+        triple(summary["revert_visible_after_work_ms"]), triple(summary["revert_settled_after_work_ms"]),
+        triple(summary["revert_motion_ms"]), summary["error_missing_taps"], summary["revert_missing_taps"], summary["stall_count"],
       ]
       lines << "| #{cells.join(" | ")} |"
     end

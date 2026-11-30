@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Icon outline check</title>
+<!-- Lays out every icon of the shipped sprite through <use>, outline then
+     filled, on a fixed grid that icon_outline_check.rb crops cell by cell.
+     Each cell is 32 CSS px with the 24 px icon at offset 4 px. -->
+<link rel="stylesheet" href="/public/icons/ap-icons.css">
+<style>
+html,body{margin:0;background:#fff}
+#grid{position:relative}
+.ap-icon{position:absolute;--ap-icon-size:24px;color:#000;--ap-icon-accent:#000;--ap-icon-on-fill:#fff}
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<script>
+const COLUMNS = 16;
+fetch("/public/icons/ap-icons.svg").then((response) => response.text()).then((text) => {
+  const names = [...new DOMParser().parseFromString(text, "image/svg+xml").querySelectorAll("symbol")]
+    .map((symbol) => symbol.id.replace("ap-icon-", ""));
+  const grid = document.getElementById("grid");
+  const cells = names.flatMap((name) => [[name, false], [name, true]]);
+  cells.forEach(([name, filled], index) => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "ap-icon");
+    if (filled) svg.setAttribute("data-ap-icon-filled", "");
+    svg.style.left = `${(index % COLUMNS) * 32 + 4}px`;
+    svg.style.top = `${Math.floor(index / COLUMNS) * 32 + 4}px`;
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", `/public/icons/ap-icons.svg#ap-icon-${name}`);
+    svg.appendChild(use);
+    grid.appendChild(svg);
+  });
+  grid.style.height = `${Math.ceil(cells.length / COLUMNS) * 32}px`;
+});
+</script>
+</body>
+</html>

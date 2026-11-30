@@ -32,6 +32,17 @@
   viewport width** on AppKit and UIKit, so it never scrolled. Its content now
   keeps its own width and is at least the viewport's height (the marquee
   strip and `UI::ColumnView`).
+- **asset_pipeline ships its own icon set** (60 icons, replacing emoji
+  icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
+  a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`
+  adds the filled variant (`data-ap-icon-filled`) and stroke draw-in on the
+  motion tokens, with Reduce Motion handled. `UI::Icons::Generator`
+  (`crystal run scripts/regenerate_icons.cr`) turns the sprite into
+  `APSKIcons.swift`, Core Graphics paths for macOS and iOS drawn by
+  `APSKIconLayer`, and into the `UI::Icon::Glyph` enum, so
+  `UI::Icon.named(:typo)` fails the build. The catalog page is
+  `output/icons.html`; `scripts/icon_outline_check.rb` checks that web and
+  macOS edges agree within 1 pt, in y-up and flipped hosts. See `docs/web-design-system/icons.md`.
 - **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
   typed struct that declares where it runs (`runs_on :render_server` or
   `runs_on :main_thread`; the build fails without one) and draws itself on
