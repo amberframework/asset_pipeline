@@ -136,14 +136,31 @@
   --ap-shadow-floating: 0rem 1rem 2.625rem oklch(0.180 0.020 248.00 / 0.16);
   --ap-shadow-overlay: 0rem 1.5rem 5rem oklch(0.180 0.020 248.00 / 0.22);
 
-  /* motion */
+  /* motion — durations, holds and delays */
   --ap-motion-duration-instant: 80ms;
   --ap-motion-duration-fast: 150ms;
   --ap-motion-duration-base: 240ms;
   --ap-motion-duration-slow: 420ms;
-  --ap-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ap-motion-delay-busy: 80ms;
+  --ap-motion-hold-busy-min: 300ms;
+  --ap-motion-hold-success: 1000ms;
+  --ap-motion-stagger-step: 30ms;
+  --ap-motion-duration-reduced-motion: 100ms;
+  /* motion — curves (Apple Core Animation) */
+  --ap-motion-ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ap-motion-ease-out: cubic-bezier(0, 0, 0.58, 1);
+  --ap-motion-ease-in: cubic-bezier(0.42, 0, 1, 1);
   --ap-motion-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
-  --ap-motion-spring: linear(0, 0.35 25%, 1.08 70%, 1);
+  /* motion — springs as linear() plus the time to settle within 0.1 % */
+  --ap-motion-spring-smooth: linear(0, 0.079, 0.236, 0.403, 0.551, 0.671, 0.764, 0.833, 0.883, 0.919, 0.945, 0.962, 0.974, 0.983, 0.988, 0.992, 0.995, 0.997, 0.998, 0.998, 1);
+  --ap-motion-spring-smooth-duration: 735ms;
+  --ap-motion-spring-snappy: linear(0, 0.075, 0.234, 0.411, 0.574, 0.708, 0.811, 0.885, 0.935, 0.968, 0.987, 0.999, 1.004, 1.006, 1.006, 1.005, 1.004, 1.003, 1.002, 1.002, 1);
+  --ap-motion-spring-snappy-duration: 418ms;
+  --ap-motion-spring-interactive: linear(0, 0.075, 0.233, 0.410, 0.571, 0.704, 0.806, 0.880, 0.930, 0.963, 0.984, 0.996, 1.002, 1.004, 1.005, 1.005, 1.004, 1.003, 1.002, 1.002, 1);
+  --ap-motion-spring-interactive-duration: 209ms;
+  /* one-release alias: the hand-drawn --ap-motion-spring now plays spring-snappy */
+  --ap-motion-spring: var(--ap-motion-spring-snappy);
+  --ap-motion-spring-duration: var(--ap-motion-spring-snappy-duration);
 
   /* breakpoints — informational; actual breakpoints live in @media rules */
   --ap-bp-sm: 640px;
@@ -323,6 +340,19 @@
   --ap-color-danger-rgb: 255 114 100;
   --ap-color-info: oklch(0.720 0.120 235.00);
   --ap-color-info-rgb: 76 176 229;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ap-motion-duration-slow: 100ms;
+    --ap-motion-stagger-step: 0ms;
+    --ap-motion-spring-smooth: cubic-bezier(0.25, 0.1, 0.25, 1);
+    --ap-motion-spring-smooth-duration: 100ms;
+    --ap-motion-spring-snappy: cubic-bezier(0.25, 0.1, 0.25, 1);
+    --ap-motion-spring-snappy-duration: 100ms;
+    --ap-motion-spring-interactive: cubic-bezier(0.25, 0.1, 0.25, 1);
+    --ap-motion-spring-interactive-duration: 100ms;
+  }
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

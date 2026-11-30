@@ -13,6 +13,7 @@ require "./ui/menu_bar"
 require "./ui/status_bar"
 require "./ui/platform_visitor"
 require "./ui/theme"
+require "./ui/motion"
 require "./ui/notifications"
 require "./ui/renderers/web_renderer"
 

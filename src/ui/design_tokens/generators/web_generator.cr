@@ -18,6 +18,7 @@ module UI
     #   @media (prefers-color-scheme: dark) { :root { …dark tokens… } }
     #   [data-ap-theme="light"] { …light… }
     #   [data-ap-theme="dark"]  { …dark… }
+    #   @media (prefers-reduced-motion: reduce) { :root { …cross-fade springs… } }
     module WebGenerator
       extend self
 
@@ -33,6 +34,8 @@ module UI
           emit_data_theme(io, tokens, :light)
           io << "\n"
           emit_data_theme(io, tokens, :dark)
+          io << "\n"
+          emit_reduced_motion(io, tokens.motion)
           io << "\n"
           emit_supports_fallback(io, tokens)
         end
@@ -221,14 +224,51 @@ module UI
       end
 
       private def emit_motion_vars(io : IO, scale : MotionScale, indent : String) : Nil
-        io << "#{indent}/* motion */\n"
+        io << "#{indent}/* motion — durations, holds and delays */\n"
         io << "#{indent}--ap-motion-duration-instant: #{scale.duration_instant_ms}ms;\n"
         io << "#{indent}--ap-motion-duration-fast: #{scale.duration_fast_ms}ms;\n"
         io << "#{indent}--ap-motion-duration-base: #{scale.duration_base_ms}ms;\n"
         io << "#{indent}--ap-motion-duration-slow: #{scale.duration_slow_ms}ms;\n"
-        io << "#{indent}--ap-motion-ease-standard: #{scale.ease_standard};\n"
-        io << "#{indent}--ap-motion-ease-emphasized: #{scale.ease_emphasized};\n"
-        io << "#{indent}--ap-motion-spring: #{scale.spring};\n"
+        io << "#{indent}--ap-motion-delay-busy: #{scale.delay_busy_ms}ms;\n"
+        io << "#{indent}--ap-motion-hold-busy-min: #{scale.hold_busy_min_ms}ms;\n"
+        io << "#{indent}--ap-motion-hold-success: #{scale.hold_success_ms}ms;\n"
+        io << "#{indent}--ap-motion-stagger-step: #{scale.stagger_step_ms}ms;\n"
+        io << "#{indent}--ap-motion-duration-reduced-motion: #{scale.duration_reduced_motion_ms}ms;\n"
+        io << "#{indent}/* motion — curves (Apple Core Animation) */\n"
+        io << "#{indent}--ap-motion-ease-standard: #{scale.ease_standard.to_css};\n"
+        io << "#{indent}--ap-motion-ease-out: #{scale.ease_out.to_css};\n"
+        io << "#{indent}--ap-motion-ease-in: #{scale.ease_in.to_css};\n"
+        io << "#{indent}--ap-motion-ease-emphasized: #{scale.ease_emphasized.to_css};\n"
+        io << "#{indent}/* motion — springs as linear() plus the time to settle within 0.1 % */\n"
+        emit_spring_vars(io, "smooth", scale.spring_smooth, indent)
+        emit_spring_vars(io, "snappy", scale.spring_snappy, indent)
+        emit_spring_vars(io, "interactive", scale.spring_interactive, indent)
+        io << "#{indent}/* one-release alias: the hand-drawn --ap-motion-spring now plays spring-snappy */\n"
+        io << "#{indent}--ap-motion-spring: var(--ap-motion-spring-snappy);\n"
+        io << "#{indent}--ap-motion-spring-duration: var(--ap-motion-spring-snappy-duration);\n"
+      end
+
+      private def emit_spring_vars(io : IO, name : String, spring : Spring, indent : String) : Nil
+        io << "#{indent}--ap-motion-spring-#{name}: #{spring.css_linear};\n"
+        io << "#{indent}--ap-motion-spring-#{name}-duration: #{spring.settle_ms}ms;\n"
+      end
+
+      # Reduce Motion (spec section 1.6): every spring and the revert window
+      # become a short cross-fade, and staggered entrances arrive together.
+      # Deadlines, holds and the busy delay do not change, so the timers
+      # read the same tokens either way.
+      private def emit_reduced_motion(io : IO, scale : MotionScale) : Nil
+        crossfade = "#{scale.duration_reduced_motion_ms}ms"
+        io << "@media (prefers-reduced-motion: reduce) {\n"
+        io << "  :root {\n"
+        io << "    --ap-motion-duration-slow: #{crossfade};\n"
+        io << "    --ap-motion-stagger-step: 0ms;\n"
+        %w[smooth snappy interactive].each do |name|
+          io << "    --ap-motion-spring-#{name}: #{scale.ease_standard.to_css};\n"
+          io << "    --ap-motion-spring-#{name}-duration: #{crossfade};\n"
+        end
+        io << "  }\n"
+        io << "}\n"
       end
 
       private def emit_breakpoint_vars(io : IO, scale : Breakpoints, indent : String) : Nil

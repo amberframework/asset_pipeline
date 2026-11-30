@@ -1,4 +1,6 @@
 (() => {
+  // Loaded both as a classic script and through ap-controls.js: run once.
+  if (globalThis.AssetPipelineDesignSystem) return;
   const THEME_KEY = "ap-theme";
   const LEGACY_THEME_KEY = "amber-theme";
   const AMBER_PREFIX = "data-amber-";

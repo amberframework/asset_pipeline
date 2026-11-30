@@ -4,8 +4,12 @@ describe "Design-system runtime hook aliases" do
   runtime = File.read("public/js/design-system.js")
   compatibility_runtime = File.read("public/js/amber-design-system.js")
 
-  it "keeps the generic runtime file and compatibility runtime synchronized" do
-    runtime.should eq(compatibility_runtime)
+  it "keeps the compatibility runtime as a one-line re-export of ap-controls.js for one release" do
+    compatibility_runtime.should eq(%(export * from "./ap-controls.js"; export { default } from "./ap-controls.js";\n))
+  end
+
+  it "loads the generic runtime from the ap-controls.js module" do
+    File.read("public/js/ap-controls.js").should contain(%(import "./design-system.js";))
   end
 
   it "defines neutral data-ap hooks alongside current compatibility hooks" do

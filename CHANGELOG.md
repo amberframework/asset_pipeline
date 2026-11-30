@@ -30,6 +30,55 @@
   and a probe effect for specs. `UI::Effect::StructuralCheck` lists per-frame
   APIs in an effect folder for the performance gate. See
   `docs/web-design-system/effects.md`.
+- **Breaking (Crystal): `MotionScale` curves are typed and `spring` is
+  gone.** `ease_standard` and `ease_emphasized` are now
+  `UI::DesignTokens::CubicBezier`, not `String`; `MotionScale#spring` is
+  removed, and `Tokens#lookup("motion.spring")` returns nil. Migrate a brand
+  override from `ease_standard: "cubic-bezier(a, b, c, d)"` to
+  `ease_standard: UI::DesignTokens::CubicBezier.new(a, b, c, d)`, and read
+  a curve's CSS with `#to_css`; use `spring_snappy` (or `spring_smooth`,
+  `spring_interactive`) for the old spring.
+- **Motion tokens everywhere, from one source.** `UI::DesignTokens::MotionScale`
+  now holds the design guide's 16 motion tokens: four durations, the busy
+  delay, the busy and success holds, the stagger step, the Reduce Motion
+  cross-fade, four Apple Core Animation curves (`UI::DesignTokens::CubicBezier`)
+  and three springs in Apple's response and damping-fraction form
+  (`UI::DesignTokens::Spring`). `ease-standard` is now Core Animation's
+  default `cubic-bezier(0.25, 0.1, 0.25, 1)` (was Material's `(0.2, 0, 0, 1)`).
+  The web CSS gains every token, each spring as a `linear()` curve plus its
+  duration, and a `prefers-reduced-motion` block; the springs' `linear()`
+  math runs in Crystal and is checked against `scripts/spring_linear.rb`.
+  `--ap-motion-spring` is kept for one release as an alias of
+  `--ap-motion-spring-snappy`; the `MotionScale#spring` field is gone.
+  Swift: the package now compiles the motion tokens
+  (`Sources/AssetPipelineSwiftKit/Tokens/AssetPipelineMotion.swift`), with
+  each curve as `CAMediaTimingFunction` and `UnitCurve.bezier` and each
+  spring as SwiftUI `.spring(response:dampingFraction:)`, a
+  `CASpringAnimation` factory and UIKit `springDuration`/`bounce`. Parity
+  fix: `easeStandard` is `UnitCurve.bezier` with the CSS numbers, not
+  `UnitCurve.easeInOut`. Crystal: `UI::Motion` returns the tokens as
+  `Time::Span` values. See `docs/web-design-system/motion-tokens.md`.
+- **`public/js/ap-controls.js`, the control lifecycle runtime.** One ES
+  module, no build step: runs every `data-ap-control` with a
+  `data-ap-action` through pending, busy, success or error and back to rest
+  (with the revert of a value control), writes `data-ap-state`,
+  `aria-busy`, `aria-invalid` and `aria-describedby`, dispatches the `ap:*`
+  events, reads its timers from the motion tokens, keeps the effect
+  registry (`data-ap-effect`, `registerEffect`), and with
+  `<html data-ap-debug>` checks each transition against the timing
+  contract. It loads `design-system.js`. **Breaking:**
+  `public/js/amber-design-system.js` is now a one-line re-export of
+  `ap-controls.js` for one release; load it with `type="module"`.
+- **`make test-latency-web`, the web latency lane.** It drives the control
+  lifecycle catalog page (`docs/web-design-system/catalog/control-lifecycle.html`)
+  in Chrome for Testing 158.0.8127.36, pinned and hash-checked before every
+  run, over the repo's CDP harness, and gates first paint, busy, results,
+  holds, per-frame main-thread time, INP and Reduce Motion
+  (`spec/web_latency/thresholds.yml`). `make test-swift-motion` builds the
+  Swift package for the macOS and iOS Simulator slices.
+- `CDPProbes::DevTools` keeps CDP events instead of dropping them
+  (`take_events`, `wait_for_event`).
+
 - **A state change patches the screen instead of rebuilding it.**
   `UI::MountedScreen` keeps a screen mounted on the AppKit or UIKit renderer;
   `update(view)` matches the new `UI::View` tree against the mounted one by
