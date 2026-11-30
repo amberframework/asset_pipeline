@@ -484,8 +484,8 @@ static void post_mouse(NSEventType type) {
 // The warm-up click: an AppKit window takes the first click after it is
 // shown as activation only (an NSButton does not accept the first mouse), and
 // that first click pays the activation work. One click near the window's
-// top-left corner (4, 4), on whatever sits there and away from the measured
-// control, before the first measured tap, takes both; it is not marked, and
+// bottom-left corner (4, 4 in window coordinates), on a row's leading label
+// and away from the measured control, before the first measured tap, takes both; it is not marked, and
 // the event monitor skips it.
 static _Atomic int g_warming_up = 0;
 static void post_warm_up_click(void) {

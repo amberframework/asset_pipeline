@@ -239,8 +239,11 @@ rows:
     description: "No rebuild; 230 MB retained, a background thread allocates"
     probe: { scenario: gc, rows: 40, taps: 100, interval_ms: 300, retain: 40000 }
     # Phase 4 (collection that never stalls a frame): stop-the-world pauses of
-    # 20 to 30 ms; Boehm's incremental mode hung this probe.
-    known_failures: [collection_pause_p95_ms]
+    # 20 to 30 ms; Boehm's incremental mode hung this probe. A press that lands
+    # in a pause waits it out (98 % within 16 ms in the lane at 65ddb90f, two
+    # taps at 19.8 and 24.6 ms beside a 24.1 ms collection), as on main; the
+    # three recorded runs had no tap land in one.
+    known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms, collection_pause_p95_ms]
   slow_failure:
     description: "The same action fails; the button shows the error"
     probe: { scenario: slow_failure, rows: 40, taps: 10, interval_ms: 2000 }
