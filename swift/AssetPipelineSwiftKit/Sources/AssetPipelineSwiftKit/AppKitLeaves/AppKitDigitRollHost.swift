@@ -22,6 +22,16 @@ final class APSKDigitRollFieldHosting {
     var handlers: [UUID: () -> Void] = [:]
     var savedTextColor: NSColor?
     var observations: [NSKeyValueObservation] = []
+    /// The last style handed to the roll, and what it was built from. The
+    /// roll asks for the style on every text change; a label in a list
+    /// rolls on every tap, and resolving its color for the appearance each
+    /// time was a sixth of the roll's main-thread cost.
+    var lastStyle: APSKDigitRollTextStyle?
+    var lastStyleInputs: APSKDigitRollStyleInputs?
+    /// Set when the field moved or its appearance changed (the observers
+    /// below): the next style is built from all its inputs. A text change
+    /// alone checks only the font, color and alignment.
+    var styleNeedsRebuild = true
 
     func notify() {
         for handler in handlers.values { handler() }
@@ -38,6 +48,25 @@ final class APSKDigitRollObservationToken {
 
     deinit {
         release()
+    }
+}
+
+/// What a field's roll style is built from: the same inputs give the same
+/// style. The font and color compare by identity (a new object builds the
+/// style again), the appearance by name: a view hands out a new appearance
+/// object for the same look.
+struct APSKDigitRollStyleInputs: Equatable {
+    let font: ObjectIdentifier?
+    let color: ObjectIdentifier
+    let appearance: NSAppearance.Name
+    let bounds: NSRect
+    let alignment: NSTextAlignment
+    let direction: NSUserInterfaceLayoutDirection
+
+    /// These inputs with the field at `bounds`.
+    func with(bounds newBounds: NSRect) -> APSKDigitRollStyleInputs {
+        APSKDigitRollStyleInputs(font: font, color: color, appearance: appearance, bounds: newBounds,
+                                 alignment: alignment, direction: direction)
     }
 }
 
@@ -62,10 +91,41 @@ extension NSTextField: APSKDigitRollTextHost {
     public var digitRollText: String { stringValue }
 
     public func digitRollTextStyle() -> APSKDigitRollTextStyle {
+        let hosting = digitRollHosting
+        let color = hosting.savedTextColor ?? textColor ?? .labelColor
+        if !hosting.styleNeedsRebuild, let last = hosting.lastStyle, let inputs = hosting.lastStyleInputs,
+           inputs.font == self.font.map(ObjectIdentifier.init), inputs.color == ObjectIdentifier(color),
+           inputs.alignment == self.alignment {
+            return last
+        }
+        hosting.styleNeedsRebuild = false
+        let appearance = effectiveAppearance
+        let inputs = APSKDigitRollStyleInputs(
+            font: self.font.map(ObjectIdentifier.init), color: ObjectIdentifier(color),
+            appearance: appearance.name, bounds: bounds, alignment: self.alignment,
+            direction: userInterfaceLayoutDirection)
+        if let last = hosting.lastStyle, let lastInputs = hosting.lastStyleInputs {
+            if lastInputs == inputs { return last }
+            // Only the field's size changed (its text grew or shrank in a
+            // row): the color and font stand, only the text's box moves.
+            if lastInputs.with(bounds: inputs.bounds) == inputs {
+                var moved = last
+                moved.textRect = cell?.titleRect(forBounds: bounds) ?? bounds
+                hosting.lastStyle = moved
+                hosting.lastStyleInputs = inputs
+                return moved
+            }
+        }
+        let style = buildDigitRollTextStyle(color: color, appearance: appearance)
+        hosting.lastStyle = style
+        hosting.lastStyleInputs = inputs
+        return style
+    }
+
+    private func buildDigitRollTextStyle(color: NSColor, appearance: NSAppearance) -> APSKDigitRollTextStyle {
         let font = self.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let color = digitRollHosting.savedTextColor ?? textColor ?? .labelColor
-        var resolved = color.cgColor
-        effectiveAppearance.performAsCurrentDrawingAppearance {
+        var resolved = CGColor(gray: 0, alpha: 1)
+        appearance.performAsCurrentDrawingAppearance {
             resolved = color.cgColor
         }
         let rect = cell?.titleRect(forBounds: bounds) ?? bounds
@@ -95,8 +155,14 @@ extension NSTextField: APSKDigitRollTextHost {
         hosting.handlers[key] = handler
         if hosting.observations.isEmpty {
             hosting.observations = [
-                observe(\.frame, options: [.new]) { [weak hosting] _, _ in hosting?.notify() },
-                observe(\.effectiveAppearance, options: [.new]) { [weak hosting] _, _ in hosting?.notify() },
+                observe(\.frame, options: [.new]) { [weak hosting] _, _ in
+                    hosting?.styleNeedsRebuild = true
+                    hosting?.notify()
+                },
+                observe(\.effectiveAppearance, options: [.new]) { [weak hosting] _, _ in
+                    hosting?.styleNeedsRebuild = true
+                    hosting?.notify()
+                },
             ]
         }
         return APSKDigitRollObservationToken { [weak hosting] in

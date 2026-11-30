@@ -23,6 +23,9 @@ import Foundation
 
 final class APSKAppKitStepperView: NSView {
     static let spacing: CGFloat = 8
+    /// The value's font, made once for every stepper (a list mounts one
+    /// stepper per row).
+    static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
 
     let stepper = NSStepper(frame: .zero)
     let valueField = NSTextField(labelWithString: "")
@@ -49,7 +52,7 @@ final class APSKAppKitStepperView: NSView {
         stepper.target = self
         stepper.action = #selector(stepped(_:))
         stepper.translatesAutoresizingMaskIntoConstraints = true
-        valueField.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        valueField.font = Self.valueFont
         valueField.alignment = .center
         valueField.stringValue = format(value)
         valueField.translatesAutoresizingMaskIntoConstraints = true
@@ -92,7 +95,28 @@ final class APSKAppKitStepperView: NSView {
         decimals == 0 ? String(Int(value.rounded())) : String(format: "%.\(decimals)f", value)
     }
 
-    private var valueWidth: CGFloat {
+    /// The stepper's own size. On macOS 26 `NSStepper` answers
+    /// `intrinsicContentSize` through a SwiftUI view graph, about half a
+    /// millisecond a call, and the row asks on every sizing and layout pass:
+    /// a screen of steppers spent most of its first mount there. The size
+    /// depends only on the control size, so it is asked once per control
+    /// size for the whole app (main thread only, as all AppKit).
+    private lazy var stepperSize: NSSize = Self.stepperSize(for: stepper)
+
+    private static var stepperSizes: [NSControl.ControlSize: NSSize] = [:]
+
+    private static func stepperSize(for stepper: NSStepper) -> NSSize {
+        if let known = stepperSizes[stepper.controlSize] { return known }
+        let measured = stepper.intrinsicContentSize
+        stepperSizes[stepper.controlSize] = measured
+        return measured
+    }
+
+    /// The value's width, measured once: the minimum, maximum and font are
+    /// set in `init` and never change.
+    private lazy var valueWidth: CGFloat = measureValueWidth()
+
+    private func measureValueWidth() -> CGFloat {
         let font = valueField.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let widest = [stepper.minValue, stepper.maxValue].map { format($0) }.max { $0.count < $1.count } ?? ""
         let sample = String(repeating: "0", count: widest.count)
@@ -101,7 +125,6 @@ final class APSKAppKitStepperView: NSView {
     }
 
     private var rowSize: NSSize {
-        let stepperSize = stepper.intrinsicContentSize
         let valueHeight = valueField.intrinsicContentSize.height
         var width = valueWidth + Self.spacing + stepperSize.width
         var height = max(stepperSize.height, valueHeight)
@@ -127,7 +150,6 @@ final class APSKAppKitStepperView: NSView {
         let valueHeight = valueField.intrinsicContentSize.height
         valueField.frame = NSRect(x: x, y: (row.height - valueHeight) / 2, width: valueWidth, height: valueHeight)
         x += valueWidth + Self.spacing
-        let stepperSize = stepper.intrinsicContentSize
         stepper.frame = NSRect(x: x, y: (row.height - stepperSize.height) / 2, width: stepperSize.width, height: stepperSize.height)
     }
 

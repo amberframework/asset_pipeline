@@ -149,6 +149,37 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(Double(move.stiffness), AssetPipelineMotion.springSnappy.stiffness, accuracy: 0.001)
     }
 
+    func testTheLeavingCharacterMovesFromItsPlaceOut() throws {
+        let layer = rollLayer("4")
+        layer.roll(to: "5", upward: true, side: 0, reduceMotion: false)
+        let leaving = try XCTUnwrap((layer.sublayers ?? []).first { ($0 as? CAShapeLayer)?.opacity == 0 })
+        let move = try XCTUnwrap(leaving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+        let to = try XCTUnwrap(move.toValue as? NSValue).caTransform3DValue
+        XCTAssertTrue(CATransform3DIsIdentity(from), "the 4 leaves from where it stood")
+        XCTAssertFalse(CATransform3DIsIdentity(to), "and ends out of the line")
+        XCTAssertEqual(move.duration, AssetPipelineMotion.springSnappy.settleDuration, accuracy: 0.0001)
+    }
+
+    func testRepeatedRollsReuseTheSpringButNotTheAnimation() throws {
+        let layer = rollLayer("1")
+        layer.roll(to: "2", upward: true, side: 0, reduceMotion: false)
+        let first = try XCTUnwrap(animatedCharacters(layer).first?.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        layer.roll(to: "3", upward: true, side: 0, reduceMotion: false)
+        let arriving = try XCTUnwrap((layer.sublayers ?? []).last { ($0 as? CAShapeLayer)?.opacity == 1 })
+        let second = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        XCTAssertEqual(Double(second.damping), AssetPipelineMotion.springSnappy.damping, accuracy: 0.001)
+        XCTAssertEqual(Double(second.mass), 1, accuracy: 0.0001)
+        XCTAssertEqual(second.duration, first.duration, accuracy: 0.0001)
+        XCTAssertFalse(first === second, "each move is its own copy of the spring")
+    }
+
+    func testNumbersReadOnlyAsciiDigitsADotAndALeadingMinus() {
+        XCTAssertEqual(APSKDigitRollEffect.number(in: "Row 3 · item 21"), 321)
+        XCTAssertEqual(APSKDigitRollEffect.number(in: "-$1,045.50"), -1045.5)
+        XCTAssertNil(APSKDigitRollEffect.number(in: "Taps"))
+    }
+
     func testARollUpArrivesFromBelowAndARollDownFromAbove() throws {
         for upward in [true, false] {
             let layer = rollLayer("4")
@@ -268,6 +299,52 @@ final class ValueMotionTests: XCTestCase {
         checkbox.layoutSubtreeIfNeeded()
         XCTAssertEqual(checkbox.focusRingMaskBounds.width, APSKDrawnCheckbox.boxSide, accuracy: 0.01)
         XCTAssertEqual(checkbox.boxLayer.frame.width, APSKDrawnCheckbox.boxSide, accuracy: 0.01)
+    }
+
+    func testStepperRowsShareOneMeasureOfTheStepper() throws {
+        let first = APSKAppKitStepperFactory.make(label: "Guests", value: 9, minimum: 0, maximum: 99,
+                                                  overrides: StepperOverrides(), actionToken: 0)
+        let second = APSKAppKitStepperFactory.make(label: "Guests", value: 42, minimum: 0, maximum: 99,
+                                                   overrides: StepperOverrides(), actionToken: 0)
+        XCTAssertEqual(first.intrinsicContentSize, second.intrinsicContentSize)
+        first.frame = NSRect(origin: .zero, size: first.intrinsicContentSize)
+        first.layoutSubtreeIfNeeded()
+        XCTAssertEqual(first.stepper.frame.size, first.stepper.intrinsicContentSize, "the shared measure is the stepper's own size")
+        XCTAssertLessThanOrEqual(first.stepper.frame.maxX, first.bounds.maxX + 0.5)
+        XCTAssertGreaterThan(first.valueField.frame.width, 0)
+    }
+
+    func testARollingLabelPicksUpANewFontWithItsNextText() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "12", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 24)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("13")
+        let bigger = NSFont.systemFont(ofSize: 20)
+        field.font = bigger
+        state.apskSetText("14")
+        XCTAssertEqual(CTFontGetSize(roll.textStyle.font), 20, accuracy: 0.01)
+        XCTAssertEqual(roll.text, "14")
+    }
+
+    func testCharactersThatLeftAreReusedNotPiledUp() throws {
+        let layer = rollLayer("10")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView?.wantsLayer = true
+        window.contentView?.layer?.addSublayer(layer)
+        for value in 11...16 {
+            layer.roll(to: String(value), upward: true, side: 0, reduceMotion: false)
+            CATransaction.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(AssetPipelineMotion.springSnappy.settleDuration + 0.1))
+        }
+        XCTAssertEqual(layer.text, "16")
+        let shown = (layer.sublayers ?? []).filter { !$0.isHidden }
+        XCTAssertEqual(shown.count, 2, "only the two characters of 16 are showing")
+        XCTAssertLessThanOrEqual((layer.sublayers ?? []).count, 2 + APSKDigitRollLayer.spareLimit)
+        XCTAssertEqual(layer.characterFrames.map { $0.0 }, ["1", "6"])
     }
 
     func testTheStepperRollsTheWayTheArrowPoints() throws {
