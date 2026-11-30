@@ -103,11 +103,23 @@ module OverlayPagesProbe
         return settled[0] - moved[0] + (samples[1] ? samples[1][0] - samples[0][0] : 16.7);
       }
 
-      function inside(el) {
+      // Where an open overlay sits: fully inside the window, and beside its
+      // trigger (the gap between the two boxes at most BESIDE_PX on each axis),
+      // so an overlay that lands somewhere else in the window still fails.
+      const BESIDE_PX = 12;
+      function anchorOf(host) {
+        if (host.matches(".ap-tooltip-host")) return Array.from(host.children).find((c) => !c.hasAttribute("data-ap-floating")) || host;
+        return host.querySelector(".ap-menu-trigger");
+      }
+      function inside(el, anchor) {
         const r = el.getBoundingClientRect();
+        const a = anchor.getBoundingClientRect();
         const w = document.documentElement.clientWidth;
         const h = document.documentElement.clientHeight;
-        return { inside: r.left >= -0.5 && r.top >= -0.5 && r.right <= w + 0.5 && r.bottom <= h + 0.5 && r.width > 0 && r.height > 0,
+        const gapX = Math.max(0, r.left - a.right, a.left - r.right);
+        const gapY = Math.max(0, r.top - a.bottom, a.top - r.bottom);
+        const inWindow = r.left >= -0.5 && r.top >= -0.5 && r.right <= w + 0.5 && r.bottom <= h + 0.5 && r.width > 0 && r.height > 0;
+        return { inside: inWindow && gapX <= BESIDE_PX && gapY <= BESIDE_PX, in_window: inWindow, gap: [Math.round(gapX), Math.round(gapY)],
                  rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], viewport: [w, h] };
       }
 
@@ -135,7 +147,7 @@ module OverlayPagesProbe
           floating.showPopover();
         }
         await wait(700);
-        const result = inside(floating);
+        const result = inside(floating, anchorOf(host));
         if (host.matches(".ap-tooltip-host")) host.removeAttribute("data-visible"); else floating.hidePopover();
         if (saved === null) host.removeAttribute("style"); else host.setAttribute("style", saved);
         await wait(300);
@@ -154,7 +166,7 @@ module OverlayPagesProbe
           else document.getElementById(host.querySelector(".ap-menu-trigger").getAttribute("popovertarget")).showPopover();
           await wait(700);
           const floating = host.matches(".ap-tooltip-host") ? host.querySelector(":scope > .ap-tooltip") : document.getElementById(host.querySelector(".ap-menu-trigger").getAttribute("popovertarget"));
-          out.push({ ...inside(floating), corner: "stage", what: (host.textContent || "").trim().slice(0, 24) });
+          out.push({ ...inside(floating, anchorOf(host)), corner: "stage", what: (host.textContent || "").trim().slice(0, 24) });
           if (host.matches(".ap-tooltip-host")) host.removeAttribute("data-visible"); else floating.hidePopover();
           await wait(300);
         }
@@ -372,6 +384,9 @@ module OverlayPagesProbe
       include JSON::Serializable
 
       getter inside : Bool = false
+      getter? in_window : Bool = false
+      # Gap in px between the overlay and its trigger, [inline, block].
+      getter gap : Array(Int32) = [] of Int32
       getter rect : Array(Int32) = [] of Int32
       getter viewport : Array(Int32) = [] of Int32
       getter corner : String = ""
@@ -682,7 +697,7 @@ module OverlayPagesProbe
             placements = evaluate_as(Array(PageValues::Placement), "window.__c6a.placements()")
             samples += placements.size
             placements.reject(&.inside).each do |placement|
-              outside << "#{fallback ? "fallback" : "anchor"} #{width}x#{height} #{slug} #{placement.what} at #{placement.corner}: #{placement.rect} in #{placement.viewport}"
+              outside << "#{fallback ? "fallback" : "anchor"} #{width}x#{height} #{slug} #{placement.what} at #{placement.corner}: #{placement.rect} in #{placement.viewport}, #{placement.in_window? ? "in the window" : "outside the window"}, #{placement.gap} px from its trigger"
             end
           end
         end

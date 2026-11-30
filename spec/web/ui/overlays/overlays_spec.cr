@@ -295,6 +295,21 @@ describe "ap-overlays.css" do
     end
   end
 
+  # A position-area that pairs a physical keyword (bottom) with a logical
+  # one (span-inline-end) is invalid, computes to none, and leaves the menu
+  # in the window's corner instead of beside its trigger.
+  it "writes each position-area in one keyword family (all logical)" do
+    physical = {"top", "bottom", "left", "right", "center"}
+    list_of_position_areas = css.scan(/position-area:\s*([^;]+);/).map { |match| match[1].strip }
+    list_of_position_areas.should_not be_empty
+    list_of_position_areas.each do |position_area|
+      keywords = position_area.split
+      next if keywords == ["none"]
+      next if keywords.size == 1
+      keywords.none? { |keyword| physical.includes?(keyword.sub("span-", "")) }.should be_true
+    end
+  end
+
   it "has a Reduce Motion block for the moves" do
     css.should contain("@media (prefers-reduced-motion: reduce)")
     css.should contain("--ap-motion-duration-reduced-motion")

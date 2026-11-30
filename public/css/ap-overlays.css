@@ -328,7 +328,8 @@
 
 .ap-menu,
 .ap-popover[popover] {
-  position-area: bottom span-inline-end;
+  /* below the trigger, starting at its inline-start edge */
+  position-area: block-end span-inline-end;
   inset: auto;
   margin: 4px;
   overflow: auto;
