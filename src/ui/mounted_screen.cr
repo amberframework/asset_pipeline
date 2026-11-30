@@ -63,6 +63,7 @@
       ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome"}
       TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome"}
       TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change"}
+      ASYNC_IMAGE_PATCHED_INPUTS = {"url"}
       STACK_CHILDREN             = {"children"}
       SCROLL_CONTENT             = {"content"}
 
@@ -205,6 +206,8 @@
           patch_toggle(previous, native, view, summary)
         elsif view.is_a?(UI::TextField) && previous.is_a?(UI::TextField)
           patch_text_field(previous, native, view)
+        elsif view.is_a?(UI::AsyncImage) && previous.is_a?(UI::AsyncImage)
+          patch_async_image(previous, native, view, summary)
         else
           keep_if_unchanged(previous, view)
         end
@@ -404,6 +407,21 @@
         return previous_content.nil? if content.nil?
         return false unless previous_content && native.children.size == 1
         patch_in_place(previous_content, native.children[0], content, summary)
+      end
+
+      # A new URL loads into the mounted image view, which keeps showing the old
+      # image until the new one is decoded; a load still running for the old URL
+      # is canceled, so its image never lands after the new one.
+      private def patch_async_image(previous : UI::AsyncImage, native : NativeView, view : UI::AsyncImage, summary : PatchSummary) : Bool
+        return false unless view.native_inputs_match?(previous, except: ASYNC_IMAGE_PATCHED_INPUTS)
+        return keep_state(previous, view) if view.url == previous.url
+        return false if view.url.empty? || previous.url.empty?
+        view.adopt_native_state_from(previous)
+        {% if flag?(:macos) || flag?(:ios) %}
+          UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(native.handle.ptr!, view.url, view.load_priority.url_session_priority)
+        {% end %}
+        summary.count_patched_view
+        true
       end
 
       private def patch_label(previous : UI::Label, view : UI::Label, summary : PatchSummary) : Bool

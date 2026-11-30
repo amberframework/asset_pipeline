@@ -220,11 +220,15 @@ public enum APSKAsyncImageLoader {
     /// is not an image) leaves the view as it was.
     @discardableResult
     public static func load(_ url: URL, into imageView: APSKPlatformView, priority: Float) -> URLSessionDataTask {
+        (objc_getAssociatedObject(imageView, &currentTaskKey) as? URLSessionDataTask)?.cancel()
+        let loadToken = NSObject()
         let task = URLSession.shared.dataTask(with: url) { [weak imageView] data, response, _ in
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return }
             guard let data, let image = decodedImage(from: data) else { return }
             DispatchQueue.main.async {
-                guard let imageView else { return }
+                // Only the view's latest load sets its image: a patch that
+                // changed the URL started a newer one.
+                guard let imageView, isCurrentLoad(loadToken, of: imageView) else { return }
                 #if canImport(UIKit)
                 (imageView as? UIImageView)?.image = image
                 #else
@@ -232,9 +236,20 @@ public enum APSKAsyncImageLoader {
                 #endif
             }
         }
+        objc_setAssociatedObject(imageView, &currentTaskKey, task, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        objc_setAssociatedObject(imageView, &currentLoadKey, loadToken, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         task.priority = min(max(priority, 0), 1)
         task.resume()
         return task
+    }
+
+    /// The view's latest load (its task, to cancel, and a token that marks
+    /// it), so a load the view no longer wants leaves it alone.
+    private static var currentTaskKey: UInt8 = 0
+    private static var currentLoadKey: UInt8 = 0
+
+    static func isCurrentLoad(_ loadToken: NSObject, of imageView: APSKPlatformView) -> Bool {
+        objc_getAssociatedObject(imageView, &currentLoadKey) as? NSObject === loadToken
     }
 
     #if canImport(UIKit)
