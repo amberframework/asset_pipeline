@@ -208,6 +208,22 @@ final class OverlaysTests: XCTestCase {
         XCTAssertEqual(firedTokens.map(\.0), [13], "a timeout fires only on_dismiss")
     }
 
+    func testRapidRetogglesHideContentOnlyForTheLatestClose() throws {
+        let view = mountedAccordion(open: 0)
+        let content = try XCTUnwrap(view.clips[0].content)
+        let duration = AssetPipelineMotion.springSmooth.settleDuration
+        func spin(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        view.setOpenIndex(nil, animated: true)
+        spin(duration * 0.5)
+        view.setOpenIndex(0, animated: true)
+        view.setOpenIndex(nil, animated: true)
+        // Past the first close's hide time, inside the second close's spring.
+        spin(duration * 0.5 + 0.12)
+        XCTAssertFalse(content.isHidden, "the first close's hide is stale and does nothing")
+        spin(duration * 0.5)
+        XCTAssertTrue(content.isHidden, "the latest close hides it when its spring ends")
+    }
+
     func testCountdownNeverRestartsAfterTheToastLeft() {
         var scheduled: [(TimeInterval, DispatchWorkItem)] = []
         let countdown = APSKToastCountdown(total: 4, clock: { 0 }, schedule: { scheduled.append(($0, $1)) }) {}

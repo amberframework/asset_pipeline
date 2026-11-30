@@ -119,6 +119,9 @@ final class APSKAccordionClip: NSView {
 /// The accordion view: headers and clips stacked top to bottom.
 final class APSKAppKitAccordionView: NSView {
     private(set) var openIndex: Int?
+    /// Bumped on every open-index change; a delayed hide runs only for the
+    /// change that scheduled it.
+    private(set) var toggleGeneration = 0
     let headers: [APSKAccordionHeader]
     let clips: [APSKAccordionClip]
     let openChangeToken: UInt64
@@ -221,6 +224,8 @@ final class APSKAppKitAccordionView: NSView {
     func setOpenIndex(_ next: Int?, animated: Bool) {
         guard next != openIndex else { return }
         let closing = openIndex
+        toggleGeneration += 1
+        let generation = toggleGeneration
         let motion = APSKOverlayMotion.accordion(reduceMotion: isReduceMotionOn)
         var move = APSKLayerGeometryMove()
         let layers = (headers as [NSView] + clips as [NSView]).compactMap(\.layer)
@@ -257,7 +262,7 @@ final class APSKAppKitAccordionView: NSView {
         // leaves the accessibility tree.
         guard let closing else { return }
         let hide = { [weak self] in
-            guard let self, self.openIndex != closing else { return }
+            guard let self, self.toggleGeneration == generation, self.openIndex != closing else { return }
             self.clips[closing].content?.isHidden = true
         }
         if animated {

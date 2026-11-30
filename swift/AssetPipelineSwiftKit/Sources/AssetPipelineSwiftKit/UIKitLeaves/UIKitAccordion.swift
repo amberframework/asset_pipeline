@@ -92,6 +92,9 @@ final class APSKUIKitAccordionClip: UIView {
 
 final class APSKUIKitAccordionView: UIView {
     private(set) var openIndex: Int?
+    /// Bumped on every open-index change; a delayed hide runs only for the
+    /// change that scheduled it.
+    private(set) var toggleGeneration = 0
     let headers: [APSKUIKitAccordionHeader]
     let clips: [APSKUIKitAccordionClip]
     let openChangeToken: UInt64
@@ -164,6 +167,8 @@ final class APSKUIKitAccordionView: UIView {
     func setOpenIndex(_ next: Int?, animated: Bool) {
         guard next != openIndex else { return }
         let closing = openIndex
+        toggleGeneration += 1
+        let generation = toggleGeneration
         let motion = APSKOverlayMotion.accordion(reduceMotion: isReduceMotionOn)
         var move = APSKLayerGeometryMove()
         if animated && motion.moves { move.record((headers as [UIView] + clips as [UIView]).map(\.layer)) }
@@ -189,7 +194,7 @@ final class APSKUIKitAccordionView: UIView {
         guard let closing else { return }
         let delay = animated ? motion.duration : 0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, self.openIndex != closing else { return }
+            guard let self, self.toggleGeneration == generation, self.openIndex != closing else { return }
             self.clips[closing].content?.isHidden = true
         }
     }

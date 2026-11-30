@@ -41,7 +41,6 @@ final class APSKAppKitPopoverTrigger: NSButton, NSPopoverDelegate {
         }
         popover.contentViewController = controller
         popover.behavior = .transient
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.delegate = self
     }
 
@@ -52,6 +51,8 @@ final class APSKAppKitPopoverTrigger: NSButton, NSPopoverDelegate {
     }
 
     func show() {
+        // Reduce Motion is read each time, so a change while the app runs applies.
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.show(relativeTo: bounds, of: self, preferredEdge: preferredEdge)
     }
 
