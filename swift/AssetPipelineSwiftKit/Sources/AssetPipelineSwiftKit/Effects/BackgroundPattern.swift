@@ -92,7 +92,7 @@ public final class APSKBackgroundPattern: APSKEffect {
             }
         case .stripes:
             // CSS `repeating-linear-gradient(45deg, ink 0 mark, transparent
-            // mark cell)`: bands running from top left to bottom right on
+            // mark cell)`: bands running from bottom left to top right on
             // screen, one every `cell` measured across them.
             let side = cell * 2.0.squareRoot()
             let size = CGSize(width: side, height: side)
@@ -102,14 +102,14 @@ public final class APSKBackgroundPattern: APSKEffect {
                 context.setLineCap(.butt)
                 for step in -2...2 {
                     let offset = 2.0.squareRoot() * (CGFloat(step) * cell + mark / 2)
-                    // Screen "down-right" is (1, 1) top-down and (1, -1)
+                    // Screen "up-right" is (1, -1) top-down and (1, 1)
                     // bottom-up.
                     if topDown {
-                        context.move(to: CGPoint(x: -side, y: -side - offset))
-                        context.addLine(to: CGPoint(x: 2 * side, y: 2 * side - offset))
-                    } else {
                         context.move(to: CGPoint(x: -side, y: 2 * side + offset))
                         context.addLine(to: CGPoint(x: 2 * side, y: -side + offset))
+                    } else {
+                        context.move(to: CGPoint(x: -side, y: -side - offset))
+                        context.addLine(to: CGPoint(x: 2 * side, y: 2 * side - offset))
                     }
                 }
                 context.strokePath()

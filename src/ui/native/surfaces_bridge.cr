@@ -65,7 +65,7 @@ require "../native/main_thread"
         @@crop_lock = Mutex.new
         @@list_of_crops = {} of String => AssetPipeline::Images::FaceCrop
 
-        # The crop found earlier for *image_source*, if any.
+        # The face-aware crop found earlier for *image_source*, if any.
         def self.cached_crop(image_source : String) : AssetPipeline::Images::FaceCrop?
           @@crop_lock.synchronize { @@list_of_crops[image_source]? }
         end
@@ -89,9 +89,12 @@ require "../native/main_thread"
           end
         end
 
-        # Decodes, detects (once per image) and crops. Runs on a worker.
+        # Decodes, detects (once per image) and crops. Runs on a worker. Only
+        # face-aware crops are kept: a center crop needs no detection, and
+        # keeping it would hide the face from a face-aware avatar of the same
+        # photo.
         def self.crop_off_main_thread(image_source : String, crop_mode : UI::Avatar::CropMode) : Void*?
-          known_crop = cached_crop(image_source)
+          known_crop = crop_mode.face_aware? ? cached_crop(image_source) : nil
           detect_faces = crop_mode.face_aware? && known_crop.nil?
           numbers = StaticArray(Float64, 6).new(0.0)
           decoded_image = Pointer(Void).null
@@ -103,7 +106,7 @@ require "../native/main_thread"
           end
           image_size = AssetPipeline::Images::FaceCrop::Size.new(numbers[0], numbers[1])
           crop = known_crop || crop_for(face_count, numbers, image_size, crop_mode)
-          remember(image_source, crop) if known_crop.nil?
+          remember(image_source, crop) if detect_faces
           square = crop.square
           LibSwiftKitSurfaces.apsk_avatar_crop(decoded_image, square.x, square.y, square.width)
         end

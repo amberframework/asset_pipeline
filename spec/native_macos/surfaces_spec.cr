@@ -151,6 +151,16 @@ require "../../src/ui"
         SurfacesSpec::Surfaces.apsk_avatar_detection_count.should eq(detections_after_first)
       end
 
+      it "keeps a center avatar of the same photo from hiding the face from a face-aware one" do
+        UI::Native::AvatarPhoto.clear_crops
+        centered = UI::AppKit::Renderer.new.render(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0, crop_mode: :center))
+        SurfacesSpec.drain_until { SurfacesSpec::Surfaces.apsk_avatar_shows_photo(centered.handle.ptr!) == 1 }.should be_true
+        UI::Native::AvatarPhoto.cached_crop(SurfacesSpec::PORTRAIT).should be_nil
+        face_aware = UI::AppKit::Renderer.new.render(UI::Avatar.new(SurfacesSpec::PORTRAIT, diameter: 40.0))
+        SurfacesSpec.drain_until { SurfacesSpec::Surfaces.apsk_avatar_shows_photo(face_aware.handle.ptr!) == 1 }.should be_true
+        (UI::Native::AvatarPhoto.cached_crop(SurfacesSpec::PORTRAIT) || fail "no crop was kept").from_face?.should be_true
+      end
+
       it "refuses to decode or detect on the main thread" do
         UI::MainThread.on_main_thread?.should be_true
         refused_before = SurfacesSpec::Surfaces.apsk_avatar_refused_on_main_count
