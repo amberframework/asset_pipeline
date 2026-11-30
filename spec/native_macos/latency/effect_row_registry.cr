@@ -18,6 +18,13 @@
 # TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view|
 #   view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle)
 # end
+# # A view of its own that each tap acts on, as the person would: the first
+# # row's mounted view goes to `drive` with the tap number (1, 2, ...), and
+# # `drive` returns the SwiftKit entry point's status (`EffectRow::DriveStatus`).
+# TapLatencyProbe::EffectRows.add_view 48, "accordion", motion: :state,
+#   drive: ->(view : Void*, tap : Int32) { LibSwiftKitOverlays.apsk_accordion_click_header(view, tap % 2) } do
+#   accordion
+# end
 # ```
 #
 # `run_tap_latency_lane.rb` asks the probe for the registered rows
@@ -27,8 +34,24 @@
 require "json"
 
 module TapLatencyProbe
+  # A `drive:` proc reached a mounted view of another kind than it acts on:
+  # the lane would measure nothing while staying green, so the probe stops.
+  class WrongViewDrivenError < Exception
+  end
+
   # One registered effect row.
   struct EffectRow
+    # What a `drive:` proc returns: the status of the SwiftKit entry point it
+    # calls (`APSKDriveStatus`).
+    enum DriveStatus
+      # The view was another kind; nothing happened.
+      WrongView = 0
+      # The view's state changed.
+      Drove = 1
+      # The view was the right kind, but the call changed nothing.
+      Unchanged = -1
+    end
+
     # How the effect moves; sets how long the row runs.
     enum Motion
       # Drawn once (a layout utility): 40 taps, which prove no regression.
@@ -127,7 +150,8 @@ module TapLatencyProbe
                    @over_tapped_control : Bool = false,
                    @style_builder : Proc(UI::View, Nil)? = nil,
                    @taps_added_view : Bool = false, @click_fractions : Tuple(Float64, Float64) = {0.5, 0.5},
-                   @toggle_style : UI::ToggleStyle? = nil)
+                   @toggle_style : UI::ToggleStyle? = nil,
+                   @view_driver : Proc(Void*, Int32, Int32)? = nil)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
       end
@@ -219,10 +243,31 @@ module TapLatencyProbe
       end
     end
 
+    # True when each tap also acts on the first row's added view (`drive:`).
+    def drives_added_view? : Bool
+      !@view_driver.nil?
+    end
+
+    # Acts on the first row's mounted added view (*native_view*) for tap
+    # number *tap_number*, inside the tap's main-thread turn, so the row
+    # measures the main-thread time the action adds. Returns true when the
+    # view's state changed; false when the call changed nothing, or for a
+    # row registered without `drive:`. Raises `WrongViewDrivenError` when
+    # the view is not the kind the driver acts on.
+    def drive_added_view(native_view : Void*, tap_number : Int32) : Bool
+      driver = @view_driver
+      return false unless driver
+      status = DriveStatus.from_value?(driver.call(native_view, tap_number))
+      if status.nil? || status.wrong_view?
+        raise WrongViewDrivenError.new("#{row_name}: tap #{tap_number} reached a mounted view of another kind than its drive: acts on")
+      end
+      status.drove?
+    end
+
     # What the lane runner reads for this row.
     def to_listing : Listing
       Listing.new(row_name, slug, target.to_s.underscore, motion.to_s.underscore, PROBE_SCENARIOS[scenario],
-        base_row_name, used_in_lists?, reacts_to_hover?, on_tapped_control?, taps_added_view?)
+        base_row_name, used_in_lists?, reacts_to_hover?, on_tapped_control?, taps_added_view?, drives_added_view?)
     end
 
     # One row as `PROBE_LIST_EFFECT_ROWS=1` prints it.
@@ -239,9 +284,10 @@ module TapLatencyProbe
       getter reacts_to_hover : Bool
       getter on_tapped_control : Bool
       getter taps_added_view : Bool
+      getter drives_added_view : Bool
 
       def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover, @on_tapped_control,
-                     @taps_added_view)
+                     @taps_added_view, @drives_added_view)
       end
     end
   end
@@ -305,7 +351,10 @@ module TapLatencyProbe
     # laid over the button the probe taps instead (a `UI::ZStack`), for a view
     # that must let clicks through to the control beneath it. With
     # `taps: true` the view is also the control the probe taps, at *click_at*
-    # (fractions of its width, odd and even taps).
+    # (fractions of its width, odd and even taps). With *drive*, each tap
+    # also acts on the first row's mounted view: *drive* gets the native view
+    # and the tap number and returns the status of the entry point it calls
+    # (`EffectRow::DriveStatus`).
     #
     # ```
     # TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch do
@@ -315,9 +364,11 @@ module TapLatencyProbe
     def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion,
                       scenario : EffectRow::Scenario = :press, lists : Bool = false,
                       over_tapped_control : Bool = false, taps : Bool = false,
-                      click_at : Tuple(Float64, Float64) = {0.5, 0.5}, &builder : -> UI::View) : EffectRow
+                      click_at : Tuple(Float64, Float64) = {0.5, 0.5},
+                      drive : Proc(Void*, Int32, Int32)? = nil, &builder : -> UI::View) : EffectRow
       register(EffectRow.new(number, slug, :added_view, motion, scenario, lists, false, view_builder: builder,
-        over_tapped_control: over_tapped_control, taps_added_view: taps, click_fractions: click_at))
+        over_tapped_control: over_tapped_control, taps_added_view: taps, click_fractions: click_at,
+        view_driver: drive))
     end
 
     # Registers a switch style: every toggle of the screen takes *style*,

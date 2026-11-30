@@ -1826,6 +1826,9 @@
       # default. Content insets 16pt leading/trailing, 12pt top/bottom.
       # -----------------------------------------------------------------
       def visit(view : UI::Popover)
+        if trigger_label = view.trigger_label
+          return emit_popover_trigger(view, trigger_label)
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_popover_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1892,23 +1895,134 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Snackbar -> UILabel (toast overlay)
+      # Wave C6a: Accordion -> one Swift view that owns the open section
+      # (AppKitLeaves/AppKitAccordion.swift, UIKitLeaves/UIKitAccordion.swift).
+      # A header click opens that section and closes the open one at once,
+      # moves on `spring-smooth` on the render server, and reports the new
+      # index through `on_open_change`.
       # -----------------------------------------------------------------
-      def visit(view : UI::Snackbar)
-        ptr = alloc_init("UILabel")
-
-        msg_str = LibObjCBridge.nsstring_from_cstr(view.message.to_unsafe)
-        LibObjCBridge.objc_send_id(ptr, sel("setText:"), msg_str)
-
-        if view.is_presented
-          LibObjCBridge.objc_send_bool(ptr, sel("setHidden:"), 0)
-        else
-          LibObjCBridge.objc_send_bool(ptr, sel("setHidden:"), 1)
+      def visit(view : UI::Accordion) : Nil
+        callback_ids = [] of UInt64
+        change_token = UI::CallbackRegistry.register_action_with_value do |value|
+          index = value < 0 ? nil : value.to_i
+          view.open_index = index
+          view.on_open_change.try &.call(index)
         end
+        callback_ids << change_token
+        sections = view.list_of_sections
+        emit_accordion(view, sections.map(&.title), sections.map(&.content), view.open_index,
+          change_token, 0_u64, callback_ids, "UIView[Accordion]")
+      end
 
+      # A standalone disclosure group is a one-section accordion that
+      # reports through `on_toggle`.
+      def visit(view : UI::DisclosureGroup) : Nil
+        callback_ids = [] of UInt64
+        toggle_token = UI::CallbackRegistry.register_action_with_value do |value|
+          is_expanded = value > 0
+          view.expanded = is_expanded
+          view.on_toggle.try &.call(is_expanded)
+        end
+        callback_ids << toggle_token
+        emit_accordion(view, [view.title], [view.content], view.expanded ? 0 : nil,
+          0_u64, toggle_token, callback_ids, "UIView[DisclosureGroup]")
+      end
+
+      private def emit_accordion(source_view : UI::View, titles : Array(String), contents : Array(Array(UI::View)), open_index : Int32?,
+                                 change_token : UInt64, toggle_token : UInt64, callback_ids : Array(UInt64),
+                                 label : String) : Nil
+        children = [] of NativeView
+        content_buffer = Pointer(Void*).malloc({contents.size, 1}.max)
+        contents.each_with_index do |list_of_views, index|
+          next if list_of_views.empty?
+          stack = UI::VStack.new(spacing: 6.0, alignment: UI::Alignment::Leading)
+          list_of_views.each { |child| stack << child }
+          if rendered = render_detached(stack)
+            children << rendered
+            content_buffer[index] = rendered.handle.ptr!
+          end
+        end
+        title_buffer = Pointer(UInt8*).malloc({titles.size, 1}.max)
+        titles.each_with_index { |title, index| title_buffer[index] = title.to_unsafe }
+        ptr = LibSwiftKitOverlays.apsk_make_accordion(title_buffer, content_buffer, titles.size.to_i32,
+          open_index || -1, change_token, toggle_token)
+        native = NativeView.new(ObjC.owned(ptr, label: label))
+        callback_ids.each { |id| native.track_callback_id(id) }
+        children.each { |child| native.add_child(child) }
+        apply_common_properties(ptr, source_view)
+        push_native(native)
+      end
+
+      # -----------------------------------------------------------------
+      # Wave C6a: ShareButton -> a Swift button with the shipped `share`
+      # icon. A click shows the system share picker from the button, which
+      # gets `title` as its sheet title; a picked service shows
+      # `shared_label` for `hold-success`.
+      # -----------------------------------------------------------------
+      def visit(view : UI::ShareButton) : Nil
+        title = view.title
+        text = view.text
+        ptr = LibSwiftKitOverlays.apsk_make_share_button(view.label.to_unsafe, view.shared_label.to_unsafe,
+          view.url.to_unsafe, title ? title.to_unsafe : Pointer(UInt8).null, text ? text.to_unsafe : Pointer(UInt8).null)
         apply_common_properties(ptr, view)
+        push_native(NativeView.new(ObjC.owned(ptr, label: "UIView[ShareButton]")))
+      end
 
-        emit(ptr, "UILabel[snackbar]")
+      # -----------------------------------------------------------------
+      # Wave C6a: Snackbar -> a Swift toast: inverse surface, message,
+      # optional action, an X close button with a 44-point hit area. It
+      # enters on `spring-snappy`, leaves on `ease-in` over `duration-fast`,
+      # and closes itself after `dismiss_after` (paused while the pointer or
+      # focus is inside).
+      # -----------------------------------------------------------------
+      def visit(view : UI::Snackbar) : Nil
+        callback_ids = [] of UInt64
+        close_token = register_optional_action(view.on_close, callback_ids)
+        action_token = register_optional_action(view.on_action, callback_ids)
+        dismiss_token = UI::CallbackRegistry.register_action do
+          view.is_presented = false
+          view.on_dismiss.try &.call
+        end
+        callback_ids << dismiss_token
+        action_label = view.action_label
+        close_label = view.has_close_button? ? view.close_button_label.to_unsafe : Pointer(UInt8).null
+        ptr = LibSwiftKitOverlays.apsk_make_toast(view.message.to_unsafe,
+          action_label ? action_label.to_unsafe : Pointer(UInt8).null, close_label,
+          view.duration, view.pauses_on_hover? ? 1 : 0, view.is_presented ? 1 : 0,
+          close_token, action_token, dismiss_token)
+        native = NativeView.new(ObjC.owned(ptr, label: "UIView[Snackbar]"))
+        callback_ids.each { |id| native.track_callback_id(id) }
+        apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      private def register_optional_action(callback : Proc(Nil)?, callback_ids : Array(UInt64)) : UInt64
+        return 0_u64 unless callback
+        token = UI::CallbackRegistry.register_action { callback.call }
+        callback_ids << token
+        token
+      end
+
+      # Wave C6a: a popover with a `trigger_label` renders the trigger
+      # button, which shows the popover anchored to itself.
+      private def emit_popover_trigger(view : UI::Popover, trigger_label : String) : Nil
+        callback_ids = [] of UInt64
+        dismiss_token = register_optional_action(view.on_dismiss, callback_ids)
+        content_native = view.content.try { |content| render_detached(content) }
+        content_ptr = content_native ? content_native.handle.ptr! : Pointer(Void).null
+        edge = case view.arrow_edge
+               when :top      then 0
+               when :leading  then 2
+               when :trailing then 3
+               else                1
+               end
+        ptr = LibSwiftKitOverlays.apsk_make_popover_trigger(trigger_label.to_unsafe, content_ptr, edge,
+          view.preferred_width || 0.0, view.preferred_height || 0.0, dismiss_token)
+        native = NativeView.new(ObjC.owned(ptr, label: "UIView[PopoverTrigger]"))
+        callback_ids.each { |id| native.track_callback_id(id) }
+        native.add_child(content_native) if content_native
+        apply_common_properties(ptr, view)
+        push_native(native)
       end
 
       # -----------------------------------------------------------------
@@ -3143,6 +3257,8 @@
         unless view.text.empty?
           tooltip_str = LibObjCBridge.nsstring_from_cstr(view.text.to_unsafe)
           LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityLabel:"), tooltip_str)
+          # Wave C6a: pointer hover shows the tip (iPad, Mac Catalyst).
+          LibSwiftKitOverlaysUIKit.apsk_uikit_add_tooltip(ptr, view.text.to_unsafe)
         end
         apply_common_properties(ptr, view)
         handle = ObjC.owned(ptr, label: "UIView[tooltip]")
@@ -3520,89 +3636,6 @@
           share_url_ptr,
           share_subject_ptr
         )
-      end
-
-      # -----------------------------------------------------------------
-      # Visit: DisclosureGroup -> UIStackView (vertical) containing:
-      #   (1) header row UIStackView (horizontal): UIButton with chevron
-      #       SF Symbol + UILabel for the title
-      #   (2) optional content UIStackView (indented 20pt) when expanded=true
-      #
-      # iOS has no UIDisclosureButton class; HIG recommends SwiftUI
-      # DisclosureGroup which internally emits a chevron-prefixed UIButton
-      # row (chevron.right when collapsed, chevron.down when expanded) plus
-      # optional child content below. We replicate this with a UIStackView
-      # + UIButton image (SF Symbol) + UILabel header + child UIStackView.
-      #
-      # HIG: "Disclosure controls are available in iOS, iPadOS, and visionOS
-      # with the SwiftUI DisclosureGroup view."
-      # (disclosure-controls / Platform considerations / iOS, iPadOS, visionOS)
-      # -----------------------------------------------------------------
-      def visit(view : UI::DisclosureGroup)
-        # Outer vertical UIStackView: header row + optional content
-        outer = alloc_init("UIStackView")
-        LibObjCBridge.objc_send_long(outer, sel("setAxis:"), 1_i64) # vertical
-        LibObjCBridge.objc_send_1d(outer, sel("setSpacing:"), 0.0)
-        LibObjCBridge.objc_send_long(outer, sel("setAlignment:"), 1_i64) # leading
-
-        # --- Header row (horizontal UIStackView) ---
-        header_row = alloc_init("UIStackView")
-        LibObjCBridge.objc_send_long(header_row, sel("setAxis:"), 0_i64) # horizontal
-        LibObjCBridge.objc_send_1d(header_row, sel("setSpacing:"), 6.0)
-        LibObjCBridge.objc_send_long(header_row, sel("setAlignment:"), 3_i64) # center
-
-        # Chevron button: use SF Symbol "chevron.right" (collapsed) or
-        # "chevron.down" (expanded). UIButton type 1 = UIButtonTypeSystem.
-        uibtn_cls = LibObjCBridge.objc_getClass("UIButton")
-        chevron_btn = LibObjCBridge.objc_send_long(uibtn_cls, sel("buttonWithType:"), 1_i64)
-        sym_name = view.expanded ? "chevron.down" : "chevron.right"
-        sym_ns = LibObjCBridge.nsstring_from_cstr(sym_name.to_unsafe)
-        uiimage_cls = LibObjCBridge.objc_getClass("UIImage")
-        chevron_img = LibObjCBridge.objc_send_id(uiimage_cls, sel("systemImageNamed:"), sym_ns)
-        LibObjCBridge.objc_send_id_long(chevron_btn, sel("setImage:forState:"), chevron_img, 0_i64) unless chevron_img.null?
-        # Empty title so only the SF Symbol shows
-        empty_str = LibObjCBridge.nsstring_from_cstr("".to_unsafe)
-        LibObjCBridge.objc_send_id_long(chevron_btn, sel("setTitle:forState:"), empty_str, 0_i64)
-        # Accessibility label on the header button (required per HIG)
-        acc_text = view.accessibility_label || "#{view.title}, #{view.expanded ? "expanded" : "collapsed"}"
-        acc_str = LibObjCBridge.nsstring_from_cstr(acc_text.to_unsafe)
-        LibObjCBridge.objc_send_id(chevron_btn, sel("setAccessibilityLabel:"), acc_str)
-        LibObjCBridge.objc_send_id(header_row, sel("addArrangedSubview:"), chevron_btn)
-
-        # Header title UILabel
-        title_lbl = alloc_init("UILabel")
-        title_ns = LibObjCBridge.nsstring_from_cstr(view.title.to_unsafe)
-        LibObjCBridge.objc_send_id(title_lbl, sel("setText:"), title_ns)
-        # Tier 2 platform default: 17pt = iOS HIG body label size.
-        title_font = LibObjCBridge.nsfont_system(17.0)
-        LibObjCBridge.objc_send_id(title_lbl, sel("setFont:"), title_font) unless title_font.null?
-        lbl_color = LibObjCBridge.nscolor_label_primary
-        LibObjCBridge.objc_send_id(title_lbl, sel("setTextColor:"), lbl_color) unless lbl_color.null?
-        LibObjCBridge.objc_send_id(header_row, sel("addArrangedSubview:"), title_lbl)
-
-        LibObjCBridge.objc_send_id(outer, sel("addArrangedSubview:"), header_row)
-
-        # --- Content block (shown only when expanded) ---
-        if view.expanded && !view.content.empty?
-          content_stack = alloc_init("UIStackView")
-          LibObjCBridge.objc_send_long(content_stack, sel("setAxis:"), 1_i64) # vertical
-          LibObjCBridge.objc_send_1d(content_stack, sel("setSpacing:"), 4.0)
-          LibObjCBridge.objc_send_long(content_stack, sel("setAlignment:"), 1_i64) # leading
-
-          content_handle = ObjC.owned(content_stack, label: "UIStackView[disclosure-content]")
-          content_native = NativeView.new(content_handle)
-
-          push_stack(content_native, is_uistack: true)
-          view.content.each do |child|
-            child.accept(self)
-          end
-          pop_stack
-
-          LibObjCBridge.objc_send_id(outer, sel("addArrangedSubview:"), content_stack)
-        end
-
-        apply_common_properties(outer, view)
-        emit(outer, "UIStackView[disclosure-group]")
       end
 
       # -----------------------------------------------------------------

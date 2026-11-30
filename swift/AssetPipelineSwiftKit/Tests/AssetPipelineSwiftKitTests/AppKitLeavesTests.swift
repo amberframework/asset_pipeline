@@ -573,6 +573,50 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(view.intrinsicContentSize.height, size.height)
     }
 
+    /// A button or switch with no action never shows the spinner, check mark,
+    /// progress bar or error line, so it mounts none of them; turning actions
+    /// on adds them before the first tap.
+    func testPhasePartsAreMadeOnlyWhenTheControlRunsActions() {
+        let (button, buttonState) = APSKAppKitButtonFactory.make(label: "Edit 1", overrides: ButtonOverrides(), actionToken: 0)
+        XCTAssertFalse(button.look.hasParts)
+        XCTAssertEqual(button.subviews, [button.button])
+        XCTAssertTrue(button.button.subviews.isEmpty)
+        button.frame = NSRect(origin: .zero, size: button.intrinsicContentSize)
+        button.layoutSubtreeIfNeeded()
+        XCTAssertFalse(button.look.hasParts, "layout leaves them unmade")
+        buttonState.actionPhase.runsActions = true
+        XCTAssertTrue(button.look.hasParts)
+        XCTAssertTrue(button.button.subviews.contains(button.look.spinner))
+        XCTAssertTrue(button.button.subviews.contains(button.look.checkMark))
+        XCTAssertTrue(button.button.subviews.contains(button.look.progressBar))
+        XCTAssertTrue(button.subviews.contains(button.look.errorLine))
+
+        let (toggle, toggleState) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        XCTAssertFalse(toggle.look.hasParts)
+        let size = toggle.intrinsicContentSize
+        toggleState.actionPhase.runsActions = true
+        XCTAssertTrue(toggle.look.hasParts)
+        XCTAssertTrue(toggle.subviews.contains(toggle.look.spinner))
+        XCTAssertTrue(toggle.subviews.contains(toggle.look.errorLine))
+        XCTAssertEqual(toggle.intrinsicContentSize.width,
+                       size.width + APSKAppKitToggleMetrics.spinnerSpacing + APSKAppKitToggleMetrics.spinnerSlot,
+                       "the spinner slot comes with actions, as before")
+
+        // The switch's error mark (track tint and ring) comes with its first error.
+        let well = toggle.well
+        XCTAssertNotNil(well)
+        XCTAssertNil(well?.errorMark)
+        XCTAssertEqual(well?.subviews.count, 1)
+        well?.showError(true)
+        let mark = well?.errorMark
+        XCTAssertNotNil(mark)
+        XCTAssertEqual(well?.subviews.count, 3)
+        if let well, let mark {
+            XCTAssertEqual(well.subviews, [mark.trackTint, well.toggle, mark.ring], "tint under the switch, ring over it")
+            XCTAssertEqual(mark.trackTint.alphaValue, 1, "outside a window the mark is set at once")
+        }
+    }
+
     // MARK: - Toggle
 
     func testDefaultToggleIsAnAppKitSwitchAndTakesValues() {

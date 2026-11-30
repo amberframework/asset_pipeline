@@ -43,6 +43,9 @@ class TapLatencyAnalysis
   WORK_END = 26
   BUILD_START = 27
   BUILD_END = 28
+  # An effect row's drive: acted on the first row's added view (value 1) or
+  # changed nothing (value 0); tap_latency_probe_app.cr.
+  DRIVEN = 29
   GC_START = 30
   GC_END = 35
 
@@ -91,6 +94,7 @@ class TapLatencyAnalysis
     # The effect marks carry a value (the state, or the motion's length).
     @effect_states = rows.select { |kind, _, _| kind == EFFECT_STATE }.map { |_, time, value| [time, value] }
     @effect_motion_ms = rows.select { |kind, _, _| kind == EFFECT_MOTION }.map { |_, _, value| (value / 1000.0).round(2) }
+    @driven_taps = rows.count { |kind, _, value| kind == DRIVEN && value == 1 }
   end
 
   def summary
@@ -481,6 +485,10 @@ class TapLatencyAnalysis
       "hover_first_change_ms" => self.class.stat(hover_changes),
       "hover_first_change_p95_ms" => p95.(hover_changes.compact),
       "hover_missing_taps" => hover_changes.empty? ? taps.size : hover_changes.count(&:nil?) + [taps.size - hover_changes.size, 0].max,
+      # Rows whose taps act on an added view (`drive:`): the taps that did
+      # not change it, so a row that drives nothing cannot stay green.
+      "driven_taps" => @driven_taps,
+      "undriven_taps" => [taps.size - @driven_taps, 0].max,
       "effect_states_received" => @effect_states.size,
       "effect_state_missing_taps" => effect_state_missing_taps,
       "busy_holds_ms" => self.class.stat(busy_holds),

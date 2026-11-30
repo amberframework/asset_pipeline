@@ -1456,70 +1456,6 @@ module UI
         end
       end
 
-      def visit(view : UI::Sheet)
-        el = Components::Elements::Div.new
-        if view.is_presented
-          el.add_style("position: fixed; bottom: 0; left: 0; right: 0; background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); border-radius: var(--ap-radius-panel) var(--ap-radius-panel) 0 0; box-shadow: var(--ap-elevation-overlay); z-index: 900; transition: transform var(--ap-motion-duration-base) var(--ap-motion-ease-standard)")
-          case view.selected_detent
-          when :small  then el.add_style("max-height: 25vh")
-          when :medium then el.add_style("max-height: 50vh")
-          when :large  then el.add_style("max-height: 90vh")
-          end
-        else
-          el.add_style("display: none")
-        end
-
-        if view.shows_drag_indicator
-          indicator = Components::Elements::Div.new
-          indicator.add_style("width: 36px; height: 5px; background: var(--ap-color-border-default); border-radius: var(--ap-radius-pill); margin: 8px auto")
-          el.add_child(indicator)
-        end
-
-        if content = view.content
-          content_el = Components::Elements::Div.new
-          content_el.add_style("padding: 16px; overflow-y: auto")
-          @element_stack.push(content_el)
-          content.accept(self)
-          @element_stack.pop
-          el.add_child(content_el)
-        end
-
-        apply_common_styles(el, view)
-        if parent = @element_stack.last?
-          parent.as(Components::Elements::ContainerElement).add_child(el)
-        else
-          @root = el
-        end
-      end
-
-      def visit(view : UI::Popover)
-        el = Components::Elements::Div.new
-        if view.is_presented
-          el.add_style("position: absolute; background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); border: 1px solid var(--ap-color-border-subtle); border-radius: var(--ap-radius-card); box-shadow: var(--ap-elevation-floating); z-index: 800; padding: 12px")
-          if w = view.preferred_width
-            el.add_style("width: #{w}px")
-          end
-          if h = view.preferred_height
-            el.add_style("height: #{h}px")
-          end
-        else
-          el.add_style("display: none")
-        end
-
-        if content = view.content
-          @element_stack.push(el)
-          content.accept(self)
-          @element_stack.pop
-        end
-
-        apply_common_styles(el, view)
-        if parent = @element_stack.last?
-          parent.as(Components::Elements::ContainerElement).add_child(el)
-        else
-          @root = el
-        end
-      end
-
       def visit(view : UI::ConfirmationDialog)
         el = Components::Elements::Div.new
         el.set_attribute("role", "alertdialog")
@@ -1566,33 +1502,6 @@ module UI
 
         dialog.add_child(buttons_el)
         el.add_child(dialog)
-
-        apply_common_styles(el, view)
-        if parent = @element_stack.last?
-          parent.as(Components::Elements::ContainerElement).add_child(el)
-        else
-          @root = el
-        end
-      end
-
-      def visit(view : UI::Snackbar)
-        el = Components::Elements::Div.new
-        if view.is_presented
-          el.add_style("position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ap-color-surface-inverse); color: var(--ap-color-text-inverse); padding: 12px 24px; border-radius: var(--ap-radius-card); display: flex; align-items: center; gap: 16px; z-index: 950; box-shadow: var(--ap-elevation-floating)")
-        else
-          el.add_style("display: none")
-        end
-
-        msg = Components::Elements::Span.new
-        msg << view.message
-        el.add_child(msg)
-
-        if action = view.action_label
-          btn = Components::Elements::Button.new(type: "button")
-          btn << action
-          btn.add_style("border: none; background: transparent; color: var(--ap-color-brand-accent); font-weight: 600; cursor: pointer; text-transform: uppercase")
-          el.add_child(btn)
-        end
 
         apply_common_styles(el, view)
         if parent = @element_stack.last?
@@ -1783,40 +1692,6 @@ module UI
         apply_common_styles(el, view)
         enforce_touch_target(el)
         push_element(el)
-      end
-
-      def visit(view : UI::MenuButton)
-        el = Components::Elements::Div.new
-        el.add_style("display: inline-block; position: relative")
-        btn = Components::Elements::Button.new(type: "button")
-        btn << view.label
-        btn.add_style("display: flex; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); cursor: pointer")
-        enforce_touch_target(btn)
-        el.add_child(btn)
-
-        if !view.items.empty?
-          menu = Components::Elements::Div.new
-          menu.add_style("position: absolute; top: 100%; left: 0; background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); border: 1px solid var(--ap-color-border-subtle); border-radius: var(--ap-radius-card); box-shadow: var(--ap-elevation-floating); min-width: #{fluid_px(150, 40, 240)}; z-index: 100")
-          menu.set_attribute("role", "menu")
-          view.items.each do |item|
-            item_el = Components::Elements::Div.new
-            item_el.set_attribute("role", "menuitem")
-            item_el.add_style("padding: 8px 16px; cursor: pointer")
-            if item.is_destructive
-              item_el.add_style("color: var(--ap-color-danger-text)")
-            end
-            item_el << item.label
-            menu.add_child(item_el)
-          end
-          el.add_child(menu)
-        end
-
-        apply_common_styles(el, view)
-        if parent = @element_stack.last?
-          parent.as(Components::Elements::ContainerElement).add_child(el)
-        else
-          @root = el
-        end
       end
 
       # Phase 4 — Tier 3. UI::ContextMenu is Apple-family only (flag?(:macos)
@@ -2275,29 +2150,6 @@ module UI
         push_element(el)
       end
 
-      def visit(view : UI::Tooltip)
-        el = Components::Elements::Div.new
-        el.add_style("display: inline-block; position: relative")
-        el.set_attribute("data-component", "tooltip")
-        el.set_attribute("data-tooltip", view.text)
-        el.set_attribute("data-position", view.position.to_s)
-        el.set_attribute("data-delay", view.delay.to_s)
-        if view.is_visible
-          el.set_attribute("data-visible", "true")
-        end
-        if content = view.content
-          @element_stack.push(el)
-          content.accept(self)
-          @element_stack.pop
-        end
-        apply_common_styles(el, view)
-        if parent = @element_stack.last?
-          parent.as(Components::Elements::ContainerElement).add_child(el)
-        else
-          @root = el
-        end
-      end
-
       # ActivityView -> semantic HTML share-sheet approximation.
       # Web rendering: popover-style card with all four zones.
       def visit(view : UI::ActivityView)
@@ -2380,54 +2232,6 @@ module UI
           parent.as(Components::Elements::ContainerElement).add_child(el)
         else
           @root = el
-        end
-      end
-
-      # DisclosureGroup -> <details>/<summary> HTML element.
-      # Uses the native HTML disclosure widget: <details> (collapsed by
-      # default) and <summary> (the clickable header row). When
-      # expanded = true, the details element is given the open attribute.
-      def visit(view : UI::DisclosureGroup)
-        details = Components::Elements::Div.new
-        open_attr = view.expanded ? " open" : ""
-        details.add_style("display: block")
-        details.set_attribute("role", "group")
-        details.set_attribute("aria-expanded", view.expanded ? "true" : "false")
-
-        # Header row: chevron indicator + title
-        header_div = Components::Elements::Div.new
-        header_div.add_style("display: flex; flex-direction: row; align-items: center; gap: 6px; cursor: pointer; user-select: none; font-size: 17px; padding: 4px 0")
-        acc_text = view.accessibility_label || "#{view.title}, #{view.expanded ? "expanded" : "collapsed"}"
-        header_div.set_attribute("aria-label", acc_text)
-        chevron = Components::Elements::Div.new
-        chevron.add_style("font-size: 12px; color: var(--ap-color-text-muted); transition: transform var(--ap-motion-duration-fast) var(--ap-motion-ease-standard)")
-        # Right-pointing = collapsed (U+276F ❯); down-pointing = expanded (U+276F rotated)
-        chevron_char = view.expanded ? "\u25BC" : "\u25B6"
-        chevron << chevron_char
-        header_div.add_child(chevron)
-        title_span = Components::Elements::Div.new
-        title_span.add_style("font-size: 17px; font-weight: 400")
-        title_span << view.title
-        header_div.add_child(title_span)
-        details.add_child(header_div)
-
-        # Content block: shown when expanded = true
-        if view.expanded && !view.content.empty?
-          content_div = Components::Elements::Div.new
-          content_div.add_style("display: flex; flex-direction: column; gap: 4px; padding-left: 20px; padding-top: 4px")
-          push_container(content_div) do
-            view.content.each do |child|
-              child.accept(self)
-            end
-          end
-          details.add_child(content_div)
-        end
-
-        apply_common_styles(details, view)
-        if parent = @element_stack.last?
-          parent.as(Components::Elements::ContainerElement).add_child(details)
-        else
-          @root = details
         end
       end
 
@@ -3476,3 +3280,4 @@ end
 
 require "./web/busy_indicators"
 require "./web/control_shapes"
+require "./web/overlays"

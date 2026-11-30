@@ -329,6 +329,31 @@
     fun apsk_state_retain(state : Void*)
   end
 
+# Wave C6a: the accordion (and standalone disclosure group), the toast,
+# the share button and the popover trigger, Swift-owned on both
+# platforms (AppKitLeaves/ and UIKitLeaves/ export the same symbols).
+# Each `make` returns a +1 retained view. `titles` and `contents` hold
+# `count` entries; a NULL content is an empty section; an open index of
+# -1 closes every section. The `*_click_header`, `*_present`, `*_leave`
+# and `*_show_*` entry points act as the person would, for specs and
+# validation captures. Each returns 1 when it acted, 0 when the view is not
+# of that kind, and -1 when the call changed nothing (`APSKDriveStatus`).
+lib LibSwiftKitOverlays
+  fun apsk_make_accordion(titles : UInt8**, contents : Void**, count : Int32, open_index : Int32,
+                          open_change_token : UInt64, toggle_token : UInt64) : Void*
+  fun apsk_accordion_click_header(view : Void*, index : Int32) : Int32
+  fun apsk_accordion_open_index(view : Void*) : Int32
+  fun apsk_make_toast(message : UInt8*, action_label : UInt8*, close_label : UInt8*, dismiss_after : Float64,
+                      pauses_on_hover : Int32, is_presented : Int32, close_token : UInt64,
+                      action_token : UInt64, dismiss_token : UInt64) : Void*
+  fun apsk_toast_present(view : Void*) : Int32
+  fun apsk_toast_leave(view : Void*, reason : Int32) : Int32
+  fun apsk_make_share_button(label : UInt8*, shared_label : UInt8*, url : UInt8*, title : UInt8*, text : UInt8*) : Void*
+  fun apsk_share_button_show_shared(view : Void*)
+  fun apsk_make_popover_trigger(label : UInt8*, content : Void*, arrow_edge : Int32, width : Float64,
+                                height : Float64, dismiss_token : UInt64) : Void*
+end
+
 {% if flag?(:macos) %}
   # Phase 3 of the view-layer plan: plain AppKit leaf controls
   # (swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/).
@@ -363,6 +388,23 @@
     # *gap* points between items, drawn over its whole bounds. A *copy_index*
     # past 0 is a repeat assistive technology skips. Returns a +1 NSView.
     fun apsk_make_appkit_marquee_copy(items : UInt8*, gap : Float64, copy_index : Int32) : Void*
+  end
+
+  # Wave C6a, macOS only: the toast X hover look, and the popover frames
+  # (popover window then the visible frame of its screen, x/y/width/height
+  # each; returns 1 when shown).
+  lib LibSwiftKitOverlaysAppKit
+    fun apsk_toast_show_close_hover(view : Void*)
+    fun apsk_popover_trigger_show(view : Void*)
+    fun apsk_popover_trigger_frames(view : Void*, out_frames : Float64*) : Int32
+    fun apsk_popover_trigger_close(view : Void*)
+  end
+{% end %}
+
+{% if flag?(:ios) %}
+  lib LibSwiftKitOverlaysUIKit
+    # Adds a UIToolTipInteraction with *text* to *view*.
+    fun apsk_uikit_add_tooltip(view : Void*, text : UInt8*)
   end
 {% end %}
 {% end %}
