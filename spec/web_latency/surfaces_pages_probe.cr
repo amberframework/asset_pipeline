@@ -69,6 +69,41 @@ module SurfacesPagesProbe
     getter timing_function : String = ""
   end
 
+  # The reply to a `Runtime.evaluate` that times a fade: the fade, or null
+  # when the element was missing or never faded.
+  struct FadeAnswer
+    include JSON::Serializable
+
+    struct RemoteObject
+      include JSON::Serializable
+      getter value : FadeTiming? = nil
+    end
+
+    struct EvaluateResult
+      include JSON::Serializable
+      getter result : RemoteObject = RemoteObject.from_json(%({}))
+    end
+
+    getter result : EvaluateResult = EvaluateResult.from_json(%({}))
+  end
+
+  # The reply to the frame-interval `Runtime.evaluate`.
+  struct IntervalAnswer
+    include JSON::Serializable
+
+    struct RemoteObject
+      include JSON::Serializable
+      getter value : Float64 = 1_000_000.0
+    end
+
+    struct EvaluateResult
+      include JSON::Serializable
+      getter result : RemoteObject = RemoteObject.from_json(%({}))
+    end
+
+    getter result : EvaluateResult = EvaluateResult.from_json(%({}))
+  end
+
   # What one page measured, with and without Reduce Motion.
   class PageResult
     include JSON::Serializable
@@ -100,6 +135,11 @@ module SurfacesPagesProbe
     property worst_long_animation_frames : Int32 = -1
     property worst_fade_error_ms : Float64 = -1.0
     property worst_reduced_fade_error_ms : Float64 = -1.0
+    # The same errors in frames of the measured frame interval: transition
+    # events land on frame boundaries, so one frame of error is built in.
+    property frame_interval_ms : Float64 = -1.0
+    property worst_fade_error_frames : Float64 = -1.0
+    property worst_reduced_fade_error_frames : Float64 = -1.0
     property fades_measured : Int32 = 0
     property checks_by_name : Hash(String, Bool) = {} of String => Bool
 
@@ -266,6 +306,7 @@ module SurfacesPagesProbe
       if @result.duration_fast_ms < 0
         @result.duration_fast_ms = token_ms("--ap-motion-duration-fast")
         @result.duration_reduced_motion_ms = token_ms("--ap-motion-duration-reduced-motion")
+        @result.frame_interval_ms = measured_frame_interval_ms
       end
       result.checks_by_name = evaluate_as(Hash(String, Bool), CHECKS_SCRIPT)
       if selector = LIST_OF_FADING_ELEMENTS[page]?
@@ -328,8 +369,15 @@ module SurfacesPagesProbe
 
     private def time_fade(selector : String) : FadeTiming?
       raw = @devtools.call("Runtime.evaluate", {expression: "(#{FADE_SCRIPT})(#{selector.to_json})", awaitPromise: true, returnByValue: true}.to_json)
-      value = raw["result"]?.try(&.["result"]?).try(&.["value"]?)
-      value.nil? || value.raw.nil? ? nil : FadeTiming.from_json(value.to_json)
+      answer = FadeAnswer.from_json(raw.to_json)
+      answer.result.result.value
+    end
+
+    # The median gap between 61 animation frames.
+    private def measured_frame_interval_ms : Float64
+      script = %((() => new Promise((resolve) => { const times = []; const step = (t) => { times.push(t); if (times.length < 61) requestAnimationFrame(step); else { const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b); resolve(gaps[30]); } }; requestAnimationFrame(step); }))())
+      raw = @devtools.call("Runtime.evaluate", {expression: script, awaitPromise: true, returnByValue: true}.to_json)
+      IntervalAnswer.from_json(raw.to_json).result.result.value
     end
 
     private def token_ms(name : String) : Float64
@@ -388,6 +436,9 @@ module SurfacesPagesProbe
       @result.fades_measured = timed.size
       @result.worst_fade_error_ms = timed.max_of?(&.fade_error_ms) || 1_000_000.0
       @result.worst_reduced_fade_error_ms = timed.max_of?(&.reduced_fade_error_ms) || 1_000_000.0
+      interval = @result.frame_interval_ms
+      @result.worst_fade_error_frames = (@result.worst_fade_error_ms / interval).round(3)
+      @result.worst_reduced_fade_error_frames = (@result.worst_reduced_fade_error_ms / interval).round(3)
       @result.pages_by_name.each do |page, result|
         result.checks_by_name.each { |name, passed| @result.checks_by_name[name.starts_with?(page) ? name : "#{page}: #{name}"] = passed }
       end

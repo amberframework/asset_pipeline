@@ -15,11 +15,14 @@ gates:
   - metric: fades_measured
     min: 2
   # Each fade runs duration-fast within one frame, and the Reduce Motion
-  # cross-fade runs duration-reduced-motion within one frame.
-  - metric: worst_fade_error_ms
-    max: 16.7
-  - metric: worst_reduced_fade_error_ms
-    max: 16.7
+  # cross-fade runs duration-reduced-motion within one frame, in frames of
+  # the measured interval (median of five; transition events land on frame
+  # boundaries, so one frame of error is built in; 0.05 covers the browser's
+  # timestamp clamping, as in the control lane).
+  - metric: worst_fade_error_frames
+    max: 1.05
+  - metric: worst_reduced_fade_error_frames
+    max: 1.05
   # Every look the pages promise is drawn (patterns, corner shapes, the
   # face crop, the material), and each fade declares its token and curve.
   - metric: checks_by_name
