@@ -113,8 +113,13 @@ after it ended. The app host turns the update cycle off before
 `NSApplication` starts (`ap_app_host_dispatch_input_at_once` in
 `src/ui/native/app_host.m`), and the probe calls the same function, so the lane
 measures what an app built with asset_pipeline does. Each row's `stderr.txt`
-records `[probe] AppKit update cycle 0`. The traces are in the view-layer
-report's phase3-evidence/lane-investigation-2026-11-30/toggle_failure-fix.
+records `[probe] AppKit update cycle 0`. On the reference mini, under the
+lane's launchd agent, five sandboxed runs of the row alone measured:
+
+| AppKit update cycle | input-queue p50 per run (ms) |
+|---|---|
+| on (the macOS 26 default) | 0.88, 2.16, 7.06, 7.79, 9.70 |
+| off | 0.49, 0.48, 0.48, 0.48, 0.46 |
 
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed

@@ -62,8 +62,6 @@ require "../../../src/ui"
     fun class_getInstanceMethod(cls : Void*, selector : Void*) : Void*
     fun method_setImplementation(method : Void*, implementation : Void*) : Void*
     fun objc_exception_throw(exception : Void*) : NoReturn
-    # AppKit's (macOS 26), exported without a header: 1 while its update cycle is on.
-    fun NSUpdateCycleEnabled : LibC::Int
   end
 
   module AppHostFixture
@@ -309,9 +307,18 @@ require "../../../src/ui"
         mark("root fill alpha #{root_fill_alpha}")
         send_with_nil(shared_application, "terminate:")
       when "update_cycle"
-        mark("update cycle #{LibAppHostFixture.NSUpdateCycleEnabled}")
+        mark("update cycle #{update_cycle_state}")
         send_with_nil(shared_application, "terminate:")
       end
+    end
+
+    # Whether AppKit's update cycle is on: 1 or 0 from NSUpdateCycleEnabled,
+    # an AppKit function (macOS 26) without a header, looked up at run time
+    # so the fixture still loads where AppKit has no such function (-1).
+    def self.update_cycle_state : Int32
+      function = LibC.dlsym(LibC::RTLD_DEFAULT, "NSUpdateCycleEnabled")
+      return -1 if function.null?
+      Proc(LibC::Int).new(function, Pointer(Void).null).call
     end
 
     # Writes "modal open" once a modal session is running.

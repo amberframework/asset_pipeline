@@ -295,17 +295,17 @@ require "../../src/ui"
         AppHostSpec.expect_run(result, ["ready", "nested run returned 3", "will_terminate", "run returned 0", "at_exit"], 0)
       end
 
-# AppKit's update cycle held clicks until the next frame after a switch
-# was used (the toggle_failure tap-latency row); the host turns it off.
-it "turns AppKit's update cycle off, so events dispatch as soon as they arrive" do
-  result = AppHostSpec.run_fixture("update_cycle") { }
-  AppHostSpec.expect_run(result, ["ready", "update cycle 0", "will_terminate", "run returned 0", "at_exit"], 0)
-end
+      # AppKit's update cycle held clicks until the next frame after a switch
+      # was used (the toggle_failure tap-latency row); the host turns it off.
+      it "turns AppKit's update cycle off, so events dispatch as soon as they arrive" do
+        result = AppHostSpec.run_fixture("update_cycle") { }
+        AppHostSpec.expect_run(result, ["ready", "update cycle 0", "will_terminate", "run returned 0", "at_exit"], 0)
+      end
 
-it "leaves the update cycle on when the app is launched with -NSApplicationUpdateCycleEnabled YES" do
-  result = AppHostSpec.run_fixture("update_cycle", launch_arguments: ["-NSApplicationUpdateCycleEnabled", "YES"]) { }
-  AppHostSpec.expect_run(result, ["ready", "update cycle 1", "will_terminate", "run returned 0", "at_exit"], 0)
-end
+      it "keeps the app's own choice: launched with -NSApplicationUpdateCycleEnabled YES, the cycle stays on" do
+        result = AppHostSpec.run_fixture("update_cycle", launch_arguments: ["-NSApplicationUpdateCycleEnabled", "YES"]) { }
+        AppHostSpec.expect_run(result, ["ready", "update cycle 1", "will_terminate", "run returned 0", "at_exit"], 0)
+      end
 
       it "shows the root view without a fill of its own (#40)" do
         result = AppHostSpec.run_fixture("root_fill") { }

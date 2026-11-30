@@ -10,8 +10,10 @@
   app host turns the update cycle off before `NSApplication` starts
   (`ap_app_host_dispatch_input_at_once`), and the tap-latency probe applies
   the same setting, so the `toggle_failure` row's input-queue gates measure
-  the same on every run. Launch with `-NSApplicationUpdateCycleEnabled YES`
-  to turn it back on.
+  the same on every run. An app that sets `NSApplicationUpdateCycleEnabled`
+  itself (Info.plist, `defaults write`, or the launch argument
+  `-NSApplicationUpdateCycleEnabled YES`) keeps its choice. With the cycle
+  off, AppKit logs `NSApplicationUpdateCycleEnabled=NO` once at launch.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover

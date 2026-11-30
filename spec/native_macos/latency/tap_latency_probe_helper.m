@@ -390,8 +390,9 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
 
 // The app host's own setting (src/ui/native/app_host.m): AppKit dispatches
 // each event as soon as the run loop reads it, with no update cycle holding
-// clicks until the next frame. The probe makes its application itself, so it
-// applies the setting the same way, before NSApplication starts.
+// clicks until the next frame. The probe makes its application and window
+// itself, so it applies the setting the same way, before it makes either.
+// Declared here because app_host.m has no header; keep the two in step.
 extern void ap_app_host_dispatch_input_at_once(void);
 
 // Prints whether AppKit's update cycle is on, to stderr.txt beside each row
