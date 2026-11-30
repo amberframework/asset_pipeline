@@ -63,7 +63,7 @@ SWIFT_BUILD_FLAGS ?=
 
 .PHONY: test-web test-macos test-ios test-android test-all lint clean-bridges \
 	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
-	test-latency-web test-swift-motion
+	test-latency-web test-latency-web-surfaces test-swift-motion
 
 test-web:
 	$(CRYSTAL) spec spec/web/
@@ -120,6 +120,11 @@ WEB_LATENCY_FLAGS ?=
 
 test-latency-web:
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_web_latency_lane.rb $(WEB_LATENCY_FLAGS)
+
+# The surfaces catalog pages (BUILD_PLAN C5): per-frame main-thread time, fade
+# timing and Reduce Motion, gated by spec/web_latency/surfaces_thresholds.yml.
+test-latency-web-surfaces:
+	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_surfaces_pages_lane.rb $(WEB_LATENCY_FLAGS)
 
 # --- Swift motion tokens -----------------------------------------------
 SWIFTKIT_DIR := swift/AssetPipelineSwiftKit

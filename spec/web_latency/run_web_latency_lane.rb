@@ -112,6 +112,10 @@ class RunWebLatencyLane
     stdout
   end
 
+  def thresholds_path
+    File.join(LANE_DIR, "thresholds.yml")
+  end
+
   def metric(result, path)
     path.split(".").reduce(result) { |value, key| value.is_a?(Hash) ? value[key] : nil }
   end
@@ -142,7 +146,7 @@ class RunWebLatencyLane
   end
 
   def verdict(result, version)
-    gates = YAML.safe_load(File.read(File.join(LANE_DIR, "thresholds.yml"))).fetch("gates")
+    gates = YAML.safe_load(File.read(thresholds_path)).fetch("gates")
     rows = gates.map do |gate|
       passed, shown = check(gate, metric(result, gate["metric"]))
       bound = gate.slice("max", "min", "equals", "all_true").map { |key, bound_value| "#{key} #{bound_value}" }.first
@@ -150,7 +154,7 @@ class RunWebLatencyLane
     end
     reduced = reduced_motion_checks(result)
     failing = reduced.reject { |_, passed| passed }.keys
-    rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?]
+    rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?] unless reduced.empty?
 
     width = rows.map { |row| row[0].size }.max
     puts "[web-latency] Chrome for Testing #{version} · #{@out_dir}"
@@ -169,4 +173,4 @@ class RunWebLatencyLane
   end
 end
 
-exit RunWebLatencyLane.new(ARGV).perform
+exit RunWebLatencyLane.new(ARGV).perform if $PROGRAM_NAME == __FILE__

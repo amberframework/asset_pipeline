@@ -87,3 +87,32 @@ with `UI::Effect::LibSwiftKitEffects.apsk_effect_probe_attach(layer, name)`
 and read it back with `apsk_effect_count` and `apsk_effect_is_attached`
 (`spec/native_macos/effect_seam_spec.cr`). The tap-latency lane can use it to
 measure the seam's own cost.
+
+## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
+
+Two effects, one design token, one view. Catalog pages:
+`docs/web-design-system/catalog/effects/{08-61-frosted-material,14-57-squircle-corners,43-background-patterns,45-face-crop-avatar}.html`
+(`crystal-alpha run scripts/regenerate_surfaces_catalog.cr`); the native
+side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
+(`scripts/surfaces_capture/capture_surfaces_scene.cr`).
+
+| Piece | Survey rows | Web | macOS / iOS | Linux fallback (documented, no GTK renderer yet) |
+|---|---|---|---|---|
+| `UI::Effects::FrostedMaterial` | 08, 61 | `backdrop-filter: blur() saturate() brightness()` on the material step's tokens, a `color-mix` fill and a 1 px edge | `NSVisualEffectView` (`withinWindow`, material from `apple_role`) / `UIVisualEffectView` + `UIBlurEffect` by thickness; `NSGlassEffectView` / `UIGlassEffect` on 26 when `native_material: :system_default` and the role asks for glass | a translucent solid fill (the step's fill, alpha + 0.25) and the same edge: GTK4 draws no backdrop blur |
+| `UI::CornerShape` token (`Tokens#corner_shape`, default `Squircle`) and `View#corner_shape` | 14, 57 | `corner-shape: squircle` after every `border-radius` (`var(--ap-corner-shape)`); browsers without it draw the plain radius | `CALayer.cornerCurve = .continuous` on every rounded layer; the SwiftUI facades' `RoundedRectangle(style: .continuous)` | a circular `border-radius`: GTK CSS has no superellipse |
+| `UI::Effects::BackgroundPattern` (`grid`, `dots`, `stripes`, `checkerboard`) | 43 | tiled gradients; also as utilities `.ap-bg-grid` and so on | one pattern layer filled with a `CGPattern` color (one tile drawn once, tiled by Core Animation) | GTK CSS `repeating-linear-gradient` / `radial-gradient`, the same as the web |
+| `UI::Avatar` (`crop_mode: :face_aware` or `:center`) | 45 | the photo positioned by a crop found ahead of time (`spec/fixtures/images/face_crops.json`, `scripts/find_face_crops.cr`); without one, `object-fit: cover` centered | Apple Vision face detection on a `ui-work` worker, never the main thread (the Swift side refuses there), once per photo, cached; the photo fades in on the main thread | a center crop |
+
+- **Timing.** The material and the avatar photo fade in over
+  `duration-fast` (150 ms) on `ease-out`; under Reduce Motion each is the
+  100 ms linear cross-fade (`duration-reduced-motion`). The corner shape and
+  the patterns are static (Reduce Motion: nothing changes).
+- **Web-only parts.** Custom blur, saturation and brightness per material
+  step (`--ap-material-*-<step>`) exist only on the web: Apple's materials
+  are fixed. `prefers-reduced-transparency` makes the web material a solid
+  fill; Apple does the same through its own Reduce Transparency setting.
+- **Where it runs.** Both effects are `runs_on :render_server`: the window
+  server blurs, Core Animation tiles, and the main thread only places the
+  finished photo. The web lane for these pages is
+  `spec/web_latency/run_surfaces_pages_lane.rb` (`make test-latency-web-surfaces`,
+  gates in `spec/web_latency/surfaces_thresholds.yml`).
