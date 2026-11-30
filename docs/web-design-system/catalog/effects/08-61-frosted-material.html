@@ -503,7 +503,24 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 <dt>macOS and iOS</dt><dd>macOS: NSGlassEffectView (Liquid Glass) on macOS 26, NSVisualEffectView before or with native_material: :frosted. iOS: UIVisualEffectView with UIGlassEffect on iOS 26, UIBlurEffect before. The window server composites it.</dd>
 <dt>Linux</dt><dd>A translucent solid fill in the panel color with the same 1 px edge; GTK CSS has no backdrop-filter.</dd>
 </dl>
-<p class="gates-pending">Gate numbers: the <code>effect_08_frosted_material</code> lane row on m4-mini-01 has not been recorded yet.</p>
+<table class="gates"><caption>tap-latency lane on m4-mini-01 at bb7e3887 (bb7e3887.lane.log)</caption>
+<tr><th>Gate</th><th>Measured</th><th>Limit</th><th>Result</th></tr>
+<tr><td>taps that reached the handler</td><td>40</td><td>&gt;= 40</td><td>pass</td></tr>
+<tr><td>pressed look committed within 16 ms of the click (% of taps)</td><td>100</td><td>&gt;= 100</td><td>pass</td></tr>
+<tr><td>pressed look committed after the click, p95 (ms)</td><td>4.7</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>action start after mouse-up, p95 (ms)</td><td>1.8</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>taps whose pressed look never appeared</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+<tr><td>pressed look after AppKit dispatched the click, p95 (ms, vs baseline)</td><td>4.1</td><td>&lt;= 7.7</td><td>pass</td></tr>
+<tr><td>action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)</td><td>0.6</td><td>&lt;= 4.3</td><td>pass</td></tr>
+<tr><td>click wait before AppKit dispatches it, p50 (ms, vs baseline)</td><td>0.4</td><td>&lt;= 5.6</td><td>pass</td></tr>
+<tr><td>click wait before AppKit dispatches it, mean (ms, vs baseline)</td><td>0.5</td><td>&lt;= 3.5</td><td>pass</td></tr>
+<tr><td>main-thread stalls over 16 ms</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+<tr><td>main-thread stall length, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>collection pause, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>first_mount_ms</td><td>96.6</td><td>&lt;= 50.0</td><td>fail</td></tr>
+<tr><td>main-thread time the effect adds per frame over its baseline row, p95 (ms)</td><td>-0.7</td><td>&lt;= 4.0</td><td>pass</td></tr>
+<tr><td>frames with more than 16 ms of main-thread work</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+</table>
 </div>
 </div>
 <section class="extras"><h2>Web: over a photo</h2><div class="photo-stage" style="background-image: url('../../../../spec/fixtures/images/avatar_portrait.jpg')"><div class="ap-glass-demo" data-ap-effect="frosted-material" style="--ap-frost-blur: var(--ap-material-blur-ultra-thin); --ap-frost-saturate: var(--ap-material-saturation-ultra-thin); --ap-frost-brightness: var(--ap-material-brightness-ultra-thin); --ap-frost-fill: var(--ap-material-opacity-ultra-thin); --ap-frost-edge-width: 1px">Ultra thin, the row 61 recipe</div></div></section>

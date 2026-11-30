@@ -503,7 +503,24 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 <dt>macOS and iOS</dt><dd>One tile described once with Core Graphics and repeated by a pattern color on a layer behind the content.</dd>
 <dt>Linux</dt><dd>GTK CSS repeating gradients with background-size; the checkerboard as two linear gradients, since GTK CSS has no conic gradient.</dd>
 </dl>
-<p class="gates-pending">Gate numbers: the <code>effect_43_background_patterns</code> lane row on m4-mini-01 has not been recorded yet.</p>
+<table class="gates"><caption>tap-latency lane on m4-mini-01 at bb7e3887 (bb7e3887.lane.log)</caption>
+<tr><th>Gate</th><th>Measured</th><th>Limit</th><th>Result</th></tr>
+<tr><td>taps that reached the handler</td><td>40</td><td>&gt;= 40</td><td>pass</td></tr>
+<tr><td>pressed look committed within 16 ms of the click (% of taps)</td><td>100</td><td>&gt;= 100</td><td>pass</td></tr>
+<tr><td>pressed look committed after the click, p95 (ms)</td><td>4.6</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>action start after mouse-up, p95 (ms)</td><td>1.6</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>taps whose pressed look never appeared</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+<tr><td>pressed look after AppKit dispatched the click, p95 (ms, vs baseline)</td><td>4.0</td><td>&lt;= 7.7</td><td>pass</td></tr>
+<tr><td>action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)</td><td>0.6</td><td>&lt;= 4.3</td><td>pass</td></tr>
+<tr><td>click wait before AppKit dispatches it, p50 (ms, vs baseline)</td><td>0.3</td><td>&lt;= 5.6</td><td>pass</td></tr>
+<tr><td>click wait before AppKit dispatches it, mean (ms, vs baseline)</td><td>0.4</td><td>&lt;= 3.5</td><td>pass</td></tr>
+<tr><td>main-thread stalls over 16 ms</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+<tr><td>main-thread stall length, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>collection pause, p95 (ms)</td><td>0.0</td><td>&lt;= 16.0</td><td>pass</td></tr>
+<tr><td>first_mount_ms</td><td>94.6</td><td>&lt;= 50.0</td><td>fail</td></tr>
+<tr><td>main-thread time the effect adds per frame over its baseline row, p95 (ms)</td><td>-1.0</td><td>&lt;= 4.0</td><td>pass</td></tr>
+<tr><td>frames with more than 16 ms of main-thread work</td><td>0</td><td>&lt;= 0</td><td>pass</td></tr>
+</table>
 </div>
 </div>
 <section class="extras"><h2>Utility classes</h2><div class="pattern-row"><figure><div class="pattern-demo ap-bg-grid"></div><figcaption>ap-bg-grid</figcaption></figure><figure><div class="pattern-demo ap-bg-dots"></div><figcaption>ap-bg-dots</figcaption></figure><figure><div class="pattern-demo ap-bg-stripes"></div><figcaption>ap-bg-stripes</figcaption></figure><figure><div class="pattern-demo ap-bg-checkerboard"></div><figcaption>ap-bg-checkerboard</figcaption></figure></div></section>
