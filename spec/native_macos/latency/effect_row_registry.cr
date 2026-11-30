@@ -11,7 +11,8 @@
 # # A view of its own, added to every row.
 # TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
 # # A view of its own that each tap acts on, as the person would: the first
-# # row's mounted view goes to `drive` with the tap number (1, 2, ...).
+# # row's mounted view goes to `drive` with the tap number (1, 2, ...), and
+# # `drive` returns the SwiftKit entry point's status (`EffectRow::DriveStatus`).
 # TapLatencyProbe::EffectRows.add_view 48, "accordion", motion: :state,
 #   drive: ->(view : Void*, tap : Int32) { LibSwiftKitOverlays.apsk_accordion_click_header(view, tap % 2) } do
 #   accordion
@@ -25,8 +26,24 @@
 require "json"
 
 module TapLatencyProbe
+  # A `drive:` proc reached a mounted view of another kind than it acts on:
+  # the lane would measure nothing while staying green, so the probe stops.
+  class WrongViewDrivenError < Exception
+  end
+
   # One registered effect row.
   struct EffectRow
+    # What a `drive:` proc returns: the status of the SwiftKit entry point it
+    # calls (`APSKDriveStatus`).
+    enum DriveStatus
+      # The view was another kind; nothing happened.
+      WrongView = 0
+      # The view's state changed.
+      Drove = 1
+      # The view was the right kind, but the call changed nothing.
+      Unchanged = -1
+    end
+
     # How the effect moves; sets how long the row runs.
     enum Motion
       # Drawn once (a layout utility): 40 taps, which prove no regression.
@@ -108,7 +125,7 @@ module TapLatencyProbe
     def initialize(@number : Int32, @slug : String, @target : Target, @motion : Motion, @scenario : Scenario,
                    @used_in_lists : Bool, @reacts_to_hover : Bool,
                    @effect_builder : Proc(UI::Effect)? = nil, @view_builder : Proc(UI::View)? = nil,
-                   @view_driver : Proc(Void*, Int32, Nil)? = nil)
+                   @view_driver : Proc(Void*, Int32, Int32)? = nil)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
       end
@@ -157,12 +174,18 @@ module TapLatencyProbe
 
     # Acts on the first row's mounted added view (*native_view*) for tap
     # number *tap_number*, inside the tap's main-thread turn, so the row
-    # measures the main-thread time the action adds. Does nothing for a row
-    # registered without `drive:`.
-    def drive_added_view(native_view : Void*, tap_number : Int32) : Nil
-      if driver = @view_driver
-        driver.call(native_view, tap_number)
+    # measures the main-thread time the action adds. Returns true when the
+    # view's state changed; false when the call changed nothing, or for a
+    # row registered without `drive:`. Raises `WrongViewDrivenError` when
+    # the view is not the kind the driver acts on.
+    def drive_added_view(native_view : Void*, tap_number : Int32) : Bool
+      driver = @view_driver
+      return false unless driver
+      status = DriveStatus.from_value?(driver.call(native_view, tap_number))
+      if status.nil? || status.wrong_view?
+        raise WrongViewDrivenError.new("#{row_name}: tap #{tap_number} reached a mounted view of another kind than its drive: acts on")
       end
+      status.drove?
     end
 
     # What the lane runner reads for this row.
@@ -210,9 +233,10 @@ module TapLatencyProbe
 
     # Registers an effect that is a view of its own, added to every row of
     # the press screen. With *drive*, each tap also acts on the first row's
-    # mounted view: *drive* gets the native view and the tap number.
+    # mounted view: *drive* gets the native view and the tap number and
+    # returns the status of the entry point it calls (`EffectRow::DriveStatus`).
     def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion, lists : Bool = false,
-                      drive : Proc(Void*, Int32, Nil)? = nil, &builder : -> UI::View) : EffectRow
+                      drive : Proc(Void*, Int32, Int32)? = nil, &builder : -> UI::View) : EffectRow
       register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false,
         view_builder: builder, view_driver: drive))
     end

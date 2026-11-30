@@ -125,6 +125,8 @@ final class APSKAppKitToastView: NSView {
     /// `present()` ran before the toast was in a window; it comes in when
     /// it is mounted.
     private(set) var isPresentPending = false
+    /// Shown and not leaving, or waiting for a window to come in.
+    var isUp: Bool { (isShown && !isLeaving) || isPresentPending }
     /// The host hid the view (`UI::View#hidden`); presenting keeps it hidden.
     private(set) var isHiddenByHost = false
     private var isChangingVisibility = false
@@ -389,17 +391,30 @@ public func apskMakeToast(
     return Unmanaged.passRetained(view).toOpaque()
 }
 
-/// Presents the toast again (native specs and the scene).
+/// Presents the toast again (native specs, the scene, the lane). Returns an
+/// `APSKDriveStatus`: 1 when the toast comes in (or waits for its window),
+/// 0 when the view is not a toast, -1 when it was already shown.
 @_cdecl("apsk_toast_present")
-public func apskToastPresent(_ viewPointer: UnsafeMutableRawPointer) {
-    (Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKAppKitToastView)?.present()
+public func apskToastPresent(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
+    guard let toast = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKAppKitToastView else {
+        return APSKDriveStatus.wrongView.rawValue
+    }
+    let wasUp = toast.isUp
+    toast.present()
+    return APSKDriveStatus.of(changed: !wasUp && toast.isUp).rawValue
 }
 
 /// Leaves the toast as the person would: 0 the X, 1 the action, 2 timeout.
+/// Returns an `APSKDriveStatus`: 1 when the toast starts leaving, 0 when
+/// the view is not a toast, -1 when it was not shown.
 @_cdecl("apsk_toast_leave")
-public func apskToastLeave(_ viewPointer: UnsafeMutableRawPointer, _ reason: Int32) {
-    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKAppKitToastView
-    view?.leave(APSKToastExit(rawValue: reason) ?? .close)
+public func apskToastLeave(_ viewPointer: UnsafeMutableRawPointer, _ reason: Int32) -> Int32 {
+    guard let toast = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKAppKitToastView else {
+        return APSKDriveStatus.wrongView.rawValue
+    }
+    let wasUp = toast.isUp
+    toast.leave(APSKToastExit(rawValue: reason) ?? .close)
+    return APSKDriveStatus.of(changed: wasUp && !toast.isUp).rawValue
 }
 
 /// Shows the X's hovered look without a pointer (captures).

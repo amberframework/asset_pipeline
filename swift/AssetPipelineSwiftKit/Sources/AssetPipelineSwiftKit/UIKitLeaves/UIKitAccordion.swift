@@ -257,9 +257,16 @@ public func apskMakeAccordion(
     return Unmanaged.passRetained(view).toOpaque()
 }
 
+/// Taps header `index` as the person would. Returns an `APSKDriveStatus`
+/// (see the AppKit twin).
 @_cdecl("apsk_accordion_click_header")
-public func apskAccordionClickHeader(_ viewPointer: UnsafeMutableRawPointer, _ index: Int32) {
-    (Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitAccordionView)?.clickHeader(at: Int(index))
+public func apskAccordionClickHeader(_ viewPointer: UnsafeMutableRawPointer, _ index: Int32) -> Int32 {
+    guard let accordion = Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitAccordionView else {
+        return APSKDriveStatus.wrongView.rawValue
+    }
+    let before = accordion.openIndex
+    accordion.clickHeader(at: Int(index))
+    return APSKDriveStatus.of(changed: accordion.openIndex != before).rawValue
 }
 
 @_cdecl("apsk_accordion_open_index")

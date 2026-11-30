@@ -26,6 +26,8 @@ final class APSKUIKitToastView: UIView {
     /// `present()` ran before the toast was in a window; it comes in when
     /// it is mounted.
     private(set) var isPresentPending = false
+    /// Shown and not leaving, or waiting for a window to come in.
+    var isUp: Bool { (isShown && !isLeaving) || isPresentPending }
     /// The host hid the view (`UI::View#hidden`); presenting keeps it hidden.
     private(set) var isHiddenByHost = false
     private var isChangingVisibility = false
@@ -252,15 +254,27 @@ public func apskMakeToast(
     return Unmanaged.passRetained(view).toOpaque()
 }
 
+/// Presents the toast again. Returns an `APSKDriveStatus` (see the AppKit twin).
 @_cdecl("apsk_toast_present")
-public func apskToastPresent(_ viewPointer: UnsafeMutableRawPointer) {
-    (Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitToastView)?.present()
+public func apskToastPresent(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
+    guard let toast = Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitToastView else {
+        return APSKDriveStatus.wrongView.rawValue
+    }
+    let wasUp = toast.isUp
+    toast.present()
+    return APSKDriveStatus.of(changed: !wasUp && toast.isUp).rawValue
 }
 
+/// Leaves the toast as the person would. Returns an `APSKDriveStatus` (see
+/// the AppKit twin).
 @_cdecl("apsk_toast_leave")
-public func apskToastLeave(_ viewPointer: UnsafeMutableRawPointer, _ reason: Int32) {
-    let view = Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitToastView
-    view?.leave(APSKToastExit(rawValue: reason) ?? .close)
+public func apskToastLeave(_ viewPointer: UnsafeMutableRawPointer, _ reason: Int32) -> Int32 {
+    guard let toast = Unmanaged<UIView>.fromOpaque(viewPointer).takeUnretainedValue() as? APSKUIKitToastView else {
+        return APSKDriveStatus.wrongView.rawValue
+    }
+    let wasUp = toast.isUp
+    toast.leave(APSKToastExit(rawValue: reason) ?? .close)
+    return APSKDriveStatus.of(changed: wasUp && !toast.isUp).rawValue
 }
 
 // MARK: - Share button

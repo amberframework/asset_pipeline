@@ -331,11 +331,16 @@ public func apskMakeAccordion(
     return Unmanaged.passRetained(view).toOpaque()
 }
 
-/// Clicks header `index` as the person would (native specs).
+/// Clicks header `index` as the person would (native specs, the lane).
+/// Returns an `APSKDriveStatus`: 1 when the open section changed, 0 when the
+/// view is not an accordion, -1 when `index` names no header.
 @_cdecl("apsk_accordion_click_header")
-public func apskAccordionClickHeader(_ viewPointer: UnsafeMutableRawPointer, _ index: Int32) {
+public func apskAccordionClickHeader(_ viewPointer: UnsafeMutableRawPointer, _ index: Int32) -> Int32 {
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
-    (view as? APSKAppKitAccordionView)?.clickHeader(at: Int(index))
+    guard let accordion = view as? APSKAppKitAccordionView else { return APSKDriveStatus.wrongView.rawValue }
+    let before = accordion.openIndex
+    accordion.clickHeader(at: Int(index))
+    return APSKDriveStatus.of(changed: accordion.openIndex != before).rawValue
 }
 
 /// The open index, -1 when every section is closed or the view is not an

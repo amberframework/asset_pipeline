@@ -47,6 +47,7 @@ class RunTapLatencyLane
     "effect_frames_over_16ms" => "frames with more than 16 ms of main-thread work",
     "hover_first_change_p95_ms" => "hover look committed after the pointer arrived, p95 (ms)",
     "hover_missing_taps" => "taps whose hover look never appeared",
+    "undriven_taps" => "taps that did not act on the added view they drive",
     "busy_min_hold_ms" => "shortest time busy stayed on screen (ms)",
     "motion_duration_error_ms" => "effect motion length off the nearest motion token, worst (ms)",
     "taps_analyzed" => "taps that reached the handler",
@@ -195,7 +196,8 @@ class RunTapLatencyLane
   end
 
   def effect_row(name, base_name, base, listing, override)
-    probe = base.fetch("probe").merge("effect_row" => listing.fetch("row_name"), "hover" => listing.fetch("reacts_to_hover"))
+    probe = base.fetch("probe").merge("effect_row" => listing.fetch("row_name"), "hover" => listing.fetch("reacts_to_hover"),
+                                       "drives_added_view" => listing.fetch("drives_added_view", false))
     if listing.fetch("scenario") == "press"
       probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => EFFECT_ROW_INTERVAL_MS)
     end

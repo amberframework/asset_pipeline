@@ -336,17 +336,18 @@
 # `count` entries; a NULL content is an empty section; an open index of
 # -1 closes every section. The `*_click_header`, `*_present`, `*_leave`
 # and `*_show_*` entry points act as the person would, for specs and
-# validation captures.
+# validation captures. Each returns 1 when it acted, 0 when the view is not
+# of that kind, and -1 when the call changed nothing (`APSKDriveStatus`).
 lib LibSwiftKitOverlays
   fun apsk_make_accordion(titles : UInt8**, contents : Void**, count : Int32, open_index : Int32,
                           open_change_token : UInt64, toggle_token : UInt64) : Void*
-  fun apsk_accordion_click_header(view : Void*, index : Int32)
+  fun apsk_accordion_click_header(view : Void*, index : Int32) : Int32
   fun apsk_accordion_open_index(view : Void*) : Int32
   fun apsk_make_toast(message : UInt8*, action_label : UInt8*, close_label : UInt8*, dismiss_after : Float64,
                       pauses_on_hover : Int32, is_presented : Int32, close_token : UInt64,
                       action_token : UInt64, dismiss_token : UInt64) : Void*
-  fun apsk_toast_present(view : Void*)
-  fun apsk_toast_leave(view : Void*, reason : Int32)
+  fun apsk_toast_present(view : Void*) : Int32
+  fun apsk_toast_leave(view : Void*, reason : Int32) : Int32
   fun apsk_make_share_button(label : UInt8*, shared_label : UInt8*, url : UInt8*, title : UInt8*, text : UInt8*) : Void*
   fun apsk_share_button_show_shared(view : Void*)
   fun apsk_make_popover_trigger(label : UInt8*, content : Void*, arrow_edge : Int32, width : Float64,
