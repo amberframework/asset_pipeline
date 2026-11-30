@@ -150,6 +150,7 @@ end
 # and the hover pointer itself is proven by spec/native_macos/overlays_spec.cr.
 TapLatencyProbe::EffectRows.add_effect 15, "state_cursor", on: :button, motion: :state do
   UI::Effects::StateCursor.new(UI::Effects::StateCursor::Cursor::PointingHand)
+end
 
 # Surfaces (BUILD_PLAN C5). Each is drawn once and moves with no control
 # state: a frosted panel (rows 08 and 61, one material layer), a squircle
