@@ -266,7 +266,7 @@ module TapLatencyProbe
       button.with_effect(SeamProbeEffect.new) if SETTINGS.scenario == "quick"
       root << with_row_effect(button)
     else
-      root << with_row_effect(UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap })
+      root << under_row_overlay(with_row_effect(UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap }))
     end
     @@result_label = with_row_effect(UI::Label.new("Taps: #{@@tap_count}"))
     root << @@result_label
@@ -279,7 +279,7 @@ module TapLatencyProbe
       row << with_row_effect(UI::Label.new("Row #{index} · item #{index * 7 + changes}"))
       row << with_row_effect(UI::Button.new("Edit #{index}") { })
       row << with_row_effect(UI::Toggle.new("On", index.even?))
-      if added = effect_row.try(&.added_view)
+      if (row_of_effect = effect_row) && !row_of_effect.over_tapped_control? && (added = row_of_effect.added_view)
         row << added
       end
       list << row
@@ -288,6 +288,21 @@ module TapLatencyProbe
     scroller.frame_height = 760.0
     root << scroller
     root
+  end
+
+  # The tapped *control*, or, for an effect row whose view lies over the
+  # tapped control, a `UI::ZStack` with *control* beneath that view. The
+  # stack is then the root's first child, so the clicks land on its center
+  # and reach the button only through the view on top.
+  def self.under_row_overlay(control : UI::View) : UI::View
+    row = effect_row
+    return control unless row && row.over_tapped_control?
+    overlay = row.added_view
+    return control unless overlay
+    stack = UI::ZStack.new
+    stack << control
+    stack << overlay
+    stack
   end
 
   # *view* with the effect row's effect, when the row puts it on views of
