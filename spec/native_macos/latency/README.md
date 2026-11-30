@@ -100,6 +100,22 @@ helper now runs the window's display link on its own thread, so its ticks
 mark every refresh, and a frame counts as dropped when one main-thread pass
 covers a whole refresh interval.
 
+The same frame wait came back on macOS 26 from AppKit's update cycle (on by
+default for apps built with the macOS 26 SDK). After the first tap on a
+switch, it could hold each later click that was already in the app's event
+queue until the next frame while the main thread sat idle in
+`-[NSApplication run]`. On identical code the `toggle_failure` row measured
+an input-queue p50 of 0.35 to 1.6 ms in some runs and 4.5 to 12.7 ms in
+others, and in the slow runs the pressed look reached the screen about 17 ms
+later. It happened only when the lane ran under the launchd agent, never from
+an ssh session; the revert played no part, since the slow taps landed 0.9 s
+after it ended. The app host turns the update cycle off before
+`NSApplication` starts (`ap_app_host_dispatch_input_at_once` in
+`src/ui/native/app_host.m`), and the probe calls the same function, so the lane
+measures what an app built with asset_pipeline does. Each row's `stderr.txt`
+records `[probe] AppKit update cycle 0`. The traces are in the view-layer
+report's phase3-evidence/lane-investigation-2026-11-30/toggle_failure-fix.
+
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
 the label gives about 380 such pixels on the reference mini; the spinner that

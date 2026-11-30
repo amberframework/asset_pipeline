@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **macOS apps dispatch clicks as soon as they arrive.** AppKit's update
+  cycle (macOS 26, on by default for apps built with the macOS 26 SDK) held a
+  click that was already in the app's event queue until the next display
+  frame while the main thread sat idle, once a switch had been used: 0 to
+  17 ms before dispatch, and the pressed look a frame later on screen. The
+  app host turns the update cycle off before `NSApplication` starts
+  (`ap_app_host_dispatch_input_at_once`), and the tap-latency probe applies
+  the same setting, so the `toggle_failure` row's input-queue gates measure
+  the same on every run. Launch with `-NSApplicationUpdateCycleEnabled YES`
+  to turn it back on.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover

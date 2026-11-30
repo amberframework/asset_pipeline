@@ -258,6 +258,31 @@ static void ap_app_host_set_full_screen_limits(NSWindow *window) {
     [window setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
 }
 
+// AppKit's update cycle (macOS 26, on by default for apps built with the
+// macOS 26 SDK) can hold a click that has already reached the app's event
+// queue until the next display frame, while the main thread sits idle: after
+// a switch has been used, mouse-downs then wait 0 to 17 ms before AppKit
+// dispatches them, and the pressed look reaches the screen a frame later
+// (toggle_failure row, view-layer/phase3-evidence/lane-investigation-2026-11-30/
+// toggle_failure-fix). With the update cycle off, AppKit dispatches each event
+// as soon as the run loop reads it, as every macOS release before 26 did.
+// AppKit reads NSApplicationUpdateCycleEnabled from the standard user
+// defaults once, when NSApplication starts, so this runs before
+// +[NSApplication sharedApplication]. It goes in the argument domain, which
+// AppKit honors; a launch argument (-NSApplicationUpdateCycleEnabled YES)
+// still turns the cycle back on.
+void ap_app_host_dispatch_input_at_once(void) {
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSMutableDictionary *arguments = [[[defaults volatileDomainForName:NSArgumentDomain] mutableCopy] autorelease];
+    if (!arguments) arguments = [NSMutableDictionary dictionary];
+    if (![arguments objectForKey:@"NSApplicationUpdateCycleEnabled"]) {
+        [arguments setObject:@NO forKey:@"NSApplicationUpdateCycleEnabled"];
+        [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
+    }
+    [pool drain];
+}
+
 static void ap_app_host_pin_root(NSView *root, NSView *content) {
     [root setTranslatesAutoresizingMaskIntoConstraints:NO];
     [NSLayoutConstraint activateConstraints:@[
@@ -299,6 +324,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     ap_app_host_system_quit = system_quit;
     ap_app_host_context = context;
 
+    ap_app_host_dispatch_input_at_once();
     NSApplication *app = [NSApplication sharedApplication];
     int stop_signals[] = {SIGTERM, SIGINT, SIGHUP};
     enum { stop_signal_count = 3 };

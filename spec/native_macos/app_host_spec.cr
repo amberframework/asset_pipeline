@@ -64,17 +64,19 @@ require "../../src/ui"
       raise "#{command} #{args.join(" ")} failed:\n#{output}" unless status.success?
     end
 
-    # Starts the fixture in `mode`, waits for the `ready_marker` line when
-    # `wait_until_ready` is set and then for `settle` more, yields the child's
-    # pid, and returns how the child ended.
+    # Starts the fixture in `mode` (with `launch_arguments` after the markers
+    # path), waits for the `ready_marker` line when `wait_until_ready` is set
+    # and then for `settle` more, yields the child's pid, and returns how the
+    # child ended.
     def self.run_fixture(mode : String, wait_until_ready : Bool = true, settle : Time::Span = 0.seconds,
-                         ready_marker : String = "ready", & : Int64 -> _) : FixtureRun
+                         ready_marker : String = "ready", launch_arguments : Array(String) = [] of String,
+                         & : Int64 -> _) : FixtureRun
       build_tools
       run_id = "#{mode}-#{Random.new.hex(4)}"
       markers_path = File.join(BUILD_DIR, "markers-#{run_id}.txt")
       error_path = File.join(BUILD_DIR, "stderr-#{run_id}.txt")
       process = File.open(error_path, "w") do |error_file|
-        Process.new(FIXTURE_APP, [mode, markers_path], env: {"CRYSTAL_WORKERS" => "1"},
+        Process.new(FIXTURE_APP, [mode, markers_path] + launch_arguments, env: {"CRYSTAL_WORKERS" => "1"},
           output: Process::Redirect::Close, error: error_file)
       end
       started_at = Time.instant
@@ -292,6 +294,18 @@ require "../../src/ui"
         result = AppHostSpec.run_fixture("nested") { }
         AppHostSpec.expect_run(result, ["ready", "nested run returned 3", "will_terminate", "run returned 0", "at_exit"], 0)
       end
+
+# AppKit's update cycle held clicks until the next frame after a switch
+# was used (the toggle_failure tap-latency row); the host turns it off.
+it "turns AppKit's update cycle off, so events dispatch as soon as they arrive" do
+  result = AppHostSpec.run_fixture("update_cycle") { }
+  AppHostSpec.expect_run(result, ["ready", "update cycle 0", "will_terminate", "run returned 0", "at_exit"], 0)
+end
+
+it "leaves the update cycle on when the app is launched with -NSApplicationUpdateCycleEnabled YES" do
+  result = AppHostSpec.run_fixture("update_cycle", launch_arguments: ["-NSApplicationUpdateCycleEnabled", "YES"]) { }
+  AppHostSpec.expect_run(result, ["ready", "update cycle 1", "will_terminate", "run returned 0", "at_exit"], 0)
+end
 
       it "shows the root view without a fill of its own (#40)" do
         result = AppHostSpec.run_fixture("root_fill") { }

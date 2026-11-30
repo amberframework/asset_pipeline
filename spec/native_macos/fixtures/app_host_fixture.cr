@@ -24,6 +24,7 @@
 #                     and the SIGTERM disposition is checked after `run`
 #   offmain           calls UI::App.run from a thread other than the main one
 #   root_fill         writes the root view's background alpha, then quits
+#   update_cycle      writes whether AppKit's update cycle is on, then quits
 #   modal_session     begins a modal session it never runs or ends, writes
 #                     "modal session open", and waits for the spec to end it
 #   sequential        runs the app twice: the first run quits itself, the second
@@ -61,6 +62,8 @@ require "../../../src/ui"
     fun class_getInstanceMethod(cls : Void*, selector : Void*) : Void*
     fun method_setImplementation(method : Void*, implementation : Void*) : Void*
     fun objc_exception_throw(exception : Void*) : NoReturn
+    # AppKit's (macOS 26), exported without a header: 1 while its update cycle is on.
+    fun NSUpdateCycleEnabled : LibC::Int
   end
 
   module AppHostFixture
@@ -304,6 +307,9 @@ require "../../../src/ui"
         send_with_nil(shared_application, "terminate:")
       when "root_fill"
         mark("root fill alpha #{root_fill_alpha}")
+        send_with_nil(shared_application, "terminate:")
+      when "update_cycle"
+        mark("update cycle #{LibAppHostFixture.NSUpdateCycleEnabled}")
         send_with_nil(shared_application, "terminate:")
       end
     end

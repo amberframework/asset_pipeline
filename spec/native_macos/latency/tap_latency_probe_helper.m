@@ -43,6 +43,7 @@
 #include <stdatomic.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <dlfcn.h>
 
 enum {
   K_ITER_START = 1, K_ITER_END = 2, K_VSYNC = 3, K_ERROR_MARK = 4,
@@ -387,7 +388,21 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
 - (BOOL)isActive { return YES; }
 @end
 
+// The app host's own setting (src/ui/native/app_host.m): AppKit dispatches
+// each event as soon as the run loop reads it, with no update cycle holding
+// clicks until the next frame. The probe makes its application itself, so it
+// applies the setting the same way, before NSApplication starts.
+extern void ap_app_host_dispatch_input_at_once(void);
+
+// Prints whether AppKit's update cycle is on, to stderr.txt beside each row
+// (NSUpdateCycleEnabled is AppKit's, without a header; -1 when absent).
+static void print_update_cycle_state(void) {
+  int (*enabled)(void) = (int (*)(void))dlsym(RTLD_DEFAULT, "NSUpdateCycleEnabled");
+  fprintf(stderr, "[probe] AppKit update cycle %d\n", enabled ? enabled() : -1);
+}
+
 void *probe_create_window(double w, double h) {
+  ap_app_host_dispatch_input_at_once();
   // The app answers as frontmost; one made earlier (by a framework or a
   // test runner) takes the probe's class, so it never stays a plain app.
   if (NSApp && ![NSApp isKindOfClass:[ProbeFrontmostApplication class]]) {
@@ -407,6 +422,7 @@ void *probe_create_window(double w, double h) {
   [g_win setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
   [g_win makeKeyAndOrderFront:nil];
   [app activateIgnoringOtherApps:YES];
+  print_update_cycle_state();
   return (__bridge void *)g_win;
 }
 
