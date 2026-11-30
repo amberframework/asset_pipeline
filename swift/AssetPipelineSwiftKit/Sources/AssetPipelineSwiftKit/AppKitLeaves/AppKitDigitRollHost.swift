@@ -30,7 +30,8 @@ final class APSKDigitRollFieldHosting {
     var lastStyleInputs: APSKDigitRollStyleInputs?
     /// Set when the field moved or its appearance changed (the observers
     /// below): the next style is built from all its inputs. A text change
-    /// alone checks only the font, color and alignment.
+    /// alone checks only the font, color, alignment and size (AppKit posts
+    /// no frame change for `setFrameSize(_:)` or `sizeToFit()`).
     var styleNeedsRebuild = true
 
     func notify() {
@@ -95,7 +96,7 @@ extension NSTextField: APSKDigitRollTextHost {
         let color = hosting.savedTextColor ?? textColor ?? .labelColor
         if !hosting.styleNeedsRebuild, let last = hosting.lastStyle, let inputs = hosting.lastStyleInputs,
            inputs.font == self.font.map(ObjectIdentifier.init), inputs.color == ObjectIdentifier(color),
-           inputs.alignment == self.alignment {
+           inputs.alignment == self.alignment, inputs.bounds.size == bounds.size {
             return last
         }
         hosting.styleNeedsRebuild = false

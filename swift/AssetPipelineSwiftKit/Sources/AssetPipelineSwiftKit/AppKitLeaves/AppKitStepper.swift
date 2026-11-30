@@ -21,13 +21,26 @@
 import AppKit
 import Foundation
 
+/// `NSStepper` that tells VoiceOver its value as the text beside it shows
+/// it (with its decimals), read when VoiceOver asks. Setting the stepper's
+/// accessibility value on every change cost a row of steppers more main-thread
+/// time than rolling their digits.
+final class APSKValueStepper: NSStepper {
+    /// The value as shown, for VoiceOver.
+    var valueText: String?
+
+    override func accessibilityValue() -> Any? {
+        valueText ?? super.accessibilityValue()
+    }
+}
+
 final class APSKAppKitStepperView: NSView {
     static let spacing: CGFloat = 8
     /// The value's font, made once for every stepper (a list mounts one
     /// stepper per row).
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
 
-    let stepper = NSStepper(frame: .zero)
+    let stepper = APSKValueStepper(frame: .zero)
     let valueField = NSTextField(labelWithString: "")
     let label: NSTextField?
     let roll: APSKDigitRollEffect
@@ -209,7 +222,7 @@ final class APSKAppKitStepperView: NSView {
         shownValue = value
         if stepper.doubleValue != value { stepper.doubleValue = value }
         let text = format(value)
-        stepper.setAccessibilityValue(text)
+        stepper.valueText = text
         guard valueField.stringValue != text else {
             roll.clearPendingRoll()
             return
@@ -256,7 +269,7 @@ enum APSKAppKitStepperFactory {
         view.actionToken = actionToken
         let name = overrides.apskAccessibilityLabel ?? label
         if !name.isEmpty { view.stepper.setAccessibilityLabel(name) }
-        view.stepper.setAccessibilityValue(view.format(value))
+        view.stepper.valueText = view.format(value)
         if let identifier = overrides.accessibilityIdentifier { view.stepper.setAccessibilityIdentifier(identifier) }
         if let opacity = overrides.opacity { view.alphaValue = CGFloat(opacity.doubleValue) }
         if let hidden = overrides.hidden, hidden.boolValue { view.keepsSpaceWhileHidden = true }

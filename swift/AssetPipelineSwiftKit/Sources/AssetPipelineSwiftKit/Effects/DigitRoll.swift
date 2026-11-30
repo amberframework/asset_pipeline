@@ -90,9 +90,19 @@ public protocol APSKDigitRollTextHost: AnyObject {
 /// One line of text drawn character by character, whose changed characters
 /// roll. Main thread only.
 public final class APSKDigitRollLayer: CALayer {
-    /// The animation keys a roll uses on each character layer.
+    /// The animation keys a roll uses on each character layer. A move is
+    /// one `CAAnimationGroup` holding the character's transform spring and
+    /// the opacity fade on the same spring (`moveSpring(in:)` reads the
+    /// spring); under Reduce Motion a character gets only the fade.
     public static let moveKey = "apsk.digitRoll.move"
     public static let fadeKey = "apsk.digitRoll.fade"
+
+    /// The transform spring of a move added under `moveKey`.
+    public static func moveSpring(in animation: CAAnimation?) -> CASpringAnimation? {
+        let parts = (animation as? CAAnimationGroup)?.animations ?? []
+        return parts.first { ($0 as? CASpringAnimation)?.keyPath == "transform" } as? CASpringAnimation
+    }
+
     /// How far a wheel tips as it turns, in radians (70 degrees, as the
     /// web's `rotateX`).
     static let tipAngle: CGFloat = 70 * .pi / 180
@@ -102,17 +112,55 @@ public final class APSKDigitRollLayer: CALayer {
 
     /// The spring a roll plays. `spring-snappy` by default.
     public var spring: APSKMotionSpring = AssetPipelineMotion.springSnappy {
-        didSet { springTemplates = [:] }
+        didSet {
+            springTemplates = [:]
+            moveTemplates = [:]
+            fadeTemplates = nil
+        }
     }
 
-    /// One configured spring animation per key path, copied for each move:
-    /// a copy carries the spring's terms, where setting them on a new
-    /// animation goes through Core Animation's setters (and their change
-    /// notifications) five times per move.
+    /// One configured spring animation per key path, copied for a move that
+    /// starts somewhere only that roll knows (a character leaving while it
+    /// still moves, a kept character sliding).
     private var springTemplates: [String: CASpringAnimation] = [:]
-    /// Hidden layers of characters that finished leaving (`keepAsSpares`).
+
+    /// Which way a roll goes, as far as its moves depend on it.
+    private struct MoveKey: Hashable {
+        let upward: Bool
+        let side: CGFloat
+        let flipped: Bool
+    }
+
+    /// The two moves of a roll, complete with their start and end, each
+    /// with its fade: an arriving character from out of the line to its
+    /// place, a leaving character from its place (at rest) out of the line.
+    /// One group per character is one `addAnimation` where a separate move
+    /// and fade were two, and adding is most of what a roll costs the main
+    /// thread.
+    private struct Moves {
+        let arrive: CAAnimationGroup
+        let leave: CAAnimationGroup
+        let exitTo: CATransform3D
+    }
+
+    /// The moves of each way a roll has gone, built once per font and
+    /// spring. Core Animation copies an animation when it is added to a
+    /// layer, so one finished animation serves every character of every
+    /// roll that goes the same way: a tap that rolls a row of labels sets
+    /// no animation properties at all.
+    private var moveTemplates: [MoveKey: Moves] = [:]
+    /// The spring fades in (0 to 1) and out (1 to 0), built once per spring.
+    private var fadeTemplates: (fadeIn: CASpringAnimation, fadeOut: CASpringAnimation)?
+
+    /// Layers of characters that finished leaving, at rest out of the line
+    /// at zero opacity (`collectFinishedLeaving`), for the next characters
+    /// to arrive. Past `spareLimit` they are removed.
     private var spareLayers: [CAShapeLayer] = []
     static let spareLimit = 4
+    /// Layers of characters still leaving, with the time their move ends.
+    /// The next roll or text change collects the ones that finished: no
+    /// completion block runs on the main thread after every roll.
+    private var leavingLayers: [(layer: CAShapeLayer, ends: CFTimeInterval)] = []
     private static let identityValue = NSValue(caTransform3D: CATransform3DIdentity)
 
     public private(set) var text: String = ""
@@ -135,19 +183,35 @@ public final class APSKDigitRollLayer: CALayer {
         let advance: CGFloat
         var placedFrame: CGRect?
         var placement: Placement?
+        /// When the character's arriving move ends; before then it is
+        /// still moving and a roll that takes it away starts from where it
+        /// is on screen.
+        var motionEnds: CFTimeInterval = 0
+        /// Whether the layer was made for this character (at rest, full
+        /// opacity) rather than reused from one that left.
+        let isNew: Bool
+        /// The number of the last roll that kept this character in place,
+        /// and of the roll it arrived in (`rollNumber`).
+        var keptInRoll = 0
+        var arrivedInRoll = 0
 
-        init(character: Character, layer: CAShapeLayer, advance: CGFloat) {
+        init(character: Character, layer: CAShapeLayer, advance: CGFloat, isNew: Bool) {
             self.character = character
             self.layer = layer
             self.advance = advance
+            self.isNew = isNew
         }
     }
 
     /// The characters on screen, left to right.
     private var glyphs: [Glyph] = []
+    /// Counts rolls, to mark which characters each one kept or brought.
+    private var rollNumber = 0
     private var tabularFont: CTFont {
         didSet {
             outlines = [:]
+            placedPaths = [:]
+            moveTemplates = [:]
             metrics = Self.metrics(of: tabularFont)
         }
     }
@@ -160,6 +224,11 @@ public final class APSKDigitRollLayer: CALayer {
     }
     /// The outline and advance of each character in `tabularFont`.
     private var outlines: [Character: (path: CGPath, advance: CGFloat)] = [:]
+    /// Each character's outline placed on the baseline for
+    /// `placedPathsPlacement`, made once: a character that arrives again
+    /// is not transformed into a new path.
+    private var placedPaths: [Character: CGPath] = [:]
+    private var placedPathsPlacement: Placement?
 
     /// No implicit animation on a character layer: every move is explicit.
     /// Built once and shared, so a new character does not build it again.
@@ -218,7 +287,11 @@ public final class APSKDigitRollLayer: CALayer {
         if newStyle.color != oldStyle.color {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            // Spares and leaving characters too: a reused layer is shown
+            // without its color being read back.
             for glyph in glyphs { glyph.layer.fillColor = newStyle.color }
+            for layer in spareLayers { layer.fillColor = newStyle.color }
+            for entry in leavingLayers { entry.layer.fillColor = newStyle.color }
             CATransaction.commit()
         }
         if newStyle.textRect != oldStyle.textRect || newStyle.alignment != oldStyle.alignment {
@@ -231,11 +304,12 @@ public final class APSKDigitRollLayer: CALayer {
         text = newText
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        collectFinishedLeaving(now: CACurrentMediaTime())
         glyphs.forEach { $0.layer.removeFromSuperlayer() }
-        glyphs = newText.map { makeGlyph($0) }
+        glyphs = newText.map { makeGlyph($0, showAtRest: true) }
         glyphs.forEach { addSublayer($0.layer) }
+        placeGlyphs(flipped: contentsAreFlippedForRoll)
         CATransaction.commit()
-        layoutGlyphs(animated: false)
     }
 
     /// Rolls to `newText`: each changed character leaves and its successor
@@ -244,99 +318,105 @@ public final class APSKDigitRollLayer: CALayer {
     /// the changed characters cross-fade over 100 ms.
     public func roll(to newText: String, upward: Bool, side: CGFloat, reduceMotion: Bool) {
         guard newText != text else { return }
+        let now = CACurrentMediaTime()
+        // One transaction for the whole roll, with no implicit actions (every
+        // change below is explicit): a reused layer is shown with its new
+        // place, outline and motion together, never on its own.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        collectFinishedLeaving(now: now)
+
         let oldGlyphs = glyphs
-        let newCharacters = Array(newText)
         // Match from the right: the ones stay the ones. The glyphs are the
-        // old text's characters, one each.
-        let offset = newCharacters.count - oldGlyphs.count
-        // A row of labels rolls on every tap, so this runs on the main thread
-        // once per changed label: plain arrays, no sets or dictionaries.
-        var kept: [(glyph: Glyph, oldMidX: CGFloat?)] = []
-        var arriving: [Glyph] = []
+        // old text's characters, one each. A row of labels rolls on every
+        // tap, so this runs on the main thread once per changed label: one
+        // new array (the new glyphs); each glyph is marked with this roll's
+        // number when it stays or arrives, instead of more lists.
+        rollNumber &+= 1
+        let thisRoll = rollNumber
+        let newCount = newText.count
+        let offset = newCount - oldGlyphs.count
         var next: [Glyph] = []
-        var oldIsKept = [Bool](repeating: false, count: oldGlyphs.count)
-        kept.reserveCapacity(newCharacters.count)
-        next.reserveCapacity(newCharacters.count)
-        for (index, character) in newCharacters.enumerated() {
+        next.reserveCapacity(newCount)
+        for (index, character) in newText.enumerated() {
             let oldIndex = index - offset
             if oldIndex >= 0, oldIndex < oldGlyphs.count, oldGlyphs[oldIndex].character == character {
                 let glyph = oldGlyphs[oldIndex]
-                oldIsKept[oldIndex] = true
-                kept.append((glyph, glyph.placedFrame?.midX))
+                glyph.keptInRoll = thisRoll
                 next.append(glyph)
             } else {
-                let glyph = makeGlyph(character)
-                arriving.append(glyph)
+                // The arriving move or fade sets the layer's transform and
+                // opacity below.
+                let glyph = makeGlyph(character, showAtRest: false)
+                glyph.arrivedInRoll = thisRoll
+                if glyph.layer.superlayer !== self { addSublayer(glyph.layer) }
                 next.append(glyph)
             }
         }
-        var leaving: [Glyph] = []
-        for (index, glyph) in oldGlyphs.enumerated() where !oldIsKept[index] { leaving.append(glyph) }
 
         text = newText
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         glyphs = next
-        for glyph in arriving where glyph.layer.superlayer !== self { addSublayer(glyph.layer) }
-        CATransaction.commit()
-        layoutGlyphs(animated: false)
+        let flipped = contentsAreFlippedForRoll
+        // A kept character whose place moved (the text grew or shrank)
+        // slides to its new place on the same spring.
+        placeGlyphs(flipped: flipped, slidingKeptCharacters: !reduceMotion)
 
-        CATransaction.begin()
-        // Every change below is explicit; asking each layer for an implicit
-        // action would only find none.
-        CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self] in
-            guard let self else {
-                leaving.forEach { $0.layer.removeFromSuperlayer() }
-                return
-            }
-            self.keepAsSpares(leaving)
-        }
         if reduceMotion {
             let fade = APSKEffectEnvironment.reducedMotionCrossFadeDuration
-            for glyph in arriving { addFade(on: glyph.layer, from: 0, to: 1, duration: fade) }
-            for glyph in leaving { addFade(on: glyph.layer, from: 1, to: 0, duration: fade) }
-            for (glyph, _) in kept { glyph.layer.removeAnimation(forKey: Self.moveKey) }
-        } else {
-            let travel = lineHeight
-            let lean = CTFontGetSize(tabularFont) * Self.sideLean * side
-            // In a y-up layer, a positive y offset is up the screen.
-            let up: CGFloat = contentsAreFlippedForRoll ? -1 : 1
-            let enterFrom = transform(dy: (upward ? -travel : travel) * up, dx: lean, tip: upward ? -1 : 1)
-            let exitTo = transform(dy: (upward ? travel : -travel) * up, dx: -lean, tip: upward ? 1 : -1)
-            let enterFromValue = NSValue(caTransform3D: enterFrom)
-            for glyph in arriving {
-                addMove(on: glyph.layer, from: enterFromValue, to: CATransform3DIdentity)
-                addSpringFade(on: glyph.layer, from: 0, to: 1)
+            for glyph in next {
+                if glyph.arrivedInRoll == thisRoll {
+                    addFade(on: glyph.layer, from: 0, to: 1, duration: fade)
+                    glyph.motionEnds = 0
+                } else if glyph.motionEnds > now {
+                    glyph.layer.removeAnimation(forKey: Self.moveKey)
+                    glyph.motionEnds = 0
+                }
             }
-            for glyph in leaving {
-                // A character still moving leaves from where it is on
-                // screen; one at rest from its own place (no presentation
-                // copy to build).
-                let shown = glyph.layer.animationKeys() == nil
-                    ? glyph.layer.transform
-                    : glyph.layer.presentation()?.transform ?? CATransform3DIdentity
-                glyph.layer.transform = exitTo
-                glyph.layer.opacity = 0
-                addMove(on: glyph.layer, from: shown, to: exitTo)
-                addSpringFade(on: glyph.layer, from: 1, to: 0)
+            for glyph in oldGlyphs where glyph.keptInRoll != thisRoll {
+                addFade(on: glyph.layer, from: 1, to: 0, duration: fade)
+                leavingLayers.append((glyph.layer, now + fade))
             }
-            // A kept character whose place moved (the text grew or shrank)
-            // slides to its new place on the same spring.
-            for (glyph, oldMidX) in kept {
-                guard let oldMidX, oldMidX != glyph.layer.position.x else { continue }
-                let slide = springAnimation(keyPath: "position.x")
-                slide.fromValue = oldMidX
-                slide.toValue = glyph.layer.position.x
-                glyph.layer.add(slide, forKey: "apsk.digitRoll.slide")
-            }
+            return
         }
-        CATransaction.commit()
+        let moves = self.moves(upward: upward, side: side, flipped: flipped)
+        let ends = now + spring.settleDuration
+        for glyph in next where glyph.arrivedInRoll == thisRoll {
+            let layer = glyph.layer
+            if !glyph.isNew {
+                // A reused layer rests out of the line at zero opacity.
+                layer.transform = CATransform3DIdentity
+                layer.opacity = 1
+            }
+            layer.add(moves.arrive, forKey: Self.moveKey)
+            glyph.motionEnds = ends
+        }
+        for glyph in oldGlyphs where glyph.keptInRoll != thisRoll {
+            let layer = glyph.layer
+            // Read before the model changes: where it shows now.
+            let shown = glyph.motionEnds > now ? layer.presentation()?.transform : nil
+            layer.transform = moves.exitTo
+            layer.opacity = 0
+            if let shown {
+                // Still arriving: it leaves from where it is on screen.
+                let move = springAnimation(keyPath: "transform")
+                move.fromValue = NSValue(caTransform3D: shown)
+                move.toValue = NSValue(caTransform3D: moves.exitTo)
+                layer.add(group(move, fades.fadeOut), forKey: Self.moveKey)
+            } else {
+                // At rest in its place: the shared move.
+                layer.add(moves.leave, forKey: Self.moveKey)
+            }
+            leavingLayers.append((layer, ends))
+        }
     }
 
     public override func layoutSublayers() {
         super.layoutSublayers()
-        layoutGlyphs(animated: false)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        placeGlyphs(flipped: contentsAreFlippedForRoll)
+        CATransaction.commit()
     }
 
     // MARK: - Drawing
@@ -379,28 +459,48 @@ public final class APSKDigitRollLayer: CALayer {
         return animation.copy() as? CASpringAnimation ?? animation
     }
 
-    private func addMove(on layer: CALayer, from: CATransform3D, to: CATransform3D) {
-        addMove(on: layer, from: NSValue(caTransform3D: from), to: to)
+    /// The moves of a roll that goes `upward` and leans from `side`, built
+    /// the first time a roll goes that way.
+    private func moves(upward: Bool, side: CGFloat, flipped: Bool) -> Moves {
+        let key = MoveKey(upward: upward, side: side, flipped: flipped)
+        if let known = moveTemplates[key] { return known }
+        let travel = lineHeight
+        let lean = CTFontGetSize(tabularFont) * Self.sideLean * side
+        // In a y-up layer, a positive y offset is up the screen.
+        let up: CGFloat = flipped ? -1 : 1
+        let enterFrom = transform(dy: (upward ? -travel : travel) * up, dx: lean, tip: upward ? -1 : 1)
+        let exitTo = transform(dy: (upward ? travel : -travel) * up, dx: -lean, tip: upward ? 1 : -1)
+        let arrive = springAnimation(keyPath: "transform")
+        arrive.fromValue = NSValue(caTransform3D: enterFrom)
+        arrive.toValue = Self.identityValue
+        let leave = springAnimation(keyPath: "transform")
+        leave.fromValue = Self.identityValue
+        leave.toValue = NSValue(caTransform3D: exitTo)
+        let built = Moves(arrive: group(arrive, fades.fadeIn), leave: group(leave, fades.fadeOut), exitTo: exitTo)
+        moveTemplates[key] = built
+        return built
     }
 
-    /// The move with its start already boxed: every character arriving in
-    /// one roll starts from the same place.
-    private func addMove(on layer: CALayer, from: NSValue, to: CATransform3D) {
-        let move = springAnimation(keyPath: "transform")
-        move.fromValue = from
-        move.toValue = CATransform3DIsIdentity(to) ? Self.identityValue : NSValue(caTransform3D: to)
-        layer.transform = to
-        layer.add(move, forKey: Self.moveKey)
+    /// `move` and `fade` played together, as one animation.
+    private func group(_ move: CASpringAnimation, _ fade: CASpringAnimation) -> CAAnimationGroup {
+        let both = CAAnimationGroup()
+        both.animations = [move, fade]
+        both.duration = spring.settleDuration
+        return both
     }
 
-    private func addSpringFade(on layer: CALayer, from: Float, to: Float) {
-        // The fade rides the same spring as the move, as on the web, where
-        // opacity and transform share the `spring-snappy` keyframes.
-        let fade = springAnimation(keyPath: "opacity")
-        fade.fromValue = from
-        fade.toValue = to
-        layer.opacity = to
-        layer.add(fade, forKey: Self.fadeKey)
+    /// The fades that ride the same spring as the moves, as on the web,
+    /// where opacity and transform share the `spring-snappy` keyframes.
+    private var fades: (fadeIn: CASpringAnimation, fadeOut: CASpringAnimation) {
+        if let known = fadeTemplates { return known }
+        let fadeIn = springAnimation(keyPath: "opacity")
+        fadeIn.fromValue = Float(0)
+        fadeIn.toValue = Float(1)
+        let fadeOut = springAnimation(keyPath: "opacity")
+        fadeOut.fromValue = Float(1)
+        fadeOut.toValue = Float(0)
+        fadeTemplates = (fadeIn, fadeOut)
+        return (fadeIn, fadeOut)
     }
 
     private func addFade(on layer: CALayer, from: Float, to: Float, duration: CFTimeInterval) {
@@ -416,46 +516,46 @@ public final class APSKDigitRollLayer: CALayer {
     }
 
     /// A layer for `character`. Its outline is drawn when it is first laid
-    /// out (`layoutGlyphs`), where its baseline is known.
-    private func makeGlyph(_ character: Character) -> Glyph {
+    /// out (`placeGlyphs`), where its baseline is known. `showAtRest` shows
+    /// a reused layer in place at full opacity; a roll leaves that to the
+    /// character's arriving move. The caller holds a transaction with
+    /// actions disabled.
+    private func makeGlyph(_ character: Character, showAtRest: Bool) -> Glyph {
         let advance = outline(of: character).advance
         if let spare = spareLayers.popLast() {
-            // A character that left earlier, hidden at rest in this layer:
-            // shown again, it needs only its new outline (`layoutGlyphs`).
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            spare.transform = CATransform3DIdentity
-            spare.opacity = 1
-            if spare.fillColor != textStyle.color { spare.fillColor = textStyle.color }
-            spare.isHidden = false
-            CATransaction.commit()
-            return Glyph(character: character, layer: spare, advance: advance)
+            // A character that left earlier, at rest out of the line at zero
+            // opacity, in the current color (`setStyle`): it needs only its
+            // new place and outline.
+            if showAtRest {
+                spare.transform = CATransform3DIdentity
+                spare.opacity = 1
+            }
+            return Glyph(character: character, layer: spare, advance: advance, isNew: false)
         }
         let layer = CAShapeLayer()
         layer.actions = Self.glyphActions
         layer.fillColor = textStyle.color
         layer.strokeColor = nil
-        return Glyph(character: character, layer: layer, advance: advance)
+        return Glyph(character: character, layer: layer, advance: advance, isNew: true)
     }
 
-    /// Keeps the layers of characters that finished leaving, hidden, for the
-    /// next characters to arrive: a label that rolls on every tap then makes
-    /// and removes no layers. Past `spareLimit` they are removed.
-    private func keepAsSpares(_ list: [Glyph]) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for glyph in list {
-            let layer = glyph.layer
-            guard layer.superlayer === self, !glyphs.contains(where: { $0.layer === layer }) else { continue }
+    /// Moves the layers of characters that finished leaving (at zero
+    /// opacity, out of the line) to the spares, for the next characters to
+    /// arrive: a label that rolls on every tap then makes and removes no
+    /// layers. Past `spareLimit` they are removed. The caller holds a
+    /// transaction with actions disabled.
+    private func collectFinishedLeaving(now: CFTimeInterval) {
+        guard !leavingLayers.isEmpty else { return }
+        leavingLayers.removeAll { entry in
+            guard entry.ends <= now else { return false }
+            guard entry.layer.superlayer === self else { return true }
             if spareLayers.count < Self.spareLimit {
-                layer.removeAllAnimations()
-                layer.isHidden = true
-                spareLayers.append(layer)
+                spareLayers.append(entry.layer)
             } else {
-                layer.removeFromSuperlayer()
+                entry.layer.removeFromSuperlayer()
             }
+            return true
         }
-        CATransaction.commit()
     }
 
     /// `character`'s outline and advance in `tabularFont`, from this
@@ -467,10 +567,34 @@ public final class APSKDigitRollLayer: CALayer {
         return found
     }
 
+    /// `character`'s outline on the baseline for `placement`.
+    private func placedPath(of character: Character, for placement: Placement) -> CGPath {
+        if placedPathsPlacement != placement {
+            placedPaths = [:]
+            placedPathsPlacement = placement
+        }
+        if let known = placedPaths[character] { return known }
+        // The outline is y-up from its baseline; flip it in y-down geometry.
+        let height = placement.lineHeight
+        let descent = metrics.descent
+        var onBaseline = placement.flipped
+            ? CGAffineTransform(translationX: 0, y: height - descent).scaledBy(x: 1, y: -1)
+            : CGAffineTransform(translationX: 0, y: descent)
+        let outlinePath = outline(of: character).path
+        let placed = outlinePath.copy(using: &onBaseline) ?? outlinePath
+        placedPaths[character] = placed
+        return placed
+    }
+
     /// Places each character on the baseline, laid out by `textStyle`. Each
     /// character layer is one advance wide and one line tall, with its
-    /// outline drawn from its own baseline.
-    private func layoutGlyphs(animated: Bool) {
+    /// outline drawn from its own baseline. Its place is set as bounds and
+    /// position, which a moving character's transform does not disturb. The
+    /// caller holds a transaction with actions disabled. With
+    /// `slidingKeptCharacters`, a character that was already placed and
+    /// moves (the text grew or shrank) slides to its new place on the
+    /// roll's spring.
+    private func placeGlyphs(flipped: Bool, slidingKeptCharacters: Bool = false) {
         let box = textStyle.textRect.isEmpty ? bounds : textStyle.textRect
         let totalWidth = glyphs.reduce(0) { $0 + $1.advance }
         var x: CGFloat
@@ -481,35 +605,31 @@ public final class APSKDigitRollLayer: CALayer {
         }
         let height = lineHeight
         let top = box.midY - height / 2
-        let descent = metrics.descent
-        let flipped = contentsAreFlippedForRoll
-        CATransaction.begin()
-        CATransaction.setDisableActions(!animated)
         let placement = Placement(lineHeight: height, flipped: flipped)
         for glyph in glyphs {
             let layer = glyph.layer
             let frame = CGRect(x: x, y: top, width: glyph.advance, height: height)
             if glyph.placedFrame != frame {
-                let currentTransform = layer.transform
-                layer.transform = CATransform3DIdentity
-                layer.frame = frame
-                layer.transform = currentTransform
+                let oldFrame = glyph.placedFrame
+                if oldFrame?.size != frame.size {
+                    layer.bounds = CGRect(origin: .zero, size: frame.size)
+                }
+                layer.position = CGPoint(x: frame.midX, y: frame.midY)
                 glyph.placedFrame = frame
+                if slidingKeptCharacters, let oldMidX = oldFrame?.midX, oldMidX != frame.midX {
+                    let slide = springAnimation(keyPath: "position.x")
+                    slide.fromValue = oldMidX
+                    slide.toValue = frame.midX
+                    layer.add(slide, forKey: "apsk.digitRoll.slide")
+                }
             }
             if glyph.placement != placement {
-                // The outline is y-up from its baseline; flip it in y-down
-                // geometry.
-                var onBaseline = flipped
-                    ? CGAffineTransform(translationX: 0, y: height - descent).scaledBy(x: 1, y: -1)
-                    : CGAffineTransform(translationX: 0, y: descent)
-                if let path = outline(of: glyph.character).path.copy(using: &onBaseline) {
-                    layer.path = path
-                }
+                let path = placedPath(of: glyph.character, for: placement)
+                layer.path = path
                 glyph.placement = placement
             }
             x += glyph.advance
         }
-        CATransaction.commit()
     }
 
     // MARK: - Fonts and outlines
