@@ -257,8 +257,9 @@ rows:
     # NSSwitch draws its pressed knob as glass, which the probe's layer read does
     # not see, so the pressed gates read the flip (66 ms) and are reported.
     # The action starts 17.2 ms after touch-up at p95 but 2.8 ms after AppKit
-    # sends it: the rest is NSSwitch's own click tracking (SwiftUI inside it on
-    # macOS 26), before any of our code runs. The 2 stalls (22.6 ms p95) are
+    # dispatches the mouse-up: the mouse-up waits about 14 ms in NSSwitch's own
+    # tracking loop (SwiftUI inside it on macOS 26) before it is dispatched,
+    # before any of our code runs. The 2 stalls (22.6 ms p95) are
     # the switch's display pass after the flip, as in the rerender rows.
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, revert_visible_p95_ms]
   double_tap:

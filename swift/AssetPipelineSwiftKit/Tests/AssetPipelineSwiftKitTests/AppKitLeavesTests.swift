@@ -736,12 +736,13 @@ final class AppKitLeavesTests: XCTestCase {
         // The press reached each switch: letting go flipped it.
         XCTAssertEqual(ours.state, .off, "our switch took the press")
         XCTAssertEqual(stock.state, .off, "the stock switch took the press")
-        // macOS 26 draws the held knob as a glass lens, which a layer render
-        // leaves out; the window server composites it. Holding ours changes
-        // its pixels as much as holding a stock switch on the same screen
-        // changes the stock one's (the lens's rim is thinner at 1x than 2x).
+        // Held, a switch draws its held look: on macOS 26 a glass lens over
+        // the knob, which only the window server composites, and in a test
+        // process the active track too. Holding ours changes its pixels as
+        // much as holding a stock switch on the same screen changes the
+        // stock one's (the lens's rim is thinner at 1x than at 2x).
         XCTAssertGreaterThan(stockChange, 0.01, "holding the stock switch changes how it draws on this screen")
-        XCTAssertGreaterThanOrEqual(oursChange, stockChange * 0.6, "holding our switch shows its lens as a stock one does (ours \(oursChange), stock \(stockChange))")
+        XCTAssertGreaterThanOrEqual(oursChange, stockChange * 0.6, "holding our switch shows the held look (active track and lens) as a stock one does (ours \(oursChange), stock \(stockChange))")
     }
 
     /// Captures *toggle* (inside *view*, hosted in a frontmost window) at
@@ -1028,19 +1029,4 @@ private func requireCompositedScreen(_ capture: (NSWindow) -> CGImage?) throws {
     }
 }
 
-/// The largest luma range (0 to 255) along the five middle rows of *frame*
-/// (window coordinates, 4 points in from each end) in a capture of a
-/// borderless *window*.
-private func lumaRange(of image: CGImage, acrossTheMiddleOf frame: NSRect, in window: NSWindow) -> Double {
-    let rep = NSBitmapImageRep(cgImage: image)
-    let scale = CGFloat(rep.pixelsWide) / window.frame.width
-    let middle = Int((window.frame.height - frame.midY) * scale)
-    return (middle - 2...middle + 2).map { row -> Double in
-        let lumas = (Int((frame.minX + 4) * scale)..<Int((frame.maxX - 4) * scale)).map { x -> Double in
-            let c = rgb(rep.colorAt(x: x, y: row)!)
-            return Double(0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) * 255
-        }
-        return (lumas.max() ?? 0) - (lumas.min() ?? 0)
-    }.max() ?? 0
-}
 #endif
