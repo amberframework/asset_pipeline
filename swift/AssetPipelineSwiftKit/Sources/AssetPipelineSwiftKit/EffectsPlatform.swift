@@ -62,6 +62,67 @@ public func apskEffectHostLayer(_ viewPointer: UnsafeMutableRawPointer) -> Unsaf
     #endif
 }
 
+#if canImport(AppKit) && !canImport(UIKit)
+/// Tells the effects on one view's layer when the pointer enters and leaves
+/// the view (design guide, hover in and out). One per view that carries an
+/// effect, made when its first effect attaches (`trackHover`), never per
+/// frame. Its `NSTrackingArea` follows the view's visible rect, so layout
+/// needs no update.
+final class APSKEffectHoverTracker: NSResponder {
+    /// The tracking area's `userInfo` key and value, which the tap-latency
+    /// probe looks for to post its enter and exit events.
+    static let userInfoKey = "apsk"
+    static let userInfoValue = "effect-hover"
+    private static var trackerKey: UInt8 = 0
+
+    private weak var layer: CALayer?
+
+    private init(layer: CALayer) {
+        self.layer = layer
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Starts telling the effects on `layer` about the pointer over `view`.
+    /// A second call for the same view does nothing.
+    static func track(view: NSView, layer: CALayer) {
+        guard objc_getAssociatedObject(view, &trackerKey) == nil else { return }
+        let tracker = APSKEffectHoverTracker(layer: layer)
+        // The view keeps its tracker (a tracking area does not retain its
+        // owner).
+        objc_setAssociatedObject(view, &trackerKey, tracker, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        view.addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: tracker,
+            userInfo: [userInfoKey: userInfoValue]
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard let layer else { return }
+        APSKEffectHost.updateControlState(on: layer) { $0.isHovered = true }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard let layer else { return }
+        APSKEffectHost.updateControlState(on: layer) { $0.isHovered = false }
+    }
+}
+#endif
+
+extension APSKEffectPlatform {
+    /// Starts sending hover to the effects on the layer behind `viewPointer`
+    /// (macOS; touch screens have no hover).
+    static func trackHover(viewPointer: UnsafeMutableRawPointer, layer: CALayer) {
+        #if canImport(AppKit) && !canImport(UIKit)
+        let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
+        APSKEffectHoverTracker.track(view: view, layer: layer)
+        #endif
+    }
+}
+
 /// Which way "down" points in a plain layer's space on this platform.
 enum APSKEffectPlatformGeometry {
     /// UIKit layers run top-down; AppKit layers run bottom-up unless their

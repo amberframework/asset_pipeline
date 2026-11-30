@@ -9,12 +9,14 @@
 //   idle     the control at rest
 //   pending  touch-up seen; Crystal has the tap. Nothing new is drawn yet,
 //            and further taps on this control are dropped.
-//   busy     still pending 100 ms after touch-up (this file's own timer):
+//   busy     still pending `delay-busy` (80 ms) after touch-up (this file's
+//            own timer), and on screen for at least `hold-busy-min` (300 ms):
 //            a spinner replaces the label, which stays hidden underneath so
 //            the control keeps its size, and the control is disabled.
 //            Assistive technology hears "Busy".
 //   success  Crystal reported `UI::ActionOutcome::Success`: a check mark
-//            replaces the label for a moment, then the control is idle.
+//            replaces the label for `hold-success` (1 s), then the control
+//            is idle.
 //   error    Crystal reported `UI::ActionOutcome::Failure`: the label comes
 //            back, the message shows under the control and is announced,
 //            and the control takes taps again.
@@ -22,6 +24,11 @@
 // A control only enters these phases once Crystal has called
 // `apsk_action_enable` on its state handle; controls wired with a plain
 // `on_tap` keep firing on every tap and never pend.
+//
+// The times are the design guide's motion tokens (Tokens/AssetPipelineMotion.swift,
+// generated from `UI::DesignTokens::MotionScale`). Each phase change is also
+// sent to the effects attached to the control (`effectStates`,
+// StateCarriers.swift), in the same Core Animation transaction.
 //
 // Threading: every member is used on the main thread. The `@_cdecl`
 // entry points hop to the main queue when called from elsewhere.
@@ -58,20 +65,60 @@ public protocol APSKActionPhaseCarrier: AnyObject {
 }
 
 public final class APSKActionPhaseState: ObservableObject {
-    /// How long a control stays pending before it shows busy. SwiftUI
-    /// commits the change in the next frame, so the busy look is on screen
-    /// 95 to 115 ms after touch-up (the lane gates it at 120 ms; at 85 ms
-    /// one tap in 60 landed at 121 ms).
-    public static let busyDelay: DispatchTimeInterval = .milliseconds(80)
-    /// How long the success look holds before the control is idle again.
-    public static let successHold: DispatchTimeInterval = .milliseconds(1000)
+    /// How long a control stays pending before it shows busy (`delay-busy`).
+    /// SwiftUI commits the change in the next frame, so the busy look is on
+    /// screen 95 to 115 ms after touch-up (the lane gates it at 120 ms).
+    public static let busyDelay = interval(AssetPipelineMotion.delayBusy)
+    /// The shortest time busy stays on screen once shown (`hold-busy-min`),
+    /// so a quick action never flashes the spinner (design guide, 1.3).
+    public static let busyMinimumHoldNanoseconds = UInt64((AssetPipelineMotion.holdBusyMin * 1_000_000_000).rounded())
+    /// How long the success look holds before the control is idle again
+    /// (`hold-success`).
+    public static let successHold = interval(AssetPipelineMotion.holdSuccess)
 
-    @Published public private(set) var phase: APSKActionPhaseKind = .idle
+    static func interval(_ seconds: TimeInterval) -> DispatchTimeInterval {
+        .nanoseconds(Int((seconds * 1_000_000_000).rounded()))
+    }
+
+    @Published public private(set) var phase: APSKActionPhaseKind = .idle {
+        // Effects take the new phase before the AppKit look draws it (the
+        // look listens to `$phase`, which sends before the value is stored),
+        // so a revert sent from the look follows the phase it belongs to.
+        willSet { effectStates.setActionPhase(APSKEffectActionPhase(newValue)) }
+        didSet {
+            if phase == .busy && oldValue != .busy { markBusyShownAtCommit() }
+        }
+    }
     /// The error text under the control (error phase only).
     @Published public private(set) var message: String? = nil
     /// How far a long action has got (0 to 1), when it reports it; shown
     /// as a bar under the control while busy.
     @Published public private(set) var progress: Double? = nil
+
+    /// The effects attached to the control follow its state through this
+    /// list (StateCarriers.swift).
+    public let effectStates = APSKEffectStateObservers()
+
+    /// When busy last went on screen (for the `hold-busy-min` floor): the
+    /// end of the main-thread pass that committed it, so the floor is held
+    /// on screen, not from the model change.
+    private var busyShownAt: DispatchTime? = nil
+    private var busyGeneration = 0
+
+    /// Stamps `busyShownAt` when the current pass ends (after Core
+    /// Animation's commit observer); until then it holds the change time.
+    private func markBusyShownAtCommit() {
+        busyShownAt = DispatchTime.now()
+        busyGeneration += 1
+        let stampedFor = busyGeneration
+        // Core Animation commits at kCFRunLoopBeforeWaiting with order
+        // 2000000; this one-shot observer runs right after it.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001) { [weak self] _, _ in
+            guard let self, self.busyGeneration == stampedFor, self.phase == .busy else { return }
+            self.busyShownAt = DispatchTime.now()
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
 
     /// Set by `apsk_action_enable` once Crystal wired an action.
     @Published public var runsActions = false
@@ -104,11 +151,28 @@ public final class APSKActionPhaseState: ObservableObject {
 
     /// Applies Crystal's outcome. A finish with no action pending (the
     /// control was rebuilt, or Crystal answered twice) still lands: the
-    /// outcome is what the person should see.
+    /// outcome is what the person should see. While busy has been on screen
+    /// for less than `hold-busy-min`, the outcome waits out the rest.
     public func finish(_ kind: APSKActionOutcomeKind, message newMessage: String?) {
         generation += 1
         phaseTimer?.cancel()
         phaseTimer = nil
+        if phase == .busy, let shownAt = busyShownAt {
+            let heldNanoseconds = DispatchTime.now().uptimeNanoseconds &- shownAt.uptimeNanoseconds
+            let floorNanoseconds = Self.busyMinimumHoldNanoseconds
+            if heldNanoseconds < floorNanoseconds {
+                let armedFor = generation
+                arm(after: .nanoseconds(Int(floorNanoseconds - heldNanoseconds))) { [weak self] in
+                    guard let self, self.generation == armedFor else { return }
+                    self.showOutcome(kind, message: newMessage)
+                }
+                return
+            }
+        }
+        showOutcome(kind, message: newMessage)
+    }
+
+    private func showOutcome(_ kind: APSKActionOutcomeKind, message newMessage: String?) {
         progress = nil
         switch kind {
         case .success:
@@ -140,6 +204,11 @@ public final class APSKActionPhaseState: ObservableObject {
         phaseTimer = nil
         message = nil
         phase = .busy
+        // Busy was already on screen on the control this one replaces, so
+        // the outcome is not held to the busy floor. Bumping the generation
+        // retires the commit observer the phase change just armed.
+        busyShownAt = nil
+        busyGeneration += 1
     }
 
     /// Records how far the running action has got. Ignored when no action

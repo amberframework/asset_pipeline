@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Effects follow their control's state, and every effect gets a lane row
+  (effect seam F2b).** An effect on a control is sent each state change
+  (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover
+  from one tracking area per control view, pressed from AppKit's highlight,
+  focus, disabled and the switch's revert; on macOS and iOS, the action phases;
+  resolved to one state (`APSKEffectControlState`) and sent in the control's
+  own Core Animation transaction (`APSKEffectStateObservers`,
+  StateCarriers.swift). `ActionPhase.swift` reads `delay-busy` and
+  `hold-success` from the generated motion tokens and holds busy on screen for
+  at least `hold-busy-min` (300 ms). The macOS tap-latency lane gains effect
+  rows, `effect_<NN>_<slug>`, registered with one line each
+  (`TapLatencyProbe::EffectRows`, also from another shard's own probe), with
+  a per-frame cost gate (at most 4 ms added at p95), hover, busy-floor and
+  motion-against-token gates, and the `quick` and `press_120` rows.
+
 - **Surfaces: frosted material, squircle corners, background patterns and a
   face-aware avatar** (BUILD_PLAN C5, survey rows 08, 61, 14, 57, 43, 45).
   `UI::Effects::FrostedMaterial` is one material layer: `backdrop-filter`

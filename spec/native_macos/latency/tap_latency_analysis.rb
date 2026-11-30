@@ -5,7 +5,10 @@
 # main thread, also the busy look after touch-up and the result after the
 # work finished. For the toggle_failure row, after the failed work: when the
 # switch's error mark reached the glass, and when its knob started back and
-# settled. Method: README.md beside this file.
+# settled. For effect rows (effect_row_registry.cr): the hover look after
+# the pointer arrives, how long busy stays on screen, and how far each motion
+# an effect starts is from the nearest motion token. Method: README.md
+# beside this file.
 #
 # Library use:  TapLatencyAnalysis.new(out_dir, label).summary
 # Standalone:   /usr/bin/ruby tap_latency_analysis.rb OUT_DIR [label]
@@ -17,6 +20,11 @@ class TapLatencyAnalysis
   ITER_END = 2
   VSYNC = 3
   ERROR_MARK = 4
+  HOVER_POSTED = 5
+  HOVER_DISPATCHED = 6
+  HOVER_PIXELS = 7
+  EFFECT_STATE = 8
+  EFFECT_MOTION = 9
   MOUSE_DOWN_POSTED = 10
   MOUSE_DOWN_DISPATCHED = 11
   MOUSE_UP_POSTED = 12
@@ -52,6 +60,21 @@ class TapLatencyAnalysis
   # before it are the probe's start-up (window, first layout), which the
   # mount gates of phase 3 measure, not a tap.
   STALL_WINDOW_LEAD_NS = 100_000_000
+  # APSKEffectState raw values (SwiftKit Effects/APSKEffect.swift).
+  STATE_PRESSED = 2
+  STATE_BUSY = 6
+  STATE_REVERT = 9
+  # The generated web tokens: the motion durations an effect's motion must
+  # match, read from the one generated file so no number is repeated here.
+  WEB_TOKENS_PATH = File.expand_path("../../../src/ui/design_tokens/dist/web_tokens.css", __dir__)
+  MOTION_TOKEN_PATTERN = /--ap-motion-(?:duration-[a-z-]+|spring-[a-z]+-duration):\s*(\d+(?:\.\d+)?)ms;/
+
+  # The motion durations in ms (durations, the Reduce Motion cross-fade and
+  # each spring's settle time), from the light-theme block only.
+  def self.motion_token_ms(path = WEB_TOKENS_PATH)
+    root_block = File.read(path, encoding: "UTF-8").split("@media").first.to_s
+    root_block.scan(MOTION_TOKEN_PATTERN).map { |match| match.first.to_f }.uniq.sort
+  end
 
   attr_reader :out_dir, :label
 
@@ -65,6 +88,9 @@ class TapLatencyAnalysis
     rows.sort_by! { |row| row[1] }
     @times_by_kind = Hash.new { |hash, kind| hash[kind] = [] }
     rows.each { |kind, time, _value| @times_by_kind[kind] << time }
+    # The effect marks carry a value (the state, or the motion's length).
+    @effect_states = rows.select { |kind, _, _| kind == EFFECT_STATE }.map { |_, time, value| [time, value] }
+    @effect_motion_ms = rows.select { |kind, _, _| kind == EFFECT_MOTION }.map { |_, _, value| (value / 1000.0).round(2) }
   end
 
   def summary
@@ -259,6 +285,55 @@ class TapLatencyAnalysis
     [first, later.last || first]
   end
 
+  # Hover rows: for each tap, the first pass after the pointer's arrival
+  # (its posted enter event) whose target pixels changed, before the
+  # mouse-down. nil when the look never changed.
+  def hover_changes
+    @hover_changes ||= begin
+      posts = times(HOVER_POSTED)
+      downs = times(MOUSE_DOWN_DISPATCHED)
+      posts.map do |posted|
+        down = downs.bsearch { |time| time >= posted }
+        change = times(HOVER_PIXELS).find { |time| time >= posted && (down.nil? || time <= down) }
+        change && ms(change - posted)
+      end
+    end
+  end
+
+  # How long busy stayed on screen each time it showed: the end of the pass
+  # that delivered busy to the tapped control's effects to the end of the
+  # pass that delivered the next state.
+  def busy_holds
+    @busy_holds ||= @effect_states.each_with_index.map do |(time, state), index|
+      next unless state == STATE_BUSY
+      following = @effect_states[(index + 1)..-1].find { |_, later_state| later_state != STATE_BUSY }
+      next unless following
+      shown = first_after(ITER_END, time)
+      ended = first_after(ITER_END, following.first)
+      shown && ended && ms(ended - shown)
+    end.compact
+  end
+
+  # Taps whose tapped control's effects were not sent pressed between the
+  # tap's mouse-down and the next one (rows whose tapped control carries an
+  # effect): proves the press reaches the effects, not only that AppKit drew
+  # it (hover and the action phases arrive on their own).
+  def effect_state_missing_taps
+    downs = times(MOUSE_DOWN_DISPATCHED)
+    downs.each_with_index.count do |down, index|
+      following = downs[index + 1]
+      @effect_states.none? { |time, state| state == STATE_PRESSED && time >= down && (following.nil? || time < following) }
+    end
+  end
+
+  # Each motion an effect started, against the nearest motion token: the
+  # largest distance in ms, or nil when no effect started a motion.
+  def motion_duration_error_ms
+    return nil if @effect_motion_ms.empty?
+    tokens = self.class.motion_token_ms
+    @effect_motion_ms.map { |motion| tokens.map { |token| (motion - token).abs }.min }.max.round(2)
+  end
+
   # A stall is a main run-loop pass over 16 ms, split by overlap into
   # collection, render (the asset_pipeline rebuild), synchronous action work,
   # and other (AppKit/SwiftUI layout and commit).
@@ -401,6 +476,17 @@ class TapLatencyAnalysis
       # the floor.
       "revert_motion_min_ms" => pick.("revert_motion_ms").compact.min || 0.0,
       "revert_missing_taps" => taps.count { |tap| tap["revert_visible_after_work_ms"].nil? },
+      # Effect rows: hover, the busy floor, motion against the tokens.
+      "hover_taps" => hover_changes.size,
+      "hover_first_change_ms" => self.class.stat(hover_changes),
+      "hover_first_change_p95_ms" => p95.(hover_changes.compact),
+      "hover_missing_taps" => hover_changes.empty? ? taps.size : hover_changes.count(&:nil?) + [taps.size - hover_changes.size, 0].max,
+      "effect_states_received" => @effect_states.size,
+      "effect_state_missing_taps" => effect_state_missing_taps,
+      "busy_holds_ms" => self.class.stat(busy_holds),
+      "busy_min_hold_ms" => busy_holds.min || 0.0,
+      "effect_motion_ms" => self.class.stat(@effect_motion_ms),
+      "motion_duration_error_ms" => motion_duration_error_ms,
       "gc_collections" => collections.size,
       "gc_pause_ms" => self.class.stat(collections.map { |start, finish| ms(finish - start) }),
       "collection_pause_p95_ms" => p95.(collections.map { |start, finish| ms(finish - start) }),
@@ -419,6 +505,7 @@ class TapLatencyAnalysis
         "view_on_glass_p95_ms" => pick.("view_on_glass_after_up_ms").compact,
         "stall_p95_ms" => stalls.map { |stall| stall["ms"] },
         "collection_pause_p95_ms" => collections.map { |start, finish| ms(finish - start) },
+        "hover_first_change_p95_ms" => hover_changes.compact,
       },
     }
   end
