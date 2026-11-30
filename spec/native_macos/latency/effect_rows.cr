@@ -36,6 +36,9 @@ end
 TapLatencyProbe::EffectRows.add_view 19, "share_button", motion: :static do
   UI::ShareButton.new("https://example.com/report", label: "Share").as(UI::View)
 end
-TapLatencyProbe::EffectRows.add_effect 15, "state_cursor", on: :button, motion: :state, hover: true do
+# The pointer is drawn by the window server, so a cursor change paints no
+# window pixels; the row measures taps on controls that carry the effect,
+# and the hover pointer itself is proven by spec/native_macos/overlays_spec.cr.
+TapLatencyProbe::EffectRows.add_effect 15, "state_cursor", on: :button, motion: :state do
   UI::Effects::StateCursor.new(UI::Effects::StateCursor::Cursor::PointingHand)
 end
