@@ -3,7 +3,9 @@
 # final view, plus every main-thread stall over 16 ms with its cause and the
 # garbage-collection pauses. For rows whose button runs an `action:` off the
 # main thread, also the busy look after touch-up and the result after the
-# work finished. Method: README.md beside this file.
+# work finished. For the toggle_failure row, after the failed work: when the
+# switch's error mark reached the glass, and when its knob started back and
+# settled. Method: README.md beside this file.
 #
 # Library use:  TapLatencyAnalysis.new(out_dir, label).summary
 # Standalone:   /usr/bin/ruby tap_latency_analysis.rb OUT_DIR [label]
@@ -14,6 +16,7 @@ class TapLatencyAnalysis
   ITER_START = 1
   ITER_END = 2
   VSYNC = 3
+  ERROR_MARK = 4
   MOUSE_DOWN_POSTED = 10
   MOUSE_DOWN_DISPATCHED = 11
   MOUSE_UP_POSTED = 12
@@ -22,6 +25,8 @@ class TapLatencyAnalysis
   BUSY_PIXELS = 15
   RESULT_PIXELS = 16
   FIRST_MOUNT_LAID_OUT = 17
+  REVERT_FIRST = 18
+  REVERT_CHANGE = 19
   ACTION_START = 20
   ACTION_END = 21
   RENDER_START = 22
@@ -215,7 +220,15 @@ class TapLatencyAnalysis
       # result label changed, and the refresh that shows it.
       view_change = work ? nil : times(RESULT_PIXELS).find { |time| time >= up_dispatched && (next_down_dispatched.nil? || time < next_down_dispatched) }
       view_glass = view_change && first_after(VSYNC, view_change)
+      revert_first, revert_last = revert_after(work, downs_posted[index + 1])
+      error_mark = work && times(ERROR_MARK).find { |time| time >= work[1] && (downs_posted[index + 1].nil? || time < downs_posted[index + 1]) }
+      on_glass = ->(time) { time && first_after(VSYNC, time) }
+      error_glass, revert_first_glass, revert_last_glass = [error_mark, revert_first, revert_last].map(&on_glass)
       tap.merge(
+        "error_visible_after_work_ms" => error_glass && ms(error_glass - work[1]),
+        "revert_visible_after_work_ms" => revert_first_glass && ms(revert_first_glass - work[1]),
+        "revert_settled_after_work_ms" => revert_last_glass && ms(revert_last_glass - work[1]),
+        "revert_motion_ms" => revert_first && ms(revert_last - revert_first),
         "busy_after_up_ms" => busy && ms(busy - up_posted),
         "busy_after_up_dispatch_ms" => busy && ms(busy - up_dispatched),
         "result_after_work_ms" => result && ms(result - work[1]),
@@ -234,6 +247,18 @@ class TapLatencyAnalysis
     end
   end
   
+  # The toggle_failure row: the first pass after the work ended whose knob
+  # left its place (the revert started), and the last pass that moved it
+  # before the next click (its motion settled). [nil, nil] when the knob
+  # never moved.
+  def revert_after(work, next_down_posted)
+    return [nil, nil] unless work
+    first = times(REVERT_FIRST).find { |time| time >= work[1] && (next_down_posted.nil? || time < next_down_posted) }
+    return [nil, nil] unless first
+    later = times(REVERT_CHANGE).select { |time| time > first && (next_down_posted.nil? || time < next_down_posted) }
+    [first, later.last || first]
+  end
+
   # A stall is a main run-loop pass over 16 ms, split by overlap into
   # collection, render (the asset_pipeline rebuild), synchronous action work,
   # and other (AppKit/SwiftUI layout and commit).
@@ -361,6 +386,21 @@ class TapLatencyAnalysis
       "result_within_50ms_taps" => within.("result_after_work_ms", RESULT_BUDGET_MS),
       "result_within_50ms_percent" => percent.(within.("result_after_work_ms", RESULT_BUDGET_MS)),
       "result_missing_taps" => taps.count { |tap| tap["result_after_work_ms"].nil? },
+      # The toggle_failure row: the switch's revert after the failed work.
+      # Only that row has a revert watch, so only it carries these gates.
+      "revert_taps" => taps.count { |tap| tap["revert_visible_after_work_ms"] || tap["error_visible_after_work_ms"] },
+      "error_visible_after_work_ms" => self.class.stat(pick.("error_visible_after_work_ms")),
+      "error_visible_p95_ms" => p95.(pick.("error_visible_after_work_ms").compact),
+      "error_missing_taps" => taps.count { |tap| tap["error_visible_after_work_ms"].nil? },
+      "revert_visible_after_work_ms" => self.class.stat(pick.("revert_visible_after_work_ms")),
+      "revert_visible_p95_ms" => p95.(pick.("revert_visible_after_work_ms").compact),
+      "revert_settled_after_work_ms" => self.class.stat(pick.("revert_settled_after_work_ms")),
+      "revert_settled_p95_ms" => p95.(pick.("revert_settled_after_work_ms").compact),
+      "revert_motion_ms" => self.class.stat(pick.("revert_motion_ms")),
+      # The shortest motion: one revert that jumped instead of moving fails
+      # the floor.
+      "revert_motion_min_ms" => pick.("revert_motion_ms").compact.min || 0.0,
+      "revert_missing_taps" => taps.count { |tap| tap["revert_visible_after_work_ms"].nil? },
       "gc_collections" => collections.size,
       "gc_pause_ms" => self.class.stat(collections.map { |start, finish| ms(finish - start) }),
       "collection_pause_p95_ms" => p95.(collections.map { |start, finish| ms(finish - start) }),
