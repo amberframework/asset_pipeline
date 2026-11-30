@@ -41,6 +41,14 @@ private struct StepperHost: View {
     let step: Double
     let direction: APSKDigitRollDirection
     @State private var countsDown = false
+    @Environment(\.accessibilityReduceMotion) private var systemReducesMotion
+
+    /// Reduce Motion (design guide section 1.6): the value cross-fades over
+    /// 100 ms instead of rolling. The effects' override (captures, specs)
+    /// wins over the system setting.
+    private var reducesMotion: Bool {
+        APSKEffectEnvironment.reduceMotionOverride ?? systemReducesMotion
+    }
 
     private var decimals: Int {
         var places = 0
@@ -63,6 +71,8 @@ private struct StepperHost: View {
                 rollingValue
             }
         }
+        // VoiceOver reads the label as the name and the number as the value.
+        .accessibilityValue(valueText)
     }
 
     /// The value binding, which picks the roll direction before the value
@@ -80,10 +90,17 @@ private struct StepperHost: View {
     @ViewBuilder
     private var rollingValue: some View {
         if #available(iOS 17.0, macOS 14.0, *) {
-            Text(valueText)
-                .monospacedDigit()
-                .contentTransition(.numericText(countsDown: countsDown))
-                .animation(AssetPipelineMotion.springSnappy.animation, value: storage.value)
+            if reducesMotion {
+                Text(valueText)
+                    .monospacedDigit()
+                    .contentTransition(.opacity)
+                    .animation(.linear(duration: APSKEffectEnvironment.reducedMotionCrossFadeDuration), value: storage.value)
+            } else {
+                Text(valueText)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: countsDown))
+                    .animation(AssetPipelineMotion.springSnappy.animation, value: storage.value)
+            }
         } else {
             Text(valueText).monospacedDigit()
         }

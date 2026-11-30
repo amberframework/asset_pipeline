@@ -28,14 +28,21 @@ module UI
       SHARE_CHECK_ID  = "check-share"
       PRICE_ID        = "price-starter"
 
-      # An action that never finishes on its own: the capture tool reports
-      # its failure itself, at a known moment.
+      # An action that waits until the capture tool lets it go: the tool
+      # shows its failure itself, at a known moment, then closes
+      # `capture_finished` so the worker ends.
       class WaitsForTheCaptureTool < Action
+        def initialize(@capture_finished : Channel(Nil))
+        end
+
         def perform : ActionOutcome
-          Channel(Nil).new.receive
-          ActionOutcome::Success.new
+          @capture_finished.receive?
+          ActionOutcome::Failure.new("Could not reach the server")
         end
       end
+
+      # Closed by the capture tool when it is done with the scene.
+      getter capture_finished = Channel(Nil).new
 
       def build : View
         root = VStack.new(spacing: 28.0, alignment: Alignment::Leading)
@@ -76,7 +83,7 @@ module UI
         email.style = ToggleStyle::Checkbox
         email.test_id = EMAIL_CHECK_ID
         column << email.as(View)
-        share = Toggle.new("Share with the team", false, action_builder: ->(_is_on : Bool) { WaitsForTheCaptureTool.new.as(Action) })
+        share = Toggle.new("Share with the team", false, action_builder: ->(_is_on : Bool) { WaitsForTheCaptureTool.new(capture_finished).as(Action) })
         share.style = ToggleStyle::Checkbox
         share.test_id = SHARE_CHECK_ID
         column << share.as(View)

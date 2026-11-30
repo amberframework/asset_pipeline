@@ -30,6 +30,10 @@ module UI
     # Which way the value's digits roll when it changes. `FollowChange`
     # (the default) follows the button pressed.
     property roll_direction : Effects::DigitRoll::Direction = Effects::DigitRoll::Direction::FollowChange
+    # The accessible names of the web stepper's minus and plus buttons;
+    # set them in the app's language.
+    property decrement_label : String = "Decrease"
+    property increment_label : String = "Increase"
 
     def initialize(@minimum : Float64 = 0.0, @maximum : Float64 = 100.0, @value : Float64 = 0.0)
     end

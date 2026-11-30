@@ -183,7 +183,7 @@ module ValueMotionCatalog
         ],
         list_of_timing_rows: [
           TimingRow.new("Draw in", "spring-smooth in duration-base", "the spring's curve (settled at #{smooth.settle_ms} ms) fitted into the #{ms(motion.duration_base)} success window"),
-          TimingRow.new("Undraw after a failure", "spring-smooth in duration-slow", "the same curve over the #{ms(motion.duration_slow)} revert window (at least 300 ms)"),
+          TimingRow.new("Undraw after a failure", "ease-out over duration-slow", "#{ms(motion.duration_slow)}, still moving at 300 ms (90 % of the way at 311 ms)"),
           TimingRow.new("Box fill and border", "duration-fast, ease-out", ms(motion.duration_fast)),
           TimingRow.new("Press", "spring-interactive", "scale to 0.95, color in the first frame"),
         ],

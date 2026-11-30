@@ -39,7 +39,7 @@ module UI
 
     class DocumentScene
       property focal : View
-      property focal_position : Symbol  # :adjacent_to_selection
+      property focal_position : Symbol # :adjacent_to_selection
 
       def initialize(@focal : View, @focal_position : Symbol = :adjacent_to_selection)
       end
@@ -82,7 +82,7 @@ module UI
         # these menus, so showing the selected region is load-bearing for the capture.
         sel_line1 = Label.new("I have been writing morning pages for six months now, and")
         sel_line1.font = Font.new(size: 15.0, weight: :regular)
-        sel_line1.background = Color.new(r: 1.0, g: 0.678, b: 0.2, a: 0.45)  # Amber gold 45% -- selection tint
+        sel_line1.background = Color.new(r: 1.0, g: 0.678, b: 0.2, a: 0.45) # Amber gold 45% -- selection tint
         sel_line1.accessibility_label = "Selected text line 1"
 
         sel_line2 = Label.new("something has shifted. The inner critic still arrives, but it")

@@ -46,7 +46,7 @@ module UI
 
     class DashboardScene
       property focal : View
-      property focal_position : Symbol  # :center_modal or :toolbar_trailing
+      property focal_position : Symbol # :center_modal or :toolbar_trailing
 
       def initialize(@focal : View, @focal_position : Symbol = :center_modal)
       end
@@ -79,7 +79,7 @@ module UI
         avatar_label.font = Font.new(size: 13.0, weight: :semibold)
         avatar_label.accessibility_label = "Profile avatar"
         avatar_label.corner_radius = 16.0
-        avatar_label.background = Color.new(r: 1.0, g: 0.678, b: 0.2)  # Amber gold
+        avatar_label.background = Color.new(r: 1.0, g: 0.678, b: 0.2) # Amber gold
         avatar_label.padding = EdgeInsets.new(top: 4.0, trailing: 8.0, bottom: 4.0, leading: 8.0)
 
         top_bar = HStack.new(spacing: 13.0)
@@ -163,7 +163,7 @@ module UI
         focus_stat = Label.new("2h 14m of deep work")
         focus_stat.font = Font.new(size: 22.0, weight: :bold)
         focus_stat.accessibility_label = "Deep work duration"
-        focus_stat.text_color = Color.new(r: 1.0, g: 0.678, b: 0.2)  # Amber gold
+        focus_stat.text_color = Color.new(r: 1.0, g: 0.678, b: 0.2) # Amber gold
 
         focus_ritual = Label.new("Current ritual: Morning pages")
         focus_ritual.font = Font.new(size: 13.0, weight: :regular)
@@ -189,9 +189,9 @@ module UI
         memory_rows << mem_header.as(View)
 
         [
-          {"sun.max",        "Morning pages", "3 entries"},
-          {"hourglass",      "Deep work",     "2h 14m today"},
-          {"wand.and.stars", "Rituals",       "5 tomorrow"},
+          {"sun.max", "Morning pages", "3 entries"},
+          {"hourglass", "Deep work", "2h 14m today"},
+          {"wand.and.stars", "Rituals", "5 tomorrow"},
         ].each do |sym, title, detail|
           mem_row = HStack.new(spacing: 13.0)
           # Use Image so the renderer calls imageWithSystemSymbolName: / systemImageNamed:

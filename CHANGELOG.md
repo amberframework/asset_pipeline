@@ -9,8 +9,8 @@
   (`roll_direction`), as an `NSStepper` with a rolling field on macOS that a
   patch keeps, SwiftUI's numeric text transition on iOS, and a minus, value,
   plus group on the web. A checkbox's mark draws itself (row 51): in on
-  `spring-smooth` within the 240 ms success window, out over the 420 ms
-  revert window when its action fails; on macOS the `ToggleStyle::Checkbox`
+  `spring-smooth` within the 240 ms success window, out on `ease-out` over
+  the 420 ms revert window when its action fails (still moving at 300 ms); on macOS the `ToggleStyle::Checkbox`
   toggle is an `NSButton` with drawn box and mark layers. Swift gains
   `APSKStrokeDraw` with `APSKStrokeDrawTiming` (`.spring`, `.springCurve`,
   `.curve`), and `APSKIconLayer.drawIn` takes a spring (F3 review N4). The

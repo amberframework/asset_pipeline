@@ -23,7 +23,7 @@ module UI
       families : Array(String)? = nil,
       @timeline_intent : String = "snapshot",
       @refresh_policy : String? = nil,
-      @notes : String? = nil
+      @notes : String? = nil,
     )
       @families = families || [] of String
     end
@@ -84,15 +84,15 @@ module UI
         .downcase
 
       case normalized
-      when "system_small" then "systemSmall"
-      when "system_medium" then "systemMedium"
-      when "system_large" then "systemLarge"
-      when "system_extra_large" then "systemExtraLarge"
-      when "accessory_circular" then "accessoryCircular"
+      when "system_small"          then "systemSmall"
+      when "system_medium"         then "systemMedium"
+      when "system_large"          then "systemLarge"
+      when "system_extra_large"    then "systemExtraLarge"
+      when "accessory_circular"    then "accessoryCircular"
       when "accessory_rectangular" then "accessoryRectangular"
-      when "accessory_inline" then "accessoryInline"
-      when "accessory_angular" then "accessoryAngular"
-      when "accessory_corner" then "accessoryCorner"
+      when "accessory_inline"      then "accessoryInline"
+      when "accessory_angular"     then "accessoryAngular"
+      when "accessory_corner"      then "accessoryCorner"
       else
         parts = normalized.split('_').reject(&.empty?)
         return "widgetFamily" if parts.empty?
@@ -105,7 +105,6 @@ module UI
       escaped = value.gsub("\\", "\\\\").gsub("\"", "\\\"").gsub("\n", "\\n")
       %("#{escaped}")
     end
-
   end
 
   # A single widget declaration.
@@ -125,7 +124,7 @@ module UI
       identifier : String? = nil,
       @summary : String? = nil,
       placements : Array(WidgetPlacement)? = nil,
-      @is_enabled : Bool = true
+      @is_enabled : Bool = true,
     )
       @identifier = if identifier && !identifier.empty?
                       identifier
@@ -160,7 +159,7 @@ module UI
       families : Array(String)? = nil,
       timeline_intent : String = "snapshot",
       refresh_policy : String? = nil,
-      notes : String? = nil
+      notes : String? = nil,
     ) : WidgetPlacement
       placement = WidgetPlacement.new(
         surface,
@@ -291,15 +290,15 @@ module UI
         .downcase
 
       case normalized
-      when "system_small" then "systemSmall"
-      when "system_medium" then "systemMedium"
-      when "system_large" then "systemLarge"
-      when "system_extra_large" then "systemExtraLarge"
-      when "accessory_circular" then "accessoryCircular"
+      when "system_small"          then "systemSmall"
+      when "system_medium"         then "systemMedium"
+      when "system_large"          then "systemLarge"
+      when "system_extra_large"    then "systemExtraLarge"
+      when "accessory_circular"    then "accessoryCircular"
       when "accessory_rectangular" then "accessoryRectangular"
-      when "accessory_inline" then "accessoryInline"
-      when "accessory_angular" then "accessoryAngular"
-      when "accessory_corner" then "accessoryCorner"
+      when "accessory_inline"      then "accessoryInline"
+      when "accessory_angular"     then "accessoryAngular"
+      when "accessory_corner"      then "accessoryCorner"
       else
         parts = normalized.split('_').reject(&.empty?)
         return "widgetFamily" if parts.empty?
@@ -348,7 +347,7 @@ module UI
       identifier : String? = nil,
       summary : String? = nil,
       placements : Array(WidgetPlacement)? = nil,
-      is_enabled : Bool = true
+      is_enabled : Bool = true,
     ) : Widget
       widget = Widget.new(
         title,

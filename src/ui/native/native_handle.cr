@@ -28,10 +28,10 @@ module UI
   #
   # ```
   # handle = UI::NativeHandle.new(some_ptr, UI::ReleaseStrategy::ObjCRelease, label: "NSButton")
-  # handle.valid?  # => true
-  # handle.ptr!    # => some_ptr (raises if released or null)
+  # handle.valid? # => true
+  # handle.ptr!   # => some_ptr (raises if released or null)
   # handle.release!
-  # handle.valid?  # => false
+  # handle.valid?   # => false
   # handle.release! # safe: idempotent, no-op on second call
   # ```
   class NativeHandle

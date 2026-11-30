@@ -65,16 +65,16 @@ module UI
       def self.from_key(key : String?) : AppleSemantic
         return SystemResolved if key.nil?
         case key.downcase
-        when "menu"              then Menu
-        when "popover"           then Popover
-        when "sidebar"           then Sidebar
-        when "sheet"             then Sheet
-        when "header_view", "headerview" then HeaderView
+        when "menu"                                  then Menu
+        when "popover"                               then Popover
+        when "sidebar"                               then Sidebar
+        when "sheet"                                 then Sheet
+        when "header_view", "headerview"             then HeaderView
         when "window_background", "windowbackground" then WindowBackground
-        when "hud_window", "hudwindow" then HUDWindow
-        when "titlebar"          then Titlebar
-        when "system_resolved", "systemresolved" then SystemResolved
-        else                          SystemResolved
+        when "hud_window", "hudwindow"               then HUDWindow
+        when "titlebar"                              then Titlebar
+        when "system_resolved", "systemresolved"     then SystemResolved
+        else                                              SystemResolved
         end
       end
 
@@ -174,7 +174,6 @@ module UI
       intensity : Float64,
       step : ThicknessStep = ThicknessStep::Regular,
       semantic : AppleSemantic = AppleSemantic::SystemResolved do
-
       # ---------------------------------------------------------------
       # Apple axis: the declared semantic, unchanged. Intensity does
       # NOT modify this — Apple materials are role-based.

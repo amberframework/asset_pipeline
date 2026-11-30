@@ -33,7 +33,7 @@ module UI
     end
 
     property shows_drag_indicator : Bool = true
-    property detents : Array(Symbol) = [:medium, :large]  # :small, :medium, :large, :custom
+    property detents : Array(Symbol) = [:medium, :large] # :small, :medium, :large, :custom
     property selected_detent : Symbol = :medium
     property on_dismiss : Proc(Nil)? = nil
 

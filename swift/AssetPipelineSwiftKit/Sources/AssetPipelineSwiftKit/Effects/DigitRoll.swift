@@ -293,13 +293,12 @@ public final class APSKDigitRollLayer: CALayer {
     }
 
     private func addSpringFade(on layer: CALayer, from: Float, to: Float) {
-        // The fade takes the spring's first 90 % of travel, so a character
-        // is fully shown (or gone) as it reaches its place.
-        let fade = CABasicAnimation(keyPath: "opacity")
+        // The fade rides the same spring as the move, as on the web, where
+        // opacity and transform share the `spring-snappy` keyframes.
+        let fade = spring.makeAnimation(keyPath: "opacity")
         fade.fromValue = from
         fade.toValue = to
-        fade.duration = spring.response * 0.6
-        fade.timingFunction = AssetPipelineMotion.easeOut.timingFunction
+        fade.duration = spring.settleDuration
         layer.opacity = to
         layer.add(fade, forKey: Self.fadeKey)
     }
@@ -441,6 +440,12 @@ public final class APSKDigitRollEffect: APSKEffect {
     /// text as numbers.
     public func prepareNextRoll(changeGoesUp: Bool, side: CGFloat) {
         pendingHint = (direction.rollsUpward(changeGoesUp: changeGoesUp), side)
+    }
+
+    /// Drops a hint `prepareNextRoll` set, for a change that turned out not
+    /// to change the text, so it cannot steer a later change.
+    public func clearPendingRoll() {
+        pendingHint = nil
     }
 
     public func attach(to layer: CALayer) {

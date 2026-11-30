@@ -74,7 +74,8 @@ module ValueMotionSceneCapture
   end
 
   def self.run_theme(out_dir : String, renderer : UI::AppKit::Renderer, theme : String, reduce_motion : Bool) : Nil
-    tree = Scene.new.build
+    scene = Scene.new
+    tree = scene.build
     native = renderer.render(tree)
     LibEffectsCapture.capture_set_content(native.handle.ptr!)
     LibEffectsCapture.capture_pump(0.6)
@@ -121,6 +122,7 @@ module ValueMotionSceneCapture
     capture(out_dir, "value-price", "#{prefix}_roll_mid")
     LibEffectsCapture.capture_pump(SETTLED)
     capture(out_dir, "value-price", "#{prefix}_rolled")
+    scene.capture_finished.close
   end
 
   def self.run(out_dir : String, allow_1x : Bool) : Nil

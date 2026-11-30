@@ -67,6 +67,13 @@ final class ValueMotionTests: XCTestCase {
         // At least 300 ms, so the person sees the value go back (spec 2.4).
         XCTAssertGreaterThanOrEqual(undraw.duration, 0.3)
         XCTAssertEqual(undraw.duration, AssetPipelineMotion.durationSlow, accuracy: 0.0001)
+        // Still visibly moving at 300 ms: less than 90 % of the way (the
+        // spec's "done" rule).
+        let at300 = APSKStrokeDrawTiming.checkMarkUndraw.progress(at: 0.3)
+        XCTAssertLessThan(at300, 0.9)
+        // The squeezed spring this replaced fails the same check.
+        let squeezed = APSKStrokeDrawTiming.springCurve(AssetPipelineMotion.springSmooth, within: AssetPipelineMotion.durationSlow)
+        XCTAssertGreaterThan(squeezed.progress(at: 0.3), 0.9)
     }
 
     func testReduceMotionCrossFadesTheStrokeInsteadOfDrawingIt() {
@@ -283,6 +290,24 @@ final class ValueMotionTests: XCTestCase {
         let flipped = roll.contentsAreFlipped()
         XCTAssertEqual(from.m42 > 0, flipped, "a roll up arrives from below")
     }
+
+func testPlusThatWrapsOnATwoValueRangeStillRollsUp() throws {
+    let view = APSKAppKitStepperFactory.make(label: "", value: 1, minimum: 0, maximum: 1,
+                                             overrides: StepperOverrides(), actionToken: 0)
+    view.stepper.valueWraps = true
+    view.stepper.increment = 1
+    view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+    view.layoutSubtreeIfNeeded()
+    let roll = try XCTUnwrap(view.roll.rollLayer)
+    // Plus from the maximum wraps to the minimum: still the up arrow.
+    view.stepper.doubleValue = 0
+    view.stepped(view.stepper)
+    XCTAssertEqual(roll.text, "0")
+    let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
+    let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+    let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+    XCTAssertEqual(from.m42 > 0, roll.contentsAreFlipped(), "a wrap from plus rolls up")
+}
 
     func testAHeldStepperRollsOneWay() {
         let overrides = StepperOverrides()

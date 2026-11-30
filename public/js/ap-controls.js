@@ -861,7 +861,10 @@ export function rollText(el, text, { upward = null, side = 0 } = {}) {
   if (direction === "up") goesUp = true;
   if (direction === "down") goesUp = false;
 
-  const oldSlots = Array.from(state.line.children);
+  // Slots still closing from an earlier change keep closing; the new text
+  // is matched against the open slots only.
+  const closing = Array.from(state.line.children).filter((slot) => slot.hasAttribute("data-ap-roll-closing"));
+  const oldSlots = Array.from(state.line.children).filter((slot) => !slot.hasAttribute("data-ap-roll-closing"));
   const oldCharacters = Array.from(oldText);
   const newCharacters = Array.from(text);
   const offset = newCharacters.length - oldCharacters.length;
@@ -916,7 +919,7 @@ export function rollText(el, text, { upward = null, side = 0 } = {}) {
     }
   }
   // A leaving slot keeps its place on the leading side while it closes.
-  state.line.replaceChildren(...dropped, ...newSlots);
+  state.line.replaceChildren(...closing, ...dropped, ...newSlots);
   state.text = text;
   state.observer.takeRecords();
   state.writing = false;
@@ -964,9 +967,16 @@ function showStepperLimits(stepper, value) {
   const wraps = stepper.hasAttribute(`${AP_PREFIX}wraps`);
   const minimum = stepperNumber(stepper, "min", 0);
   const maximum = stepperNumber(stepper, "max", 100);
-  for (const button of stepper.querySelectorAll(`[${AP_PREFIX}step]`)) {
+  const buttons = Array.from(stepper.querySelectorAll(`[${AP_PREFIX}step]`));
+  for (const button of buttons) {
     const delta = Number.parseFloat(button.getAttribute(`${AP_PREFIX}step`));
-    button.disabled = !wraps && (delta < 0 ? value <= minimum : value >= maximum);
+    const atLimit = !wraps && (delta < 0 ? value <= minimum : value >= maximum);
+    // A disabled button loses keyboard focus to the page: hand it to the
+    // other button first, so the person keeps their place.
+    if (atLimit && document.activeElement === button) {
+      buttons.find((other) => other !== button && !other.disabled)?.focus();
+    }
+    button.disabled = atLimit;
   }
 }
 
@@ -977,11 +987,13 @@ export function stepStepper(stepper, direction) {
   const step = stepperNumber(stepper, "step-size", 1);
   const value = stepperNumber(stepper, "value", minimum);
   const wraps = stepper.hasAttribute(`${AP_PREFIX}wraps`);
-  let next = value + step * direction;
+  const decimals = stepperDecimals(step);
+  // Rounded to the step's places, so sums like 0.1 + 0.2 neither drift nor
+  // wrap a step early.
+  let next = Number((value + step * direction).toFixed(decimals));
   if (next > maximum) next = wraps ? minimum : maximum;
   if (next < minimum) next = wraps ? maximum : minimum;
   if (next === value) return;
-  const decimals = stepperDecimals(step);
   const text = decimals === 0 ? String(Math.round(next)) : next.toFixed(decimals);
   stepper.setAttribute(`${AP_PREFIX}value`, String(next));
   showStepperLimits(stepper, next);

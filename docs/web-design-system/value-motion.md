@@ -4,8 +4,20 @@ Three effects that show a value changing (BUILD_PLAN wave C3): a number that
 rolls to its new digits, a stepper that rolls its value, and a check mark that
 draws itself. Each one is timed by the motion tokens
 ([motion-tokens.md](motion-tokens.md)), runs on the render server (Core
-Animation on macOS and iOS, Web Animations and CSS transitions on the web),
-and turns into a 100 ms cross-fade under Reduce Motion.
+Animation on macOS, SwiftUI on iOS, Web Animations and CSS transitions on the
+web), and turns into a 100 ms cross-fade under Reduce Motion.
+
+Where each one runs today:
+
+| Effect | Web | macOS | iOS |
+|--------|-----|-------|-----|
+| Digit roll on a label | yes | yes | not yet (the label shows the new text) |
+| Stepper roll | yes | yes (AppKit stepper) | yes (SwiftUI numeric text) |
+| Drawn check mark | `UI::Checkbox` and checkbox-style `UI::Toggle` | checkbox-style `UI::Toggle`; `UI::Checkbox` stays the SwiftUI checkbox | not yet (the system control) |
+
+The AppKit stepper and the drawn check mark take their springs from the
+motion tokens; a brand motion override reaches the label roll today and these
+two in a follow-up.
 
 Catalog pages, generated from the Crystal below by
 `crystal-alpha run scripts/regenerate_value_motion_catalog.cr`:
@@ -33,7 +45,7 @@ characters are matched from the right (so `$129` to `$99` keeps the last
 `9`, rolls `2` to `9` and `1` to `$`, and closes the first slot). Each
 changed character leaves and its replacement arrives on `spring-snappy`
 (the arriving glyph tips in from 70° and leans 0.28 em in from the side the
-change came from); the fade lasts 60 % of the spring's response.
+change came from); the glyph fades on the same spring as its move.
 
 ```crystal
 price = UI::Label.new("$45").with_effect(UI::Effects::DigitRoll.new)
@@ -84,9 +96,10 @@ touch target) around an `<output aria-live="polite">`; a step fires an
 
 A checkbox (`UI::Checkbox`, or `UI::Toggle` with `ToggleStyle::Checkbox`)
 draws its mark like a pen: in on `spring-smooth` within the `duration-base`
-success window (240 ms), and out over the `duration-slow` revert window
-(420 ms) when its action fails, so the person sees it go back (at least
-300 ms). Under Reduce Motion the mark cross-fades over 100 ms.
+success window (240 ms), and out on `ease-out` over the `duration-slow`
+revert window (420 ms) when its action fails. The undraw starts at once and
+is still moving at 300 ms (90 % of the way at 311 ms), so the person sees
+the value go back. Under Reduce Motion the mark cross-fades over 100 ms.
 
 On the web the mark is an SVG path with `pathLength="1"` and a
 `stroke-dashoffset` transition on the `spring-smooth` `linear()` curve. On

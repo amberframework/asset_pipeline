@@ -106,14 +106,16 @@
   stroke-dashoffset: 0;
 }
 
-/* After a failed action the mark undraws within the 420 ms revert window
- * (at least 300 ms) and the border takes the error color. */
+/* After a failed action the mark undraws on ease-out over the 420 ms
+ * revert window: it starts at once and is still moving at 300 ms (90 % of
+ * the way at 311 ms), and the border takes the error color. */
 [data-ap-checkbox-box] > input[data-ap-state="error"] {
   border-color: var(--ap-color-danger);
 }
 
 [data-ap-checkbox-box] > input[data-ap-state="error"] + svg path {
   transition-duration: var(--ap-motion-duration-slow);
+  transition-timing-function: var(--ap-motion-ease-out);
 }
 
 /* Reduce Motion: the mark cross-fades over 100 ms instead of drawing. */

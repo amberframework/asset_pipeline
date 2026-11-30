@@ -136,8 +136,14 @@ final class APSKAppKitStepperView: NSView {
     @objc func stepped(_ sender: Any?) {
         let newValue = stepper.doubleValue
         guard newValue != shownValue else { return }
-        let wrapped = stepper.valueWraps && abs(newValue - shownValue) > stepper.increment * 1.5
-        let pressedUp = wrapped ? newValue < shownValue : newValue > shownValue
+        // Plus lands one step up, or wraps from the maximum to the minimum;
+        // anything else was minus. (Comparing distances misreads a wrap on a
+        // range of one or two steps.)
+        let tolerance = stepper.increment * 1e-6
+        let steppedUp = abs(newValue - (shownValue + stepper.increment)) <= tolerance
+        let wrappedUp = stepper.valueWraps && shownValue >= stepper.maxValue - tolerance
+            && newValue <= stepper.minValue + tolerance
+        let pressedUp = steppedUp || wrappedUp
         roll.prepareNextRoll(changeGoesUp: pressedUp, side: pressedUp ? 1 : -1)
         show(newValue)
         CallbackBridge.fire(token: actionToken, value: newValue)
@@ -149,7 +155,10 @@ final class APSKAppKitStepperView: NSView {
         if stepper.doubleValue != value { stepper.doubleValue = value }
         let text = format(value)
         stepper.setAccessibilityValue(text)
-        guard valueField.stringValue != text else { return }
+        guard valueField.stringValue != text else {
+            roll.clearPendingRoll()
+            return
+        }
         valueField.stringValue = text
         valueField.apskDigitRollTextDidChange()
     }

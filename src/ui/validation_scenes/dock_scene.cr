@@ -46,7 +46,7 @@ module UI
 
     class DockScene
       property focal : View
-      property focal_position : Symbol  # :above_dock_icon
+      property focal_position : Symbol # :above_dock_icon
 
       # Amber icon index in the dock (0-based). Default 3 (4th slot).
       property amber_icon_index : Int32 = 3
@@ -60,10 +60,10 @@ module UI
         # DOCK BAR -- 5 icon slots
         # ----------------------------------------------------------------
         dock_icons = [
-          {"calendar",  "Calendar"},
-          {"envelope",  "Mail"},
-          {"safari",    "Safari"},
-          {"sparkles",  "Amber"},    # 4th slot -- Amber (sparkles as Amber glyph)
+          {"calendar", "Calendar"},
+          {"envelope", "Mail"},
+          {"safari", "Safari"},
+          {"sparkles", "Amber"}, # 4th slot -- Amber (sparkles as Amber glyph)
           {"gearshape", "Settings"},
         ]
 
@@ -88,7 +88,7 @@ module UI
 
           # Amber icon slot: subtle gold border to show it is the active app.
           if idx == @amber_icon_index
-            icon_img.border_color = Color.new(r: 1.0, g: 0.678, b: 0.2)  # Amber gold
+            icon_img.border_color = Color.new(r: 1.0, g: 0.678, b: 0.2) # Amber gold
             icon_img.border_width = 2.0
             icon_img.corner_radius = 10.0
             icon_img.padding = EdgeInsets.new(top: 4.0, trailing: 4.0, bottom: 4.0, leading: 4.0)
@@ -111,7 +111,7 @@ module UI
         #
         # Tail arrow: small downward-pointing triangle indicating the menu
         # is anchored to the dock icon below.
-        tail_arrow = Label.new("\u25BC")  # BLACK DOWN-POINTING TRIANGLE
+        tail_arrow = Label.new("\u25BC") # BLACK DOWN-POINTING TRIANGLE
         tail_arrow.font = Font.new(size: 12.0, weight: :regular)
         tail_arrow.text_color = Color.new(r: 0.55, g: 0.55, b: 0.55)
         tail_arrow.accessibility_label = "Menu anchor tail"
@@ -141,7 +141,7 @@ module UI
         # Background color: Amber cream (#FAF6F0) in light mode.
         # Real wallpaper gradient is supplied via HIG_BACKDROP_PATH.
         scene = VStack.new(spacing: 0.0)
-        scene.background = Color.new(r: 0.98, g: 0.965, b: 0.941)  # Amber cream fallback
+        scene.background = Color.new(r: 0.98, g: 0.965, b: 0.941) # Amber cream fallback
         scene.minimum_width = 1200.0
         scene.maximum_width = 1200.0
         scene.minimum_height = 900.0
