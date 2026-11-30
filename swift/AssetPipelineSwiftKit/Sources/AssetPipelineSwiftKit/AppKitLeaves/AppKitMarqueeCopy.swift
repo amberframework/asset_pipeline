@@ -146,7 +146,8 @@ final class APSKMarqueeCopyView: NSView {
 
 /// Makes one marquee copy (`APSKMarqueeCopyView`). `cItems` holds the
 /// items separated by U+001F; `copyIndex` 0 is the copy assistive
-/// technology reads, 1 the repeat it skips. Returns a +1 retained NSView.
+/// technology reads; every later copy is a repeat it skips. Returns a +1
+/// retained NSView.
 /// Main thread only.
 @_cdecl("apsk_make_appkit_marquee_copy")
 public func apskMakeAppKitMarqueeCopy(_ cItems: UnsafePointer<CChar>, _ gap: Double, _ copyIndex: Int32) -> UnsafeMutableRawPointer {

@@ -110,12 +110,12 @@ require "./support/objc_rect_message"
       BusyIndicatorsSpec.loop_state(native, "dot-ring").should eq(1)
     end
 
-    it "scrolls the marquee's strip of two copies inside its window" do
+    it "scrolls the marquee's strip of copies inside its window" do
       native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
       carriers = BusyIndicatorsSpec.carriers(native, "marquee-scroll")
       carriers.size.should eq(1)
       carriers.first.should_not be(native)
-      carriers.first.children.size.should eq(2)
+      carriers.first.children.size.should be >= 2
     end
 
     it "holds the marquee strip at its own width in a plain window that clips it" do
@@ -138,11 +138,11 @@ require "./support/objc_rect_message"
       fail "the strip is #{strip_frame.width} pt in a 240 pt window" unless strip_frame.width > window_bounds.width * 1.5
     end
 
-    it "draws each marquee copy as one line of text, end to end, so sliding by half the strip shows no seam" do
+    it "draws each marquee copy as one line of text, end to end, so sliding by one period shows no seam" do
       native = UI::AppKit::Renderer.new.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 240.0))
       BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
       strip = native.children.first
-      strip.children.size.should eq(2)
+      strip.children.size.should be >= 2
       strip.children.each { |copy| BusyIndicatorsSpec.class_name(copy.handle.ptr!).should end_with("APSKMarqueeCopyView") }
       first_frame = BusyIndicatorsSpec.rect(strip.children[0].handle.ptr!, "frame")
       second_frame = BusyIndicatorsSpec.rect(strip.children[1].handle.ptr!, "frame")
@@ -152,7 +152,38 @@ require "./support/objc_rect_message"
       second_frame.width.should be_close(first_frame.width, 1.0)
       # A stack spaces labels by their alignment rects, which sit inside
       # their frames; one period is the second copy's offset from the first.
-      (second_frame.x - first_frame.x).should be_close(strip_width / 2, 1.0)
+      (second_frame.x - first_frame.x).should be_close(strip_width / strip.children.size, 1.0)
+    end
+
+    it "holds enough copies that a window wider than one period shows text across the whole loop" do
+      # The effects scene's strip: six items, a period of about 470 pt, in a
+      # 560 pt window. With two copies the window ran past the strip's end
+      # late in each loop.
+      items = ["Nimbus", "Hexlab", "Quartz", "Lumen", "Arcadia", "Northwind"]
+      native = UI::AppKit::Renderer.new.render(UI::Marquee.new(items, width: 560.0))
+      BusyIndicatorsSpec.send(native.handle.ptr!, "layoutSubtreeIfNeeded")
+      strip = native.children.first
+      copies = strip.children
+      strip_width = BusyIndicatorsSpec.rect(strip.handle.ptr!, "frame").width
+      period = BusyIndicatorsSpec.rect(copies[1].handle.ptr!, "frame").x - BusyIndicatorsSpec.rect(copies[0].handle.ptr!, "frame").x
+      fail "the period is #{period} pt; this spec needs one under the 560 pt window" unless period < 560.0
+      copies.size.should eq((560.0 / period).ceil.to_i + 1)
+      period.should be_close(strip_width / copies.size, 1.0)
+      # Slid on by a whole period, the window still ends inside the strip.
+      fail "a #{strip_width} pt strip slid by #{period} pt leaves the 560 pt window past its end" unless strip_width - period >= 560.0
+
+      # The slide is one period, at 100 pt per marquee-pace.
+      layer = BusyIndicatorsSpec.layer_of(strip)
+      key = UI::AppKit::LibObjCBridge.nsstring_from_cstr("apsk.marquee-scroll".to_unsafe)
+      slide = UI::AppKit::LibObjCBridge.objc_send_id(layer, UI::AppKit::LibObjCBridge.sel_registerName("animationForKey:"), key)
+      fail "the strip has no marquee scroll" if slide.null?
+      to_value = ObjCDoubleMessage.send(BusyIndicatorsSpec.send(slide, "toValue"), UI::AppKit::LibObjCBridge.sel_registerName("doubleValue"))
+      to_value.should be_close(-period, 1.0)
+      duration = ObjCDoubleMessage.send(slide, UI::AppKit::LibObjCBridge.sel_registerName("duration"))
+      duration.should be_close(-to_value / 100.0 * 2.5, 1e-6)
+
+      # Only the first copy reaches assistive technology.
+      copies.map_with_index { |copy, index| BusyIndicatorsSpec.yes?(copy.handle.ptr!, "isAccessibilityElement") == (index == 0) }.all?.should be_true
     end
 
     it "spaces the items inside a copy label as far apart as separate labels 32 pt apart" do
@@ -187,7 +218,7 @@ require "./support/objc_rect_message"
       copies.each do |copy|
         layer = BusyIndicatorsSpec.send(copy.handle.ptr!, "layer")
         image = BusyIndicatorsSpec.send(layer, "contents")
-        fail "a marquee copy has no drawn contents" if image.null?
+        fail "marquee copy #{copies.index(copy)} of #{copies.size} has no drawn contents" if image.null?
         scale = ObjCDoubleMessage.send(layer, UI::AppKit::LibObjCBridge.sel_registerName("contentsScale"))
         bounds_width = BusyIndicatorsSpec.rect(copy.handle.ptr!, "bounds").width
         first_ink, last_ink, width_px = BusyIndicatorsSpec.ink_columns(image)

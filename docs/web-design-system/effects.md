@@ -137,7 +137,7 @@ effect; each effect also works on its own, on any view.
 | `UI::StatusDot` | `UI::Effects::PulseRing` (on the dot) | 30 | `role="status"` | a copy of the dot that grows and fades in one animation group |
 | `UI::ThinkingBar` | `UI::Effects::FlowingGradient` | 66 | `role="progressbar"`, `aria-busy` | a gradient of the colors twice, sliding by its end points, under a feathered mask |
 | `UI::DotRingLoader` | `UI::Effects::DotRing` | 49 | `role="progressbar"` | one dot in a `CAReplicatorLayer` with `instanceDelay` and `instanceTransform` |
-| `UI::Marquee` | `UI::Effects::MarqueeScroll` (on the strip) | 05 | `role="marquee"`, the second copy `aria-hidden` | one repeating `transform.translation.x`, set again only when the strip's width changes |
+| `UI::Marquee` | `UI::Effects::MarqueeScroll` (on the strip) | 05 | `role="marquee"`, the second copy and each repeat of the items `aria-hidden` | one repeating `transform.translation.x`, set again only when the strip's width changes |
 | any stack | `UI::Effects::StaggeredEntrance` | 49 | children delayed by `sibling-index()` or an index `ap-controls.js` writes | each child's fade-and-rise starts one `stagger-step` later |
 
 - **Timing.** Every loop reads its motion token (`loop-spin`, `loop-shimmer`,

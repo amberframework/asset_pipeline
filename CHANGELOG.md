@@ -41,7 +41,20 @@
   U+2069) on the strip's writing direction, so right-to-left items keep their
   order, and its joins are widened to `item_spacing`. A strip mounts 4 native
   views in place of 13, and 40 strips mount in about a quarter of the time.
-  The web output is unchanged.
+- **`UI::Marquee` shows text across the whole loop at any window width.**
+  A strip of two copies slid by one copy left the window past the strip's
+  end late in each loop whenever one copy and its gap (one period) was
+  narrower than the window. AppKit and UIKit now measure the first copy at
+  mount and hold `UI::Marquee#copy_count_to_cover` copies, enough that the
+  window slid by one period still ends inside the strip;
+  `UI::Effects::MarqueeScroll` takes `copy_count:` and slides by the strip's
+  width over that count (`APSKMarqueeScroll(pace:copyCount:)`), still 100
+  points per `marquee-pace`. **The web output changes:** each of the two
+  copies repeats the items `UI::Marquee#item_rounds_per_copy` times, until
+  their gaps alone cover the marquee's `width`, so `translateX(-50%)` stays
+  exact without measuring text; every repeat after the first round is
+  `aria-hidden`. The fallback strip repeats its items the same way. On
+  UIKit every copy after the first is now hidden from assistive technology.
 - **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
   UIKit, Android and the web already did.
 - **Effects follow their control's state, and every effect gets a lane row

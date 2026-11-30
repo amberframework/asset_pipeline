@@ -189,13 +189,29 @@ describe "busy indicator views on the web" do
     html.should contain("--ap-ring-size: 32px")
   end
 
-  it "writes the marquee's items twice and hides the copy from assistive technology" do
-    html = BusyIndicatorsWebSpec.render(UI::Marquee.new(["Nimbus", "Hexlab"], width: 300.0))
+  it "writes the marquee's items in two copies and hides the repeats from assistive technology" do
+    html = BusyIndicatorsWebSpec.render(UI::Marquee.new(["Nimbus", "Hexlab", "Quartz", "Lumen", "Arcadia"], width: 120.0))
+    # Five items' gaps (160 px) already cover a 120 px window: one round each.
     html.scan(">Nimbus<").size.should eq(2)
     html.scan(%(class="ap-marquee__copy")).size.should eq(2)
     html.scan(%(aria-hidden="true")).size.should eq(1)
     html.should contain(%(class="ap-marquee__track" data-ap-effect="marquee-scroll"))
     html.should contain("overflow: hidden")
+  end
+
+  it "repeats the items in each copy until one copy and its gap cover a window wider than the items" do
+    # Two short items: one round is about 2 x (glyphs + 32 px), far under 560 px.
+    html = BusyIndicatorsWebSpec.render(UI::Marquee.new(["A", "B"], width: 560.0))
+    copies = html.split(%(class="ap-marquee__copy")).skip(1)
+    copies.size.should eq(2)
+    copies.each do |copy|
+      gaps = copy.scan(/<span /).size
+      # Every item is followed by a 32 px gap (the last by the copy's end
+      # padding), so the gaps alone are at least the window's width.
+      fail "a copy holds #{gaps} items, #{gaps * 32} px of gaps, under the 560 px window" unless gaps * 32 >= 560
+    end
+    # The first round of the first copy is read; every repeat is hidden.
+    html.scan(%(aria-hidden="true")).size.should eq(1 + 18 - 2)
   end
 
   it "keeps an effect added to the indicator view itself" do
@@ -225,6 +241,21 @@ describe "busy indicator native fallbacks" do
     track = window.content.as(UI::HStack)
     track.list_of_effects.map(&.class).should eq([UI::Effects::MarqueeScroll])
     track.children.size.should eq(2)
+    # Each copy repeats the items until its gaps cover the 200 pt window.
+    track.children.first.as(UI::HStack).children.size.should eq(8)
+  end
+
+  it "counts the native copies that cover the marquee's window across a whole loop" do
+    scene = UI::Marquee.new(["Nimbus", "Hexlab"], width: 560.0)
+    # The effects scene: a 470 pt period in a 560 pt window. Two copies leave
+    # the window past the strip's end late in each loop; three do not.
+    scene.copy_count_to_cover(470.0).should eq(3)
+    scene.copy_count_to_cover(560.0).should eq(2)
+    scene.copy_count_to_cover(100.0).should eq(7)
+    scene.copy_count_to_cover(0.0).should eq(2)
+    UI::Marquee.new(["Nimbus"], width: 120.0).copy_count_to_cover(250.0).should eq(2)
+    scene.copy_strip(3).list_of_effects.first.as(UI::Effects::MarqueeScroll).copy_count.should eq(3)
+    expect_raises(ArgumentError) { UI::Effects::MarqueeScroll.new(copy_count: 1) }
   end
 
   it "passes an app's motion tokens to the effect it draws with" do

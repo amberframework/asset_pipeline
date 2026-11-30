@@ -50,7 +50,7 @@ module UI
                                           has_color : Int32, r : Float64, g : Float64, b : Float64, a : Float64)
         fun apsk_effect_dot_ring_attach(layer : Void*, period : Float64, dot_count : Int32, dot_diameter : Float64, red : Float64, green : Float64, blue : Float64, alpha : Float64)
         fun apsk_effect_staggered_entrance_attach(layer : Void*, step : Float64, duration : Float64, offset : Float64, x1 : Float64, y1 : Float64, x2 : Float64, y2 : Float64)
-        fun apsk_effect_marquee_scroll_attach(layer : Void*, pace : Float64)
+        fun apsk_effect_marquee_scroll_attach(layer : Void*, pace : Float64, copy_count : Int32)
         # Whether the loop of the busy-indicator effect named *effect_name*
         # on *layer* is running (1), stopped (0), or not attached (-1).
         # Specs and the gates use it.

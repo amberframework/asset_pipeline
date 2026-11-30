@@ -122,7 +122,7 @@ module EffectsCatalog
     [
       Entry.new(
         slug: "05-scrolling-marquee", survey_row: "05", title: "Scrolling marquee",
-        lede: "A strip of logos or prices that scrolls sideways forever with no visible jump. It holds its items twice and slides left by one copy, so the last frame matches the first.",
+        lede: "A strip of logos or prices that scrolls sideways forever with no visible jump. It holds its items in copies that cover the window across the whole loop and slides left by one copy, so the last frame matches the first.",
         list_of_demos: [
           Demo.new("Logo strip", "Pauses while the pointer is over it.", render(marquee)),
           Demo.new("Ticker", "The same strip with longer items; the speed stays 100 points per marquee-pace.", render(ticker)),
@@ -130,7 +130,7 @@ module EffectsCatalog
         list_of_timing_rows: [TimingRow.new("Speed", "marquee-pace", "#{ms(motion.marquee_pace)} per 100 points, linear")],
         states: "Decoration only: it scrolls while shown. On the web it pauses on hover.",
         reduced_motion: "Stops; the first items stand still.",
-        native: "macOS and iOS: the strip's layer gets one repeating transform.translation.x animation by half its width (one copy), restarted only when the strip's width changes. The window is a clipping scroll view with scrolling off.",
+        native: "macOS and iOS: the strip holds enough copies to cover its window across the loop, counted from the first copy's measured width, and its layer gets one repeating transform.translation.x animation by one copy and its gap, restarted only when the strip's width changes. The window is a plain view that clips. On the web each of the two copies repeats the items until it covers the window.",
         effect: UI::Effects::MarqueeScroll.new,
         web_only: "Pause on hover (the pointer has no native equivalent on iOS; on macOS it is not built).",
         modern_replacement: "Logo walls have read as dated since about 2021. The same seamless technique, paused on hover and stopped under Reduce Motion, is current; or show a still logo grid with a slow cross-fade."),

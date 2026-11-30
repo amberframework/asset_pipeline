@@ -344,8 +344,8 @@
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
     # One copy of a marquee's *items* (separated by U+001F) as one view,
-    # *gap* points between items, drawn over its whole bounds. *copy_index*
-    # 1 is the repeat assistive technology skips. Returns a +1 NSView.
+    # *gap* points between items, drawn over its whole bounds. A *copy_index*
+    # past 0 is a repeat assistive technology skips. Returns a +1 NSView.
     fun apsk_make_appkit_marquee_copy(items : UInt8*, gap : Float64, copy_index : Int32) : Void*
   end
 {% end %}

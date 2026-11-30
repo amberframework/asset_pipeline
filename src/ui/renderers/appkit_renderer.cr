@@ -92,6 +92,7 @@
       fun nsscrollview_set_document_view(scroll_view : Void*, doc_view : Void*) : Void
       fun nsscrollview_set_horizontal_document_view(scroll_view : Void*, doc_view : Void*) : Void
       fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
+      fun objc_fitting_width(view : Void*) : Float64
       fun nsbutton_set_colored_title(button : Void*, title : Void*, color : Void*, font : Void*) : Void
       fun nsslider_set_track_fill_color(slider : Void*, color : Void*) : Void
       fun nsimageview_make_symbol(symbol_name : UInt8*, tint_color : Void*, size_pts : Float64) : Void*
@@ -1345,13 +1346,14 @@
       # Visit: Marquee -> a plain NSView that clips, holding the strip
       #
       # The window is the marquee's width and height. The strip inside keeps
-      # its own width, two copies wide, pinned to the window's leading edge
-      # and centered vertically; the marquee scroll on it slides it by one
-      # copy. Each copy is one line of text drawn over its whole bounds
-      # (`APSKMarqueeCopyView`): AppKit draws a plain view only inside the
-      # window, and the slide, a Core Animation transform, would bring in
-      # text that was never drawn. A strip mounts 4 native views in place of
-      # the fallback's 13, and a swipe does not scroll it.
+      # its own width, pinned to the window's leading edge and centered
+      # vertically; the marquee scroll on it slides it by one period (one
+      # copy and its gap). It holds enough copies to cover the window across
+      # the whole loop (`UI::Marquee#copy_count_to_cover`), counted from the
+      # first copy's measured width. Each copy is one line of text drawn over
+      # its whole bounds (`APSKMarqueeCopyView`): AppKit draws a plain view
+      # only inside the window, and the slide, a Core Animation transform,
+      # would bring in text that was never drawn. A swipe does not scroll it.
       # -----------------------------------------------------------------
       def visit(view : UI::Marquee)
         ptr = alloc_init("NSView")
@@ -1363,14 +1365,22 @@
 
         handle = ObjC.owned(ptr, label: "NSView[marquee]")
         native = NativeView.new(handle)
-        strip_native = render_detached(view.copy_strip)
+        items = view.copy_items_separated
+        first_copy_ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_marquee_copy(items.to_unsafe, view.item_spacing, 0)
+        list_of_copies = [NativeView.new(ObjC.owned(first_copy_ptr, label: "NSView[marquee copy]"))]
+        period = LibObjCBridge.objc_fitting_width(first_copy_ptr) + view.item_spacing
+        copy_count = view.copy_count_to_cover(period)
+        (1...copy_count).each do |copy_index|
+          copy_ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_marquee_copy(items.to_unsafe, view.item_spacing, copy_index)
+          list_of_copies << NativeView.new(ObjC.owned(copy_ptr, label: "NSView[marquee copy]"))
+        end
+
+        strip_native = render_detached(view.copy_strip(copy_count))
         if strip_native && strip_native.handle.valid?
           strip_ptr = strip_native.handle.ptr!
-          items = view.copy_items_separated
-          2.times do |copy_index|
-            copy_ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_marquee_copy(items.to_unsafe, view.item_spacing, copy_index)
-            LibObjCBridge.objc_send_id(strip_ptr, sel("addArrangedSubview:"), copy_ptr)
-            strip_native.add_child(NativeView.new(ObjC.owned(copy_ptr, label: "NSView[marquee copy]")))
+          list_of_copies.each do |copy|
+            LibObjCBridge.objc_send_id(strip_ptr, sel("addArrangedSubview:"), copy.handle.ptr!)
+            strip_native.add_child(copy)
           end
           native.add_child(strip_native)
           LibObjCBridge.objc_embed_marquee_strip(ptr, strip_ptr)

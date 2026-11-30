@@ -96,6 +96,7 @@
       fun uiscrollview_pin_content(scroll_view : Void*, content_view : Void*) : Void
       fun uiscrollview_pin_horizontal_content(scroll_view : Void*, content_view : Void*) : Void
       fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
+      fun objc_fitting_width(view : Void*) : Float64
       # Phase 6.11 — swipe-reveal row factory. Builds a horizontal-scroll
       # UIScrollView with [content | action₁ | action₂ ...] children where
       # only `content` is visible initially; user pans left to reveal the
@@ -1358,10 +1359,14 @@
       # Visit: Marquee -> a plain UIView that clips, holding the strip
       #
       # The same window as AppKit's: the marquee's width and height, the
-      # strip inside at its own width, two copies wide, pinned to the leading
-      # edge and centered vertically, for the marquee scroll to slide. In
-      # place of the fallback's sideways UIScrollView a swipe does not
-      # scroll it.
+      # strip inside at its own width, pinned to the leading edge and
+      # centered vertically, for the marquee scroll to slide by one period
+      # (one copy and its gap). The strip holds enough copies, one row of
+      # labels each, to cover the window across the whole loop
+      # (`UI::Marquee#copy_count_to_cover`), counted from the first row's
+      # measured width. Every copy after the first is hidden from assistive
+      # technology. In place of the fallback's sideways UIScrollView a swipe
+      # does not scroll it.
       # -----------------------------------------------------------------
       def visit(view : UI::Marquee)
         ptr = alloc_init("UIView")
@@ -1373,10 +1378,30 @@
 
         handle = ObjC.owned(ptr, label: "UIView[marquee]")
         native = NativeView.new(handle)
-        strip_native = render_detached(view.strip)
+        first_copy = render_detached(view.item_row)
+        unless first_copy && first_copy.handle.valid?
+          push_native(native)
+          return
+        end
+        period = LibObjCBridge.objc_fitting_width(first_copy.handle.ptr!) + view.item_spacing
+        copy_count = view.copy_count_to_cover(period)
+        list_of_copies = [first_copy]
+        (copy_count - 1).times do
+          repeat = render_detached(view.item_row)
+          next unless repeat && repeat.handle.valid?
+          LibObjCBridge.objc_send_bool(repeat.handle.ptr!, sel("setAccessibilityElementsHidden:"), 1)
+          list_of_copies << repeat
+        end
+
+        strip_native = render_detached(view.copy_strip(list_of_copies.size))
         if strip_native && strip_native.handle.valid?
+          strip_ptr = strip_native.handle.ptr!
+          list_of_copies.each do |copy|
+            LibObjCBridge.objc_send_id(strip_ptr, sel("addArrangedSubview:"), copy.handle.ptr!)
+            strip_native.add_child(copy)
+          end
           native.add_child(strip_native)
-          LibObjCBridge.objc_embed_marquee_strip(ptr, strip_native.handle.ptr!)
+          LibObjCBridge.objc_embed_marquee_strip(ptr, strip_ptr)
         end
         push_native(native)
       end

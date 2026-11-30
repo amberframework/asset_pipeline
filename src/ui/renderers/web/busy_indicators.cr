@@ -83,6 +83,12 @@ module UI
         end
         el.add_style("width: #{format_points(view.width)}; max-width: 100%; height: #{format_points(view.height)}; overflow: hidden; display: flex; align-items: center")
 
+        # Two copies that the track slides by half (`translateX(-50%)`).
+        # Markup cannot measure text, so each copy repeats the items until
+        # their gaps alone cover the window (`item_rounds_per_copy`): the
+        # window then shows text across the whole loop at any font. Only the
+        # first round of the first copy reaches assistive technology.
+        rounds = view.item_rounds_per_copy
         track = Components::Elements::Div.new
         track.add_class("ap-marquee__track")
         UI::Effect::WebHost.apply_effect(track, view.marquee_scroll)
@@ -91,11 +97,14 @@ module UI
           copy.add_class("ap-marquee__copy")
           copy.set_attribute("aria-hidden", "true") if copy_index == 1
           copy.add_style("display: flex; flex: none; align-items: center; gap: #{format_points(view.item_spacing)}; padding-inline-end: #{format_points(view.item_spacing)}")
-          view.list_of_items.each do |item|
-            item_el = Components::Elements::Span.new
-            item_el.add_style("flex: none; white-space: nowrap")
-            item_el.add_child(item)
-            copy.add_child(item_el)
+          rounds.times do |round_index|
+            view.list_of_items.each do |item|
+              item_el = Components::Elements::Span.new
+              item_el.add_style("flex: none; white-space: nowrap")
+              item_el.set_attribute("aria-hidden", "true") if copy_index == 0 && round_index > 0
+              item_el.add_child(item)
+              copy.add_child(item_el)
+            end
           end
           track.add_child(copy)
         end

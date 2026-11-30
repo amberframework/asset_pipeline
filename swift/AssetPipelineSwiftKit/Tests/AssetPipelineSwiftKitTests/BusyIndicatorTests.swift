@@ -346,6 +346,19 @@ final class BusyIndicatorTests: XCTestCase {
         XCTAssertEqual(resized.duration, 7.5, accuracy: 1e-9)
     }
 
+    func testMarqueeSlidesOnePeriodOfAStripOfManyCopies() throws {
+        // A window wider than one period gets more copies; the slide is still
+        // one period, at the same 100 points per pace.
+        let strip = hostLayer(width: 1200, height: 28, cornerRadius: 0)
+        let marquee = APSKMarqueeScroll(pace: AssetPipelineMotion.marqueePace, copyCount: 4)
+        APSKEffectHost.attach(marquee, named: "marquee-scroll", to: strip)
+        let slide = try XCTUnwrap(strip.animation(forKey: APSKMarqueeScroll.animationKey) as? CABasicAnimation)
+        XCTAssertEqual(slide.toValue as? Double, -300)
+        XCTAssertEqual(slide.duration, 7.5, accuracy: 1e-9, "300 points at 100 points per 2.5 s")
+        XCTAssertEqual(marquee.period, 300)
+        XCTAssertEqual(APSKMarqueeScroll(pace: 2.5, copyCount: 1).copyCount, 2, "a seamless loop needs two copies at least")
+    }
+
     func testMarqueeStandsStillUnderReduceMotion() {
         APSKEffectEnvironment.reduceMotionOverride = true
         let strip = hostLayer(width: 400, height: 28, cornerRadius: 0)

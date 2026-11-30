@@ -903,6 +903,22 @@ void objc_embed_marquee_strip(void *window, void *strip) {
     ]];
 }
 
+// The width a view takes at its intrinsic or compressed fitting size,
+// measured before it is in a window: a marquee renderer reads one copy's
+// width with it to count the copies that cover the marquee's window.
+double objc_fitting_width(void *view) {
+#if TARGET_OS_OSX
+    // A view with its own width (a marquee copy) answers without a layout
+    // pass. A fitting pass on an APSKMarqueeCopyView left its layer with no
+    // contents once it was in the strip.
+    NSView *v = (NSView *)view;
+    CGFloat intrinsic = v.intrinsicContentSize.width;
+    return intrinsic != NSViewNoIntrinsicMetric ? intrinsic : v.fittingSize.width;
+#else
+    return [(UIView *)view systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].width;
+#endif
+}
+
 // Create an NSImageView (macOS) / UIImageView (iOS) that renders a system
 // SF Symbol image in template mode with an explicit content tint color.
 //
