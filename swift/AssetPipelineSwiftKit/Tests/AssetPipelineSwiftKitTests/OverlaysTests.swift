@@ -284,7 +284,8 @@ final class OverlaysTests: XCTestCase {
         let toast = mountedToast(dismissAfter: 4, inWindow: false)
         toast.present()
         XCTAssertFalse(toast.isShown)
-        XCTAssertTrue(toast.isHidden)
+        XCTAssertFalse(toast.isHidden, "it keeps its place in the layout")
+        XCTAssertEqual(toast.layer?.opacity, 0, "drawn clear until it is in a window")
         XCTAssertTrue(toast.isPresentPending)
         XCTAssertEqual(toast.countdown?.isRunning, false, "no countdown runs unseen")
         mount(toast)
@@ -292,6 +293,12 @@ final class OverlaysTests: XCTestCase {
         XCTAssertFalse(toast.isHidden)
         XCTAssertEqual(toast.countdown?.isRunning, true)
         XCTAssertNotNil(toast.layer?.animation(forKey: "apsk.toast.opacity"))
+        XCTAssertEqual(toast.layer?.opacity, 1)
+        let pending = mountedToast(inWindow: false)
+        pending.present()
+        pending.leave(.close)
+        XCTAssertTrue(pending.isHidden, "leaving before it came in hides it")
+        XCTAssertFalse(pending.isPresentPending)
     }
 
     func testToastAnnouncesItsMessageAndKeepsAHostHide() {

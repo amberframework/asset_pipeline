@@ -158,7 +158,15 @@ final class APSKUIKitToastView: UIView {
 
     func present() {
         guard !isShown || isLeaving else { return }
-        guard window != nil else { isPresentPending = true; return }
+        guard window != nil else {
+            // Takes its place in the layout now (a hidden view in a stack view
+            // is detached, and attaching it later costs a layout pass), drawn
+            // clear until it comes in from the window.
+            isPresentPending = true
+            setVisible(true)
+            layer.opacity = 0
+            return
+        }
         isShown = true
         isLeaving = false
         setVisible(true)
@@ -191,7 +199,10 @@ final class APSKUIKitToastView: UIView {
     @objc func actionTapped() { leave(.action) }
 
     func leave(_ reason: APSKToastExit) {
-        isPresentPending = false
+        if isPresentPending {
+            isPresentPending = false
+            setVisible(false)
+        }
         guard isShown, !isLeaving else { return }
         isLeaving = true
         countdown?.cancel()

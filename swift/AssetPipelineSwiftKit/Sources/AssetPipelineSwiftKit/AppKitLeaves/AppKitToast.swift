@@ -274,7 +274,15 @@ final class APSKAppKitToastView: NSView {
     /// waits until the toast is in a window first.
     func present() {
         guard !isShown || isLeaving else { return }
-        guard window != nil else { isPresentPending = true; return }
+        guard window != nil else {
+            // Takes its place in the layout now (a hidden view in a stack view
+            // is detached, and attaching it later costs a layout pass), drawn
+            // clear until it comes in from the window.
+            isPresentPending = true
+            setVisible(true)
+            layer?.opacity = 0
+            return
+        }
         isShown = true
         isLeaving = false
         setVisible(true)
@@ -298,15 +306,19 @@ final class APSKAppKitToastView: NSView {
     }
 
     /// Asks VoiceOver to read the message (a toast appearing is not a focus
-    /// change, so it would otherwise go unread).
+    /// change, so it would otherwise go unread). Posted on the next main
+    /// queue turn, so the request stays off the mount and the entrance.
     private func announce() {
         guard !isHiddenByHost else { return }
         let message = messageField.stringValue
         lastAnnouncement = message
-        NSAccessibility.post(element: window ?? self, notification: .announcementRequested, userInfo: [
-            .announcement: message,
-            .priority: NSAccessibilityPriorityLevel.high.rawValue,
-        ])
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isShown, !self.isLeaving else { return }
+            NSAccessibility.post(element: self.window ?? self, notification: .announcementRequested, userInfo: [
+                .announcement: message,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+        }
     }
 
     /// Lower on screen is +y in flipped layer geometry and -y otherwise.
@@ -320,7 +332,10 @@ final class APSKAppKitToastView: NSView {
 
     /// Plays the exit motion, hides the toast and fires its tokens.
     func leave(_ reason: APSKToastExit) {
-        isPresentPending = false
+        if isPresentPending {
+            isPresentPending = false
+            setVisible(false)
+        }
         guard isShown, !isLeaving else { return }
         isLeaving = true
         countdown?.cancel()
