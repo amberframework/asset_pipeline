@@ -49,7 +49,7 @@ module UI
             return unless placed_native && placed_native.handle.valid?
             native_view = placed_native.handle.ptr!
             ::UI::Layout::NativeHost.apply(native_view, view)
-            ::UI::Effect::NativeHost.apply_effects(native_view, view)
+            ::UI::Effect::NativeHost.apply_effects(native_view, view, placed_native.handle.state_handle || Pointer(Void).null)
           end
         end
       end

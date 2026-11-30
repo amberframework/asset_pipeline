@@ -72,7 +72,10 @@ public final class APSKButtonState: NSObject, ObservableObject, APSKActionPhaseC
     // the static `overrides.disabled` snapshot so Crystal can flip the
     // value after the SwiftUI Button has been mounted (e.g. the Voyager
     // Todo editor disables Save while the title is whitespace-only).
-    @Published public var isDisabled: Bool
+    // Effects attached to the button follow it (StateCarriers.swift).
+    @Published public var isDisabled: Bool {
+        didSet { actionPhase.effectStates.setDisabled(isDisabled) }
+    }
 
     // Phase 2 of the view-layer plan: the title, mutable through
     // `apsk_button_set_label` so a patched screen updates it in place.
@@ -96,6 +99,7 @@ public final class APSKButtonState: NSObject, ObservableObject, APSKActionPhaseC
         self.isDisabled = isDisabled
         self.label = label
         super.init()
+        actionPhase.effectStates.setDisabled(isDisabled)
     }
 }
 

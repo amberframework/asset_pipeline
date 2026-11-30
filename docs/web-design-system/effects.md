@@ -71,6 +71,44 @@ UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
   effect ships only if its per-frame cost stays at 4 ms or less at p95 with
   no frame over 16 ms.
 
+## Control states on macOS and iOS
+
+An effect on a control follows the control: `APSKEffect.apply(state:)` is
+called with the control's state each time it changes, inside the control's
+own Core Animation transaction, so the effect's change commits with the
+control's and adds no commit. The states and their raw values are
+`UI::Effect::ControlState` in Crystal and `APSKEffectState` in Swift.
+
+| State | Where it comes from |
+|---|---|
+| hover | an `NSTrackingArea` on the control's view, made when its first effect attaches (macOS only) |
+| pressed | AppKit's highlight on the AppKit button, switch and checkbox, until the mouse-up (macOS only) |
+| focus | the AppKit button, switch or checkbox taking or losing the keyboard focus (macOS only) |
+| disabled | the app disabling a button (`UI::Button#disabled=`, the `disabled` override), or an AppKit toggle's `disabled` override |
+| pending, busy, success, error | the action contract (`ActionPhase.swift`), on macOS and iOS; busy stays on screen at least `hold-busy-min` (300 ms) |
+| revert | an AppKit switch sliding back after a failed action, sent once, after error (macOS only; the checkbox jumps back and sends none) |
+
+When several hold at once, the effect is sent the first of: disabled, busy,
+pending, success and error (each until the next press), pressed, focus,
+hover, rest (`APSKEffectControlState`). An effect attached to a control
+already busy or disabled starts in that look. A view that is not a control
+(a label, a shape) gets hover; the app can send it any state with
+`UI::Effect::NativeHost.send_state(native_view, :busy)`.
+
+On iOS, and for SwiftUI-hosted controls on macOS (a button or toggle with a
+style the AppKit control cannot draw), effects get the action phases; a
+hosted button also sends disabled. Pressed, focus and revert come only from
+the AppKit controls.
+
+The busy floor holds the control's own look, not the app: Crystal's
+`on_outcome` runs when the action returns, so a label the outcome changes
+can show before the button leaves busy (up to 220 ms with a 90 ms action).
+A switch keeps its value while busy shows and slides back when the error
+lands.
+
+Each effect gets a row in the tap-latency lane, registered with one line
+(`spec/native_macos/latency/README.md`, "Effect rows").
+
 ## Effects from another shard
 
 A shard such as `premium_asset_pipeline` defines its effect structs in its

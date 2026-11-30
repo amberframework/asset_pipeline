@@ -28,6 +28,20 @@
   `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
   `select-*` classes add the `-webkit-` prefix. `component_css` takes
   `scope:` to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
+- **Effects follow their control's state, and every effect gets a lane row
+  (effect seam F2b).** An effect on a control is sent each state change
+  (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover
+  from one tracking area per control view, pressed from AppKit's highlight,
+  focus, disabled and the switch's revert; on macOS and iOS, the action phases;
+  resolved to one state (`APSKEffectControlState`) and sent in the control's
+  own Core Animation transaction (`APSKEffectStateObservers`,
+  StateCarriers.swift). `ActionPhase.swift` reads `delay-busy` and
+  `hold-success` from the generated motion tokens and holds busy on screen for
+  at least `hold-busy-min` (300 ms). The macOS tap-latency lane gains effect
+  rows, `effect_<NN>_<slug>`, registered with one line each
+  (`TapLatencyProbe::EffectRows`, also from another shard's own probe), with
+  a per-frame cost gate (at most 4 ms added at p95), hover, busy-floor and
+  motion-against-token gates, and the `quick` and `press_120` rows.
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`
