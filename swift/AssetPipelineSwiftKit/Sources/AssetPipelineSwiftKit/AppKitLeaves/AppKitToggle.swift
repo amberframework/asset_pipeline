@@ -327,9 +327,12 @@ final class APSKAppKitToggleView: NSView {
         if let checkbox = control as? APSKDrawnCheckbox {
             let changes = checkbox.state != state
             checkbox.state = state
-            // The mark undraws over the revert window after a failure, and
-            // jumps when Crystal set the value.
-            if changes { checkbox.showState(revertsAFailure && window != nil ? .revert : .jump) }
+            // The mark undraws over the revert window after a failure (its
+            // effects get revert first, as the switch's do), and jumps when
+            // Crystal set the value.
+            let reverts = revertsAFailure && window != nil
+            if reverts && changes { look.actionPhase.effectStates.sendRevert() }
+            if changes { checkbox.showState(reverts ? .revert : .jump) }
         } else if let checkbox = control as? NSButton, checkbox.state != state {
             checkbox.state = state
         }
