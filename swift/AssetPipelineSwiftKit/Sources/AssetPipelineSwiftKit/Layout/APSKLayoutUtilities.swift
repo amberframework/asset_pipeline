@@ -3,7 +3,8 @@
 // `UI::AsyncImage#load_priority`.
 //
 // - An aspect ratio is one Auto Layout constraint, width equal to height times
-//   the ratio, at priority 999, so a required size the app sets still wins.
+//   the ratio, at priority 999, so a required size the app sets still wins;
+//   none when the view already pins both its width and height.
 // - Pass-through hit testing: UIKit has `isUserInteractionEnabled`. AppKit
 //   has no per-view switch, so the view is marked, and a `UI::ZStack` (the
 //   only container whose children overlap) is an `APSKOverlayStackView`,
@@ -11,8 +12,10 @@
 // - The overlay stack also lays its children out (`APSKOverlayLayout`):
 //   containers fill it, every other child keeps its natural size and is
 //   placed by the ZStack's alignment (centered by default, survey row 67).
-// - The async image loader runs `URLSession` off the main thread at the
-//   view's priority and sets the image on the main queue.
+// - The async image loader makes and starts its `URLSession` tasks off the
+//   main thread at the view's priority, after the main-queue turn that asked
+//   for them, decodes off the main thread too, and sets the image on the main
+//   queue.
 //
 // Nothing here runs per frame: each call does its work once, at render.
 
@@ -32,14 +35,31 @@ public enum APSKLayout {
     public static let aspectRatioConstraintIdentifier = "apsk.layout.aspect-ratio"
 
     private static var passesHitsThroughKey: UInt8 = 0
+    private static var aspectRatioKey: UInt8 = 0
 
-    /// Keeps *view* at *ratio* (width divided by height).
+    /// Keeps *view* at *ratio* (width divided by height) with one
+    /// constraint, width equal to height times the ratio. When *view*
+    /// already pins both its width and height (constants at priority 999 or
+    /// above, as the renderers set a sized shape before the ratio), the size
+    /// is decided and no constraint is added, as on the web, where
+    /// `aspect-ratio` is ignored when width and height are both set. A third
+    /// constraint there was redundant with the two pins, and Auto Layout
+    /// paid for it with an optimization pass on every mount.
+    ///
+    /// The pins are read now, so pins added later meet the ratio only when
+    /// it is set again. Returns the constraint placed, or nil when both
+    /// dimensions were pinned. The ratio is recorded either way
+    /// (`aspectRatio(of:)`).
     @discardableResult
-    public static func setAspectRatio(_ ratio: CGFloat, on view: APSKPlatformView) -> NSLayoutConstraint {
+    public static func setAspectRatio(_ ratio: CGFloat, on view: APSKPlatformView) -> NSLayoutConstraint? {
         for existing in view.constraints where existing.identifier == aspectRatioConstraintIdentifier {
             existing.isActive = false
         }
+        objc_setAssociatedObject(view, &aspectRatioKey, NSNumber(value: Double(ratio)), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         view.translatesAutoresizingMaskIntoConstraints = false
+        if pinnedConstant(of: view, attribute: .width) != nil, pinnedConstant(of: view, attribute: .height) != nil {
+            return nil
+        }
         let constraint = view.widthAnchor.constraint(equalTo: view.heightAnchor, multiplier: ratio)
         constraint.identifier = aspectRatioConstraintIdentifier
         #if canImport(UIKit)
@@ -51,9 +71,24 @@ public enum APSKLayout {
         return constraint
     }
 
+    /// The constant *view* pins its *attribute* (width or height) to at
+    /// priority 999 or above, or nil.
+    private static func pinnedConstant(of view: APSKPlatformView, attribute: NSLayoutConstraint.Attribute) -> CGFloat? {
+        view.constraints.first { pin in
+            pin.isActive && pin.firstItem === view && pin.secondItem == nil && pin.firstAttribute == attribute
+                && pin.relation == .equal && pin.priority.rawValue >= 999
+                && pin.identifier != aspectRatioConstraintIdentifier
+        }?.constant
+    }
+
     /// The ratio constraint `setAspectRatio` placed on *view*, if any.
     public static func aspectRatioConstraint(of view: APSKPlatformView) -> NSLayoutConstraint? {
-        view.constraints.first { $0.identifier == aspectRatioConstraintIdentifier }
+        view.constraints.first { $0.identifier == aspectRatioConstraintIdentifier && $0.isActive }
+    }
+
+    /// The ratio last set on *view* with `setAspectRatio`, or nil.
+    public static func aspectRatio(of view: APSKPlatformView) -> CGFloat? {
+        (objc_getAssociatedObject(view, &aspectRatioKey) as? NSNumber).map { CGFloat($0.doubleValue) }
     }
 
     /// Lets taps and clicks pass through *view* and everything in it.
@@ -219,51 +254,144 @@ typealias APSKPlatformImage = UIImage
 typealias APSKPlatformImage = NSImage
 #endif
 
-/// Loads a remote image into an image view at a `URLSessionTask` priority.
-public enum APSKAsyncImageLoader {
-    /// Starts loading *url* into *imageView* and returns the task, already
-    /// resumed. Main thread only. The image is decoded on the session's queue
-    /// and set on the main queue, so the first draw does no decoding there.
-    /// Only the view's latest load sets its image: a load that a newer one
-    /// replaced is canceled and its result dropped. A failed load (a transport
-    /// error, an HTTP status outside 200 to 299, or a body that is not an
-    /// image) empties the view, as a view mounted for that URL would be.
-    @discardableResult
-    public static func load(_ url: URL, into imageView: APSKPlatformView, priority: Float) -> URLSessionDataTask {
-        let loadToken = startLoad(into: imageView)
-        let task = URLSession.shared.dataTask(with: url) { [weak imageView] data, response, _ in
-            var image: APSKPlatformImage?
-            let succeeded = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
-            if succeeded, let data { image = decodedImage(from: data) }
-            let shown = image
-            DispatchQueue.main.async {
-                guard let imageView, isCurrentLoad(loadToken, of: imageView) else { return }
-                setImage(shown, on: imageView)
-            }
-        }
-        objc_setAssociatedObject(imageView, &currentTaskKey, task, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        task.priority = min(max(priority, 0), 1)
-        task.resume()
-        return task
+/// One load of an image view (`APSKAsyncImageLoader.load`): the token that
+/// marks the view's latest load, and its URL session task, which is made,
+/// started and canceled on the loader's task queue.
+public final class APSKAsyncImageLoad: NSObject {
+    /// The task, while it runs (task queue only).
+    private var task: URLSessionDataTask?
+    /// The priority the task was started at (task queue only).
+    private var startedPriority: Float?
+    /// Whether the task was started on the main thread (task queue only).
+    private var startedOnMainThread: Bool?
+    /// Set when a newer load replaced this one (task queue only); a load
+    /// replaced before its task was made never makes it.
+    fileprivate private(set) var isCanceled = false
+    /// Set on the main queue once the load's result was applied or dropped.
+    public private(set) var isFinished = false
+
+    /// The priority the task was started at, or nil before it started
+    /// (specs; waits for the task queue, so never call it from that queue).
+    var taskPriority: Float? {
+        APSKAsyncImageLoader.taskQueue.sync { startedPriority }
     }
 
-    /// The view's latest load (its task, to cancel, and a token that marks
-    /// it), so a load the view no longer wants leaves it alone.
-    private static var currentTaskKey: UInt8 = 0
+    /// Whether the task was started on the main thread, or nil before it
+    /// started (specs; same rule as `taskPriority`).
+    var taskStartedOnMainThread: Bool? {
+        APSKAsyncImageLoader.taskQueue.sync { startedOnMainThread }
+    }
+
+    /// Whether the load still holds its task (specs; same rule as
+    /// `taskPriority`).
+    var holdsItsTask: Bool {
+        APSKAsyncImageLoader.taskQueue.sync { task != nil }
+    }
+
+    fileprivate func start(_ newTask: URLSessionDataTask, priority: Float) {
+        newTask.priority = priority
+        task = newTask
+        startedPriority = newTask.priority
+        startedOnMainThread = Thread.isMainThread
+        newTask.resume()
+    }
+
+    /// Drops the finished task, so the view does not keep it alive.
+    fileprivate func taskDidComplete() {
+        APSKAsyncImageLoader.taskQueue.async { self.task = nil }
+    }
+
+    fileprivate func markFinished() {
+        isFinished = true
+    }
+
+    /// Cancels the task, or marks the load so its task is never made when
+    /// the load is still waiting for its turn to start.
+    fileprivate func cancel() {
+        APSKAsyncImageLoader.taskQueue.async {
+            self.isCanceled = true
+            self.task?.cancel()
+        }
+    }
+}
+
+/// Loads a remote image into an image view at a `URLSessionTask` priority.
+public enum APSKAsyncImageLoader {
+    /// Makes, starts and cancels the session tasks, in order, off the main
+    /// thread. The first use of `URLSession` sets up the networking stack
+    /// (4 to 11 ms on an M-series laptop), which the first screen with an
+    /// image would otherwise spend on the main thread before it draws.
+    static let taskQueue = DispatchQueue(label: "apsk.async-image.tasks", qos: .userInitiated)
+
+    /// Starts loading *url* into *imageView* and returns the load. Main
+    /// thread only. The task is made and started on `taskQueue` once this
+    /// main-queue turn ends (`startAfterThisTurn`), the image is
+    /// decoded on the session's queue and set on the main queue, so neither
+    /// the request nor the decode runs on the main thread. Only the view's
+    /// latest load sets its image: a load that a newer one replaced is
+    /// canceled and its result dropped. A failed load (a transport error, an
+    /// HTTP status outside 200 to 299, or a body that is not an image)
+    /// empties the view, as a view mounted for that URL would be.
+    @discardableResult
+    public static func load(_ url: URL, into imageView: APSKPlatformView, priority: Float) -> APSKAsyncImageLoad {
+        let load = startLoad(into: imageView)
+        let clampedPriority = min(max(priority, 0), 1)
+        startAfterThisTurn { [weak imageView] in
+            if load.isCanceled {
+                DispatchQueue.main.async { load.markFinished() }
+                return
+            }
+            let task = URLSession.shared.dataTask(with: url) { data, response, _ in
+                load.taskDidComplete()
+                var image: APSKPlatformImage?
+                let succeeded = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+                if succeeded, let data { image = decodedImage(from: data) }
+                let shown = image
+                DispatchQueue.main.async {
+                    defer { load.markFinished() }
+                    guard let imageView, isCurrentLoad(load, of: imageView) else { return }
+                    setImage(shown, on: imageView)
+                }
+            }
+            load.start(task, priority: clampedPriority)
+        }
+        return load
+    }
+
+    /// The task starts of the loads asked for in this main-queue turn (main
+    /// thread only).
+    private static var pendingStarts: [() -> Void] = []
+
+    /// Runs *start* on `taskQueue` once the main-queue turn that asked for it
+    /// ends, with every other load that turn asked for. A screen asks for its
+    /// images while it mounts; started at once, the session set-up, the task
+    /// creation and the decodes of local files ran beside the mount and slowed
+    /// it (row 28's first mount, 104 to 120 ms on an M4 mini). Each image is
+    /// set on the main queue after the mount anyway.
+    private static func startAfterThisTurn(_ start: @escaping () -> Void) {
+        pendingStarts.append(start)
+        guard pendingStarts.count == 1 else { return }
+        DispatchQueue.main.async {
+            let starts = pendingStarts
+            pendingStarts = []
+            taskQueue.async { starts.forEach { $0() } }
+        }
+    }
+
+    /// The view's latest load.
     private static var currentLoadKey: UInt8 = 0
 
-    static func isCurrentLoad(_ loadToken: NSObject, of imageView: APSKPlatformView) -> Bool {
-        objc_getAssociatedObject(imageView, &currentLoadKey) as? NSObject === loadToken
+    static func isCurrentLoad(_ load: APSKAsyncImageLoad, of imageView: APSKPlatformView) -> Bool {
+        objc_getAssociatedObject(imageView, &currentLoadKey) as? APSKAsyncImageLoad === load
     }
 
     /// Cancels the view's running load and marks a new one as its latest;
-    /// returns the new load's token.
-    static func startLoad(into imageView: APSKPlatformView) -> NSObject {
-        (objc_getAssociatedObject(imageView, &currentTaskKey) as? URLSessionDataTask)?.cancel()
-        objc_setAssociatedObject(imageView, &currentTaskKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        let loadToken = NSObject()
-        objc_setAssociatedObject(imageView, &currentLoadKey, loadToken, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        return loadToken
+    /// returns the new load.
+    static func startLoad(into imageView: APSKPlatformView) -> APSKAsyncImageLoad {
+        (objc_getAssociatedObject(imageView, &currentLoadKey) as? APSKAsyncImageLoad)?.cancel()
+        let load = APSKAsyncImageLoad()
+        objc_setAssociatedObject(imageView, &currentLoadKey, load, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return load
     }
 
     /// Empties the view for a URL that cannot load (one that does not parse),
@@ -322,10 +450,10 @@ public func apskLayoutSetAspectRatio(_ viewPointer: UnsafeMutableRawPointer, _ r
     APSKLayout.setAspectRatio(CGFloat(ratio), on: platformView(viewPointer))
 }
 
-/// The multiplier of the view's aspect-ratio constraint, or 0 when it has none.
+/// The ratio set on the view (`APSKLayout.setAspectRatio`), or 0 when it has none.
 @_cdecl("apsk_layout_aspect_ratio")
 public func apskLayoutAspectRatio(_ viewPointer: UnsafeMutableRawPointer) -> Double {
-    Double(APSKLayout.aspectRatioConstraint(of: platformView(viewPointer))?.multiplier ?? 0)
+    Double(APSKLayout.aspectRatio(of: platformView(viewPointer)) ?? 0)
 }
 
 @_cdecl("apsk_layout_set_passes_hits_through")
