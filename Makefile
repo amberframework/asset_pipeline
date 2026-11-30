@@ -102,13 +102,13 @@ $(LATENCY_HELPER_OBJ): $(LATENCY_DIR)/tap_latency_probe_helper.m
 	mkdir -p $(LATENCY_BUILD_DIR)
 	clang -c $< -o $@ -fobjc-arc -mmacosx-version-min=$(MACOS_MINIMUM)
 
-$(LATENCY_PROBE): $(LATENCY_DIR)/tap_latency_probe.cr $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
+$(LATENCY_PROBE): $(wildcard $(LATENCY_DIR)/*.cr) $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(LATENCY_CRYSTAL) build $(LATENCY_DIR)/tap_latency_probe.cr -o $@ -Dmacos \
 		--link-flags="$(abspath $(LATENCY_HELPER_OBJ)) $$(cat $(NATIVE_LINK_FLAGS))"
 
 test-latency-macos: $(LATENCY_PROBE)
 	/usr/bin/ruby $(LATENCY_DIR)/tap_latency_analysis_test.rb
-	/usr/bin/ruby $(LATENCY_DIR)/effect_frame_cost_test.rb
+	/usr/bin/ruby $(LATENCY_DIR)/effect_rows_test.rb
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \
 		--probe $(LATENCY_PROBE) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) $(LATENCY_FLAGS)
 
