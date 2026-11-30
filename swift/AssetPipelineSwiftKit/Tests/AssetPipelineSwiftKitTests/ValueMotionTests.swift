@@ -1,0 +1,427 @@
+// ValueMotionTests — wave C3: the stroke drawer (the drawn check mark and the
+// icon draw-in), the digit roll (the stepper's value and the rolling
+// number), the AppKit checkbox and the AppKit stepper. Each motion is read
+// from the animations it puts on its layers: their kind, key path, length
+// and end values, against the motion tokens.
+
+import XCTest
+import QuartzCore
+@testable import AssetPipelineSwiftKit
+#if os(macOS)
+import AppKit
+#endif
+
+final class ValueMotionTests: XCTestCase {
+
+    override func tearDown() {
+        APSKEffectEnvironment.reduceMotionOverride = nil
+        super.tearDown()
+    }
+
+    // MARK: - Spring curve
+
+    func testTheSampledSpringCurveIsTheWebsLinearToken() {
+        // DESIGN_GUIDE_SPEC 4.3, `--ap-motion-spring-smooth` and
+        // `--ap-motion-spring-snappy`.
+        let smooth: [Double] = [0, 0.079, 0.236, 0.403, 0.551, 0.671, 0.764, 0.833, 0.883, 0.919, 0.945,
+                                0.962, 0.974, 0.983, 0.988, 0.992, 0.995, 0.997, 0.998, 0.998, 1]
+        let snappy: [Double] = [0, 0.075, 0.234, 0.411, 0.574, 0.708, 0.811, 0.885, 0.935, 0.968, 0.987,
+                                0.999, 1.004, 1.006, 1.006, 1.005, 1.004, 1.003, 1.002, 1.002, 1]
+        for (spring, expected) in [(AssetPipelineMotion.springSmooth, smooth), (AssetPipelineMotion.springSnappy, snappy)] {
+            let samples = APSKEffectSpring.sampledCurve(spring)
+            XCTAssertEqual(samples.count, expected.count)
+            for (sample, point) in zip(samples, expected) {
+                XCTAssertEqual(sample, point, accuracy: 0.0015)
+            }
+        }
+    }
+
+    func testAMotionSpringFromCrystalMatchesTheToken() {
+        let spring = APSKEffectSpring.motionSpring(response: 0.3, dampingFraction: 0.85)
+        XCTAssertEqual(spring.stiffness, AssetPipelineMotion.springSnappy.stiffness, accuracy: 0.001)
+        XCTAssertEqual(spring.damping, AssetPipelineMotion.springSnappy.damping, accuracy: 0.001)
+    }
+
+    // MARK: - Stroke draw
+
+    func testTheCheckMarkDrawsInWithinTheSuccessWindow() throws {
+        let layer = CAShapeLayer()
+        layer.strokeEnd = 0
+        APSKStrokeDraw.draw([layer], to: 1, timing: .checkMarkDrawIn, reduceMotion: false)
+        XCTAssertEqual(layer.strokeEnd, 1)
+        let draw = try XCTUnwrap(layer.animation(forKey: APSKStrokeDraw.animationKey) as? CAKeyframeAnimation)
+        XCTAssertEqual(draw.keyPath, "strokeEnd")
+        XCTAssertEqual(draw.duration, AssetPipelineMotion.durationBase, accuracy: 0.0001)
+        let values = try XCTUnwrap(draw.values as? [CGFloat])
+        XCTAssertEqual(values.first ?? -1, 0, accuracy: 0.0001)
+        XCTAssertEqual(values.last ?? -1, 1, accuracy: 0.0001)
+        XCTAssertEqual(values.count, 21)
+    }
+
+    func testTheCheckMarkUndrawsOverTheRevertWindow() throws {
+        let layer = CAShapeLayer()
+        layer.strokeEnd = 1
+        APSKStrokeDraw.draw([layer], to: 0, timing: .checkMarkUndraw, reduceMotion: false)
+        XCTAssertEqual(layer.strokeEnd, 0)
+        let undraw = try XCTUnwrap(layer.animation(forKey: APSKStrokeDraw.animationKey))
+        // At least 300 ms, so the person sees the value go back (spec 2.4).
+        XCTAssertGreaterThanOrEqual(undraw.duration, 0.3)
+        XCTAssertEqual(undraw.duration, AssetPipelineMotion.durationSlow, accuracy: 0.0001)
+        // Still visibly moving at 300 ms: less than 90 % of the way (the
+        // spec's "done" rule).
+        let at300 = APSKStrokeDrawTiming.checkMarkUndraw.progress(at: 0.3)
+        XCTAssertLessThan(at300, 0.9)
+        // The squeezed spring this replaced fails the same check.
+        let squeezed = APSKStrokeDrawTiming.springCurve(AssetPipelineMotion.springSmooth, within: AssetPipelineMotion.durationSlow)
+        XCTAssertGreaterThan(squeezed.progress(at: 0.3), 0.9)
+    }
+
+    func testReduceMotionCrossFadesTheStrokeInsteadOfDrawingIt() {
+        let layer = CAShapeLayer()
+        layer.strokeEnd = 0
+        APSKStrokeDraw.draw([layer], to: 1, timing: .checkMarkDrawIn, reduceMotion: true)
+        XCTAssertEqual(layer.strokeEnd, 1)
+        XCTAssertNil(layer.animation(forKey: APSKStrokeDraw.animationKey))
+        let fade = layer.animation(forKey: kCATransition) as? CATransition
+        XCTAssertEqual(fade?.type, .fade)
+        XCTAssertEqual(fade?.duration ?? 0, APSKEffectEnvironment.reducedMotionCrossFadeDuration, accuracy: 0.0001)
+    }
+
+    func testASpringDrawPlaysTheSpringItself() throws {
+        let animation = APSKStrokeDraw.animation(from: 0, to: 1, timing: .spring(AssetPipelineMotion.springSmooth))
+        let spring = try XCTUnwrap(animation as? CASpringAnimation)
+        XCTAssertEqual(Double(spring.stiffness), AssetPipelineMotion.springSmooth.stiffness, accuracy: 0.001)
+        XCTAssertEqual(Double(spring.damping), AssetPipelineMotion.springSmooth.damping, accuracy: 0.001)
+        XCTAssertEqual(spring.mass, 1)
+    }
+
+    // MARK: - Icon draw-in on a spring (F3 review N4)
+
+    func testAnIconDrawsInOnASpringToken() throws {
+        let icon = APSKIconLayer(iconName: .check)
+        icon.frame = CGRect(x: 0, y: 0, width: 24, height: 24)
+        icon.layoutIfNeeded()
+        icon.drawIn(spring: AssetPipelineMotion.springSmooth, reduceMotion: false)
+        let strokes = (icon.sublayers ?? []).compactMap { $0 as? CAShapeLayer }
+            .filter { $0.animation(forKey: "apsk.icon.drawIn") != nil }
+        XCTAssertFalse(strokes.isEmpty)
+        for stroke in strokes {
+            let spring = try XCTUnwrap(stroke.animation(forKey: "apsk.icon.drawIn") as? CASpringAnimation)
+            XCTAssertEqual(spring.keyPath, "strokeEnd")
+            XCTAssertEqual(Double(spring.stiffness), AssetPipelineMotion.springSmooth.stiffness, accuracy: 0.001)
+            // Matches the web's 735 ms draw-in to within a frame.
+            XCTAssertEqual(spring.duration, AssetPipelineMotion.springSmooth.settleDuration, accuracy: 0.0167)
+        }
+    }
+
+    func testAnIconsSpringDrawInUnderReduceMotionIsAFade() throws {
+        let icon = APSKIconLayer(iconName: .check)
+        icon.drawIn(spring: AssetPipelineMotion.springSmooth, reduceMotion: true)
+        let fade = try XCTUnwrap(icon.animation(forKey: "apsk.icon.drawIn") as? CABasicAnimation)
+        XCTAssertEqual(fade.keyPath, "opacity")
+        XCTAssertEqual(fade.duration, 0.1, accuracy: 0.0001)
+    }
+
+    // MARK: - Digit roll
+
+    private func rollLayer(_ text: String) -> APSKDigitRollLayer {
+        let font = CTFontCreateUIFontForLanguage(.system, 20, nil)!
+        let layer = APSKDigitRollLayer(style: APSKDigitRollTextStyle(
+            font: font, color: CGColor(gray: 0, alpha: 1),
+            textRect: CGRect(x: 0, y: 0, width: 120, height: 30), alignment: .center))
+        layer.frame = CGRect(x: 0, y: 0, width: 120, height: 30)
+        layer.setText(text)
+        return layer
+    }
+
+    private func animatedCharacters(_ layer: APSKDigitRollLayer) -> [CALayer] {
+        (layer.sublayers ?? []).filter { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil }
+    }
+
+    func testOnlyTheChangedDigitRolls() throws {
+        let layer = rollLayer("19")
+        layer.roll(to: "18", upward: false, side: -1, reduceMotion: false)
+        XCTAssertEqual(layer.text, "18")
+        // The 8 arrives and the 9 leaves; the 1 stays still.
+        XCTAssertEqual(animatedCharacters(layer).count, 2)
+        let move = try XCTUnwrap(animatedCharacters(layer).first?.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        XCTAssertEqual(move.keyPath, "transform")
+        XCTAssertEqual(Double(move.stiffness), AssetPipelineMotion.springSnappy.stiffness, accuracy: 0.001)
+    }
+
+    func testTheLeavingCharacterMovesFromItsPlaceOut() throws {
+        let layer = rollLayer("4")
+        layer.roll(to: "5", upward: true, side: 0, reduceMotion: false)
+        let leaving = try XCTUnwrap((layer.sublayers ?? []).first { ($0 as? CAShapeLayer)?.opacity == 0 })
+        let move = try XCTUnwrap(leaving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+        let to = try XCTUnwrap(move.toValue as? NSValue).caTransform3DValue
+        XCTAssertTrue(CATransform3DIsIdentity(from), "the 4 leaves from where it stood")
+        XCTAssertFalse(CATransform3DIsIdentity(to), "and ends out of the line")
+        XCTAssertEqual(move.duration, AssetPipelineMotion.springSnappy.settleDuration, accuracy: 0.0001)
+    }
+
+    func testRepeatedRollsReuseTheSpringButNotTheAnimation() throws {
+        let layer = rollLayer("1")
+        layer.roll(to: "2", upward: true, side: 0, reduceMotion: false)
+        let first = try XCTUnwrap(animatedCharacters(layer).first?.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        layer.roll(to: "3", upward: true, side: 0, reduceMotion: false)
+        let arriving = try XCTUnwrap((layer.sublayers ?? []).last { ($0 as? CAShapeLayer)?.opacity == 1 })
+        let second = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        XCTAssertEqual(Double(second.damping), AssetPipelineMotion.springSnappy.damping, accuracy: 0.001)
+        XCTAssertEqual(Double(second.mass), 1, accuracy: 0.0001)
+        XCTAssertEqual(second.duration, first.duration, accuracy: 0.0001)
+        XCTAssertFalse(first === second, "each move is its own copy of the spring")
+    }
+
+    func testNumbersReadOnlyAsciiDigitsADotAndALeadingMinus() {
+        XCTAssertEqual(APSKDigitRollEffect.number(in: "Row 3 · item 21"), 321)
+        XCTAssertEqual(APSKDigitRollEffect.number(in: "-$1,045.50"), -1045.5)
+        XCTAssertNil(APSKDigitRollEffect.number(in: "Taps"))
+    }
+
+    func testARollUpArrivesFromBelowAndARollDownFromAbove() throws {
+        for upward in [true, false] {
+            let layer = rollLayer("4")
+            layer.roll(to: upward ? "5" : "3", upward: upward, side: 0, reduceMotion: false)
+            let arriving = try XCTUnwrap((layer.sublayers ?? []).first { ($0 as? CAShapeLayer)?.opacity == 1 })
+            let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+            let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+            // This layer is y-up (not flipped): below is a negative y.
+            if upward {
+                XCTAssertLessThan(from.m42, 0, "a roll up arrives from below")
+            } else {
+                XCTAssertGreaterThan(from.m42, 0, "a roll down arrives from above")
+            }
+        }
+    }
+
+    func testCharactersAreMatchedFromTheRight() {
+        let layer = rollLayer("9")
+        layer.roll(to: "10", upward: true, side: 1, reduceMotion: false)
+        XCTAssertEqual(layer.characterFrames.map(\.0), ["1", "0"])
+        // Both places change: the ones (9 to 0) and a new tens wheel.
+        XCTAssertEqual(animatedCharacters(layer).count, 3)
+    }
+
+    func testDigitsKeepEqualWidths() {
+        let layer = rollLayer("10")
+        let widths = layer.characterFrames.map { $0.1.width }
+        XCTAssertEqual(widths[0], widths[1], accuracy: 0.01)
+    }
+
+    func testReduceMotionCrossFadesTheChangedDigits() {
+        let layer = rollLayer("7")
+        layer.roll(to: "8", upward: true, side: 1, reduceMotion: true)
+        XCTAssertTrue(animatedCharacters(layer).isEmpty, "nothing moves under Reduce Motion")
+        let fades = (layer.sublayers ?? []).compactMap { $0.animation(forKey: APSKDigitRollLayer.fadeKey) as? CABasicAnimation }
+        XCTAssertEqual(fades.count, 2)
+        for fade in fades { XCTAssertEqual(fade.duration, 0.1, accuracy: 0.0001) }
+    }
+
+    func testTheDirectionFollowsTheNumberUnlessHeld() {
+        XCTAssertTrue(APSKDigitRollEffect.changeGoesUp(from: "$36", to: "$45"))
+        XCTAssertFalse(APSKDigitRollEffect.changeGoesUp(from: "$1,045", to: "$999"))
+        XCTAssertTrue(APSKDigitRollDirection.up.rollsUpward(changeGoesUp: false))
+        XCTAssertFalse(APSKDigitRollDirection.down.rollsUpward(changeGoesUp: true))
+        XCTAssertTrue(APSKDigitRollDirection.followChange.rollsUpward(changeGoesUp: true))
+    }
+
+    // MARK: - AppKit
+
+    #if os(macOS)
+    func testTheDigitRollDrawsOverAnAppKitLabelAndRollsItsNewText() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "$45", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
+        field.wantsLayer = true
+        let layer = try XCTUnwrap(field.layer)
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: layer)
+        let roll = try XCTUnwrap(effect.rollLayer)
+        XCTAssertEqual(roll.text, "$45")
+        XCTAssertEqual(field.textColor, .clear, "the field keeps its text but the roll draws it")
+        state.apskSetText("$36")
+        XCTAssertEqual(roll.text, "$36")
+        XCTAssertEqual(field.stringValue, "$36", "VoiceOver still reads the real text")
+        APSKEffectHost.detachAll(from: layer)
+        XCTAssertNotEqual(field.textColor, .clear)
+    }
+
+    func testTheCheckboxDrawsItsMarkWhenThePersonChecksIt() throws {
+        let overrides = ToggleOverrides()
+        overrides.toggleStyle = "checkbox"
+        let (view, _) = APSKAppKitToggleFactory.make(label: "Email me", isOn: false, overrides: overrides, actionToken: 0)
+        let checkbox = try XCTUnwrap(view.control as? APSKDrawnCheckbox)
+        XCTAssertEqual(checkbox.title, "Email me")
+        XCTAssertEqual(checkbox.markLayer.strokeEnd, 0)
+        checkbox.state = .on
+        view.flipped(checkbox)
+        XCTAssertEqual(checkbox.markLayer.strokeEnd, 1)
+        let draw = try XCTUnwrap(checkbox.markLayer.animation(forKey: APSKStrokeDraw.animationKey))
+        XCTAssertEqual(draw.duration, AssetPipelineMotion.durationBase, accuracy: 0.0001)
+    }
+
+    func testACheckboxSetByCrystalJumpsWithoutMotion() throws {
+        let overrides = ToggleOverrides()
+        overrides.toggleStyle = "checkbox"
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Email me", isOn: false, overrides: overrides, actionToken: 0)
+        let checkbox = try XCTUnwrap(view.control as? APSKDrawnCheckbox)
+        state.apskSetValueProgrammatically(true)
+        XCTAssertEqual(checkbox.state, .on)
+        XCTAssertEqual(checkbox.markLayer.strokeEnd, 1)
+        XCTAssertNil(checkbox.markLayer.animation(forKey: APSKStrokeDraw.animationKey))
+    }
+
+    func testAFailedCheckUndrawsOverTheRevertWindowAndTurnsTheBorderRed() throws {
+        let overrides = ToggleOverrides()
+        overrides.toggleStyle = "checkbox"
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Share", isOn: false, overrides: overrides, actionToken: 0)
+        let checkbox = try XCTUnwrap(view.control as? APSKDrawnCheckbox)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.borderless],
+                              backing: .buffered, defer: true)
+        window.contentView?.addSubview(view)
+        state.actionPhase.runsActions = true
+        checkbox.state = .on
+        view.flipped(checkbox)
+        state.actionPhase.finish(.failure, message: "Could not reach the server")
+        state.apskSetValueProgrammatically(false)
+        XCTAssertEqual(checkbox.markLayer.strokeEnd, 0)
+        let undraw = try XCTUnwrap(checkbox.markLayer.animation(forKey: APSKStrokeDraw.animationKey))
+        XCTAssertEqual(undraw.duration, AssetPipelineMotion.durationSlow, accuracy: 0.0001)
+        XCTAssertTrue(checkbox.showsError)
+        XCTAssertEqual(checkbox.boxLayer.borderColor, NSColor.systemRed.cgColor)
+        window.contentView = nil
+    }
+
+    func testTheCheckboxFocusRingFollowsTheBox() throws {
+        let checkbox = APSKDrawnCheckbox(title: "Email me")
+        checkbox.frame = NSRect(origin: .zero, size: checkbox.intrinsicContentSize)
+        checkbox.layoutSubtreeIfNeeded()
+        XCTAssertEqual(checkbox.focusRingMaskBounds.width, APSKDrawnCheckbox.boxSide, accuracy: 0.01)
+        XCTAssertEqual(checkbox.boxLayer.frame.width, APSKDrawnCheckbox.boxSide, accuracy: 0.01)
+    }
+
+    func testStepperRowsShareOneMeasureOfTheStepper() throws {
+        let first = APSKAppKitStepperFactory.make(label: "Guests", value: 9, minimum: 0, maximum: 99,
+                                                  overrides: StepperOverrides(), actionToken: 0)
+        let second = APSKAppKitStepperFactory.make(label: "Guests", value: 42, minimum: 0, maximum: 99,
+                                                   overrides: StepperOverrides(), actionToken: 0)
+        XCTAssertEqual(first.intrinsicContentSize, second.intrinsicContentSize)
+        first.frame = NSRect(origin: .zero, size: first.intrinsicContentSize)
+        first.layoutSubtreeIfNeeded()
+        XCTAssertEqual(first.stepper.frame.size, first.stepper.intrinsicContentSize, "the shared measure is the stepper's own size")
+        XCTAssertLessThanOrEqual(first.stepper.frame.maxX, first.bounds.maxX + 0.5)
+        XCTAssertGreaterThan(first.valueField.frame.width, 0)
+    }
+
+    func testARollingLabelPicksUpANewFontWithItsNextText() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "12", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 24)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("13")
+        let bigger = NSFont.systemFont(ofSize: 20)
+        field.font = bigger
+        state.apskSetText("14")
+        XCTAssertEqual(CTFontGetSize(roll.textStyle.font), 20, accuracy: 0.01)
+        XCTAssertEqual(roll.text, "14")
+    }
+
+    func testCharactersThatLeftAreReusedNotPiledUp() throws {
+        let layer = rollLayer("10")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView?.wantsLayer = true
+        window.contentView?.layer?.addSublayer(layer)
+        for value in 11...16 {
+            layer.roll(to: String(value), upward: true, side: 0, reduceMotion: false)
+            CATransaction.flush()
+            RunLoop.main.run(until: Date().addingTimeInterval(AssetPipelineMotion.springSnappy.settleDuration + 0.1))
+        }
+        XCTAssertEqual(layer.text, "16")
+        let shown = (layer.sublayers ?? []).filter { !$0.isHidden }
+        XCTAssertEqual(shown.count, 2, "only the two characters of 16 are showing")
+        XCTAssertLessThanOrEqual((layer.sublayers ?? []).count, 2 + APSKDigitRollLayer.spareLimit)
+        XCTAssertEqual(layer.characterFrames.map { $0.0 }, ["1", "6"])
+    }
+
+    func testTheStepperRollsTheWayTheArrowPoints() throws {
+        let overrides = StepperOverrides()
+        let view = APSKAppKitStepperFactory.make(label: "Guests", value: 9, minimum: 0, maximum: 99,
+                                                 overrides: overrides, actionToken: 0)
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        let roll = try XCTUnwrap(view.roll.rollLayer)
+        XCTAssertEqual(roll.text, "9")
+        view.stepper.doubleValue = 10
+        view.stepped(view.stepper)
+        XCTAssertEqual(roll.text, "10")
+        XCTAssertEqual(view.valueField.stringValue, "10")
+        XCTAssertEqual(view.stepper.accessibilityValue() as? String, "10")
+        // The 0 arrives from below: the arrow pressed was up.
+        let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
+        let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+        let flipped = roll.contentsAreFlipped()
+        XCTAssertEqual(from.m42 > 0, flipped, "a roll up arrives from below")
+    }
+
+    func testPlusThatWrapsPastAnOffGridMaximumStillRollsUp() throws {
+        let view = APSKAppKitStepperFactory.make(label: "", value: 9, minimum: 0, maximum: 10,
+                                                 overrides: StepperOverrides(), actionToken: 0)
+        view.stepper.valueWraps = true
+        view.stepper.increment = 3
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        let roll = try XCTUnwrap(view.roll.rollLayer)
+        // Plus from 9 would pass 10, so it wraps to 0: still the up arrow.
+        view.stepper.doubleValue = 0
+        view.stepped(view.stepper)
+        XCTAssertEqual(roll.text, "0")
+        let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
+        let move = try XCTUnwrap(arriving.animation(forKey: APSKDigitRollLayer.moveKey) as? CASpringAnimation)
+        let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+        XCTAssertEqual(from.m42 > 0, roll.contentsAreFlipped(), "a wrap from plus rolls up")
+    }
+
+    func testTheValuesTellPlusFromMinusWhenNoEventDoes() {
+        let view = APSKAppKitStepperFactory.make(label: "", value: 0, minimum: 0, maximum: 10,
+                                                 overrides: StepperOverrides(), actionToken: 0)
+        view.stepper.valueWraps = true
+        view.stepper.increment = 3
+        XCTAssertTrue(view.valuesSayUp(from: 3, to: 6))
+        XCTAssertFalse(view.valuesSayUp(from: 6, to: 3))
+        XCTAssertTrue(view.valuesSayUp(from: 9, to: 0), "plus wraps past the maximum")
+        XCTAssertFalse(view.valuesSayUp(from: 0, to: 10), "minus wraps past the minimum")
+        XCTAssertNil(view.pressedArrowIsUp(nil))
+        // Without wrapping, plus that clamps at an off-grid maximum is still plus.
+        view.stepper.valueWraps = false
+        XCTAssertTrue(view.valuesSayUp(from: 9, to: 10))
+    }
+
+    func testAHeldStepperRollsOneWay() {
+        let overrides = StepperOverrides()
+        overrides.rollDirection = NSNumber(value: APSKDigitRollDirection.down.rawValue)
+        let view = APSKAppKitStepperFactory.make(label: "", value: 5, minimum: 0, maximum: 9, overrides: overrides, actionToken: 0)
+        XCTAssertEqual(view.roll.direction, .down)
+    }
+
+    func testAStepperWithDecimalStepsShowsItsDecimals() {
+        let overrides = StepperOverrides()
+        overrides.step = 0.5
+        let view = APSKAppKitStepperFactory.make(label: "", value: 2.5, minimum: 0, maximum: 10, overrides: overrides, actionToken: 0)
+        XCTAssertEqual(view.valueField.stringValue, "2.5")
+        XCTAssertEqual(APSKAppKitStepperView.decimals(of: 1), 0)
+        XCTAssertEqual(APSKAppKitStepperView.decimals(of: 0.25), 2)
+    }
+
+    func testAStepperWithAColorKeepsSwiftUI() {
+        let overrides = StepperOverrides()
+        overrides.backgroundColor = .red
+        XCTAssertFalse(APSKAppKitStepperFactory.supports(overrides))
+        XCTAssertTrue(APSKAppKitStepperFactory.supports(StepperOverrides()))
+    }
+    #endif
+}
