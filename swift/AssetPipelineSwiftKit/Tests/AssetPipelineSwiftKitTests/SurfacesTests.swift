@@ -50,6 +50,9 @@ final class SurfacesTests: XCTestCase {
         let (host, layer) = makeHost()
         let content = HostView(frame: .zero)
         host.addSubview(content)
+        // The renderer sets the host curve from the view (here a squircle);
+        // the material copies it.
+        layer.cornerCurve = .continuous
         let effect = frosted(system: false)
         APSKEffectHost.attach(effect, named: "frosted-material", to: layer)
         let material = try! XCTUnwrap(effect.materialView)
@@ -57,6 +60,15 @@ final class SurfacesTests: XCTestCase {
         XCTAssertEqual(material.frame, host.bounds)
         XCTAssertEqual(apskBackingLayer(of: material)?.cornerRadius, 16)
         XCTAssertEqual(apskBackingLayer(of: material)?.cornerCurve, .continuous)
+    }
+
+    func testFrostedMaterialKeepsARoundHostRound() {
+        let (_, layer) = makeHost()
+        layer.cornerCurve = .circular
+        let effect = frosted(system: false)
+        APSKEffectHost.attach(effect, named: "frosted-material", to: layer)
+        let material = try! XCTUnwrap(effect.materialView)
+        XCTAssertEqual(apskBackingLayer(of: material)?.cornerCurve, .circular)
     }
 
     func testFrostedMaterialCarriesItsFaintEdgeAndCanDropIt() {
