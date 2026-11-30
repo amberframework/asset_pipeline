@@ -275,7 +275,9 @@ under `build/latency-macos/runs/<stamp>/`.
     which would run them outside the sandbox;
   - connections to any Unix socket except DNS, which covers the ssh and gpg
     agents;
-  - keychain lookups and the pasteboard.
+  - keychain lookups and the pasteboard;
+  - signals to any process outside the lane's own sandbox (the poster, the
+    quiet-Mac guardian, other users' processes through sudo).
 
   Before and after every run, the poster also stops and kills every process
   still running in the lane sandbox (found with `sandbox_check`), so what a
@@ -291,8 +293,8 @@ under `build/latency-macos/runs/<stamp>/`.
   `/opt/homebrew/bin`, `/usr/local/bin`, `/Applications`, another run's
   folders or the kept output, a preferences
   write, an `open` of a canary app, a connection to the canary socket,
-  `ssh-add -l` against every agent socket and a lookup of a canary keychain
-  item all fail, and that the sweep kills a canary process the sandbox
+  `ssh-add -l` against every agent socket, a lookup of a canary keychain
+  item, a signal to a process outside the sandbox and `sudo -u ci` all fail, and that the sweep kills a canary process the sandbox
   leaves running.
   The check passes `SWIFT_BUILD_FLAGS` with `--disable-sandbox
   --disable-keychain` (macOS does not nest sandboxes) and SwiftPM's cache,
@@ -307,14 +309,22 @@ under `build/latency-macos/runs/<stamp>/`.
   ends, the poster pauses (SIGSTOP) every process a `Runner.Worker` of the
   `ci` user started, and this user's wallpaper extension, and pauses jobs
   that start during the lane too. The runner's Listener and Worker keep
-  running, so GitHub keeps the job; a paused job only takes longer. They
-  are resumed (SIGCONT) when the lane ends, fails or passes its deadline.
-  The pids go to `state/quiet_pause.json` before any is paused; a guardian
-  process resumes them if the pass dies (even by SIGKILL), and so does the
-  next pass at its start. Runners are found by their processes, so moving
-  a runner to another Mac needs no change. `ci` must be reachable with
-  `sudo -n -u ci`. Every gate and limit is unchanged. Each lane log ends
-  with a `poster: paused N process(es)` line.
+  running, so GitHub keeps the job; a paused job only takes longer, and
+  the pause counts toward its `timeout-minutes`. Everything is resumed
+  (SIGCONT) when the lane ends, fails or passes its deadline.
+  - The pids and the run go to `state/quiet_pause.json` before any is
+    paused. Each lane run starts a guardian (outside the pass's process
+    group, and out of the sandbox's signal reach) that waits for the pass
+    lock and then resumes whatever is on record, so a pass that dies, even
+    by SIGKILL, leaves nothing paused. Past the lane's deadline plus ten
+    minutes the guardian resumes its run's pause even while the pass still
+    holds the lock. The next pass also resumes any record at its start.
+  - Runners are found by their processes, so moving a runner to another
+    Mac needs no change.
+  - The poster signals `ci` processes through `sudo -n -u ci /bin/kill`;
+    the narrowest sudoers rule is `agentc ALL=(ci) NOPASSWD: /bin/kill`.
+  - Every gate and limit is unchanged. Each lane log ends with a
+    `poster: paused N process(es)` line.
 - **The token's permissions.** A fine-grained token for
   `amberframework/asset_pipeline` only, with exactly these permissions (every
   call the status check makes is listed; git fetches the public repository

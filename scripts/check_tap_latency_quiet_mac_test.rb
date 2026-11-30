@@ -8,10 +8,12 @@ require_relative "check_tap_latency_for_open_branches"
 
 class CheckTapLatencyQuietMacTest < Minitest::Test
   Row = TapLatencyQuietMac::ProcessRow
+  SCRIPT = File.expand_path("check_tap_latency_for_open_branches.rb", __dir__)
 
   def setup
     @work = Dir.mktmpdir
-    @state = File.join(@work, "quiet_pause.json")
+    FileUtils.mkdir_p(%w[logs state].map { |name| File.join(@work, name) })
+    @state = File.join(@work, "state", "quiet_pause.json")
     @signals = []
     @log = []
     @delivered = true
@@ -42,9 +44,9 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
   end
 
   def test_pause_stops_the_job_steps_and_the_wallpaper_but_not_the_runner
-    assert_equal 3, @quiet.pause(rows)
+    assert_equal 3, @quiet.pause("run-a", rows)
     assert_equal [["STOP", "ci", [102, 103]], ["STOP", "agentc", [200]]], @signals
-    assert @quiet.paused?
+    assert_equal "run-a", @quiet.owner_run
   end
 
   def test_the_record_is_written_before_any_signal
@@ -53,21 +55,28 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
                                              assert File.exist?(@state), "signal sent before the record"
                                              true
                                            })
-    quiet.pause(rows)
+    quiet.pause("run-a", rows)
   end
 
   def test_a_second_pause_stops_only_what_started_since
-    @quiet.pause(rows)
+    @quiet.pause("run-a", rows)
     @signals.clear
-    assert_equal 0, @quiet.pause(rows)
+    assert_equal 0, @quiet.pause("run-a", rows)
     assert_empty @signals
     late = rows + [Row.new(105, 101, 105, "ci", "S", "/usr/bin/node step2.js")]
-    assert_equal 1, @quiet.pause(late)
+    assert_equal 1, @quiet.pause("run-a", late)
     assert_equal [["STOP", "ci", [105]]], @signals
   end
 
+  def test_a_kept_record_is_taken_over_by_the_next_run
+    @quiet.pause("run-a", rows)
+    @quiet.pause("run-b", rows)
+    assert_equal "run-b", @quiet.owner_run
+    assert_equal Process.pid, JSON.parse(File.read(@state))["owner_pid"]
+  end
+
   def test_resume_continues_children_first_and_clears_the_record
-    @quiet.pause(rows)
+    @quiet.pause("run-a", rows)
     @signals.clear
     assert_equal 3, @quiet.resume(rows(stat: "T"))
     assert_equal [["CONT", "agentc", [200]], ["CONT", "ci", [103, 102]]], @signals
@@ -75,7 +84,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
   end
 
   def test_resume_also_continues_a_stopped_target_missing_from_the_record
-    @quiet.pause(rows)
+    @quiet.pause("run-a", rows)
     File.write(@state, "{ not json")
     @signals.clear
     @quiet.resume(rows(stat: "T"))
@@ -83,8 +92,16 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     refute @quiet.paused?
   end
 
+  def test_resume_signals_only_the_runner_users_and_this_user
+    File.write(@state, JSON.generate("owner_run" => "run-a",
+                                     "list_of_stopped" => [{ "pid" => 102, "user" => "ci" }, { "pid" => 1, "user" => "ci" },
+                                                           { "pid" => 900, "user" => "root" }]))
+    @quiet.resume(rows)
+    assert_equal [["CONT", "ci", [102]]], @signals
+  end
+
   def test_a_failed_resume_keeps_the_record_for_the_next_pass
-    @quiet.pause(rows)
+    @quiet.pause("run-a", rows)
     @delivered = false
     @quiet.resume(rows(stat: "T"))
     assert @quiet.paused?
@@ -96,48 +113,86 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     assert_empty @signals
   end
 
-  def test_a_pause_of_a_dead_pass_is_resumed
-    File.write(@state, JSON.generate("owner_pid" => dead_pid, "list_of_stopped" => [{ "pid" => 102, "user" => "ci" }]))
-    @quiet.resume_after_its_pass
-    refute @quiet.paused?
-    assert_includes @signals, ["CONT", "ci", [102]]
+  # The guardians below run the real poster against a stopped process of
+  # this user, recorded as the pause.
+  def stopped_sleeper
+    pid = Process.spawn("/bin/sleep", "60")
+    Process.kill("STOP", pid)
+    pid
   end
 
-  def test_a_pause_of_a_running_pass_is_left_alone
-    sleeper = Process.spawn("/bin/sleep", "30")
-    File.write(@state, JSON.generate("owner_pid" => sleeper, "list_of_stopped" => [{ "pid" => 102, "user" => "ci" }]))
-    assert_equal 0, @quiet.resume_after_its_pass
-    assert @quiet.paused?
-  ensure
-    Process.kill("KILL", sleeper)
-    Process.wait(sleeper)
-  end
-
-  def test_the_guardian_resumes_after_the_pass_exits
-    work = File.join(@work, "work")
-    FileUtils.mkdir_p(File.join(work, "state"))
-    script = File.expand_path("check_tap_latency_for_open_branches.rb", __dir__)
-    # A pass that exits at once; its pause names a process of this user.
-    sleeper = Process.spawn("/bin/sleep", "60")
-    Process.kill("STOP", sleeper)
+  def record(pid, run)
     me = Etc.getpwuid(Process.uid).name
-    pass = Process.spawn("/usr/bin/ruby", "-e", "sleep 1")
-    File.write(File.join(work, "state", "quiet_pause.json"),
-               JSON.generate("owner_pid" => pass, "list_of_stopped" => [{ "pid" => sleeper, "user" => me }]))
-    @quiet.start_guardian(script, work, pass)
-    Process.wait(pass)
-    deadline = Time.now + 15
-    sleep 0.2 while File.exist?(File.join(work, "state", "quiet_pause.json")) && Time.now < deadline
-    refute File.exist?(File.join(work, "state", "quiet_pause.json"))
-    state = `/bin/ps -o stat= -p #{sleeper}`.strip
-    refute_includes state, "T"
+    File.write(@state, JSON.generate("owner_run" => run, "owner_pid" => 0, "list_of_stopped" => [{ "pid" => pid, "user" => me }]))
+  end
+
+  def wait_for_record_gone(seconds)
+    deadline = Time.now + seconds
+    sleep 0.2 while File.exist?(@state) && Time.now < deadline
+  end
+
+  def stat_of(pid)
+    `/bin/ps -o stat= -p #{pid}`.strip
+  end
+
+  def test_the_guardian_resumes_once_the_pass_lock_is_free
+    sleeper = stopped_sleeper
+    record(sleeper, "run-a")
+    File.open(File.join(@work, "pass.lock"), File::RDWR | File::CREAT) do |lock|
+      lock.flock(File::LOCK_EX)
+      TapLatencyQuietMac.new(@state, log: ->(_line) {}).start_guardian(SCRIPT, @work, "run-a", 600)
+      sleep 3
+      assert File.exist?(@state), "the guardian resumed while the pass still held the lock"
+    end
+    wait_for_record_gone(10)
+    refute File.exist?(@state)
+    refute_includes stat_of(sleeper), "T"
   ensure
     Process.kill("KILL", sleeper) rescue nil
   end
 
-  def dead_pid
-    pid = Process.spawn("/usr/bin/true")
-    Process.wait(pid)
-    pid
+  def test_past_its_deadline_the_guardian_resumes_its_own_run_while_the_lock_is_held
+    sleeper = stopped_sleeper
+    record(sleeper, "run-a")
+    File.open(File.join(@work, "pass.lock"), File::RDWR | File::CREAT) do |lock|
+      lock.flock(File::LOCK_EX)
+      TapLatencyQuietMac.new(@state, log: ->(_line) {}).start_guardian(SCRIPT, @work, "run-a", 1)
+      wait_for_record_gone(10)
+      refute File.exist?(@state)
+      refute_includes stat_of(sleeper), "T"
+    end
+  ensure
+    Process.kill("KILL", sleeper) rescue nil
+  end
+
+  def test_past_its_deadline_the_guardian_leaves_another_runs_pause
+    sleeper = stopped_sleeper
+    record(sleeper, "run-b")
+    File.open(File.join(@work, "pass.lock"), File::RDWR | File::CREAT) do |lock|
+      lock.flock(File::LOCK_EX)
+      pid = TapLatencyQuietMac.new(@state, log: ->(_line) {}).start_guardian(SCRIPT, @work, "run-a", 1)
+      deadline = Time.now + 10
+      sleep 0.2 while (Process.kill(0, pid) rescue false) && Time.now < deadline
+      assert File.exist?(@state)
+      assert_includes stat_of(sleeper), "T"
+    end
+  ensure
+    Process.kill("KILL", sleeper) rescue nil
+  end
+
+  def test_a_pass_resumes_a_record_it_finds_under_the_lock
+    sleeper = stopped_sleeper
+    record(sleeper, "run-a")
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    File.open(File.join(@work, "pass.lock"), File::RDWR | File::CREAT) do |lock|
+      lock.flock(File::LOCK_EX)
+      # perform's first step under the lock, without the rest of the pass.
+      quiet = poster.instance_variable_get(:@quiet)
+      quiet.resume if quiet.paused?
+    end
+    refute File.exist?(@state)
+    refute_includes stat_of(sleeper), "T"
+  ensure
+    Process.kill("KILL", sleeper) rescue nil
   end
 end

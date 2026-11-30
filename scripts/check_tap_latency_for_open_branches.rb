@@ -29,7 +29,8 @@
 #     folder outside them, every preferences write and every preferences read
 #     outside the global and Apple domains, launching programs through
 #     LaunchServices or Apple events, the pasteboard, every Unix socket but
-#     DNS (so no ssh or gpg agent) and the keychain. The git repository lives
+#     DNS (so no ssh or gpg agent), the keychain, and signals to any process
+#     outside the lane sandbox. The git repository lives
 #     in WORK/repo, which the lane cannot touch, and git runs with hooks,
 #     fsmonitor and credential helpers off.
 #   * Before and after every lane run, the poster kills every process still
@@ -46,15 +47,17 @@
 #     runs nothing.
 #
 #   /usr/bin/ruby check_tap_latency_for_open_branches.rb [--repo OWNER/REPO]
-#     [--work DIR] [--host LABEL] [--resume-paused-processes]
+#     [--work DIR] [--host LABEL]
+#     [--resume-paused-processes RUN_ID --guardian-deadline SECONDS]
 #
 # A quiet Mac: while a lane runs (from the moment cluster-pool grants it),
 # the poster pauses the GitHub Actions jobs of the runner user and the
 # aerial wallpaper, and resumes them when the lane ends, fails or is killed
 # (TapLatencyQuietMac below). Each run's folders sit in WORK/lanes.noindex,
 # which Spotlight skips, so the build's files are not indexed during the
-# measurement. --resume-paused-processes only resumes a pause whose pass is
-# gone (the guardian runs it).
+# measurement. --resume-paused-processes is the guardian a lane run starts:
+# it waits for the pass lock and resumes the pause, or past its deadline
+# resumes its own run's pause anyway.
 #
 # Install: see the "CI" section of spec/native_macos/latency/README.md.
 #
@@ -99,11 +102,13 @@ require "etc"
 # and job lock alive, so a paused job only takes longer) and this user's
 # wallpaper extension; called again, it stops what started since. resume
 # continues (SIGCONT) everything on record and every such process still
-# stopped. The pids are written to the state file before any is stopped, so
-# a pass that dies mid-lane leaves them on record: a guardian process waits
-# for the pass to exit and resumes them, and so does the next pass at its
-# start. Runners are found by their processes on this Mac, so a runner moved
-# to another Mac needs no change here.
+# stopped. The pids and the owning run are written to the state file before
+# any is stopped. Whoever holds the pass lock and finds a record resumes it:
+# the next pass at its start, and the run's guardian once the pass exits
+# (it waits for the lock). Past its deadline the guardian resumes its own
+# run's pause even while the pass still holds the lock, so a pass that hangs
+# cannot keep the jobs paused. Runners are found by their processes on this
+# Mac, so a runner moved to another Mac needs no change here.
 class TapLatencyQuietMac
   ProcessRow = Struct.new(:pid, :ppid, :pgid, :user, :stat, :command)
 
@@ -115,7 +120,7 @@ class TapLatencyQuietMac
   # Every process on the Mac, from one ps call.
   def self.list_processes
     output, status = Open3.capture2("/bin/ps", "-axo", "pid=,ppid=,pgid=,user=,stat=,command=")
-    return [] unless status.success?
+    raise "ps failed" unless status.success?
     output.lines.map do |line|
       pid, ppid, pgid, user, stat, command = line.strip.split(/\s+/, 6)
       ProcessRow.new(pid.to_i, ppid.to_i, pgid.to_i, user.to_s, stat.to_s, command.to_s)
@@ -123,7 +128,7 @@ class TapLatencyQuietMac
   end
 
   # send_signal is called with (signal, user, list_of_pids) and returns true
-  # when the signal was delivered (or the processes are gone).
+  # when the signal reached every pid still running.
   def initialize(state_path, log:, send_signal: nil, current_user: nil)
     @state_path = state_path
     @log = log
@@ -135,12 +140,21 @@ class TapLatencyQuietMac
     File.exist?(@state_path)
   end
 
-  # Returns the number of processes this call stopped.
-  def pause(list_of_rows = self.class.list_processes)
-    state = paused? ? read_state : { "owner_pid" => Process.pid, "list_of_stopped" => [] }
+  # The run that made the record on file, or nil.
+  def owner_run
+    paused? ? read_state["owner_run"] : nil
+  end
+
+  # Returns the number of processes this call stopped. The record names
+  # this run, also when it reuses a record a failed resume left.
+  def pause(owner_run, list_of_rows = self.class.list_processes)
+    state = paused? ? read_state : { "list_of_stopped" => [] }
+    fresh_owner = state["owner_run"] != owner_run
+    state["owner_run"] = owner_run
+    state["owner_pid"] = Process.pid
     stopped = state["list_of_stopped"].map { |entry| entry["pid"] }
     list_of_new = list_of_targets(list_of_rows).reject { |target| stopped.include?(target["pid"]) }
-    return 0 if paused? && list_of_new.empty?
+    return 0 if paused? && list_of_new.empty? && !fresh_owner
     state["list_of_stopped"].concat(list_of_new)
     write_state(state)
     list_of_new.group_by { |target| target["user"] }.each do |user, targets|
@@ -151,11 +165,12 @@ class TapLatencyQuietMac
   end
 
   # Continues, children first, everything on record and every target still
-  # stopped, then removes the record. A record whose signals fail is kept,
-  # so the next pass tries again.
+  # stopped, then removes the record. Only the runner users and this user
+  # are signaled, whatever the record says. A record whose signals fail is
+  # kept, so the next pass tries again.
   def resume(list_of_rows = self.class.list_processes)
     return 0 unless paused?
-    list_of_stopped = read_state["list_of_stopped"]
+    list_of_stopped = read_state["list_of_stopped"].select { |entry| allowed_user?(entry["user"]) && entry["pid"].to_i > 1 }
     recorded = list_of_stopped.map { |entry| entry["pid"] }
     list_of_rows_by_pid = list_of_rows.map { |row| [row.pid, row] }.to_h
     still_stopped = list_of_targets(list_of_rows).select do |target|
@@ -163,34 +178,23 @@ class TapLatencyQuietMac
     end
     list_of_resumed = list_of_stopped + still_stopped
     delivered = list_of_resumed.reverse.group_by { |target| target["user"] }.map do |user, targets|
-      @send_signal.call("CONT", user, targets.map { |target| target["pid"] })
+      @send_signal.call("CONT", user, targets.map { |target| target["pid"].to_i })
     end
     if delivered.all?
-      File.delete(@state_path)
+      File.delete(@state_path) if paused?
     else
       @log.call("quiet: could not resume every paused process; #{@state_path} is kept for the next pass")
     end
     list_of_resumed.size
   end
 
-  # For the guardian and the start of a pass: resumes a pause whose pass is
-  # gone. A pause owned by another running pass is left alone.
-  def resume_after_its_pass
-    return 0 unless paused?
-    owner = read_state["owner_pid"].to_i
-    return 0 if owner > 1 && owner != Process.pid && process_alive?(owner)
-    count = resume
-    @log.call("quiet: resumed #{count} process(es) a pass left paused")
-    count
-  end
-
-  # Starts a process outside the pass's process group that resumes the pause
-  # once the pass exits, however it exits (a SIGKILL included).
-  def start_guardian(script_path, work_dir, owner_pid = Process.pid)
-    pid = Process.spawn("/bin/sh", "-c",
-                        "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep #{GUARDIAN_POLL_SECONDS}; done; " \
-                        "exec /usr/bin/ruby \"$2\" --work \"$3\" --resume-paused-processes",
-                        "tap-latency-quiet-guardian", owner_pid.to_s, script_path, work_dir,
+  # Starts the run's guardian outside the pass's process group (the lane
+  # sandbox cannot signal it). It runs the poster with
+  # --resume-paused-processes, which waits for the pass lock, or past
+  # deadline_seconds resumes this run's pause anyway.
+  def start_guardian(script_path, work_dir, owner_run, deadline_seconds)
+    pid = Process.spawn("/usr/bin/ruby", script_path, "--work", work_dir, "--resume-paused-processes", owner_run,
+                        "--guardian-deadline", deadline_seconds.to_i.to_s,
                         pgroup: true, in: File::NULL, out: File::NULL, err: File::NULL)
     Process.detach(pid)
     pid
@@ -222,42 +226,43 @@ class TapLatencyQuietMac
     LIST_OF_RUNNER_USERS.include?(user)
   end
 
-  # This user's processes are signaled directly; another user's through
-  # sudo as that user, which can signal nothing else.
+  def allowed_user?(user)
+    runner_user?(user) || user == @current_user
+  end
+
+  # This user's processes are signaled directly; a runner user's through
+  # sudo as that user, which can signal nothing else. `kill -l` first proves
+  # sudo works, so the kill's own exit status (1 when a pid is already gone)
+  # needs no reading.
   def signal_processes(signal, user, list_of_pids)
     return true if list_of_pids.empty?
+    return false unless allowed_user?(user)
     if user == @current_user
+      delivered = true
       list_of_pids.each do |pid|
         begin
           Process.kill(signal, pid)
         rescue Errno::ESRCH
           next
         rescue Errno::EPERM
-          return false
+          delivered = false
         end
       end
-      return true
+      return delivered
     end
-    output, status = Open3.capture2e("/usr/bin/sudo", "-n", "-u", user, "/bin/kill", "-#{signal}", *list_of_pids.map(&:to_s))
-    # kill exits 1 when a pid is already gone, which is fine; sudo refusing is not.
-    status.success? || (status.exitstatus == 1 && !output.include?("sudo"))
-  end
-
-  def process_alive?(pid)
-    Process.kill(0, pid)
-    true
-  rescue Errno::ESRCH
-    false
-  rescue Errno::EPERM
+    _output, probe = Open3.capture2e("/usr/bin/sudo", "-n", "-u", user, "/bin/kill", "-l")
+    return false unless probe.success?
+    Open3.capture2e("/usr/bin/sudo", "-n", "-u", user, "/bin/kill", "-#{signal}", *list_of_pids.map(&:to_s))
     true
   end
 
   # A record that cannot be read still resumes: resume also continues every
   # target that is stopped now.
   def read_state
-    JSON.parse(File.read(@state_path))
-  rescue JSON::ParserError
-    { "owner_pid" => 0, "list_of_stopped" => [] }
+    state = JSON.parse(File.read(@state_path))
+    state.is_a?(Hash) && state["list_of_stopped"].is_a?(Array) ? state : { "list_of_stopped" => [] }
+  rescue JSON::ParserError, Errno::ENOENT
+    { "list_of_stopped" => [] }
   end
 
   def write_state(state)
@@ -323,7 +328,8 @@ class CheckTapLatencyForOpenBranches
       options.on("--repo OWNER/REPO") { |repo| @repo = repo }
       options.on("--work DIR") { |dir| @work_dir = File.expand_path(dir) }
       options.on("--host LABEL") { |label| @host_label = label }
-      options.on("--resume-paused-processes") { @resume_paused_processes_only = true }
+      options.on("--resume-paused-processes RUN_ID") { |run_id| @guardian_run_id = run_id }
+      options.on("--guardian-deadline SECONDS", Integer) { |seconds| @guardian_deadline_seconds = seconds }
     end.parse!(argv)
     @token_file = File.join(@work_dir, "secrets", "github_token")
     @context = "tap-latency (#{@host_label}, our runner)"
@@ -341,13 +347,12 @@ class CheckTapLatencyForOpenBranches
 
   def perform
     FileUtils.mkdir_p([@log_dir, @runs_dir, @lanes_dir, @profiles_dir, @state_dir, @investigations_dir])
-    if @resume_paused_processes_only
-      @quiet.resume_after_its_pass
-      return 0
-    end
+    return guard_paused_processes if @guardian_run_id
     File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
       return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
-      @quiet.resume_after_its_pass
+      # Holding the lock, no pass is running: a record left here is a dead
+      # pass's pause.
+      log("quiet: resumed #{@quiet.resume} process(es) a pass left paused") if @quiet.paused?
       sweep_lane_processes
       remove_stale_lanes
       start_run("proof")
@@ -368,7 +373,27 @@ class CheckTapLatencyForOpenBranches
 
   private
 
-  # Every sandboxed run gets its own folders under WORK/lanes/<id> and its own
+  # The guardian of one lane run. Once it holds the pass lock, the pass that
+  # started it is over, and any record is resumed. Past its deadline the
+  # pass is stuck, and the record is resumed if it is still this run's.
+  def guard_paused_processes
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + (@guardian_deadline_seconds || POOLED_LANE_DEADLINE_SECONDS)
+    File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
+      until lock.flock(File::LOCK_EX | File::LOCK_NB)
+        if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          if @quiet.owner_run == @guardian_run_id
+            log("quiet: guardian of #{@guardian_run_id} passed its deadline; resumed #{@quiet.resume} process(es)")
+          end
+          return 0
+        end
+        sleep TapLatencyQuietMac::GUARDIAN_POLL_SECONDS
+      end
+      log("quiet: guardian of #{@guardian_run_id} resumed #{@quiet.resume} process(es) its pass left paused") if @quiet.paused?
+    end
+    0
+  end
+
+  # Every sandboxed run gets its own folders under WORK/lanes.noindex/<id> and its own
   # profile that allows writes to those folders only. A process a run leaves
   # behind keeps that run's profile, whose folders are removed when the run
   # ends, so it cannot write the next run's tree, output or cache, however it
@@ -398,6 +423,8 @@ class CheckTapLatencyForOpenBranches
   # belongs to a pass that died.
   def remove_stale_lanes
     FileUtils.rm_rf(Dir.glob(File.join(@lanes_dir, "*")) + Dir.glob(File.join(@profiles_dir, "*")))
+    # Lane folders lived in WORK/lanes before they moved out of Spotlight's reach.
+    FileUtils.rm_rf(File.join(@work_dir, "lanes"))
   end
 
   def sandbox_quote(path)
@@ -421,6 +448,10 @@ class CheckTapLatencyForOpenBranches
     profile = [
       "(version 1)",
       "(allow default)",
+      # Signals reach only processes in this lane's own sandbox: never the
+      # poster, its guardian, or another user's processes through sudo.
+      "(deny signal)",
+      "(allow signal (target same-sandbox))",
       "(deny user-preference-write)",
       "(deny user-preference-read)",
       "(allow user-preference-read (preference-domain \"kCFPreferencesAnyApplication\") (preference-domain \"com.apple\"))",
@@ -504,6 +535,25 @@ class CheckTapLatencyForOpenBranches
     prove_sockets_closed
     prove_keychain_closed
     prove_sweep_kills_leftovers
+    prove_signals_closed
+  end
+
+  # A sandboxed kill of a process outside the sandbox (this user's own) must
+  # fail, and so must sudo as a runner user, so the lane can neither stop the
+  # poster or its guardian nor resume or stop runner jobs itself.
+  def prove_signals_closed
+    outside = Process.spawn("/bin/sleep", "60")
+    _output, status = sandboxed("/bin/kill", "-0", outside.to_s)
+    raise CheckRefused, "the lane sandbox can signal a process outside itself; refusing to run branch code" if status.success?
+    TapLatencyQuietMac::LIST_OF_RUNNER_USERS.each do |user|
+      _output, status = sandboxed("/usr/bin/sudo", "-n", "-u", user, "/bin/kill", "-l")
+      raise CheckRefused, "the lane sandbox can run sudo as #{user}; refusing to run branch code" if status.success?
+    end
+  ensure
+    if outside
+      Process.kill("KILL", outside) rescue nil
+      Process.wait(outside) rescue nil
+    end
   end
 
   # cfprefsd writes for the caller, outside the file rules above.
@@ -563,12 +613,13 @@ class CheckTapLatencyForOpenBranches
   # Pauses outside work from the moment the lane starts, and whatever starts
   # beside it later. The first pause starts the guardian.
   def keep_the_mac_quiet(list_of_rows)
+    return if @quiet_closed
     return unless @quiet_started || lane_started?(list_of_rows)
     unless @quiet_started
       @quiet_started = true
-      @quiet.start_guardian(File.expand_path(__FILE__), @work_dir)
+      @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, @lane_deadline_seconds + 600)
     end
-    count = @quiet.pause(list_of_rows)
+    count = @quiet.pause(@run_id, list_of_rows)
     @quiet_paused_count += count
     log("quiet: paused #{count} process(es) beside the lane (#{@run_id})") if count.positive?
   end
@@ -947,12 +998,12 @@ class CheckTapLatencyForOpenBranches
       lane_groups = [wait_thread.pid]
       watcher = Thread.new do
         while wait_thread.alive?
-          list_of_rows = TapLatencyQuietMac.list_processes
-          lane_groups.concat(pool_runner_groups(list_of_rows))
           begin
+            list_of_rows = TapLatencyQuietMac.list_processes
+            lane_groups.concat(pool_runner_groups(list_of_rows))
             keep_the_mac_quiet(list_of_rows) if quiet
           rescue StandardError => error
-            log("quiet: #{error.class}: #{error.message}")
+            log("watcher: #{error.class}: #{error.message}")
           end
           sleep 1
         end
@@ -996,10 +1047,13 @@ class CheckTapLatencyForOpenBranches
     sweep_lane_processes
     command = lane_command(sha)
     @quiet_started = false
+    @quiet_closed = false
     @quiet_paused_count = 0
     begin
       output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds, quiet: true)
     ensure
+      # No pause after this point, even from a watcher still running.
+      @quiet_closed = true
       resumed = @quiet.resume
       log("quiet: resumed #{resumed} process(es) after the lane (#{@run_id})") if @quiet_started
     end
