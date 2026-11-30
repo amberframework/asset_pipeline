@@ -161,7 +161,10 @@ describe "UI::SegmentedControl styles" do
 
   it "rounds the selected connected segment into a pill and tightens a pressed one on spring-interactive" do
     css = ControlShapesWebSpec.control_shapes_css
-    ControlShapesWebSpec.rule(%([data-ap-segmented-style="connected"] > [data-ap-segment]:has(:checked))).should contain("--ap-segment-inner: 9999px")
+    ControlShapesWebSpec.rule(%([data-ap-segmented-style="connected"] > [data-ap-segment]:has(:checked))).should contain("--ap-segment-inner: var(--ap-control-round)")
+    # A radius past half the height is clamped, so the morph runs to the drawn half height.
+    ControlShapesWebSpec.rule("[data-ap-segmented-style]").should contain("--ap-control-round: calc(var(--ap-touch-target-min, 44px) / 2)")
+    css.should_not contain("--ap-segment-inner: 9999px")
     pressed = ControlShapesWebSpec.rule(%([data-ap-segmented-style="connected"] > [data-ap-segment]:active))
     pressed.should contain("--ap-segment-inner: 4px")
     pressed.should contain("border-radius var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive)")
@@ -198,7 +201,7 @@ describe UI::SplitButton do
   it "keeps the menu on screen, turns the chevron and rounds the menu half while open" do
     css = ControlShapesWebSpec.control_shapes_css
     ControlShapesWebSpec.rule("[data-ap-split-menu]").should contain("position-try-fallbacks: flip-block, flip-inline")
-    ControlShapesWebSpec.rule(%([data-ap-split]:has(+ :popover-open) > [data-ap-split-part="menu"])).should contain("--ap-split-inner: 9999px")
+    ControlShapesWebSpec.rule(%([data-ap-split]:has(+ :popover-open) > [data-ap-split-part="menu"])).should contain("--ap-split-inner: var(--ap-control-round)")
     ControlShapesWebSpec.rule("[data-ap-split]:has(+ :popover-open) [data-ap-chevron]").should contain("rotate: 225deg")
     css.should contain("rotate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy)")
   end

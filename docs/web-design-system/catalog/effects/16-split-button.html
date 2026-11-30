@@ -46,8 +46,8 @@
 <h2>Behavior</h2>
 <table><tbody>
 <tr><th>States</th><td>Rest, hover, pressed (per half), open (menu showing), focus (a ring per half). The primary half follows the button&#39;s action contract when the app gives it one.</td></tr>
-<tr><th>Reduce Motion</th><td>The corner and chevron changes become 100 ms changes with no overshoot; the press color still lands in the first frame.</td></tr>
-<tr><th>Where it runs</th><td>Render server (Core Animation) and the compositor: no main-thread work per frame.</td></tr>
+<tr><th>Reduce Motion</th><td>Web: the corner and chevron changes take 100 ms with no overshoot. macOS: the new shape shows with a 100 ms cross-fade. The press color still lands in the first frame.</td></tr>
+<tr><th>Where it runs</th><td>macOS: Core Animation on the render server. Web: the chevron turns on the compositor; the corner radii take one style and paint pass per frame on the main thread; the web lane measures that time on this page.</td></tr>
 <tr><th>macOS and iOS</th><td>macOS: an AppKit view drawn with layers, each half a CAShapeLayer whose per-corner path morphs on a CASpringAnimation; the chevron turns by transform.rotation; the menu is a native NSMenu, started on the next run-loop turn so the open motion commits first. iOS and the SwiftUI facade: a button and a pull-down menu button side by side.</td></tr>
 <tr><th>Linux (native)</th><td>Static look: a button and a menu button side by side. Once a GTK renderer exists: AdwSplitButton with a GtkPopoverMenu; GTK CSS rotate on the arrow.</td></tr>
 <tr><th>Android and watchOS</th><td>The static look.</td></tr>

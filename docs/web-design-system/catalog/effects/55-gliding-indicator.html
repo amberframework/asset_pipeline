@@ -47,7 +47,7 @@
 <table><tbody>
 <tr><th>States</th><td>Rest, pressed (tint), selected (the pill), focus (ring).</td></tr>
 <tr><th>Reduce Motion</th><td>The pill moves in 100 ms with no overshoot (web) or cross-fades to its new place (macOS).</td></tr>
-<tr><th>Where it runs</th><td>Render server (Core Animation) and the compositor: no main-thread work per frame.</td></tr>
+<tr><th>Where it runs</th><td>macOS: Core Animation on the render server. Web: the indicator&#39;s anchored insets take one layout and paint pass per frame on the main thread; the web lane measures that time on this page.</td></tr>
 <tr><th>macOS and iOS</th><td>macOS: one indicator layer (APSKGlidingIndicator) whose bounds, position and corner radius move on a CASpringAnimation to the selected segment&#39;s frame; the frames are known from layout, so nothing is measured per frame. iOS and the default style keep the system segmented control.</td></tr>
 <tr><th>Linux (native)</th><td>Static look: the selected item filled, with no glide. Once a GTK renderer exists: a custom container that draws the pill in its snapshot and moves its rectangle with an AdwSpringAnimation.</td></tr>
 <tr><th>Android and watchOS</th><td>The static look.</td></tr>

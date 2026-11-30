@@ -203,9 +203,11 @@
  * starts in the frame of the pointer-down on `spring-interactive` (colors
  * change with no transition, fully in that first frame); the release is the
  * element's own transition, on `spring-snappy` for shape and size and
- * `ease-out` over `duration-fast` for color. Every move is a `transform`,
- * `scale`, `translate` or a radius, so the compositor or one style pass per
- * frame runs it; no script runs per frame.
+ * `ease-out` over `duration-fast` for color. No script runs per frame: the
+ * browser runs each transition. Squeeze and sink use `scale` and `translate`
+ * (compositor); radii, the switch thumb's `left`, `width` and `height`, and
+ * the gliding indicator's anchored insets take one style and paint pass per
+ * frame on the main thread, measured by the web lane on each catalog page.
  * ====================================================================== */
 
 /* ---- press-squeeze (survey row 56, control scale) ---- */
@@ -366,9 +368,13 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 /* ---- segmented controls: connected (row 17) and gliding (row 55) ---- */
 
 [data-ap-segmented-style] {
+  /* The round radius is half the drawn height, so every radius transition
+     runs between two values the browser draws (a larger radius is clamped). */
+  --ap-control-round: calc(var(--ap-touch-target-min, 44px) / 2);
   position: relative;
   display: inline-flex;
   align-items: stretch;
+  min-height: var(--ap-touch-target-min, 44px);
   isolation: isolate;
   font-size: 14px;
 }
@@ -410,11 +416,11 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
     background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
     color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
 }
-[data-ap-segmented-style="connected"] > [data-ap-segment]:first-of-type { --ap-segment-start: 9999px; }
-[data-ap-segmented-style="connected"] > [data-ap-segment]:last-of-type { --ap-segment-end: 9999px; }
+[data-ap-segmented-style="connected"] > [data-ap-segment]:first-of-type { --ap-segment-start: var(--ap-control-round); }
+[data-ap-segmented-style="connected"] > [data-ap-segment]:last-of-type { --ap-segment-end: var(--ap-control-round); }
 /* Selected: its own pill, in the brand color. */
 [data-ap-segmented-style="connected"] > [data-ap-segment]:has(:checked) {
-  --ap-segment-inner: 9999px;
+  --ap-segment-inner: var(--ap-control-round);
   background: var(--ap-color-brand-primary);
   color: var(--ap-color-text-inverse);
 }
@@ -482,6 +488,7 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 }
 [data-ap-split] > button {
   --ap-split-inner: 4px;
+  --ap-control-round: calc(var(--ap-touch-target-min, 44px) / 2);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -498,12 +505,12 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 }
 [data-ap-split] > [data-ap-split-part="primary"] {
   padding: 0 16px 0 20px;
-  border-radius: 9999px var(--ap-split-inner) var(--ap-split-inner) 9999px;
+  border-radius: var(--ap-control-round) var(--ap-split-inner) var(--ap-split-inner) var(--ap-control-round);
 }
 [data-ap-split] > [data-ap-split-part="menu"] {
   width: 44px;
   padding: 0;
-  border-radius: var(--ap-split-inner) 9999px 9999px var(--ap-split-inner);
+  border-radius: var(--ap-split-inner) var(--ap-control-round) var(--ap-control-round) var(--ap-split-inner);
 }
 [data-ap-split] > button:active {
   --ap-split-inner: 8px;
@@ -527,7 +534,7 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 }
 /* Open: the menu half becomes a circle and the chevron turns over. */
 [data-ap-split]:has(+ :popover-open) > [data-ap-split-part="menu"] {
-  --ap-split-inner: 9999px;
+  --ap-split-inner: var(--ap-control-round);
 }
 [data-ap-split]:has(+ :popover-open) [data-ap-chevron] {
   rotate: 225deg;

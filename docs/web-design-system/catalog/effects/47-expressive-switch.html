@@ -48,8 +48,8 @@
 <h2>Behavior</h2>
 <table><tbody>
 <tr><th>States</th><td>Off, on, pressed (thumb 28, always visible), focus (ring around the track), disabled (0.5 opacity), busy (spinner in the slot beside it), error (the thumb slides back and the track takes the error color until the next flip).</td></tr>
-<tr><th>Reduce Motion</th><td>Every move and resize becomes a 100 ms cross-fade; the error color still shows.</td></tr>
-<tr><th>Where it runs</th><td>Render server (Core Animation) and the compositor: no main-thread work per frame.</td></tr>
+<tr><th>Reduce Motion</th><td>macOS: every move and resize becomes its end state with a 100 ms cross-fade. Web: the thumb moves and resizes in 100 ms with no overshoot. The error color still shows.</td></tr>
+<tr><th>Where it runs</th><td>macOS: Core Animation on the render server. Web: the thumb&#39;s left, width and height take one layout and paint pass per frame on the main thread; the web lane measures that time on this page.</td></tr>
 <tr><th>macOS and iOS</th><td>macOS: APSKExpressiveSwitch, an NSControl drawn with a track, a thumb and a check-mark CAShapeLayer; the thumb&#39;s size and place spring on CASpringAnimation. It sits in the same toggle view as NSSwitch, so the busy slot, error ring, revert and effect state hooks are shared. iOS and the SwiftUI facade keep the system switch.</td></tr>
 <tr><th>Linux (native)</th><td>Static look: the system GtkSwitch. Once a GTK renderer exists: a custom widget, or GtkSwitch style classes with CSS transitions on min-width, min-height and margin for the slider.</td></tr>
 <tr><th>Android and watchOS</th><td>The static look.</td></tr>

@@ -69,7 +69,10 @@ module EffectsCatalog
     modern_replacement : String?,
     # For a page about a view or a style rather than an effect (the C6b
     # controls): its Linux form, which an effect would carry itself.
-    view_linux_fallback : UI::Effect::LinuxFallback? = nil do
+    view_linux_fallback : UI::Effect::LinuxFallback? = nil,
+    # Where the page's motion runs on each platform, when it differs from
+    # the render-server and compositor default (the C6b pages).
+    where_it_runs : String? = nil do
     # The Linux form the page prints: the effect's, else the view's.
     def linux_fallback : UI::Effect::LinuxFallback
       if shown_effect = effect
@@ -289,7 +292,7 @@ module EffectsCatalog
       rows = [
         {"States", entry.states},
         {"Reduce Motion", entry.reduced_motion},
-        {"Where it runs", "#{entry.runs_on_render_server? ? "Render server (Core Animation) and the compositor: no main-thread work per frame." : "Main thread."}"},
+        {"Where it runs", entry.where_it_runs || (entry.runs_on_render_server? ? "Render server (Core Animation) and the compositor: no main-thread work per frame." : "Main thread.")},
         {"macOS and iOS", entry.native},
         {"Linux (native)", "Static look: #{fallback.static_look}. Once a GTK renderer exists: #{fallback.gtk_technique}."},
         {"Android and watchOS", "The static look."},

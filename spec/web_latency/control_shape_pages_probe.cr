@@ -91,6 +91,31 @@ module WebLatencyProbe
         JS
     end
 
+    # Pauses the radius transitions on *selector*, seeks them to 16 ms and to
+    # 300 ms, and reports whether the smaller animated corner is between
+    # *from_px* and *to_px* at 16 ms (the morph shows) and stays at or above
+    # *floor_px* at both samples (no clamped jump to square corners).
+    private def radius_morph_visible?(selector : String, from_px : Float64, to_px : Float64, floor_px : Float64) : Bool
+      evaluate_bool(<<-JS)
+        (() => {
+          const el = document.querySelector(#{selector.to_json});
+          const list = document.getAnimations().filter((a) => a.transitionProperty && a.effect && a.effect.target === el &&
+            a.transitionProperty.endsWith("radius"));
+          if (list.length === 0) return false;
+          const corner = () => { const s = getComputedStyle(el);
+            return Math.min(...["borderTopLeftRadius", "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"]
+              .map((k) => parseFloat(s[k]))); };
+          list.forEach((a) => { a.pause(); a.currentTime = 16; });
+          const early = corner();
+          list.forEach((a) => { a.currentTime = 300; });
+          const late = corner();
+          list.forEach((a) => a.play());
+          const low = Math.min(#{from_px}, #{to_px}), high = Math.max(#{from_px}, #{to_px});
+          return early > low + 0.25 && early < high - 0.25 && early >= #{floor_px} - 0.25 && late >= #{floor_px} - 0.25;
+        })()
+        JS
+    end
+
     private def release(selector : String) : Nil
       x, y = center_of(selector)
       mouse("mouseReleased", x, y)
@@ -168,6 +193,7 @@ module WebLatencyProbe
             release(target)
             sleep(16.milliseconds)
             errors << duration_error(durations_for(target, ["border-top-right-radius", "border-top-left-radius"]), snappy)
+            checks["selection_morph_shows_mid_flight"] = checks.fetch("selection_morph_shows_mid_flight", true) && radius_morph_visible?(target, 4.0, 22.0, 4.0)
             sleep(450.milliseconds)
           end
           checks["selected_segment_is_a_pill"] = evaluate_bool(<<-JS)
@@ -199,6 +225,7 @@ module WebLatencyProbe
             tap(opener)
             sleep(16.milliseconds)
             errors << duration_error(durations_for("#split-save [data-ap-chevron]", ["rotate"]), snappy)
+            checks["menu_half_morph_shows_mid_flight"] = radius_morph_visible?(opener, 4.0, 22.0, 4.0)
             sleep(450.milliseconds)
             checks["menu_opens_fully_on_screen_under_the_pill"] = evaluate_bool(<<-JS)
               (() => { const menu = document.querySelector("#split-save-menu"); if (!menu.matches(":popover-open")) return false;

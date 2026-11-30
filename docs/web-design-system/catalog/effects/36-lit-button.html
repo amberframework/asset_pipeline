@@ -48,7 +48,7 @@
 <table><tbody>
 <tr><th>States</th><td>Rest (lit), pressed (flipped). Hover, focus, disabled and the action phases keep the button&#39;s own looks.</td></tr>
 <tr><th>Reduce Motion</th><td>The light still flips; the button does not sink, and the light comes back with a 100 ms cross-fade.</td></tr>
-<tr><th>Where it runs</th><td>Render server (Core Animation) and the compositor: no main-thread work per frame.</td></tr>
+<tr><th>Where it runs</th><td>macOS: Core Animation on the render server. Web: the sink is a compositor translate; the light flips in one frame and its shadows fade with one paint pass per frame on the main thread; the web lane measures that time on this page.</td></tr>
 <tr><th>macOS and iOS</th><td>macOS: the AppKit button hands its surface to the effect (APSKEffectSurfaceHost): it turns borderless, keeps its push-button size and draws its title in white over the effect&#39;s layers (a CAGradientLayer fill with 1 and 2 point edge layers, shadow layers with shadowPath for the contact shadow and the glow, an inner shadow from a clipped ring). A view that cannot hand over its surface gets the glow and contact shadow only.</td></tr>
 <tr><th>Linux (native)</th><td>Static look: the flat filled button, with no light layers. Once a GTK renderer exists: GTK CSS: a linear-gradient background with four box-shadow values (two inset), swapped on :active.</td></tr>
 <tr><th>Android and watchOS</th><td>The static look.</td></tr>

@@ -46,7 +46,7 @@
 <table><tbody>
 <tr><th>States</th><td>Pressed (squeezed); every other state leaves the size alone.</td></tr>
 <tr><th>Reduce Motion</th><td>No scale: the control dims to 85 % while held and fades back, each over 100 ms.</td></tr>
-<tr><th>Where it runs</th><td>Render server (Core Animation) and the compositor: no main-thread work per frame.</td></tr>
+<tr><th>Where it runs</th><td>macOS and iOS: Core Animation on the render server. Web: the compositor (scale and opacity); no main-thread work per frame.</td></tr>
 <tr><th>macOS and iOS</th><td>macOS and iOS: the view&#39;s sublayerTransform scales its content around the center on CASpringAnimation, so the view&#39;s frame and the layout never move.</td></tr>
 <tr><th>Linux (native)</th><td>Static look: the control&#39;s own pressed color, with no scale. Once a GTK renderer exists: GTK CSS: transform: scale() on :active, with a cubic-bezier overshoot on release.</td></tr>
 <tr><th>Android and watchOS</th><td>The static look.</td></tr>

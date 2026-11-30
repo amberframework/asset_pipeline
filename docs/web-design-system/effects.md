@@ -213,18 +213,25 @@ picks the right curve each way.
   button's light flips with no animation. On the web, `:active` styles
   apply on the frame of the press. The web lane checks it on each page
   (part of `effects.<page>.checks`); Swift tests check the native looks.
-- **Reduce Motion.** Nothing moves: the squeeze becomes a dim to 0.85
-  opacity, the lit button keeps its light flip with no sink, the morph and
-  glide jump to the new segment, the switch thumb jumps, and every change
-  cross-fades over `duration-reduced-motion` (100 ms).
-- **Where it runs.** Every effect is `runs_on :render_server`, and the drawn
-  controls animate only Core Animation layer properties natively and only
-  `transform`, `opacity`, `scale`, `translate`, colors and `border-radius`
-  on the web. The tap-latency lane has a row for each (`effect_56_press_squeeze`,
-  `effect_36_lit_button`, `effect_16_split_button`,
-  `effect_17_connected_buttons`, `effect_47_expressive_switch`,
-  `effect_55_gliding_indicator`), and the web lane has seven gates per
-  catalog page.
+- **Reduce Motion.** No springs and no overshoot. The squeeze becomes a dim
+  to 0.85 opacity and the lit button keeps its light flip with no sink, on
+  both platforms. On macOS the morph, the glide and the switch thumb jump to
+  their end state and the change cross-fades over `duration-reduced-motion`
+  (100 ms). On the web the motion tokens collapse to a 100 ms ease, so the
+  corners, the indicator and the thumb still travel, in 100 ms.
+- **Where it runs.** Both effects are `runs_on :render_server`. On macOS
+  every control animates Core Animation layer properties, and the main
+  thread only starts each animation. On the web no script runs per frame:
+  the squeeze and the sink are `scale` and `translate` on the compositor,
+  while the corner radii, the shadows and colors, the switch thumb's `left`,
+  `width` and `height`, and the gliding indicator's anchored insets take
+  one style, layout and paint pass per frame on the main thread. The web
+  lane measures that on each catalog page (seven gates per page, plus the
+  page checks that the morph shows mid-flight). The tap-latency lane has a
+  row for each control (`effect_56_press_squeeze`, `effect_36_lit_button`,
+  `effect_16_split_button`, `effect_17_connected_buttons`,
+  `effect_47_expressive_switch`, `effect_55_gliding_indicator`), and each
+  row presses or selects its control on every tap.
 - **Accessibility.** The split button's arrow half carries
   `menu_accessibility_label` ("More options for <label>"); the drawn segmented
   controls are radio groups on the web and expose each segment as a radio
