@@ -758,6 +758,246 @@ function createDebugChecker() {
 const debugChecker = document.documentElement.hasAttribute(`${AP_PREFIX}debug`) ? createDebugChecker() : null;
 
 // ---------------------------------------------------------------------------
+// Digit roll and the stepper
+// ---------------------------------------------------------------------------
+//
+// `data-ap-effect="digit-roll"` rolls the characters of an element's text
+// that change, like the wheels of a lock (UI::Effects::DigitRoll, survey
+// rows 09 and 32). Set the element's `textContent` and the changed
+// characters roll: up when the number grows and down when it shrinks, or
+// always one way with `--ap-roll-direction: up | down`. Characters are
+// matched from the right. The real text stays in the element for screen
+// readers; the rolling copy is hidden from them. The move plays
+// `spring-snappy` on `transform` and `opacity` only (the compositor runs
+// it); under Reduce Motion the changed characters cross-fade over 100 ms.
+//
+// The stepper (`data-ap-stepper`) steps its value between `data-ap-min` and
+// `data-ap-max` by `data-ap-step`, shows it in its `digit-roll` output, and
+// dispatches `ap:change` with the new value. Its output rolls the way the
+// button pressed points, the new digit leaning in from that button's side.
+
+const ROLL_TILT_DEGREES = 70;
+const ROLL_LEAN_EM = 0.28;
+const rollStates = new WeakMap();
+
+function rollDirection(el) {
+  const value = getComputedStyle(el).getPropertyValue("--ap-roll-direction").trim();
+  return value === "up" || value === "down" ? value : "follow";
+}
+
+function numberIn(text) {
+  let digits = "";
+  for (const character of text) {
+    if (character >= "0" && character <= "9") digits += character;
+    else if (character === "." || (character === "-" && digits === "")) digits += character;
+  }
+  const value = Number.parseFloat(digits);
+  return Number.isNaN(value) ? null : value;
+}
+
+function rollSlot(character) {
+  const slot = document.createElement("span");
+  slot.setAttribute("data-ap-roll-slot", "");
+  const glyph = document.createElement("span");
+  glyph.textContent = character;
+  slot.append(glyph);
+  return slot;
+}
+
+function renderRoll(el, state, text) {
+  state.writing = true;
+  const reader = document.createElement("span");
+  reader.setAttribute("data-ap-roll-text", "");
+  reader.textContent = text;
+  const line = document.createElement("span");
+  line.setAttribute("data-ap-roll-line", "");
+  line.setAttribute("aria-hidden", "true");
+  for (const character of text) line.append(rollSlot(character));
+  el.replaceChildren(reader, line);
+  state.text = text;
+  state.reader = reader;
+  state.line = line;
+  state.observer.takeRecords();
+  state.writing = false;
+}
+
+function animateGlyph(glyph, keyframes, reduced, tokens) {
+  const easing = reduced
+    ? "linear"
+    : getComputedStyle(document.documentElement).getPropertyValue("--ap-motion-spring-snappy").trim() || "ease-out";
+  const duration = tokenDelay(reduced ? tokens.durationReducedMotion : tokens.springSnappyDuration);
+  return glyph.animate(keyframes, { duration, easing, fill: "backwards" });
+}
+
+/**
+ * Rolls `el` (an element with the `digit-roll` effect) to `text`. `upward`
+ * picks the roll (null reads the numbers and `--ap-roll-direction`); `side`
+ * leans the new character in from the leading (-1) or trailing (1) side.
+ */
+export function rollText(el, text, { upward = null, side = 0 } = {}) {
+  const state = rollStates.get(el);
+  if (!state) {
+    el.textContent = text;
+    return;
+  }
+  const oldText = state.text;
+  if (text === oldText) return;
+  const direction = rollDirection(el);
+  let goesUp = upward;
+  if (goesUp === null) {
+    const before = numberIn(oldText);
+    const after = numberIn(text);
+    goesUp = before === null || after === null ? true : after >= before;
+  }
+  if (direction === "up") goesUp = true;
+  if (direction === "down") goesUp = false;
+
+  const oldSlots = Array.from(state.line.children);
+  const oldCharacters = Array.from(oldText);
+  const newCharacters = Array.from(text);
+  const offset = newCharacters.length - oldCharacters.length;
+  const reduced = prefersReducedMotion();
+  const tokens = motion();
+  const sign = goesUp ? 1 : -1;
+  const lean = ROLL_LEAN_EM * side;
+  const enter = reduced
+    ? [{ opacity: 0 }, { opacity: 1 }]
+    : [
+      { transform: `translate(${lean}em, ${sign * 100}%) rotateX(${-sign * ROLL_TILT_DEGREES}deg)`, opacity: 0 },
+      { transform: "none", opacity: 1 },
+    ];
+  const exit = reduced
+    ? [{ opacity: 1 }, { opacity: 0 }]
+    : [
+      { transform: "none", opacity: 1 },
+      { transform: `translate(${-lean}em, ${-sign * 100}%) rotateX(${sign * ROLL_TILT_DEGREES}deg)`, opacity: 0 },
+    ];
+
+  state.writing = true;
+  state.reader.textContent = text;
+  const newSlots = newCharacters.map((character, index) => {
+    const oldIndex = index - offset;
+    const kept = oldIndex >= 0 && oldIndex < oldSlots.length && oldCharacters[oldIndex] === character;
+    if (kept) return oldSlots[oldIndex];
+    const slot = oldIndex >= 0 && oldIndex < oldSlots.length ? oldSlots[oldIndex] : rollSlot("");
+    const outgoing = slot.lastElementChild;
+    const glyph = document.createElement("span");
+    glyph.textContent = character;
+    slot.append(glyph);
+    animateGlyph(glyph, enter, reduced, tokens);
+    if (outgoing && outgoing.textContent !== "") {
+      outgoing.setAttribute("data-ap-roll-leaving", "");
+      animateGlyph(outgoing, exit, reduced, tokens).finished.then(() => outgoing.remove(), () => outgoing.remove());
+    } else if (outgoing) {
+      outgoing.remove();
+    }
+    return slot;
+  });
+  // Characters the new text no longer has leave, then their slots close.
+  const dropped = oldSlots.filter((slot) => !newSlots.includes(slot));
+  for (const slot of dropped) {
+    const glyph = slot.lastElementChild;
+    slot.setAttribute("data-ap-roll-closing", "");
+    if (glyph) {
+      animateGlyph(glyph, exit, reduced, tokens).finished.then(() => slot.remove(), () => slot.remove());
+    } else {
+      slot.remove();
+    }
+  }
+  // A leaving slot keeps its place on the leading side while it closes.
+  state.line.replaceChildren(...dropped, ...newSlots);
+  state.text = text;
+  state.observer.takeRecords();
+  state.writing = false;
+}
+
+registerEffect("digit-roll", {
+  attach(el) {
+    const state = { text: "", reader: null, line: null, writing: false, observer: null };
+    state.observer = new MutationObserver(() => {
+      if (state.writing) return;
+      // Someone set the element's text: roll from the old text to it.
+      const text = el.textContent;
+      renderRoll(el, state, state.text);
+      rollText(el, text);
+    });
+    rollStates.set(el, state);
+    renderRoll(el, state, el.textContent);
+    state.observer.observe(el, { childList: true, characterData: true, subtree: true });
+  },
+  detach(el) {
+    const state = rollStates.get(el);
+    if (!state) return;
+    state.observer.disconnect();
+    rollStates.delete(el);
+    el.textContent = state.text;
+  },
+});
+
+function stepperNumber(el, name, fallback) {
+  const value = Number.parseFloat(el.getAttribute(`${AP_PREFIX}${name}`) ?? "");
+  return Number.isNaN(value) ? fallback : value;
+}
+
+function stepperDecimals(step) {
+  let places = 0;
+  let scaled = step;
+  while (places < 3 && Math.abs(Math.round(scaled) - scaled) > 1e-9) {
+    places += 1;
+    scaled *= 10;
+  }
+  return places;
+}
+
+function showStepperLimits(stepper, value) {
+  const wraps = stepper.hasAttribute(`${AP_PREFIX}wraps`);
+  const minimum = stepperNumber(stepper, "min", 0);
+  const maximum = stepperNumber(stepper, "max", 100);
+  for (const button of stepper.querySelectorAll(`[${AP_PREFIX}step]`)) {
+    const delta = Number.parseFloat(button.getAttribute(`${AP_PREFIX}step`));
+    button.disabled = !wraps && (delta < 0 ? value <= minimum : value >= maximum);
+  }
+}
+
+/** Steps a `data-ap-stepper` by `direction` (1 or -1) steps. */
+export function stepStepper(stepper, direction) {
+  const minimum = stepperNumber(stepper, "min", 0);
+  const maximum = stepperNumber(stepper, "max", 100);
+  const step = stepperNumber(stepper, "step-size", 1);
+  const value = stepperNumber(stepper, "value", minimum);
+  const wraps = stepper.hasAttribute(`${AP_PREFIX}wraps`);
+  let next = value + step * direction;
+  if (next > maximum) next = wraps ? minimum : maximum;
+  if (next < minimum) next = wraps ? maximum : minimum;
+  if (next === value) return;
+  const decimals = stepperDecimals(step);
+  const text = decimals === 0 ? String(Math.round(next)) : next.toFixed(decimals);
+  stepper.setAttribute(`${AP_PREFIX}value`, String(next));
+  showStepperLimits(stepper, next);
+  const output = stepper.querySelector(`[${AP_PREFIX}stepper-value]`);
+  if (output) {
+    const upward = direction > 0;
+    if (rollStates.has(output)) {
+      rollText(output, text, { upward, side: upward ? 1 : -1 });
+    } else {
+      output.textContent = text;
+    }
+  }
+  stepper.dispatchEvent(new CustomEvent("ap:change", { bubbles: true, detail: { value: next, text } }));
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest(`[${AP_PREFIX}step]`) : null;
+  const stepper = button?.closest(`[${AP_PREFIX}stepper]`);
+  if (!button || !stepper || button.disabled) return;
+  stepStepper(stepper, Number.parseFloat(button.getAttribute(`${AP_PREFIX}step`)) < 0 ? -1 : 1);
+});
+
+for (const stepper of document.querySelectorAll(`[${AP_PREFIX}stepper]`)) {
+  showStepperLimits(stepper, stepperNumber(stepper, "value", 0));
+}
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 
@@ -772,6 +1012,8 @@ const api = Object.freeze({
   prefersReducedMotion,
   controlState,
   trackScrollProgress,
+  rollText,
+  stepStepper,
   debug: debugChecker,
 });
 

@@ -54,6 +54,9 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
         } else if field.stringValue != text {
             field.stringValue = text
         }
+        // A digit roll on the label (`UI::Effects::DigitRoll`) rolls the
+        // characters that changed; without one this does nothing.
+        field.apskDigitRollTextDidChange()
     }
 }
 
@@ -464,6 +467,7 @@ public func apskMakeAppKitLabel(
 @_cdecl("apsk_view_is_appkit_leaf")
 public func apskViewIsAppKitLeaf(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
-    return (view is NSTextField || view is APSKAppKitButtonView || view is APSKAppKitToggleView) ? 1 : 0
+    return (view is NSTextField || view is APSKAppKitButtonView || view is APSKAppKitToggleView
+        || view is APSKAppKitStepperView) ? 1 : 0
 }
 #endif

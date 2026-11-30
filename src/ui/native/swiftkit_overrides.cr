@@ -371,6 +371,8 @@ module UI
         populate_view_common(target, view, sender)
         sender.set_number(target, :setStep, view.step_value == 1.0 ? nil : view.step_value)
         sender.set_bool(target, :setWraps, view.wraps ? true : nil)
+        roll_direction = view.roll_direction
+        sender.set_number(target, :setRollDirection, roll_direction.follow_change? ? nil : roll_direction.value.to_f)
       end
 
       def self.populate_segmented_control(target : String, view : UI::SegmentedControl, sender : Sender)

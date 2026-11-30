@@ -1385,7 +1385,9 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Stepper -> SwiftUI Stepper(value:in:step:).
+      # Visit: Stepper -> NSStepper with its rolling value beside it
+      # (AppKitLeaves/AppKitStepper.swift), or the SwiftUI facade for
+      # overrides the AppKit stepper cannot draw.
       # -----------------------------------------------------------------
       def visit(view : UI::Stepper)
         overrides_ptr = LibSwiftKitBridge.apsk_stepper_overrides_new
@@ -1393,20 +1395,16 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_stepper(target_str, view, sender)
 
-        action_token = 0_u64
-        if change_handler = view.on_change
-          action_token = UI::CallbackRegistry.register_action_with_value do |v|
-            change_handler.call(v)
-          end
-        end
+        step_binding = UI::Native::ActionWiring.step_binding(view)
+        action_token = step_binding ? step_binding.token : 0_u64
 
-        ptr = LibSwiftKitBridge.apsk_make_stepper(
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_stepper(
           view.label.to_unsafe, view.value, view.minimum, view.maximum,
           overrides_ptr, action_token,
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Stepper]")
+        handle = ObjC.owned(ptr, label: "NSView[Stepper]")
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(step_binding)
         push_native(native)
       end
 
