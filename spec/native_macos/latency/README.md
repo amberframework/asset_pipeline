@@ -331,15 +331,20 @@ under `build/latency-macos/runs/<stamp>/`.
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
 - **Two hosts, one status.** Whichever host is free takes the next commit
-  that has no fresh status: it posts a pending `claimed; starting the lane`,
-  waits 20 s, and runs the lane only if its claim is the earliest of those
-  posted within two minutes, so two hosts never run one commit. A pending
-  status counts as fresh for the pool's whole deadline plus 15 minutes. A
-  commit that has only the single-host context `tap-latency (m4-mini-01, our
-  runner)` gets that result carried over, with no second run. Each host keeps
-  its own pardon history, investigations, logs and runs in its own
-  `~/build/tap-latency-ci`, and names itself in the first line of
-  `~/build/tap-latency-ci/host_label` (no file means m4-mini-01).
+  that has no fresh status: right before the lane it checks the commit
+  again, posts a pending `claimed; starting the lane`, waits 20 s, and runs
+  the lane only if its claim is the earliest fresh claim since the commit's
+  last other status, so two hosts never run one commit. A host that loses
+  re-posts any result its claim covered, and only the winner posts an error
+  status. A pending status counts as fresh for the pool's whole deadline
+  plus 15 minutes. A commit that has only the single-host context
+  `tap-latency (m4-mini-01, our runner)` gets that result carried over, with
+  no second run. Each host keeps its own pardon history, investigations,
+  logs and runs in its own `~/build/tap-latency-ci`, so a row's third pardon
+  is refused per host, within that host's last ten runs. Each host names
+  itself in the first line of `~/build/tap-latency-ci/host_label` (no file
+  means m4-mini-01). A new host's baseline must be on main before its poster
+  starts; until then it leaves every commit to m4-mini-01.
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos

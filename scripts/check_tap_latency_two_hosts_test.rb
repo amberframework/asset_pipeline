@@ -58,17 +58,63 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
     refute poster.send(:claim_won?, [second, first], second)
   end
 
-  def test_an_old_claim_and_other_pending_statuses_do_not_count
-    old_claim = status(1, "2026-11-30T18:00:00Z", "m4-mini-01: #{CLAIM}")
-    running = status(2, "2026-11-30T21:59:50Z", "m4-mini-01: Running make test-latency-macos")
+  def test_a_stale_claim_and_another_context_do_not_count
+    stale_claim = status(1, "2026-11-30T18:00:00Z", "m4-mini-01: #{CLAIM}")
     other_context = status(3, "2026-11-30T21:59:59Z", "m4-mini-01: #{CLAIM}", context: "other")
     own = status(4, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
-    assert poster("--host", "m4-mini-02").send(:claim_won?, [own, other_context, running, old_claim], own)
+    assert poster("--host", "m4-mini-02").send(:claim_won?, [own, other_context, stale_claim], own)
+  end
+
+  def test_an_earlier_claim_wins_however_long_ago_it_was_fresh
+    # A slow checkout put this host's claim ten minutes after the other's.
+    earlier = status(1, "2026-11-30T21:50:00Z", "m4-mini-01: #{CLAIM}")
+    own = status(2, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
+    refute poster("--host", "m4-mini-02").send(:claim_won?, [own, earlier], own)
+  end
+
+  def test_a_fresh_run_or_a_result_before_the_claim_means_the_commit_is_taken
+    own = status(5, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
+    running = status(4, "2026-11-30T21:59:59Z", "m4-mini-01: Running make test-latency-macos")
+    result = status(4, "2026-11-30T21:59:59Z", "m4-mini-01: tap-latency lane: PASS", state: "success")
+    refute poster("--host", "m4-mini-02").send(:claim_won?, [own, running], own)
+    refute poster("--host", "m4-mini-02").send(:claim_won?, [own, result], own)
+  end
+
+  def test_a_stale_run_before_the_claim_leaves_the_commit_free
+    stale_running = status(4, "2026-11-30T18:00:00Z", "m4-mini-01: Running make test-latency-macos")
+    own = status(5, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
+    assert poster("--host", "m4-mini-02").send(:claim_won?, [own, stale_running], own)
+  end
+
+  def test_a_claim_loses_when_another_host_starts_after_it
+    own = status(5, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
+    running = status(6, "2026-11-30T22:00:05Z", "m4-mini-01: Running make test-latency-macos")
+    refute poster("--host", "m4-mini-02").send(:claim_won?, [running, own], own)
   end
 
   def test_the_own_claim_counts_before_the_list_shows_it
     own = status(5, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
     assert poster("--host", "m4-mini-02").send(:claim_won?, [], own)
+  end
+
+  def test_a_losing_claim_that_covers_a_result_puts_it_back
+    host_poster = poster("--host", "m4-mini-02")
+    posted = []
+    host_poster.define_singleton_method(:github_post) { |path, body| posted << body }
+    result = status(4, "2026-11-30T21:59:59Z", "m4-mini-01: tap-latency lane: PASS (257 gates)", state: "success")
+    own = status(5, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
+    host_poster.send(:restore_covered_result, "a" * 40, [own, result], own)
+    assert_equal [{ "state" => "success", "context" => "tap-latency (our runner)", "description" => "m4-mini-01: tap-latency lane: PASS (257 gates)" }], posted
+  end
+
+  def test_a_losing_claim_under_a_newer_status_posts_nothing
+    host_poster = poster("--host", "m4-mini-02")
+    host_poster.define_singleton_method(:github_post) { |*_arguments| flunk "nothing may be posted" }
+    earlier = status(4, "2026-11-30T21:59:59Z", "m4-mini-01: #{CLAIM}")
+    own = status(5, "2026-11-30T22:00:00Z", "m4-mini-02: #{CLAIM}")
+    running = status(6, "2026-11-30T22:00:20Z", "m4-mini-01: Running make test-latency-macos")
+    host_poster.send(:restore_covered_result, "a" * 40, [running, own, earlier], own)
+    host_poster.send(:restore_covered_result, "a" * 40, [own, earlier], own)
   end
 
   def checkout_with(files)
@@ -88,31 +134,31 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
   end
 
   def test_m4_mini_01_keeps_the_makefile_baseline
-    checkout = checkout_with("Makefile" => "LATENCY_BASELINE ?= x\n")
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n")
     assert_equal [nil, "spec/native_macos/latency/baseline.json at this commit"], resolve(poster, checkout, [])
   end
 
   def test_another_host_uses_its_own_file_at_the_commit
-    checkout = checkout_with("Makefile" => "LATENCY_BASELINE ?= x\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
     path, source = resolve(poster("--host", "m4-mini-02"), checkout, [])
     assert_equal File.join(checkout, "spec/native_macos/latency/baseline.m4-mini-02.json"), path
     assert_equal "spec/native_macos/latency/baseline.m4-mini-02.json at this commit", source
   end
 
   def test_another_host_falls_back_to_mains_copy
-    checkout = checkout_with("Makefile" => "LATENCY_BASELINE ?= x\n")
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n")
     path, source = resolve(poster("--host", "m4-mini-02"), checkout, ["src/ui/view.cr"], main: ["d" * 40, "{\"rows\":{}}\n"])
     assert_equal "{\"rows\":{}}\n", File.read(path)
     assert_equal "spec/native_macos/latency/baseline.m4-mini-02.json from main at dddddddddddd", source
   end
 
   def test_a_commit_that_rebaselines_m4_mini_01_is_left_to_it
-    checkout = checkout_with("Makefile" => "LATENCY_BASELINE ?= x\n")
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n")
     assert_nil resolve(poster("--host", "m4-mini-02"), checkout, ["spec/native_macos/latency/baseline.json"], main: ["d" * 40, "{}"])
   end
 
   def test_a_host_with_no_baseline_anywhere_leaves_the_commit
-    checkout = checkout_with("Makefile" => "LATENCY_BASELINE ?= x\n")
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n")
     assert_nil resolve(poster("--host", "m4-mini-02"), checkout, [])
   end
 

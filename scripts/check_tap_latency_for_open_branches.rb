@@ -55,11 +55,13 @@
 # line of WORK/host_label; m4-mini-01 when neither is given). Every host posts
 # the same context, `tap-latency (our runner)`, and names itself at the start
 # of each description. A host takes a commit only when it has no fresh
-# status yet: it posts a pending claim, waits CLAIM_SETTLE_SECONDS, and runs
-# the lane only if its claim is the earliest of those posted within
-# CLAIM_WINDOW_SECONDS. So two hosts never run the same commit, and whichever
-# host is free takes the next one. Pardon history, investigations, logs and
-# runs stay in each host's own WORK.
+# status yet: just before the lane it checks again, posts a pending claim,
+# waits CLAIM_SETTLE_SECONDS, and runs the lane only if its claim is the
+# earliest fresh claim since the commit's last other status (claim_won?).
+# So two hosts never run the same commit, and whichever host is free takes
+# the next one. Only the host that won a commit posts its error status.
+# Pardon history, investigations, logs and runs stay in each host's own
+# WORK, so each host counts a row's pardons in its own last ten runs.
 #
 # Baselines are per host: m4-mini-01's is spec/native_macos/latency/
 # baseline.json, and every other host's is baseline.<host>.json beside it. A
@@ -320,7 +322,6 @@ class CheckTapLatencyForOpenBranches
   HOST_LABEL_PATTERN = /\A[a-z0-9][a-z0-9-]{0,31}\z/
   CLAIM_TEXT = "claimed; starting the lane"
   CLAIM_SETTLE_SECONDS = 20
-  CLAIM_WINDOW_SECONDS = 120
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
   # Files a sandboxed child must not be able to read (the pass refuses to run
   # when it can), relative to the home directory.
@@ -905,30 +906,67 @@ class CheckTapLatencyForOpenBranches
     true
   end
 
-  # Posts a pending claim, waits for any other host's claim to land, and
-  # returns whether this host's claim is the earliest. Only claims posted
-  # within CLAIM_WINDOW_SECONDS of this one count: an older pending claim
-  # would already have made already_reported? true.
+  # Checks once more that the commit is still free (the checkout may have
+  # taken a while), posts a pending claim, waits for any other host's claim
+  # to land, and returns whether this host won (claim_won?). A host that
+  # loses puts back a result its claim covered.
   def claim(sha)
+    return false if already_reported?(sha)
     own = JSON.parse(post_status(sha, "pending", CLAIM_TEXT).body)
     sleep CLAIM_SETTLE_SECONDS
     list_of_statuses = github_get("repos/#{@repo}/commits/#{sha}/statuses?per_page=100")
-    won = claim_won?(list_of_statuses, own)
-    log("#{sha}: another host claimed it first; left to that host") unless won
-    won
+    return true if claim_won?(list_of_statuses, own)
+    restore_covered_result(sha, list_of_statuses, own)
+    log("#{sha}: another host took it first; left to that host")
+    false
   end
 
-  # The earliest claim wins (GitHub's created_at, then its id).
+  def claim_status?(status)
+    status["state"] == "pending" && status["description"].to_s.match?(/\A[a-z0-9][a-z0-9-]{0,31}: #{Regexp.escape(CLAIM_TEXT)}\z/)
+  end
+
+  def status_time(status)
+    Time.parse(status.fetch("created_at"))
+  end
+
+  # This context's statuses, oldest first (GitHub's created_at, then id),
+  # with this host's own claim in them even before the list shows it.
+  def ordered_statuses(list_of_statuses, own)
+    list_of_ours = list_of_statuses.select { |status| status["context"] == @context }
+    list_of_ours << own unless list_of_ours.any? { |status| status["id"] == own["id"] }
+    list_of_ours.sort_by { |status| [status_time(status), status["id"].to_i] }
+  end
+
+  # The claims since the newest other status before this host's claim form
+  # one round, and the earliest claim of the round wins. The claim loses
+  # when that other status is a result or a fresh run (the commit is done
+  # or taken), when an earlier claim in the round is fresh, or when another
+  # host posted anything but a claim after it.
   def claim_won?(list_of_statuses, own)
-    own_at = Time.parse(own.fetch("created_at"))
-    claim_pattern = /\A[a-z0-9][a-z0-9-]{0,31}: #{Regexp.escape(CLAIM_TEXT)}\z/
-    list_of_claims = list_of_statuses.select do |status|
-      status["context"] == @context && status["state"] == "pending" && status["description"].to_s.match?(claim_pattern) &&
-        (Time.parse(status["created_at"]) - own_at).abs <= CLAIM_WINDOW_SECONDS
+    own_at = status_time(own)
+    list_of_ordered = ordered_statuses(list_of_statuses, own)
+    own_index = list_of_ordered.index { |status| status["id"] == own["id"] }
+    list_of_after = list_of_ordered[(own_index + 1)..-1]
+    return false if list_of_after.any? { |status| !claim_status?(status) }
+    list_of_before = list_of_ordered[0, own_index]
+    last_other_index = list_of_before.rindex { |status| !claim_status?(status) }
+    if last_other_index
+      last_other = list_of_before[last_other_index]
+      return false unless last_other["state"] == "pending" && own_at - status_time(last_other) >= STALE_PENDING_SECONDS
     end
-    list_of_claims << own unless list_of_claims.any? { |status| status["id"] == own["id"] }
-    first = list_of_claims.min_by { |status| [Time.parse(status["created_at"]), status["id"].to_i] }
-    first["id"] == own["id"]
+    list_of_round = list_of_before[(last_other_index ? last_other_index + 1 : 0)..-1]
+    list_of_round.none? { |status| own_at - status_time(status) < STALE_PENDING_SECONDS }
+  end
+
+  # When the losing claim is the newest status and covers a result posted
+  # just before it, the result is posted again, so the commit shows it.
+  def restore_covered_result(sha, list_of_statuses, own)
+    list_of_ordered = ordered_statuses(list_of_statuses, own)
+    return unless list_of_ordered.last["id"] == own["id"] && list_of_ordered.size > 1
+    covered = list_of_ordered[-2]
+    return unless %w[success failure error].include?(covered["state"])
+    github_post("repos/#{@repo}/statuses/#{sha}", "state" => covered["state"], "context" => @context,
+                "description" => covered["description"].to_s[0, 140])
   end
 
   # A pull request's whole diff; for main, everything since the last commit
@@ -976,8 +1014,9 @@ class CheckTapLatencyForOpenBranches
   # nil when this host cannot measure the commit and leaves it to another.
   def resolve_baseline(list_of_paths)
     return [nil, "#{host_baseline_path} at this commit"] if @host_label == DEFAULT_BASELINE_HOST
-    # A Makefile without LATENCY_BASELINE always reads baseline.json, another host's.
-    return nil unless File.read(File.join(@checkout_dir, "Makefile")).include?("LATENCY_BASELINE")
+    # A Makefile whose lane does not read LATENCY_BASELINE always reads
+    # baseline.json, another host's.
+    return nil unless File.read(File.join(@checkout_dir, "Makefile")).include?("--baseline $(LATENCY_BASELINE)")
     own = File.join(@checkout_dir, host_baseline_path)
     return [own, "#{host_baseline_path} at this commit"] if File.file?(own)
     # A commit that re-records baseline.json re-baselines only that host.
@@ -998,10 +1037,12 @@ class CheckTapLatencyForOpenBranches
     [main_sha.strip, status.success? ? contents : nil]
   end
 
-  # One candidate; a failure here is reported on that commit and the pass
-  # moves on to the next candidate.
+  # One candidate; a failure after this host won the commit is reported on
+  # it (before that, it is only logged and the next pass tries again), and
+  # the pass moves on to the next candidate.
   def check_and_report(candidate)
     sha = candidate[:sha]
+    claimed = false
     return if already_reported?(sha)
     list_of_paths = list_of_changed_paths(candidate)
     unless touches_native_ui?(list_of_paths)
@@ -1020,6 +1061,7 @@ class CheckTapLatencyForOpenBranches
       return
     end
     return unless claim(sha)
+    claimed = true
     post_status(sha, "pending", "Running make test-latency-macos")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect}) against #{baseline_source}")
     state, verdict, tables, output = run_lane(sha)
@@ -1034,8 +1076,9 @@ class CheckTapLatencyForOpenBranches
     log("#{sha}: #{verdict}")
   rescue StandardError => error
     log("#{sha}: check failed: #{error.class}: #{error.message}")
+    return unless claimed
     begin
-      post_status(sha, "error", "The check itself failed (#{error.class}); see status_check.log on #{@host_label}")
+      post_status(sha, "error", "The check itself failed (#{error.class}); see status_check.log there")
     rescue StandardError => post_error
       log("#{sha}: could not post the error status: #{post_error.message}")
     end
