@@ -266,7 +266,7 @@ module TapLatencyProbe
       button.with_effect(SeamProbeEffect.new) if SETTINGS.scenario == "quick"
       root << with_row_effect(button)
     else
-      root << with_row_effect(UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap })
+      root << under_row_overlay(with_row_effect(UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap }))
     end
     @@result_label = with_row_effect(UI::Label.new("Taps: #{@@tap_count}"))
     root << @@result_label
@@ -279,7 +279,7 @@ module TapLatencyProbe
       row << with_row_effect(UI::Label.new("Row #{index} · item #{index * 7 + changes}"))
       row << with_row_effect(UI::Button.new("Edit #{index}") { })
       row << with_row_effect(UI::Toggle.new("On", index.even?))
-      if added = effect_row.try(&.added_view)
+      if (row_of_effect = effect_row) && !row_of_effect.over_tapped_control? && (added = row_of_effect.added_view)
         row << added
       end
       list << row
@@ -288,6 +288,21 @@ module TapLatencyProbe
     scroller.frame_height = 760.0
     root << scroller
     root
+  end
+
+  # The tapped *control*, or, for an effect row whose view lies over the
+  # tapped control, a `UI::ZStack` with *control* beneath that view. The
+  # stack is then the root's first child, so the clicks land on its center
+  # and reach the button only through the view on top.
+  def self.under_row_overlay(control : UI::View) : UI::View
+    row = effect_row
+    return control unless row && row.over_tapped_control?
+    overlay = row.added_view
+    return control unless overlay
+    stack = UI::ZStack.new
+    stack << control
+    stack << overlay
+    stack
   end
 
   # *view* with the effect row's effect, when the row puts it on views of
@@ -330,8 +345,15 @@ module TapLatencyProbe
     root = mounted_screen.native_view
     LibTapLatencyProbe.probe_set_content(root.handle.ptr!)
     # The probe button and the result label are the root stack's first two
-    # children (build_screen), whatever native view backs each.
-    LibTapLatencyProbe.probe_set_targets(root.children[0].handle.ptr!, root.children[1].handle.ptr!)
+    # children (build_screen), whatever native view backs each. Under a row
+    # overlay the button is the stack's first child: the probe watches the
+    # button's pixels and clicks its center, which the stack covers, so each
+    # click still passes through the overlay's hit test.
+    tapped = root.children[0]
+    if (row = effect_row) && row.over_tapped_control?
+      tapped = tapped.children[0]
+    end
+    LibTapLatencyProbe.probe_set_targets(tapped.handle.ptr!, root.children[1].handle.ptr!)
     LibTapLatencyProbe.probe_reset_rest
   end
 
@@ -340,6 +362,11 @@ module TapLatencyProbe
   def self.show_outcome(outcome : UI::ActionOutcome) : Nil
     @@tap_count += 1
     @@result_label.text = "#{outcome.message} (#{@@tap_count})"
+  end
+
+  # Taps counted so far; an effect row's view can follow it (`scenario: :patch`).
+  def self.tap_count : Int32
+    @@tap_count
   end
 
   def self.handle_tap : Nil
