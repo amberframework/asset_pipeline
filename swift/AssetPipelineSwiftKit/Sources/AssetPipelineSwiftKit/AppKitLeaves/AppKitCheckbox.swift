@@ -49,6 +49,9 @@ final class APSKDrawnCheckbox: NSButton {
     let markLayer = CAShapeLayer()
     /// Whether Reduce Motion is on; read at each change.
     var reducesMotion: () -> Bool = { APSKEffectEnvironment.isReduceMotionOn }
+    /// The effects on this checkbox's layer that follow its press and
+    /// focus (F2b's state hooks).
+    weak var effectStates: APSKEffectStateObservers?
     private var isHovered = false
     private var isPressed = false
     var showsError = false {
@@ -201,6 +204,22 @@ final class APSKDrawnCheckbox: NSButton {
         guard flag != isPressed else { return }
         isPressed = flag
         applyLook(fading: !flag)
+    }
+
+    override var isHighlighted: Bool {
+        didSet { APSKAppKitPressRelay.highlightChanged(isHighlighted, effectStates: effectStates) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { effectStates?.setFocused(true) }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { effectStates?.setFocused(false) }
+        return resigned
     }
 
     // MARK: - Focus ring

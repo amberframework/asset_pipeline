@@ -1,13 +1,16 @@
-# Runs the macOS tap-latency lane: every row in thresholds.yml as one probe
-# run, then prints the measurements table and the gate table, and exits
+# Runs the macOS tap-latency lane: every row in thresholds.yml, and every
+# effect row the probe registers (effect_row_registry.cr), as one probe run, then prints the measurements table and the gate table, and exits
 # nonzero when a gate is crossed. `make test-latency-macos` builds the probe
 # and calls this script; see README.md beside it.
 #
 #   /usr/bin/ruby run_tap_latency_lane.rb --probe PATH --out DIR [options]
-#     --only ROW[,ROW]     run only these rows
-#     --record-baseline    write the baseline from several runs (no gating)
+#     --only ROW[,ROW]     run only these rows (an effect row brings its baseline_row)
+#     --record-baseline    write the baseline from several runs (no gating); with
+#                          --only, only those rows' entries change
 #     --baseline PATH      compare against this baseline (default: beside this file)
 #     --baseline-runs N    runs to take the worst value from when recording (default 3)
+#     --effect-thresholds PATH  another shard's own `effect_rows:` known failures
+#                          (its probe's rows), merged over this file's
 #     --report-only        print both tables and never fail on timing; still exit 2
 #                          when a probe does not finish (hosts whose timing is not
 #                          steady enough to gate)
@@ -25,6 +28,7 @@ require "fileutils"
 require "time"
 require "digest"
 require_relative "tap_latency_analysis"
+require_relative "effect_frame_cost"
 
 class RunTapLatencyLane
   LANE_DIR = File.expand_path(__dir__)
@@ -34,7 +38,20 @@ class RunTapLatencyLane
   # handler, a run that hung, a second tap that started a second action.
   LIST_OF_GATES_NEVER_PARDONED = %w[taps_analyzed runs_completed extra_actions_started].freeze
 
+  # Effect rows (BUILD_PLAN 2.5): how many taps each kind of motion runs on
+  # the press screen, every 300 ms. Static effects only prove no regression;
+  # a loop runs 30 s of motion with taps through it.
+  EFFECT_ROW_TAPS = { "static" => 40, "state" => 100, "loop" => 100 }.freeze
+  EFFECT_ROW_INTERVAL_MS = 300
+
   GATE_LABELS = {
+    "effect_added_p95_ms" => "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+    "effect_frames_over_16ms" => "frames with more than 16 ms of main-thread work",
+    "hover_first_change_p95_ms" => "hover look committed after the pointer arrived, p95 (ms)",
+    "hover_missing_taps" => "taps whose hover look never appeared",
+    "busy_min_hold_ms" => "shortest time busy stayed on screen (ms)",
+    "effect_state_missing_taps" => "taps whose control's effects received no state",
+    "motion_duration_error_ms" => "effect motion length off the nearest motion token, worst (ms)",
     "taps_analyzed" => "taps that reached the handler",
     "error_visible_p95_ms" => "error color on the switch after the work, p95 (ms)",
     "error_missing_taps" => "failed taps whose switch never showed the error color",
@@ -79,9 +96,15 @@ class RunTapLatencyLane
       options.on("--baseline-runs N", Integer) { |count| @baseline_run_count = count }
       options.on("--baseline PATH") { |path| @baseline_path = File.expand_path(path) }
       options.on("--report-only") { @reports_only = true }
+      options.on("--effect-thresholds PATH") { |path| @effect_thresholds_path = File.expand_path(path) }
     end.parse!(argv)
     abort "run_tap_latency_lane.rb: --probe PATH is required" unless @probe_path && File.executable?(@probe_path)
     @thresholds = YAML.safe_load(File.read(File.join(LANE_DIR, "thresholds.yml")))
+    if @effect_thresholds_path
+      overlay = YAML.safe_load(File.read(@effect_thresholds_path)) || {}
+      @thresholds["effect_rows"] = (@thresholds["effect_rows"] || {}).merge(overlay.fetch("effect_rows", nil) || {})
+    end
+    @thresholds["rows"] = @thresholds.fetch("rows").merge(effect_rows(registered_effect_rows))
   end
 
   def perform
@@ -91,8 +114,7 @@ class RunTapLatencyLane
     probe_sha256 = Digest::SHA256.file(@probe_path).hexdigest
     File.write(File.join(@out_dir, "probe.sha256"), "#{probe_sha256}  #{@probe_path}\n")
     puts "probe sha256: #{probe_sha256}"
-    rows = @thresholds.fetch("rows")
-    rows = rows.select { |name, _| @list_of_selected_rows.include?(name) } if @list_of_selected_rows
+    rows = rows_to_run
     return record_baseline(rows) if @records_baseline
 
     summaries, probe_failures = run_rows(rows, @out_dir)
@@ -101,6 +123,8 @@ class RunTapLatencyLane
     write_baseline([summaries], File.join(@out_dir, "candidate_baseline.json")) if probe_failures.empty?
 
     results = evaluate_gates(rows, summaries)
+    # BUILD_PLAN 2.5: the main-thread time each effect row adds per frame.
+    results.concat(EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys))
     pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
     puts gate_table(results)
     puts
@@ -134,6 +158,74 @@ class RunTapLatencyLane
   end
 
   private
+
+  # The rows this run measures: every row of thresholds.yml and every effect
+  # row, less the reference-only rows no selected effect row is built on;
+  # with --only, the named rows and the rows their effect rows are built on.
+  def rows_to_run
+    all_rows = @thresholds.fetch("rows")
+    if @list_of_selected_rows
+      unknown = @list_of_selected_rows - all_rows.keys
+      abort "run_tap_latency_lane.rb: no row named #{unknown.join(", ")}" unless unknown.empty?
+      selected = all_rows.select { |name, _| @list_of_selected_rows.include?(name) }
+    elsif @records_baseline
+      # A full recording keeps every row's baseline, reference rows included.
+      selected = all_rows
+    else
+      selected = all_rows.reject { |_, row| row["reference_only"] }
+    end
+    needed = selected.select { |_, row| row["effect"] }.map { |_, row| row.fetch("baseline_row") }
+    all_rows.select { |name, _| selected.key?(name) || needed.include?(name) }
+  end
+
+  # The effect rows the probe registers, as `PROBE_LIST_EFFECT_ROWS=1`
+  # prints them.
+  def registered_effect_rows
+    output = IO.popen({ "PROBE_LIST_EFFECT_ROWS" => "1" }, [@probe_path], err: File::NULL, &:read)
+    abort "run_tap_latency_lane.rb: the probe did not list its effect rows (exit #{$?.exitstatus})" unless $?.success?
+    JSON.parse(output.lines.last.to_s)
+  end
+
+  # One lane row per registered effect, on the row its scenario is built on
+  # (`baseline_row`), and a second on the 120-row screen for an effect used
+  # in lists. A row inherits its baseline row's known failures, plus any
+  # thresholds.yml lists under `effect_rows:` for it.
+  def effect_rows(list_of_listings)
+    base_rows = @thresholds.fetch("rows")
+    overrides = @thresholds.fetch("effect_rows", nil) || {}
+    list_of_listings.each_with_object({}) do |listing, rows|
+      variants = [[listing.fetch("row_name"), listing.fetch("base_row_name")]]
+      if listing.fetch("used_in_lists")
+        variants << ["#{listing.fetch("row_name")}_120", "#{listing.fetch("base_row_name")}_120"]
+      end
+      variants.each do |name, base_name|
+        base = base_rows[base_name] or abort "run_tap_latency_lane.rb: #{name} is built on #{base_name}, which thresholds.yml does not define"
+        rows[name] = effect_row(name, base_name, base, listing, overrides.fetch(name, nil) || {})
+      end
+    end
+  end
+
+  def effect_row(name, base_name, base, listing, override)
+    probe = base.fetch("probe").merge("effect_row" => listing.fetch("row_name"), "hover" => listing.fetch("reacts_to_hover"),
+      "watches_effect_states" => listing.fetch("on_tapped_control"))
+    if listing.fetch("scenario") == "press"
+      probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => EFFECT_ROW_INTERVAL_MS)
+    end
+    placement = listing.fetch("target") == "added_view" ? "added to every row" : "on every row's #{listing.fetch("target")} and the tapped one"
+    {
+      "description" => "#{listing.fetch("slug")} (#{listing.fetch("motion")}) #{placement}, #{probe.fetch("rows")}-row screen, " \
+                       "#{probe.fetch("taps")} taps every #{probe.fetch("interval_ms")} ms#{listing.fetch("reacts_to_hover") ? ", pointer onto it before each" : ""}",
+      "probe" => probe,
+      "baseline_row" => base_name,
+      "known_failures" => (base.fetch("known_failures", []) + override.fetch("known_failures", [])).uniq,
+      "effect" => listing,
+    }
+  end
+
+  # Each effect row in *rows* and the row its per-frame cost is compared with.
+  def effect_reference_rows(rows)
+    rows.select { |_, row| row["effect"] }.map { |name, row| [name, row.fetch("baseline_row")] }.to_h
+  end
 
   # Gives each crossed gate one event explains one re-run of its row, in
   # OUT/rerun; the gate becomes PARDONED when the re-run does not cross it,
@@ -264,6 +356,8 @@ class RunTapLatencyLane
       "PROBE_CHANGED_ROWS" => probe.fetch("changed_rows", probe.fetch("rows")).to_s,
       "PROBE_UPDATE" => probe.fetch("update", "patch"),
       "PROBE_OUT" => row_out_dir,
+      "PROBE_EFFECT_ROW" => probe.fetch("effect_row", "").to_s,
+      "PROBE_HOVER" => probe.fetch("hover", false) ? "1" : "0",
     }
   end
 
@@ -368,9 +462,23 @@ class RunTapLatencyLane
   end
   
   # The gates that apply to a row: every gate, less the ones whose `rows:`
-  # list leaves it out (the action gates apply to the action rows only).
+  # list leaves it out (the action gates apply to the action rows only); an
+  # effect row takes the gates of the row it is built on. A gate with
+  # `probe_flag:` applies only to rows whose probe sets that flag (`hover`).
   def gates_for_row(name)
-    @thresholds.fetch("gates").select { |_metric, rule| rule["rows"].nil? || rule["rows"].include?(name) }
+    base_name = baseline_row_name(name)
+    probe = @thresholds.dig("rows", name, "probe") || {}
+    @thresholds.fetch("gates").select do |_metric, rule|
+      in_rows = rule["rows"].nil? || rule["rows"].include?(name) || rule["rows"].include?(base_name)
+      flagged = rule["probe_flag"].nil? || probe[rule["probe_flag"]]
+      in_rows && flagged
+    end
+  end
+
+  # The row whose baseline an effect row is compared with; a row of
+  # thresholds.yml is its own.
+  def baseline_row_name(name)
+    @thresholds.dig("rows", name, "baseline_row") || name
   end
 
   # Rows whose button runs an `action:` off the main thread: the busy look
@@ -472,7 +580,10 @@ class RunTapLatencyLane
                          status: completed >= repeat ? "PASS" : "FAIL", reason: "only #{completed} of #{repeat} runs finished" }
       end
       row_results + gates_for_row(name).map do |metric, rule|
-        measured = summary.fetch(metric)
+        # A gate on a measure the row may not produce (an effect that starts
+        # no motion) applies only when there is a value.
+        measured = rule["when_measured"] ? summary[metric] : summary.fetch(metric)
+        next nil if measured.nil?
         if rule["regression"]
           next evaluate_regression(name, metric, measured, tolerances.fetch(metric), known_failures)
         end
@@ -481,7 +592,7 @@ class RunTapLatencyLane
         passes = higher_is_better ? measured >= limit : measured <= limit
         result = { row: name, gate: metric, limit: limit, measured: measured, higher_is_better: higher_is_better }
         if known_failures.include?(metric)
-          baseline_value = baseline.dig("rows", name, metric)
+          baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
           if baseline_value.nil?
             result.merge(status: "FAIL", reason: "known failure has no baseline value in baseline.json")
           elsif passes
@@ -500,7 +611,7 @@ class RunTapLatencyLane
           result.merge(status: passes ? "PASS" : "FAIL",
                        reason: "gate is #{higher_is_better ? ">=" : "<="} #{format_value(limit)}")
         end
-      end
+      end.compact
     end
   end
   
@@ -509,7 +620,7 @@ class RunTapLatencyLane
     if known_failures.include?(metric)
       return result.merge(status: "FAIL", reason: "a regression gate cannot be a known failure (thresholds.yml)")
     end
-    baseline_value = baseline.dig("rows", name, metric)
+    baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
     return result.merge(status: "FAIL", reason: "regression gate has no baseline value in baseline.json") if baseline_value.nil?
     slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
     ceiling = baseline_value + slack
@@ -560,7 +671,9 @@ class RunTapLatencyLane
   # Per row and gate, the worst value across the given runs.
   def write_baseline(list_of_summaries, path)
     compiler = ENV.fetch("LATENCY_CRYSTAL", "crystal-alpha")
-    row_names = list_of_summaries.map(&:keys).flatten.uniq
+    # Effect rows are compared with the rows they are built on, so they
+    # need no entry of their own.
+    row_names = list_of_summaries.map(&:keys).flatten.uniq.reject { |name| @thresholds.dig("rows", name, "effect") }
     rows = row_names.map do |name|
       values = gates_for_row(name).map do |metric, rule|
         measured = list_of_summaries.map { |summaries| summaries.dig(name, metric) }.compact
@@ -568,6 +681,10 @@ class RunTapLatencyLane
       end
       [name, values.to_h]
     end.to_h
+    # A recording of selected rows (--only) keeps every other row's entry.
+    if @list_of_selected_rows && path == @baseline_path && File.exist?(path)
+      rows = JSON.parse(File.read(path)).fetch("rows", {}).merge(rows)
+    end
     document = {
       "recorded_on" => Time.now.utc.iso8601,
       "machine" => machine_description,
