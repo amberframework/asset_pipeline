@@ -120,5 +120,64 @@ require "./latency/effect_row_registry"
       listing["used_in_lists"].should eq(true)
       row.added_view.should be_a(UI::Label)
     end
+
+    it "runs an added view on the press or patch scenario only" do
+      patch_row = TapLatencyProbe::EffectRow.new(78, "stepper_roll", :added_view, :state, :patch, false, false,
+        view_builder: -> { UI::Stepper.new(0.0, 99.0, 3.0).as(UI::View) })
+      patch_row.base_row_name.should eq("rerender")
+      patch_row.to_listing.scenario.should eq("rerender")
+      patch_row.on_tapped_control?.should be_false
+      expect_raises(ArgumentError, /an added view runs on the press or patch scenario only/) do
+        TapLatencyProbe::EffectRow.new(78, "stepper_roll", :added_view, :state, :busy, false, false)
+      end
+      expect_raises(ArgumentError, /an added view runs on the press or patch scenario only/) do
+        TapLatencyProbe::EffectRows.add_view(97, "spec_only_view", motion: :state, scenario: :failure) { UI::Label.new("x").as(UI::View) }
+      end
+      TapLatencyProbe::EffectRows.find("effect_97_spec_only_view").should be_nil
+    end
+
+    it "refuses add_style on an added view, naming add_view" do
+      expect_raises(ArgumentError, /use add_view/) do
+        TapLatencyProbe::EffectRows.add_style(98, "spec_only_style", on: :added_view, motion: :state) { |_view| }
+      end
+      TapLatencyProbe::EffectRows.find("effect_98_spec_only_style").should be_nil
+    end
+
+    it "styles the views it names and adds no effect" do
+      row = TapLatencyProbe::EffectRow.new(51, "drawn_check_mark", :toggle, :state, :revert, false, false,
+        style_builder: ->(view : UI::View) { view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle); nil })
+      toggle = UI::Toggle.new("Sync", false)
+      button = UI::Button.new("Edit") { }
+      row.apply_effect(toggle)
+      row.apply_effect(button)
+      toggle.style.should eq(UI::ToggleStyle::Checkbox)
+      toggle.has_effects?.should be_false
+      button.has_effects?.should be_false
+    end
+
+    it "applies the style before the effect when a row has both" do
+      list_of_steps = [] of String
+      row = TapLatencyProbe::EffectRow.new(51, "drawn_check_mark", :toggle, :state, :revert, false, false,
+        effect_builder: -> { list_of_steps << "effect"; EffectStateHooksSpec::ProbeEffect.new.as(UI::Effect) },
+        style_builder: ->(_view : UI::View) { list_of_steps << "style"; nil })
+      toggle = UI::Toggle.new("Sync", false)
+      row.apply_effect(toggle)
+      list_of_steps.should eq(["style", "effect"])
+      toggle.has_effects?.should be_true
+    end
+
+    it "tells a style row, which carries no effect, from an effect row" do
+      style_row = TapLatencyProbe::EffectRow.new(51, "drawn_check_mark", :toggle, :state, :revert, false, false,
+        style_builder: ->(_view : UI::View) { nil })
+      effect_row = TapLatencyProbe::EffectRow.new(1, "glow", :button, :loop, :press, false, false,
+        effect_builder: -> { EffectStateHooksSpec::ProbeEffect.new.as(UI::Effect) })
+      both_row = TapLatencyProbe::EffectRow.new(52, "drawn_check_glow", :toggle, :state, :revert, false, false,
+        effect_builder: -> { EffectStateHooksSpec::ProbeEffect.new.as(UI::Effect) },
+        style_builder: ->(_view : UI::View) { nil })
+      style_row.styles_without_an_effect?.should be_true
+      style_row.on_tapped_control?.should be_true
+      effect_row.styles_without_an_effect?.should be_false
+      both_row.styles_without_an_effect?.should be_false
+    end
   end
 {% end %}

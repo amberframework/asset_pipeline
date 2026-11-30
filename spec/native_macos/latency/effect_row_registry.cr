@@ -10,6 +10,14 @@
 # TapLatencyProbe::EffectRows.add_effect 1, "rotating_glow_border", on: :button, motion: :loop, scenario: :busy { RotatingGlowBorder.new }
 # # A view of its own, added to every row.
 # TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
+# # A view whose value follows the taps: on scenario: :patch every tap
+# # patches it.
+# TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch { UI::Stepper.new(0.0, 99.0, (TapLatencyProbe.tap_count % 100).to_f) }
+# # A control style, not a `UI::Effect`: the probe puts its state probe
+# # effect on the tapped control, so the state gates still apply.
+# TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view|
+#   view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle)
+# end
 # ```
 #
 # `run_tap_latency_lane.rb` asks the probe for the registered rows
@@ -118,6 +126,16 @@ module TapLatencyProbe
       if @used_in_lists && !(@scenario.press? || @scenario.patch?)
         raise ArgumentError.new("#{row_name}: the 120-row screen exists for the press and patch scenarios only")
       end
+      if @target.added_view? && !(@scenario.press? || @scenario.patch?)
+        raise ArgumentError.new("#{row_name}: an added view runs on the press or patch scenario only")
+      end
+    end
+
+    # True for a row that styles its control and adds no `UI::Effect` (an
+    # `add_style` row). The probe then puts its state probe effect on the
+    # tapped control, so the lane still reads the states the style gets.
+    def styles_without_an_effect? : Bool
+      !@style_builder.nil? && @effect_builder.nil?
     end
 
     # True when the probe's own tapped control carries the effect: a button,
@@ -223,10 +241,20 @@ module TapLatencyProbe
     end
 
     # Registers an effect that is a view of its own, added to every row of
-    # the press screen.
-    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion, lists : Bool = false,
+    # the screen. On *scenario* `:press` (the default) the tap changes
+    # nothing; on `:patch` every tap builds the screen again and patches
+    # each added view, so a builder that reads `TapLatencyProbe.tap_count`
+    # gets a new value on every tap.
+    #
+    # ```
+    # TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch do
+    #   UI::Stepper.new(0.0, 99.0, (TapLatencyProbe.tap_count % 100).to_f)
+    # end
+    # ```
+    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion,
+                      scenario : EffectRow::Scenario = :press, lists : Bool = false,
                       &builder : -> UI::View) : EffectRow
-      register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false, view_builder: builder))
+      register(EffectRow.new(number, slug, :added_view, motion, scenario, lists, false, view_builder: builder))
     end
 
     def self.list_of_rows : Array(EffectRow)
