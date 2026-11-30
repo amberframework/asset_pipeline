@@ -1,0 +1,208 @@
+{
+  "source": "web: m4-mini-01, Chrome for Testing 158.0.8127.36, make test-latency-web at 71eb9aa6; macOS: AssetPipelineSwiftKit XCTests and tap-latency rows 48 and 80 at 40f38d1b",
+  "pages": {
+    "48-exclusive-accordion": {
+      "measured_on": "2026-11-30",
+      "list_of_gates": [
+        {
+          "gate": "Height move vs spring-smooth (735 ms)",
+          "limit": "1.05 frames",
+          "web": "0.90 frames",
+          "macos": "735 ms, 0 of 210 durations off"
+        },
+        {
+          "gate": "Chevron turn vs spring-smooth",
+          "limit": "1.05 frames",
+          "web": "0.07 frames",
+          "macos": "735 ms"
+        },
+        {
+          "gate": "Main thread per frame while moving, p95",
+          "limit": "4 ms",
+          "web": "2.4 ms",
+          "macos": "+0.3 ms added (lane row 48)"
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": ""
+        }
+      ]
+    },
+    "80-toast-close": {
+      "measured_on": "2026-11-30",
+      "list_of_gates": [
+        {
+          "gate": "Exit vs duration-fast (150 ms)",
+          "limit": "16.7 ms",
+          "web": "2.6 ms off",
+          "macos": "p50 154.6 ms, max 170 ms"
+        },
+        {
+          "gate": "Fade vs its token",
+          "limit": "1.05 frames",
+          "web": "0.04 frames",
+          "macos": ""
+        },
+        {
+          "gate": "Timeout vs dismiss_after (4 s)",
+          "limit": "40 ms",
+          "web": "12.9 ms off",
+          "macos": ""
+        },
+        {
+          "gate": "Countdown resumes with the time left",
+          "limit": "40 ms",
+          "web": "18.8 ms off",
+          "macos": ""
+        },
+        {
+          "gate": "Close button hit area",
+          "limit": "44 px",
+          "web": "44 px",
+          "macos": "44 pt"
+        },
+        {
+          "gate": "Main thread per frame while moving, p95",
+          "limit": "4 ms",
+          "web": "2.4 ms",
+          "macos": "+0.3 ms added (lane row 80)"
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": ""
+        }
+      ]
+    },
+    "04-anchored-tooltip": {
+      "measured_on": "2026-11-30",
+      "list_of_gates": [
+        {
+          "gate": "Overlays outside the window or away from their trigger",
+          "limit": "0",
+          "web": "0 of 128",
+          "macos": "0 of 64 popovers, 0 of 16 menus"
+        },
+        {
+          "gate": "Script fallback opens on the requested side",
+          "limit": "all",
+          "web": "12 of 12",
+          "macos": ""
+        },
+        {
+          "gate": "Main thread per frame while moving, p95",
+          "limit": "4 ms",
+          "web": "2.4 ms",
+          "macos": ""
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": ""
+        }
+      ]
+    },
+    "64-menu-stagger": {
+      "measured_on": "2026-11-30",
+      "list_of_gates": [
+        {
+          "gate": "Menu enter vs spring-snappy plus stagger",
+          "limit": "2.05 frames",
+          "web": "0.93 frames",
+          "macos": "system menu"
+        },
+        {
+          "gate": "Menu exit vs duration-fast after the reverse stagger",
+          "limit": "2.05 frames",
+          "web": "1.16 frames",
+          "macos": "system menu"
+        },
+        {
+          "gate": "Overlays outside the window or away from their trigger",
+          "limit": "0",
+          "web": "0 of 128",
+          "macos": "0 of 64 popovers, 0 of 16 menus"
+        },
+        {
+          "gate": "Script fallback opens on the requested side",
+          "limit": "all",
+          "web": "12 of 12",
+          "macos": ""
+        },
+        {
+          "gate": "Main thread per frame while moving, p95",
+          "limit": "4 ms",
+          "web": "2.4 ms",
+          "macos": ""
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": ""
+        }
+      ]
+    },
+    "15-state-cursor": {
+      "measured_on": "2026-11-30",
+      "list_of_gates": [
+        {
+          "gate": "Hover and press change the look in the next frame",
+          "limit": "100 %",
+          "web": "100 % of 40",
+          "macos": "cursor set on cursor-update (XCTest)"
+        }
+      ]
+    },
+    "19-share-button": {
+      "measured_on": "2026-11-30",
+      "list_of_gates": [
+        {
+          "gate": "Share, copy fallback, cancel and error states",
+          "limit": "all",
+          "web": "all true",
+          "macos": "busy, shared (captures)"
+        }
+      ]
+    },
+    "71-sign-in-sheet": {
+      "measured_on": "2026-11-30",
+      "list_of_gates": [
+        {
+          "gate": "Interaction to next paint",
+          "limit": "200 ms",
+          "web": "24 ms",
+          "macos": "system sheet"
+        }
+      ]
+    }
+  }
+}
