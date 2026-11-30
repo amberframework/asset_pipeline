@@ -12,21 +12,49 @@
 // (`APSKToastCountdown`); the countdown pauses while the pointer is inside
 // (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
 // resumes with the time that was left. Under Reduce Motion both moves are
-// a 100 ms cross-fade.
+// a 100 ms cross-fade. Escape leaves as the X does. A presented toast waits
+// until it is in a window before it comes in, then announces its message.
 
 #if os(macOS)
 import AppKit
 import Foundation
 
+/// A button that reports keyboard focus coming and going (the toast pauses
+/// its countdown while focus sits on any of its buttons).
+class APSKFocusReportingButton: NSButton {
+    var onFocusChange: ((Bool) -> Void)?
+    private(set) var hasKeyboardFocus = false
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { setKeyboardFocus(true) }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { setKeyboardFocus(false) }
+        return accepted
+    }
+
+    private func setKeyboardFocus(_ focused: Bool) {
+        hasKeyboardFocus = focused
+        onFocusChange?(focused)
+        keyboardFocusDidChange()
+    }
+
+    /// Subclasses redraw their focused look here.
+    func keyboardFocusDidChange() {}
+}
+
 /// The X close button: the shipped `close` icon in a 44-point hit area.
-final class APSKToastCloseButton: NSButton {
+final class APSKToastCloseButton: APSKFocusReportingButton {
     let icon = APSKIconLayer(iconName: .close)
     /// The soft circle behind the X while hovered or focused: smaller than
     /// the 44-point hit area, so it sits inside the toast with room around it.
     let hoverCircle = CALayer()
     private var tracking: NSTrackingArea?
     private(set) var isHovered = false { didSet { showHover() } }
-    var onFocusChange: ((Bool) -> Void)?
 
     init(label: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: APSKToastMetrics.closeHitSize, height: APSKToastMetrics.closeHitSize))
@@ -64,15 +92,13 @@ final class APSKToastCloseButton: NSButton {
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
-    override func becomeFirstResponder() -> Bool { onFocusChange?(true); showHover(); return super.becomeFirstResponder() }
-    override func resignFirstResponder() -> Bool { onFocusChange?(false); showHover(); return super.resignFirstResponder() }
+    override func keyboardFocusDidChange() { showHover() }
 
     /// The hovered or focused look: a soft circle behind the X.
     func showHover(forced: Bool = false) {
-        let isFocused = window?.firstResponder === self
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        hoverCircle.backgroundColor = (forced || isHovered || isFocused) ? CGColor(gray: 0.5, alpha: 0.28) : nil
+        hoverCircle.backgroundColor = (forced || isHovered || hasKeyboardFocus) ? CGColor(gray: 0.5, alpha: 0.28) : nil
         CATransaction.commit()
     }
 
@@ -85,15 +111,25 @@ final class APSKToastCloseButton: NSButton {
 /// The toast view.
 final class APSKAppKitToastView: NSView {
     let messageField: NSTextField
-    let actionButton: NSButton?
+    let actionButton: APSKFocusReportingButton?
     let closeButton: APSKToastCloseButton?
     let closeToken: UInt64
     let actionToken: UInt64
     let dismissToken: UInt64
     private(set) var countdown: APSKToastCountdown?
+    /// Keyboard focus on the action or the X pauses the countdown.
+    private(set) lazy var focus = APSKToastFocus { [weak self] inside in self?.countdown?.setFocusInside(inside) }
     private var pointerArea: NSTrackingArea?
     private(set) var isShown = false
     private(set) var isLeaving = false
+    /// `present()` ran before the toast was in a window; it comes in when
+    /// it is mounted.
+    private(set) var isPresentPending = false
+    /// The host hid the view (`UI::View#hidden`); presenting keeps it hidden.
+    private(set) var isHiddenByHost = false
+    private var isChangingVisibility = false
+    /// The last message posted as an accessibility announcement (tests).
+    private(set) var lastAnnouncement: String?
     /// Set by tests: replaces the platform Reduce Motion read.
     var reduceMotionOverride: Bool?
     private(set) var lastMotion: APSKOverlayMotion?
@@ -103,7 +139,7 @@ final class APSKAppKitToastView: NSView {
     init(message: String, actionLabel: String?, closeLabel: String?, dismissAfter: TimeInterval,
          pausesOnHover: Bool, closeToken: UInt64, actionToken: UInt64, dismissToken: UInt64) {
         messageField = NSTextField(labelWithString: message)
-        actionButton = actionLabel.map { NSButton(title: $0, target: nil, action: nil) }
+        actionButton = actionLabel.map { APSKFocusReportingButton(title: $0, target: nil, action: nil) }
         closeButton = closeLabel.map { APSKToastCloseButton(label: $0) }
         self.closeToken = closeToken
         self.actionToken = actionToken
@@ -121,13 +157,14 @@ final class APSKAppKitToastView: NSView {
             actionButton.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
             actionButton.target = self
             actionButton.action = #selector(actionClicked)
+            actionButton.onFocusChange = { [weak self] inside in self?.focus.keyboardFocusMoved(inside: inside) }
             actionButton.translatesAutoresizingMaskIntoConstraints = true
             addSubview(actionButton)
         }
         if let closeButton {
             closeButton.target = self
             closeButton.action = #selector(closeClicked)
-            closeButton.onFocusChange = { [weak self] inside in self?.countdown?.setFocusInside(inside) }
+            closeButton.onFocusChange = { [weak self] inside in self?.focus.keyboardFocusMoved(inside: inside) }
             addSubview(closeButton)
         }
         if dismissAfter > 0 {
@@ -142,12 +179,24 @@ final class APSKAppKitToastView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(message)
-        isHidden = true
+        setVisible(false)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override var isFlipped: Bool { true }
+
+    /// A hide from outside (the renderer's `hidden`) is remembered, so the
+    /// toast's own show and hide never undo it.
+    override var isHidden: Bool {
+        didSet { if !isChangingVisibility { isHiddenByHost = isHidden } }
+    }
+
+    private func setVisible(_ visible: Bool) {
+        isChangingVisibility = true
+        isHidden = !visible || isHiddenByHost
+        isChangingVisibility = false
+    }
 
     private var isReduceMotionOn: Bool {
         reduceMotionOverride ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -189,6 +238,10 @@ final class APSKAppKitToastView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         applyColors()
+        if window != nil && isPresentPending {
+            isPresentPending = false
+            present()
+        }
     }
 
     /// The inverse surface: the label color as the fill, the window
@@ -214,12 +267,18 @@ final class APSKAppKitToastView: NSView {
     override func mouseEntered(with event: NSEvent) { countdown?.setPointerInside(true) }
     override func mouseExited(with event: NSEvent) { countdown?.setPointerInside(false) }
 
-    /// Shows the toast and starts its countdown.
+    /// Escape with focus in the toast leaves it as the X does.
+    override func cancelOperation(_ sender: Any?) { leave(.close) }
+
+    /// Shows the toast, announces its message and starts its countdown;
+    /// waits until the toast is in a window first.
     func present() {
         guard !isShown || isLeaving else { return }
+        guard window != nil else { isPresentPending = true; return }
         isShown = true
         isLeaving = false
-        isHidden = false
+        setVisible(true)
+        announce()
         layer?.removeAllAnimations()
         let motion = APSKOverlayMotion.toastEnter(reduceMotion: isReduceMotionOn)
         lastMotion = motion
@@ -238,6 +297,18 @@ final class APSKAppKitToastView: NSView {
         countdown?.start()
     }
 
+    /// Asks VoiceOver to read the message (a toast appearing is not a focus
+    /// change, so it would otherwise go unread).
+    private func announce() {
+        guard !isHiddenByHost else { return }
+        let message = messageField.stringValue
+        lastAnnouncement = message
+        NSAccessibility.post(element: window ?? self, notification: .announcementRequested, userInfo: [
+            .announcement: message,
+            .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
+    }
+
     /// Lower on screen is +y in flipped layer geometry and -y otherwise.
     private var riseOffset: CGFloat {
         let flipped = superview?.isFlipped ?? false
@@ -249,6 +320,7 @@ final class APSKAppKitToastView: NSView {
 
     /// Plays the exit motion, hides the toast and fires its tokens.
     func leave(_ reason: APSKToastExit) {
+        isPresentPending = false
         guard isShown, !isLeaving else { return }
         isLeaving = true
         countdown?.cancel()
@@ -268,7 +340,7 @@ final class APSKAppKitToastView: NSView {
         guard isLeaving else { return }
         isLeaving = false
         isShown = false
-        isHidden = true
+        setVisible(false)
         if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
         if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
         CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))
@@ -278,7 +350,8 @@ final class APSKAppKitToastView: NSView {
 
 /// Builds the toast. A NULL `actionLabel` shows no action button and a NULL
 /// `closeLabel` no X. `dismissAfter` in seconds; 0 or less never times out.
-/// Returns a +1 retained view, shown at once when `isPresented` is 1.
+/// Returns a +1 retained view; with `isPresented` 1 it comes in once it is
+/// in a window.
 @_cdecl("apsk_make_toast")
 public func apskMakeToast(
     _ cMessage: UnsafePointer<CChar>?,

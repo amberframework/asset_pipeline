@@ -13,10 +13,31 @@ private var firedTokens: [(UInt64, Double)] = []
 private let recordToken: @convention(c) (UInt64, Double) -> Void = { token, value in firedTokens.append((token, value)) }
 
 final class OverlaysTests: XCTestCase {
+    /// Windows the tests mount views in, closed in tearDown.
+    private var windows: [NSWindow] = []
+
     override func setUp() {
         super.setUp()
         firedTokens = []
         APSKRuntime._installTestTrampoline(recordToken)
+    }
+
+    override func tearDown() {
+        windows.forEach { $0.close() }
+        windows = []
+        super.tearDown()
+    }
+
+    /// A window off screen holding `view` (a toast comes in only once it is
+    /// in a window).
+    @discardableResult
+    private func mount(_ view: NSView, width: CGFloat = 320, height: CGFloat = 48) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: width, height: height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(view)
+        windows.append(window)
+        return window
     }
 
     private func label(_ text: String) -> NSView {
@@ -131,13 +152,15 @@ final class OverlaysTests: XCTestCase {
         XCTAssertEqual(expired, 1)
     }
 
-    private func mountedToast(reduceMotion: Bool = false, dismissAfter: TimeInterval = 0) -> APSKAppKitToastView {
+    private func mountedToast(reduceMotion: Bool = false, dismissAfter: TimeInterval = 0,
+                              inWindow: Bool = true) -> APSKAppKitToastView {
         let toast = APSKAppKitToastView(message: "Saved", actionLabel: "Undo", closeLabel: "Close",
                                         dismissAfter: dismissAfter, pausesOnHover: true,
                                         closeToken: 11, actionToken: 12, dismissToken: 13)
         toast.reduceMotionOverride = reduceMotion
         toast.frame = NSRect(x: 0, y: 0, width: 320, height: 48)
         toast.layoutSubtreeIfNeeded()
+        if inWindow { mount(toast) }
         return toast
     }
 
@@ -183,6 +206,115 @@ final class OverlaysTests: XCTestCase {
         toast.countdown?.setPointerInside(false)
         wait(for: [gone], timeout: 2)
         XCTAssertEqual(firedTokens.map(\.0), [13], "a timeout fires only on_dismiss")
+    }
+
+    func testCountdownNeverRestartsAfterTheToastLeft() {
+        var scheduled: [(TimeInterval, DispatchWorkItem)] = []
+        let countdown = APSKToastCountdown(total: 4, clock: { 0 }, schedule: { scheduled.append(($0, $1)) }) {}
+        countdown.setPointerInside(true)
+        countdown.setPointerInside(false)
+        XCTAssertTrue(scheduled.isEmpty, "nothing runs before the toast is presented")
+        countdown.start()
+        countdown.setPointerInside(true)
+        countdown.cancel()
+        XCTAssertTrue(countdown.isStopped)
+        countdown.setPointerInside(false)
+        countdown.setFocusInside(true)
+        countdown.setFocusInside(false)
+        XCTAssertEqual(scheduled.count, 1, "a pointer or focus leaving after the toast left schedules nothing")
+        countdown.start()
+        XCTAssertFalse(countdown.isStopped)
+        XCTAssertEqual(scheduled.count, 2)
+    }
+
+    /// The tracker the UIKit toast feeds from
+    /// `UIAccessibility.elementFocusedNotification`: VoiceOver focus on the
+    /// message pauses the countdown, and focus leaving resumes it with the
+    /// time that was left.
+    func testAssistiveFocusOnTheMessagePausesTheCountdown() {
+        var now: TimeInterval = 0
+        var scheduled: [(TimeInterval, DispatchWorkItem)] = []
+        let countdown = APSKToastCountdown(total: 4, clock: { now }, schedule: { scheduled.append(($0, $1)) }) {}
+        let focus = APSKToastFocus { countdown.setFocusInside($0) }
+        let screen = NSView()
+        let toast = NSView()
+        let message = NSTextField(labelWithString: "Draft saved")
+        let elsewhere = NSButton(title: "Elsewhere", target: nil, action: nil)
+        toast.addSubview(message)
+        screen.addSubview(toast)
+        screen.addSubview(elsewhere)
+        let parent: (AnyObject) -> AnyObject? = { ($0 as? NSView)?.superview }
+        countdown.start()
+        now = 1
+        focus.assistiveFocusMoved(to: message, container: toast, parent: parent)
+        XCTAssertTrue(countdown.isPaused)
+        XCTAssertFalse(countdown.isRunning)
+        XCTAssertTrue(scheduled[0].1.isCancelled)
+        XCTAssertEqual(countdown.remaining, 3, accuracy: 0.0001)
+        now = 30
+        focus.assistiveFocusMoved(to: elsewhere, container: toast, parent: parent)
+        XCTAssertTrue(countdown.isRunning)
+        XCTAssertEqual(scheduled.last!.0, 3, accuracy: 0.0001, "resumes with the time that was left")
+        // Keyboard focus counts on its own: both must leave.
+        focus.keyboardFocusMoved(inside: true)
+        focus.assistiveFocusMoved(to: message, container: toast, parent: parent)
+        focus.keyboardFocusMoved(inside: false)
+        XCTAssertTrue(countdown.isPaused, "VoiceOver focus is still on the message")
+        focus.assistiveFocusMoved(to: nil, container: toast, parent: parent)
+        XCTAssertFalse(countdown.isPaused)
+    }
+
+    func testToastWaitsForAWindowBeforeItComesIn() {
+        let toast = mountedToast(dismissAfter: 4, inWindow: false)
+        toast.present()
+        XCTAssertFalse(toast.isShown)
+        XCTAssertTrue(toast.isHidden)
+        XCTAssertTrue(toast.isPresentPending)
+        XCTAssertEqual(toast.countdown?.isRunning, false, "no countdown runs unseen")
+        mount(toast)
+        XCTAssertTrue(toast.isShown)
+        XCTAssertFalse(toast.isHidden)
+        XCTAssertEqual(toast.countdown?.isRunning, true)
+        XCTAssertNotNil(toast.layer?.animation(forKey: "apsk.toast.opacity"))
+    }
+
+    func testToastAnnouncesItsMessageAndKeepsAHostHide() {
+        let toast = mountedToast()
+        toast.present()
+        XCTAssertEqual(toast.lastAnnouncement, "Saved")
+        let hidden = mountedToast(inWindow: false)
+        hidden.isHidden = true
+        mount(hidden)
+        hidden.present()
+        XCTAssertTrue(hidden.isShown)
+        XCTAssertTrue(hidden.isHidden, "the host's hidden stays")
+        XCTAssertNil(hidden.lastAnnouncement)
+    }
+
+    func testEscapeLeavesTheToastAsTheCloseButtonDoes() {
+        let toast = mountedToast()
+        toast.present()
+        let left = expectation(description: "left")
+        toast.onExit = { reason in XCTAssertEqual(reason, .close); left.fulfill() }
+        toast.cancelOperation(nil)
+        wait(for: [left], timeout: 2)
+        XCTAssertEqual(firedTokens.map(\.0), [11, 13])
+    }
+
+    func testKeyboardFocusOnTheActionButtonPausesTheCountdown() throws {
+        let toast = mountedToast(dismissAfter: 4)
+        toast.present()
+        let action = try XCTUnwrap(toast.actionButton)
+        XCTAssertTrue(toast.countdown?.isRunning ?? false)
+        action.onFocusChange?(true)
+        XCTAssertEqual(toast.countdown?.isPaused, true)
+        // Focus moving from the action to the X keeps it paused.
+        action.onFocusChange?(false)
+        toast.closeButton?.onFocusChange?(true)
+        XCTAssertEqual(toast.countdown?.isPaused, true)
+        toast.closeButton?.onFocusChange?(false)
+        XCTAssertEqual(toast.countdown?.isPaused, false)
+        XCTAssertEqual(toast.countdown?.isRunning, true)
     }
 
     func testToastReduceMotionIsCrossFade() {

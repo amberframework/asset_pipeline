@@ -1,8 +1,11 @@
 // UIKitToast — `UI::Snackbar` on iOS: the UIKit counterpart of
 // AppKitLeaves/AppKitToast.swift, on the same countdown
 // (`APSKToastCountdown`), motion (`APSKOverlayMotion`) and C entry points.
-// Touch has no hover, so the countdown pauses only while VoiceOver or
-// keyboard focus is inside.
+// Touch has no hover, so the countdown pauses only while VoiceOver focus
+// (watched through `UIAccessibility.elementFocusedNotification`) or keyboard
+// focus (`didUpdateFocus(in:with:)`) sits on the message or a button inside
+// the toast, and resumes with the time that was left when it leaves. A
+// presented toast waits until it is in a window, then announces its message.
 
 #if os(iOS)
 import Foundation
@@ -19,6 +22,17 @@ final class APSKUIKitToastView: UIView {
     private(set) var countdown: APSKToastCountdown?
     private(set) var isShown = false
     private(set) var isLeaving = false
+    /// `present()` ran before the toast was in a window; it comes in when
+    /// it is mounted.
+    private(set) var isPresentPending = false
+    /// The host hid the view (`UI::View#hidden`); presenting keeps it hidden.
+    private(set) var isHiddenByHost = false
+    private var isChangingVisibility = false
+    /// The last message posted as an accessibility announcement (tests).
+    private(set) var lastAnnouncement: String?
+    /// VoiceOver or keyboard focus on the message or a button pauses the
+    /// countdown.
+    private(set) lazy var focus = APSKToastFocus { [weak self] inside in self?.countdown?.setFocusInside(inside) }
     var reduceMotionOverride: Bool?
     private(set) var lastMotion: APSKOverlayMotion?
 
@@ -58,7 +72,9 @@ final class APSKUIKitToastView: UIView {
             countdown = APSKToastCountdown(total: dismissAfter) { [weak self] in self?.leave(.timeout) }
         }
         accessibilityLabel = message
-        isHidden = true
+        setVisible(false)
+        NotificationCenter.default.addObserver(self, selector: #selector(accessibilityFocusMoved(_:)),
+                                               name: UIAccessibility.elementFocusedNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -100,14 +116,52 @@ final class APSKUIKitToastView: UIView {
         messageLabel.frame = CGRect(x: pad, y: 0, width: max(trailing - pad, 0), height: bounds.height)
     }
 
-    override func accessibilityElementDidBecomeFocused() { countdown?.setFocusInside(true) }
-    override func accessibilityElementDidLoseFocus() { countdown?.setFocusInside(false) }
+    /// A hide from outside (the renderer's `hidden`) is remembered, so the
+    /// toast's own show and hide never undo it.
+    override var isHidden: Bool {
+        didSet { if !isChangingVisibility { isHiddenByHost = isHidden } }
+    }
+
+    private func setVisible(_ visible: Bool) {
+        isChangingVisibility = true
+        isHidden = !visible || isHiddenByHost
+        isChangingVisibility = false
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil && isPresentPending {
+            isPresentPending = false
+            present()
+        }
+    }
+
+    /// VoiceOver moved its focus; the toast pauses while it sits on the
+    /// message or a button inside.
+    @objc func accessibilityFocusMoved(_ notification: Notification) {
+        let element = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey] as AnyObject?
+        focus.assistiveFocusMoved(to: element, container: self, parent: APSKUIKitToastView.accessibilityParent)
+    }
+
+    /// The view or accessibility container that holds `element`.
+    static func accessibilityParent(_ element: AnyObject) -> AnyObject? {
+        if let view = element as? UIView { return view.superview }
+        if let item = element as? UIAccessibilityElement { return item.accessibilityContainer as AnyObject? }
+        return nil
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        focus.keyboardFocusMoved(inside: context.nextFocusedView?.isDescendant(of: self) ?? false)
+    }
 
     func present() {
         guard !isShown || isLeaving else { return }
+        guard window != nil else { isPresentPending = true; return }
         isShown = true
         isLeaving = false
-        isHidden = false
+        setVisible(true)
+        announce()
         layer.removeAllAnimations()
         let motion = APSKOverlayMotion.toastEnter(reduceMotion: isReduceMotionOn)
         lastMotion = motion
@@ -124,10 +178,19 @@ final class APSKUIKitToastView: UIView {
         countdown?.start()
     }
 
+    /// Asks VoiceOver to read the message (a toast appearing is not a focus
+    /// change, so it would otherwise go unread).
+    private func announce() {
+        guard !isHiddenByHost, let message = messageLabel.text else { return }
+        lastAnnouncement = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
     @objc func closeTapped() { leave(.close) }
     @objc func actionTapped() { leave(.action) }
 
     func leave(_ reason: APSKToastExit) {
+        isPresentPending = false
         guard isShown, !isLeaving else { return }
         isLeaving = true
         countdown?.cancel()
@@ -145,7 +208,7 @@ final class APSKUIKitToastView: UIView {
         guard isLeaving else { return }
         isLeaving = false
         isShown = false
-        isHidden = true
+        setVisible(false)
         if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
         if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
         CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))

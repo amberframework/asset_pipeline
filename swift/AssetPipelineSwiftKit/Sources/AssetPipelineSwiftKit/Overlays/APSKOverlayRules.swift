@@ -126,14 +126,19 @@ public enum APSKToastExit: Int32 {
 }
 
 /// The toast's own countdown: one scheduled work item per countdown,
-/// cancelled when the pointer or the keyboard focus comes inside and
-/// scheduled again with the time that was left when both leave.
+/// canceled when the pointer or the keyboard focus comes inside and
+/// scheduled again with the time that was left when both leave. Once the
+/// toast leaves (`cancel()`, or the countdown runs out) it is stopped: a
+/// pointer or focus leaving afterward schedules nothing until `start()`.
 public final class APSKToastCountdown {
     /// The time a fresh countdown runs (`UI::Snackbar#dismiss_after`).
     public let total: TimeInterval
     /// The time left when the countdown is paused or not yet started.
     public private(set) var remaining: TimeInterval
     public private(set) var isRunning = false
+    /// True before the first `start()` and after the toast left, until the
+    /// next `start()`.
+    public private(set) var isStopped = true
     private var isPointerInside = false
     private var isFocusInside = false
     private var startedAt: TimeInterval = 0
@@ -162,7 +167,8 @@ public final class APSKToastCountdown {
 
     /// Starts a fresh countdown (the toast was presented).
     public func start() {
-        cancel()
+        cancelWorkItem()
+        isStopped = false
         remaining = total
         resumeIfFree()
     }
@@ -181,6 +187,11 @@ public final class APSKToastCountdown {
 
     /// Stops the countdown for good (the toast left another way).
     public func cancel() {
+        cancelWorkItem()
+        isStopped = true
+    }
+
+    private func cancelWorkItem() {
         workItem?.cancel()
         workItem = nil
         isRunning = false
@@ -189,22 +200,70 @@ public final class APSKToastCountdown {
     private func pause() {
         guard isRunning else { return }
         remaining = max(remaining - (clock() - startedAt), 0)
-        cancel()
+        cancelWorkItem()
     }
 
     private func resumeIfFree() {
-        guard !isRunning, !isPaused, total > 0 else { return }
+        guard !isStopped, !isRunning, !isPaused, total > 0 else { return }
         startedAt = clock()
         isRunning = true
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.isRunning else { return }
             self.isRunning = false
+            self.isStopped = true
             self.workItem = nil
             self.remaining = 0
             self.onExpire()
         }
         workItem = item
         schedule(remaining, item)
+    }
+}
+
+/// Where assistive focus (VoiceOver) and keyboard focus sit relative to a
+/// toast, kept apart so either one inside pauses its countdown. The toast
+/// tells it each time a focus moves; it reports the combined answer only
+/// when it changes.
+public final class APSKToastFocus {
+    public private(set) var isAssistiveFocusInside = false
+    public private(set) var isKeyboardFocusInside = false
+    private let onChange: (Bool) -> Void
+
+    /// `onChange` receives true when either focus comes inside and false
+    /// when both have left.
+    public init(onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+    }
+
+    public var isInside: Bool { isAssistiveFocusInside || isKeyboardFocusInside }
+
+    /// Assistive focus moved to `element`; `parent` walks up from an element
+    /// to the view or container that holds it.
+    public func assistiveFocusMoved(to element: AnyObject?, container: AnyObject,
+                                    parent: (AnyObject) -> AnyObject?) {
+        let inside = APSKToastFocus.isElement(element, inside: container, parent: parent)
+        update { isAssistiveFocusInside = inside }
+    }
+
+    public func keyboardFocusMoved(inside: Bool) {
+        update { isKeyboardFocusInside = inside }
+    }
+
+    /// Whether `element` is `container` or sits under it.
+    public static func isElement(_ element: AnyObject?, inside container: AnyObject,
+                                 parent: (AnyObject) -> AnyObject?) -> Bool {
+        var current = element
+        while let node = current {
+            if node === container { return true }
+            current = parent(node)
+        }
+        return false
+    }
+
+    private func update(_ change: () -> Void) {
+        let before = isInside
+        change()
+        if isInside != before { onChange(isInside) }
     }
 }
 
