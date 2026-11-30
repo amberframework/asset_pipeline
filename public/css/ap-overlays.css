@@ -1,0 +1,641 @@
+/*
+  ap-overlays.css: disclosure, overlays and toasts (BUILD_PLAN C6a).
+
+  Load it after the design tokens (src/ui/design_tokens/dist/web_tokens.css)
+  with ap-overlays.js beside it:
+
+    <link rel="stylesheet" href="/assets/css/ap-overlays.css">
+    <script type="module" src="/assets/js/ap-overlays.js"></script>
+
+  Every duration, curve and spring comes from the motion tokens
+  (--ap-motion-*), so a brand override of the tokens retimes all of it. The
+  token file's own Reduce Motion block shortens the springs to 100 ms; the
+  blocks at the end of this file turn every move into a 100 ms cross-fade
+  (design guide, section 1.6).
+
+  What each part does:
+    .ap-accordion / .ap-disclosure   <details name> sections; height and
+                                     chevron on spring-smooth (row 48)
+    .ap-toast                        enters on spring-snappy, leaves on
+                                     ease-in over duration-fast (catalog)
+    .ap-tooltip                      anchored bubble that flips to fit (row 04)
+    .ap-menu / .ap-popover           [popover] overlays anchored to their
+                                     trigger, flipped and capped to the
+                                     window; items stagger in and out (row 64)
+    .ap-share-button                 share states (row 19)
+    .ap-sheet                        bottom sheet rising on spring-smooth (row 71)
+    [data-ap-effect~="state-cursor"] system pointer per state (row 15)
+*/
+
+/* ---------------------------------------------------------------- icons */
+
+.ap-icon {
+  display: inline-block;
+  flex: none;
+  inline-size: 1.25em;
+  block-size: 1.25em;
+}
+
+.ap-icon .ap-i-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--ap-icon-stroke-width, 1.75);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------ accordion */
+
+.ap-accordion {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+}
+
+.ap-disclosure {
+  /* Lets block-size move between 0 and auto (Chrome 129+); browsers
+     without it snap open and closed, which is the plain <details> look. */
+  interpolate-size: allow-keywords;
+  border-block-end: 1px solid var(--ap-color-border-subtle);
+}
+
+.ap-disclosure__header {
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+  min-block-size: 44px;
+  padding-inline: var(--ap-space-2);
+  border-radius: var(--ap-radius-md);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  color: var(--ap-color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+
+.ap-disclosure__header::-webkit-details-marker {
+  display: none;
+}
+
+.ap-disclosure__header:hover {
+  background-color: var(--ap-color-surface-sunken);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+
+.ap-disclosure__header:active {
+  background-color: color-mix(in oklch, var(--ap-color-surface-sunken), var(--ap-color-text-primary) 8%);
+  transition-duration: 0ms;
+}
+
+.ap-disclosure__header:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: -2px;
+}
+
+.ap-disclosure__chevron {
+  color: var(--ap-color-text-muted);
+  transition: rotate var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth);
+}
+
+.ap-disclosure[open] > .ap-disclosure__header > .ap-disclosure__chevron {
+  rotate: 90deg;
+}
+
+:dir(rtl) .ap-disclosure__chevron {
+  scale: -1 1;
+}
+
+.ap-disclosure::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition:
+    block-size var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth),
+    content-visibility var(--ap-motion-spring-smooth-duration) allow-discrete;
+}
+
+.ap-disclosure[open]::details-content {
+  block-size: auto;
+}
+
+.ap-disclosure__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ap-space-2);
+  padding: var(--ap-space-1) var(--ap-space-2) var(--ap-space-4) calc(var(--ap-space-2) + 1.25em + var(--ap-space-2));
+  color: var(--ap-color-text-secondary);
+}
+
+/* ---------------------------------------------------------------- toast */
+
+.ap-toast {
+  position: fixed;
+  inset-block-end: var(--ap-space-4);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  gap: var(--ap-space-1);
+  max-inline-size: calc(100vw - 2 * var(--ap-space-4));
+  padding-block: var(--ap-space-1);
+  padding-inline: var(--ap-space-4) var(--ap-space-1);
+  border-radius: var(--ap-radius-card);
+  background: var(--ap-color-surface-inverse);
+  color: var(--ap-color-text-inverse);
+  box-shadow: var(--ap-shadow-floating);
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    translate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    display var(--ap-motion-spring-snappy-duration) allow-discrete;
+}
+
+@starting-style {
+  .ap-toast {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+.ap-toast[data-ap-toast-state="leaving"],
+.ap-toast[hidden] {
+  opacity: 0;
+  translate: 0 8px;
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-in),
+    translate var(--ap-motion-duration-fast) var(--ap-motion-ease-in),
+    display var(--ap-motion-duration-fast) allow-discrete;
+}
+
+.ap-toast[hidden] {
+  display: none;
+}
+
+.ap-toast__message {
+  padding-block: var(--ap-space-2);
+  padding-inline-end: var(--ap-space-2);
+}
+
+.ap-toast__action,
+.ap-toast__close {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--ap-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+
+.ap-toast__action {
+  padding-inline: var(--ap-space-3);
+  color: var(--ap-color-brand-accent);
+  font-weight: 600;
+}
+
+.ap-toast__close {
+  padding: 0;
+}
+
+.ap-toast__action:hover,
+.ap-toast__close:hover {
+  background-color: color-mix(in oklch, var(--ap-color-text-inverse) 14%, transparent);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+
+.ap-toast__action:active,
+.ap-toast__close:active {
+  background-color: color-mix(in oklch, var(--ap-color-text-inverse) 24%, transparent);
+  transition-duration: 0ms;
+}
+
+.ap-toast__action:focus-visible,
+.ap-toast__close:focus-visible {
+  outline: 2px solid var(--ap-color-text-inverse);
+  outline-offset: -4px;
+}
+
+/* ------------------------------------------- anchored overlays: shared */
+
+/* Every floating part names its anchor inside its own host, so many
+   tooltips and menus on one page each find their own trigger. */
+.ap-tooltip-host,
+.ap-menu-host {
+  anchor-scope: --ap-anchor;
+}
+
+.ap-tooltip-host > :not([data-ap-floating]),
+.ap-menu-trigger {
+  anchor-name: --ap-anchor;
+}
+
+[data-ap-floating] {
+  position: fixed;
+  position-anchor: --ap-anchor;
+  /* Flip to the other side, then the other axis, before spilling out. */
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  max-inline-size: calc(100vw - 16px);
+  max-block-size: calc(100vh - 16px);
+  margin: 0;
+}
+
+/* ------------------------------------------------------------- tooltip */
+
+.ap-tooltip-host {
+  display: inline-block;
+}
+
+.ap-tooltip {
+  inline-size: max-content;
+  max-inline-size: min(280px, calc(100vw - 16px));
+  margin: 6px;
+  padding: var(--ap-space-1) var(--ap-space-2);
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-color-surface-inverse);
+  color: var(--ap-color-text-inverse);
+  font-size: var(--ap-type-caption-size);
+  line-height: var(--ap-type-caption-line-height);
+  box-shadow: var(--ap-shadow-raised);
+  pointer-events: none;
+  z-index: 1000;
+  opacity: 0;
+  visibility: hidden;
+  /* hover out: ease-standard, a little longer than in (spec 1.3) */
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    visibility 0s linear var(--ap-motion-duration-fast);
+}
+
+.ap-tooltip-host:hover > .ap-tooltip,
+.ap-tooltip-host:focus-within > .ap-tooltip,
+.ap-tooltip-host[data-visible="true"] > .ap-tooltip {
+  opacity: 1;
+  visibility: visible;
+  /* hover in: ease-out over duration-fast, after the tooltip's delay */
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out) var(--ap-tooltip-delay, 500ms),
+    visibility 0s linear var(--ap-tooltip-delay, 500ms);
+}
+
+/* --------------------------------------------------- menus and popovers */
+
+.ap-menu-host {
+  display: inline-block;
+}
+
+.ap-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ap-space-1);
+  padding: var(--ap-space-1) var(--ap-space-3);
+  border: 1px solid var(--ap-color-border-default);
+  border-radius: var(--ap-radius-md);
+  background: var(--ap-color-surface-panel);
+  color: var(--ap-color-text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+
+.ap-menu-trigger:hover {
+  background: var(--ap-color-surface-sunken);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+
+.ap-menu-trigger:active {
+  background: color-mix(in oklch, var(--ap-color-surface-sunken), var(--ap-color-text-primary) 8%);
+  transition-duration: 0ms;
+}
+
+.ap-menu-trigger:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+
+.ap-menu-trigger__chevron {
+  color: var(--ap-color-text-muted);
+  transition: rotate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+}
+
+.ap-menu-host:has(> :popover-open) .ap-menu-trigger__chevron {
+  rotate: 180deg;
+}
+
+.ap-menu,
+.ap-popover[popover] {
+  position-area: bottom span-inline-end;
+  inset: auto;
+  margin: 4px;
+  overflow: auto;
+  border: 1px solid var(--ap-color-border-subtle);
+  border-radius: var(--ap-radius-card);
+  background: var(--ap-color-surface-panel);
+  color: var(--ap-color-text-primary);
+  box-shadow: var(--ap-shadow-floating);
+  /* exit: ease-in over duration-fast; the menu stays drawn until its last
+     item has left (the stagger runs in reverse) */
+  opacity: 0;
+  scale: 0.96;
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-in) calc((var(--ap-stagger-count, 1) - 1) * var(--ap-motion-stagger-step)),
+    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-in) calc((var(--ap-stagger-count, 1) - 1) * var(--ap-motion-stagger-step)),
+    overlay calc(var(--ap-motion-duration-fast) + (var(--ap-stagger-count, 1) - 1) * var(--ap-motion-stagger-step)) allow-discrete,
+    display calc(var(--ap-motion-duration-fast) + (var(--ap-stagger-count, 1) - 1) * var(--ap-motion-stagger-step)) allow-discrete;
+}
+
+.ap-menu {
+  min-inline-size: 12rem;
+  padding: var(--ap-space-1);
+}
+
+.ap-popover {
+  padding: var(--ap-space-3);
+}
+
+.ap-popover:not([popover]) {
+  display: block;
+  border: 1px solid var(--ap-color-border-subtle);
+  border-radius: var(--ap-radius-card);
+  background: var(--ap-color-surface-panel);
+  color: var(--ap-color-text-primary);
+  box-shadow: var(--ap-shadow-floating);
+}
+
+.ap-popover:not([popover])[hidden] {
+  display: none;
+}
+
+/* enter: spring-snappy, from 96 % scale and clear */
+.ap-menu:popover-open,
+.ap-popover:popover-open {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    scale var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    overlay var(--ap-motion-spring-snappy-duration) allow-discrete,
+    display var(--ap-motion-spring-snappy-duration) allow-discrete;
+}
+
+@starting-style {
+  .ap-menu:popover-open,
+  .ap-popover:popover-open {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.ap-menu__item {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 0 var(--ap-space-3);
+  border: 0;
+  border-radius: var(--ap-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  /* exit: items leave last-first, one stagger-step apart */
+  opacity: 0;
+  translate: 0 -4px;
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-in) calc((var(--ap-stagger-count, 1) - 1 - var(--ap-stagger-index, 0)) * var(--ap-motion-stagger-step)),
+    translate var(--ap-motion-duration-fast) var(--ap-motion-ease-in) calc((var(--ap-stagger-count, 1) - 1 - var(--ap-stagger-index, 0)) * var(--ap-motion-stagger-step)),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+
+/* enter: items arrive first-first, one stagger-step apart (row 64) */
+.ap-menu:popover-open > .ap-menu__item {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy) calc(var(--ap-stagger-index, 0) * var(--ap-motion-stagger-step)),
+    translate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy) calc(var(--ap-stagger-index, 0) * var(--ap-motion-stagger-step)),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+
+@starting-style {
+  .ap-menu:popover-open > .ap-menu__item {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+.ap-menu__item:hover {
+  background-color: var(--ap-color-surface-sunken);
+}
+
+.ap-menu__item:active {
+  background-color: color-mix(in oklch, var(--ap-color-surface-sunken), var(--ap-color-text-primary) 8%);
+}
+
+.ap-menu__item:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: -2px;
+}
+
+.ap-menu__item[data-ap-destructive] {
+  color: var(--ap-color-danger);
+}
+
+.ap-menu__item[aria-checked="true"] {
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------- share button */
+
+.ap-share-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ap-space-2);
+  padding: var(--ap-space-1) var(--ap-space-4);
+  border: 1px solid var(--ap-color-border-default);
+  border-radius: var(--ap-radius-pill);
+  background: var(--ap-color-surface-panel);
+  color: var(--ap-color-text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    border-color var(--ap-motion-duration-base) var(--ap-motion-ease-standard),
+    color var(--ap-motion-duration-base) var(--ap-motion-ease-standard);
+}
+
+.ap-share-button:hover {
+  background: var(--ap-color-surface-sunken);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+
+.ap-share-button:active {
+  background: color-mix(in oklch, var(--ap-color-surface-sunken), var(--ap-color-text-primary) 8%);
+  transition-duration: 0ms;
+}
+
+.ap-share-button:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+
+.ap-share-button[data-ap-state="busy"] {
+  cursor: progress;
+}
+
+.ap-share-button[data-ap-state="success"] {
+  border-color: var(--ap-color-success);
+  color: var(--ap-color-success);
+}
+
+.ap-share-button[data-ap-state="error"] {
+  border-color: var(--ap-color-danger);
+  color: var(--ap-color-danger);
+}
+
+/* ---------------------------------------------------------------- sheet */
+
+.ap-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--ap-radius-sheet) var(--ap-radius-sheet) 0 0;
+  background: var(--ap-color-surface-panel);
+  color: var(--ap-color-text-primary);
+  box-shadow: var(--ap-shadow-overlay);
+  translate: 0 0;
+  transition:
+    translate var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth),
+    display var(--ap-motion-spring-smooth-duration) allow-discrete;
+}
+
+@starting-style {
+  .ap-sheet {
+    translate: 0 100%;
+  }
+}
+
+.ap-sheet[hidden] {
+  display: none;
+  translate: 0 100%;
+  transition:
+    translate var(--ap-motion-duration-base) var(--ap-motion-ease-in),
+    display var(--ap-motion-duration-base) allow-discrete;
+}
+
+.ap-sheet__grabber {
+  inline-size: 36px;
+  block-size: 5px;
+  margin: var(--ap-space-2) auto;
+  border-radius: var(--ap-radius-pill);
+  background: var(--ap-color-border-default);
+}
+
+.ap-sheet__content {
+  padding: var(--ap-space-4);
+  overflow-y: auto;
+}
+
+/* --------------------------------------------------------- state cursor */
+
+[data-ap-effect~="state-cursor"] {
+  cursor: var(--ap-cursor, pointer);
+}
+
+[data-ap-effect~="state-cursor"]:is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+
+[data-ap-effect~="state-cursor"]:is([data-ap-state="pending"], [data-ap-state="busy"]) {
+  cursor: progress;
+}
+
+/* -------------------------------------------------------- Reduce Motion */
+
+/* Moves, scales and springs become a 100 ms cross-fade (spec 1.6). */
+@media (prefers-reduced-motion: reduce) {
+  .ap-disclosure::details-content {
+    block-size: auto;
+    opacity: 0;
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard),
+      content-visibility var(--ap-motion-duration-reduced-motion) allow-discrete;
+  }
+
+  .ap-disclosure[open]::details-content {
+    opacity: 1;
+  }
+
+  .ap-disclosure__chevron,
+  .ap-menu-trigger__chevron {
+    transition: rotate 0ms;
+  }
+
+  .ap-toast,
+  .ap-toast[data-ap-toast-state="leaving"],
+  .ap-toast[hidden] {
+    translate: 0 0;
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard),
+      display var(--ap-motion-duration-reduced-motion) allow-discrete;
+  }
+
+  @starting-style {
+    .ap-toast {
+      translate: 0 0;
+    }
+  }
+
+  .ap-menu,
+  .ap-popover[popover],
+  .ap-menu:popover-open,
+  .ap-popover:popover-open {
+    scale: 1;
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard),
+      overlay var(--ap-motion-duration-reduced-motion) allow-discrete,
+      display var(--ap-motion-duration-reduced-motion) allow-discrete;
+  }
+
+  @starting-style {
+    .ap-menu:popover-open,
+    .ap-popover:popover-open {
+      scale: 1;
+    }
+  }
+
+  .ap-menu__item,
+  .ap-menu:popover-open > .ap-menu__item {
+    translate: 0 0;
+    opacity: 1;
+    transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+  }
+
+  .ap-sheet,
+  .ap-sheet[hidden] {
+    translate: 0 0;
+    opacity: 1;
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard),
+      display var(--ap-motion-duration-reduced-motion) allow-discrete;
+  }
+
+  .ap-sheet[hidden] {
+    opacity: 0;
+  }
+
+  @starting-style {
+    .ap-sheet {
+      translate: 0 0;
+      opacity: 0;
+    }
+  }
+}

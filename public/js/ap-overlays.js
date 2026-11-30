@@ -1,0 +1,361 @@
+// ap-overlays.js: the script half of disclosure, overlays and toasts
+// (BUILD_PLAN C6a). One ES module beside ap-controls.js, no build step:
+//
+//   <link rel="stylesheet" href="/assets/css/ap-overlays.css">
+//   <script type="module" src="/assets/js/ap-overlays.js"></script>
+//
+// Everything that moves is CSS (ap-overlays.css). This module registers
+// three effects with ap-controls.js:
+//
+// * "toast": the countdown of `data-ap-toast-dismiss-after` milliseconds,
+//   paused while the pointer rests on the toast or the focus is inside it;
+//   the exit (ease-in over duration-fast) on close, action or timeout.
+//   `showToast(el)` presents a toast again. Each exit dispatches
+//   `ap:toast-leave` with `detail.reason` ("close", "action" or "timeout").
+// * "anchored": placement for tooltips, menus and popovers where the
+//   browser has no CSS anchor positioning (`position-anchor`). The element
+//   is put on its preferred side of its trigger, flipped when that side
+//   does not fit, and kept inside the window with an 8 px margin. Where the
+//   browser has anchor positioning this effect does nothing.
+// * "share": the Web Share API from the click; where the browser has no
+//   share sheet, the link is copied and the button says so. Canceling the
+//   sheet returns to rest with no error look.
+//
+// The motion tokens are read once through ap-controls.js `motion()`, so no
+// duration is written here.
+import { registerEffect, motion, prefersReducedMotion } from "./ap-controls.js";
+
+const VIEWPORT_MARGIN_PX = 8;
+const FLOATING_GAP_PX = 6;
+
+// ---------------------------------------------------------------------------
+// Toast
+// ---------------------------------------------------------------------------
+
+const toasts = new WeakMap();
+
+function toastRecord(el) {
+  let record = toasts.get(el);
+  if (!record) {
+    record = { timer: 0, remainingMs: 0, startedAt: 0, pointerInside: false, focusInside: false, leaveTimer: 0, controller: null };
+    toasts.set(el, record);
+  }
+  return record;
+}
+
+function dismissAfterMs(el) {
+  const value = Number.parseInt(el.getAttribute("data-ap-toast-dismiss-after") || "0", 10);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function pausesOnHover(el) {
+  return el.getAttribute("data-ap-toast-pauses-on-hover") !== "false";
+}
+
+function clearCountdown(record) {
+  if (record.timer) clearTimeout(record.timer);
+  record.timer = 0;
+}
+
+function runCountdown(el, record) {
+  clearCountdown(record);
+  if (record.remainingMs <= 0 || el.hidden) return;
+  if (pausesOnHover(el) && (record.pointerInside || record.focusInside)) return;
+  record.startedAt = performance.now();
+  record.timer = setTimeout(() => leaveToast(el, "timeout"), record.remainingMs);
+}
+
+function pauseCountdown(el, record) {
+  if (!record.timer) return;
+  record.remainingMs = Math.max(0, record.remainingMs - (performance.now() - record.startedAt));
+  clearCountdown(record);
+  el.setAttribute("data-ap-toast-paused", "");
+}
+
+function resumeCountdown(el, record) {
+  if (record.pointerInside || record.focusInside) return;
+  el.removeAttribute("data-ap-toast-paused");
+  runCountdown(el, record);
+}
+
+/** Presents `el` (a `.ap-toast`) and starts its countdown from the full time. */
+export function showToast(el) {
+  const record = toastRecord(el);
+  if (record.leaveTimer) clearTimeout(record.leaveTimer);
+  record.leaveTimer = 0;
+  el.removeAttribute("data-ap-toast-state");
+  el.removeAttribute("data-ap-toast-paused");
+  el.hidden = false;
+  record.remainingMs = dismissAfterMs(el);
+  runCountdown(el, record);
+}
+
+/**
+ * Plays the exit of `el`, then hides it and dispatches `ap:toast-leave`.
+ * The exit is ease-in over duration-fast (100 ms cross-fade under Reduce
+ * Motion), read from the motion tokens.
+ */
+export function leaveToast(el, reason = "close") {
+  if (el.hidden || el.getAttribute("data-ap-toast-state") === "leaving") return;
+  const record = toastRecord(el);
+  clearCountdown(record);
+  el.setAttribute("data-ap-toast-state", "leaving");
+  const tokens = motion();
+  const exitMs = prefersReducedMotion() ? tokens.durationReducedMotion : tokens.durationFast;
+  record.leaveTimer = setTimeout(() => {
+    record.leaveTimer = 0;
+    el.hidden = true;
+    el.removeAttribute("data-ap-toast-state");
+    el.dispatchEvent(new CustomEvent("ap:toast-leave", { bubbles: true, detail: { reason } }));
+  }, Number.isFinite(exitMs) ? exitMs : 0);
+}
+
+registerEffect("toast", {
+  attach(el) {
+    const record = toastRecord(el);
+    const controller = new AbortController();
+    record.controller = controller;
+    const options = { signal: controller.signal };
+    el.addEventListener("pointerenter", () => {
+      record.pointerInside = true;
+      if (pausesOnHover(el)) pauseCountdown(el, record);
+    }, options);
+    el.addEventListener("pointerleave", () => {
+      record.pointerInside = false;
+      resumeCountdown(el, record);
+    }, options);
+    el.addEventListener("focusin", () => {
+      record.focusInside = true;
+      if (pausesOnHover(el)) pauseCountdown(el, record);
+    }, options);
+    el.addEventListener("focusout", (event) => {
+      if (el.contains(event.relatedTarget)) return;
+      record.focusInside = false;
+      resumeCountdown(el, record);
+    }, options);
+    el.addEventListener("click", (event) => {
+      const button = event.target instanceof Element ? event.target.closest("[data-ap-toast-leave]") : null;
+      if (button && el.contains(button)) leaveToast(el, button.getAttribute("data-ap-toast-leave") || "close");
+    }, options);
+    el.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") leaveToast(el, "close");
+    }, options);
+    if (!el.hidden) {
+      record.remainingMs = dismissAfterMs(el);
+      runCountdown(el, record);
+    }
+  },
+  detach(el) {
+    const record = toasts.get(el);
+    if (!record) return;
+    clearCountdown(record);
+    if (record.leaveTimer) clearTimeout(record.leaveTimer);
+    record.controller?.abort();
+    toasts.delete(el);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Anchored placement (the fallback where CSS anchor positioning is missing)
+// ---------------------------------------------------------------------------
+
+/**
+ * True when the browser places anchored elements itself. A page can force
+ * the script path with `<html data-ap-anchor-fallback>` (the web lane does,
+ * to prove the fallback keeps every overlay inside the window).
+ */
+export function hasAnchorPositioning() {
+  if (document.documentElement.hasAttribute("data-ap-anchor-fallback")) return false;
+  return globalThis.CSS?.supports?.("position-anchor: --ap-anchor") ?? false;
+}
+
+const SIDES = Object.freeze({
+  top: { opposite: "bottom", axis: "block" },
+  bottom: { opposite: "top", axis: "block" },
+  "inline-start": { opposite: "inline-end", axis: "inline" },
+  "inline-end": { opposite: "inline-start", axis: "inline" },
+});
+
+function preferredSide(floating) {
+  const area = floating.style.getPropertyValue("position-area").trim() || getComputedStyle(floating).getPropertyValue("position-area").trim();
+  const first = area.split(/\s+/)[0];
+  return SIDES[first] ? first : floating.matches(".ap-menu, .ap-popover") ? "bottom" : "top";
+}
+
+function clamp(value, low, high) {
+  return Math.min(Math.max(value, low), Math.max(low, high));
+}
+
+/**
+ * Places `floating` (position: fixed) beside `anchor` on `side`, flipping to
+ * the opposite side when it does not fit, and clamps it inside the window.
+ * Returns the side used.
+ */
+export function placeFloating(floating, anchor, side) {
+  const rtl = getComputedStyle(anchor).direction === "rtl";
+  const physical = (name) => {
+    if (name === "inline-start") return rtl ? "right" : "left";
+    if (name === "inline-end") return rtl ? "left" : "right";
+    return name;
+  };
+  const viewportWidth = document.documentElement.clientWidth;
+  const viewportHeight = document.documentElement.clientHeight;
+  const a = anchor.getBoundingClientRect();
+  floating.style.setProperty("position-area", "none");
+  floating.style.inset = "auto";
+  floating.style.left = "0px";
+  floating.style.top = "0px";
+  floating.style.margin = "0px";
+  const f = floating.getBoundingClientRect();
+  const room = {
+    top: a.top - VIEWPORT_MARGIN_PX,
+    bottom: viewportHeight - a.bottom - VIEWPORT_MARGIN_PX,
+    left: a.left - VIEWPORT_MARGIN_PX,
+    right: viewportWidth - a.right - VIEWPORT_MARGIN_PX,
+  };
+  let used = physical(side);
+  const needed = used === "top" || used === "bottom" ? f.height + FLOATING_GAP_PX : f.width + FLOATING_GAP_PX;
+  const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" }[used];
+  if (room[used] < needed && room[opposite] > room[used]) used = opposite;
+
+  let left;
+  let top;
+  if (used === "top" || used === "bottom") {
+    top = used === "top" ? a.top - FLOATING_GAP_PX - f.height : a.bottom + FLOATING_GAP_PX;
+    left = floating.matches(".ap-menu, .ap-popover") ? a.left : a.left + a.width / 2 - f.width / 2;
+  } else {
+    left = used === "left" ? a.left - FLOATING_GAP_PX - f.width : a.right + FLOATING_GAP_PX;
+    top = a.top + a.height / 2 - f.height / 2;
+  }
+  left = clamp(left, VIEWPORT_MARGIN_PX, viewportWidth - VIEWPORT_MARGIN_PX - f.width);
+  top = clamp(top, VIEWPORT_MARGIN_PX, viewportHeight - VIEWPORT_MARGIN_PX - f.height);
+  floating.style.left = `${Math.round(left)}px`;
+  floating.style.top = `${Math.round(top)}px`;
+  floating.setAttribute("data-ap-placed", used);
+  return used;
+}
+
+function anchorFor(floating, host) {
+  if (floating.id) {
+    const trigger = document.querySelector(`[popovertarget="${CSS.escape(floating.id)}"]`);
+    if (trigger) return trigger;
+  }
+  return Array.from(host.children).find((child) => !child.hasAttribute("data-ap-floating")) || host;
+}
+
+const anchored = new WeakMap();
+
+registerEffect("anchored", {
+  attach(el) {
+    // The effect sits on a tooltip host (its bubble is a child) or on a
+    // [popover] menu or popover itself.
+    const floating = el.hasAttribute("data-ap-floating") ? el : el.querySelector(":scope > [data-ap-floating]");
+    if (!floating) return;
+    const host = floating === el ? el.parentElement || el : el;
+    const describedBy = floating.matches('[role="tooltip"]') ? anchorFor(floating, host) : null;
+    if (describedBy && floating.id === "") floating.id = `ap-tooltip-${Math.random().toString(36).slice(2, 10)}`;
+    if (describedBy && describedBy !== host) {
+      const list = new Set((describedBy.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+      list.add(floating.id);
+      describedBy.setAttribute("aria-describedby", Array.from(list).join(" "));
+    }
+    if (hasAnchorPositioning()) return;
+    const controller = new AbortController();
+    anchored.set(el, controller);
+    const options = { signal: controller.signal };
+    const place = () => placeFloating(floating, anchorFor(floating, host), preferredSide(floating));
+    if (floating.hasAttribute("popover")) {
+      floating.addEventListener("toggle", (event) => {
+        if (event.newState === "open") place();
+      }, options);
+      if (floating.matches(":popover-open")) place();
+    } else {
+      host.addEventListener("pointerenter", place, options);
+      host.addEventListener("focusin", place, options);
+      if (host.getAttribute("data-visible") === "true") place();
+    }
+    const replace = () => {
+      if (floating.matches(":popover-open") || host.matches(":hover, :focus-within, [data-visible='true']")) place();
+    };
+    globalThis.addEventListener("resize", replace, { ...options, passive: true });
+    globalThis.addEventListener("scroll", replace, { ...options, passive: true, capture: true });
+  },
+  detach(el) {
+    anchored.get(el)?.abort();
+    anchored.delete(el);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Share
+// ---------------------------------------------------------------------------
+
+const shareRuns = new WeakMap();
+
+function setShareState(el, state, labelText) {
+  el.setAttribute("data-ap-state", state);
+  el.setAttribute("aria-busy", state === "busy" ? "true" : "false");
+  const label = el.querySelector(".ap-share-button__label");
+  if (label && labelText !== undefined) label.textContent = labelText;
+  el.dispatchEvent(new CustomEvent(`ap:${state}`, { bubbles: true }));
+}
+
+function restAfterHold(el, run) {
+  run.restTimer = setTimeout(() => {
+    run.restTimer = 0;
+    setShareState(el, "rest", run.restLabel);
+  }, motion().holdSuccess);
+}
+
+async function share(el, run) {
+  const url = el.getAttribute("data-ap-share-url") || globalThis.location.href;
+  const data = { url };
+  const title = el.getAttribute("data-ap-share-title");
+  const text = el.getAttribute("data-ap-share-text");
+  if (title) data.title = title;
+  if (text) data.text = text;
+  if (run.restTimer) clearTimeout(run.restTimer);
+  setShareState(el, "busy", run.restLabel);
+  const canShare = typeof navigator.share === "function" && (typeof navigator.canShare !== "function" || navigator.canShare(data));
+  try {
+    if (canShare) {
+      await navigator.share(data);
+      setShareState(el, "success", el.getAttribute("data-ap-share-shared-label") || run.restLabel);
+    } else {
+      await navigator.clipboard.writeText(url);
+      setShareState(el, "success", el.getAttribute("data-ap-share-copied-label") || run.restLabel);
+    }
+    restAfterHold(el, run);
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      // Closing the share sheet is not a failure.
+      setShareState(el, "rest", run.restLabel);
+    } else {
+      setShareState(el, "error", run.restLabel);
+      restAfterHold(el, run);
+    }
+  }
+}
+
+registerEffect("share", {
+  attach(el) {
+    const label = el.querySelector(".ap-share-button__label");
+    const run = { restLabel: label ? label.textContent : "", restTimer: 0, controller: new AbortController() };
+    shareRuns.set(el, run);
+    el.addEventListener("click", () => {
+      if (el.getAttribute("data-ap-state") === "busy") return;
+      share(el, run);
+    }, { signal: run.controller.signal });
+  },
+  detach(el) {
+    const run = shareRuns.get(el);
+    if (!run) return;
+    if (run.restTimer) clearTimeout(run.restTimer);
+    run.controller.abort();
+    shareRuns.delete(el);
+  },
+});
+
+const api = Object.freeze({ showToast, leaveToast, placeFloating, hasAnchorPositioning });
+globalThis.APOverlays = api;
+export default api;

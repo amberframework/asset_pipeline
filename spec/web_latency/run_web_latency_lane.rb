@@ -47,7 +47,13 @@ class RunWebLatencyLane
       probe = build_probe
       result_path = File.join(@out_dir, "result.json")
       run!(probe, "--chrome", chrome, "--out", result_path)
-      verdict(JSON.parse(File.read(result_path)), pin.fetch("version"))
+      lifecycle = verdict(JSON.parse(File.read(result_path)), pin.fetch("version"))
+      # C6a: the disclosure, overlay and toast catalog pages.
+      overlay_probe = build_probe("overlay_pages_probe")
+      overlay_path = File.join(@out_dir, "overlays.json")
+      run!(overlay_probe, "--chrome", chrome, "--out", overlay_path)
+      overlays = verdict(JSON.parse(File.read(overlay_path)), pin.fetch("version"), "overlay_thresholds.yml", "overlays")
+      [lifecycle, overlays].max
     end
   rescue LaneError => error
     warn "[web-latency] lane error: #{error.message}"
@@ -97,10 +103,10 @@ class RunWebLatencyLane
     FileUtils.rm_f(partial) if partial
   end
 
-  def build_probe
-    output = File.join(REPO_ROOT, "build/web-latency/web_latency_probe")
+  def build_probe(name = "web_latency_probe")
+    output = File.join(REPO_ROOT, "build/web-latency", name)
     FileUtils.mkdir_p(File.dirname(output))
-    run!(@crystal, "build", File.join(LANE_DIR, "web_latency_probe.cr"), "-o", output)
+    run!(@crystal, "build", File.join(LANE_DIR, "#{name}.cr"), "-o", output)
     output
   end
 
@@ -141,29 +147,33 @@ class RunWebLatencyLane
     }
   end
 
-  def verdict(result, version)
-    gates = YAML.safe_load(File.read(File.join(LANE_DIR, "thresholds.yml"))).fetch("gates")
+  # Compares a probe's result with its thresholds file. The lifecycle probe
+  # (label "web") also runs the Reduce Motion token checks.
+  def verdict(result, version, thresholds = "thresholds.yml", label = "web")
+    gates = YAML.safe_load(File.read(File.join(LANE_DIR, thresholds))).fetch("gates")
     rows = gates.map do |gate|
       passed, shown = check(gate, metric(result, gate["metric"]))
       bound = gate.slice("max", "min", "equals", "all_true").map { |key, bound_value| "#{key} #{bound_value}" }.first
       [gate["metric"], shown, bound, passed]
     end
-    reduced = reduced_motion_checks(result)
-    failing = reduced.reject { |_, passed| passed }.keys
-    rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?]
+    if label == "web"
+      reduced = reduced_motion_checks(result)
+      failing = reduced.reject { |_, passed| passed }.keys
+      rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?]
+    end
 
     width = rows.map { |row| row[0].size }.max
-    puts "[web-latency] Chrome for Testing #{version} · #{@out_dir}"
+    puts "[web-latency] #{label} · Chrome for Testing #{version} · #{@out_dir}"
     rows.each do |name, shown, bound, passed|
       puts format("  %-#{width}s  %-44s  %-14s  %s", name, shown, bound, passed ? "pass" : "GATE CROSSED")
     end
     crossed = rows.reject { |row| row[3] }
-    File.write(File.join(@out_dir, "verdict.json"), JSON.pretty_generate(rows.map { |name, shown, bound, passed| { metric: name, measured: shown, gate: bound, passed: passed } }))
+    File.write(File.join(@out_dir, label == "web" ? "verdict.json" : "verdict-#{label}.json"), JSON.pretty_generate(rows.map { |name, shown, bound, passed| { metric: name, measured: shown, gate: bound, passed: passed } }))
     if crossed.empty?
-      puts "[web-latency] every gate passed (#{rows.size} gates)"
+      puts "[web-latency] #{label}: every gate passed (#{rows.size} gates)"
       0
     else
-      crossed.each { |name, shown, bound, _| puts "gate crossed: web / #{name}: measured #{shown} (#{bound})" }
+      crossed.each { |name, shown, bound, _| puts "gate crossed: #{label} / #{name}: measured #{shown} (#{bound})" }
       1
     end
   end

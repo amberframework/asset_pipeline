@@ -42,35 +42,45 @@ module UI
     abstract def visit(view : IconButton)
     abstract def visit(view : ListView)
     abstract def visit(view : OutlineView)
+
     def visit(view : ColumnView)
       view.fallback_view.accept(self)
     end
+
     def visit(view : TokenField)
       view.fallback_view.accept(self)
     end
+
     def visit(view : ImageWell)
       view.fallback_view.accept(self)
     end
+
     def visit(view : Panel)
       view.fallback_view.accept(self)
     end
+
     def visit(view : Gauge)
       view.fallback_view.accept(self)
     end
+
     def visit(view : ActivityRing)
       view.fallback_view.accept(self)
     end
+
     def visit(view : ActivityRings)
       view.fallback_view.accept(self)
     end
+
     # C6a: renderers with no visit of their own draw these through their
     # fallback views (stacked disclosure sections; a plain button).
     def visit(view : Accordion)
       view.fallback_view.accept(self)
     end
+
     def visit(view : ShareButton)
       view.fallback_view.accept(self)
     end
+
     abstract def visit(view : SecureField)
     abstract def visit(view : Stepper)
     abstract def visit(view : SegmentedControl)
@@ -95,6 +105,7 @@ module UI
     abstract def visit(view : RichText)
     abstract def visit(view : LinkButton)
     abstract def visit(view : MenuButton)
+
     {% if flag?(:macos) || flag?(:ios) %}
       abstract def visit(view : ContextMenu)
     {% end %}
@@ -107,6 +118,7 @@ module UI
     abstract def visit(view : Capsule)
     abstract def visit(view : Canvas)
     abstract def visit(view : PathView)
+
     {% if flag?(:macos) %}
       abstract def visit(view : PathControl)
     {% end %}
