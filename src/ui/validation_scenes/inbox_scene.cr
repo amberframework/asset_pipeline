@@ -96,7 +96,8 @@ module UI
           # remaining space after the focal pane and the 1pt divider.
           # Vertical pin (min==max=856) fills below the 44pt title bar.
           is_dark = ENV["HIG_APPEARANCE"]? == "dark"
-          page_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) : Color.new(r: 0.980, g: 0.965, b: 0.941)
+          page_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) :
+                              Color.new(r: 0.980, g: 0.965, b: 0.941)
 
           body_row = HStack.new(spacing: 0.0)
           body_row.alignment = Alignment::Fill
@@ -159,7 +160,8 @@ module UI
           # gradient does NOT leak between the title bar and the focal pane.
           # Uses the same Amber surface tokens as SettingsScene.
           is_dark = ENV["HIG_APPEARANCE"]? == "dark"
-          page_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) : Color.new(r: 0.980, g: 0.965, b: 0.941)
+          page_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) :
+                              Color.new(r: 0.980, g: 0.965, b: 0.941)
 
           top_bar.minimum_width = 1200.0
           top_bar.maximum_width = 1200.0

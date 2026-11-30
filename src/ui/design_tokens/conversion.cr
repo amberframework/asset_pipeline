@@ -242,9 +242,9 @@ module UI
 
         Math.sqrt(
           (dlp / sl) ** 2 +
-          (dcp / sc) ** 2 +
-          (dhp_term / sh) ** 2 +
-          rt * (dcp / sc) * (dhp_term / sh)
+            (dcp / sc) ** 2 +
+            (dhp_term / sh) ** 2 +
+            rt * (dcp / sc) * (dhp_term / sh)
         )
       end
     end

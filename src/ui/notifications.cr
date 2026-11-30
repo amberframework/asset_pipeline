@@ -62,7 +62,7 @@ module UI
       options : Array(String) = [] of String,
       @text_input_button_title : String? = nil,
       @text_input_placeholder : String? = nil,
-      @is_enabled : Bool = true,
+      @is_enabled : Bool = true
     )
       raise ArgumentError.new("notification action identifier cannot be blank") if @identifier.strip.empty?
       raise ArgumentError.new("notification action title cannot be blank") if @title.strip.empty?
@@ -150,9 +150,9 @@ module UI
     private def swift_options_literal : String
       mapped = @options.map do |option|
         case option.downcase
-        when "foreground"              then ".foreground"
-        when "destructive"             then ".destructive"
-        when "authenticationrequired"  then ".authenticationRequired"
+        when "foreground" then ".foreground"
+        when "destructive" then ".destructive"
+        when "authenticationrequired" then ".authenticationRequired"
         when "authentication_required" then ".authenticationRequired"
         else
           nil
@@ -175,7 +175,7 @@ module UI
       actions : Array(NotificationAction) = [] of NotificationAction,
       intent_identifiers : Array(String) = [] of String,
       options : Array(String) = [] of String,
-      @is_enabled : Bool = true,
+      @is_enabled : Bool = true
     )
       raise ArgumentError.new("notification category identifier cannot be blank") if @identifier.strip.empty?
       @actions = actions.dup
@@ -195,7 +195,7 @@ module UI
       options : Array(String) = [] of String,
       text_input_button_title : String? = nil,
       text_input_placeholder : String? = nil,
-      is_enabled : Bool = true,
+      is_enabled : Bool = true
     ) : NotificationAction
       action = NotificationAction.new(
         identifier,
@@ -297,9 +297,9 @@ module UI
     private def swift_category_options_literal : String
       mapped = @options.map do |option|
         case option.downcase
-        when "custom_dismiss_action"         then ".customDismissAction"
-        when "allow_in_car_play"             then ".allowInCarPlay"
-        when "hidden_previews_show_title"    then ".hiddenPreviewsShowTitle"
+        when "custom_dismiss_action" then ".customDismissAction"
+        when "allow_in_car_play" then ".allowInCarPlay"
+        when "hidden_previews_show_title" then ".hiddenPreviewsShowTitle"
         when "hidden_previews_show_subtitle" then ".hiddenPreviewsShowSubtitle"
         else
           nil
@@ -349,7 +349,7 @@ module UI
       actions : Array(NotificationAction) = [] of NotificationAction,
       intent_identifiers : Array(String) = [] of String,
       options : Array(String) = [] of String,
-      is_enabled : Bool = true,
+      is_enabled : Bool = true
     ) : NotificationCategory
       category = NotificationCategory.new(
         identifier,

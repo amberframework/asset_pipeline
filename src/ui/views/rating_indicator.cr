@@ -41,7 +41,7 @@ module UI
     def initialize(
       @value : Float64 = 0.0,
       @max : Int32 = 5,
-      @tint_color : Color? = nil,
+      @tint_color : Color? = nil
     )
     end
 

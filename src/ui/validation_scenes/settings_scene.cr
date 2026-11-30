@@ -127,7 +127,8 @@ module UI
         # NOT cleared. Corner radius 10pt gives the card shape per brand/amber.md
         # `card` radius token.
         is_dark = ENV["HIG_APPEARANCE"]? == "dark"
-        page_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) : Color.new(r: 0.980, g: 0.965, b: 0.941)
+        page_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) :
+                            Color.new(r: 0.980, g: 0.965, b: 0.941)
 
         page = VStack.new(spacing: 0.0)
         page.alignment = Alignment::Fill
@@ -148,7 +149,8 @@ module UI
         # edge. Without this, the NSWindow content view's peach backdrop bleeds
         # between the sidebar column and the body_row HStack.
         is_dark = ENV["HIG_APPEARANCE"]? == "dark"
-        col_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) : Color.new(r: 0.980, g: 0.965, b: 0.941)
+        col_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) :
+                           Color.new(r: 0.980, g: 0.965, b: 0.941)
         sidebar = VStack.new(spacing: 2.0)
         sidebar.minimum_width = 160.0
         sidebar.maximum_width = 160.0
@@ -198,7 +200,8 @@ module UI
         # Without this, the peach backdrop bleeds between the vertical divider
         # and the form panel's leading inset.
         is_dark = ENV["HIG_APPEARANCE"]? == "dark"
-        panel_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) : Color.new(r: 0.980, g: 0.965, b: 0.941)
+        panel_bg = is_dark ? Color.new(r: 0.165, g: 0.102, b: 0.031) :
+                             Color.new(r: 0.980, g: 0.965, b: 0.941)
         panel = VStack.new(spacing: 0.0)
         panel.alignment = Alignment::Leading
         # minimum_width without maximum_width creates a >= constraint at priority 500.

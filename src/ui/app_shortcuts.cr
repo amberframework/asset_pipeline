@@ -23,7 +23,7 @@ module UI
       @prompt : String? = nil,
       @type : String? = nil,
       @default_value : String? = nil,
-      @is_required : Bool = true,
+      @is_required : Bool = true
     )
     end
 
@@ -44,10 +44,10 @@ module UI
     def app_intents_value_type : String
       normalized = @type.try(&.downcase) || "string"
       case normalized
-      when "bool", "boolean"             then "Bool"
-      when "int", "integer"              then "Int"
+      when "bool", "boolean" then "Bool"
+      when "int", "integer" then "Int"
       when "double", "decimal", "number" then "Double"
-      when "date", "datetime"            then "Date"
+      when "date", "datetime" then "Date"
       else
         "String"
       end
@@ -122,7 +122,7 @@ module UI
       phrases : Array(String)? = nil,
       parameters : Array(AppShortcutParameter)? = nil,
       @is_enabled : Bool = true,
-      @is_discoverable : Bool = true,
+      @is_discoverable : Bool = true
     )
       @identifier = if identifier && !identifier.empty?
                       identifier
@@ -143,7 +143,7 @@ module UI
       prompt : String? = nil,
       type : String? = nil,
       default_value : String? = nil,
-      is_required : Bool = true,
+      is_required : Bool = true
     ) : AppShortcutParameter
       parameter = AppShortcutParameter.new(
         name,
@@ -328,7 +328,7 @@ module UI
       phrases : Array(String)? = nil,
       parameters : Array(AppShortcutParameter)? = nil,
       is_enabled : Bool = true,
-      is_discoverable : Bool = true,
+      is_discoverable : Bool = true
     ) : AppShortcut
       shortcut = AppShortcut.new(
         title,

@@ -16,7 +16,7 @@ module UI
   # ```
   #
   # Dump leaks at shutdown:
-  # ```
+  # ```crystal
   # at_exit do
   #   UI::NativeHandleTracker.dump_leaks
   # end

@@ -22,7 +22,7 @@ module UI
       @subtitle : String? = nil,
       @system_image : String? = nil,
       user_info : Hash(String, String) = {} of String => String,
-      @is_enabled : Bool = true,
+      @is_enabled : Bool = true
     )
       raise ArgumentError.new("live activity update intent identifier cannot be blank") if @identifier.strip.empty?
       @user_info = user_info.dup
@@ -59,7 +59,7 @@ module UI
       attributes : Hash(String, String) = {} of String => String,
       content_state : Hash(String, String) = {} of String => String,
       @update_intent : LiveActivityUpdateIntent? = nil,
-      @is_active : Bool = true,
+      @is_active : Bool = true
     )
       raise ArgumentError.new("live activity attributes type cannot be blank") if @attributes_type.strip.empty?
       @identifier = if identifier && !identifier.empty?
@@ -92,7 +92,7 @@ module UI
       subtitle : String? = nil,
       system_image : String? = nil,
       user_info : Hash(String, String) = {} of String => String,
-      is_enabled : Bool = true,
+      is_enabled : Bool = true
     ) : LiveActivityUpdateIntent
       attach_update_intent(
         LiveActivityUpdateIntent.new(
@@ -134,7 +134,7 @@ module UI
       struct_name = swift_type_name(@attributes_type, "LiveActivity")
 
       String.build do |output|
-        output << indent_str << "public struct " << struct_name << ": ActivityAttributes {\n"
+      output << indent_str << "public struct " << struct_name << ": ActivityAttributes {\n"
         output << child_indent << "public struct ContentState: Codable, Hashable {\n"
 
         if @content_state.empty?
@@ -370,7 +370,7 @@ module UI
       attributes : Hash(String, String) = {} of String => String,
       content_state : Hash(String, String) = {} of String => String,
       update_intent : LiveActivityUpdateIntent? = nil,
-      is_active : Bool = true,
+      is_active : Bool = true
     ) : LiveActivity
       activity = LiveActivity.new(
         attributes_type,
