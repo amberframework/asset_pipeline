@@ -77,6 +77,8 @@ final class APSKExpressiveSwitch: NSControl {
     /// can spring while its center (and the check mark at that origin)
     /// stays put.
     let thumbLayer = CALayer()
+    /// The thumb layer's `name`.
+    static let thumbLayerName = "apsk.expressive-switch.thumb"
     let checkLayer = CAShapeLayer()
 
     // NSControl keeps these in its cell, and this control has no cell, so
@@ -104,6 +106,9 @@ final class APSKExpressiveSwitch: NSControl {
         checkLayer.lineJoin = .round
         checkLayer.position = .zero
         thumbLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        // Named so a test harness can read where the thumb is drawn (its
+        // presentation layer) while it moves.
+        thumbLayer.name = APSKExpressiveSwitch.thumbLayerName
         thumbLayer.addSublayer(checkLayer)
         contentLayer.addSublayer(trackLayer)
         contentLayer.addSublayer(thumbLayer)

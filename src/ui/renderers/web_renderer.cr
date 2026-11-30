@@ -90,6 +90,7 @@ module UI
       # subsequent calls don't leak the previous request's state.
       def render(view : UI::View, *, render_context : UI::RenderContext = UI::RenderContext.empty) : String
         @render_context = render_context
+        @generated_id_count = 0
         view.accept(self)
         output
       ensure

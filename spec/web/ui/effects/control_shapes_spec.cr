@@ -157,6 +157,8 @@ describe "UI::SegmentedControl styles" do
     html = ControlShapesWebSpec.render(build.call)
     html.should eq(ControlShapesWebSpec.render(build.call))
     html.scan(/name="([^"]+)"/).map(&.[1]).uniq.size.should eq(2)
+    reused = UI::Web::Renderer.new
+    reused.render(build.call).should eq(reused.render(build.call))
   end
 
   it "rounds the selected connected segment into a pill and tightens a pressed one on spring-interactive" do
@@ -204,6 +206,15 @@ describe UI::SplitButton do
     ControlShapesWebSpec.rule(%([data-ap-split]:has(+ :popover-open) > [data-ap-split-part="menu"])).should contain("--ap-split-inner: var(--ap-control-round)")
     ControlShapesWebSpec.rule("[data-ap-split]:has(+ :popover-open) [data-ap-chevron]").should contain("rotate: 225deg")
     css.should contain("rotate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy)")
+  end
+
+  it "builds a valid anchor name from any view id, keeping the real id on the menu" do
+    split = UI::SplitButton.new("Save") { }
+    split.id = "save.as:v2"
+    html = ControlShapesWebSpec.render(split)
+    html.should contain(%(id="save.as:v2-menu"))
+    html.should contain("anchor-name: --save_as_v2-menu")
+    html.should contain("position-anchor: --save_as_v2-menu")
   end
 
   it "falls back to a button and a pull-down menu button on other renderers" do

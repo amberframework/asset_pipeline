@@ -64,7 +64,9 @@ module UI
         wrapper = Components::Elements::Div.new
         wrapper.set_attribute("data-component", "split-button")
         menu_id = view.id.try { |id| "#{id}-menu" } || next_generated_id("ap-split-menu")
-        anchor_name = "--#{menu_id}"
+        # A dashed ident takes letters, digits, `-` and `_` only; the element
+        # keeps its real id.
+        anchor_name = "--#{menu_id.gsub(/[^A-Za-z0-9_-]/, "_")}"
 
         pill = Components::Elements::Div.new
         pill.set_attribute("data-ap-split", "")

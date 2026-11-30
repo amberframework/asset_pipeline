@@ -55,12 +55,17 @@ module UI
 
       def attach_native(layer : Void*) : Nil
         {% if flag?(:macos) || flag?(:ios) %}
-          fill = color
+          # The brand color when one is given; the platform accent otherwise
+          # (has_color 0, components unused).
+          has_color, red, green, blue, alpha = 0, 0.0, 0.0, 0.0, 1.0
+          if fill = color
+            has_color, red, green, blue, alpha = 1, fill.r, fill.g, fill.b, fill.a
+          end
           press_in = motion.spring_interactive
           release = motion.spring_snappy
           x1, y1, x2, y2 = motion.ease_out.control_points
           LibSwiftKitControlShapes.apsk_effect_lit_button_attach(layer,
-            fill ? 1 : 0, fill.try(&.r) || 0.0, fill.try(&.g) || 0.0, fill.try(&.b) || 0.0, fill.try(&.a) || 1.0,
+            has_color, red, green, blue, alpha,
             corner_radius,
             press_in.response_seconds, press_in.damping_fraction,
             release.response_seconds, release.damping_fraction,

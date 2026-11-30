@@ -174,7 +174,7 @@ module WebLatencyProbe
             first_frame << press_shows_in_first_frame?(target)
             errors << duration_error(durations_for(target, ["width", "height"]), interactive)
             sleep(260.milliseconds)
-            checks["pressed_thumb_is_28_and_visible"] = evaluate_bool(<<-JS)
+            checks["knob_visible_pressed"] = evaluate_bool(<<-JS)
               (() => { const s = getComputedStyle(document.querySelector("#expressive-off input"), "::before");
                 return s.width === "28px" && Number(s.opacity) === 1 && s.visibility !== "hidden"; })()
               JS
