@@ -21,6 +21,22 @@ require "../../src/ui"
     def self.class_name(native : UI::NativeView) : String
       String.new(LibOverlaysSpecRuntime.object_getClassName(native.handle.ptr!))
     end
+
+    def self.sel(name : String) : Void*
+      UI::AppKit::LibObjCBridge.sel_registerName(name)
+    end
+
+    # The rendered view's `isHidden`.
+    def self.hidden?(native : UI::NativeView) : Bool
+      UI::AppKit::LibObjCBridge.objc_send_ret_bool(native.handle.ptr!, sel("isHidden")) != 0
+    end
+
+    # The rendered view's `accessibilityLabel`, or nil.
+    def self.accessibility_label(native : UI::NativeView) : String?
+      label = UI::AppKit::LibObjCBridge.objc_send(native.handle.ptr!, sel("accessibilityLabel"))
+      return nil if label.null?
+      String.new(UI::AppKit::LibObjCBridge.objc_send(label, sel("UTF8String")).as(UInt8*))
+    end
   end
 
   describe "UI::Accordion on AppKit (C6a)" do
@@ -67,6 +83,30 @@ require "../../src/ui"
     it "renders the share button as the Swift share button" do
       native = UI::AppKit::Renderer.new.render(UI::ShareButton.new("https://example.com"))
       OverlaysSpec.class_name(native).should contain("APSKAppKitShareButton")
+    end
+
+    it "gives the share button and the toast the view's accessibility label and hidden" do
+      share = UI::ShareButton.new("https://example.com/invoices/2041", title: "Invoice 2041")
+      share.accessibility_label = "Share invoice 2041"
+      share.hidden = true
+      shown_share = UI::ShareButton.new("https://example.com")
+      shown_share.accessibility_label = "Share the report"
+      toast = UI::Snackbar.new("Draft saved", "Undo")
+      toast.accessibility_label = "Draft saved, undo available"
+      toast.hidden = true
+      toast.is_presented = true
+
+      renderer = UI::AppKit::Renderer.new
+      rendered_share = renderer.render(share)
+      rendered_shown_share = renderer.render(shown_share)
+      rendered_toast = renderer.render(toast)
+
+      OverlaysSpec.accessibility_label(rendered_share).should eq("Share invoice 2041")
+      OverlaysSpec.hidden?(rendered_share).should be_true
+      OverlaysSpec.accessibility_label(rendered_shown_share).should eq("Share the report")
+      OverlaysSpec.hidden?(rendered_shown_share).should be_false
+      OverlaysSpec.accessibility_label(rendered_toast).should eq("Draft saved, undo available")
+      OverlaysSpec.hidden?(rendered_toast).should be_true
     end
 
     it "renders a popover with a trigger label as the trigger button" do
