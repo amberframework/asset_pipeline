@@ -82,12 +82,18 @@ not change, so the runtime's timers read the same values either way. A
 spinner keeps turning, because it carries meaning; a shimmer or a pulse
 stops (each effect states its own form).
 
-The utility CSS base layer (`Components::CSS::Engine::Generator`) keeps its
-WCAG kill switch, which stops every transition and animation under Reduce
-Motion, but leaves out controls (`data-ap-control`), effects
-(`data-ap-effect`), everything inside them and their `::before` and `::after`.
-Those own a reduced-motion form and take the 100 ms cross-fade from the
-tokens above.
+The utility CSS base layer (`Components::CSS::Engine::Generator`) applies the
+same rule to every page. Under Reduce Motion it stops every transition and
+animation, except on owners of a reduced-motion form: controls
+(`data-ap-control`) and what is inside them, effect elements
+(`data-ap-effect`) and drawing icons (`data-ap-icon-draw`). On those, every
+transition and animation runs once, in `--ap-motion-duration-reduced-motion`
+(100 ms). Motion that carries meaning keeps running: a busy control
+(`data-ap-state="busy"`, its spinner) and any element marked
+`data-ap-reduced-motion="continue"`, which the effect seam writes when every
+effect on a view is `ReducedMotionForm::Continue`. The base layer shortens
+motion; it cannot turn a move into a fade, so an owner whose change is a move
+switches to opacity in its own Reduce Motion block.
 
 ### Compatibility
 

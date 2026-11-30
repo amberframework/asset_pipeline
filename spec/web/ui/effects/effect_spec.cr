@@ -52,6 +52,25 @@ module EffectSpecSupport
     end
   end
 
+  struct TurningSpinner < UI::Effect
+    runs_on :render_server
+
+    def web_attributes : UI::Effect::WebAttributes
+      UI::Effect::WebAttributes.new("turning-spinner")
+    end
+
+    def attach_native(layer : Void*) : Nil
+    end
+
+    def reduced_motion_form : UI::Effect::ReducedMotionForm
+      UI::Effect::ReducedMotionForm::Continue
+    end
+
+    def linux_fallback : UI::Effect::LinuxFallback
+      UI::Effect::LinuxFallback.new(static_look: "the spinner, turning", gtk_technique: "GtkSpinner")
+    end
+  end
+
   def self.render_html(view : UI::View) : String
     UI::Web::Renderer.new.render(view)
   end
@@ -256,6 +275,20 @@ describe UI::Effect::WebHost do
       fail "#{view.class} wrote no data-ap-effect" unless html.includes?(%(data-ap-effect="glow-ring"))
       html.scan(%(data-ap-effect=")).size.should eq(1)
     end
+  end
+
+  it "marks an element whose effects all keep running under Reduce Motion" do
+    spinner = UI::Label.new("Saving").with_effect(EffectSpecSupport::TurningSpinner.new)
+    EffectSpecSupport.render_html(spinner).should contain(%(data-ap-reduced-motion="continue"))
+  end
+
+  it "leaves the mark off when any effect stops or cross-fades under Reduce Motion" do
+    mixed = UI::Label.new("Saving")
+      .with_effect(EffectSpecSupport::TurningSpinner.new)
+      .with_effect(EffectSpecSupport::GlowRing.new)
+    EffectSpecSupport.render_html(mixed).should_not contain("data-ap-reduced-motion")
+    tinted = UI::VStack.new.with_effect(EffectSpecSupport::ScrollTint.new)
+    EffectSpecSupport.render_html(tinted).should_not contain("data-ap-reduced-motion")
   end
 
   it "reaches containers as well as controls" do

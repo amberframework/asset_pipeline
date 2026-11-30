@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-- **Reduce Motion keeps the 100 ms cross-fade on controls and effects.** The
-  utility CSS base layer's kill switch (`0.01ms !important` under
-  `prefers-reduced-motion: reduce`) no longer applies to `data-ap-control`
-  and `data-ap-effect` elements, their contents or their pseudo-elements, so
-  the spec's reduced-motion cross-fade (`--ap-motion-duration-reduced-motion`)
-  reaches them. Every other element still stops.
+- **Reduce Motion: owners of a reduced-motion form keep a 100 ms change.**
+  The utility CSS base layer's kill switch (`0.01ms !important` under
+  `prefers-reduced-motion: reduce`) still stops every other element. Controls
+  (`data-ap-control`) and what is inside them, effect elements
+  (`data-ap-effect`) and drawing icons (`data-ap-icon-draw`) now run each
+  transition and animation once, in `--ap-motion-duration-reduced-motion`
+  (100 ms), instead of 0.01 ms. A busy control's spinner and elements marked
+  `data-ap-reduced-motion="continue"` keep turning; `UI::Effect::WebHost`
+  writes that mark when every effect on a view is `ReducedMotionForm::Continue`.
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`

@@ -408,19 +408,32 @@ module Components
               }
             }
 
-            /* WCAG 2.2.2 / 2.3.1: Reduced Motion -- animation kill switch.
-               Controls (data-ap-control) and effects (data-ap-effect) own a
-               reduced-motion form: their motion tokens become the 100 ms
-               cross-fade (--ap-motion-duration-reduced-motion) in
-               web_tokens.css, so the switch leaves them, their contents and
-               their pseudo-elements to it. Everything else stops. */
+            /* WCAG 2.2.2 / 2.3.3: Reduced Motion (design guide, section 1.6).
+               Owners of a reduced-motion form -- controls (data-ap-control) and
+               what is inside them, effect elements (data-ap-effect), drawing icons
+               (data-ap-icon-draw) -- keep a short change: every transition and
+               animation on them runs once, in the reduced-motion duration (100 ms).
+               Motion that carries meaning keeps running: a busy control
+               (data-ap-state="busy", its spinner) and anything marked
+               data-ap-reduced-motion="continue". Everything else stops. */
             @media (prefers-reduced-motion: reduce) {
-              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *),
-              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *)::before,
-              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *)::after {
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *),
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)::before,
+              :not([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)::after {
                 animation-duration: 0.01ms !important;
                 animation-iteration-count: 1 !important;
                 transition-duration: 0.01ms !important;
+              }
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *),
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)::before,
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)::after {
+                transition-duration: var(--ap-motion-duration-reduced-motion, 100ms) !important;
+              }
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *):not([data-ap-state="busy"], [data-ap-state="busy"] *, [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *),
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *):not([data-ap-state="busy"], [data-ap-state="busy"] *, [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)::before,
+              :is([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *):not([data-ap-state="busy"], [data-ap-state="busy"] *, [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)::after {
+                animation-duration: var(--ap-motion-duration-reduced-motion, 100ms) !important;
+                animation-iteration-count: 1 !important;
               }
               * {
                 scroll-behavior: auto !important;

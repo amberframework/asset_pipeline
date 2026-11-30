@@ -431,17 +431,35 @@ describe "Phase 2: Modern Values + WCAG Accessibility Utilities" do
       output.should contain("transition-duration: 0.01ms !important;")
     end
 
-    it "leaves controls and effects to their reduced-motion cross-fade" do
+    it "stops ordinary elements and holds owners of a reduced-motion form to 100 ms, once" do
       config = Components::CSS::Config.new
-      generator = Components::CSS::Engine::Generator.new(config)
-      output = generator.generate
-      owners = "[data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-effect] *"
+      output = Components::CSS::Engine::Generator.new(config).generate
+      opening = output.index!("@media (prefers-reduced-motion: reduce)")
+      block = output[opening, output.index!("/* WCAG 1.4.1", opening) - opening]
+      owners = %([data-ap-control], [data-ap-control] *, [data-ap-effect], [data-ap-icon-draw], [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)
+      meaning = %([data-ap-state="busy"], [data-ap-state="busy"] *, [data-ap-reduced-motion="continue"], [data-ap-reduced-motion="continue"] *)
 
-      reduced = output[output.index!("@media (prefers-reduced-motion: reduce)")..]
-      reduced.should contain(":not(#{owners}),\n")
-      reduced.should contain(":not(#{owners})::before")
-      reduced.should contain(":not(#{owners})::after")
-      reduced.should_not match(/^\s*\*,\s*$/m)
+      # Everything outside the owners stops.
+      stop_rule = block[block.index!(":not(#{owners}),")...block.index!(":is(#{owners}),")]
+      stop_rule.should contain(":not(#{owners})::before")
+      stop_rule.should contain(":not(#{owners})::after")
+      stop_rule.should contain("transition-duration: 0.01ms !important;")
+      stop_rule.should contain("animation-iteration-count: 1 !important;")
+
+      # Owners keep a short change: transitions in the reduced-motion duration.
+      transition_rule = block[block.index!(":is(#{owners}),")...block.index!(":is(#{owners}):not(#{meaning}),")]
+      transition_rule.should contain(":is(#{owners})::after")
+      transition_rule.should contain("transition-duration: var(--ap-motion-duration-reduced-motion, 100ms) !important;")
+
+      # Owner animations run once, in that duration, except motion that
+      # carries meaning (a busy control's spinner, a "continue" mark).
+      animation_rule = block[block.index!(":is(#{owners}):not(#{meaning}),")...block.index!("* {")]
+      animation_rule.should contain(":is(#{owners}):not(#{meaning})::before")
+      animation_rule.should contain("animation-duration: var(--ap-motion-duration-reduced-motion, 100ms) !important;")
+      animation_rule.should contain("animation-iteration-count: 1 !important;")
+
+      # Smooth scrolling stops everywhere.
+      block[block.index!("* {")..].should contain("scroll-behavior: auto !important;")
     end
 
     it "includes forced-colors focus ring in base layer" do
