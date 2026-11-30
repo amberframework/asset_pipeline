@@ -114,9 +114,9 @@ module ValueMotionSceneCapture
     LibEffectsCapture.capture_pump(0.6)
     capture(out_dir, "value-check", "#{prefix}_reverted")
 
-    if price = find(tree, Scene::PRICE_ID)
-      price.as(UI::Label).text = "$36"
-    end
+    price = find(tree, Scene::PRICE_ID)
+    raise "the scene has no label #{Scene::PRICE_ID}" unless price.is_a?(UI::Label)
+    price.text = "$36"
     LibEffectsCapture.capture_pump(MID_MOTION)
     capture(out_dir, "value-price", "#{prefix}_roll_mid")
     LibEffectsCapture.capture_pump(SETTLED)
