@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Value roll and stroke draw (wave C3).** `UI::Effects::DigitRoll` rolls a
+  label to its new text on `spring-snappy`, matching characters from the
+  right, with `FollowChange`, `Up` or `Down` direction (survey rows 09 and
+  32, the rolling price). `UI::Stepper` rolls its value the same way
+  (`roll_direction`), as an `NSStepper` with a rolling field on macOS that a
+  patch keeps, SwiftUI's numeric text transition on iOS, and a minus, value,
+  plus group on the web. A checkbox's mark draws itself (row 51): in on
+  `spring-smooth` within the 240 ms success window, out over the 420 ms
+  revert window when its action fails; on macOS the `ToggleStyle::Checkbox`
+  toggle is an `NSButton` with drawn box and mark layers. Swift gains
+  `APSKStrokeDraw` with `APSKStrokeDrawTiming` (`.spring`, `.springCurve`,
+  `.curve`), and `APSKIconLayer.drawIn` takes a spring (F3 review N4). The
+  web side is in `ap-controls.js` and the new `public/css/ap-controls.css`.
+  Catalog pages: `docs/web-design-system/catalog/effects/`; the web latency
+  lane gates each page. See `docs/web-design-system/value-motion.md`.
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`

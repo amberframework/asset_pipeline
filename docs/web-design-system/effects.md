@@ -87,3 +87,7 @@ with `UI::Effect::LibSwiftKitEffects.apsk_effect_probe_attach(layer, name)`
 and read it back with `apsk_effect_count` and `apsk_effect_is_attached`
 (`spec/native_macos/effect_seam_spec.cr`). The tap-latency lane can use it to
 measure the seam's own cost.
+
+## Effects built on the seam
+
+- Value roll and stroke draw (digit roll, stepper roll, drawn check mark): [value-motion.md](value-motion.md).
