@@ -170,7 +170,9 @@ final class APSKWrappingLabelField: NSTextField {
         let oneLine = measuredOneLine()
         let width = bounds.width
         var size = oneLine
-        if !textChangedSinceLayout, width > 0, width < oneLine.width - 0.5 {
+        // New text not yet measured is answered on one line, as AppKit does,
+        // until layout gives it a width.
+        if !textChangedSinceLayout, !textNeedsMeasuring, width > 0, width < oneLine.width - 0.5 {
             size.height = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: CGFloat.greatestFiniteMagnitude)).height
         }
         return NSSize(width: ceil(oneLine.width - insets.left - insets.right), height: ceil(size.height - insets.top - insets.bottom))
