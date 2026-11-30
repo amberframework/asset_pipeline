@@ -40,7 +40,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
 | `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
-| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2 s |
+| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 | `quick` | the button's `action:` ends 90 ms after touch-up, 10 ms into busy, so busy holds for `hold-busy-min` (300 ms); the button carries the lane's seam probe effect (draws nothing), so the probe sees each state it receives; 30 taps every 700 ms |
 | `press_120` | `press` on the 120-row screen; `reference_only`: it runs only when an effect used in lists is built on it |
@@ -143,27 +143,29 @@ every frame is read. Its length is AppKit's, near 290 ms on macOS 26,
 whatever an animation context asks for; the 200 ms floor catches a knob that
 jumps.
 
-The row taps every 2.5 s, so each click lands about 1.65 s after the previous
+The row taps every 2.5 s, so each click lands 1.65 to 1.8 s after the previous
 action's work ended. On macOS 26 an `NSSwitch` keeps its motion running for
 about 1.2 s after each state change: the main run loop turns every frame until
 then, though the knob looks still after about 0.37 s. While that motion runs,
 AppKit's update cycle holds a click that is already in the app's event queue
-until the next frame deadline (its scheduler, `modeScheduling` in AppKit,
+until the next frame deadline (its scheduler, `_modeScheduling` in AppKit,
 waits for the display's submission deadline while an update is pending), so
 the click waits 0 to 17 ms with the main thread idle.
 
 At 2 s apart, the clicks landed 1.15 to 1.3 s after the work, on the edge of
-that motion. On identical code the row's input-queue p50 was 0.35 to 1.6 ms in
-some runs and 4.5 to 12.7 ms in others: every click posted later than about
-1.24 s after the work was fast, and most posted earlier waited for a frame.
-Runs started over ssh never showed it; runs under the lane's launchd agent, in
-the logged-in session, showed it in about half of them. Turning the update
-cycle off (`NSApplicationUpdateCycleEnabled`) removed the wait but made the
-switch's own flip reach the pixels 7 to 19 ms later (p50), so the row moves
-its taps clear of the motion instead. A click during a switch's
-motion still waits for the next frame; that is AppKit's behavior on macOS 26,
-measured in the view-layer report's phase 3 lane investigation
-(toggle_failure-fix).
+that motion. On identical code the row's input-queue p50 ranged from 0.35 to
+12.7 ms between runs, most of them under 1.6 ms or above 4.5 ms: every click
+posted later than about 1.24 s after the work was fast, and most posted
+earlier waited for a frame. Runs started over ssh never showed it; runs under
+the lane's launchd agent, in the logged-in session, showed it in about half of
+them. Turning the update cycle off (`NSApplicationUpdateCycleEnabled`) removed
+the wait but made the switch's own flip reach the pixels 7 to 19 ms later
+(p50), so the row moves its taps clear of the motion instead. A click during a
+switch's motion still waits for the next frame; that is AppKit's behavior on
+macOS 26. A user feels it as a later pressed look: in the slow runs the
+switch's pressed look reached the screen at p50 76 to 79 ms, against 60 ms in
+fast runs. No row gates a second click inside that 1.2 s window today. The
+traces are in PR #67.
 
 ## Gates and known failures
 

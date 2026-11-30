@@ -6,7 +6,7 @@
   apart its clicks landed on the edge of the macOS 26 `NSSwitch` motion
   (about 1.2 s after each state change), during which AppKit's update cycle
   holds a queued click until the next frame. The row's input-queue gates
-  split between runs on identical code (p50 0.35 to 1.6 ms or 4.5 to
+  split between runs on identical code (p50 0.35 to
   12.7 ms); with the taps clear of the motion they measure the same every
   run. No limit or baseline changed.
 - **Effects follow their control's state, and every effect gets a lane row

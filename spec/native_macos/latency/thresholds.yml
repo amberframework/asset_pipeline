@@ -319,14 +319,14 @@ rows:
   toggle_failure:
     description: "A switch whose action fails after 600 ms slides back and takes the error color"
     probe: { scenario: toggle_failure, rows: 40, taps: 10, interval_ms: 2500 }
-    # Taps 2.5 s apart, so each click lands about 1.65 s after the previous
+    # Taps 2.5 s apart, so each click lands 1.65 to 1.8 s after the previous
     # action's work ended. On macOS 26 an NSSwitch keeps its motion running
     # for about 1.2 s after each state change (the main run loop turns every
     # frame until then; the knob looks still after about 0.37 s), and while
     # it runs AppKit's update cycle holds a queued click until the next frame.
     # At 2 s apart the clicks landed 1.15 to 1.3 s after the work, on the edge
     # of that motion, and the input-queue gates split between runs (p50 0.35
-    # to 1.6 ms or 4.5 to 12.7 ms). README, "The revert after a failed action".
+    # to 12.7 ms, mostly under 1.6 ms or above 4.5 ms). README, "The revert after a failed action".
     # The error color shows 35 ms after the work at p95, and the knob slides
     # back over 265 ms or more. The knob leaves its place 118 ms after the work at
     # p95: AppKit's switch motion starts slowly, so it moves too little to read
