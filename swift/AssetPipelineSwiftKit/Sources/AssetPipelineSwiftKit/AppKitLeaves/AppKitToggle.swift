@@ -126,6 +126,8 @@ final class APSKAppKitSwitchErrorPart: NSView {
 /// An `NSSwitch` with its error mark: the track tint under the switch and
 /// the ring around it. The well is the switch's frame grown by the ring
 /// (`markOutset` on each side), so the toggle's layout does not change.
+/// The mark is made the first time it shows: a switch whose action never
+/// fails mounts the switch alone (C6a-evidence/mount-cost).
 final class APSKAppKitSwitchWell: NSView {
     /// The ring's 1-point gap from the track plus its width.
     static let markOutset: CGFloat = 1 + APSKAppKitSwitchErrorPart.ringWidth
@@ -136,17 +138,34 @@ final class APSKAppKitSwitchWell: NSView {
     static let errorFadeOut = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
 
     let toggle: NSSwitch
-    let trackTint = APSKAppKitSwitchErrorPart(.trackTint)
-    let ring = APSKAppKitSwitchErrorPart(.ring)
+    /// The track tint under the switch and the ring around it; nil until
+    /// the mark first shows.
+    private(set) var errorMark: (trackTint: APSKAppKitSwitchErrorPart, ring: APSKAppKitSwitchErrorPart)?
     private(set) var showsError = false
 
     init(_ toggle: NSSwitch) {
         self.toggle = toggle
         super.init(frame: .zero)
-        addSubview(trackTint)
         addSubview(toggle)
-        addSubview(ring)
         setAccessibilityElement(false)
+    }
+
+    /// The error mark, made and added (tint below the switch, ring above
+    /// it) on first use, drawn clear.
+    private func madeErrorMark() -> (trackTint: APSKAppKitSwitchErrorPart, ring: APSKAppKitSwitchErrorPart) {
+        if let errorMark { return errorMark }
+        let mark = (trackTint: APSKAppKitSwitchErrorPart(.trackTint), ring: APSKAppKitSwitchErrorPart(.ring))
+        addSubview(mark.trackTint, positioned: .below, relativeTo: toggle)
+        addSubview(mark.ring, positioned: .above, relativeTo: toggle)
+        errorMark = mark
+        placeErrorMark()
+        return mark
+    }
+
+    private func placeErrorMark() {
+        guard let errorMark else { return }
+        errorMark.trackTint.frame = bounds.insetBy(dx: Self.markOutset, dy: Self.markOutset)
+        errorMark.ring.frame = bounds
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -155,10 +174,8 @@ final class APSKAppKitSwitchWell: NSView {
 
     override func layout() {
         super.layout()
-        let track = bounds.insetBy(dx: Self.markOutset, dy: Self.markOutset)
-        trackTint.frame = track
-        toggle.frame = track
-        ring.frame = bounds
+        toggle.frame = bounds.insetBy(dx: Self.markOutset, dy: Self.markOutset)
+        placeErrorMark()
     }
 
     /// Fades the error mark in or out; outside a window it is set at once.
@@ -166,16 +183,17 @@ final class APSKAppKitSwitchWell: NSView {
         guard shows != showsError else { return }
         showsError = shows
         let alpha: CGFloat = shows ? 1 : 0
+        let mark = madeErrorMark()
         guard window != nil else {
-            trackTint.alphaValue = alpha
-            ring.alphaValue = alpha
+            mark.trackTint.alphaValue = alpha
+            mark.ring.alphaValue = alpha
             return
         }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.errorFadeSeconds
             context.timingFunction = shows ? Self.errorFadeIn : Self.errorFadeOut
-            trackTint.animator().alphaValue = alpha
-            ring.animator().alphaValue = alpha
+            mark.trackTint.animator().alphaValue = alpha
+            mark.ring.animator().alphaValue = alpha
         }
     }
 }
@@ -226,14 +244,22 @@ final class APSKAppKitToggleView: NSView {
             addSubview(field)
         }
         addSubview(well ?? control)
-        addSubview(look.spinner)
-        addSubview(look.errorLine)
         setAccessibilityElement(false)
+        look.onPartsMade = { [weak self] in self?.addPhaseParts() }
+        if look.hasParts { addPhaseParts() }
         look.onChange = { [weak self] in self?.showPhase() }
         showValue()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The spinner beside the control and the error line under it, added
+    /// when the look makes them.
+    private func addPhaseParts() {
+        addSubview(look.spinner)
+        addSubview(look.errorLine)
+        needsLayout = true
+    }
 
     override var isFlipped: Bool { true }
 
@@ -259,7 +285,7 @@ final class APSKAppKitToggleView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let row = rowSize
-        guard !look.errorLine.isHidden else { return row }
+        guard look.hasParts, !look.errorLine.isHidden else { return row }
         let error = look.errorLine.intrinsicContentSize
         return NSSize(width: max(row.width, error.width), height: row.height + 4 + error.height)
     }
@@ -280,6 +306,7 @@ final class APSKAppKitToggleView: NSView {
         } else {
             control.frame = controlFrame
         }
+        guard look.hasParts else { return }
         x += controlSize.width + APSKAppKitToggleMetrics.spinnerSpacing
         let slot = APSKAppKitToggleMetrics.spinnerSlot
         look.spinner.frame = NSRect(x: x, y: (row.height - slot) / 2, width: slot, height: slot)

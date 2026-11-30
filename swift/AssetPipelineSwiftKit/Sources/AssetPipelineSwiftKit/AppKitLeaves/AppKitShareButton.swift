@@ -6,10 +6,39 @@
 // `hold-success`, then rest; dismissing the picker returns it to rest with
 // no error look. The icon is the button's image (drawn from the icon set's
 // paths), placed before the title by AppKit.
+//
+// Mount cost: on macOS 26 an `NSButton` with an image measures itself
+// through its SwiftUI bezel each time Auto Layout asks, about 1 ms. The
+// button's intrinsic size is instead the bezel and icon measured once
+// (`APSKShareButtonMetrics`) plus the title's text width, as the plain
+// AppKit button does, and each appearance draws the icon image once
+// (C6a-evidence/mount-cost).
 
 #if os(macOS)
 import AppKit
 import Foundation
+
+/// The share button's bezel and icon size, measured once: a stock push
+/// button with the icon's image less its title's text width.
+enum APSKShareButtonMetrics {
+    private static var chromeByFont: [NSFont: NSSize] = [:]
+
+    static func chrome(font: NSFont) -> NSSize {
+        if let size = chromeByFont[font] { return size }
+        let probe = NSButton(frame: .zero)
+        probe.bezelStyle = .push
+        probe.font = font
+        probe.imagePosition = .imageLeading
+        probe.imageHugsTitle = true
+        let side = APSKAppKitShareButton.iconSize
+        probe.image = NSImage(size: NSSize(width: side, height: side))
+        probe.title = "Xy"
+        let full = probe.intrinsicContentSize
+        let size = NSSize(width: full.width - APSKAppKitButtonMetrics.textWidth("Xy", font: font), height: full.height)
+        chromeByFont[font] = size
+        return size
+    }
+}
 
 final class APSKAppKitShareButton: NSButton, NSSharingServicePickerDelegate {
     static let iconSize: CGFloat = 15
@@ -58,19 +87,47 @@ final class APSKAppKitShareButton: NSButton, NSSharingServicePickerDelegate {
         applyLook()
     }
 
+    override var intrinsicContentSize: NSSize {
+        guard let font else { return super.intrinsicContentSize }
+        let chrome = APSKShareButtonMetrics.chrome(font: font)
+        return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(title, font: font), height: chrome.height)
+    }
+
     /// The icon image in this appearance's label and accent colors, and the
-    /// title for the phase.
+    /// title for the phase. Each is set only when it changed, since every
+    /// set makes AppKit measure and draw the button again.
     private func applyLook() {
+        var icon: NSImage?
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            image = APSKAppKitShareButton.iconImage(tint: NSColor.labelColor.cgColor,
-                                                    accent: NSColor.controlAccentColor.cgColor)
+            icon = APSKAppKitShareButton.iconImage(tint: NSColor.labelColor.cgColor,
+                                                   accent: NSColor.controlAccentColor.cgColor)
         }
-        title = phase == .shared ? sharedLabel : restLabel
+        if let icon, icon !== image { image = icon }
+        let next = phase == .shared ? sharedLabel : restLabel
+        if title != next {
+            title = next
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    /// One icon image per pair of colors, shared by every share button (an
+    /// image draws its paths once, then shows its cached bitmap).
+    private static var iconImageByColors: [String: NSImage] = [:]
+
+    static func iconImage(tint: CGColor, accent: CGColor) -> NSImage {
+        let key = [tint, accent].map { color in
+            let space = color.colorSpace?.name.map { $0 as String } ?? ""
+            return space + ":" + (color.components ?? []).map { String(format: "%.4f", Double($0)) }.joined(separator: ",")
+        }.joined(separator: "|")
+        if let image = iconImageByColors[key] { return image }
+        let image = drawIconImage(tint: tint, accent: accent)
+        iconImageByColors[key] = image
+        return image
     }
 
     /// The `share` icon as an image: each element's path from the icon set,
     /// stroked and filled as `APSKIconLayer` paints its role.
-    static func iconImage(tint: CGColor, accent: CGColor) -> NSImage {
+    private static func drawIconImage(tint: CGColor, accent: CGColor) -> NSImage {
         let side = iconSize
         let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }

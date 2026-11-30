@@ -436,6 +436,41 @@ final class OverlaysTests: XCTestCase {
         XCTAssertEqual(phases, [.busy, .rest, .shared, .rest])
     }
 
+    /// The share button answers its size without asking its SwiftUI bezel,
+    /// and the answer is AppKit's own for the same image and title.
+    func testShareButtonSizeMatchesAppKitAndItsIconIsDrawnOnce() {
+        let button = APSKAppKitShareButton(label: "Share", sharedLabel: "Shared to Mail", items: [URL(string: "https://example.com")!])
+        let other = APSKAppKitShareButton(label: "Send", sharedLabel: "Sent", items: [URL(string: "https://example.com")!])
+        XCTAssertTrue(button.image === other.image, "one icon image for every share button in an appearance")
+        for title in ["Share", "Shared to Mail", "W", "A much longer share label"] {
+            let stock = NSButton(frame: .zero)
+            stock.bezelStyle = .push
+            stock.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            stock.imagePosition = .imageLeading
+            stock.imageHugsTitle = true
+            stock.image = button.image
+            stock.title = title
+            button.title = title
+            XCTAssertEqual(button.intrinsicContentSize, stock.intrinsicContentSize, "title \(title)")
+        }
+    }
+
+    /// The toast's action button is the same borderless semibold button it
+    /// was, built without sizing a bordered push button first.
+    func testToastActionButtonIsBorderlessSemiboldAtAppKitsSize() throws {
+        let toast = APSKAppKitToastView(message: "Draft saved", actionLabel: "Undo", closeLabel: "Close", dismissAfter: 0,
+                                        pausesOnHover: false, closeToken: 0, actionToken: 0, dismissToken: 0)
+        let action = try XCTUnwrap(toast.actionButton)
+        XCTAssertFalse(action.isBordered)
+        XCTAssertEqual(action.title, "Undo")
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        XCTAssertEqual(action.font, font)
+        let stock = NSButton(title: "Undo", target: nil, action: nil)
+        stock.isBordered = false
+        stock.font = font
+        XCTAssertEqual(action.intrinsicContentSize, stock.intrinsicContentSize)
+    }
+
     func testShareItemsCarryTheTitle() throws {
         let titled = apskShareItems(address: "https://example.com/invoices/2041", title: "Invoice 2041", text: "Due Friday")
         XCTAssertEqual(titled.count, 2)

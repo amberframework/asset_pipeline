@@ -84,11 +84,23 @@ final class APSKAppKitErrorLine: NSView {
 }
 
 /// Draws one control's action phase. The owner (button or toggle view)
-/// supplies the views and reacts to `onChange` to lay itself out again.
+/// adds the parts to its view in `onPartsMade` and reacts to `onChange` to
+/// lay itself out again.
+///
+/// Mount cost: the spinner, check mark, progress bar and error line show
+/// only once the control runs actions or leaves idle, so they are made then
+/// (`hasParts`), not at mount. A control with no action never makes them:
+/// they were most of each button's build, and without them the lane's
+/// 40-row screen mounts about 30% faster (C6a-evidence/mount-cost).
 final class APSKAppKitActionLook {
     let actionPhase: APSKActionPhaseState
+    /// Whether the parts below exist. Read it before touching them: each
+    /// is made on first use.
+    private(set) var hasParts = false
+    /// Called once, when the parts are made: the owner adds them to its view.
+    var onPartsMade: () -> Void = {}
     /// The spinner shown while busy (owned by the control's view).
-    let spinner: NSProgressIndicator = {
+    private(set) lazy var spinner: NSProgressIndicator = {
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -97,7 +109,7 @@ final class APSKAppKitActionLook {
         return spinner
     }()
     /// The check mark shown on success.
-    let checkMark: NSImageView = {
+    private(set) lazy var checkMark: NSImageView = {
         let view = NSImageView()
         let configuration = NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .semibold)
         view.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
@@ -109,7 +121,7 @@ final class APSKAppKitActionLook {
         return view
     }()
     /// The progress bar along the control's bottom edge.
-    let progressBar: NSProgressIndicator = {
+    private(set) lazy var progressBar: NSProgressIndicator = {
         let bar = NSProgressIndicator()
         bar.style = .bar
         bar.controlSize = .mini
@@ -120,7 +132,7 @@ final class APSKAppKitActionLook {
         bar.setAccessibilityLabel("Progress")
         return bar
     }()
-    let errorLine = APSKAppKitErrorLine()
+    private(set) lazy var errorLine = APSKAppKitErrorLine()
 
     private(set) var phase: APSKActionPhaseKind = .idle
     private(set) var message: String? = nil
@@ -157,7 +169,21 @@ final class APSKAppKitActionLook {
     var coversTitle: Bool { phase == .busy || phase == .success }
     var showsError: Bool { phase == .error && message != nil }
 
+    /// Whether anything the parts draw can show: the control runs actions,
+    /// or a phase, message or progress arrived.
+    private var needsParts: Bool {
+        runsActions || phase != .idle || message != nil || progress != nil
+    }
+
     private func apply() {
+        if !hasParts {
+            guard needsParts else {
+                onChange()
+                return
+            }
+            hasParts = true
+            onPartsMade()
+        }
         if isBusy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         checkMark.isHidden = phase != .success
         if isBusy, let fraction = progress {

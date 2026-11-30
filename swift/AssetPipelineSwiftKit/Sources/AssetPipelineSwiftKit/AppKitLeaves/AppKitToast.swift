@@ -148,7 +148,7 @@ final class APSKAppKitToastView: NSView {
     init(message: String, actionLabel: String?, closeLabel: String?, dismissAfter: TimeInterval,
          pausesOnHover: Bool, closeToken: UInt64, actionToken: UInt64, dismissToken: UInt64) {
         messageField = NSTextField(labelWithString: message)
-        actionButton = actionLabel.map { APSKFocusReportingButton(title: $0, target: nil, action: nil) }
+        actionButton = actionLabel.map(APSKAppKitToastView.makeActionButton)
         closeButton = closeLabel.map { APSKToastCloseButton(label: $0) }
         self.closeToken = closeToken
         self.actionToken = actionToken
@@ -162,8 +162,6 @@ final class APSKAppKitToastView: NSView {
         messageField.translatesAutoresizingMaskIntoConstraints = true
         addSubview(messageField)
         if let actionButton {
-            actionButton.isBordered = false
-            actionButton.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
             actionButton.target = self
             actionButton.action = #selector(actionClicked)
             actionButton.onFocusChange = { [weak self] inside in self?.focus.keyboardFocusMoved(inside: inside) }
@@ -195,6 +193,19 @@ final class APSKAppKitToastView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The action button: borderless, its title in the semibold system font.
+    /// Built with `init(frame:)` and made borderless before it gets a title:
+    /// `init(title:target:action:)` sizes a bordered push button first,
+    /// which on macOS 26 asks the SwiftUI bezel (about 1 ms per toast, most
+    /// of the toast's build; C6a-evidence/mount-cost).
+    private static func makeActionButton(_ title: String) -> APSKFocusReportingButton {
+        let button = APSKFocusReportingButton(frame: .zero)
+        button.isBordered = false
+        button.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        button.title = title
+        return button
+    }
 
     override var isFlipped: Bool { true }
 
