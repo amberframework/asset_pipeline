@@ -183,7 +183,7 @@ module ValueMotionCatalog
         ],
         list_of_timing_rows: [
           TimingRow.new("Draw in", "spring-smooth in duration-base", "the spring's curve (settled at #{smooth.settle_ms} ms) fitted into the #{ms(motion.duration_base)} success window"),
-          TimingRow.new("Undraw after a failure", "spring-smooth in duration-slow", "the same curve over the #{ms(motion.duration_slow)} revert window (at least 300 ms)"),
+          TimingRow.new("Undraw after a failure", "ease-out over duration-slow", "#{ms(motion.duration_slow)}, still moving at 300 ms (90 % of the way at 311 ms)"),
           TimingRow.new("Box fill and border", "duration-fast, ease-out", ms(motion.duration_fast)),
           TimingRow.new("Press", "spring-interactive", "scale to 0.95, color in the first frame"),
         ],
@@ -219,6 +219,8 @@ module ValueMotionCatalog
       // The "Share with the team" box runs an action that fails, as the web
       // runtime does it: pending, busy at 80 ms, then the old value back
       // with the error state (the mark undraws over the revert window).
+      // `data-fail-after` on the input sets when it fails (700 ms here; the
+      // latency lane fails it 40 ms in, while the mark is still drawing).
       const box = document.querySelector("#check-share input");
       const message = document.getElementById("check-share-message");
       box.addEventListener("change", () => {
@@ -231,7 +233,7 @@ module ValueMotionCatalog
           box.checked = false;
           box.setAttribute("data-ap-state", "error");
           message.hidden = false;
-        }, 700);
+        }, Number(box.dataset.failAfter || 700));
       });
     </script>
     JS

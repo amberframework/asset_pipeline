@@ -30,6 +30,8 @@ module WebLatencyProbe
 
   class LaneResult
     property value_motion : Hash(String, ValueMotionPageResult) = {} of String => ValueMotionPageResult
+    # The raw revert readings, so a crossed gate shows what it measured.
+    property value_motion_readings : Hash(String, PageValues::RevertReading) = {} of String => PageValues::RevertReading
   end
 
   module PageValues
@@ -44,6 +46,20 @@ module WebLatencyProbe
       getter from_transform : String = ""
       getter to_transform : String = ""
       getter has_opacity : Bool = false
+    end
+
+    # The drawn check mark's revert, read while it runs: its length, and
+    # how far it has gone 300 ms in (the page seeks the animation there and
+    # back).
+    struct RevertReading
+      include JSON::Serializable
+
+      @[JSON::Field(key: "is_running")]
+      getter? running : Bool = false
+      getter duration_ms : Float64 = -1.0
+      # How far the undraw has gone 300 ms in, from 0 (where it started) to
+      # 1 (gone).
+      getter travel_at_300 : Float64 = -1.0
     end
 
     # A transition the page timed from transitionrun to transitionend.
@@ -85,7 +101,10 @@ module WebLatencyProbe
           const lane = globalThis.__valueLane = { loaf: 0, transitions: [] };
           new PerformanceObserver((list) => { lane.loaf += list.getEntries().length; }).observe({ type: "long-animation-frame" });
           const started = new Map();
-          document.addEventListener("transitionrun", (e) => { if (e.target.closest("[data-ap-checkbox-box] svg")) started.set(e.target, e.timeStamp); }, true);
+          document.addEventListener("transitionrun", (e) => {
+            if (!e.target.closest("[data-ap-checkbox-box] svg")) return;
+            started.set(e.target, e.timeStamp);
+          }, true);
           document.addEventListener("transitionend", (e) => {
             if (!started.has(e.target)) return;
             lane.transitions.push({ property_name: e.propertyName, elapsed_ms: e.timeStamp - started.get(e.target) });
@@ -119,6 +138,19 @@ module WebLatencyProbe
     private def lean(transform : String) : Float64
       match = /translate\(([-0-9.]+)em/.match(transform)
       match ? match[1].to_f : 0.0
+    end
+
+    # True when every roll under *selector* shows its real text once its
+    # glyphs settle: the open slots spell what screen readers read.
+    private def rolls_show_their_text?(selector : String) : Bool
+      sleep(700.milliseconds)
+      evaluate_bool(<<-JS)
+        Array.from(document.querySelectorAll(#{selector.to_json})).every((host) => {
+          const line = host.querySelector("[data-ap-roll-line]");
+          const shown = Array.from(line.children).filter((slot) => !slot.hasAttribute("data-ap-roll-closing")).map((slot) => slot.lastElementChild ? slot.lastElementChild.textContent : "").join("");
+          return shown === host.querySelector("[data-ap-roll-text]").textContent && line.textContent === shown;
+        })
+        JS
     end
 
     private def measure_stepper_page : ValueMotionPageResult
@@ -171,6 +203,7 @@ module WebLatencyProbe
       sleep(500.milliseconds)
       cost = stop_trace
       long_frames = evaluate_as(Int32, "__valueLane.loaf")
+      checks["rapid_steps_show_the_real_value"] = rapid_steps_settle?(plus, minus)
 
       load_value_motion_page(slug, reduced_motion: true)
       reduced_token = motion_token("durationReducedMotion")
@@ -179,6 +212,39 @@ module WebLatencyProbe
       checks["reduce_motion_cross_fades_without_moving"] = !reduced.empty? && reduced.all? { |animation| animation.from_transform.empty? && animation.has_opacity && (animation.duration_ms - reduced_token).abs < 0.5 }
 
       ValueMotionPageResult.new(cost, long_frames, errors.max? || NO_MOTION_MEASURED_MS, checks)
+    end
+
+    # Steps up, down, down 60 ms apart from 9 (each change lands while the
+    # last one's slots are still closing) and checks the stepper then shows
+    # 8 and nothing else.
+    private def rapid_steps_settle?(plus : String, minus : String) : Bool
+      # 9 to 10, back to 9, then 8: the 8 lands while the 10's leading slot
+      # is still closing, which is where a roll can lose a digit.
+      [plus, minus, minus].each do |selector|
+        tap(selector)
+        sleep(60.milliseconds)
+      end
+      rolls_show_their_text?("#stepper-follow") &&
+        evaluate_bool(%(document.querySelector("#stepper-follow [data-ap-roll-text]").textContent === "8"))
+    end
+
+    # The revert animation on *input*'s mark, if one is running.
+    private def revert_reading(input : String) : PageValues::RevertReading
+      evaluate_as(PageValues::RevertReading, <<-JS)
+        (() => {
+          const path = document.querySelector(#{input.to_json}).parentElement.querySelector("svg path");
+          const undraw = path.getAnimations().find((a) => a.id === "ap-checkbox-revert" && a.playState === "running");
+          if (!undraw) return { is_running: false };
+          const now = undraw.currentTime;
+          undraw.currentTime = 300;
+          const at300 = parseFloat(getComputedStyle(path).strokeDashoffset);
+          undraw.currentTime = now;
+          const frames = undraw.effect.getKeyframes();
+          const from = parseFloat(frames[0].strokeDashoffset), to = parseFloat(frames[frames.length - 1].strokeDashoffset);
+          const travel = to === from ? 1 : (at300 - from) / (to - from);
+          return { is_running: true, duration_ms: Number(undraw.effect.getTiming().duration), travel_at_300: travel };
+        })()
+        JS
     end
 
     private def timed_transitions : Array(PageValues::TimedTransition)
@@ -205,17 +271,31 @@ module WebLatencyProbe
       checks["clearing_and_checking_draw_the_mark"] = clear_and_draw.size == 2
       clear_and_draw.each { |transition| errors << (transition.elapsed_ms - base).abs }
 
-      tap("#check-share input") # its action fails: the mark undraws over the revert window
-      sleep(1400.milliseconds)
+      share = "#check-share input"
+      # Its action fails at 700 ms, after the mark drew in: the mark undraws
+      # over the revert window.
+      tap(share)
+      sleep(760.milliseconds)
+      late = revert_reading(share)
+      sleep(800.milliseconds)
       cost = stop_trace
-      revert = timed_transitions.select(&.property_name.==("stroke-dashoffset"))
-      checks["a_failure_undraws_the_mark"] = revert.size == 2 && evaluate_bool(%(document.querySelector("#check-share input").getAttribute("data-ap-state") === "error" && !document.querySelector("#check-share input").checked))
-      if undraw = revert.last?
-        checks["the_revert_takes_at_least_300_ms"] = undraw.elapsed_ms >= 300 - interval
-        errors << (undraw.elapsed_ms - slow).abs
-      else
-        checks["the_revert_takes_at_least_300_ms"] = false
-      end
+      checks["a_failure_undraws_the_mark"] = late.running? && evaluate_bool(%(document.querySelector(#{share.to_json}).getAttribute("data-ap-state") === "error" && !document.querySelector(#{share.to_json}).checked))
+      errors << (late.duration_ms - slow).abs
+      # The spec's "done" rule: less than 90 % of the way at 300 ms, so the
+      # person still sees the mark going.
+      checks["the_revert_is_still_moving_at_300_ms"] = late.travel_at_300 < 0.9
+
+      # The same action failing 40 ms in, while the mark is still drawing
+      # in (an offline request): the revert still takes the whole window.
+      evaluate(%(document.querySelector(#{share.to_json}).dataset.failAfter = "40"))
+      tap(share)
+      sleep(100.milliseconds)
+      early = revert_reading(share)
+      sleep(600.milliseconds)
+      errors << (early.duration_ms - slow).abs
+      checks["an_early_failure_still_reverts_over_the_window"] = early.running? && early.travel_at_300 < 0.9
+      @result.value_motion_readings["late_revert"] = late
+      @result.value_motion_readings["early_revert"] = early
       long_frames = evaluate_as(Int32, "__valueLane.loaf")
 
       load_value_motion_page(slug, reduced_motion: true)
@@ -280,6 +360,7 @@ module WebLatencyProbe
       sleep(500.milliseconds)
       cost = stop_trace
       long_frames = evaluate_as(Int32, "__valueLane.loaf")
+      checks["rapid_toggles_show_the_real_prices"] = rolls_show_their_text?("[data-ap-effect=digit-roll]")
 
       load_value_motion_page(slug, reduced_motion: true)
       reduced_token = motion_token("durationReducedMotion")

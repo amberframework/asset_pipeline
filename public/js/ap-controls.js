@@ -861,7 +861,10 @@ export function rollText(el, text, { upward = null, side = 0 } = {}) {
   if (direction === "up") goesUp = true;
   if (direction === "down") goesUp = false;
 
-  const oldSlots = Array.from(state.line.children);
+  // Slots still closing from an earlier change keep closing; the new text
+  // is matched against the open slots only.
+  const closing = Array.from(state.line.children).filter((slot) => slot.hasAttribute("data-ap-roll-closing"));
+  const oldSlots = Array.from(state.line.children).filter((slot) => !slot.hasAttribute("data-ap-roll-closing"));
   const oldCharacters = Array.from(oldText);
   const newCharacters = Array.from(text);
   const offset = newCharacters.length - oldCharacters.length;
@@ -916,7 +919,7 @@ export function rollText(el, text, { upward = null, side = 0 } = {}) {
     }
   }
   // A leaving slot keeps its place on the leading side while it closes.
-  state.line.replaceChildren(...dropped, ...newSlots);
+  state.line.replaceChildren(...closing, ...dropped, ...newSlots);
   state.text = text;
   state.observer.takeRecords();
   state.writing = false;
@@ -964,9 +967,19 @@ function showStepperLimits(stepper, value) {
   const wraps = stepper.hasAttribute(`${AP_PREFIX}wraps`);
   const minimum = stepperNumber(stepper, "min", 0);
   const maximum = stepperNumber(stepper, "max", 100);
-  for (const button of stepper.querySelectorAll(`[${AP_PREFIX}step]`)) {
+  const buttons = Array.from(stepper.querySelectorAll(`[${AP_PREFIX}step]`));
+  const atLimit = new Map(buttons.map((button) => {
     const delta = Number.parseFloat(button.getAttribute(`${AP_PREFIX}step`));
-    button.disabled = !wraps && (delta < 0 ? value <= minimum : value >= maximum);
+    return [button, !wraps && (delta < 0 ? value <= minimum : value >= maximum)];
+  }));
+  // Enable first, then disable: a disabled button loses keyboard focus to
+  // the page, so focus moves to a button that stays enabled before its
+  // own button turns off (on a two-value range too).
+  for (const button of buttons) if (!atLimit.get(button)) button.disabled = false;
+  for (const button of buttons) {
+    if (!atLimit.get(button)) continue;
+    if (document.activeElement === button) buttons.find((other) => !atLimit.get(other))?.focus();
+    button.disabled = true;
   }
 }
 
@@ -977,11 +990,13 @@ export function stepStepper(stepper, direction) {
   const step = stepperNumber(stepper, "step-size", 1);
   const value = stepperNumber(stepper, "value", minimum);
   const wraps = stepper.hasAttribute(`${AP_PREFIX}wraps`);
-  let next = value + step * direction;
+  const decimals = stepperDecimals(step);
+  // Rounded to 10 places, so sums like 0.1 + 0.2 neither drift nor wrap a
+  // step early, while steps finer than the shown places still move.
+  let next = Number((value + step * direction).toFixed(Math.max(decimals, 10)));
   if (next > maximum) next = wraps ? minimum : maximum;
   if (next < minimum) next = wraps ? maximum : minimum;
   if (next === value) return;
-  const decimals = stepperDecimals(step);
   const text = decimals === 0 ? String(Math.round(next)) : next.toFixed(decimals);
   stepper.setAttribute(`${AP_PREFIX}value`, String(next));
   showStepperLimits(stepper, next);
@@ -1007,6 +1022,44 @@ document.addEventListener("click", (event) => {
 for (const stepper of document.querySelectorAll(`[${AP_PREFIX}stepper]`)) {
   showStepperLimits(stepper, stepperNumber(stepper, "value", 0));
 }
+
+// ---------------------------------------------------------------------------
+// The drawn check mark's revert
+// ---------------------------------------------------------------------------
+
+// The id of the undraw animation, which the latency lane reads.
+const CHECK_REVERT_ANIMATION_ID = "ap-checkbox-revert";
+
+// When a drawn checkbox turns to error (its action failed and its old value
+// is back), the mark goes back from wherever it is over the whole
+// `duration-slow` revert window on `ease-out`, so the person sees it go
+// (still moving at 300 ms). A CSS transition cannot promise that: one that
+// reverses a draw-in still running is shortened by the browser.
+function revertCheckMark(input) {
+  const path = input.parentElement?.querySelector("svg path");
+  if (!path || prefersReducedMotion()) return;
+  const from = getComputedStyle(path).strokeDashoffset;
+  const to = input.checked ? "0" : "1";
+  path.style.transition = "none";
+  const easing = getComputedStyle(document.documentElement).getPropertyValue("--ap-motion-ease-out").trim() || "ease-out";
+  const undraw = path.animate([{ strokeDashoffset: from }, { strokeDashoffset: to }], {
+    duration: tokenDelay(motion().durationSlow),
+    easing,
+    id: CHECK_REVERT_ANIMATION_ID,
+  });
+  const settle = () => path.style.removeProperty("transition");
+  undraw.finished.then(settle, settle);
+}
+
+new MutationObserver((records) => {
+  for (const record of records) {
+    const input = record.target;
+    if (input instanceof HTMLInputElement && input.matches(`[${AP_PREFIX}checkbox-box] > input`) &&
+        input.getAttribute("data-ap-state") === "error" && record.oldValue !== "error") {
+      revertCheckMark(input);
+    }
+  }
+}).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["data-ap-state"], attributeOldValue: true });
 
 // ---------------------------------------------------------------------------
 // Start

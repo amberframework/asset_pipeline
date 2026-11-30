@@ -383,7 +383,7 @@ module UI
 
       def visit(view : UI::Toggle)
         if view.style == UI::ToggleStyle::Checkbox
-          push_container(drawn_checkbox(view, view.label, view.is_on, view.disabled))
+          push_container(drawn_checkbox(view, view.label, view.is_on, view.disabled, view.tint_color))
           return
         end
 
@@ -435,13 +435,20 @@ module UI
       # text, so a click on the text checks the box. `ap-controls.css` draws
       # the box and the mark from the `data-ap-checkbox` attributes; the label
       # carries the 44-point touch target.
-      private def drawn_checkbox(view : UI::View, label_text : String, is_checked : Bool, is_disabled : Bool) : Components::Elements::Label
+      private def drawn_checkbox(view : UI::View, label_text : String, is_checked : Bool, is_disabled : Bool,
+                                 tint : UI::Color? = nil) : Components::Elements::Label
         el = Components::Elements::Label.new
         el.set_attribute("data-ap-checkbox", "")
         enforce_touch_target(el)
 
         box = Components::Elements::Span.new
         box.set_attribute("data-ap-checkbox-box", "")
+        if tint
+          # The tint fills the checked box in place of the brand color, and
+          # a darker mix of it is the pressed shade.
+          color = "rgba(#{to_rgb_int(tint.r)}, #{to_rgb_int(tint.g)}, #{to_rgb_int(tint.b)}, #{tint.a})"
+          box.add_style("--ap-color-brand-primary: #{color}; --ap-color-brand-primary-active: color-mix(in srgb, #{color} 85%, black)")
+        end
         input = Components::Elements::Input.new
         input.set_attribute("type", "checkbox")
         input.set_attribute("data-ap-control", "checkbox")
@@ -935,7 +942,7 @@ module UI
 
         body = Components::Elements::Span.new
         body.set_attribute("data-ap-stepper-body", "")
-        body.add_child(stepper_button(-1, "Decrease", "−", view.value <= view.minimum && !view.wraps))
+        body.add_child(stepper_button(-1, view.decrement_label, "−", view.value <= view.minimum && !view.wraps))
         value_el = Components::Elements::Output.new
         value_el.set_attribute("data-ap-stepper-value", "")
         value_el.set_attribute("aria-live", "polite")
@@ -946,7 +953,7 @@ module UI
         roll.web_attributes.list_of_custom_properties.each { |custom_property| value_el.add_style(custom_property.to_css) }
         value_el << view.formatted_value
         body.add_child(value_el)
-        body.add_child(stepper_button(1, "Increase", "+", view.value >= view.maximum && !view.wraps))
+        body.add_child(stepper_button(1, view.increment_label, "+", view.value >= view.maximum && !view.wraps))
         el.add_child(body)
 
         apply_common_styles(el, view)

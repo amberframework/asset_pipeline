@@ -15,8 +15,9 @@
 //   springs.
 // * `.springCurve(spring, within:)` plays the spring's curve fitted into a
 //   fixed window, for a motion the timing table holds to a window: the check
-//   mark draws in within the 240 ms success window and undraws within the
-//   420 ms revert window. The curve is the spring's step response sampled
+//   mark draws in within the 240 ms success window. (Its undraw after a
+//   failure is `ease-out` over the 420 ms revert window, which stays visibly
+//   in motion past 300 ms.) The curve is the spring's step response sampled
 //   at the same 21 evenly spaced points as the web's `linear()` token, and
 //   the web plays that same `linear()` over the same window, so both draw
 //   the same stroke at every moment.
@@ -41,11 +42,43 @@ public enum APSKStrokeDrawTiming: Equatable {
     public static let checkMarkDrawIn = APSKStrokeDrawTiming.springCurve(
         AssetPipelineMotion.springSmooth, within: AssetPipelineMotion.durationBase)
 
-    /// The drawn check mark's undraw after a failed action: `spring-smooth`
-    /// within the `duration-slow` (420 ms) revert window, so the person sees
-    /// it go back (at least 300 ms, design guide section 2.4).
-    public static let checkMarkUndraw = APSKStrokeDrawTiming.springCurve(
-        AssetPipelineMotion.springSmooth, within: AssetPipelineMotion.durationSlow)
+    /// The drawn check mark's undraw after a failed action: `ease-out` over
+    /// the `duration-slow` (420 ms) revert window. It starts at once and is
+    /// still moving at 300 ms (90 % of the way at 311 ms), so the person sees
+    /// the value go back (design guide section 2.4). `spring-smooth` fitted
+    /// into the window would look finished by 170 ms.
+    public static let checkMarkUndraw = APSKStrokeDrawTiming.curve(
+        AssetPipelineMotion.easeOut, duration: AssetPipelineMotion.durationSlow)
+
+    /// How far the motion has gone `time` seconds after it starts, from 0
+    /// to 1 (the spring may pass 1 briefly). Specs and gates read it to
+    /// check how a motion looks at a moment, not only how long it lasts.
+    public func progress(at time: CFTimeInterval) -> Double {
+        switch self {
+        case .spring(let spring):
+            return APSKEffectSpring.position(at: time, response: spring.response, dampingFraction: spring.dampingFraction)
+        case .springCurve(let spring, let within):
+            let fraction = min(max(time / within, 0), 1)
+            return APSKEffectSpring.position(at: fraction * spring.settleDuration, response: spring.response,
+                                             dampingFraction: spring.dampingFraction)
+        case .curve(let curve, let duration):
+            return APSKStrokeDrawTiming.value(of: curve, at: min(max(time / duration, 0), 1))
+        }
+    }
+
+    /// The cubic Bézier `curve`'s output at input `x` (0 to 1), as CSS
+    /// `cubic-bezier()` computes it.
+    static func value(of curve: APSKMotionCurve, at x: Double) -> Double {
+        var low = 0.0
+        var high = 1.0
+        for _ in 0..<60 {
+            let t = (low + high) / 2
+            let curveX = 3 * (1 - t) * (1 - t) * t * curve.x1 + 3 * (1 - t) * t * t * curve.x2 + t * t * t
+            if curveX < x { low = t } else { high = t }
+        }
+        let t = (low + high) / 2
+        return 3 * (1 - t) * (1 - t) * t * curve.y1 + 3 * (1 - t) * t * t * curve.y2 + t * t * t
+    }
 
     /// How long the motion lasts on screen, in seconds.
     public var duration: CFTimeInterval {
