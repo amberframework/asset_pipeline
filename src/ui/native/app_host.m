@@ -258,36 +258,6 @@ static void ap_app_host_set_full_screen_limits(NSWindow *window) {
     [window setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
 }
 
-// AppKit's update cycle (macOS 26, on by default for apps built with the
-// macOS 26 SDK) can hold a click that has already reached the app's event
-// queue until the next display frame, while the main thread sits idle. After
-// a switch has been used, mouse-downs then waited 0 to 17 ms before AppKit
-// dispatched them, and the pressed look reached the screen a frame later
-// (the tap-latency lane's toggle_failure row; spec/native_macos/latency/
-// README.md). With the update cycle off, AppKit dispatches each event as soon
-// as the run loop reads it, as every macOS release before 26 did.
-//
-// AppKit reads NSApplicationUpdateCycleEnabled once per process, when the
-// first window is made or the cycle is first asked about, so this runs before
-// the host makes anything. An app that chose a value keeps it: one from its
-// Info.plist, from `defaults write`, or from a launch argument
-// (-NSApplicationUpdateCycleEnabled YES). Only with none of those is NO put
-// in the argument domain, which AppKit honors. AppKit then logs
-// "NSApplicationUpdateCycleEnabled=NO" once at launch.
-void ap_app_host_dispatch_input_at_once(void) {
-    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-    NSString *key = @"NSApplicationUpdateCycleEnabled";
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    BOOL app_chose = [[NSBundle mainBundle] objectForInfoDictionaryKey:key] != nil || [defaults objectForKey:key] != nil;
-    if (!app_chose) {
-        NSMutableDictionary *arguments = [[[defaults volatileDomainForName:NSArgumentDomain] mutableCopy] autorelease];
-        if (!arguments) arguments = [NSMutableDictionary dictionary];
-        [arguments setObject:@NO forKey:key];
-        [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
-    }
-    [pool drain];
-}
-
 static void ap_app_host_pin_root(NSView *root, NSView *content) {
     [root setTranslatesAutoresizingMaskIntoConstraints:NO];
     [NSLayoutConstraint activateConstraints:@[
@@ -329,7 +299,6 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     ap_app_host_system_quit = system_quit;
     ap_app_host_context = context;
 
-    ap_app_host_dispatch_input_at_once();
     NSApplication *app = [NSApplication sharedApplication];
     int stop_signals[] = {SIGTERM, SIGINT, SIGHUP};
     enum { stop_signal_count = 3 };

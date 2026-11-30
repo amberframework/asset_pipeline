@@ -100,27 +100,6 @@ helper now runs the window's display link on its own thread, so its ticks
 mark every refresh, and a frame counts as dropped when one main-thread pass
 covers a whole refresh interval.
 
-The same frame wait came back on macOS 26 from AppKit's update cycle (on by
-default for apps built with the macOS 26 SDK). After the first tap on a
-switch, it could hold each later click that was already in the app's event
-queue until the next frame while the main thread sat idle in
-`-[NSApplication run]`. On identical code the `toggle_failure` row measured
-an input-queue p50 of 0.35 to 1.6 ms in some runs and 4.5 to 12.7 ms in
-others, and in the slow runs the pressed look reached the screen about 17 ms
-later. It happened only when the lane ran under the launchd agent, never from
-an ssh session; the revert played no part, since the slow taps landed 0.9 s
-after it ended. The app host turns the update cycle off before
-`NSApplication` starts (`ap_app_host_dispatch_input_at_once` in
-`src/ui/native/app_host.m`), and the probe calls the same function, so the lane
-measures what an app built with asset_pipeline does. Each row's `stderr.txt`
-records `[probe] AppKit update cycle 0`. On the reference mini, under the
-lane's launchd agent, five sandboxed runs of the row alone measured:
-
-| AppKit update cycle | input-queue p50 per run (ms) |
-|---|---|
-| on (the macOS 26 default) | 0.88, 2.16, 7.06, 7.79, 9.70 |
-| off | 0.49, 0.48, 0.48, 0.48, 0.46 |
-
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
 the label gives about 380 such pixels on the reference mini; the spinner that
@@ -163,6 +142,28 @@ main thread, so the run loop turns every frame while the knob moves and
 every frame is read. Its length is AppKit's, near 290 ms on macOS 26,
 whatever an animation context asks for; the 200 ms floor catches a knob that
 jumps.
+
+The row taps every 2.5 s, so each click lands about 1.65 s after the previous
+action's work ended. On macOS 26 an `NSSwitch` keeps its motion running for
+about 1.2 s after each state change: the main run loop turns every frame until
+then, though the knob looks still after about 0.37 s. While that motion runs,
+AppKit's update cycle holds a click that is already in the app's event queue
+until the next frame deadline (its scheduler, `modeScheduling` in AppKit,
+waits for the display's submission deadline while an update is pending), so
+the click waits 0 to 17 ms with the main thread idle.
+
+At 2 s apart, the clicks landed 1.15 to 1.3 s after the work, on the edge of
+that motion. On identical code the row's input-queue p50 was 0.35 to 1.6 ms in
+some runs and 4.5 to 12.7 ms in others: every click posted later than about
+1.24 s after the work was fast, and most posted earlier waited for a frame.
+Runs started over ssh never showed it; runs under the lane's launchd agent, in
+the logged-in session, showed it in about half of them. Turning the update
+cycle off (`NSApplicationUpdateCycleEnabled`) removed the wait but made the
+switch's own flip reach the pixels 7 to 19 ms later (p50), so the row moves
+its taps clear of the motion instead. A click during a switch's
+motion still waits for the next frame; that is AppKit's behavior on macOS 26,
+measured in the view-layer report's phase 3 lane investigation
+(toggle_failure-fix).
 
 ## Gates and known failures
 
