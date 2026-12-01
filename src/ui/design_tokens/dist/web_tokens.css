@@ -203,6 +203,12 @@
   /* surfaces — corner shape and material edge (C5) */
   --ap-corner-shape: squircle;
   --ap-material-edge: oklch(1 0 0 / 0.55);
+
+  /* fluid spacing — round() to the snap step (C7, row 54) */
+  --ap-space-fluid-sm: round(calc(0.5rem + 1vw), 0.125rem);
+  --ap-space-fluid-md: round(calc(0.75rem + 2vw), 0.125rem);
+  --ap-space-fluid-lg: round(calc(1rem + 3vw), 0.125rem);
+  --ap-space-fluid-xl: round(calc(1.5rem + 4vw), 0.125rem);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -423,4 +429,63 @@
 [data-ap-avatar-photo][data-ap-avatar-waiting] { opacity: 0; transition: none; }
 @media (prefers-reduced-motion: reduce) {
   [data-ap-avatar-photo] { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
+}
+
+@supports not (width: round(1px, 1px)) {
+  :root {
+    --ap-space-fluid-sm: calc(0.5rem + 1vw);
+    --ap-space-fluid-md: calc(0.75rem + 2vw);
+    --ap-space-fluid-lg: calc(1rem + 3vw);
+    --ap-space-fluid-xl: calc(1.5rem + 4vw);
+  }
+}
+.ap-p-fluid-sm { padding: var(--ap-space-fluid-sm); }
+.ap-gap-fluid-sm { gap: var(--ap-space-fluid-sm); }
+.ap-p-fluid-md { padding: var(--ap-space-fluid-md); }
+.ap-gap-fluid-md { gap: var(--ap-space-fluid-md); }
+.ap-p-fluid-lg { padding: var(--ap-space-fluid-lg); }
+.ap-gap-fluid-lg { gap: var(--ap-space-fluid-lg); }
+.ap-p-fluid-xl { padding: var(--ap-space-fluid-xl); }
+.ap-gap-fluid-xl { gap: var(--ap-space-fluid-xl); }
+[data-ap-snap-align="start"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: start; }
+[data-ap-snap-align="center"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: center; }
+[data-ap-snap-align="end"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: end; }
+[data-ap-packing="masonry"] { display: grid; grid-template-columns: repeat(var(--ap-masonry-columns), minmax(0, 1fr)); grid-template-rows: masonry; align-items: start; }
+@supports not (grid-template-rows: masonry) {
+  [data-ap-packing="masonry"] { display: block; columns: var(--ap-masonry-columns); column-gap: var(--ap-masonry-column-gap); }
+  [data-ap-packing="masonry"] > * { break-inside: avoid; margin-block-end: var(--ap-masonry-row-gap); }
+}
+@supports (display: grid-lanes) {
+  [data-ap-packing="masonry"] { display: grid-lanes; columns: auto; grid-template-columns: repeat(var(--ap-masonry-columns), minmax(0, 1fr)); }
+  [data-ap-packing="masonry"] > * { margin-block-end: 0; }
+}
+[data-ap-collapsing-header] {
+  position: sticky; top: calc(0px - var(--ap-header-distance)); z-index: 1; isolation: isolate;
+  box-sizing: border-box; height: var(--ap-header-expanded); display: flex; align-items: flex-end;
+  padding: 0 16px calc((var(--ap-header-collapsed) - var(--ap-header-title-size) * var(--ap-header-title-scale) * 1.2) / 2);
+  background: var(--ap-color-surface-canvas);
+}
+[data-ap-collapsing-header]::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--ap-color-surface-sunken); border-block-end: 1px solid color-mix(in oklch, currentColor 12%, transparent);
+  opacity: var(--ap-header-progress, 0);
+}
+[data-ap-header-title] {
+  font-size: var(--ap-header-title-size); font-weight: 700; line-height: 1.2; transform-origin: 0% 100%;
+  transform: scale(calc(1 - var(--ap-header-progress, 0) * (1 - var(--ap-header-title-scale))));
+}
+[dir="rtl"] [data-ap-header-title] { transform-origin: 100% 100%; }
+@keyframes ap-header-tint { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ap-header-title { from { transform: scale(1); } to { transform: scale(var(--ap-header-title-scale)); } }
+@supports (animation-timeline: scroll()) {
+  [data-ap-collapsing-header]::before, [data-ap-header-title] {
+    animation-timing-function: linear; animation-fill-mode: both; animation-duration: auto;
+    animation-timeline: scroll(nearest block); animation-range: 0 var(--ap-header-distance);
+  }
+  [data-ap-collapsing-header]::before { animation-name: ap-header-tint; }
+  [data-ap-header-title] { animation-name: ap-header-title; }
+}
+.ap-cycle-hue { background-color: hsl(calc(mod(var(--i, 0), var(--ap-cycle-count, 6)) * 360deg / var(--ap-cycle-count, 6)) 70% 50%); }
+@supports not (width: mod(1px, 1px)) {
+  .ap-cycle-hue { background-color: hsl(calc(var(--i, 0) * 360deg / var(--ap-cycle-count, 6)) 70% 50%); }
 }

@@ -26,7 +26,21 @@ public class GridFacade: NSObject {
         let alignment = alignmentFor(overrides.alignment)
 
         var content: AnyView
-        if #available(iOS 16.0, macOS 13.0, *) {
+        if overrides.packing == "masonry", #available(iOS 16.0, macOS 13.0, *) {
+            // Masonry (wave C7, row 03): the cells in order, each in the
+            // shortest column. nil spacing is the Crystal default, 8 pt.
+            content = AnyView(
+                APSKMasonryLayout(
+                    columnCount: overrides.columnCount?.intValue ?? 1,
+                    columnSpacing: hSpacing ?? 8,
+                    rowSpacing: vSpacing ?? 8
+                ) {
+                    ForEach(0..<childViews.count, id: \.self) { index in
+                        APSKHostedChild(view: childViews[index])
+                    }
+                }
+            )
+        } else if #available(iOS 16.0, macOS 13.0, *) {
             content = AnyView(
                 Grid(
                     alignment: alignment,

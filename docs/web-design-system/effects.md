@@ -234,3 +234,36 @@ side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
   from (`surfaces-lane-<commit>.md`). Refresh both from a lane log with
   `/usr/bin/ruby scripts/write_surfaces_measured.rb LANE_LOG HEAD_SHA`, whose
   header documents the JSON format, then regenerate the pages.
+
+## Scroll and grid layout (BUILD_PLAN C7)
+
+Five layout behaviors from survey rows 03, 25, 39, 54 and 69. They are typed
+properties on the views, not effects, because they change layout rather than
+draw on a layer. The math each platform shares lives in `src/ui/layout/`.
+
+| Row | API | Web | macOS and iOS | Linux |
+|---|---|---|---|---|
+| 03 masonry | `UI::Grid#packing = UI::GridPacking::Masonry` | `grid-template-rows: masonry`; `display: grid-lanes` where shipped; multi-column flow elsewhere | a SwiftUI `Layout` in the grid facade, shortest column first (`UI::MasonryPlacement`) | GtkLayoutManager with the same rule (documented) |
+| 25 collapsing header | `UI::ScrollView#collapsing_header = UI::CollapsingHeader.new("Inbox")` | a sticky bar with `top: -distance`; title scale and tint on `animation-timeline: scroll()`, or ap-controls.js's per-frame scroll fallback | one bounds-changed observer on the clip view (main thread, so gated per frame) | AdwHeaderBar; GtkAdjustment value-changed (documented) |
+| 39 scroll snap | `UI::ScrollView#snap` (`Mandatory`, `Proximity`), `#snap_align` | `scroll-snap-type` and `scroll-snap-align` on each child of the content stack | the target from `UI::ScrollSnapTarget` when a live scroll ends, settled on `spring-snappy` | AdwCarousel (documented) |
+| 54 CSS math | `--ap-space-fluid-sm` to `-xl` (`Tokens#fluid_spacing`), `.ap-p-fluid-*`, `.ap-gap-fluid-*`, `.ap-cycle-hue` with `--i` | `round()` and `mod()`, with unrounded and plain-hue fallbacks | `UI::LayoutMath` and `FluidStep#points` at layout time | the same math in code |
+| 69 scroll padding | `UI::ScrollView#scroll_padding` | `scroll-padding`, inline sides logical | the padding moves the snap target; the layout does not move | margins on carousel pages (documented) |
+
+- Masonry's multi-column fallback reads top to bottom in each column (cards 1, 2, 3 down the first column); `grid-template-rows: masonry`, `display: grid-lanes` and the native layout place cards row first into the shortest column.
+- The collapse distance is the height the header loses (88 pt by default),
+  so the content moves one to one with the scroll. The title shrinks by a
+  scale transform; the text is laid out once.
+- Reduce Motion: the header follows the person's own scrolling and is left
+  as it is; a native snap settles in one step; the web follows the browser.
+- Native proximity snapping moves only when the nearest point is within 30 %
+  of the viewport (`UI::SCROLL_SNAP_PROXIMITY_FRACTION`); browsers pick their
+  own distance.
+- The web lane: `make test-latency-web-scroll-layout` (gates in
+  `spec/web_latency/scroll_layout_thresholds.yml`): per-frame main-thread
+  time while every scroller scrolls, no stretch over one refresh interval, no
+  long animation frame, and each layout checked at known offsets, including
+  the header on the runtime's scroll fallback.
+- Catalog pages: `docs/web-design-system/catalog/effects/{03-masonry-grid,
+  25-collapsing-header,39-scroll-snap,54-css-math,69-scroll-padding}.html`,
+  from `scripts/regenerate_scroll_layout_catalog.cr` and the shared
+  `UI::ValidationScenes::ScrollLayoutScene`.

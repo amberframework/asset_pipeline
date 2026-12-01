@@ -9,6 +9,9 @@
 //                    The flat child-views array is sliced into GridRow
 //                    chunks using these counts. Total must match
 //                    child count.
+//   packing        : "masonry" packs the cells in order into the shortest
+//                    of columnCount columns (APSKMasonryLayout); nil = rows.
+//   columnCount    : NSNumber, the masonry column count. nil = 1.
 
 import Foundation
 
@@ -18,6 +21,8 @@ public class GridOverrides: ViewOverrides {
     @objc public var columnSpacing: NSNumber? = nil
     @objc public var alignment: String? = nil
     @objc public var rowCellCounts: [NSNumber] = []
+    @objc public var packing: String? = nil
+    @objc public var columnCount: NSNumber? = nil
 
     @objc public override init() { super.init() }
 }

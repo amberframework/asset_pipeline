@@ -598,9 +598,6 @@
         # Common properties
         apply_common_properties(ptr, view)
 
-        handle = ObjC.owned(ptr, label: "UIScrollView")
-        native = NativeView.new(handle)
-
         # Visit the content subtree in isolation (render_detached) to get the
         # content UIView pointer.  Then:
         #   1. Add it as a subview of the UIScrollView.
@@ -610,7 +607,6 @@
         #      contentSize stays at {0,0} and the content collapses to zero.
         if content = view.content
           if content_nv = render_detached(content)
-            native.add_child(content_nv)
             if content_nv.handle.valid?
               content_ptr = content_nv.handle.ptr!
               LibObjCBridge.objc_add_subview(ptr, content_ptr)
@@ -624,7 +620,31 @@
           end
         end
 
+        native = NativeView.new(scroll_layout_handle(ptr, view))
+        native.add_child(content_nv) if content_nv
         push_native(native)
+      end
+
+      # Wave C7 (rows 39, 69 and 25): attaches the snap rule to the mounted
+      # scroll view *ptr* (+1); the delegate hub sets the target in
+      # scrollViewWillEndDragging, and system deceleration carries the scroll
+      # there. With a collapsing header, wraps the scroll view in the header's
+      # container, driven from scrollViewDidScroll. Returns the handle the
+      # scroll view's `NativeView` owns.
+      private def scroll_layout_handle(ptr : Void*, view : UI::ScrollView) : NativeHandle
+        unless view.snap.none?
+          horizontal = view.scroll_horizontal && !view.scroll_vertical
+          rule = view.snap_target(0.0)
+          LibSwiftKitScrollLayout.apsk_scroll_view_attach_snap(ptr, view.snap.value, view.snap_align.value,
+            rule.leading_padding, rule.trailing_padding, horizontal ? 1 : 0)
+        end
+        if header = view.collapsing_header
+          container = LibSwiftKitScrollLayout.apsk_make_collapsing_header_container(ptr, header.title,
+            header.expanded_height, header.collapsed_height, header.expanded_title_size, header.collapsed_title_size)
+          raise UI::CollapsingHeaderMountError.new("SwiftKit rejected the collapsing header #{header.title.inspect}") if container.null?
+          return ObjC.owned(container, label: "UIView[CollapsingHeader]")
+        end
+        ObjC.owned(ptr, label: "UIScrollView")
       end
 
       # -----------------------------------------------------------------

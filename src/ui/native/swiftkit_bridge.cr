@@ -354,7 +354,52 @@ lib LibSwiftKitOverlays
                                 height : Float64, dismiss_token : UInt64) : Void*
 end
 
+# Wave C7: scroll snap, scroll padding and the collapsing header
+# (swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/ScrollLayout/),
+# on both platforms. *view* is a scroll view, or a view holding one (a
+# collapsing header's container).
+module UI
+  # The SwiftKit collapsing header container could not be made (its heights
+  # or title sizes were rejected), so the scroll view cannot mount with it.
+  class CollapsingHeaderMountError < Exception
+  end
+end
+
+lib LibSwiftKitScrollLayout
+  # Attaches the snap rule at mount (*snap*: 1 mandatory, 2 proximity;
+  # *align*: 0 start, 1 center, 2 end; paddings along the scroll axis).
+  # Returns 1 when attached.
+  fun apsk_scroll_view_attach_snap(view : Void*, snap : Int32, align : Int32, leading_padding : Float64,
+                                   trailing_padding : Float64, horizontal : Int32) : Int32
+  # The offset from the content's leading edge, past any content inset.
+  fun apsk_scroll_view_offset(view : Void*, horizontal : Int32) : Float64
+  # Wraps *scroll_view* (consumes the caller's +1) in a container with a
+  # collapsing header; returns the +1 retained container.
+  fun apsk_make_collapsing_header_container(scroll_view : Void*, title : UInt8*, expanded_height : Float64,
+                                            collapsed_height : Float64, expanded_title_size : Float64,
+                                            collapsed_title_size : Float64) : Void*
+  # Progress, height, title scale and tint opacity into *out* (4 values);
+  # 1 for a collapsing header container.
+  fun apsk_collapsing_header_state(view : Void*, out : Float64*) : Int32
+end
+
 {% if flag?(:macos) %}
+  # Wave C7, macOS only: scrolls that act as the person (or a program)
+  # would, for specs, captures and the tap-latency lane. Each returns an
+  # `APSKDriveStatus` (1 moved, 0 not a scroll view, -1 nothing changed).
+  lib LibSwiftKitScrollLayoutAppKit
+    # A live scroll to *offset* that ends, so an attached snap settles.
+    fun apsk_scroll_view_live_scroll_to(view : Void*, offset : Float64, horizontal : Int32) : Int32
+    # A program's scroll to *offset* (no snap).
+    fun apsk_scroll_view_scroll_to(view : Void*, offset : Float64, horizontal : Int32) : Int32
+    # Where the collapsing header container's scroll view goes on a tap: half
+    # the collapse distance per tap, 0 to the distance and back (*out_offset*).
+    fun apsk_collapsing_header_drive(view : Void*, tap_number : Int32, out_offset : Float64*) : Int32
+    # Where the scroll view enclosing *view* goes on a tap: *step* per tap, to
+    # the end and back (*out_offset*).
+    fun apsk_scroll_enclosing_step(view : Void*, tap_number : Int32, step : Float64, out_offset : Float64*) : Int32
+  end
+
   # Phase 3 of the view-layer plan: plain AppKit leaf controls
   # (swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/).
   # Each `make` returns a +1 retained view (an AppKit control, or the

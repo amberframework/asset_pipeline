@@ -231,6 +231,17 @@ describe UI::Native::Populator, "Group 3 default-detection" do
       UI::Native::Populator.populate_grid(target, view, RecordingSender.new)
       FakeLibObjCBridge.refute_sent(:setRowSpacing)
       FakeLibObjCBridge.refute_sent(:setColumnSpacing)
+      FakeLibObjCBridge.refute_sent(:setPacking)
+      FakeLibObjCBridge.refute_sent(:setColumnCount)
+    end
+
+    it "sends masonry packing with the column count" do
+      view = UI::Grid.new([UI::Grid::Column.new, UI::Grid::Column.new, UI::Grid::Column.new])
+      view.packing = UI::GridPacking::Masonry
+      target = FakeLibObjCBridge.next_sentinel_pointer
+      UI::Native::Populator.populate_grid(target, view, RecordingSender.new)
+      FakeLibObjCBridge.assert_sent(:setPacking, times: 1, args: [target, "masonry"])
+      FakeLibObjCBridge.assert_sent(:setColumnCount, times: 1, args: [target, "3.0"])
     end
   end
 

@@ -1,0 +1,20 @@
+# Gates of the scroll and grid layout wave's web lane (BUILD_PLAN C7,
+# run_scroll_layout_pages_lane.rb). Sources: BUILD_PLAN 2.5's web gates.
+gates:
+  # Script, style and layout time per refresh interval while every scroller
+  # on each page scrolls down and back: at most 4 ms at p95 on the worst page.
+  - metric: worst_main_thread_p95_ms
+    max: 4
+  # No stretch of main-thread work (tasks less than 1 ms apart) longer than
+  # one refresh interval of the display under test, on any page; each page's
+  # busiest bin (main_thread_max_ms) is recorded, not gated. No long
+  # animation frame.
+  - metric: worst_frames_over_refresh
+    max: 0
+  - metric: worst_long_animation_frames
+    max: 0
+  # Every layout the pages promise is drawn: masonry packing, the header at
+  # rest, half and fully collapsed, both snap modes, the padded snap point,
+  # and the round() and mod() math matching the Crystal-computed colors.
+  - metric: checks_by_name
+    all_true: true

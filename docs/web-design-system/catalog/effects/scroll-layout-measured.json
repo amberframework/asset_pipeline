@@ -1,0 +1,151 @@
+{
+  "web": {
+    "effect-03-masonry": {
+      "source": "scroll layout web lane, Chrome for Testing 158.0.8127.36 (headless), MacBook Pro, branch work after b1e265f3",
+      "list_of_gates": [
+        {
+          "gate": "main-thread time per refresh interval, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 4",
+          "passed": true
+        },
+        {
+          "gate": "work stretches longer than one refresh interval",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "long animation frames",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "layout checks",
+          "value": "4 of 4",
+          "limit": "all",
+          "passed": true
+        }
+      ]
+    },
+    "effect-25-collapsing-header": {
+      "source": "scroll layout web lane, Chrome for Testing 158.0.8127.36 (headless), MacBook Pro, branch work after b1e265f3",
+      "list_of_gates": [
+        {
+          "gate": "main-thread time per refresh interval, p95 (ms)",
+          "value": "0.331",
+          "limit": "<= 4",
+          "passed": true
+        },
+        {
+          "gate": "work stretches longer than one refresh interval",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "long animation frames",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "layout checks",
+          "value": "18 of 18",
+          "limit": "all",
+          "passed": true
+        }
+      ]
+    },
+    "effect-39-scroll-snap": {
+      "source": "scroll layout web lane, Chrome for Testing 158.0.8127.36 (headless), MacBook Pro, branch work after b1e265f3",
+      "list_of_gates": [
+        {
+          "gate": "main-thread time per refresh interval, p95 (ms)",
+          "value": "0.441",
+          "limit": "<= 4",
+          "passed": true
+        },
+        {
+          "gate": "work stretches longer than one refresh interval",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "long animation frames",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "layout checks",
+          "value": "2 of 2",
+          "limit": "all",
+          "passed": true
+        }
+      ]
+    },
+    "effect-54-css-math": {
+      "source": "scroll layout web lane, Chrome for Testing 158.0.8127.36 (headless), MacBook Pro, branch work after b1e265f3",
+      "list_of_gates": [
+        {
+          "gate": "main-thread time per refresh interval, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 4",
+          "passed": true
+        },
+        {
+          "gate": "work stretches longer than one refresh interval",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "long animation frames",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "layout checks",
+          "value": "6 of 6",
+          "limit": "all",
+          "passed": true
+        }
+      ]
+    },
+    "effect-69-scroll-padding": {
+      "source": "scroll layout web lane, Chrome for Testing 158.0.8127.36 (headless), MacBook Pro, branch work after b1e265f3",
+      "list_of_gates": [
+        {
+          "gate": "main-thread time per refresh interval, p95 (ms)",
+          "value": "0.253",
+          "limit": "<= 4",
+          "passed": true
+        },
+        {
+          "gate": "work stretches longer than one refresh interval",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "long animation frames",
+          "value": "0",
+          "limit": "0",
+          "passed": true
+        },
+        {
+          "gate": "layout checks",
+          "value": "2 of 2",
+          "limit": "all",
+          "passed": true
+        }
+      ]
+    }
+  },
+  "macos": {
+  }
+}

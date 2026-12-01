@@ -3,6 +3,7 @@
 
 require "./design_tokens/conversion"
 require "./design_tokens/material"
+require "./design_tokens/fluid_spacing"
 require "./design_tokens/motion"
 require "./design_tokens/corner_shape"
 
@@ -713,6 +714,9 @@ module UI
       # draw. A view overrides it with `UI::View#corner_shape`.
       getter corner_shape : CornerShape
 
+      # Fluid spacing rounded to a fixed step (survey row 54).
+      getter fluid_spacing : FluidSpacingScale
+
       def initialize(
         @colors_light : ColorPalette,
         @colors_dark : ColorPalette,
@@ -725,6 +729,7 @@ module UI
         @material : Material = Defaults.material,
         @touch_target_minimum_px : Float64 = 44.0,
         @corner_shape : CornerShape = CornerShape::Squircle,
+        @fluid_spacing : FluidSpacingScale = Defaults.fluid_spacing,
       )
       end
 
@@ -743,6 +748,7 @@ module UI
         material : Material = @material,
         touch_target_minimum_px : Float64 = @touch_target_minimum_px,
         corner_shape : CornerShape = @corner_shape,
+        fluid_spacing : FluidSpacingScale = @fluid_spacing,
       ) : Tokens
         Tokens.new(
           colors_light: colors_light,
@@ -756,6 +762,7 @@ module UI
           material: material,
           touch_target_minimum_px: touch_target_minimum_px,
           corner_shape: corner_shape,
+          fluid_spacing: fluid_spacing,
         )
       end
 
@@ -941,6 +948,7 @@ module UI
           material: override_material(base.material),
           touch_target_minimum_px: override_touch_target_minimum_px(base.touch_target_minimum_px),
           corner_shape: override_corner_shape(base.corner_shape),
+          fluid_spacing: override_fluid_spacing(base.fluid_spacing),
         )
       end
 
@@ -986,6 +994,11 @@ module UI
 
       protected def override_touch_target_minimum_px(value : Float64) : Float64
         value
+      end
+
+      # Brand override hook for the fluid spacing steps (survey row 54).
+      protected def override_fluid_spacing(scale : FluidSpacingScale) : FluidSpacingScale
+        scale
       end
 
       # Changes how rounded corners meet their edges across the app, for
@@ -1234,6 +1247,19 @@ module UI
           lg: 1024.0,
           xl: 1280.0,
           x2l: 1536.0,
+        )
+      end
+
+      # Fluid spacing defaults (survey row 54): `lg` is the survey's own
+      # `round(calc(1rem + 3vw), 0.125rem)`; every step snaps to 0.125 rem
+      # (2 px), the spacing ladder's half step.
+      def fluid_spacing : FluidSpacingScale
+        FluidSpacingScale.new(
+          snap_rem: 0.125,
+          sm: FluidStep.new(base_rem: 0.5, viewport_percent: 1.0),
+          md: FluidStep.new(base_rem: 0.75, viewport_percent: 2.0),
+          lg: FluidStep.new(base_rem: 1.0, viewport_percent: 3.0),
+          xl: FluidStep.new(base_rem: 1.5, viewport_percent: 4.0),
         )
       end
 

@@ -625,6 +625,48 @@ export function trackScrollProgress(el) {
 }
 
 // ---------------------------------------------------------------------------
+// Collapsing header fallback
+// ---------------------------------------------------------------------------
+
+// A UI::ScrollView collapsing header (BUILD_PLAN C7, row 25) runs on
+// animation-timeline: scroll() where the browser has it. Elsewhere one
+// passive scroll listener per scroller writes --ap-header-progress (0 to 1
+// over --ap-header-distance) once per frame, and the token CSS reads it.
+const COLLAPSING_HEADER = "[data-ap-collapsing-header]";
+const watchedHeaders = new WeakSet();
+
+function watchCollapsingHeader(header) {
+  if (scrollTimelineSupported || watchedHeaders.has(header)) return;
+  const scroller = header.parentElement;
+  if (!scroller) return;
+  watchedHeaders.add(header);
+  let framePending = false;
+  const write = () => {
+    framePending = false;
+    const distance = parseFloat(getComputedStyle(header).getPropertyValue("--ap-header-distance")) || 1;
+    const progress = Math.min(Math.max(scroller.scrollTop / distance, 0), 1);
+    header.style.setProperty("--ap-header-progress", progress.toFixed(4));
+  };
+  scroller.addEventListener("scroll", () => {
+    if (framePending) return;
+    framePending = true;
+    requestAnimationFrame(write);
+  }, { passive: true });
+  write();
+}
+
+function collapsingHeadersIn(node) {
+  if (!(node instanceof Element)) return [];
+  const headers = Array.from(node.querySelectorAll(COLLAPSING_HEADER));
+  if (node.matches(COLLAPSING_HEADER)) headers.unshift(node);
+  return headers;
+}
+
+new MutationObserver((mutations) => {
+  for (const mutation of mutations) for (const node of mutation.addedNodes) collapsingHeadersIn(node).forEach(watchCollapsingHeader);
+}).observe(document.documentElement, { subtree: true, childList: true });
+
+// ---------------------------------------------------------------------------
 // The debug checker (<html data-ap-debug>)
 // ---------------------------------------------------------------------------
 
@@ -874,6 +916,7 @@ new MutationObserver((mutations) => {
 
 for (const el of document.querySelectorAll(`[${EFFECT_ATTRIBUTE}]`)) syncEffects(el);
 for (const img of document.querySelectorAll(AVATAR_PHOTO)) watchAvatarPhoto(img);
+for (const header of document.querySelectorAll(COLLAPSING_HEADER)) watchCollapsingHeader(header);
 
 const api = Object.freeze({
   registerEffect,

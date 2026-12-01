@@ -114,3 +114,125 @@ module TapLatencyProbe
     end
   end
 end
+
+# Scroll and grid layout (BUILD_PLAN C7).
+#
+# Row 25: a small scroll view with a collapsing header in every row; each
+# tap scrolls the first mounted one by 40 pt in 8 frame steps (about 133 ms)
+# (half its 80 pt collapse distance: 0, 40, 80, 40, 0, ...), so every tap
+# changes the header and its per-frame main-thread write (height, title
+# scale, tint) runs on most frames of the 30 s loop, on the 40-row and
+# 120-row screens.
+TapLatencyProbe::EffectRows.add_view 25, "collapsing_header", motion: :loop, lists: true,
+  drive: ->(view : Void*, tap_number : Int32) { TapLatencyProbe::ScrollLayoutRowViews.drive_header(view, tap_number) } do
+  TapLatencyProbe::ScrollLayoutRowViews.collapsing_header
+end
+# Rows 39 and 69: a sideways carousel that snaps (mandatory, 10 pt of
+# leading scroll padding; proximity for 69). Each tap scrolls it partway as
+# a live scroll and ends it, so it settles on its spring.
+TapLatencyProbe::EffectRows.add_view 39, "scroll_snap", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) { TapLatencyProbe::ScrollLayoutRowViews.drive_carousel(view, tap_number) } do
+  TapLatencyProbe::ScrollLayoutRowViews.carousel(UI::ScrollSnap::Mandatory)
+end
+TapLatencyProbe::EffectRows.add_view 69, "scroll_padding", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) { TapLatencyProbe::ScrollLayoutRowViews.drive_carousel(view, tap_number) } do
+  TapLatencyProbe::ScrollLayoutRowViews.carousel(UI::ScrollSnap::Proximity)
+end
+# Row 03: a small masonry grid, placed once at mount.
+TapLatencyProbe::EffectRows.add_view 3, "masonry", motion: :static, lists: true { TapLatencyProbe::ScrollLayoutRowViews.masonry }
+# The plan's C7 done-test: the 120-row screen with visible rows on, scrolled
+# through the 30 s loop. Each tap scrolls the probe screen's own list by
+# 48 pt in 8 frame steps (to the end, then back), so visible-row
+# mounting runs on the frames of the scroll while the stall and
+# per-frame gates read the screen. The added view is a 1 pt spacer, so the
+# row measures the scrolling itself against `press_120`.
+TapLatencyProbe::EffectRows.add_view 0, "visible_rows_scroll", motion: :loop, lists: true,
+  drive: ->(view : Void*, tap_number : Int32) { TapLatencyProbe::ScrollLayoutRowViews.drive_list(view, tap_number) } do
+  UI::Spacer.new(min_length: 1.0).as(UI::View)
+end
+
+module TapLatencyProbe
+  # The small views the scroll and grid layout rows add to every row.
+  module ScrollLayoutRowViews
+    # Points the visible-rows row scrolls the probe's list per tap.
+    LIST_SCROLL_STEP = 48.0
+
+    def self.collapsing_header : UI::View
+      list = UI::VStack.new(spacing: 0.0)
+      12.times { |index| list << UI::Label.new("Message #{index + 1}").as(UI::View) }
+      scroller = UI::ScrollView.new(list)
+      scroller.frame_width = 160.0
+      scroller.frame_height = 160.0
+      scroller.collapsing_header = UI::CollapsingHeader.new("Inbox", expanded_height: 120.0, collapsed_height: 40.0,
+        expanded_title_size: 22.0, collapsed_title_size: 15.0)
+      scroller
+    end
+
+    # Row 25's tap: the header's next scroll target, then a scroll there in
+    # 8 timed steps on successive display frames (about 133 ms, ending well
+    # before the next click).
+    def self.drive_header(view : Void*, tap_number : Int32) : Int32
+      target = 0.0
+      status = LibSwiftKitScrollLayoutAppKit.apsk_collapsing_header_drive(view, tap_number, pointerof(target))
+      LibTapLatencyProbe.probe_scroll_in_steps(view, target, 0) if status == 1
+      status
+    end
+
+    # The visible-rows row's tap: the list's next scroll target, then the same
+    # stepped scroll of the probe screen's own list.
+    def self.drive_list(view : Void*, tap_number : Int32) : Int32
+      target = 0.0
+      status = LibSwiftKitScrollLayoutAppKit.apsk_scroll_enclosing_step(view, tap_number, LIST_SCROLL_STEP, pointerof(target))
+      LibTapLatencyProbe.probe_scroll_in_steps(view, target, 1) if status == 1
+      status
+    end
+
+    def self.carousel(snap : UI::ScrollSnap) : UI::View
+      strip = UI::HStack.new(spacing: 0.0)
+      5.times do |index|
+        panel = UI::ZStack.new
+        panel.minimum_width = 60.0
+        panel.maximum_width = 60.0
+        panel.minimum_height = 40.0
+        panel.background = UI::LayoutMath.hsl_color(UI::LayoutMath.cycle_hue_degrees(index, 5), 0.55, 0.6)
+        strip << panel.as(UI::View)
+      end
+      scroller = UI::ScrollView.new(strip)
+      scroller.scroll_horizontal = true
+      scroller.scroll_vertical = false
+      scroller.frame_width = 100.0
+      scroller.frame_height = 40.0
+      scroller.snap = snap
+      scroller.scroll_padding = UI::EdgeInsets.new(leading: 10.0)
+      scroller
+    end
+
+    # A live scroll to a point between snap points (15, 45, ... 195 pt; the
+    # points are 50, 110, 170 and 230), ended so the carousel settles.
+    def self.drive_carousel(view : Void*, tap_number : Int32) : Int32
+      LibSwiftKitScrollLayoutAppKit.apsk_scroll_view_live_scroll_to(view, 15.0 + 30.0 * (tap_number % 7), 1)
+    end
+
+    def self.masonry : UI::View
+      grid = UI::Grid.new([UI::Grid::Column.new, UI::Grid::Column.new, UI::Grid::Column.new])
+      grid.packing = UI::GridPacking::Masonry
+      grid.row_spacing = 4.0
+      grid.column_spacing = 4.0
+      grid.minimum_width = 96.0
+      grid.maximum_width = 96.0
+      {18.0, 10.0, 14.0, 8.0, 16.0, 12.0}.each_slice(3) do |heights|
+        grid.add_row(heights.map { |height| masonry_cell(height) })
+      end
+      grid
+    end
+
+    private def self.masonry_cell(height : Float64) : UI::View
+      cell = UI::ZStack.new
+      cell.minimum_height = height
+      cell.maximum_height = height
+      cell.corner_radius = 3.0
+      cell.background = UI::Color.new(r: 0.36, g: 0.42, b: 0.95, a: 1.0)
+      cell.as(UI::View)
+    end
+  end
+end

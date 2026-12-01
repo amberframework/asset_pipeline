@@ -3,6 +3,7 @@
 
 require "../../design_tokens"
 require "./surface_rules"
+require "./layout_rules"
 
 module UI
   module DesignTokens
@@ -41,6 +42,8 @@ module UI
           emit_supports_fallback(io, tokens)
           io << "\n"
           SurfaceRules.emit_rules(io, tokens)
+          io << "\n"
+          LayoutRules.emit_rules(io, tokens)
         end
       end
 
@@ -66,6 +69,8 @@ module UI
         io << "  --ap-touch-target-min: #{format_px(tokens.touch_target_minimum_px)};\n"
         io << "\n"
         SurfaceRules.emit_root_vars(io, tokens, indent: "  ")
+        io << "\n"
+        LayoutRules.emit_root_vars(io, tokens, indent: "  ")
         io << "}\n"
       end
 
