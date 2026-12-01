@@ -87,15 +87,20 @@ module UI
       @@has_run_loop_turns = false
 
       # Gives ready fibers their turn (`give_ready_fibers_a_turn`) each time
-      # the main run loop is about to wait, in every mode. `UI::App.run`
+      # the main run loop is about to wait, in every mode, and lets
+      # `UI::CollectionAfterRelease` start a due collection (macOS). `UI::App.run`
       # installs it; call it once, on the main thread, from a host that runs
       # the main run loop itself.
       def self.install_run_loop_turns : Nil
         return if @@has_run_loop_turns
         @@has_run_loop_turns = true
+        UI::CollectionAfterRelease.start
         observer = LibRunLoopTurns.CFRunLoopObserverCreate(Pointer(Void).null,
           LibRunLoopTurns::K_CF_RUN_LOOP_BEFORE_WAITING, 1_u8, Int64::MAX,
-          ->(_observer : Void*, _activity : UInt64, _info : Void*) { UI::MainQueue.give_ready_fibers_a_turn }, Pointer(Void).null)
+          ->(_observer : Void*, _activity : UInt64, _info : Void*) {
+            UI::MainQueue.give_ready_fibers_a_turn
+            UI::CollectionAfterRelease.consider_collecting
+          }, Pointer(Void).null)
         LibRunLoopTurns.CFRunLoopAddObserver(LibRunLoopTurns.CFRunLoopGetMain, observer, LibRunLoopTurns.kCFRunLoopCommonModes)
       end
     {% end %}

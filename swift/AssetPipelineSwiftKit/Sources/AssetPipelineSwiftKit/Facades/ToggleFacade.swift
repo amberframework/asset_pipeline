@@ -128,7 +128,9 @@ private struct ToggleHost: View {
 
         switch overrides.toggleStyle {
         case "button":   content = AnyView(content.toggleStyle(.button))
-        case "switch":   content = AnyView(content.toggleStyle(.switch))
+        // The expressive switch is drawn by the AppKit toggle only; this
+        // fallback (an override it cannot draw, or iOS) shows the system switch.
+        case "switch", "expressive": content = AnyView(content.toggleStyle(.switch))
         case "checkbox": content = AnyView(content.toggleStyle(.checkbox))
         default: break
         }

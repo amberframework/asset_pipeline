@@ -17,6 +17,33 @@
   event like the pauses. `pressed_missing_taps` still counts every tap, and
   `press_taps` gives the press share's denominator.
 
+- **Collections start right after a control is activated (macOS).**
+  `UI::CollectionAfterRelease` starts the garbage collection an app is about
+  to need on a background thread 4 ms after a control activation, when the
+  allocation since the last collection reaches 60 % of the trigger and no
+  mouse button is held. The collector still stops every thread, but the stop
+  lands while the main thread sleeps between inputs, not inside the next
+  press. It adds collections (32 to 47 per run in the tap-latency gc row).
+  Turn it off with `UI::CollectionAfterRelease.enabled = false`.
+
+- **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
+  `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
+  (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
+  `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
+  `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
+  `ToggleStyle::Expressive` (row 47), while `NSSwitch` stays the default.
+  Every press has its own press-in curve (`spring-interactive`, started in
+  the mouse-down's frame) and release curve (`spring-snappy`, colors on
+  `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,
+  `APSKLitButton`, `APSKEffectSurfaceHost` (an AppKit button gives up its
+  bezel to an effect that draws its surface), `APSKShapeMorph`,
+  `APSKGlidingIndicator`, `APSKExpressiveSwitch`,
+  `APSKAppKitSegmentedControl` and `APSKAppKitSplitButton`. Web: the C6b
+  section of `public/css/ap-effects.css` and `UI::Web::Renderer`'s drawn
+  segmented control, split button (a `popover` placed by CSS anchor
+  positioning) and expressive switch. Six catalog pages, the native
+  `UI::ValidationScenes::ControlShapesScene` with its capture tool, six
+  tap-latency rows and the web lane's `effects.*` gates for each page.
 - **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
   and loop effects click through their loop.** A settle row whose main run
   loop still turns after the 1.5 s cap now fails, instead of posting the

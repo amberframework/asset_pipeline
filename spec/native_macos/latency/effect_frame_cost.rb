@@ -77,12 +77,14 @@ module EffectFrameCost
   # Gate results, in run_tap_latency_lane.rb's shape, for each effect row:
   # *effect_rows* maps an effect row's name to its reference row's name,
   # and *run_rows* names the rows this run measured under *out_dir*. Each
-  # result carries the row's measured refresh interval.
-  def gate_results(out_dir, effect_rows, run_rows)
+  # result carries the row's measured refresh interval. A re-run's effect
+  # row sits in its own folder (OUT/rerun) and is compared with the
+  # reference row of the lane's first pass, in *reference_dir*.
+  def gate_results(out_dir, effect_rows, run_rows, reference_dir: out_dir)
     effect_rows.flat_map do |name, reference_name|
       # Only a reference row from this same run counts, never a folder left
       # by an earlier run.
-      reference = run_rows.include?(reference_name) ? frame_costs(File.join(out_dir, reference_name)) : nil
+      reference = run_rows.include?(reference_name) ? frame_costs(File.join(reference_dir, reference_name)) : nil
       cost = frame_costs(File.join(out_dir, name))
       if reference.nil? || cost.nil?
         missing = reference.nil? ? "the run has no #{reference_name} row to compare with" : "the row left no tap window or display ticks in rows.txt"
