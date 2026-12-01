@@ -223,8 +223,7 @@ main-thread stalls only; `process_pause_count` counts the pauses, gated at
 1 per row, and the measurements table lists them beside the stalls. In 2875
 row runs recorded on m4-mini-01 since #48 (2026-11-29 to 12-01), 31 had one
 pause and one had four. `stalls.json` lists every long pass with its
-`tick_gap_ms` and `process_pause`. The effect rows' frame-cost check
-(`effect_frames_over_16ms`) still counts a pause as a frame over 16 ms.
+`tick_gap_ms` and `process_pause`.
 
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
@@ -413,7 +412,8 @@ gets:
   its base row in the same run, at p95, at most 4 ms (`effect_frame_cost.rb`);
 - `effect_frames_over_refresh`: stretches of main-thread work longer than one
   measured refresh interval (see "The dropped-frame rule"), no more than its
-  base row had (none, for `press`);
+  base row had (none, for `press`); a process pause (see "Process pauses")
+  is left out of the stretches;
 - `motion_duration_error_ms`: each animation its effects start for a state,
   against the nearest motion token in `web_tokens.css` (durations, each
   spring's settle time within 0.1 %, the Reduce Motion fade), within one

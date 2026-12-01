@@ -126,6 +126,12 @@ class TapLatencyAnalysis
     @list_of_process_pauses ||= list_of_long_passes.select { |pass| pass["process_pause"] }
   end
 
+  # When each process pause started (its pass's ITER_START, in nanoseconds):
+  # effect_frame_cost.rb leaves these passes out of its work stretches.
+  def list_of_process_pause_starts_ns
+    list_of_process_pauses.map { |pause| pause["start_ns"] }
+  end
+
   def list_of_long_passes
     @list_of_long_passes ||= build_long_passes
   end
@@ -408,7 +414,8 @@ class TapLatencyAnalysis
       tick_gap = ticks.each_cons(2).map { |earlier, later| [[later, finish].min - [earlier, start].max, 0].max }.max || 0
       paused = tick_gap > PAUSE_MIN_FRAMES * frame && duration - tick_gap <= STALL_NS && collection + render + action < PAUSE_APP_WORK_NS
       { "ms" => ms(duration), "gc_ms" => ms(collection), "render_ms" => ms(render_only),
-        "sync_work_ms" => ms(sync_work), "other_ms" => ms(other), "tick_gap_ms" => ms(tick_gap), "process_pause" => paused }
+        "sync_work_ms" => ms(sync_work), "other_ms" => ms(other), "tick_gap_ms" => ms(tick_gap), "process_pause" => paused,
+        "start_ns" => start, "finish_ns" => finish }
     end.compact
   end
 

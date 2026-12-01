@@ -12,6 +12,7 @@
 # the reference row taken from each effect row instead of always `press`.
 require "json"
 require_relative "frame_gate"
+require_relative "tap_latency_analysis"
 
 module EffectFrameCost
   ITER_START = 1
@@ -58,8 +59,13 @@ module EffectFrameCost
       passes.sum { |pass_start, pass_end| [[pass_end, frame_end].min - [pass_start, frame_start].max, 0].max } / 1_000_000.0
     end.sort
     # Only passes that overlap the tap window form stretches, so work before
-    # or after it never lengthens a stretch inside it.
-    window_passes = passes.select { |start, finish| finish >= window_start && start <= window_end }
+    # or after it never lengthens a stretch inside it. A process pause (the
+    # display link stopped too and the app did no work, as
+    # TapLatencyAnalysis#list_of_process_pauses classifies it) is the process
+    # or the display stopping, not the app's work, so it is left out of the
+    # stretches; the 4 ms p95 bins still count it.
+    pause_starts = TapLatencyAnalysis.new(row_dir).list_of_process_pause_starts_ns.to_h { |start| [start, true] }
+    window_passes = passes.select { |start, finish| finish >= window_start && start <= window_end && !pause_starts[start] }
     stretches = FrameGate.stretches(window_passes)
     lengths_ms = stretches.map { |start, finish| (finish - start) / 1_000_000.0 }
     { "frames" => busy.size, "p50_ms" => percentile(busy, 0.5).round(3), "p95_ms" => percentile(busy, 0.95).round(3),

@@ -20,8 +20,9 @@
   4 ms p95 budget stays a p95 of main-thread time per refresh interval and
   the stall gates still count single run-loop passes over 16 ms. The web
   lane's busiest bin (`main_thread.max_ms`, which was held to 16 ms) is now
-  recorded, not gated: the dropped-frame rule replaces it. No other limit
-  changed.
+  recorded, not gated: the dropped-frame rule replaces it. A process pause
+  (the analysis's `list_of_process_pauses`, below) is left out of the effect
+  rows' stretches. No other limit changed.
 - **The tap-latency lane counts process pauses apart from main-thread
   stalls.** A pass over 16 ms in which the display link's own thread stopped
   for more than two frames, with at most 16 ms of the pass still ticking and

@@ -126,7 +126,9 @@ class EffectRowsTest < Minitest::Test
   # rows.txt for 30 taps every 300 ms, a display tick every *tick_ms*, and in
   # each frame one main-thread pass of *busy_ms* (none when nil), plus *extra_passes*
   # ([start_ms, finish_ms] after the first tap).
-  def write_row(out_dir, name, busy_ms, tick_ms: 16.0, extra_passes: [])
+  # Display ticks inside each *quiet* span ([start_ms, finish_ms]) are left
+  # out, as when the display link's thread stopped.
+  def write_row(out_dir, name, busy_ms, tick_ms: 16.0, extra_passes: [], quiet: [])
     row_dir = File.join(out_dir, name)
     FileUtils.mkdir_p(row_dir)
     lines = []
@@ -138,7 +140,8 @@ class EffectRowsTest < Minitest::Test
     window_end = base + 30 * 300 * MS + 400 * MS
     tick_ns = (tick_ms * MS).round
     (base - 200 * MS).step(window_end, tick_ns).with_index do |tick, index|
-      lines << "3 #{tick} #{index}"
+      quiet_tick = quiet.any? { |start_ms, finish_ms| tick > base + start_ms * MS && tick < base + finish_ms * MS }
+      lines << "3 #{tick} #{index}" unless quiet_tick
       lines << "1 #{tick + MS} 0" << "2 #{tick + MS + (busy_ms * MS).round} 0" if busy_ms
     end
     extra_passes.each { |start_ms, finish_ms| lines << "1 #{base + (start_ms * MS).round} 0" << "2 #{base + (finish_ms * MS).round} 0" }
@@ -247,6 +250,28 @@ class EffectRowsTest < Minitest::Test
       write_row(out_dir, "press", nil, tick_ms: 16.667)
       write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[-120.0, -90.0]])
       assert_equal "FAIL", frame_results(out_dir)[:status], "a 30 ms pass across the window edge counts whole"
+    end
+  end
+
+  # An 80 ms pass with no app work in it: with the display link stopped
+  # across it, TapLatencyAnalysis calls it a process pause and the frame
+  # gate leaves it out; with the ticks running it is the app's work.
+  def test_a_process_pause_is_left_out_of_the_frame_gate
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 130.0]], quiet: [[50.0, 130.0]])
+      assert_equal 1, TapLatencyAnalysis.new(File.join(out_dir, "effect_18_skeleton")).list_of_process_pauses.size
+      result = frame_results(out_dir)
+      assert_equal 0, result[:measured]
+      assert_equal "PASS", result[:status]
+    end
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 130.0]])
+      assert_equal 0, TapLatencyAnalysis.new(File.join(out_dir, "effect_18_skeleton")).list_of_process_pauses.size
+      result = frame_results(out_dir)
+      assert_equal 1, result[:measured]
+      assert_equal "FAIL", result[:status]
     end
   end
 
