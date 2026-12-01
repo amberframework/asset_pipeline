@@ -15,11 +15,11 @@
 //   and the accent at 75 % over both; in an inactive window it is the fill
 //   with 4.7 % more of the fill's color over it.
 // - a white 32 × 20 capsule knob, 2 points inside the track, with two black
-//   shadows at 10 %: 12 points of blur 3 down, and 2 points of blur 1 down.
+//   shadows at 10 %: radius 12, 3 points down, and radius 2, 1 point down.
 // - pressed: the track takes the fill once more, and the knob lifts into a
 //   50 × 31 clear lens around the same center (the knob's white fades out
 //   and a thin rim draws the lens), so the track shows through it.
-// - disabled: the track at half opacity; the knob stays as it is.
+// - disabled: each track color at half its alpha; the knob stays as it is.
 // - no hover look; the keyboard focus ring follows the track.
 //
 // Every move runs on the render server (no timer, no per-frame callback);
@@ -40,7 +40,10 @@ final class APSKDrawnSwitch: NSControl {
     static let fillAlpha: CGFloat = 0.098
     static let inactiveOnAlpha: CGFloat = 0.047
     static let accentOverAlpha: CGFloat = 0.75
-    static let disabledTrackOpacity: Float = 0.5
+    /// A disabled switch draws each track color at half its alpha.
+    static let disabledAlphaScale: CGFloat = 0.5
+    /// The lifted knob's lens shows what is under it at this scale.
+    static let lensScale: CGFloat = 0.7
     static let knobShadowAlpha: CGFloat = 0.1
     /// The thumb layer's `name`, for test harnesses.
     static let knobLayerName = "apsk.drawn-switch.knob"
@@ -70,8 +73,10 @@ final class APSKDrawnSwitch: NSControl {
     let knobShadowLayer = CALayer()
     /// The white knob with its tight shadow.
     let knobLayer = CALayer()
-    /// The lens rim the lifted knob shows.
+    /// The lens the lifted knob becomes: the window's background with a
+    /// thin rim, showing the track at `lensScale` (lensTrackLayer).
     let lensRimLayer = CALayer()
+    let lensTrackLayer = CALayer()
 
     private weak var storedTarget: AnyObject?
     private var storedAction: Selector?
@@ -85,19 +90,21 @@ final class APSKDrawnSwitch: NSControl {
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         focusRingType = .exterior
-        let layers = [contentLayer, trackLayer, pressFillLayer, knobShadowLayer, knobLayer, lensRimLayer]
+        let layers = [contentLayer, trackLayer, pressFillLayer, knobShadowLayer, knobLayer, lensRimLayer, lensTrackLayer]
         for layer in layers { APSKEffectLayers.disableImplicitAnimations(on: layer) }
         trackLayer.cornerCurve = .circular
         pressFillLayer.opacity = 0
         knobShadowLayer.shadowOpacity = 1
-        knobShadowLayer.shadowRadius = 6
+        knobShadowLayer.shadowRadius = 12
         knobShadowLayer.shadowOffset = CGSize(width: 0, height: 3)
         knobLayer.name = Self.knobLayerName
         knobLayer.shadowOpacity = 1
-        knobLayer.shadowRadius = 1
+        knobLayer.shadowRadius = 2
         knobLayer.shadowOffset = CGSize(width: 0, height: 1)
         lensRimLayer.borderWidth = 1
         lensRimLayer.opacity = 0
+        lensRimLayer.masksToBounds = true
+        lensRimLayer.addSublayer(lensTrackLayer)
         for layer in [trackLayer, pressFillLayer, knobShadowLayer, knobLayer, lensRimLayer] {
             contentLayer.addSublayer(layer)
         }
@@ -142,7 +149,7 @@ final class APSKDrawnSwitch: NSControl {
             guard newValue != storedIsEnabled else { return }
             storedIsEnabled = newValue
             if !newValue && isPressedDown { endPress(flips: false) }
-            withoutActions { trackLayer.opacity = newValue ? 1 : Self.disabledTrackOpacity }
+            applyColors()
         }
     }
 
@@ -189,8 +196,15 @@ final class APSKDrawnSwitch: NSControl {
     /// Sets the knob layers' model geometry for the current value and press.
     private func placeKnob() {
         let size = knobSize
-        let bounds = CGRect(origin: .zero, size: size)
+        // Centered on the layer's origin, so a size change keeps the center
+        // and the lens's track copy in place.
+        let bounds = CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height)
         let center = knobCenter
+        let track = trackFrame
+        let scale = Self.lensScale
+        lensTrackLayer.bounds = CGRect(x: 0, y: 0, width: track.width * scale, height: track.height * scale)
+        lensTrackLayer.cornerRadius = track.height * scale / 2
+        lensTrackLayer.position = CGPoint(x: (track.midX - center.x) * scale, y: (track.midY - center.y) * scale)
         for layer in [knobShadowLayer, knobLayer, lensRimLayer] {
             layer.bounds = bounds
             layer.position = center
@@ -218,7 +232,7 @@ final class APSKDrawnSwitch: NSControl {
         let names: [(NSNotification.Name, AnyObject?)] = [
             (NSWindow.didBecomeMainNotification, window), (NSWindow.didResignMainNotification, window),
             (NSWindow.didBecomeKeyNotification, window), (NSWindow.didResignKeyNotification, window),
-            (NSApplication.didBecomeActiveNotification, NSApp), (NSApplication.didResignActiveNotification, NSApp),
+            (NSApplication.didBecomeActiveNotification, NSApplication.shared), (NSApplication.didResignActiveNotification, NSApplication.shared),
         ]
         windowObservers = names.map { name, object in
             NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
@@ -232,12 +246,14 @@ final class APSKDrawnSwitch: NSControl {
     /// active app); a switch outside a window draws active.
     var showsActiveLook: Bool {
         guard let window else { return true }
-        return NSApp.isActive && (window.isMainWindow || window.isKeyWindow)
+        return NSApplication.shared.isActive && (window.isMainWindow || window.isKeyWindow)
     }
 
     private struct Palette {
         let track: CGColor
         let pressFill: CGColor
+        let lensTrack: CGColor
+        let lensBackground: CGColor
         let lensRim: CGColor
         let shadow: CGColor
     }
@@ -248,17 +264,24 @@ final class APSKDrawnSwitch: NSControl {
             let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let base: NSColor = isDark ? .white : .black
             let fill = base.withAlphaComponent(Self.fillAlpha)
+            // Disabled, every track color draws at half its alpha, as the
+            // system's track layers each take half opacity.
+            let scale = isEnabled ? 1 : Self.disabledAlphaScale
+            func faded(_ color: NSColor) -> NSColor { color.withAlphaComponent(color.alphaComponent * scale) }
             let track: NSColor
             if !isOn {
-                track = fill
+                track = faded(fill)
             } else if showsActiveLook {
                 let accent = (tintColor ?? NSColor.controlAccentColor).usingColorSpace(.sRGB) ?? .systemBlue
-                track = Self.composite([accent, fill, accent.withAlphaComponent(Self.accentOverAlpha)])
+                track = Self.composite([accent, fill, accent.withAlphaComponent(Self.accentOverAlpha)].map(faded))
             } else {
-                track = Self.composite([fill, base.withAlphaComponent(Self.inactiveOnAlpha)])
+                track = Self.composite([fill, base.withAlphaComponent(Self.inactiveOnAlpha)].map(faded))
             }
-            let rim = isDark ? NSColor.black.withAlphaComponent(0.55) : NSColor.black.withAlphaComponent(0.18)
-            result = Palette(track: track.cgColor, pressFill: fill.cgColor, lensRim: rim.cgColor,
+            let background = NSColor.windowBackgroundColor.usingColorSpace(.sRGB) ?? .white
+            let lensTrack = Self.composite([background, track, fill])
+            let rim = isDark ? NSColor.black.withAlphaComponent(0.55) : NSColor.black.withAlphaComponent(0.25)
+            result = Palette(track: track.cgColor, pressFill: fill.cgColor, lensTrack: lensTrack.cgColor,
+                             lensBackground: background.cgColor, lensRim: rim.cgColor,
                              shadow: NSColor.black.withAlphaComponent(Self.knobShadowAlpha).cgColor)
         }
         return result!
@@ -290,6 +313,8 @@ final class APSKDrawnSwitch: NSControl {
             knobLayer.shadowColor = colors.shadow
             knobShadowLayer.shadowColor = colors.shadow
             lensRimLayer.borderColor = colors.lensRim
+            lensRimLayer.backgroundColor = colors.lensBackground
+            lensTrackLayer.backgroundColor = colors.lensTrack
         }
     }
 
@@ -319,12 +344,13 @@ final class APSKDrawnSwitch: NSControl {
         withoutActions {
             placeKnob()
             trackLayer.backgroundColor = colors.track
+            lensTrackLayer.backgroundColor = colors.lensTrack
             knobLayer.backgroundColor = white
-            knobShadowLayer.opacity = lifted ? 0 : 1
             lensRimLayer.opacity = liftedOpacity
             pressFillLayer.opacity = liftedOpacity
         }
         let moving = [knobShadowLayer, knobLayer, lensRimLayer]
+        lensTrackLayer.removeAllAnimations()
         if transition == .jump || transition == .drag {
             if transition == .jump {
                 for layer in moving + [trackLayer, pressFillLayer] { layer.removeAllAnimations() }
@@ -354,9 +380,9 @@ final class APSKDrawnSwitch: NSControl {
         knobShadowLayer.removeAnimation(forKey: "shadowPath")
         addFade(on: knobLayer, "backgroundColor", from: fromWhite, to: white)
         addFade(on: trackLayer, "backgroundColor", from: fromTrack, to: colors.track)
-        for layer in [lensRimLayer, pressFillLayer, knobShadowLayer] {
+        for layer in [lensRimLayer, pressFillLayer] {
             let to = layer.opacity
-            let from: Float = layer === knobShadowLayer ? 1 - fromLift : fromLift
+            let from = fromLift
             guard from != to else { continue }
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = from

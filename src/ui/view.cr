@@ -64,7 +64,10 @@ module UI
 
   # Style for toggle/switch controls
   enum ToggleStyle
-    Switch   # iOS-style toggle switch
+    # The platform switch. On macOS it is drawn with layers in the system
+    # switch's look (AppKitDrawnSwitch.swift): macOS 26 and 27's NSSwitch
+    # is SwiftUI-hosted and lays out again on every scroll step.
+    Switch
     Checkbox # Standard checkbox
     # The Material 3 style switch with three thumb sizes (survey row 47): a
     # small quiet thumb when off, a larger thumb with a check mark when on,

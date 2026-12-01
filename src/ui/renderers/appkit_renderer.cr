@@ -905,14 +905,15 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Toggle -> NSSwitch (pill-shaped switch, macOS 10.15+)
+      # Visit: Toggle -> the drawn system-look switch
       #
-      # Phase 3 of the view-layer plan: the switch (or an NSButton checkbox
-      # for the checkbox style) is a plain AppKit control again
-      # (AppKitLeaves/AppKitToggle.swift); a toggle with the button style, a
-      # tint or a layout override keeps the SwiftUI facade. Before phase 3
-      # the facade drew the default style as macOS's default SwiftUI toggle,
-      # a checkbox.
+      # The switch style mounts a layer-drawn switch in the macOS 26 / 27
+      # system switch's look (AppKitLeaves/AppKitDrawnSwitch.swift): the
+      # system NSSwitch is SwiftUI-hosted there and lays out again on every
+      # scroll step, which stalls scrolling lists of toggles. The checkbox
+      # style is an NSButton checkbox; a toggle with the button style, a
+      # tint or a layout override keeps the SwiftUI facade
+      # (AppKitLeaves/AppKitToggle.swift decides).
       #
       # NSSwitch is the HIG-correct control for a binary on/off setting on
       # macOS. It renders as a pill-shaped track (green when on, gray when
@@ -940,10 +941,9 @@
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
-        # Phase 3 of the view-layer plan: a plain AppKit NSSwitch (or an
-        # NSButton checkbox for the checkbox style) when it draws every
-        # override the toggle sets, else the SwiftUI facade
-        # (AppKitLeaves/AppKitToggle.swift decides).
+        # The drawn switch (or an NSButton checkbox for the checkbox style)
+        # when it draws every override the toggle sets, else the SwiftUI
+        # facade (AppKitLeaves/AppKitToggle.swift decides).
         toggle_label = view.label
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_toggle(
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
