@@ -23,11 +23,12 @@ public class StepperFacade: NSObject {
         actionToken: UInt64
     ) -> APSKPlatformView {
         let storage = DoubleStorage(initial: value, token: actionToken)
+        let roll = StepperRollState()
         let step = overrides.step?.doubleValue ?? 1.0
         let direction = overrides.rollDirection.flatMap { APSKDigitRollDirection(rawValue: $0.int32Value) } ?? .followChange
 
         var content: AnyView = AnyView(
-            StepperHost(storage: storage, label: label, range: minimum...maximum, step: step, direction: direction)
+            StepperHost(storage: storage, roll: roll, label: label, range: minimum...maximum, step: step, direction: direction)
         )
 
         content = CommonModifiers.apply(content, overrides: overrides)
@@ -35,14 +36,24 @@ public class StepperFacade: NSObject {
     }
 }
 
+/// Which way the stepper's value rolls on its next change. It lives in a
+/// reference-type object, as the other facades keep their state (see
+/// `DoubleStorage.suppressNextFire`), so it needs no SwiftUI `@State`: on
+/// the macOS 26 SDK `@State` expands through the SwiftUIMacros compiler
+/// plugin, which the Command Line Tools do not ship.
+private final class StepperRollState {
+    /// True when the value rolls down.
+    var countsDown = false
+}
+
 /// The stepper with its value, rolling on change where SwiftUI can.
 private struct StepperHost: View {
     @ObservedObject var storage: DoubleStorage
+    let roll: StepperRollState
     let label: String
     let range: ClosedRange<Double>
     let step: Double
     let direction: APSKDigitRollDirection
-    @State private var countsDown = false
     @Environment(\.accessibilityReduceMotion) private var systemReducesMotion
 
     /// Reduce Motion (design guide section 1.6): the value cross-fades over
@@ -80,11 +91,13 @@ private struct StepperHost: View {
 
     /// The value binding, which picks the roll direction before the value
     /// changes, so the transition of this change already rolls the right way.
+    /// Setting the value publishes `storage`, which draws the body again with
+    /// the new direction.
     private var rollingBinding: Binding<Double> {
         Binding(
             get: { storage.value },
             set: { newValue in
-                countsDown = !direction.rollsUpward(changeGoesUp: newValue >= storage.value)
+                roll.countsDown = !direction.rollsUpward(changeGoesUp: newValue >= storage.value)
                 storage.binding.wrappedValue = newValue
             }
         )
@@ -101,7 +114,7 @@ private struct StepperHost: View {
             } else {
                 Text(valueText)
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: countsDown))
+                    .contentTransition(.numericText(countsDown: roll.countsDown))
                     .animation(AssetPipelineMotion.springSnappy.animation, value: storage.value)
             }
         } else {
