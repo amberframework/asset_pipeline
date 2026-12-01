@@ -28,7 +28,15 @@ module ExpressiveSliderWebSpec
   # The C6c row 62 block of ap-effects.css.
   def self.slider_css : String
     start = EFFECTS_CSS.index("/* C6c row 62: expressive slider") || raise "ap-effects.css has no C6c row 62 block"
-    EFFECTS_CSS[start..]
+    finish = EFFECTS_CSS.index("/* C6c row", start + 1) || EFFECTS_CSS.size
+    EFFECTS_CSS[start...finish]
+  end
+  
+  # The row 62 Reduce Motion block.
+  def self.reduced_motion_block : String
+    css = slider_css
+    start = css.index("@media (prefers-reduced-motion: reduce)") || raise "no row 62 Reduce Motion block"
+    css[start..]
   end
 
   # The declarations of the rule whose selector is exactly *selector*.
@@ -145,6 +153,16 @@ describe "the expressive slider on the web" do
       ExpressiveSliderWebSpec.rule(%(#{ExpressiveSliderWebSpec::WRAPPER} > .ap-control-message)).should contain("top: 100%;")
       # duration-slow is 420 ms: at least 300 ms of motion, done by 500 ms.
       ExpressiveSliderWebSpec::TOKENS_CSS.should contain("--ap-motion-duration-slow: 420ms;")
+    end
+
+    it "cross-fades the press narrow and the revert under Reduce Motion, with no slide" do
+      block = ExpressiveSliderWebSpec.reduced_motion_block
+      moves = block[0, block.index("@keyframes") || block.size]
+      moves.should_not contain("left var(")
+      moves.should_not contain("width var(")
+      moves.should contain(%(:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] {\n    animation: ap-slider-revert-fade var(--ap-motion-duration-reduced-motion) linear;))
+      moves.should contain("animation: ap-slider-press-fade var(--ap-motion-duration-reduced-motion) linear;")
+      block.should contain("@keyframes ap-slider-revert-fade {\n  from { opacity: 0; }")
     end
 
     it "uses only motion tokens, which Reduce Motion collapses to the 100 ms move" do
