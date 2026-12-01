@@ -26,6 +26,7 @@ require "./ui/view_adapter"
 # Actions that run off the main thread, and the queue that brings their
 # outcomes back (the interaction contract, view-layer phase 1)
 require "./ui/main_queue"
+require "./ui/collection_after_release"
 require "./ui/action_outcome"
 require "./ui/action"
 

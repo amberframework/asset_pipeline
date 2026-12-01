@@ -15,8 +15,9 @@
 #                          when a probe does not finish (hosts whose timing is not
 #                          steady enough to gate)
 #
-# A crossed gate that one event explains (one late or missing tap, one stall,
-# or a p95, p50 or mean that holds without its worst value) re-runs its row
+# A crossed gate that one event explains (one late or missing tap, one stall
+# or one stretch of work longer than a refresh interval, or a p95, p50 or
+# mean that holds without its worst value) re-runs its row
 # once, and the gate fails only if it is crossed again. Every limit stays
 # the same. Each pardon is printed as a `pardoned:` line and counted in the
 # verdict; the CI poster keeps them per row across runs and refuses a row's
@@ -37,6 +38,10 @@ class RunTapLatencyLane
   # Gates no single slow event explains: a tap that never reached its
   # handler, a run that hung, a second tap that started a second action.
   LIST_OF_GATES_NEVER_PARDONED = %w[taps_analyzed runs_completed extra_actions_started].freeze
+  # Gates that count events, so one event is one more than the limit.
+  # effect_frames_over_refresh counts the same long passes stall_count does,
+  # by the measured refresh interval (effect_frame_cost.rb).
+  LIST_OF_COUNT_GATES = %w[stall_count process_pause_count effect_frames_over_refresh].freeze
 
   # Effect rows (BUILD_PLAN 2.5): how many taps each kind of motion runs on
   # the press screen, every 300 ms. Static effects only prove no regression;
@@ -256,7 +261,7 @@ end
       puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
       rerun_dir = File.join(@out_dir, "rerun")
       summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
-      again = summary ? evaluate_gates({ name => rows.fetch(name) }, { name => summary }).to_h { |result| [result[:gate], result] } : {}
+      again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
       if summary
         FileUtils.mkdir_p(rerun_dir)
         File.write(File.join(rerun_dir, "#{name}_summary.json"), JSON.pretty_generate(summary))
@@ -274,16 +279,33 @@ end
           result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"
           list_of_pardoned << result
         else
-          result[:reason] = "#{result[:reason]}; not pardoned: #{broken || !second ? failure : "crossed again in the re-run (#{format_value(second[:measured])})"}"
+          why = if broken || !second then failure || "the re-run did not measure #{result[:gate]}"
+                else "crossed again in the re-run (#{format_value(second[:measured])})"
+                end
+          result[:reason] = "#{result[:reason]}; not pardoned: #{why}"
         end
       end
     end
     list_of_pardoned
   end
 
+  # The frame-cost gates (effect_frame_cost.rb) of an effect row's re-run,
+  # against the reference row of the lane's first pass (*first_pass_rows*
+  # names the rows it measured), which is not re-run; none for a row that is
+  # not an effect row. A gate the re-run could not measure is left out, so it
+  # is not pardoned and is not reported as newly crossed.
+  def rerun_frame_cost_results(name, row, rerun_dir, first_pass_rows)
+    return [] unless row["effect"]
+    reference_name = row.fetch("baseline_row")
+    run_rows = [name] + (first_pass_rows.include?(reference_name) ? [reference_name] : [])
+    EffectFrameCost.gate_results(rerun_dir, { name => reference_name }, run_rows, reference_dir: @out_dir)
+                   .reject { |result| result[:measured].nil? }
+  end
+
   # True when the gate would hold with one event taken out: one late tap in a
-  # share, one missing tap or one stall in a count, or the worst value of a
-  # p95, p50 or mean. Known failures compare with their band.
+  # share, one missing tap, one stall or one stretch of work longer than a
+  # refresh interval in a count, or the worst value of a p95, p50 or mean.
+  # Known failures compare with their band.
   def single_event_miss?(result, summary)
     gate = result[:gate]
     return false if LIST_OF_GATES_NEVER_PARDONED.include?(gate)
@@ -293,7 +315,7 @@ end
       taps = summary["taps"].to_i
       return false if taps < 2
       (result[:measured] + 100.0 / taps).round(1) >= allowed
-    elsif gate.end_with?("_missing_taps") || gate == "stall_count" || gate == "process_pause_count"
+    elsif gate.end_with?("_missing_taps") || LIST_OF_COUNT_GATES.include?(gate)
       result[:measured] - 1 <= allowed
     elsif (samples = summary.dig("gate_samples", gate))
       return false if samples.empty?
