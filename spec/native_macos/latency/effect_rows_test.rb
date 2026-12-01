@@ -44,7 +44,7 @@ class EffectRowsTest < Minitest::Test
   # C6c row 62: a row that spaces its taps (the failing slider waits out
   # its action and revert between taps).
   def test_a_row_with_its_own_tap_interval_keeps_it
-    row = rows_of(lane([listing("row_name" => "effect_62_slider_failure", "motion" => "state", "tap_interval_ms" => 1200)])).fetch("effect_62_slider_failure")
+    row = rows_of(lane([listing("row_name" => "effect_62_slider_failure_screen_cost", "motion" => "state", "tap_interval_ms" => 1200)])).fetch("effect_62_slider_failure_screen_cost")
     assert_equal 1200, row.dig("probe", "interval_ms")
     assert_equal 100, row.dig("probe", "taps")
   end

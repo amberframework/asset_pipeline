@@ -191,6 +191,10 @@
         view.has_an_action? || !view.on_change.nil?
       end
 
+      # The value the slider last reported, or nil before the first release
+      # and after a patch set the value.
+      getter last_reported_value : Float64? = nil
+
       @view : UI::Slider
 
       def initialize(@view : UI::Slider)
@@ -207,7 +211,13 @@
         end
       end
 
+      # Called after a patch set the slider's value: it shows that value now.
+      def forget_reported_value : Nil
+        @last_reported_value = nil
+      end
+
       private def fire(value : Float64) : Nil
+        @last_reported_value = value
         view = @view
         if view.has_an_action?
           view.run_action_for_change(value)

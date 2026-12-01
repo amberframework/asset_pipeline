@@ -18,6 +18,33 @@ require "../../src/ui"
       String.new(LibExpressiveSliderSpecRuntime.object_getClassName(native.handle.ptr!))
     end
 
+    # Holds its action open until the spec sends on the gate, then fails.
+    class FailAfterGate < UI::Action
+      def initialize(@gate : Channel(Nil))
+      end
+
+      def perform : UI::ActionOutcome
+        @gate.receive
+        UI::ActionOutcome::Failure.new("Could not save the volume")
+      end
+    end
+
+    # Drains `UI::MainQueue` until the block is true or the deadline passes.
+    def self.drain_until(deadline : Time::Span = 3.seconds, &) : Bool
+      give_up_at = Time.instant + deadline
+      while Time.instant < give_up_at
+        UI::MainQueue.drain
+        return true if yield
+        sleep 2.milliseconds
+      end
+      false
+    end
+
+    def self.failing_slider(gate : Channel(Nil)) : UI::Slider
+      UI::Slider.new(0.0, 100.0, 60.0,
+        action_builder: Proc(Float64, UI::Action).new { |_level| FailAfterGate.new(gate).as(UI::Action) })
+    end
+
     def self.expressive(value : Float64, &on_change : Float64 -> Nil) : UI::Slider
       slider = UI::Slider.new(0.0, 100.0, value, &on_change)
       slider.style = UI::SliderStyle::Expressive
@@ -71,6 +98,69 @@ require "../../src/ui"
       state.should_not be_nil
       # 0 is idle; -1 would mean the state carries no action phase.
       LibSwiftKitBridge.apsk_action_phase(state).should eq(0) if state
+    end
+
+    it "runs a failing action once and springs the native slider back to the old value in the error phase" do
+      gate = Channel(Nil).new
+      slider = ExpressiveSliderSpec.failing_slider(gate)
+      native = UI::AppKit::Renderer.new.render(slider)
+      view = native.handle.ptr!
+      state = native.handle.state_handle
+      state.should_not be_nil
+      ExpressiveSliderSpec::Slider.apsk_expressive_slider_commit(view, 30.0).should eq(1)
+      slider.running_an_action?.should be_true
+      slider.value.should eq(30.0)
+      # A second release while the action runs is refused by the native slider.
+      ExpressiveSliderSpec::Slider.apsk_expressive_slider_commit(view, 80.0).should eq(-1)
+      gate.send(nil)
+      ExpressiveSliderSpec.drain_until { !slider.running_an_action? }.should be_true
+      slider.value.should eq(60.0)
+      ExpressiveSliderSpec::Slider.apsk_expressive_slider_value(view).should eq(60.0)
+      # 4 is the error phase (`APSKActionPhaseKind.error`).
+      LibSwiftKitBridge.apsk_action_phase(state).should eq(4) if state
+    end
+
+    it "keeps the mounted slider and its running action across a re-render, then reverts it" do
+      gate = Channel(Nil).new
+      build = -> {
+        root = UI::VStack.new
+        root << ExpressiveSliderSpec.failing_slider(gate).as(UI::View)
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call)
+      native = mounted.native_view.children[0]
+      slider_view = mounted.view.as(UI::VStack).children[0].as(UI::Slider)
+      ExpressiveSliderSpec::Slider.apsk_expressive_slider_commit(native.handle.ptr!, 30.0).should eq(1)
+      slider_view.running_an_action?.should be_true
+
+      summary = mounted.update(build.call)
+      summary.mounted_view_count.should eq(0)
+      mounted.native_view.children[0].should be(native)
+      # Still running: the native slider refuses another change.
+      ExpressiveSliderSpec::Slider.apsk_expressive_slider_commit(native.handle.ptr!, 80.0).should eq(-1)
+
+      gate.send(nil)
+      ExpressiveSliderSpec.drain_until { !slider_view.running_an_action? }.should be_true
+      ExpressiveSliderSpec::Slider.apsk_expressive_slider_value(native.handle.ptr!).should eq(60.0)
+      if state = native.handle.state_handle
+        LibSwiftKitBridge.apsk_action_phase(state).should eq(4)
+      end
+    end
+
+    it "sets a new value from the screen in place when no action runs" do
+      build = ->(level : Float64) {
+        root = UI::VStack.new
+        slider = UI::Slider.new(0.0, 100.0, level)
+        slider.style = UI::SliderStyle::Expressive
+        root << slider.as(UI::View)
+        root.as(UI::View)
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call(60.0))
+      native = mounted.native_view.children[0]
+      summary = mounted.update(build.call(20.0))
+      summary.patched_view_count.should eq(1)
+      mounted.native_view.children[0].should be(native)
+      ExpressiveSliderSpec::Slider.apsk_expressive_slider_value(native.handle.ptr!).should eq(20.0)
     end
 
     it "answers another kind of view with the wrong-view status" do

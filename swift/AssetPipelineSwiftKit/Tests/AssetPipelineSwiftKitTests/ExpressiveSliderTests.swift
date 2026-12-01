@@ -221,7 +221,19 @@ final class ExpressiveSliderTests: XCTestCase {
         XCTAssertEqual(recorder.count, 0)
     }
 
-    // MARK: - Revert
+func testDisablingMidDragPutsTheOldValueBack() {
+    let recorder = SliderActionRecorder()
+    let slider = makeSlider(value: 60, recorder: recorder)
+    slider.mouseDown(with: sliderMouseEvent(.leftMouseDown, atX: 120, in: slider))
+    slider.mouseDragged(with: sliderMouseEvent(.leftMouseDragged, atX: 40, in: slider))
+    slider.isEnabled = false
+    XCTAssertFalse(slider.isPressedDown)
+    XCTAssertEqual(slider.value, 60, "the value from before the drag")
+    XCTAssertEqual(slider.handleLayer.position.x, 2 + 0.6 * 196, accuracy: 0.001)
+    XCTAssertEqual(recorder.count, 0)
+}
+
+// MARK: - Revert
 
     func testRevertSpringsBackOnTheSmoothSpringInsideTheSlowWindow() throws {
         let (view, state) = APSKExpressiveSliderFactory.make(value: 60, minimum: 0, maximum: 100, step: 0, label: "Volume",
@@ -248,13 +260,23 @@ final class ExpressiveSliderTests: XCTestCase {
         let spring = AssetPipelineMotion.springSmooth
         for (index, animation) in moveKeys(slider).enumerated() {
             assertSpring(animation, spring, "revert \(index)")
-            let duration = animation?.duration ?? 0
-            XCTAssertEqual(duration, 0.42, accuracy: 0.0001, "held to duration-slow")
-            XCTAssertGreaterThanOrEqual(duration, 0.3, "at least 300 ms of motion")
-            XCTAssertLessThanOrEqual(duration, 0.5, "settled by 500 ms")
+            guard let animation = animation as? CASpringAnimation else { continue }
+            // The spring keeps its own settling time and is played faster to
+            // fit the duration-slow window: it ends settled, with no jump.
+            let wholeSpring = APSKEffectSpring.animation(keyPath: "position", response: spring.response, dampingFraction: spring.dampingFraction)
+            XCTAssertEqual(animation.duration, wholeSpring.duration, accuracy: 0.0001, "the whole spring")
+            let windowSeconds = animation.duration / Double(animation.speed)
+            XCTAssertEqual(windowSeconds, 0.42, accuracy: 0.0001, "held to duration-slow")
+            XCTAssertGreaterThanOrEqual(windowSeconds, 0.3, "at least 300 ms of motion")
+            XCTAssertLessThanOrEqual(windowSeconds, 0.5, "settled by 500 ms")
+            // On the wall clock: still short of its place at 300 ms, and
+            // within 0.1 % of it at the end of the window.
+            let speed = Double(animation.speed)
+            let at300 = springProgress(stiffness: spring.stiffness, damping: spring.damping, at: 0.3 * speed)
+            XCTAssertLessThan(at300, 0.999, "revert \(index) still moving at 300 ms")
+            let atEnd = springProgress(stiffness: spring.stiffness, damping: spring.damping, at: windowSeconds * speed)
+            XCTAssertGreaterThan(atEnd, 0.999, "revert \(index) settled at the end of the window")
         }
-        // Still visibly moving at 300 ms: more than 5 % of the way left.
-        XCTAssertLessThan(springProgress(stiffness: spring.stiffness, damping: spring.damping, at: 0.3), 0.95)
         XCTAssertEqual(effect.receivedStates.suffix(2), [.revert, .error])
         // The next change clears the error color.
         XCTAssertEqual(view.commitAsRelease(40), 1)
@@ -301,7 +323,8 @@ final class ExpressiveSliderTests: XCTestCase {
         var statePointer: UnsafeMutableRawPointer?
         let viewPointer = "Volume".withCString { label in
             apskMakeExpressiveSlider(60, 0, 100, 0, label, nil, 0, 0,
-                                     0.15, 0.86, 0.3, 0.85, 0.5, 1, 0.15, 0.42, 0.1, &statePointer)
+                                     0.15, 0.86, 0.3, 0.85, 0.5, 1, 0.15, 0.42, 0.1,
+                                     0, 0, 0.58, 1, 0.25, 0.1, 0.25, 1, &statePointer)
         }
         defer {
             Unmanaged<AnyObject>.fromOpaque(viewPointer).release()

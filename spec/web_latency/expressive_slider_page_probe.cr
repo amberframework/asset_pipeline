@@ -129,7 +129,37 @@ module WebLatencyProbe
       sleep(16.milliseconds)
       snap_move = transitions_on(host).reject { |transition| transition.property.ends_with?("color") }.max_of?(&.duration_ms) || 0.0
       longest_fade = transitions_on(host).max_of?(&.duration_ms) || 0.0
-      press_move <= fade + 0.5 && snap_move <= fade + 0.5 && longest_fade <= color_fade + 0.5
+      press_move <= fade + 0.5 && snap_move <= fade + 0.5 && longest_fade <= color_fade + 0.5 &&
+        reduced_motion_revert_cross_fades?(fade)
+    end
+
+    # Under Reduce Motion the failing slider's revert does not slide: once the
+    # error shows, the handle is back at its old place with no `left`
+    # transition, and the rail cross-fades in at most the 100 ms fade.
+    private def reduced_motion_revert_cross_fades?(fade : Float64) : Bool
+      handle = "#slider-failing [data-ap-slider-handle]"
+      left, top, width, height = slider_box("#slider-failing [data-ap-slider-style]")
+      y = top + height / 2
+      old_center = element_center_x(handle)
+      mouse("mouseMoved", left + width * 0.2, y)
+      mouse("mousePressed", left + width * 0.2, y)
+      mouse("mouseReleased", left + width * 0.2, y)
+      saw_error = false
+      150.times do
+        if evaluate_bool(%q{document.querySelector("#slider-failing input").getAttribute("data-ap-state") === "error"})
+          saw_error = true
+          break
+        end
+        sleep(10.milliseconds)
+      end
+      slid = !durations_for(handle, ["left"]).empty?
+      fade_ms = evaluate_as(Float64, <<-JS)
+        (() => { const rail = document.querySelector("#slider-failing [data-ap-slider-rail]");
+          const list = document.getAnimations().filter((a) => a.animationName === "ap-slider-revert-fade" && a.effect && a.effect.target === rail);
+          return list.length === 0 ? 0 : Math.max(...list.map((a) => Number(a.effect.getTiming().duration))); })()
+        JS
+      back = (element_center_x(handle) - old_center).abs < 1
+      saw_error && !slid && back && fade_ms <= fade + 0.5
     end
 
     # The left, top, width and height of *selector*'s box.
