@@ -346,18 +346,26 @@ public final class APSKRowLineView: NSView {
                 used += size.width
             }
         }
-        // The labels share what is left, each at most its own width (a
-        // label wraps in a narrower share); with no spacer the last label
-        // also takes the rest. Spacers split whatever the labels leave.
+        // The labels share what is left, shortest first, each at most its
+        // own width (a label wraps in a narrower share), so what a short
+        // label leaves goes to the longer ones. With no spacer the last
+        // label also takes the rest; spacers split whatever the labels leave.
         var free = max(inner - used, 0)
-        for (position, index) in labelIndexes.enumerated() {
-            guard let label = children[index] as? APSKDrawnLabel else { continue }
+        let labelWidths = labelIndexes.map { (children[$0] as? APSKDrawnLabel)?.oneLineWidth ?? 0 }
+        let shortestFirst = labelIndexes.indices.sorted { labelWidths[$0] < labelWidths[$1] }
+        for (position, labelPosition) in shortestFirst.enumerated() {
             let fairShare = floor(free / CGFloat(labelIndexes.count - position))
-            let isLast = position == labelIndexes.count - 1
-            let share = isLast && spacerIndexes.isEmpty ? free : min(label.oneLineWidth, fairShare)
-            widths[index] = share
-            heights[index] = label.height(forWidth: share)
+            let share = min(labelWidths[labelPosition], fairShare)
+            widths[labelIndexes[labelPosition]] = share
             free = max(free - share, 0)
+        }
+        if spacerIndexes.isEmpty, let last = labelIndexes.last {
+            widths[last] += free
+            free = 0
+        }
+        for index in labelIndexes {
+            guard let label = children[index] as? APSKDrawnLabel else { continue }
+            heights[index] = label.height(forWidth: widths[index])
         }
         for (position, index) in spacerIndexes.enumerated() {
             let share = floor(free / CGFloat(spacerIndexes.count - position))

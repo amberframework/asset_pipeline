@@ -752,5 +752,59 @@ require "../../src/ui"
       VisibleRowsSpec.drain_main_queue
       VisibleRowsSpec.frame(row.handle.ptr!)[3].should eq(wrapped_height)
     end
+
+    it "gives a long label before a spacer the width the short labels leave" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      spaced = UI::HStack.new(spacing: 8.0)
+      spaced << UI::Label.new("A subject line that runs to about two hundred points")
+      spaced << UI::Spacer.new
+      spaced << UI::Label.new("3d")
+      list.children[0] = spaced
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      subject_width = VisibleRowsSpec.frame(row.children[0].handle.ptr!)[2]
+      age_width = VisibleRowsSpec.frame(row.children[2].handle.ptr!)[2]
+      subject_width.should be > VisibleRowsSpec.frame(row.handle.ptr!)[2] / 2.0
+      (subject_width + age_width).should be > VisibleRowsSpec.frame(row.handle.ptr!)[2] * 0.6
+    end
+
+    it "keeps a list row with size limits of its own as a stack" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      list.children[0].minimum_height = 44.0
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
+    it "measures a row a patch changed while it was scrolled away when it is shown again" do
+      long_text = "Row 0 now has a long text that wraps onto a second line in a list four hundred points wide"
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      one_line_height = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[0].handle.ptr!)[3]
+
+      VisibleRowsSpec.scroll_to_row(mounted, 30)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+      next_screen = VisibleRowsSpec.build(120, 200.0)
+      list = next_screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      list.children[0].as(UI::HStack).children[0] = UI::Label.new(long_text)
+      mounted.update(next_screen)
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec.scroll_to_row(mounted, 0)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec.label_text(row.children[0]).should eq(long_text)
+      VisibleRowsSpec.frame(row.handle.ptr!)[3].should be > one_line_height
+      VisibleRowsSpec.frame(VisibleRowsSpec.arranged_views(mounted)[0])[3].should eq(VisibleRowsSpec.frame(row.handle.ptr!)[3])
+    end
   end
 {% end %}

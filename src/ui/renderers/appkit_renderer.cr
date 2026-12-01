@@ -638,6 +638,9 @@
       # buttons, toggles and spacers, which have a size of their own. Any
       # other row stays an NSStackView.
       private def row_line_holds?(view : UI::HStack) : Bool
+        # A row with size limits of its own keeps them as constraints on an
+        # NSStackView; a row line is sized by its children.
+        return false unless view.minimum_width.nil? && view.maximum_width.nil? && view.minimum_height.nil?
         view.children.all? do |child|
           case child
           when UI::Label

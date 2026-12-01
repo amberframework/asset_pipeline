@@ -341,7 +341,11 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (void)putRow:(NSView *)row inSlot:(NSView *)slot {
     NSView *held = [_rowBySlot objectForKey:slot];
     if (held == row) {
+        // A spare row shown again in its own slot: a patch while it was
+        // hidden may have changed its size.
         row.hidden = NO;
+        [self measureIfAskedRow:row inSlot:slot];
+        [self placeRows];
         return;
     }
     if (held) {
@@ -356,13 +360,13 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [_slotByRow setObject:slot forKey:row];
     if (row.superview != self) [self addSubview:row];
     // A row shown before takes its last measured size at once; one a
-    // patch changed since is measured again in idle time. A new row is
-    // measured now.
+    // patch changed since is measured again (measureIfAskedRow). A new
+    // row is measured now.
     NSValue *measured = [_measuredSizeByRow objectForKey:row];
     if (measured) {
         [_naturalWidthBySlot setObject:@(measured.sizeValue.width) forKey:slot];
         [self setHeight:measured.sizeValue.height ofSlot:slot];
-        if (ap_view_tree_asks_for_layout(row)) [self measureLater:row];
+        [self measureIfAskedRow:row inSlot:slot];
     } else {
         [self measureRow:row inSlot:slot laidOutFirst:NO];
     }
@@ -389,6 +393,17 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         } else {
             [self measureLater:row];
         }
+    }
+}
+
+// Measures *row* again when its view tree asks for layout (a patch changed
+// it): a row line at once, in arithmetic; any other row in idle time.
+- (void)measureIfAskedRow:(NSView *)row inSlot:(NSView *)slot {
+    if (!ap_view_tree_asks_for_layout(row)) return;
+    if ([row respondsToSelector:@selector(apRowHeightForWidth:)]) {
+        [self measureRow:row inSlot:slot laidOutFirst:NO];
+    } else {
+        [self measureLater:row];
     }
 }
 
