@@ -27,6 +27,18 @@ module UI
         # 1 when the lit button on *layer* shows its pressed look, 0 when
         # it shows its rest look, -1 when none is attached.
         fun apsk_effect_lit_button_is_pressed(layer : Void*) : Int32
+        # How many numbers each timing read-back writes.
+        LIT_BUTTON_TIMING_VALUE_COUNT    = 10
+        PRESS_SQUEEZE_TIMING_VALUE_COUNT =  6
+        # Reads back the lit button's timings into *out*, in the attach
+        # call's order (press-in spring, release spring, release fade seconds
+        # and curve, Reduce Motion seconds). Returns the count written, or 0
+        # when none is attached. Specs use it.
+        fun apsk_effect_lit_button_timing(layer : Void*, out : Float64*) : Int32
+        # Reads back the press squeeze's scale and timings into *out*, in the
+        # attach call's order. Returns the count written, or 0 when none is
+        # attached. Specs use it.
+        fun apsk_effect_press_squeeze_timing(layer : Void*, out : Float64*) : Int32
       end
     {% end %}
   end
