@@ -393,7 +393,9 @@
       # row, or no patcher to reuse the spares with).
       private def next_row_for_the_spare_pool : Int32?
         return nil if @spare_pool_filled || @row_patcher.nil?
-        if @list_of_spare_rows.size >= SPARE_POOL_SIZE || @kept_rows.end < @kept_rows.begin
+        # Not before the first look at the visible rect.
+        return nil if @kept_rows.end < @kept_rows.begin
+        if @list_of_spare_rows.size >= SPARE_POOL_SIZE
           @spare_pool_filled = true
           return nil
         end
