@@ -140,6 +140,24 @@ require "../../src/ui"
       rows.mounted?(119).should be_false
     end
 
+    it "places the rows by frame, as wide as the clip view, in a list as tall as its rows" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      list_pointer = VisibleRowsSpec.row_stack(mounted).handle.ptr!
+      clip_pointer = VisibleRowsSpec::Bridge.objc_send(VisibleRowsSpec.scroll_view(mounted).handle.ptr!, VisibleRowsSpec.sel("contentView"))
+      clip_width = VisibleRowsSpec.frame(clip_pointer)[2]
+      list_frame = VisibleRowsSpec.frame(list_pointer)
+      first_row = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[0].handle.ptr!)
+      second_row = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[1].handle.ptr!)
+
+      clip_width.should be > 0.0
+      list_frame[2].should eq(clip_width)
+      first_row.should eq({0.0, 0.0, clip_width, first_row[3]})
+      # The next row starts one spacing (6 pt) below the first.
+      second_row[1].should eq(first_row[3] + 6.0)
+      list_frame[3].should eq(VisibleRowsSpec.row_heights(mounted).sum + 6.0 * 119)
+    end
+
     it "mounts every row when the renderer is told to" do
       renderer = UI::AppKit::Renderer.new
       renderer.mounts_only_visible_rows = false
