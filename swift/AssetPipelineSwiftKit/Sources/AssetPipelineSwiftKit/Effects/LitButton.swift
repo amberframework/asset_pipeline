@@ -307,70 +307,70 @@ public final class APSKLitButton: APSKEffect {
         CATransaction.commit()
     }
 
-// MARK: - Pre-rendered inner shadow
+    // MARK: - Pre-rendered inner shadow
 
-/// The inner shadow's look: black at 27 %, a 2 pt blur radius, 2 pt down.
-static let insetShadowOpacity: CGFloat = 0.27
-static let insetShadowRadius: CGFloat = 2
-static let insetShadowDrop: CGFloat = 2
+    /// The inner shadow's look: black at 27 %, a 2 pt blur radius, 2 pt down.
+    static let insetShadowOpacity: CGFloat = 0.27
+    static let insetShadowRadius: CGFloat = 2
+    static let insetShadowDrop: CGFloat = 2
 
-/// The ring whose shadow is the inner shadow: a rectangle 20 pt past the
-/// surface with the rounded surface cut out (even-odd).
-static func insetRing(in local: CGRect, radius: CGFloat) -> CGPath {
-    let ring = CGMutablePath()
-    ring.addRect(local.insetBy(dx: -20, dy: -20))
-    ring.addPath(CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
-    return ring
-}
+    /// The ring whose shadow is the inner shadow: a rectangle 20 pt past the
+    /// surface with the rounded surface cut out (even-odd).
+    static func insetRing(in local: CGRect, radius: CGFloat) -> CGPath {
+        let ring = CGMutablePath()
+        ring.addRect(local.insetBy(dx: -20, dy: -20))
+        ring.addPath(CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        return ring
+    }
 
-struct InsetShadowKey: Hashable {
-    let width: CGFloat
-    let height: CGFloat
-    let radius: CGFloat
-    let scale: CGFloat
-}
+    struct InsetShadowKey: Hashable {
+        let width: CGFloat
+        let height: CGFloat
+        let radius: CGFloat
+        let scale: CGFloat
+    }
 
-/// Rendered inner shadows, per size, corner radius and backing scale (the
-/// color is always black). Main thread only.
-static var insetShadowCache: [InsetShadowKey: CGImage] = [:]
+    /// Rendered inner shadows, per size, corner radius and backing scale (the
+    /// color is always black). Main thread only.
+    static var insetShadowCache: [InsetShadowKey: CGImage] = [:]
 
-/// The inner shadow alone (not the ring that casts it) for a surface of
-/// `size` with `radius` corners, at `scale` pixels per point. The image
-/// reads top row first as seen on screen, which is how a layer shows its
-/// contents whether or not its coordinates are flipped, so one image
-/// serves both.
-///
-/// Core Graphics takes a blur in pixels where Core Animation takes a
-/// shadow radius in points: a layer shadow of radius r draws as a Core
-/// Graphics shadow of blur 2 r x scale, offset in pixels. The pixel test
-/// (`LitButtonShadowPixelTests`) holds the two to one level per channel.
-static func insetShadowImage(size: CGSize, radius: CGFloat, scale: CGFloat) -> CGImage? {
-    let key = InsetShadowKey(width: size.width, height: size.height, radius: radius, scale: scale)
-    if let known = insetShadowCache[key] { return known }
-    let width = Int((size.width * scale).rounded(.up))
-    let height = Int((size.height * scale).rounded(.up))
-    guard width > 0, height > 0,
-          let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-    else { return nil }
-    context.scaleBy(x: scale, y: scale)
-    // Draw the ring far off the canvas and move only its shadow back:
-    // the image holds the shadow, the ring layer draws the ring. The
-    // context is y-up, so "down on screen" is -y.
-    let away: CGFloat = 10_000
-    context.setShadow(offset: CGSize(width: 0, height: (-insetShadowDrop - away) * scale),
-                      blur: 2 * insetShadowRadius * scale,
-                      color: CGColor(gray: 0, alpha: insetShadowOpacity))
-    context.translateBy(x: 0, y: away)
-    context.addPath(insetRing(in: CGRect(origin: .zero, size: size), radius: radius))
-    context.setFillColor(CGColor(gray: 0, alpha: 1))
-    context.fillPath(using: .evenOdd)
-    guard let image = context.makeImage() else { return nil }
-    if insetShadowCache.count >= 64 { insetShadowCache.removeAll() }
-    insetShadowCache[key] = image
-    return image
-}
+    /// The inner shadow alone (not the ring that casts it) for a surface of
+    /// `size` with `radius` corners, at `scale` pixels per point. The image
+    /// reads top row first as seen on screen, which is how a layer shows its
+    /// contents whether or not its coordinates are flipped, so one image
+    /// serves both.
+    ///
+    /// Core Graphics takes a blur in pixels where Core Animation takes a
+    /// shadow radius in points: a layer shadow of radius r draws as a Core
+    /// Graphics shadow of blur 2 r x scale, offset in pixels. The pixel test
+    /// (`LitButtonShadowPixelTests`) holds the two to one level per channel.
+    static func insetShadowImage(size: CGSize, radius: CGFloat, scale: CGFloat) -> CGImage? {
+        let key = InsetShadowKey(width: size.width, height: size.height, radius: radius, scale: scale)
+        if let known = insetShadowCache[key] { return known }
+        let width = Int((size.width * scale).rounded(.up))
+        let height = Int((size.height * scale).rounded(.up))
+        guard width > 0, height > 0,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        // Draw the ring far off the canvas and move only its shadow back:
+        // the image holds the shadow, the ring layer draws the ring. The
+        // context is y-up, so "down on screen" is -y.
+        let away: CGFloat = 10_000
+        context.setShadow(offset: CGSize(width: 0, height: (-insetShadowDrop - away) * scale),
+                          blur: 2 * insetShadowRadius * scale,
+                          color: CGColor(gray: 0, alpha: insetShadowOpacity))
+        context.translateBy(x: 0, y: away)
+        context.addPath(insetRing(in: CGRect(origin: .zero, size: size), radius: radius))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fillPath(using: .evenOdd)
+        guard let image = context.makeImage() else { return nil }
+        if insetShadowCache.count >= 64 { insetShadowCache.removeAll() }
+        insetShadowCache[key] = image
+        return image
+    }
 
     /// `color` mixed toward white by `amount` (0 to 1), in its own color
     /// space's components when it has three or four.

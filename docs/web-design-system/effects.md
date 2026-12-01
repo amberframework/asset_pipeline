@@ -238,7 +238,7 @@ picks the right curve each way.
   while the corner radii, the shadows and colors, the switch thumb's `left`,
   `width` and `height`, and the gliding indicator's anchored insets take
   one style, layout and paint pass per frame on the main thread. The web
-  lane measures that on each catalog page (seven gates per page, plus the
+  lane measures that on each catalog page (six gates per page, plus the
   page checks that the morph shows mid-flight). The tap-latency lane has a
   row for each control (`effect_56_press_squeeze`, `effect_36_lit_button`,
   `effect_16_split_button`, `effect_17_connected_buttons`,
