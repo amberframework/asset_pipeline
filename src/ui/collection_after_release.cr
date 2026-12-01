@@ -13,8 +13,9 @@
 # 100 % (32 to 47 per run in the tap-latency gc row).
 #
 # The SwiftKit action trampoline for clicks, toggles and value changes
-# calls `note_control_activated` (main thread; text changes, which arrive
-# on key-down, do not count), and `UI::MainQueue.install_run_loop_turns` calls
+# calls `note_control_activated` (main thread). Text changes, which arrive
+# on key-down, do not count; arrow-key changes to a slider or stepper do.
+# `UI::MainQueue.install_run_loop_turns` calls
 # `consider_collecting` each time the main run loop is about to wait. It
 # reads the collector's counters without its lock, so the main thread never
 # waits on the collector here, and asks the collector thread to collect when
@@ -71,7 +72,7 @@ module UI
       end
     end
 
-    {% if flag?(:macos) && (!flag?(:without_mt) && !flag?(:preview_mt) || flag?(:execution_context)) %}
+    {% if flag?(:macos) && ::Fiber.has_constant?("ExecutionContext") && ::Time.has_constant?("Instant") %}
       lib LibCollectorCounters
         fun GC_get_prof_stats_unsafe(stats : LibGC::ProfStats*, size : LibC::SizeT) : LibC::SizeT
       end
