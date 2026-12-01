@@ -16,6 +16,9 @@ module UI
     property row_spacing : Float64 = 8.0
     property column_spacing : Float64 = 8.0
     property alignment : Alignment = Alignment::Leading
+    # Rows (the default) or masonry (row 03): cells flow in order into the
+    # shortest of `column_count` columns.
+    property packing : GridPacking = GridPacking::Rows
 
     def initialize(@columns : Array(Column) = [] of Column)
     end
@@ -38,6 +41,11 @@ module UI
 
     def column_count : Int32
       columns.empty? ? (@children.first?.try(&.size) || 0) : columns.size
+    end
+
+    # Every cell in order, row by row: the flow a masonry grid packs.
+    def list_of_cells : Array(View)
+      @children.flatten
     end
 
     def accept(visitor : PlatformVisitor)

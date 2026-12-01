@@ -35,6 +35,30 @@ module UI
     # height the stack collapses the scroll view to zero height.
     property frame_height : Float64 = 0.0
 
+    # How the scroll view comes to rest after a scroll (row 39). Each child of
+    # the content stack is a snap point.
+    property snap : ScrollSnap = ScrollSnap::None
+
+    # Which edge of each child lands on the snap point.
+    property snap_align : ScrollSnapAlign = ScrollSnapAlign::Start
+
+    # Moves the snap point in from the viewport edges (CSS `scroll-padding`,
+    # row 69). It changes where snapping rests, not where content is laid out.
+    property scroll_padding : EdgeInsets = EdgeInsets.new
+
+    # A large title above the content that collapses as it scrolls (row 25).
+    property collapsing_header : CollapsingHeader? = nil
+
+    # The snap rule for a viewport of *viewport_length* points along the
+    # scroll axis (vertical unless the view scrolls only sideways).
+    def snap_target(viewport_length : Float64) : ScrollSnapTarget
+      if scroll_horizontal && !scroll_vertical
+        ScrollSnapTarget.new(snap, snap_align, viewport_length, scroll_padding.leading, scroll_padding.trailing)
+      else
+        ScrollSnapTarget.new(snap, snap_align, viewport_length, scroll_padding.top, scroll_padding.bottom)
+      end
+    end
+
     def initialize(@content : View? = nil)
     end
 
