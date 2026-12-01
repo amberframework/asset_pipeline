@@ -47,14 +47,25 @@ final class ToastQuietCollapseTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        // Token fires an earlier test queued (the turn after its exit end)
+        // run here, before the record starts.
+        drainMainQueue()
         firedTokens = []
         APSKRuntime._installTestTrampoline(recordToken)
     }
 
     override func tearDown() {
+        drainMainQueue()
         windows.forEach { $0.close() }
         windows = []
         super.tearDown()
+    }
+
+    /// Runs every block already on the main queue.
+    private func drainMainQueue() {
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
     }
 
     /// A vertical stack in an off-screen window: a label, the presented
@@ -98,6 +109,8 @@ final class ToastQuietCollapseTests: XCTestCase {
         let (toast, _, _, window) = mountedStack(scheduler: scheduler) { .infinity }
         toast.leave(.close)
         XCTAssertTrue(toast.isLeaving)
+        let fade = toast.layer?.animation(forKey: "apsk.toast.opacity")
+        XCTAssertGreaterThan(fade?.beginTime ?? 0, 0, "the fade starts at leave(), with the scheduled end")
         XCTAssertEqual(scheduler.live.count, 1, "one scheduled end")
         XCTAssertEqual(scheduler.live.first?.delay ?? 0, APSKOverlayMotion.toastExit(reduceMotion: false).duration,
                        accuracy: 1e-9, "the end comes when the motion ends")
@@ -173,7 +186,7 @@ final class ToastQuietCollapseTests: XCTestCase {
         toast.finishLeaving(.close)
         let parkedAt = scheduler.now
         var turns = 0
-        while !toast.isSlotCollapsed, scheduler.runNext() != nil { turns += 1 }
+        while !toast.isSlotCollapsed, turns < 100, scheduler.runNext() != nil { turns += 1 }
         XCTAssertTrue(toast.isSlotCollapsed)
         XCTAssertEqual(scheduler.now - parkedAt, APSKAppKitToastView.collapseWaitLimit, accuracy: 1e-9,
                        "it collapses when the limit passes on the clock")
@@ -249,6 +262,7 @@ final class ToastQuietCollapseTests: XCTestCase {
         toast.present()
         XCTAssertTrue(toast.isPresentPending)
         XCTAssertFalse(toast.isLeaving)
+        XCTAssertTrue(scheduler.live.isEmpty, "the exit's scheduled end was canceled")
         while scheduler.runNext() != nil {}
         XCTAssertFalse(toast.isParked)
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))

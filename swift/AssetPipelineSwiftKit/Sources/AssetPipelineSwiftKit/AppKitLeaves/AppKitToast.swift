@@ -19,7 +19,8 @@
 // completion can arrive 60 to 75 ms later, about when the next click
 // does), and the slot collapses on a turn with no click or key press in
 // the last frame, so the layout the collapse causes (the whole list below
-// the toast moves) never shares a run-loop turn with a press. It closes
+// the toast moves) shares no run-loop turn with a press (unless presses
+// keep coming for 0.5 s, when it collapses anyway). It closes
 // itself after `dismiss_after` with one scheduled work item per countdown
 // (`APSKToastCountdown`); the countdown pauses while the pointer is inside
 // (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
@@ -338,7 +339,7 @@ final class APSKAppKitToastView: NSView {
         pendingCollapse = retry
         schedule(wait, retry)
     }
-    
+
     /// Seconds since the last click or key press in this login session (the
     /// down events: an up comes right after its down).
     private func lastInputAge() -> TimeInterval {
@@ -346,12 +347,15 @@ final class APSKAppKitToastView: NSView {
         let presses: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
         return presses.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
     }
-    
+
     /// A parked toast arranged in a stack again while its collapse waited
-    /// (or after the wait was dropped) collapses there.
+    /// (or after the wait was dropped) collapses there at once: the host is
+    /// laying the stack out already, and a clear slot there would show.
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        if isParked && !isSlotCollapsed { collapseSlotOnAQuietTurn() }
+        guard isParked && !isSlotCollapsed else { return }
+        collapseDeadline = clock()
+        collapseSlotOnAQuietTurn()
     }
 
     /// Gives a parked toast its slot and spacing back; `present()` brings its
@@ -585,7 +589,6 @@ final class APSKAppKitToastView: NSView {
             // click's) commits, so it ends with the scheduled end below.
             let fade = motion.animation(keyPath: "opacity", from: 1, to: 0)
             fade.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
-            fade.fillMode = .backwards
             layer.add(fade, forKey: "apsk.toast.opacity")
         }
         CATransaction.commit()
