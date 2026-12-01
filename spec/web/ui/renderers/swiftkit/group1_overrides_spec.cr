@@ -160,14 +160,17 @@ describe UI::Native::Populator, "Group 1 default-detection" do
       UI::Native::Populator.populate_text_area(target, UI::TextArea.new, RecordingSender.new)
       UI::Native::Populator.populate_text_editor(target, UI::TextEditor.new, RecordingSender.new)
       UI::Native::Populator.populate_search_field(target, UI::SearchField.new, RecordingSender.new)
+      UI::Native::Populator.populate_secure_field(target, UI::SecureField.new, RecordingSender.new)
       FakeLibObjCBridge.refute_sent(:setTextContentKind)
     end
 
-    it "sends the kind a secure field implies" do
+    it "sends the kind the app sets on a secure field" do
+      view = UI::SecureField.new
+      view.text_content_type = UI::TextContentType::NewPassword
       target = FakeLibObjCBridge.next_sentinel_pointer
-      UI::Native::Populator.populate_secure_field(target, UI::SecureField.new, RecordingSender.new)
+      UI::Native::Populator.populate_secure_field(target, view, RecordingSender.new)
       FakeLibObjCBridge.assert_sent(:setTextContentKind, times: 1,
-        args: [target, UI::TextContentType::Password.value.to_f64.to_s])
+        args: [target, UI::TextContentType::NewPassword.value.to_f64.to_s])
     end
 
     it "sends the kind the app sets" do

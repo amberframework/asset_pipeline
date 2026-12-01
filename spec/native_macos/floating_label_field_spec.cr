@@ -65,7 +65,7 @@ require "../../src/ui"
       end
     end
 
-    it "keeps the content type the app sets, and a secure field is a password unless the app says otherwise" do
+    it "keeps the content type the app sets, and a secure field is plain text until the app asks for a password" do
       field = FloatingLabelFieldSpec.floating_field("Code")
       field.text_content_type = UI::TextContentType::OneTimeCode
       native = UI::AppKit::Renderer.new.render(field)
@@ -74,7 +74,7 @@ require "../../src/ui"
       secure = FloatingLabelFieldSpec.floating_field("Password")
       secure.secure_entry = true
       native = UI::AppKit::Renderer.new.render(secure)
-      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::Password.value)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::Plain.value)
 
       secure.text_content_type = UI::TextContentType::NewPassword
       native = UI::AppKit::Renderer.new.render(secure)

@@ -16,11 +16,12 @@ describe UI::DeclaresTextContent do
       end
     end
 
-    it "is a password on a secure field" do
-      UI::SecureField.new.resolved_text_content_type.should eq(UI::TextContentType::Password)
+    it "is plain text on a secure field until the app asks for password AutoFill" do
+      UI::SecureField.new.resolved_text_content_type.should eq(UI::TextContentType::Plain)
       field = UI::TextField.new
       field.secure_entry = true
-      field.resolved_text_content_type.should eq(UI::TextContentType::Password)
+      field.keyboard_type = UI::KeyboardType::EmailAddress
+      field.resolved_text_content_type.should eq(UI::TextContentType::Plain)
     end
 
     it "follows the keyboard type on a text field" do

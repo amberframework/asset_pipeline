@@ -27,11 +27,6 @@ module UI
       @on_change = block
     end
 
-    # A secure field holds a password unless the app says otherwise.
-    private def implied_text_content_type : TextContentType
-      TextContentType::Password
-    end
-
     def accept(visitor : PlatformVisitor)
       visitor.visit(self)
     end

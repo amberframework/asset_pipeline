@@ -174,7 +174,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     private var storedIsEnabled = true
 
     init(label: String, text: String, isSecure: Bool, errorMessage: String?, timing: APSKFloatingLabelTiming,
-         contentKind: APSKTextContentKind? = nil) {
+         contentKind: APSKTextContentKind = .plain) {
         self.label = label
         self.timing = timing
         self.errorMessage = (errorMessage?.isEmpty ?? true) ? nil : errorMessage
@@ -218,8 +218,9 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         textField.setAccessibilityLabel(label)
         // What Crystal declared the field holds (TextContent.swift); a
         // declared type keeps AppKit's AutoFill heuristic off the focus.
-        // With no kind given, a secure field holds a password.
-        (contentKind ?? (isSecure ? .password : .plain)).declare(on: textField)
+        // A secure field declares a password only when Crystal asks: a
+        // declared password shows AppKit's AutoFill panel on every focus-in.
+        contentKind.declare(on: textField)
         let focusChange: (Bool) -> Void = { [weak self] focused in self?.focusDidChange(focused) }
         if let plain = textField as? APSKFloatingLabelTextField { plain.onFocusChange = focusChange }
         if let secure = textField as? APSKFloatingLabelSecureTextField { secure.onFocusChange = focusChange }

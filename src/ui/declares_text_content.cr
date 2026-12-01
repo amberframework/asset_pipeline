@@ -15,7 +15,7 @@ module UI
   # ```
   module DeclaresTextContent
     # What the app says the input holds, or nil to let the input's other
-    # properties say (a secure field holds a password, an email keyboard an
+    # properties say (an email keyboard an
     # email address, anything else plain text).
     property text_content_type : TextContentType? = nil
 

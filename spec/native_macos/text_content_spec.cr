@@ -35,10 +35,13 @@ require "../../src/ui"
       end
     end
 
-    it "declares a password on a secure field" do
-      TextContentSpec.declared_kind(UI::SecureField.new("Password")).should eq(UI::TextContentType::Password.value)
+    it "declares plain text on a secure field until the app asks for password AutoFill" do
+      TextContentSpec.declared_kind(UI::SecureField.new("Password")).should eq(UI::TextContentType::Plain.value)
       field = UI::TextField.new("Password")
       field.secure_entry = true
+      field.keyboard_type = UI::KeyboardType::EmailAddress
+      TextContentSpec.declared_kind(field).should eq(UI::TextContentType::Plain.value)
+      field.text_content_type = UI::TextContentType::Password
       TextContentSpec.declared_kind(field).should eq(UI::TextContentType::Password.value)
     end
 

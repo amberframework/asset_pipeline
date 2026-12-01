@@ -398,7 +398,7 @@ field.disabled = false
   (`apsk_floating_label_field_drive_focus`).
 - **What the field holds.** On macOS the field declares an AppKit content
   type (`UI::TextContentType`, the same for every text input): the app's
-  `text_content_type`, else a password for a secure field, else what
+  `text_content_type`, else what a non-secure field's
   `keyboard_type` implies (`EmailAddress`, `URL`, `PhonePad`), else plain
   text (`apsk_floating_label_field_content_kind` reads it back). A field
   that declares nothing would pay AppKit's AutoFill heuristic, which on
