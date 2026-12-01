@@ -434,6 +434,12 @@ gets:
 
 - `effect_added_p95_ms`: the main-thread time per refresh interval it adds over
   its base row in the same run, at p95, at most 4 ms (`effect_frame_cost.rb`);
+  a row may hold this gate as a known failure (`effect_rows:` in
+  `thresholds.yml`): it then stays green while it is no worse than the row's
+  own `effect_added_p95_ms` in the host's baseline file plus the tolerance,
+  and fails past that. The visible-rows scroll rows do (Seth's pick,
+  2026-12-01: 4.0 ms stays the target; a hand-written AppKit list adds
+  4.9-7.7 ms under the same code);
 - `effect_frames_over_refresh`: stretches of main-thread work longer than one
   measured refresh interval (see "The dropped-frame rule"), no more than its
   base row had (none, for `press`); a process pause (see "Process pauses")

@@ -242,6 +242,42 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  # Seth's pick 2026-12-01 (option A): a row may hold effect_added_p95_ms as
+  # a known failure at its own baseline; stretches stay strict.
+  def banded(added_ms, over_refresh: 0, known: ["effect_added_p95_ms"], baseline: 5.5)
+    results = [{ row: "effect_00_visible_rows_scroll", gate: "effect_added_p95_ms", limit: 4.0, measured: added_ms,
+                 status: added_ms <= 4.0 ? "PASS" : "FAIL", reason: "r" },
+               { row: "effect_00_visible_rows_scroll", gate: "effect_frames_over_refresh", limit: 0, measured: over_refresh,
+                 status: over_refresh <= 0 ? "PASS" : "FAIL", reason: "r" }]
+    baseline_rows = baseline ? { "effect_00_visible_rows_scroll" => { "effect_added_p95_ms" => baseline } } : {}
+    EffectFrameCost.band_known_failures(results, { "effect_00_visible_rows_scroll" => known + ["effect_frames_over_refresh"] },
+                                        baseline_rows, { "relative" => 0.0, "absolute" => 0.5 }).to_h { |result| [result[:gate], result[:status]] }
+  end
+
+  def test_a_known_frame_cost_at_its_baseline_stays_green
+    assert_equal "KNOWN FAIL", banded(5.9)["effect_added_p95_ms"]
+  end
+
+  def test_a_known_frame_cost_worse_than_its_baseline_fails
+    assert_equal "FAIL", banded(6.1)["effect_added_p95_ms"]
+  end
+
+  def test_a_known_frame_cost_that_passes_is_a_notice
+    assert_equal "NOW PASSES", banded(3.5)["effect_added_p95_ms"]
+  end
+
+  def test_a_known_frame_cost_needs_a_baseline_value
+    assert_equal "FAIL", banded(5.0, baseline: nil)["effect_added_p95_ms"]
+  end
+
+  def test_a_row_without_the_mark_fails_past_4_ms
+    assert_equal "FAIL", banded(5.0, known: [])["effect_added_p95_ms"]
+  end
+
+  def test_stretches_over_a_refresh_stay_strict_even_when_listed
+    assert_equal "FAIL", banded(5.0, over_refresh: 1)["effect_frames_over_refresh"]
+  end
+
   # The refresh interval is the display link's, and a stretch of work fails
   # only when it is longer than one interval.
   def frame_results(out_dir)

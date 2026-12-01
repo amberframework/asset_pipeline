@@ -134,7 +134,11 @@ end
 
     results = evaluate_gates(rows, summaries)
     # BUILD_PLAN 2.5: the main-thread time each effect row adds per frame.
-    results.concat(EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys))
+    # A row may hold effect_added_p95_ms as a known failure at its baseline,
+    # as the contract gates do (thresholds.yml `effect_rows:`).
+    frame_costs = EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys)
+    results.concat(EffectFrameCost.band_known_failures(frame_costs, rows.transform_values { |row| row.fetch("known_failures", []) },
+                                                       baseline.fetch("rows", {}), @thresholds.fetch("tolerance").fetch("effect_added_p95_ms")))
     pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
     puts gate_table(results)
     puts
