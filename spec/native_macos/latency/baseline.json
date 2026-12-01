@@ -11,7 +11,7 @@
   "compiler_package": "agent-crystal 1.22.3-incremental-6",
   "asset_pipeline_commit": "a303191d4a694a2641648d7801d528d6e91af6ed",
   "runs": 3,
-  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json. Exception: the gc row stall_count and stall_p95_ms come from the lane run at 65ddb90f on the same mini (1 stall, 24.11 ms, a stop-the-world collection), because none of the three recorded runs saw a collection stall; stalls inside a collection are a known failure until phase 4.",
+  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json. Exception: the gc row stall_count and stall_p95_ms come from the lane run at 65ddb90f on the same mini (1 stall, 24.11 ms, a stop-the-world collection), because none of the three recorded runs saw a collection stall; stalls inside a collection are a known failure until phase 4. rerender_rapid was re-recorded alone with --only rerender_rapid --baseline-runs 5 (worst of 5) at 3b1102bb on m4-mini-01 (2026-12-01): the earlier record of view_on_glass_p95_ms (37.98) sat at the bottom of the 38.05-47.6 ms its lane runs measured on main and branches, so the band crossed on identical code; the five runs read 40.72-45.63 ms.",
   "rows": {
     "press": {
       "pressed_within_16ms_percent": 100.0,
@@ -46,19 +46,21 @@
     },
     "rerender_rapid": {
       "pressed_within_16ms_percent": 100.0,
-      "pressed_p95_ms": 6.96,
-      "action_start_p95_ms": 4.16,
+      "pressed_p95_ms": 5.92,
+      "action_start_p95_ms": 3.28,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 4.74,
-      "action_start_from_dispatch_p95_ms": 2.61,
-      "input_queue_p50_ms": 1.59,
-      "input_queue_mean_ms": 1.523,
-      "stall_count": 37,
-      "stall_p95_ms": 28.24,
+      "pressed_from_dispatch_p95_ms": 4.32,
+      "action_start_from_dispatch_p95_ms": 1.64,
+      "input_queue_p50_ms": 0.5,
+      "input_queue_mean_ms": 0.644,
+      "stall_count": 39,
+      "stall_p95_ms": 31.63,
+      "process_pause_count": 0,
       "collection_pause_p95_ms": 0.0,
-      "apply_p95_ms": 1.02,
-      "view_on_glass_p95_ms": 37.98,
-      "view_missing_taps": 0
+      "apply_p95_ms": 1.29,
+      "view_on_glass_p95_ms": 45.63,
+      "view_missing_taps": 0,
+      "motion_duration_error_ms": null
     },
     "rerender_one_row": {
       "pressed_within_16ms_percent": 83.3,
@@ -289,6 +291,11 @@
       "recorded_on": "2026-11-30T02:56:48Z",
       "asset_pipeline_commit": "3c9310537b4b484ec985f41f469182445ab16676",
       "runs": 3
+    },
+    "rerender_rapid": {
+      "recorded_on": "2026-12-01T06:11:28Z",
+      "asset_pipeline_commit": "3b1102bbfa6e2d8edc70536d4afe63f69572564d",
+      "runs": 5
     }
   }
 }
