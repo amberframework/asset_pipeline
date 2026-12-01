@@ -213,7 +213,7 @@ picks the right curve each way.
 | `UI::SplitButton.new(label) { ... }` with `add_item` | 16 | a pill of two `<button>`s and a `popover` menu placed by CSS anchor positioning | `APSKAppKitSplitButton`: a layer-drawn pill, the arrow half opens an `NSMenu` |
 | `SegmentedControl#style = :connected` | 17 | radio inputs in labels, `data-ap-segmented-style="connected"` | `APSKAppKitSegmentedControl`: the selected segment's corners morph to a full pill (`APSKShapeMorph`) |
 | `SegmentedControl#style = :gliding` | 55 | as above, plus one `data-ap-segment-indicator` pill | `APSKAppKitSegmentedControl` with `APSKGlidingIndicator`: one pill layer glides to the new segment |
-| `Toggle#style = :expressive` | 47 | `input role="switch" data-ap-toggle-style="expressive"` | `APSKExpressiveSwitch`: the thumb grows on press, slides on flip, and a check mark draws in; `NSSwitch` stays the default style |
+| `Toggle#style = :expressive` | 47 | `input role="switch" data-ap-toggle-style="expressive"` | `APSKExpressiveSwitch`: the thumb grows on press, slides on flip, and a check mark draws in; the default style is the drawn system-look switch (`APSKDrawnSwitch`), and `:system` is AppKit's `NSSwitch` |
 
 - **Timing.** Press-in: `spring-interactive`. Release, flip, segment
   change and glide: `spring-snappy`. The expressive switch's revert after a

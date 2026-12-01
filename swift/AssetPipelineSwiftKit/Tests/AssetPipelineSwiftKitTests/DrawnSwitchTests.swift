@@ -211,10 +211,42 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertNil(control.knobLayer.animation(forKey: "position"))
     }
 
-    func testFocusRingFollowsTheTrack() {
+    func testFocusRingFollowsTheTrack() throws {
         let control = makeSwitch(isOn: false)
-        XCTAssertEqual(control.focusRingMaskBounds, control.trackFrame)
+        control.setFrameSize(NSSize(width: 74, height: 34)) // larger than the track
+        control.needsLayout = true
+        control.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.trackFrame, CGRect(x: 10, y: 5, width: 54, height: 24))
+        XCTAssertEqual(control.focusRingMaskBounds, control.trackFrame, "the ring hugs the track, not the view")
         XCTAssertEqual(control.focusRingType, .exterior)
+        // The mask is the track's capsule: filled at its middle, clear at the
+        // view's corner and just outside the capsule's rounded end.
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 74, pixelsHigh: 34, bitsPerSample: 8,
+                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.black.setFill()
+        control.drawFocusRingMask()
+        NSGraphicsContext.restoreGraphicsState()
+        func alpha(_ x: Int, _ y: Int) -> CGFloat { rep.colorAt(x: x, y: y)?.alphaComponent ?? 0 }
+        XCTAssertGreaterThan(alpha(37, 17), 0.9, "the track's middle is in the mask")
+        XCTAssertLessThan(alpha(1, 1), 0.1, "the view's corner is outside it")
+        XCTAssertLessThan(alpha(11, 6), 0.1, "the capsule's rounded corner is outside it")
+    }
+
+    func testAQuickSecondPressShowsTheLensAtOnce() {
+        let control = makeSwitch(isOn: false)
+        let point = NSPoint(x: 27, y: 12)
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: point, in: control))
+        control.mouseUp(with: drawnMouse(.leftMouseUp, at: point, in: control))
+        XCTAssertNotNil(control.lensRimLayer.animation(forKey: "opacity"), "the release fades the lens out")
+        XCTAssertNil(control.lensTrackLayer.animation(forKey: "transform.scale"), "the lens track does not grow on release")
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: point, in: control))
+        for layer in [control.lensRimLayer, control.pressFillLayer, control.lensTrackLayer] {
+            XCTAssertNil(layer.animation(forKey: "opacity"), "a press inside the release's fade shows the lens at once")
+            XCTAssertEqual(layer.opacity, 1)
+        }
     }
 
     func testAScrollMoveLeavesTheLayersAlone() throws {

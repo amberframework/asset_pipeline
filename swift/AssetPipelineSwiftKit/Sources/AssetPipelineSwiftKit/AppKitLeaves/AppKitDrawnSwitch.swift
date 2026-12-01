@@ -63,7 +63,7 @@ final class APSKDrawnSwitch: NSControl {
     var reducesMotion: () -> Bool = { APSKEffectEnvironment.isReduceMotionOn }
     /// Whether the app is active (a seam for tests, whose runner is often not).
     var isAppActive: () -> Bool = { NSApplication.shared.isActive }
-    /// The on-track color; nil uses the system accent. A brand accent sets it.
+    /// The on-track color; nil (the toggle always leaves it nil) uses the system accent.
     var tintColor: NSColor? {
         didSet { applyColors() }
     }
@@ -505,7 +505,7 @@ final class APSKDrawnSwitch: NSControl {
                 addSpring(on: press.track, "position", from: NSValue(point: from), to: NSValue(point: to), spring, held)
             }
             let grow = fromBounds.width / max(press.rim.bounds.width, 1)
-            if abs(grow - 1) > 0.01 {
+            if lifted && abs(grow - 1) > 0.01 {
                 addSpring(on: press.track, "transform.scale", from: grow, to: 1.0, spring, held)
             }
         }
@@ -513,7 +513,11 @@ final class APSKDrawnSwitch: NSControl {
         addFade(on: knobLayer, "backgroundColor", from: fromWhite, to: white)
         addFade(on: trackLayer, "backgroundColor", from: fromTrack, to: colors.track)
         // The lens shows at once on a press (the pressed state is instant;
-        // its size still springs) and fades out on release.
+        // its size still springs), ending a release's fade still running,
+        // and fades out on release.
+        if lifted {
+            for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] { layer.removeAnimation(forKey: "opacity") }
+        }
         for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] where !lifted {
             let to = layer.opacity
             guard let from = fromLift, from != to else { continue }

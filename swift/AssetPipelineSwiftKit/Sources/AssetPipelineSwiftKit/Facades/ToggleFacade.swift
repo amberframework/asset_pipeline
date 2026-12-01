@@ -41,7 +41,8 @@ public class ToggleFacade: NSObject {
     static func swiftUIStyle(for name: String?) -> SwiftUIStyle {
         switch name {
         case "button": return .button
-        case "switch", "expressive", "system": return .switch
+        // nil is UI::ToggleStyle::Switch, which Crystal sends as no override.
+        case nil, "switch", "expressive", "system": return .switch
         case "checkbox": return .checkbox
         default: return .automatic
         }
