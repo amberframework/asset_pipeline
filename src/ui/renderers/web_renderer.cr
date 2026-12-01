@@ -296,25 +296,39 @@ module UI
       end
 
       def visit(view : UI::TextField)
-        el = Components::Elements::Input.new
-
-        # Input type based on secure_entry
-        if view.secure_entry
-          el.set_attribute("type", "password")
-        else
-          el.set_attribute("type", "text")
+        # C6c row 11: floating label field
+        if view.style.floating_label?
+          visit_floating_label_field(view)
+          return
         end
+        el = Components::Elements::Input.new
+        write_text_input_attributes(el, view)
+      
+        # Placeholder
+        unless view.placeholder.empty?
+          el.set_attribute("placeholder", view.placeholder)
+        end
+      
+        # Font and text color
+        apply_font_styles(el, view.font)
+        el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}") # secret-scan-gate:allow
+
+        apply_common_styles(el, view)
+        enforce_touch_target(el)
+        push_element(el)
+      end
+
+      # The attributes every text input carries, whatever its style: the type
+      # (password for secure entry), the form name, the value, the input mode
+      # from the keyboard type, and `disabled`.
+      private def write_text_input_attributes(el : Components::Elements::Input, view : UI::TextField) : Nil
+        el.set_attribute("type", view.secure_entry ? "password" : "text") # secret-scan-gate:allow
 
         # Name attribute — required for browser form POST submission
         # when this field is inside a `<form>`. Emitted whenever the
         # author set a name; never auto-derived from placeholder.
         if (n = view.name) && !n.empty?
           el.set_attribute("name", n)
-        end
-
-        # Placeholder
-        unless view.placeholder.empty?
-          el.set_attribute("placeholder", view.placeholder)
         end
 
         # Current value
@@ -334,13 +348,7 @@ module UI
           el.set_attribute("inputmode", "url")
         end
 
-        # Font and text color
-        apply_font_styles(el, view.font)
-        el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}")
-
-        apply_common_styles(el, view)
-        enforce_touch_target(el)
-        push_element(el)
+        el.set_attribute("disabled", "disabled") if view.disabled
       end
 
       def visit(view : UI::ScrollView)
@@ -3167,3 +3175,5 @@ require "./web/busy_indicators"
 require "./web/control_shapes"
 require "./web/overlays"
 require "./web/surfaces"
+# C6c row 11: floating label field
+require "./web/floating_label_field"
