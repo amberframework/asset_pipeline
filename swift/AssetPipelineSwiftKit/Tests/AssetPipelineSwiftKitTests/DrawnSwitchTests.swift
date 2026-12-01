@@ -278,10 +278,23 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertNotNil(control.lensRimLayer.animation(forKey: "opacity"), "the release fades the lens out")
         XCTAssertNil(control.lensTrackLayer.animation(forKey: "transform.scale"), "the lens track does not grow on release")
         control.mouseDown(with: drawnMouse(.leftMouseDown, at: point, in: control))
-        for layer in [control.lensRimLayer, control.pressFillLayer, control.lensTrackLayer] {
+        for layer in [control.lensRimLayer, control.pressFillLayer] {
             XCTAssertNil(layer.animation(forKey: "opacity"), "a press inside the release's fade shows the lens at once")
             XCTAssertEqual(layer.opacity, 1)
         }
+        XCTAssertEqual(control.lensTrackLayer.opacity, 1)
+    }
+
+    func testTheLensFillsWithTheTrackAsTheKnobsWhiteClears() throws {
+        let control = makeSwitch(isOn: true)
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: NSPoint(x: 27, y: 12), in: control))
+        XCTAssertNil(control.lensRimLayer.animation(forKey: "opacity"), "the lens itself shows at once")
+        let fade = try XCTUnwrap(control.lensTrackLayer.animation(forKey: "opacity") as? CABasicAnimation,
+                                 "the track inside the lens fades in, as the system lens's white gives way")
+        XCTAssertEqual(fade.fromValue as? Float, 0)
+        XCTAssertEqual(fade.toValue as? Float, 1)
+        XCTAssertEqual(fade.duration, AssetPipelineMotion.durationFast, accuracy: 0.0001)
+        XCTAssertEqual(control.lensTrackLayer.opacity, 1)
     }
 
     func testAScrollMoveLeavesTheLayersAlone() throws {

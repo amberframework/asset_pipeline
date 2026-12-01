@@ -517,9 +517,20 @@ final class APSKDrawnSwitch: NSControl {
         addFade(on: trackLayer, "backgroundColor", from: fromTrack, to: colors.track)
         // The lens shows at once on a press (the pressed state is instant;
         // its size still springs), ending a release's fade still running,
-        // and fades out on release.
-        if lifted {
-            for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] { layer.removeAnimation(forKey: "opacity") }
+        // and fades out on release. Inside it, as in the system lens, the
+        // knob's white gives way to the track over the fast duration.
+        if lifted, let press {
+            for layer in [press.rim, press.fill] { layer.removeAnimation(forKey: "opacity") }
+            let shown = (press.track.presentation() ?? press.track).opacity
+            press.track.removeAnimation(forKey: "opacity")
+            if shown < 1 && !(fromLift.map { $0 >= 1 } ?? false) {
+                let fadeIn = CABasicAnimation(keyPath: "opacity")
+                fadeIn.fromValue = shown
+                fadeIn.toValue = 1
+                fadeIn.duration = AssetPipelineMotion.durationFast
+                fadeIn.timingFunction = CAMediaTimingFunction(name: .linear)
+                press.track.add(fadeIn, forKey: "opacity")
+            }
         }
         for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] where !lifted {
             let to = layer.opacity
