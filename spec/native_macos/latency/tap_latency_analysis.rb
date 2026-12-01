@@ -45,6 +45,9 @@ class TapLatencyAnalysis
   BUILD_END = 28
   GC_START = 30
   GC_END = 35
+  # Before each cycle's first event: how long the click thread waited for the
+  # main run loop to settle (microseconds; negative when it never settled).
+  SETTLE = 40
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
@@ -91,6 +94,7 @@ class TapLatencyAnalysis
     # The effect marks carry a value (the state, or the motion's length).
     @effect_states = rows.select { |kind, _, _| kind == EFFECT_STATE }.map { |_, time, value| [time, value] }
     @effect_motion_ms = rows.select { |kind, _, _| kind == EFFECT_MOTION }.map { |_, _, value| (value / 1000.0).round(2) }
+    @settle_marks = rows.select { |kind, _, _| kind == SETTLE }.map { |_, time, value| [time, value] }.sort
   end
 
   def summary
@@ -225,6 +229,14 @@ class TapLatencyAnalysis
       action = tap_handlers.find { |start, _| start >= up_dispatched && (next_up_dispatched.nil? || start < next_up_dispatched) }
       tap = { "tap" => index + 1, "reached_handler" => !action.nil?,
               "input_queue_ms" => ms(down_dispatched - down_posted), "mouseup_queue_ms" => ms(up_dispatched - up_posted) }
+      # The settle wait before this click, when it started a cycle (a second
+      # click in the same cycle has none): it is not part of the input latency.
+      previous_down_posted = index.zero? ? 0 : downs_posted[index - 1]
+      settle = @settle_marks.reverse.find { |time, _| time <= down_posted && time > previous_down_posted }
+      if settle
+        tap["settle_wait_ms"] = ((settle[1] < 0 ? -settle[1] - 1 : settle[1]) / 1000.0).round(2)
+        tap["settled"] = settle[1] >= 0
+      end
       next tap unless action
       press_commit = first_after(ITER_END, down_dispatched)
       press_pixels = times(PRESS_PIXELS).find { |time| time >= down_dispatched && time <= up_dispatched }
@@ -405,6 +417,10 @@ class TapLatencyAnalysis
       # The mean moves with main-thread work that holds a click for part of
       # each frame, which the p50 can miss.
       "input_queue_mean_ms" => self.class.mean(pick.("input_queue_ms")),
+      # Recorded, not gated: how long each cycle waited for the main run loop
+      # to settle before its first event, and the cycles that never settled.
+      "settle_wait_ms" => self.class.stat(list_of_taps.map { |tap| tap["settle_wait_ms"] }),
+      "unsettled_cycles" => list_of_taps.count { |tap| tap["settled"] == false },
       "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
       "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
       "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),

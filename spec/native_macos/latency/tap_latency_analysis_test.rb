@@ -54,6 +54,22 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 100.0, summary["pressed_within_16ms_percent"]
   end
 
+# Each cycle marks its settle wait just before its first click: 0 ms, 40 ms,
+# then one that hit the cap (written as -wait - 1 microseconds).
+def test_the_settle_wait_is_recorded_apart_from_the_input_latency
+  settles = [[1_000 * MS - 1 * MS, 0], [1_300 * MS - 1 * MS, 40_000], [1_600 * MS - 1 * MS, -1_500_001]]
+  summary = analyze(build_rows(3, extra_rows: settles.map { |time, value| [ANALYSIS::SETTLE, time, value] }))
+  assert_equal 2.0, summary["input_queue_p50_ms"]
+  assert_equal({ "n" => 3, "p50" => 40.0, "p95" => 1500.0, "max" => 1500.0 }, summary["settle_wait_ms"])
+  assert_equal 1, summary["unsettled_cycles"]
+end
+
+def test_a_click_with_no_settle_mark_of_its_own_has_no_settle_wait
+  summary = analyze(build_rows(2, extra_rows: [[ANALYSIS::SETTLE, 1_000 * MS - 1 * MS, 5_000]]))
+  assert_equal({ "n" => 1, "p50" => 5.0, "p95" => 5.0, "max" => 5.0 }, summary["settle_wait_ms"])
+  assert_equal 0, summary["unsettled_cycles"]
+end
+
   def test_the_values_behind_each_gate_are_kept
     samples = analyze(build_rows(4, pixels_ms: 3)).fetch("gate_samples")
     assert_equal 4, samples.fetch("pressed_p95_ms").size

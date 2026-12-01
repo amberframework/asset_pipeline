@@ -25,6 +25,8 @@
 //     first pass whose knob moved from where it sat before the outcome, and
 //     every later pass that moved it (the last is the motion settling),
 //   * marks written by Crystal (action start/end, rerender start/end, GC),
+//   * before each cycle's first event, how long the click thread waited for
+//     the main run loop to settle (see settle_before below),
 //   * on hover rows (effect rows whose effect changes on hover): the time
 //     the pointer was moved onto the control (an enter event posted for the
 //     effect's tracking area), its dispatch, and the first pass whose
@@ -35,7 +37,10 @@
 //
 // Synthetic clicks are stamped by a background thread at fixed wall-clock
 // times and posted from the main queue, so a busy main thread shows up as
-// queued input latency, the way a person's real click would wait.
+// queued input latency, the way a person's real click would wait. Each
+// cycle starts once the main run loop has settled (settle_before), and the
+// click is stamped after that wait, so the wait is recorded on its own and
+// is not part of the input latency.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
@@ -54,6 +59,7 @@ enum {
   K_FIRST_MOUNT_LAID_OUT = 17,
   K_REVERT_FIRST = 18, K_REVERT_CHANGE = 19,
   // 20..39 reserved for Crystal marks
+  K_SETTLE = 40,       // v = the settle wait in microseconds; negative (-wait - 1) when it hit SETTLE_CAP_MS
 };
 
 #define CAP (1 << 20)
@@ -335,8 +341,14 @@ static void capture_frame(uint64_t now) {
   g_capture_frame++;
 }
 
+// The main run loop's state for the click thread: whether it is in a pass,
+// and when its last pass ended.
+static _Atomic int g_loop_in_pass = 0;
+static _Atomic uint64_t g_loop_pass_ended_at = 0;
+
 static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info) {
   if (a == kCFRunLoopAfterWaiting) {
+    atomic_store(&g_loop_in_pass, 1);
     probe_mark(K_ITER_START, 0);
   } else if (a == kCFRunLoopBeforeWaiting) {
     probe_mark(K_ITER_END, 0);
@@ -366,6 +378,8 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       double changed = fingerprint_distance(view_fingerprint(g_result_target), g_result_rest_fp);
       if (changed > FP_THRESHOLD) { probe_mark(K_RESULT_PIXELS, (int64_t)(changed * 1000)); g_result_watch = 0; }
     }
+    atomic_store(&g_loop_pass_ended_at, probe_now_ns());
+    atomic_store(&g_loop_in_pass, 0);
   }
 }
 
@@ -584,16 +598,64 @@ typedef struct { int count; double interval_ms; double hold_ms; double start_del
 static ClickPlan g_plan;
 static void (*g_done_cb)(void) = NULL;
 
+// The settle wait. On macOS 26, while the app has a display update pending
+// (a control's motion driven from the main thread, such as an NSSwitch's
+// slide, which keeps the main run loop turning every frame for about 1.2 s
+// after each state change), AppKit's update cycle holds a queued click until
+// the display's next submission deadline: 0 to 17 ms with the main thread
+// idle. A click posted at a fixed time could land in that motion or just
+// after it, and a row's input-queue gates split between runs on identical
+// code (the toggle_failure row, view-layer phase 3 lane investigation). So
+// each cycle waits from its scheduled time until the main run loop has slept
+// for SETTLE_QUIET_MS (one and a half frames at 60 Hz, so a loop driven by
+// every vsync never reads as settled), then, if it had to wait, for a fresh
+// random part of a frame so posts do not lock to vsync, and checks again.
+// The wait is marked (K_SETTLE) before the cycle's first event and is not
+// part of the input latency, which starts at the click's own stamp. A loop
+// still turning after SETTLE_CAP_MS posts anyway, marked as unsettled.
+// Clicks meant to land during motion (a row's second click, second_tap_ms)
+// do not wait.
+#define SETTLE_QUIET_MS 25
+#define SETTLE_CAP_MS 1500
+static int main_loop_settled(uint64_t now) {
+  return !atomic_load(&g_loop_in_pass) && now - atomic_load(&g_loop_pass_ended_at) >= (uint64_t)SETTLE_QUIET_MS * 1000000ull;
+}
+
+static uint64_t settle_before(uint64_t at) {
+  while (probe_now_ns() < at) usleep(200);
+  uint64_t started = probe_now_ns(), now = started;
+  int settled = 1;
+  while (!main_loop_settled(now)) {
+    if (now - started >= (uint64_t)SETTLE_CAP_MS * 1000000ull) { settled = 0; break; }
+    usleep(500);
+    now = probe_now_ns();
+    if (main_loop_settled(now)) {
+      uint64_t phase = now + (uint64_t)arc4random_uniform(17000000);
+      while (probe_now_ns() < phase) usleep(200);
+      now = probe_now_ns();
+    }
+  }
+  int64_t waited_us = (int64_t)((now - started) / 1000);
+  probe_mark(K_SETTLE, settled ? waited_us : -waited_us - 1);
+  return now;
+}
+
 static void *click_thread(void *arg) {
   usleep((useconds_t)(g_plan.start_delay_ms * 1000));
   post_warm_up_click();
   uint64_t base = probe_now_ns() + (g_plan.hovers ? (uint64_t)(HOVER_LEAD_MS * 1e6) : 0);
   for (int i = 0; i < g_plan.count; i++) {
     uint64_t at = base + (uint64_t)(i * g_plan.interval_ms * 1e6) + (uint64_t)arc4random_uniform(17000000); // jitter so taps do not phase-lock to vsync
+    // The cycle starts once the main run loop has settled: at the pointer's
+    // arrival on hover rows (the click then follows HOVER_LEAD_MS later, in
+    // whatever motion the hover starts, as a person's click would), else at
+    // the click.
     if (g_plan.hovers) {
-      uint64_t arrive = at - (uint64_t)(HOVER_LEAD_MS * 1e6);
-      while (probe_now_ns() < arrive) usleep(200);
+      uint64_t arrive = settle_before(at - (uint64_t)(HOVER_LEAD_MS * 1e6));
+      at = arrive + (uint64_t)(HOVER_LEAD_MS * 1e6);
       post_hover(NSEventTypeMouseEntered);
+    } else {
+      at = settle_before(at);
     }
     while (probe_now_ns() < at) usleep(200);
     post_mouse(NSEventTypeLeftMouseDown);
