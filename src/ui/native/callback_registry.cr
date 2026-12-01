@@ -49,6 +49,7 @@ end
 # -----------------------------------------------------------------------------
 fun ap_swiftkit_invoke_action(token : UInt64, value : Float64) : Void
   return if token == 0_u64
+  UI::CollectionAfterRelease.note_control_activated
   UI::CallbackRegistry.invoke_swiftkit(token, value)
 end
 
