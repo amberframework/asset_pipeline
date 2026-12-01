@@ -232,12 +232,16 @@ final class ToastQuietCollapseTests: XCTestCase {
         XCTAssertTrue(APSKAppPressClock.isWatching, "the first toast to come in starts the app's press clock")
 
         toast.leave(.close)
-        APSKAppPressClock.notePress(at: scheduler.now)
+        let pressed = scheduler.now
+        APSKAppPressClock.notePress(at: pressed)
         toast.finishLeaving(.close)
         XCTAssertFalse(toast.isSlotCollapsed, "a press the app dispatched in the last frame")
         XCTAssertEqual(scheduler.live.last?.delay ?? 0, frame, accuracy: 1e-9, "it waits until the press is a frame old")
-        scheduler.runNext()
+        // The clock's sum can land a rounding step short of a frame, which
+        // takes one more (near-zero) wait.
+        while !toast.isSlotCollapsed, scheduler.runNext() != nil {}
         XCTAssertTrue(toast.isSlotCollapsed, "the first quiet turn collapses the slot")
+        XCTAssertEqual(scheduler.now - pressed, frame, accuracy: 1e-6, "once the press is a frame old")
         window.layoutIfNeeded()
         XCTAssertEqual(toast.frame.height, 0)
     }
