@@ -25,6 +25,7 @@ public class SearchFieldFacade: NSObject {
         let body = HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField(placeholder, text: storage.binding)
+                .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
             if showsCancel && !storage.text.isEmpty {
                 Button(action: { storage.binding.wrappedValue = "" }) {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)

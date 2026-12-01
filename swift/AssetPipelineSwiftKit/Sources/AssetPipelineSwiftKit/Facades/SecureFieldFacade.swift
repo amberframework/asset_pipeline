@@ -37,6 +37,7 @@ public class SecureFieldFacade: NSObject {
                 placeholder: placeholder,
                 isSecure: true
             )
+            .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
         )
         // Beauty-by-default border chrome — matches the TextFieldFacade
         // change. Without this, the iOS default plain SecureField renders

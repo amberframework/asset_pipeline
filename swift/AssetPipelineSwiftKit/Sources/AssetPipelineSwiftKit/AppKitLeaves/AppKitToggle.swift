@@ -439,6 +439,9 @@ enum APSKAppKitToggleFactory {
         let style = overrides.toggleStyle
         return (style == nil || style == "switch" || style == "checkbox")
             && overrides.foregroundColor == nil
+            // NSSwitch has no public tint; a brand accent keeps the SwiftUI
+            // facade, which takes it through `.tint` (ControlAccent).
+            && ControlAccent.color(explicit: nil) == nil
             && overrides.backgroundColor == nil && overrides.cornerRadius == nil
             && overrides.paddingTop == nil && overrides.paddingLeading == nil
             && overrides.paddingBottom == nil && overrides.paddingTrailing == nil

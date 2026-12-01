@@ -19,7 +19,10 @@ public class TextEditorFacade: NSObject {
     ) -> APSKPlatformView {
         let storage = TextStorage(initial: initialText, token: actionToken)
 
-        var content: AnyView = AnyView(TextEditor(text: storage.binding))
+        var content: AnyView = AnyView(
+            TextEditor(text: storage.binding)
+                .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
+        )
         if let editable = overrides.editable, !editable.boolValue {
             content = AnyView(content.disabled(true))
         }

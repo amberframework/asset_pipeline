@@ -84,11 +84,12 @@ module UI
         light_selection = light.selection_background
         dark_selection = dark.selection_background
         io << "    /// The background behind selected text; nil keeps the person's own\n"
-        io << "    /// highlight color (the brand is the system accent).\n"
+        io << "    /// highlight color (the brand is the system accent and the app set no\n"
+        io << "    /// runtime brand tint).\n"
         if light_selection && dark_selection
           io << "    public static var selectionBackground: APSKThemePlatformColor? { #{pair(light_selection, dark_selection)} }\n"
         else
-          io << "    public static var selectionBackground: APSKThemePlatformColor? { nil }\n"
+          io << "    public static var selectionBackground: APSKThemePlatformColor? { systemAccentSelection() }\n"
         end
         io << "    /// Selected text keeps the primary text color.\n"
         io << "    public static var selectionText: APSKThemePlatformColor { #{pair(light.selection_text, dark.selection_text)} }\n"
@@ -101,8 +102,11 @@ module UI
             /// The state a system-accent fill shows.
             public enum SystemAccentEffect { case hovered, pressed, disabled }
 
-            /// White: Apple draws white text on the accent color.
+            /// The label on an accent fill: white, as Apple draws it on the
+            /// system accent; on a runtime brand tint, white or black,
+            /// whichever contrasts more (APSKThemeRuntime.swift).
             static var systemAccentLabel: APSKThemePlatformColor {
+                if let tint = runtimeBrandTint { return contrastingLabel(on: tint) }
                 #if canImport(UIKit)
                 return .white
                 #else
@@ -110,13 +114,15 @@ module UI
                 #endif
             }
 
+            /// The accent: the runtime brand tint when the app set one
+            /// (`APSKRuntime.setBrandTint`), else the system accent.
             static func systemAccent(effect: SystemAccentEffect? = nil) -> APSKThemePlatformColor {
                 #if canImport(UIKit)
-                let accent = UIColor.tintColor
+                let accent = runtimeBrandTint ?? UIColor.tintColor
                 if effect == .disabled { return accent.withAlphaComponent(0.45) }
                 return accent
                 #else
-                let accent = NSColor.controlAccentColor
+                let accent = runtimeBrandTint ?? NSColor.controlAccentColor
                 switch effect {
                 case .hovered: return accent.withSystemEffect(.rollover)
                 case .pressed: return accent.withSystemEffect(.pressed)
@@ -126,8 +132,21 @@ module UI
                 #endif
             }
 
+            /// The selection background while the brand is the system accent:
+            /// nil (the person's own highlight color) unless the app set a
+            /// runtime brand tint, then a light wash of that tint.
+            static func systemAccentSelection() -> APSKThemePlatformColor? {
+                guard let tint = runtimeBrandTint else { return nil }
+                return brandSelection(tint)
+            }
+
             static func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat) -> APSKThemePlatformColor {
-                APSKThemePlatformColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
+                #if canImport(UIKit)
+                // UIKit's red/green/blue initializer is sRGB (extended).
+                return UIColor(red: red, green: green, blue: blue, alpha: alpha)
+                #else
+                return NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
+                #endif
             }
 
             /// A color that follows light and dark appearance.

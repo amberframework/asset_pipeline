@@ -19,6 +19,7 @@ public class TextAreaFacade: NSObject {
 
         var editor: AnyView = AnyView(
             TextEditor(text: storage.binding)
+                .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
                 .frame(minHeight: 80)
         )
         if let n = overrides.lineLimit, n.intValue > 0 {

@@ -56,6 +56,7 @@ public class TextFieldFacade: NSObject {
                 placeholder: placeholder,
                 isSecure: secure
             )
+            .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
         )
 
         var content: AnyView = base
