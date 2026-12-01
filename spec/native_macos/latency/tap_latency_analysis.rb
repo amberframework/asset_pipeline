@@ -381,15 +381,16 @@ class TapLatencyAnalysis
   end
 
   # The display link runs on its own thread, so it ticks every refresh; the
-  # median gap between its ticks is the display's refresh interval (nil with
-  # fewer than two ticks). A frame is dropped when a stretch of main-thread
+  # median gap between its ticks is the display's refresh interval. With
+  # fewer than two ticks both the interval and the dropped-frame count are
+  # nil (not measured). A frame is dropped when a stretch of main-thread
   # work (passes less than 1 ms apart, frame_gate.rb) runs longer than one
   # refresh interval: each such stretch counts the refreshes it covers tick to
   # tick, and at least one.
   def dropped_frames
     ticks = times(VSYNC)
     interval = FrameGate.refresh_interval_ns(ticks)
-    return [nil, 0] unless interval
+    return [nil, nil] unless interval
     passes = times(ITER_START).map do |start|
       finish = first_after(ITER_END, start)
       [start, finish] if finish

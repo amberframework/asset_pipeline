@@ -311,8 +311,15 @@ end
     puts
     # The deadline of the dropped-frame rule: measured from the display link
     # in every row, never assumed (frame_gate.rb).
-    list_of_intervals = summaries.values.map { |summary| summary["refresh_interval_ms"] }.compact.uniq
-    puts "refresh interval of the display under test: #{list_of_intervals.empty? ? "not measured" : list_of_intervals.map { |ms| "#{ms} ms" }.join(", ")} (display-link median)"
+    list_of_intervals = summaries.values.map { |summary| summary["refresh_interval_ms"] }.compact
+    interval_text = if list_of_intervals.empty?
+                      "not measured"
+                    elsif list_of_intervals.min == list_of_intervals.max
+                      "#{list_of_intervals.min} ms across #{list_of_intervals.size} rows"
+                    else
+                      "#{list_of_intervals.min} to #{list_of_intervals.max} ms across #{list_of_intervals.size} rows"
+                    end
+    puts "refresh interval of the display under test: #{interval_text} (display-link median per row)"
     puts
     action_rows = rows.select { |name, _| summaries.dig(name, "work_starts").to_i > 0 }
     unless action_rows.empty?
@@ -470,7 +477,7 @@ end
         "#{summary["pressed_within_16ms_taps"]} of #{taps}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{taps}",
         summary["pressed_missing_taps"], triple(summary["press_pixels_from_dispatch_ms"]), triple(summary["action_start_after_up_ms"]),
         format_value(summary["action_start_from_dispatch_p95_ms"]) + " (p95)", triple(summary["first_change_after_up_ms"]),
-        triple(summary["final_view_after_up_ms"]), stall_text, gc_text, format_value(summary["refresh_interval_ms"]), summary["dropped_frames"],
+        triple(summary["final_view_after_up_ms"]), stall_text, gc_text, format_value(summary["refresh_interval_ms"]), format_value(summary["dropped_frames"]),
       ]
       lines << "| #{cells.join(" | ")} |"
     end

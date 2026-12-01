@@ -57,7 +57,10 @@ module EffectFrameCost
     busy = ticks.each_cons(2).map do |frame_start, frame_end|
       passes.sum { |pass_start, pass_end| [[pass_end, frame_end].min - [pass_start, frame_start].max, 0].max } / 1_000_000.0
     end.sort
-    stretches = FrameGate.stretches(passes).select { |start, finish| finish >= window_start && start <= window_end }
+    # Only passes that overlap the tap window form stretches, so work before
+    # or after it never lengthens a stretch inside it.
+    window_passes = passes.select { |start, finish| finish >= window_start && start <= window_end }
+    stretches = FrameGate.stretches(window_passes)
     lengths_ms = stretches.map { |start, finish| (finish - start) / 1_000_000.0 }
     { "frames" => busy.size, "p50_ms" => percentile(busy, 0.5).round(3), "p95_ms" => percentile(busy, 0.95).round(3),
       "max_ms" => (busy.last || 0.0).round(3), "refresh_interval_ms" => (interval_ns / 1_000_000.0).round(3),

@@ -17,9 +17,11 @@
   `effect_frames_over_refresh` (still no more than the base row's, 0 for
   `press`) and the web gate `main_thread.frames_over_refresh` (max 0); the
   macOS `Dropped frames` column follows the same rule (`frame_gate.rb`). The
-  4 ms p95 budget stays a p95 of main-thread time per refresh interval, the
-  stall gates still count single run-loop passes over 16 ms, and no other
-  limit changed.
+  4 ms p95 budget stays a p95 of main-thread time per refresh interval and
+  the stall gates still count single run-loop passes over 16 ms. The web
+  lane's busiest bin (`main_thread.max_ms`, which was held to 16 ms) is now
+  recorded, not gated: the dropped-frame rule replaces it. No other limit
+  changed.
 - **The tap-latency lane's far-apart rows wait for the main run loop to
   settle, `toggle_failure` taps every 2.5 s, and a switch's press is read
   from its knob.** On macOS 26, AppKit's update cycle holds a queued click

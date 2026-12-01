@@ -51,13 +51,14 @@ gates:
   # interval stays at most 4 ms at p95 (the effect gate). No stretch of
   # main-thread work (tasks less than 1 ms apart) runs longer than one
   # refresh interval of the display under test, measured from
-  # requestAnimationFrame (refresh_interval_ms).
+  # requestAnimationFrame (refresh_interval_ms). That rule replaces the old
+# fixed 16 ms limit on the busiest bin: main_thread.max_ms is recorded in
+# result.json, not gated, since a bin one interval long can hold up to a
+# whole interval of work and still make its refresh.
   - metric: long_animation_frames
     max: 0
   - metric: main_thread.frames_over_refresh
     max: 0
-  - metric: main_thread.max_ms
-    max: 16
   - metric: main_thread.p95_ms
     max: 4
   # Interaction to Next Paint for the catalog page (spec S20, "good").

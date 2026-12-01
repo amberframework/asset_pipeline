@@ -846,9 +846,9 @@ module WebLatencyProbe
       end
       sorted = bins.map { |microseconds| microseconds / 1000.0 }.sort!
       p95 = sorted[((sorted.size - 1) * 0.95).round.to_i]
-      list_of_stretches = work_stretch_lengths_ms(tasks)
+      list_of_stretch_lengths_ms = work_stretch_lengths_ms(tasks)
       MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), interval_ms,
-        list_of_stretches.count { |ms| ms > interval_ms }, (list_of_stretches.max? || 0.0).round(3))
+        list_of_stretch_lengths_ms.count { |ms| ms > interval_ms }, (list_of_stretch_lengths_ms.max? || 0.0).round(3))
     end
 
     # The lengths, in milliseconds, of the stretches of work in *tasks*:

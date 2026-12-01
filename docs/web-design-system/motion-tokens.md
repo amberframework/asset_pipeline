@@ -243,7 +243,8 @@ at 120 Hz 8.33 ms. The 4 ms budget is a p95 of main-thread time per refresh
 interval, with the work binned into intervals of the measured length. The
 lane used to count frames whose bin held more than a fixed 16 ms of work; a
 bin can hold up to one full interval, so 16.1 to 16.4 ms of work in a
-16.67 ms refresh failed that limit while still making its refresh.
+16.67 ms refresh failed that limit while still making its refresh. The
+busiest bin (`main_thread.max_ms`) is recorded in the result, not gated.
 
 The Swift motion file is checked by its own target, `make test-swift-motion`
 (macOS and iOS Simulator slices); `make test-web` checks the generated text.

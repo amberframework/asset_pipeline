@@ -233,6 +233,52 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  # The tap window opens 100 ms before the first mouse-down (-100 ms here).
+  # A pass that ends before it never joins a stretch inside it; a pass that
+  # overlaps it counts whole.
+  def test_only_passes_in_the_tap_window_form_stretches
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[-120.0, -105.0], [-104.5, -95.0]])
+      result = frame_results(out_dir)
+      assert_equal "PASS", result[:status], "15 ms before the window and 9.5 ms across its edge are not one 25 ms stretch"
+    end
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[-120.0, -90.0]])
+      assert_equal "FAIL", frame_results(out_dir)[:status], "a 30 ms pass across the window edge counts whole"
+    end
+  end
+
+  def test_the_refresh_interval_is_the_median_of_the_tick_gaps
+    assert_nil FrameGate.refresh_interval_ns([])
+    assert_nil FrameGate.refresh_interval_ns([5 * MS])
+    assert_equal 16 * MS, FrameGate.refresh_interval_ns([0, 0, 16 * MS, 16 * MS, 32 * MS]), "duplicate ticks are ignored"
+    assert_equal 8 * MS, FrameGate.refresh_interval_ns([0, 8 * MS, 16 * MS, 24 * MS, 50 * MS])
+  end
+
+  def test_stretches_merge_overlapping_nested_and_unsorted_passes
+    assert_equal [[0, 30]], FrameGate.stretches([[10, 20], [0, 30]]), "a nested pass"
+    assert_equal [[0, 25 * MS]], FrameGate.stretches([[10 * MS, 25 * MS], [0, 15 * MS]]), "overlapping passes"
+    passes = [[0, 5 * MS], [5_500_000, 9 * MS], [20 * MS, 30 * MS]]
+    assert_equal FrameGate.stretches(passes), FrameGate.stretches(passes.reverse)
+    assert_equal [[0, 9 * MS], [20 * MS, 30 * MS]], FrameGate.stretches(passes)
+    assert_equal [[20 * MS, 30 * MS]], FrameGate.stretches_over(passes, 9_500_000)
+    assert_equal [], FrameGate.stretches([])
+  end
+
+  def test_a_row_with_no_display_ticks_fails_the_frame_gate
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", 1.0)
+      write_row(out_dir, "effect_18_skeleton", 1.0)
+      path = File.join(out_dir, "effect_18_skeleton", "rows.txt")
+      File.write(path, File.readlines(path).reject { |line| line.start_with?("3 ") }.join)
+      results = EffectFrameCost.gate_results(out_dir, { "effect_18_skeleton" => "press" }, ["press", "effect_18_skeleton"])
+      assert_equal ["FAIL"], results.map { |result| result[:status] }
+      assert_match(/no tap window or display ticks/, results.first[:reason])
+    end
+  end
+
   def test_a_base_row_left_by_an_earlier_run_does_not_count
     Dir.mktmpdir do |out_dir|
       write_row(out_dir, "press", 1.0)
