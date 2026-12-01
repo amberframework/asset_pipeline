@@ -28,6 +28,12 @@
         ChangeBinding.new(view) if ChangeBinding.answers_flips?(view)
       end
 
+      # C6c row 62: expressive slider. The binding for a slider release; nil
+      # when nothing answers it.
+      def self.slider_binding(view : UI::Slider) : SliderReleaseBinding?
+        SliderReleaseBinding.new(view) if SliderReleaseBinding.answers_releases?(view)
+      end
+
       # The binding for a text field's typing; nil when nothing answers it.
       # Building it registers the field's name with the current
       # `UI::FormState` (`UI::FormStateRendererHook.wrap_text_handler`).
@@ -39,7 +45,7 @@
 
       # Turns the native action phases on for a rendered control that has an
       # `action:`; a control without one keeps firing on every tap.
-      def self.enable_phases(view : UI::Button | UI::IconButton | UI::Toggle, state_handle : Void*) : Nil
+      def self.enable_phases(view : UI::Button | UI::IconButton | UI::Toggle | UI::Slider, state_handle : Void*) : Nil
         return unless view.has_an_action?
         if LibSwiftKitBridge.apsk_action_enable(state_handle) != 0
           # Rendered again while its action runs: show busy and the outcome.
@@ -171,6 +177,43 @@
       private def fire(text : String) : Nil
         @last_reported_text = text
         @text_handler.call(text)
+      end
+    end
+
+    # :nodoc:
+    # C6c row 62: expressive slider. A slider release: its `action_builder:`,
+    # or else its `on_change`. The native slider reports once, when the
+    # person lets go.
+    class SliderReleaseBinding < UI::ControlBinding
+      getter token : UInt64 = 0_u64
+
+      def self.answers_releases?(view : UI::Slider) : Bool
+        view.has_an_action? || !view.on_change.nil?
+      end
+
+      @view : UI::Slider
+
+      def initialize(@view : UI::Slider)
+        @token = UI::CallbackRegistry.register_action_with_value { |value| fire(value) }
+      end
+
+      def rebind(view : UI::View) : Bool
+        if view.is_a?(UI::Slider)
+          return false unless view.has_an_action? == @view.has_an_action? && SliderReleaseBinding.answers_releases?(view)
+          @view = view
+          true
+        else
+          false
+        end
+      end
+
+      private def fire(value : Float64) : Nil
+        view = @view
+        if view.has_an_action?
+          view.run_action_for_change(value)
+        elsif change_handler = view.on_change
+          change_handler.call(value)
+        end
       end
     end
   end
