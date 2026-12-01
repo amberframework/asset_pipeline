@@ -134,6 +134,15 @@ static int g_hover_watch = 0;     // watching from the pointer's arrival for the
 static double g_hover_rest_luma = -1;
 static long g_rest_ink = 0;
 #define BUSY_INK_FRACTION 0.4
+// C6c row 79: the drawn surface at rest (pixels that differ from the window
+// background), the most seen at any mouse-down. A control whose busy look
+// closes its shape (the transformation's round pill) shows busy as this
+// falling under BUSY_COVERAGE_FRACTION; a bezel that keeps its shape never
+// does, so the other rows read busy from the label ink alone.
+static long g_rest_coverage = 0;
+#define BUSY_COVERAGE_FRACTION 0.6
+#define COVERAGE_CONTRAST 12
+static int g_background_luma = -1;
 #define INK_CONTRAST 48
 
 // The pixels of a view as its layer tree draws them right now (premultiplied
@@ -172,6 +181,8 @@ static ViewPixels view_pixels(NSView *v) {
   CGContextSetFillColorWithColor(context, background);
   CGContextFillRect(context, CGRectMake(0, 0, px.width, px.height));
   CGColorRelease(background);
+  // C6c row 79: the background's luma, read before the view draws over it.
+  g_background_luma = (int)(0.299 * buffer[0] + 0.587 * buffer[1] + 0.114 * buffer[2]);
   CGContextScaleCTM(context, scale, scale);
   [layer renderInContext:context];
   CGContextRelease(context);
@@ -237,6 +248,22 @@ static long label_ink(NSView *v) {
   long ink = 0;
   for (int l = 0; l < 256; l++) if (abs(l - median) > INK_CONTRAST) ink += histogram[l];
   return ink;
+}
+
+// C6c row 79: the pixels the view draws (luma more than COVERAGE_CONTRAST
+// from the window background under it), every second pixel each way.
+static long view_coverage(NSView *v) {
+  if (!v) return 0;
+  ViewPixels px = view_pixels(v);
+  if (!px.data || g_background_luma < 0) return 0;
+  unsigned char *d = px.data;
+  long covered = 0;
+  for (NSInteger y = 0; y < px.height; y += 2)
+    for (NSInteger x = 0; x < px.width; x += 2) {
+      unsigned char *p = d + y * px.bytes_per_row + x * 4;
+      if (abs((int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) - g_background_luma) > COVERAGE_CONTRAST) covered++;
+    }
+  return covered;
 }
 
 static double fingerprint_distance(Fingerprint a, Fingerprint b) {
@@ -418,6 +445,10 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       long ink = label_ink(g_target);
       if (g_rest_ink > 0 && ink < (long)(g_rest_ink * BUSY_INK_FRACTION)) {
         probe_mark(K_BUSY_PIXELS, ink); g_busy_watch = 0;
+      } else if (g_rest_coverage > 0) {
+        // C6c row 79: a busy look that closes the control's shape.
+        long covered = view_coverage(g_target);
+        if (covered < (long)(g_rest_coverage * BUSY_COVERAGE_FRACTION)) { probe_mark(K_BUSY_PIXELS, covered); g_busy_watch = 0; }
       }
     }
     if (g_capturing) {
@@ -826,7 +857,10 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
         if (g_revert_switch) g_knob_rest = knob_look();
         // The label's ink at rest: the most seen at any mouse-down, since a
         // tap can land while the control still shows the last check mark.
-        if (g_watch_busy) { long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0; }
+        if (g_watch_busy) {
+          long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0;
+          long covered = view_coverage(g_target); if (covered > g_rest_coverage) g_rest_coverage = covered;
+        }
       } else {
         // A switch keeps the watch past mouse-up until its knob changes: its
         // held look can start after an 80 ms click (macOS 27), and the flip

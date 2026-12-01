@@ -55,6 +55,10 @@ public final class APSKShapeTransformation: APSKEffect {
     /// Core Animation keeps a transition under `kCATransition` whatever key
     /// it is added under, so the label fade uses that key.
     static let labelFadeKey = kCATransition
+    static let pressFadeKey = "apsk.shape-transformation.press"
+    /// How much darker the fill is while the button is held (mixed toward
+    /// black), the same step an AppKit push button's bezel takes.
+    public static let pressedDarkening: CGFloat = 0.18
     /// The scale the success cap pops from.
     public static let popFromScale: CGFloat = 0.92
     /// How far the full shape reaches past the surface, so a focus ring
@@ -168,6 +172,10 @@ public final class APSKShapeTransformation: APSKEffect {
     public private(set) var glyph: Glyph = .none
     /// Whether the control handed its surface to the effect.
     public private(set) var drawsSurface = false
+    /// Whether the fill shows its pressed (darker) look now.
+    public private(set) var isPressed = false
+    private var restFill: CGColor?
+    private var pressedFill: CGColor?
 
     private weak var surfaceHost: APSKEffectSurfaceHost?
     private var observation: NSKeyValueObservation?
@@ -241,7 +249,10 @@ public final class APSKShapeTransformation: APSKEffect {
         if let host = APSKEffectSurface.host(of: layer) {
             surfaceHost = host
             drawsSurface = true
-            fill.backgroundColor = Self.accentColor()
+            let accent = Self.accentColor()
+            restFill = accent
+            pressedFill = Self.darker(accent, by: Self.pressedDarkening)
+            fill.backgroundColor = accent
             host.effectDidTakeSurface(foreground: CGColor(gray: 1, alpha: 1))
             host.onEffectSurfaceChange = { [weak self] in self?.layout() }
             layer.insertSublayer(fill, at: 0)
@@ -268,6 +279,9 @@ public final class APSKShapeTransformation: APSKEffect {
         }
         surfaceHost = nil
         drawsSurface = false
+        isPressed = false
+        restFill = nil
+        pressedFill = nil
         maskBefore = nil
         hostLayer = nil
         shape = .full
@@ -277,6 +291,7 @@ public final class APSKShapeTransformation: APSKEffect {
     }
 
     public func apply(state: APSKEffectState) {
+        showPressed(state == .pressed)
         switch state {
         case .busy:
             close(label: true)
@@ -295,7 +310,45 @@ public final class APSKShapeTransformation: APSKEffect {
         }
     }
 
-    // MARK: - Moves
+// MARK: - Pressed look
+
+/// The fill darkens in the frame of the press, with no motion (the
+/// timing table's press-in color row), and fades back over
+/// `duration-fast` on `ease-out` when the press ends. A control that
+/// keeps its own bezel shows the bezel's own pressed look instead.
+private func showPressed(_ pressed: Bool) {
+    guard pressed != isPressed, drawsSurface, let restFill, let pressedFill else { return }
+    isPressed = pressed
+    let from = fill.presentation()?.backgroundColor ?? fill.backgroundColor
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    fill.backgroundColor = pressed ? pressedFill : restFill
+    CATransaction.commit()
+    guard !pressed else {
+        fill.removeAnimation(forKey: Self.pressFadeKey)
+        return
+    }
+    let fade = CABasicAnimation(keyPath: "backgroundColor")
+    fade.fromValue = from
+    fade.toValue = restFill
+    if reducesMotion {
+        fade.duration = timing.reducedMotionSeconds
+    } else {
+        fade.duration = timing.fadeSeconds
+        fade.timingFunction = timing.curve(timing.outCurve)
+    }
+    fill.add(fade, forKey: Self.pressFadeKey)
+}
+
+/// *color* mixed toward black by *amount* (0 to 1), in sRGB.
+static func darker(_ color: CGColor, by amount: CGFloat) -> CGColor {
+    guard let srgb = color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil),
+          let components = srgb.components, components.count >= 3 else { return color }
+    let mixed = components.prefix(3).map { $0 * (1 - amount) }
+    return CGColor(srgbRed: mixed[0], green: mixed[1], blue: mixed[2], alpha: srgb.alpha)
+}
+
+// MARK: - Moves
 
     private var reducesMotion: Bool { APSKEffectEnvironment.isReduceMotionOn }
 
