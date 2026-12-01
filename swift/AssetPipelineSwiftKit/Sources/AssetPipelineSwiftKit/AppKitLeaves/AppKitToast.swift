@@ -6,9 +6,16 @@
 // optional action button and an X close button drawn from the shipped
 // `close` icon with a 44-point hit area. The toast comes in on
 // `spring-snappy` (opacity plus an 8-point rise) and leaves on `ease-in`
-// over `duration-fast`, then hides and fires its tokens: close (X only),
-// action (action only) and dismiss (every exit). It closes itself after
-// `dismiss_after` with one scheduled work item per countdown
+// over `duration-fast`, then rests in its stack slot and fires its tokens:
+// close (X only), action (action only) and dismiss (every exit). At rest
+// after an exit the toast stays an arranged subview, clear, its slot
+// collapsed to zero and its share of the stack's spacing taken out (the
+// next display cycle lays both out, and the neighbors sit where they sat
+// before it came in), and its tokens fire on the next main-queue turn:
+// hiding a view in an NSStackView detaches it and forces a layout pass,
+// and work that lands at the end of the exit holds a click queued behind
+// it until the next frame (lane row effect_80_toast_close). It closes
+// itself after `dismiss_after` with one scheduled work item per countdown
 // (`APSKToastCountdown`); the countdown pauses while the pointer is inside
 // (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
 // resumes with the time that was left. VoiceOver on macOS tells the app
@@ -28,6 +35,12 @@ import Foundation
 class APSKFocusReportingButton: NSButton {
     var onFocusChange: ((Bool) -> Void)?
     private(set) var hasKeyboardFocus = false
+    /// The toast left and rests clear in its slot: the button takes no
+    /// keyboard focus until the toast is presented again.
+    var isParked = false
+
+    override var acceptsFirstResponder: Bool { isParked ? false : super.acceptsFirstResponder }
+    override var canBecomeKeyView: Bool { isParked ? false : super.canBecomeKeyView }
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
@@ -136,6 +149,25 @@ final class APSKAppKitToastView: NSView {
     private var isChangingVisibility = false
     /// The last message posted as an accessibility announcement (tests).
     private(set) var lastAnnouncement: String?
+    /// The toast left: it keeps its stack slot (collapsed) and its layer is
+    /// clear, so presenting again re-attaches nothing. It takes no clicks,
+    /// keyboard focus or accessibility focus while parked.
+    private(set) var isParked = false
+    /// Collapse a parked toast's slot to zero. Along the stack's orientation
+    /// (height in a vertical stack, width in a horizontal one) the collapse
+    /// is required; across it, it sits just below required, so the toast's
+    /// own breadth no longer sizes the stack and a stack that fills its
+    /// views across still wins. Made on the first exit.
+    private(set) var parkedSize: (height: NSLayoutConstraint, width: NSLayoutConstraint)?
+    /// The toast's own constant width and height equalities that the park
+    /// switched off: the renderer's size pins (`objc_constrain_width` and
+    /// `objc_constrain_height`, at 999) would otherwise tie with the
+    /// cross-axis collapse and keep part of the toast's breadth in the
+    /// stack. `unpark()` switches them back on.
+    private(set) var parkedPins: [NSLayoutConstraint] = []
+    /// The stack the toast parked in, so unparking recomputes its spacing
+    /// even if the toast left it meanwhile.
+    private weak var parkedStack: NSStackView?
     /// Set by tests: replaces the platform Reduce Motion read.
     var reduceMotionOverride: Bool?
     /// Set by tests: replaces the platform VoiceOver read.
@@ -221,7 +253,7 @@ final class APSKAppKitToastView: NSView {
         didSet {
             guard !isChangingVisibility else { return }
             isHiddenByHost = isHidden
-            setVisible(isShown || isPresentPending)
+            setVisible(isShown || isPresentPending || isParked)
         }
     }
 
@@ -229,6 +261,81 @@ final class APSKAppKitToastView: NSView {
         isChangingVisibility = true
         isHidden = !visible || isHiddenByHost
         isChangingVisibility = false
+    }
+
+    /// Parks the toast after its exit: the layer is already clear, its stack
+    /// slot collapses through a constraint and its spacing through the
+    /// stack's custom spacing (`APSKToastStackSpacing`, one per stack, so
+    /// any number of parked toasts compose), with no layout pass now (the
+    /// stack is laid out on the next display cycle), and keyboard focus
+    /// leaves its buttons. Only a stack view's arranged toast collapses: a toast placed
+    /// by frame has no constraints to give its size back when it returns,
+    /// so it keeps its frame, clear. Internal so window-free tests can park
+    /// a toast without its exit.
+    func park() {
+        isParked = true
+        if let stack = superview as? NSStackView, stack.arrangedSubviews.contains(self) {
+            collapseSlot(in: stack)
+        }
+        actionButton?.isParked = true
+        closeButton?.isParked = true
+        if let window, let responder = window.firstResponder as? NSView, responder.isDescendant(of: self) {
+            window.makeFirstResponder(nil)
+        }
+    }
+
+    /// Gives a parked toast its slot and spacing back; `present()` brings its
+    /// opacity. Internal for the same tests.
+    func unpark() {
+        guard isParked else { return }
+        isParked = false
+        parkedSize?.height.isActive = false
+        parkedSize?.width.isActive = false
+        NSLayoutConstraint.activate(parkedPins)
+        parkedPins = []
+        if let stack = parkedStack {
+            parkedStack = nil
+            APSKToastStackSpacing.update(stack)
+        }
+        actionButton?.isParked = false
+        closeButton?.isParked = false
+    }
+
+    /// Takes the parked toast's slot out of its stack as a hidden (detached)
+    /// view's would be: zero size, and no spacing on either side (the
+    /// stack's `APSKToastStackSpacing` works out the spacing for every
+    /// parked toast in it at once).
+    private func collapseSlot(in stack: NSStackView) {
+        let size = parkedSize ?? (heightAnchor.constraint(equalToConstant: 0), widthAnchor.constraint(equalToConstant: 0))
+        parkedSize = size
+        let vertical = stack.orientation == .vertical
+        size.height.priority = vertical ? .required : NSLayoutConstraint.Priority(999)
+        size.width.priority = vertical ? NSLayoutConstraint.Priority(999) : .required
+        // The toast's own size pins (a constant equality on its width or
+        // height, no second item) step aside while it is parked.
+        parkedPins = constraints.filter { pin in
+            pin.isActive && pin !== size.height && pin !== size.width && pin.firstItem === self
+                && pin.secondItem == nil && pin.relation == .equal
+                && (pin.firstAttribute == .width || pin.firstAttribute == .height)
+        }
+        NSLayoutConstraint.deactivate(parkedPins)
+        size.height.isActive = true
+        size.width.isActive = true
+        parkedStack = stack
+        APSKToastStackSpacing.update(stack)
+    }
+
+    /// A parked toast is clear and has no height: clicks pass through it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isParked ? nil : super.hitTest(point)
+    }
+
+    override func isAccessibilityElement() -> Bool {
+        isParked ? false : super.isAccessibilityElement()
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        isParked ? [] : super.accessibilityChildren()
     }
 
     private var isReduceMotionOn: Bool {
@@ -317,12 +424,14 @@ final class APSKAppKitToastView: NSView {
             // is detached, and attaching it later costs a layout pass), drawn
             // clear until it comes in from the window.
             isPresentPending = true
+            unpark()
             setVisible(true)
             layer?.opacity = 0
             return
         }
         isShown = true
         isLeaving = false
+        unpark()
         setVisible(true)
         announce()
         layer?.removeAllAnimations()
@@ -369,7 +478,7 @@ final class APSKAppKitToastView: NSView {
     @objc func closeClicked() { leave(.close) }
     @objc func actionClicked() { leave(.action) }
 
-    /// Plays the exit motion, hides the toast and fires its tokens.
+    /// Plays the exit motion, parks the toast and fires its tokens.
     func leave(_ reason: APSKToastExit) {
         if isPresentPending {
             isPresentPending = false
@@ -390,15 +499,90 @@ final class APSKAppKitToastView: NSView {
         CATransaction.commit()
     }
 
-    private func finishLeaving(_ reason: APSKToastExit) {
+    /// The end of the exit, kept cheap so a click queued behind it is
+    /// dispatched at once: the toast parks, and its tokens fire on the next
+    /// main-queue turn (close or action first, then dismiss, once each).
+    /// Internal so tests can end the exit at once; a second call is a no-op.
+    func finishLeaving(_ reason: APSKToastExit) {
         guard isLeaving else { return }
         isLeaving = false
         isShown = false
-        setVisible(false)
-        if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
-        if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
-        CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))
-        onExit?(reason)
+        park()
+        let closeToken = closeToken, actionToken = actionToken, dismissToken = dismissToken
+        DispatchQueue.main.async { [weak self] in
+            if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
+            if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
+            CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))
+            self?.onExit?(reason)
+        }
+    }
+}
+
+/// The spacing of one stack view that holds parked toasts, kept on the
+/// stack (an associated object) while any toast in it is parked. A stack
+/// puts its spacing after each visible arranged view that has a visible
+/// view after it, and a hidden view is detached and takes none. A parked
+/// toast is laid out like that hidden view: the spacing after it is 0,
+/// and so is the spacing after the last live view when only parked toasts
+/// and hidden views follow it. Every park and unpark recomputes the whole
+/// stack, so parked toasts in any number and order compose. Each view's
+/// own custom spacing is recorded the first time it is zeroed and goes
+/// back when it no longer needs to be; with nothing left to give back, the
+/// stack drops this object. Setting a custom spacing forces no layout pass.
+/// A neighbor hidden or shown while a toast is parked is counted at the
+/// next park or unpark in that stack, not at once.
+final class APSKToastStackSpacing {
+    private static var key: UInt8 = 0
+
+    /// A zeroed view and the custom spacing the host gave it
+    /// (`NSStackView.useDefaultSpacing` when none).
+    private struct Zeroed {
+        weak var view: NSView?
+        let hostSpacing: CGFloat
+    }
+
+    private var zeroed: [ObjectIdentifier: Zeroed] = [:]
+
+    /// Recomputes `stack`'s spacing from the state of its arranged views.
+    static func update(_ stack: NSStackView) {
+        let existing = objc_getAssociatedObject(stack, &key) as? APSKToastStackSpacing
+        let spacing = existing ?? APSKToastStackSpacing()
+        spacing.apply(to: stack)
+        if spacing.zeroed.isEmpty {
+            if existing != nil { objc_setAssociatedObject(stack, &key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+        } else if existing == nil {
+            objc_setAssociatedObject(stack, &key, spacing, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    private func apply(to stack: NSStackView) {
+        let views = stack.arrangedSubviews
+        let parked = views.map { ($0 as? APSKAppKitToastView)?.isParked ?? false }
+        let gone = views.indices.map { parked[$0] || (stack.detachesHiddenViews && views[$0].isHidden) }
+        var wanted = Set<ObjectIdentifier>()
+        for index in views.indices where parked[index] {
+            wanted.insert(ObjectIdentifier(views[index]))
+        }
+        // The last live view, when a parked toast comes after it and only
+        // parked toasts or hidden views do.
+        if let last = views.indices.last(where: { !gone[$0] }), parked[(last + 1)...].contains(true) {
+            wanted.insert(ObjectIdentifier(views[last]))
+        }
+
+        // Give back every spacing that no longer needs to be 0.
+        for (id, entry) in zeroed where !wanted.contains(id) {
+            zeroed[id] = nil
+            if let view = entry.view, views.contains(where: { $0 === view }) {
+                stack.setCustomSpacing(entry.hostSpacing, after: view)
+            }
+        }
+        for view in views where wanted.contains(ObjectIdentifier(view)) {
+            let id = ObjectIdentifier(view)
+            if zeroed[id]?.view !== view {
+                zeroed[id] = Zeroed(view: view, hostSpacing: stack.customSpacing(after: view))
+            }
+            if stack.customSpacing(after: view) != 0 { stack.setCustomSpacing(0, after: view) }
+        }
     }
 }
 

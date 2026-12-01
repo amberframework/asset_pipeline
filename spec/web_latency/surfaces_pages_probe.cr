@@ -1,9 +1,11 @@
 # The web lane for the surfaces wave's catalog pages (BUILD_PLAN C5): on each
 # page under docs/web-design-system/catalog/effects/ that the wave writes,
-# the renderer main thread's time per frame while the page appears and
-# scrolls, long animation frames, each appear fade's measured length against
-# its motion token (and the 100 ms cross-fade under Reduce Motion), and the
-# page's static looks (patterns, corner shape, avatar crop) actually drawn.
+# the renderer main thread's time per refresh interval while the page
+# appears and scrolls, its stretches of work longer than one measured
+# refresh interval (web_frame_gate.cr), long animation frames, each appear
+# fade's measured length against its motion token (and the 100 ms
+# cross-fade under Reduce Motion), and the page's static looks (patterns,
+# corner shape, avatar crop) actually drawn.
 #
 # Built and run by spec/web_latency/run_surfaces_pages_lane.rb, which pins
 # and verifies Chrome for Testing; gates are in surfaces_thresholds.yml.
@@ -12,6 +14,7 @@ require "http/server"
 require "json"
 require "option_parser"
 require "../../scripts/cdp_probes/devtools"
+require "./web_frame_gate"
 
 module SurfacesPagesProbe
   REPO_ROOT  = File.expand_path("../..", __DIR__)
@@ -25,9 +28,8 @@ module SurfacesPagesProbe
     "08-61-frosted-material" => %([data-ap-effect~="frosted-material"]),
     "45-face-crop-avatar"    => "[data-ap-avatar-photo]",
   }
-  FRAME_MICROSECONDS = 16_667.0
-  TRACE_CATEGORIES   = ["toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline"]
-  CONTENT_TYPES      = {".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".jpg" => "image/jpeg", ".json" => "application/json"}
+  TRACE_CATEGORIES = ["toplevel", "devtools.timeline", "disabled-by-default-devtools.timeline"]
+  CONTENT_TYPES    = {".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".jpg" => "image/jpeg", ".json" => "application/json"}
 
   struct TraceArguments
     include JSON::Serializable
@@ -93,7 +95,7 @@ module SurfacesPagesProbe
 
     struct RemoteObject
       include JSON::Serializable
-      getter value : Float64 = 1_000_000.0
+      getter value : Float64 = -1.0
     end
 
     struct EvaluateResult
@@ -110,8 +112,12 @@ module SurfacesPagesProbe
 
     property frames : Int32 = 0
     property main_thread_p95_ms : Float64 = -1.0
+    # The busiest refresh interval, recorded, not gated.
     property main_thread_max_ms : Float64 = -1.0
-    property frames_over_16ms : Int32 = -1
+    # Stretches of main-thread work longer than one refresh interval, and
+    # the longest stretch.
+    property frames_over_refresh : Int32 = -1
+    property longest_work_ms : Float64 = -1.0
     property long_animation_frames : Int32 = -1
     property fade_error_ms : Float64 = -1.0
     property reduced_fade_error_ms : Float64 = -1.0
@@ -131,13 +137,16 @@ module SurfacesPagesProbe
     property pages_by_name : Hash(String, PageResult) = {} of String => PageResult
     # The worst page for each gate, so thresholds.yml reads one number.
     property worst_main_thread_p95_ms : Float64 = -1.0
-    property worst_frames_over_16ms : Int32 = -1
+    property worst_frames_over_refresh : Int32 = -1
     property worst_long_animation_frames : Int32 = -1
     property worst_fade_error_ms : Float64 = -1.0
     property worst_reduced_fade_error_ms : Float64 = -1.0
-    # The same errors in frames of the measured frame interval: transition
-    # events land on frame boundaries, so one frame of error is built in.
-    property frame_interval_ms : Float64 = -1.0
+    # The refresh interval of the display under test (requestAnimationFrame
+    # median): the deadline of the dropped-frame rule, the length of each
+    # main-thread bin, and the frame the fade errors are counted in
+    # (transition events land on frame boundaries, so one frame of error is
+    # built in).
+    property refresh_interval_ms : Float64 = -1.0
     property worst_fade_error_frames : Float64 = -1.0
     property worst_reduced_fade_error_frames : Float64 = -1.0
     property fades_measured : Int32 = 0
@@ -302,6 +311,12 @@ module SurfacesPagesProbe
       @devtools.call("Page.enable")
       @devtools.call("Runtime.enable")
       @devtools.call("Emulation.setDeviceMetricsOverride", {width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false}.to_json)
+      # The tokens and the refresh interval, before the first trace needs
+      # the interval.
+      open_page(LIST_OF_PAGES.first, reduced_motion: false)
+      @result.duration_fast_ms = token_ms("--ap-motion-duration-fast")
+      @result.duration_reduced_motion_ms = token_ms("--ap-motion-duration-reduced-motion")
+      @result.refresh_interval_ms = measure_refresh_interval
       LIST_OF_PAGES.each { |page| @result.pages_by_name[page] = measure(page) }
       summarize
       @result
@@ -310,11 +325,6 @@ module SurfacesPagesProbe
     private def measure(page : String) : PageResult
       result = PageResult.new
       load(page, reduced_motion: false, traced: true, result: result)
-      if @result.duration_fast_ms < 0
-        @result.duration_fast_ms = token_ms("--ap-motion-duration-fast")
-        @result.duration_reduced_motion_ms = token_ms("--ap-motion-duration-reduced-motion")
-        @result.frame_interval_ms = measured_frame_interval_ms
-      end
       result.checks_by_name = evaluate_as(Hash(String, Bool), CHECKS_SCRIPT)
       if selector = LIST_OF_FADING_ELEMENTS[page]?
         fade = median_fade(selector)
@@ -330,13 +340,18 @@ module SurfacesPagesProbe
       result
     end
 
-    private def load(page : String, reduced_motion : Bool, traced : Bool, result : PageResult) : Nil
+    # Navigates to *page* and waits for it to finish loading.
+    private def open_page(page : String, reduced_motion : Bool) : Nil
       @devtools.set_emulated_media([{name: "prefers-reduced-motion", value: reduced_motion ? "reduce" : "no-preference"}])
       @devtools.call("Page.navigate", {url: "#{@base_url}#{PAGES_PATH}/#{page}.html"}.to_json)
       100.times do
         break if evaluate_as(Bool?, "document.readyState === 'complete'") == true
         sleep(50.milliseconds)
       end
+    end
+
+    private def load(page : String, reduced_motion : Bool, traced : Bool, result : PageResult) : Nil
+      open_page(page, reduced_motion)
       evaluate(%(globalThis.__loaf = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) __loaf.push(e.startTime); }).observe({ type: "long-animation-frame", buffered: true }); true))
       sleep(300.milliseconds)
       # Long animation frames are counted from the same moment.
@@ -353,11 +368,12 @@ module SurfacesPagesProbe
       evaluate(%(window.scrollTo({ top: 0, behavior: "smooth" }); true))
       sleep(900.milliseconds)
       return unless traced
-      frames, p95, max, over = stop_trace
-      result.frames = frames
-      result.main_thread_p95_ms = p95
-      result.main_thread_max_ms = max
-      result.frames_over_16ms = over
+      cost = stop_trace(refresh_interval_ms)
+      result.frames = cost.frames
+      result.main_thread_p95_ms = cost.p95_ms
+      result.main_thread_max_ms = cost.max_ms
+      result.frames_over_refresh = cost.frames_over_refresh
+      result.longest_work_ms = cost.longest_work_ms
       result.long_animation_frames = evaluate_as(Int32, "__loaf.filter((start) => start >= __traceStart).length")
     end
 
@@ -380,11 +396,20 @@ module SurfacesPagesProbe
       answer.result.result.value
     end
 
-    # The median gap between 61 animation frames.
-    private def measured_frame_interval_ms : Float64
-      script = %((() => new Promise((resolve) => { const times = []; const step = (t) => { times.push(t); if (times.length < 61) requestAnimationFrame(step); else { const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b); resolve(gaps[30]); } }; requestAnimationFrame(step); }))())
-      raw = @devtools.call("Runtime.evaluate", {expression: script, awaitPromise: true, returnByValue: true}.to_json)
-      IntervalAnswer.from_json(raw.to_json).result.result.value
+    # The refresh interval of the display under test: the median gap between
+    # WebFrameGate::REFRESH_SAMPLES requestAnimationFrame callbacks, never
+    # assumed. 16.67 ms at 60 Hz, 8.33 ms at 120 Hz.
+    private def measure_refresh_interval : Float64
+      raw = @devtools.call("Runtime.evaluate", {expression: WebFrameGate::REFRESH_INTERVAL_SCRIPT, awaitPromise: true, returnByValue: true}.to_json)
+      WebFrameGate.checked_refresh_interval(IntervalAnswer.from_json(raw.to_json).result.result.value)
+    end
+
+    # The refresh interval perform measured first; every measure that
+    # counts frames uses it.
+    private def refresh_interval_ms : Float64
+      interval = @result.refresh_interval_ms
+      raise WebFrameGate::NoRefreshIntervalError.new("the refresh interval was not measured") unless interval > 0
+      interval
     end
 
     private def token_ms(name : String) : Float64
@@ -406,9 +431,11 @@ module SurfacesPagesProbe
       @devtools.call("Tracing.start", {transferMode: "ReportEvents", traceConfig: {includedCategories: TRACE_CATEGORIES}}.to_json)
     end
 
-    # Sums the renderer main thread's top-level task time in each 16.7 ms
-    # frame bin of the traced window (the same method as the control lane).
-    private def stop_trace : Tuple(Int32, Float64, Float64, Int32)
+    # Sums the renderer main thread's top-level task time in each bin of the
+    # traced window one refresh interval (*interval_ms*) long, and counts the
+    # stretches of work longer than the interval (the same method as the
+    # control lane, web_frame_gate.cr).
+    private def stop_trace(interval_ms : Float64) : WebFrameGate::MainThreadCost
       @devtools.call("Tracing.end")
       @devtools.wait_for_event("Tracing.tracingComplete", 60.seconds)
       events = @devtools.take_events("Tracing.dataCollected").flat_map { |message| TracingChunk.from_json(message.to_json).params.value }
@@ -416,34 +443,23 @@ module SurfacesPagesProbe
       raise "the trace has no renderer main thread" unless main
       tasks = events.select { |event| event.pid == main.pid && event.tid == main.tid && event.phase == "X" && event.event_name == "RunTask" }
       raise "the trace has no main-thread tasks" if tasks.empty?
-      first = tasks.min_of(&.timestamp_us)
-      last = tasks.max_of { |task| task.timestamp_us + task.duration_us }
-      bins = Array.new(((last - first) / FRAME_MICROSECONDS).ceil.to_i + 1, 0.0)
-      tasks.each do |task|
-        start = task.timestamp_us
-        finish = task.timestamp_us + task.duration_us
-        index = ((start - first) / FRAME_MICROSECONDS).to_i
-        while start < finish && index < bins.size
-          bin_end = first + (index + 1) * FRAME_MICROSECONDS
-          bins[index] += Math.min(finish, bin_end) - start
-          start = bin_end
-          index += 1
-        end
-      end
-      sorted = bins.map { |microseconds| microseconds / 1000.0 }.sort!
-      {sorted.size, sorted[((sorted.size - 1) * 0.95).round.to_i].round(3), sorted.last.round(3), sorted.count { |ms| ms > 16.0 }}
+      list_of_spans = tasks.map { |task| {task.timestamp_us, task.timestamp_us + task.duration_us} }
+      first = list_of_spans.min_of(&.[0])
+      last = list_of_spans.max_of(&.[1])
+      list_of_bin_ms = WebFrameGate.work_per_interval_ms(list_of_spans, first, last, interval_ms, trailing_bins: 1)
+      WebFrameGate::MainThreadCost.from_work(list_of_bin_ms, WebFrameGate.work_stretch_lengths_ms(list_of_spans), interval_ms)
     end
 
     private def summarize : Nil
       pages = @result.pages_by_name.values
       @result.worst_main_thread_p95_ms = pages.max_of(&.main_thread_p95_ms)
-      @result.worst_frames_over_16ms = pages.max_of(&.frames_over_16ms)
+      @result.worst_frames_over_refresh = pages.max_of(&.frames_over_refresh)
       @result.worst_long_animation_frames = pages.max_of(&.long_animation_frames)
       timed = pages.select(&.fade)
       @result.fades_measured = timed.size
       @result.worst_fade_error_ms = timed.max_of?(&.fade_error_ms) || 1_000_000.0
       @result.worst_reduced_fade_error_ms = timed.max_of?(&.reduced_fade_error_ms) || 1_000_000.0
-      interval = @result.frame_interval_ms
+      interval = refresh_interval_ms
       @result.worst_fade_error_frames = (@result.worst_fade_error_ms / interval).round(3)
       @result.worst_reduced_fade_error_frames = (@result.worst_reduced_fade_error_ms / interval).round(3)
       @result.pages_by_name.each do |page, result|
