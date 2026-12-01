@@ -205,16 +205,11 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
         // path). nil = system default tint.
         // The on color comes from ControlAccent: the view's tint_color
         // (`foregroundColor`), else the brand accent, else the system
-        // default (nil). A light on color gets a darker knob so the knob
-        // stays visible (ControlAccent.switchKnob).
+        // default (nil). A light on color is darkened until the system's
+        // white knob reaches 3:1 on it (ControlAccent.switchTrack), so the
+        // knob stays visible on and off and keeps its system color.
         let onColor = ControlAccent.color(explicit: overrides.foregroundColor)
-        sw.onTintColor = onColor
-        sw.thumbTintColor = onColor.flatMap { color in
-            let lightKnob = ControlAccent.switchKnob(on: color, dark: false)
-            let darkKnob = ControlAccent.switchKnob(on: color, dark: true)
-            guard lightKnob != nil || darkKnob != nil else { return nil }
-            return APSKThemeColors.dynamic(light: lightKnob ?? .white, dark: darkKnob ?? .white)
-        }
+        sw.onTintColor = onColor.map { ControlAccent.switchTrack(on: $0) }
     }
 
     func makeCoordinator() -> Coordinator {

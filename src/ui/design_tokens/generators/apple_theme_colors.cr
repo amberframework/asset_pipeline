@@ -116,6 +116,10 @@ module UI
         io << "    /// The share of a runtime brand tint mixed into the canvas behind selected\n"
         io << "    /// text (`StateTint#selection_fraction`), the same share the web uses.\n"
         io << "    public static let selectionFraction: CGFloat = #{"%.4f" % light.state_tint.selection_fraction}\n"
+        io << "    /// The shares of a runtime brand tint's hover, pressed and disabled mixes.\n"
+        io << "    public static let hoverFraction: CGFloat = #{"%.4f" % light.state_tint.hover_fraction}\n"
+        io << "    public static let pressedFraction: CGFloat = #{"%.4f" % light.state_tint.pressed_fraction}\n"
+        io << "    public static let disabledFraction: CGFloat = #{"%.4f" % light.state_tint.disabled_fraction}\n"
         io << "    /// Selected text keeps the primary text color.\n"
         io << "    public static var selectionText: APSKThemePlatformColor { #{pair(light.selection_text, dark.selection_text)} }\n"
       end
@@ -143,10 +147,12 @@ module UI
             /// (`APSKRuntime.setBrandTint`), else the system accent.
             static func systemAccent(effect: SystemAccentEffect? = nil) -> APSKThemePlatformColor {
                 #if canImport(UIKit)
+                if let tint = runtimeBrandTint, let effect { return runtimeTint(tint, effect: effect) }
                 let accent = runtimeBrandTint ?? UIColor.tintColor
                 if effect == .disabled { return accent.withAlphaComponent(0.45) }
                 return accent
                 #else
+                if let tint = runtimeBrandTint, let effect { return runtimeTint(tint, effect: effect) }
                 let accent = runtimeBrandTint ?? NSColor.controlAccentColor
                 switch effect {
                 case .hovered: return accent.withSystemEffect(.rollover)
@@ -155,6 +161,23 @@ module UI
                 case nil: return accent
                 }
                 #endif
+            }
+
+            /// A runtime brand tint's state colors, mixed in OKLab at the token
+            /// shares: hover and pressed move away from its WCAG label, so the
+            /// label's contrast only grows; disabled moves toward the canvas.
+            static func runtimeTint(_ tint: APSKThemePlatformColor, effect: SystemAccentEffect) -> APSKThemePlatformColor {
+                let label = contrastingLabel(on: tint)
+                let away = contrastRatio(label, srgb(1, 1, 1, 1)) > 1.5 ? srgb(1, 1, 1, 1) : srgb(0, 0, 0, 1)
+                switch effect {
+                case .hovered: return mix(away, into: tint, share: hoverFraction)
+                case .pressed: return mix(away, into: tint, share: pressedFraction)
+                case .disabled:
+                    return dynamic(
+                        light: mix(resolved(surfaceCanvas, dark: false), into: tint, share: disabledFraction),
+                        dark: mix(resolved(surfaceCanvas, dark: true), into: tint, share: disabledFraction)
+                    )
+                }
             }
 
             /// The selection background while the brand is the system accent:

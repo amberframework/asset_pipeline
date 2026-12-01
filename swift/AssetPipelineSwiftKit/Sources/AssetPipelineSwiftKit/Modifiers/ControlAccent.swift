@@ -33,14 +33,28 @@ enum ControlAccent {
         return isSystem ? nil : APSKThemeColors.controlAccent
     }
 
-    /// The knob color a switch needs on `onColor`: nil keeps the system's
-    /// white knob when it reaches the 3:1 non-text contrast of WCAG 1.4.11;
-    /// a lighter tint gets the darker of white and black instead.
-    static func switchKnob(on onColor: APSKThemePlatformColor, dark: Bool) -> APSKThemePlatformColor? {
-        let fill = APSKThemeColors.resolved(onColor, dark: dark)
+    /// The switch's on track for `onColor`: in each appearance, the color
+    /// itself when the white knob reaches the 3:1 non-text contrast of
+    /// WCAG 1.4.11 on it; else the color moved toward black in OKLab, in
+    /// 5 % steps, until it does. The knob keeps its system white in both
+    /// the on and off states.
+    static func switchTrack(on onColor: APSKThemePlatformColor) -> APSKThemePlatformColor {
+        APSKThemeColors.dynamic(
+            light: trackReachingKnobContrast(APSKThemeColors.resolved(onColor, dark: false)),
+            dark: trackReachingKnobContrast(APSKThemeColors.resolved(onColor, dark: true))
+        )
+    }
+
+    static func trackReachingKnobContrast(_ fill: APSKThemePlatformColor) -> APSKThemePlatformColor {
         let white = APSKThemeColors.srgb(1, 1, 1, 1)
-        if APSKThemeColors.contrastRatio(white, fill) >= 3 { return nil }
-        return APSKThemeColors.contrastingLabel(on: fill)
+        let black = APSKThemeColors.srgb(0, 0, 0, 1)
+        var track = fill
+        var share: CGFloat = 0
+        while APSKThemeColors.contrastRatio(white, track) < 3, share < 1 {
+            share = min(share + 0.05, 1)
+            track = APSKThemeColors.mix(black, into: fill, share: share)
+        }
+        return track
     }
 }
 

@@ -148,13 +148,31 @@ final class ThemeColorsTests: XCTestCase {
         XCTAssertTrue(ControlAccent.color(explicit: explicit) === explicit)
     }
 
-    func testALightAccentGetsAVisibleSwitchKnob() {
-        let pale = APSKThemeColors.srgb(0.95, 0.9, 0.5, 1)
-        let knob = ControlAccent.switchKnob(on: pale, dark: false)
-        XCTAssertNotNil(knob, "a white knob on a pale track is under 3:1")
-        if let knob { XCTAssertGreaterThanOrEqual(APSKThemeColors.contrastRatio(knob, pale), 3) }
+    func testALightAccentGetsADarkerSwitchTrackSoTheWhiteKnobStaysVisible() {
+        let white = APSKThemeColors.srgb(1, 1, 1, 1)
+        let pale = APSKThemeColors.srgb(0.576, 0.773, 0.992, 1) // #93c5fd
+        let track = ControlAccent.trackReachingKnobContrast(pale)
+        XCTAssertGreaterThanOrEqual(APSKThemeColors.contrastRatio(white, track), 3, "the white knob reaches 3:1 on the on track")
         let deep = APSKThemeColors.srgb(0.1, 0.3, 0.7, 1)
-        XCTAssertNil(ControlAccent.switchKnob(on: deep, dark: false), "a deep track keeps the system white knob")
+        let deepTrack = ControlAccent.trackReachingKnobContrast(deep)
+        XCTAssertEqual(APSKThemeColors.contrastRatio(deepTrack, deep), 1, accuracy: 0.001, "a deep track is kept as it is")
+    }
+
+    func testARuntimeBrandTintsHoverAndPressedAwayFromItsLabel() {
+        defer { APSKRuntime.clearBrandTint() }
+        for (red, green, blue) in [(0.1, 0.3, 0.9), (0.96, 0.88, 0.31), (0.58, 0.77, 0.99)] {
+            APSKRuntime.setBrandTint(red: red, green: green, blue: blue, alpha: 1)
+            for dark in [false, true] {
+                let fill = APSKThemeColors.resolved(APSKThemeColors.brandPrimary, dark: dark)
+                let label = APSKThemeColors.resolved(APSKThemeColors.brandPrimaryLabel, dark: dark)
+                let hovered = APSKThemeColors.resolved(APSKThemeColors.brandPrimaryHovered, dark: dark)
+                let pressed = APSKThemeColors.resolved(APSKThemeColors.brandPrimaryPressed, dark: dark)
+                let rest = APSKThemeColors.contrastRatio(label, fill)
+                XCTAssertGreaterThanOrEqual(rest, 4.5)
+                XCTAssertGreaterThanOrEqual(APSKThemeColors.contrastRatio(label, hovered), rest - 0.001)
+                XCTAssertGreaterThanOrEqual(APSKThemeColors.contrastRatio(label, pressed), APSKThemeColors.contrastRatio(label, hovered) - 0.001)
+            }
+        }
     }
 
     #if os(macOS)

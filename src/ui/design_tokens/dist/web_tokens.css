@@ -660,6 +660,8 @@
     --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), contrast-color(contrast-color(var(--ap-color-brand-primary))) 16%);
   }
   .ap-fill-custom { color: contrast-color(var(--ap-fill)); }
+  .ap-fill-custom:hover { background-color: color-mix(in oklab, var(--ap-fill), contrast-color(contrast-color(var(--ap-fill))) 8%); }
+  .ap-fill-custom:active { background-color: color-mix(in oklab, var(--ap-fill), contrast-color(contrast-color(var(--ap-fill))) 16%); }
 }
 
 /* form controls take the brand: accent-color and caret-color, set again on each

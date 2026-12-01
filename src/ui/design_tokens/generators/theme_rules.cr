@@ -134,6 +134,10 @@ module UI
           io << "  }\n"
         end
         io << "  .ap-fill-custom { color: contrast-color(var(--ap-fill)); }\n"
+        # Runtime fills move away from that label too.
+        custom_away = "contrast-color(contrast-color(var(--ap-fill)))"
+        io << "  .ap-fill-custom:hover { background-color: color-mix(in oklab, var(--ap-fill), #{custom_away} #{percent(tokens.state_tint.hover_fraction)}); }\n"
+        io << "  .ap-fill-custom:active { background-color: color-mix(in oklab, var(--ap-fill), #{custom_away} #{percent(tokens.state_tint.pressed_fraction)}); }\n"
         io << "}\n"
       end
 

@@ -154,6 +154,10 @@ describe UI::DesignTokens::ThemeRules do
     css.should contain("--ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), contrast-color(contrast-color(var(--ap-color-brand-primary))) 16%);")
   end
 
+  it "moves a runtime fill away from its contrast-color() label on hover and press" do
+    css.should contain("  .ap-fill-custom:active { background-color: color-mix(in oklab, var(--ap-fill), contrast-color(contrast-color(var(--ap-fill))) 16%); }")
+  end
+
   it "asks contrast-color() for the system-accent label and for runtime fills" do
     css.should contain("@supports (color: contrast-color(red)) {")
     css.should contain("--ap-color-brand-primary-label: contrast-color(var(--ap-color-brand-primary));")

@@ -87,6 +87,10 @@ public enum APSKThemeColors {
     /// The share of a runtime brand tint mixed into the canvas behind selected
     /// text (`StateTint#selection_fraction`), the same share the web uses.
     public static let selectionFraction: CGFloat = 0.2800
+    /// The shares of a runtime brand tint's hover, pressed and disabled mixes.
+    public static let hoverFraction: CGFloat = 0.0800
+    public static let pressedFraction: CGFloat = 0.1600
+    public static let disabledFraction: CGFloat = 0.5500
     /// Selected text keeps the primary text color.
     public static var selectionText: APSKThemePlatformColor { dynamic(light: srgb(0.0440, 0.0719, 0.0990, 1.000), dark: srgb(0.9432, 0.9334, 0.9177, 1.000)) }
 
@@ -111,10 +115,12 @@ public enum APSKThemeColors {
     /// (`APSKRuntime.setBrandTint`), else the system accent.
     static func systemAccent(effect: SystemAccentEffect? = nil) -> APSKThemePlatformColor {
         #if canImport(UIKit)
+        if let tint = runtimeBrandTint, let effect { return runtimeTint(tint, effect: effect) }
         let accent = runtimeBrandTint ?? UIColor.tintColor
         if effect == .disabled { return accent.withAlphaComponent(0.45) }
         return accent
         #else
+        if let tint = runtimeBrandTint, let effect { return runtimeTint(tint, effect: effect) }
         let accent = runtimeBrandTint ?? NSColor.controlAccentColor
         switch effect {
         case .hovered: return accent.withSystemEffect(.rollover)
@@ -123,6 +129,23 @@ public enum APSKThemeColors {
         case nil: return accent
         }
         #endif
+    }
+
+    /// A runtime brand tint's state colors, mixed in OKLab at the token
+    /// shares: hover and pressed move away from its WCAG label, so the
+    /// label's contrast only grows; disabled moves toward the canvas.
+    static func runtimeTint(_ tint: APSKThemePlatformColor, effect: SystemAccentEffect) -> APSKThemePlatformColor {
+        let label = contrastingLabel(on: tint)
+        let away = contrastRatio(label, srgb(1, 1, 1, 1)) > 1.5 ? srgb(1, 1, 1, 1) : srgb(0, 0, 0, 1)
+        switch effect {
+        case .hovered: return mix(away, into: tint, share: hoverFraction)
+        case .pressed: return mix(away, into: tint, share: pressedFraction)
+        case .disabled:
+            return dynamic(
+                light: mix(resolved(surfaceCanvas, dark: false), into: tint, share: disabledFraction),
+                dark: mix(resolved(surfaceCanvas, dark: true), into: tint, share: disabledFraction)
+            )
+        }
     }
 
     /// The selection background while the brand is the system accent:
