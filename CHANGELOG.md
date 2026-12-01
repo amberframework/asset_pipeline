@@ -8,6 +8,14 @@
   `NSSwitch` is SwiftUI-hosted and lays itself out again on every scroll step,
   which stalled scrolling lists of toggles. The new `ToggleStyle::System` mounts
   AppKit's `NSSwitch`; on the web and in the SwiftUI fallback it is `Switch`.
+- **Collections start right after a control is activated (macOS).**
+  `UI::CollectionAfterRelease` starts the garbage collection an app is about
+  to need on a background thread 4 ms after a control activation, when the
+  allocation since the last collection reaches 60 % of the trigger and no
+  mouse button is held. The collector still stops every thread, but the stop
+  lands while the main thread sleeps between inputs, not inside the next
+  press. It adds collections (32 to 47 per run in the tap-latency gc row).
+  Turn it off with `UI::CollectionAfterRelease.enabled = false`.
 
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`

@@ -585,7 +585,11 @@ end
 class TapLatencyPardonTest < Minitest::Test
   # A lane whose re-run returns the given summary (nil: the re-run hung).
   class LaneWithRerun < RunTapLatencyLane
-    attr_accessor :rerun_summary, :reruns
+    attr_accessor :rerun_summary, :reruns, :rerun_frame_results
+
+    def rerun_frame_cost_results(_name, _row, _rerun_dir, _first_pass_rows)
+      @rerun_frame_results || []
+    end
 
     def run_repeated_row(name, _row, _out_dir)
       (@reruns ||= []) << name
@@ -685,6 +689,43 @@ class TapLatencyPardonTest < Minitest::Test
     statuses, = judge(one_stall, summary("taps" => 99))
     assert_equal "FAIL", statuses["stall_count"]
     assert_equal "FAIL", statuses["stall_p95_ms"]
+  end
+
+  # The dropped-frame gate of an effect row (effect_frame_cost.rb) counts
+  # stretches of work longer than one refresh interval beyond its reference
+  # row's, so one stretch over is one event, as one stall is.
+  def frame_gate(measured, limit = 0)
+    { row: "r", gate: "effect_frames_over_refresh", limit: limit, measured: measured, status: measured <= limit ? "PASS" : "FAIL", reason: "stretches" }
+  end
+
+  def judge_frames(first_count, rerun_count)
+    lane = lane(summary)
+    lane.rerun_frame_results = rerun_count ? [frame_gate(rerun_count)] : []
+    results = lane.send(:evaluate_gates, rows, { "r" => summary }) + [frame_gate(first_count)]
+    lane.send(:pardon_single_event_misses, rows, { "r" => summary }, results)
+    [results.find { |result| result[:gate] == "effect_frames_over_refresh" }, lane]
+  end
+
+  def test_one_stretch_over_the_refresh_that_does_not_repeat_is_pardoned
+    result, lane = judge_frames(1, 0)
+    assert_equal "PARDONED", result[:status]
+    assert_equal ["r"], lane.reruns
+  end
+
+  def test_one_stretch_over_the_refresh_that_repeats_fails
+    assert_equal "FAIL", judge_frames(1, 1).first[:status]
+  end
+
+  def test_two_stretches_over_the_refresh_are_not_re_run
+    result, lane = judge_frames(2, 0)
+    assert_equal "FAIL", result[:status]
+    assert_nil lane.reruns
+  end
+
+  def test_a_re_run_without_frame_results_does_not_pardon_the_frame_gate
+    result, = judge_frames(1, nil)
+    assert_equal "FAIL", result[:status]
+    assert_match(/not pardoned: the re-run did not measure effect_frames_over_refresh/, result[:reason])
   end
 
   def test_a_gate_without_samples_is_not_re_run
