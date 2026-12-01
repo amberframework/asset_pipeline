@@ -2,6 +2,7 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../declares_text_content"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -28,6 +29,8 @@ module UI
   # Provides placeholder text, secure entry mode for passwords,
   # keyboard type hints, and a change callback.
   class TextField < View
+    include DeclaresTextContent
+
     # Current text value
     property text : String = ""
 
@@ -85,6 +88,18 @@ module UI
     # Convenience constructor with a change handler block.
     def initialize(@placeholder : String = "", *, @name : String? = nil, @text : String = "", &block : String -> Nil)
       @on_change = block
+    end
+
+    # A secure field holds a password; an email, URL or phone keyboard says
+    # what the field holds; anything else is plain text.
+    private def implied_text_content_type : TextContentType
+      return TextContentType::Password if secure_entry
+      case keyboard_type
+      when .email_address? then TextContentType::EmailAddress
+      when .url?           then TextContentType::URL
+      when .phone_pad?     then TextContentType::TelephoneNumber
+      else                      TextContentType::Plain
+      end
     end
 
     def accept(visitor : PlatformVisitor)

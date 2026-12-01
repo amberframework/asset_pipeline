@@ -2,12 +2,15 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../declares_text_content"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
   # A password/secure text input field.
   # This is a convenience wrapper around TextField with secure_entry = true.
   class SecureField < View
+    include DeclaresTextContent
+
     property text : String = ""
     property placeholder : String = ""
     # Name attribute for web POST submission. See `UI::TextField#name`
@@ -22,6 +25,11 @@ module UI
 
     def initialize(@placeholder : String = "", *, @name : String? = nil, @text : String = "", &block : String -> Nil)
       @on_change = block
+    end
+
+    # A secure field holds a password unless the app says otherwise.
+    private def implied_text_content_type : TextContentType
+      TextContentType::Password
     end
 
     def accept(visitor : PlatformVisitor)

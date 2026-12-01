@@ -67,6 +67,9 @@ public class TextFieldFacade: NSObject {
         // surface where the user expects a recognisable field. Macros
         // and per-widget style overrides will land in a follow-up.
         content = AnyView(content.textFieldStyle(.roundedBorder))
+        // Declare what the field holds (TextContent.swift), so AppKit's
+        // AutoFill heuristic stays off the focus.
+        content = AnyView(content.apskTextContent(overrides.contentKind))
 
         #if canImport(UIKit)
         if let kt = overrides.keyboardType {
@@ -81,7 +84,7 @@ public class TextFieldFacade: NSObject {
         #endif
 
         content = CommonModifiers.apply(content, overrides: overrides)
-        return HostingHelpers.host(StorageHost(storage: storage, content: content))
+        return HostingHelpers.host(StorageHost(storage: storage, content: content), textContent: overrides.contentKind)
     }
 }
 

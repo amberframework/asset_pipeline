@@ -20,12 +20,15 @@ public class TextEditorFacade: NSObject {
         let storage = TextStorage(initial: initialText, token: actionToken)
 
         var content: AnyView = AnyView(TextEditor(text: storage.binding))
+        // Declare what the editor holds (TextContent.swift), so AppKit's
+        // AutoFill heuristic stays off the focus.
+        content = AnyView(content.apskTextContent(overrides.contentKind))
         if let editable = overrides.editable, !editable.boolValue {
             content = AnyView(content.disabled(true))
         }
 
         content = CommonModifiers.apply(content, overrides: overrides)
-        return HostingHelpers.host(TextEditorStorageHost(storage: storage, content: content))
+        return HostingHelpers.host(TextEditorStorageHost(storage: storage, content: content), textContent: overrides.contentKind)
     }
 }
 

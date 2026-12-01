@@ -3883,6 +3883,9 @@
         # the user can always type a custom value).
         LibObjCBridge.objc_send_bool(ptr, sel("setEditable:"), 1)
         LibObjCBridge.objc_send_bool(ptr, sel("setUsesDataSource:"), 0)
+        # Declare what the box holds, so AppKit's AutoFill heuristic stays
+        # off its focus (appkit/text_content.cr).
+        declare_text_content(ptr, view)
 
         # Populate the preset options list via an NSArray of NSStrings.
         unless view.options.empty?
@@ -4671,6 +4674,8 @@
   end
 {% end %}
 require "./appkit/surfaces"
+# What every text input declares for AutoFill
+require "./appkit/text_content"
 # C6c row 11: floating label field
 require "./appkit/floating_label_field"
 # C6c row 62: expressive slider

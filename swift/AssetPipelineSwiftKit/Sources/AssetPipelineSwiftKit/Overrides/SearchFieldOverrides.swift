@@ -8,7 +8,7 @@
 import Foundation
 
 @objc(APSKSearchFieldOverrides)
-public class SearchFieldOverrides: ViewOverrides {
+public class SearchFieldOverrides: TextInputOverrides {
     @objc public var showsCancelButton: NSNumber? = nil
 
     @objc public override init() { super.init() }

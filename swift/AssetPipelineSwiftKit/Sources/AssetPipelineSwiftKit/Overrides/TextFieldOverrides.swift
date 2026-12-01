@@ -9,7 +9,7 @@
 import Foundation
 
 @objc(APSKTextFieldOverrides)
-public class TextFieldOverrides: ViewOverrides {
+public class TextFieldOverrides: TextInputOverrides {
     @objc public var secureEntry: NSNumber? = nil
     @objc public var keyboardType: String? = nil
 

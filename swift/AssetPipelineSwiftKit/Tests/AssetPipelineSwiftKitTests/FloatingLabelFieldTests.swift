@@ -286,19 +286,19 @@ final class FloatingLabelFieldTests: XCTestCase {
     func testTheFieldDeclaresItsContentTypeSoAppKitSkipsTheAutoFillHeuristic() throws {
         guard #available(macOS 14.0, *) else { throw XCTSkip("the declared content types arrived in macOS 14") }
         // A field with no content type leaves AppKit's AutoFill heuristic to
-        // build a suggestion window on each focus-in; a declared kind skips it.
-        let cases: [(APSKTextContentKind, NSTextContentType?)] = [
-            (.undeclared, nil), (.emailAddress, .emailAddress), (.url, .URL), (.telephoneNumber, .telephoneNumber),
+        // build a suggestion window on each focus-in; every kind, plain text
+        // included, declares one.
+        let cases: [(APSKTextContentKind, NSTextContentType)] = [
+            (.plain, APSKTextContentKind.plainTextContentType), (.emailAddress, .emailAddress), (.url, .URL),
+            (.telephoneNumber, .telephoneNumber), (.username, .username), (.password, .password),
+            (.newPassword, .newPassword), (.oneTimeCode, .oneTimeCode),
         ]
         for (kind, contentType) in cases {
-            let field = APSKFloatingLabelField(label: "Email", text: "", isSecure: false, errorMessage: nil,
-                                               timing: timing, contentKind: kind)
+            let field = APSKFloatingLabelField(label: "Email", text: "", isSecure: kind == .password,
+                                               errorMessage: nil, timing: timing, contentKind: kind)
             XCTAssertEqual(field.textField.contentType, contentType, "kind \(kind)")
             XCTAssertEqual(APSKTextContentKind(contentType: field.textField.contentType), kind)
         }
-        let secure = APSKFloatingLabelField(label: "Password", text: "", isSecure: true, errorMessage: nil,
-                                            timing: timing, contentKind: .emailAddress)
-        XCTAssertEqual(secure.textField.contentType, .password, "a secure field is a password")
         XCTAssertNil(APSKTextContentKind(rawValue: 9), "an unknown raw value is no kind at the C entry")
     }
 

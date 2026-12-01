@@ -1,0 +1,66 @@
+require "spec"
+require "../../src/ui"
+
+# Every text input the AppKit renderer builds declares a content type, so
+# AppKit's password AutoFill heuristic never runs on its focus (an untyped
+# field builds a new suggestion window on every focus-in on macOS 27). Each
+# input renders through the real renderer; the read-back finds the editable
+# NSTextField or NSTextView inside it and names the type it declares.
+{% if flag?(:macos) %}
+  module TextContentSpec
+    alias TextContent = UI::Native::LibSwiftKitTextContent
+
+    def self.declared_kind(view : UI::View) : Int32
+      native = UI::AppKit::Renderer.new.render(view)
+      TextContent.apsk_text_content_kind(native.handle.ptr!)
+    end
+
+    # One of each text input, at its defaults.
+    def self.list_of_text_inputs : Array(UI::View)
+      [
+        UI::TextField.new("Notes").as(UI::View),
+        UI::SearchField.new.as(UI::View),
+        UI::TextEditor.new.as(UI::View),
+        UI::TextArea.new.as(UI::View),
+        UI::ComboBox.new(options: ["One", "Two"]).as(UI::View),
+        UI::TokenField.new(placeholder: "Add a person").as(UI::View),
+      ]
+    end
+  end
+
+  describe "text content declared to AppKit" do
+    it "declares plain text on every text input the app leaves alone" do
+      TextContentSpec.list_of_text_inputs.each do |view|
+        TextContentSpec.declared_kind(view).should eq(UI::TextContentType::Plain.value)
+      end
+    end
+
+    it "declares a password on a secure field" do
+      TextContentSpec.declared_kind(UI::SecureField.new("Password")).should eq(UI::TextContentType::Password.value)
+      field = UI::TextField.new("Password")
+      field.secure_entry = true
+      TextContentSpec.declared_kind(field).should eq(UI::TextContentType::Password.value)
+    end
+
+    it "keeps the content type the app sets on each text input" do
+      {
+        UI::TextField.new("Username")   => UI::TextContentType::Username,
+        UI::SecureField.new("Password") => UI::TextContentType::NewPassword,
+        UI::TextField.new("Code")       => UI::TextContentType::OneTimeCode,
+        UI::SearchField.new             => UI::TextContentType::EmailAddress,
+        UI::TextEditor.new              => UI::TextContentType::URL,
+        UI::TextArea.new                => UI::TextContentType::TelephoneNumber,
+        UI::ComboBox.new                => UI::TextContentType::Username,
+      }.each do |view, kind|
+        view.as(UI::DeclaresTextContent).text_content_type = kind
+        TextContentSpec.declared_kind(view.as(UI::View)).should eq(kind.value)
+      end
+    end
+
+    it "reads back an email keyboard as an email address" do
+      field = UI::TextField.new("Email")
+      field.keyboard_type = UI::KeyboardType::EmailAddress
+      TextContentSpec.declared_kind(field).should eq(UI::TextContentType::EmailAddress.value)
+    end
+  end
+{% end %}

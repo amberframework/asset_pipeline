@@ -29,8 +29,11 @@ public class TextAreaFacade: NSObject {
         }
 
         var content: AnyView = editor
+        // Declare what the text area holds (TextContent.swift), so AppKit's
+        // AutoFill heuristic stays off the focus.
+        content = AnyView(content.apskTextContent(overrides.contentKind))
         content = CommonModifiers.apply(content, overrides: overrides)
-        return HostingHelpers.host(TextAreaStorageHost(storage: storage, content: content))
+        return HostingHelpers.host(TextAreaStorageHost(storage: storage, content: content), textContent: overrides.contentKind)
     }
 }
 

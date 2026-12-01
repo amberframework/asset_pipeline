@@ -62,6 +62,36 @@ module UI
     URL
   end
 
+  # What a text input holds, for the platform's AutoFill. Set it on a text
+  # input (`UI::DeclaresTextContent`) when the app wants AutoFill for the
+  # field: a username, a password, a one-time code. Every other field holds
+  # plain text, which turns AutoFill off.
+  #
+  # On macOS a text input that declares nothing pays AppKit's password
+  # AutoFill heuristic on every focus-in (a new suggestion window each time),
+  # so the native renderers always declare one of these.
+  #
+  # ```
+  # field = UI::TextField.new("Username")
+  # field.text_content_type = UI::TextContentType::Username
+  # ```
+  #
+  # The values are the Swift kit's `APSKTextContentKind` raw values.
+  enum TextContentType
+    # Ordinary text: no AutoFill.
+    Plain           = 0
+    EmailAddress    = 1
+    URL             = 2
+    TelephoneNumber = 3
+    Username        = 4
+    # The account's current password.
+    Password = 5
+    # A password being chosen, for which the platform may suggest a strong one.
+    NewPassword = 6
+    # A code sent by message or email for this sign-in.
+    OneTimeCode = 7
+  end
+
   # Style for toggle/switch controls
   enum ToggleStyle
     Switch   # iOS-style toggle switch
