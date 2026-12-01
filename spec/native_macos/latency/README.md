@@ -533,8 +533,9 @@ under `build/latency-macos/runs/<stamp>/`.
   `lane-priority` first, then the rest, highest number first in each group,
   then the head of main. The label orders the queue only: every commit runs
   the same lane and gates. After each lane the pass reads the list again, so
-  it runs each pull request's current head (a head replaced during the pass
-  is never run) and a label added during the pass counts from the next lane.
+  a head replaced while a lane runs is skipped and the pull request is taken
+  at its new head, and a label added during a lane counts for the next pick.
+  If that read fails, the pass keeps its previous list.
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos

@@ -90,8 +90,9 @@
 # the lane). On a pull request it also comments the two
 # tables. Logs and run folders stay in WORK for 14 days. It takes pull
 # requests labeled lane-priority first, then the rest, highest number first.
-# After each lane it reads the list again, so it always runs a pull
-# request's current head and sees a label added during the pass.
+# After each lane it reads the list again, so a branch pushed while a lane
+# ran is taken at its new head and a label added meanwhile counts for the
+# next pick.
 #
 # Pardons: the lane re-runs a row once when one event explains a crossed
 # gate, and prints `pardoned:` when the re-run holds. This script keeps, per
@@ -895,10 +896,11 @@ class CheckTapLatencyForOpenBranches
   end
 
   # Checks each candidate once per pass, in lane order. A lane takes many
-  # minutes, so after each one the list is read again: a branch pushed
-  # meanwhile is taken at its new head (the replaced head is never run), and
-  # a label added meanwhile moves its pull request up. A candidate that
-  # needs no lane leaves the list as it was.
+  # minutes, so after each one the list is read again: a branch pushed while
+  # the lane ran is taken at its new head, and a label added meanwhile counts
+  # for the next pick. A candidate that needs no lane leaves the list as it
+  # was. A read that fails after a lane keeps the previous list, so one
+  # GitHub error does not end the pass.
   def check_each_candidate
     list_of_checked_shas = []
     list_of_current_candidates = list_of_candidates
@@ -906,8 +908,15 @@ class CheckTapLatencyForOpenBranches
       list_of_checked_shas << candidate[:sha]
       count_before = @count_of_lane_runs
       check_and_report(candidate)
-      list_of_current_candidates = list_of_candidates if @count_of_lane_runs > count_before
+      list_of_current_candidates = list_after_a_lane(list_of_current_candidates) if @count_of_lane_runs > count_before
     end
+  end
+
+  def list_after_a_lane(list_of_previous_candidates)
+    list_of_candidates
+  rescue StandardError => error
+    log("reading the list again failed (#{error.class}: #{error.message}); keeping the previous list")
+    list_of_previous_candidates
   end
 
   # The order the pass takes pull requests in. The label only orders the
