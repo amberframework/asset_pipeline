@@ -265,6 +265,55 @@ picks the right curve each way.
 - **Linux.** Each entry's `linux_fallback` names its static look and the GTK
   technique (`AdwSplitButton`, a `.linked` box with per-corner radii, and
   GTK CSS on `:active`).
+## C6c row 11: floating label field
+
+`UI::TextField#style = UI::TextFieldStyle::FloatingLabel` draws the field
+as an inset box with a soft tonal fill, rounded top corners and a 1-point
+bottom rule. The placeholder is the label: it rests inside the box at body
+size, and on focus it floats up and scales to 75 % while a 2-point accent
+underline grows out from the center. The label stays up while the field
+holds text. `TextFieldStyle::Automatic` stays the default.
+
+```crystal
+field = UI::TextField.new("Email")
+field.style = UI::TextFieldStyle::FloatingLabel
+field.error_message = "Enter a full email address" # nil while the text is valid
+field.disabled = false
+```
+
+| State | Web | macOS |
+|---|---|---|
+| Rest | `<label for>` at `top: 18px`, underline `scale: 0 1` | label `CATextLayer` with an identity transform, underline `transform.scale.x` 0 |
+| Focus in | `:focus-within`: label `translate: 0 -11px; scale: 0.75` in the accent color, underline `scale: 1 1`; `ease-out` over `duration-fast` | `APSKFloatingLabelField`: the text field's `becomeFirstResponder` adds `CABasicAnimation`s on the label's `transform` and the underline's `transform.scale.x`, `ease-out` over `duration-fast` |
+| Filled, unfocused | `:has(> input:not(:placeholder-shown))` keeps the label up (the input's placeholder is one space) | the label stays floated while `stringValue` is not empty |
+| Focus out | the element's own transition: `ease-standard` over `duration-instant` | `textDidEndEditing`: the same keys, `ease-standard` over `duration-instant` |
+| Error | `aria-invalid="true"` on the input (from `error_message` or from ap-controls.js through `data-ap-error-for`): label and underline in `--ap-color-danger`, message under the box as `aria-describedby` | label, underline and message line in the error color on `ease-out` over `duration-fast`; the message is the text field's accessibility help and is announced once |
+| Disabled | `disabled` on the input, the wrapper at `opacity: 0.5` | the text field disabled, the layers and the text at 0.5 opacity |
+
+- **Timing from Crystal.** The AppKit renderer passes the curves and
+  durations from `UI::Motion.for(design_tokens)` into the Swift field (16
+  numbers); `apsk_floating_label_field_timing` reads them back.
+- **Reduce Motion.** No slide and no scale. Web: the label's two states name
+  two 100 ms opacity keyframes, so each change of state fades the label in
+  at its new place, and the underline fades over the cross-fade instead of
+  scaling. macOS: the end state, revealed by the 100 ms cross-fade on the
+  field's content layer.
+- **Where it runs.** On the web the label's `translate` and `scale` and the
+  underline's `scale` run on the compositor; only the colors repaint, for
+  150 ms. On macOS the main thread only handles the focus change and adds
+  the animations. The web lane measures `effects.11-floating-label-field.*`
+  and the tap-latency row `effect_11_floating_label_field` moves the focus
+  into the first row's field on odd taps and out on even ones
+  (`apsk_floating_label_field_drive_focus`).
+- **Patches.** A mounted screen shows a new `error_message` in place
+  (`apsk_floating_label_field_set_error`), keeping the field and what was
+  typed.
+- **Not yet.** iOS and the SwiftUI facade keep the system text field; the
+  floating field does not join the AppKit renderer's tab order between
+  text fields.
+- **Catalog.** `docs/web-design-system/catalog/effects/11-floating-label-field.html`
+  (entry in `scripts/effects_catalog/floating_label_field.cr`).
+
 ## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
 
 Two effects, one design token, one view. Catalog pages:
