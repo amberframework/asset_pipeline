@@ -310,9 +310,17 @@
         @kept_rows = Math.max(@wanted_rows.begin - kept_row_count, 0)..(@wanted_rows.end + kept_row_count)
       end
 
-      # Mounts the nearest wanted row not yet mounted, else takes out one row
-      # outside the kept range. False when there was nothing to do.
+      # Takes out one row outside the kept range when a wanted row waits and
+      # no spare row view is left for it (so the mount reuses that view),
+      # else mounts the nearest wanted row not yet mounted, else takes out
+      # one row outside the kept range. False when there was nothing to do.
       private def do_one_idle_step : Bool
+        if @list_of_spare_rows.empty? && nearest_wanted_unmounted_row
+          if index = first_row_to_take_out
+            unmount_row(index)
+            return true
+          end
+        end
         if index = nearest_wanted_unmounted_row
           mount_row(index)
           return true
