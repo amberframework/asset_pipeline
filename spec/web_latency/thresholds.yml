@@ -47,14 +47,18 @@ gates:
   # 0.05 covers the browser's timestamp clamping).
   - metric: transition_duration_error_frames
     max: 1.05
-  # No long frames while controls move; main-thread work per frame stays
-  # inside a quarter of a 60 Hz frame at p95 (the effect gate, 4 ms).
+  # No long frames while controls move; main-thread work per refresh
+  # interval stays at most 4 ms at p95 (the effect gate). No stretch of
+  # main-thread work (tasks less than 1 ms apart) runs longer than one
+  # refresh interval of the display under test, measured from
+  # requestAnimationFrame (refresh_interval_ms). That rule replaces the old
+# fixed 16 ms limit on the busiest bin: main_thread.max_ms is recorded in
+# result.json, not gated, since a bin one interval long can hold up to a
+# whole interval of work and still make its refresh.
   - metric: long_animation_frames
     max: 0
-  - metric: main_thread.frames_over_16ms
+  - metric: main_thread.frames_over_refresh
     max: 0
-  - metric: main_thread.max_ms
-    max: 16
   - metric: main_thread.p95_ms
     max: 4
   # Interaction to Next Paint for the catalog page (spec S20, "good").
@@ -77,15 +81,15 @@ gates:
 
   # Effect pages (BUILD_PLAN 2.5, from C4 on): each page under
   # docs/web-design-system/catalog/effects/ is traced for 3 s while its
-  # effects run. Main-thread work per frame stays at 4 ms or less at p95 with
-  # no frame over 16 ms; no long animation frame; every loop runs its motion
-  # token's length within one frame; under Reduce Motion every loop but the
-  # spinner stops; and each page's own checks hold.
+  # effects run. Main-thread work per refresh interval stays at 4 ms or less
+  # at p95, and no stretch of main-thread work runs longer than one measured
+  # refresh interval (the rule above; each page's main_thread.max_ms is
+  # recorded, not gated); no long animation frame; every loop runs its
+  # motion token's length within one frame; under Reduce Motion every loop
+  # but the spinner stops; and each page's own checks hold.
   - metric: effects.05-scrolling-marquee.main_thread.p95_ms
     max: 4
-  - metric: effects.05-scrolling-marquee.main_thread.max_ms
-    max: 16
-  - metric: effects.05-scrolling-marquee.main_thread.frames_over_16ms
+  - metric: effects.05-scrolling-marquee.main_thread.frames_over_refresh
     max: 0
   - metric: effects.05-scrolling-marquee.long_animation_frames
     max: 0
@@ -97,9 +101,7 @@ gates:
     all_true: true
   - metric: effects.18-skeleton-shimmer.main_thread.p95_ms
     max: 4
-  - metric: effects.18-skeleton-shimmer.main_thread.max_ms
-    max: 16
-  - metric: effects.18-skeleton-shimmer.main_thread.frames_over_16ms
+  - metric: effects.18-skeleton-shimmer.main_thread.frames_over_refresh
     max: 0
   - metric: effects.18-skeleton-shimmer.long_animation_frames
     max: 0
@@ -111,9 +113,7 @@ gates:
     all_true: true
   - metric: effects.30-pulsating-dot.main_thread.p95_ms
     max: 4
-  - metric: effects.30-pulsating-dot.main_thread.max_ms
-    max: 16
-  - metric: effects.30-pulsating-dot.main_thread.frames_over_16ms
+  - metric: effects.30-pulsating-dot.main_thread.frames_over_refresh
     max: 0
   - metric: effects.30-pulsating-dot.long_animation_frames
     max: 0
@@ -125,9 +125,7 @@ gates:
     all_true: true
   - metric: effects.49-stagger-and-dot-ring.main_thread.p95_ms
     max: 4
-  - metric: effects.49-stagger-and-dot-ring.main_thread.max_ms
-    max: 16
-  - metric: effects.49-stagger-and-dot-ring.main_thread.frames_over_16ms
+  - metric: effects.49-stagger-and-dot-ring.main_thread.frames_over_refresh
     max: 0
   - metric: effects.49-stagger-and-dot-ring.long_animation_frames
     max: 0
@@ -139,9 +137,7 @@ gates:
     all_true: true
   - metric: effects.66-thinking-bar.main_thread.p95_ms
     max: 4
-  - metric: effects.66-thinking-bar.main_thread.max_ms
-    max: 16
-  - metric: effects.66-thinking-bar.main_thread.frames_over_16ms
+  - metric: effects.66-thinking-bar.main_thread.frames_over_refresh
     max: 0
   - metric: effects.66-thinking-bar.long_animation_frames
     max: 0

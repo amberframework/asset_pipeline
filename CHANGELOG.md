@@ -27,7 +27,10 @@
   `Popover#trigger_label` renders a trigger that opens it. On the web,
   tooltips, menus and popovers are anchored with CSS anchor positioning and
   stay inside the window (`ap-overlays.js` places them where anchor
-  positioning is missing). Native AppKit and UIKit views for each.
+  positioning is missing). Native AppKit and UIKit views for each. The
+  overlay pages' web gate `main_thread.frames_over_refresh` (max 0) counts
+  stretches of main-thread work longer than one measured refresh interval
+  inside the motions; `main_thread.max_ms` is recorded, not gated.
   **Breaking for web pages:** the Sheet, Popover, Snackbar, MenuButton,
   Tooltip and DisclosureGroup web visits no longer write inline styles; they
   emit classes styled by `public/css/ap-overlays.css` and behavior from
@@ -61,7 +64,10 @@
   `APSKEffectLayerFollower.onResize`. The effect catalog pages
   (`docs/web-design-system/catalog/effects/`), the native
   `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
-  lane's `effects.*` gates. On the web, effects that cannot all show on one
+  lane's `effects.*` gates (per page: 4 ms p95 per refresh interval, and
+  `main_thread.frames_over_refresh` max 0, stretches of main-thread work
+  longer than one measured refresh interval; `main_thread.max_ms` is
+  recorded, not gated). On the web, effects that cannot all show on one
   element (two on one pseudo-element, or a pulse ring with a shimmer or flow
   that clips it) raise `UI::Effect::ConflictingWebEffectsError`
   (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
@@ -97,6 +103,35 @@
   UIKit every copy after the first is now hidden from assistive technology.
 - **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
   UIKit, Android and the web already did.
+- **A dropped frame is work longer than one measured refresh interval.** The
+  macOS tap-latency lane and the web latency lane used to count frames whose
+  bin held more than a fixed 16 ms of main-thread work. A bin can hold up to
+  one full interval, so 16.1 to 16.4 ms of work in a 16.67 ms refresh failed
+  that limit while still making its refresh, and unchanged code failed it at
+  random. Both lanes now count stretches of main-thread work longer than one
+  refresh interval of the display under test; a stretch is work run back to
+  back (run-loop passes or tasks less than 1 ms apart count as one). The
+  interval is measured, never assumed: on macOS the median gap between the
+  probe's display-link ticks in each row, on the web the median gap between
+  120 `requestAnimationFrame` callbacks. Each run records it as
+  `refresh_interval_ms`. The effect rows' gate is now
+  `effect_frames_over_refresh` (still no more than the base row's, 0 for
+  `press`) and the web gate `main_thread.frames_over_refresh` (max 0); the
+  macOS `Dropped frames` column follows the same rule (`frame_gate.rb`). The
+  4 ms p95 budget stays a p95 of main-thread time per refresh interval and
+  the stall gates still count single run-loop passes over 16 ms. The web
+  lane's busiest bin (`main_thread.max_ms`, which was held to 16 ms) is now
+  recorded, not gated: the dropped-frame rule replaces it. A process pause
+  (the analysis's `list_of_process_pauses`, below) is left out of the effect
+  rows' stretches. No other limit changed.
+- **The tap-latency lane counts process pauses apart from main-thread
+  stalls.** A pass over 16 ms in which the display link's own thread stopped
+  for more than two frames, with at most 16 ms of the pass still ticking and
+  no app work in it, is the process or the display stopping (at #68's
+  refused pardon, a burst of process launches). `stall_count` and
+  `stall_p95_ms` now count main-thread stalls only, and
+  `process_pause_count` is gated at 1 per row (31 of 2875 row runs since #48
+  had one, one had four).
 - **The tap-latency lane's far-apart rows wait for the main run loop to
   settle, `toggle_failure` taps every 2.5 s, and a switch's press is read
   from its knob.** On macOS 26, AppKit's update cycle holds a queued click
@@ -145,7 +180,9 @@
   and cached; the web uses a crop found ahead of time
   (`AssetPipeline::Images::FaceCropManifest`, `scripts/find_face_crops.cr`).
   Each Linux fallback is documented in `docs/web-design-system/effects.md`.
-  New web lane: `make test-latency-web-surfaces`.
+  New web lane: `make test-latency-web-surfaces` (frame gate
+  `worst_frames_over_refresh`, max 0: stretches of main-thread work longer
+  than one measured refresh interval).
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`

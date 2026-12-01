@@ -75,8 +75,10 @@ UI::Button.new("Save").with_effect(UI::Effects::SweepingShimmer.new)
   `// apsk-effect-runs-on: main_thread <Crystal type>` (for example
   `// apsk-effect-runs-on: main_thread UI::Effects::ScrollTint`). The check
   reports a marker whose type is not declared `runs_on :main_thread`. The
-  effect ships only if its per-frame cost stays at 4 ms or less at p95 with
-  no frame over 16 ms.
+  effect ships only if its main-thread cost per refresh interval stays at
+  4 ms or less at p95 and no stretch of its main-thread work runs longer
+  than one measured refresh interval (`effect_frames_over_refresh`; see
+  `spec/native_macos/latency/README.md`).
 
 ## Control states on macOS and iOS
 
@@ -179,7 +181,10 @@ effect; each effect also works on its own, on any view.
 - **Where it runs.** Every one is `runs_on :render_server`: Core Animation
   plays the loops and the web animates only `transform` and `opacity`, so the
   main thread does no work per frame. The web lane measures each catalog page
-  (`effects.*` gates in `spec/web_latency/thresholds.yml`).
+  (`effects.*` gates in `spec/web_latency/thresholds.yml`): at most 4 ms of
+  main-thread work per refresh interval at p95, and no stretch of work longer
+  than one measured refresh interval (`main_thread.frames_over_refresh`;
+  `main_thread.max_ms` is recorded, not gated).
 - **Web files.** `public/css/ap-effects.css` draws every effect;
   `ap-controls.js` sets a marquee's duration from its width, a stagger's
   child indices, and a `DotRing` element's dots when the renderer did not
@@ -287,7 +292,9 @@ side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
   server blurs, Core Animation tiles, and the main thread only places the
   finished photo. The web lane for these pages is
   `spec/web_latency/run_surfaces_pages_lane.rb` (`make test-latency-web-surfaces`,
-  gates in `spec/web_latency/surfaces_thresholds.yml`).
+  gates in `spec/web_latency/surfaces_thresholds.yml`); its frame gate is
+  `worst_frames_over_refresh`, stretches of main-thread work longer than one
+  measured refresh interval.
 - **Gate numbers on the pages.** Each page prints its effect's gates from one
   m4-mini-01 tap-latency lane run, on the 40-row screen and on the 120-row
   screen (the `_120` row), with the lane's status: a gate on the
