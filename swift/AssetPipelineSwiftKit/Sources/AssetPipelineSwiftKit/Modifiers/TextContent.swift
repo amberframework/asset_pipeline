@@ -3,12 +3,14 @@
 //
 // On macOS an NSTextField or NSTextView with no `contentType` hands its
 // focus to AppKit's password AutoFill heuristic (NSAutoFillHeuristicController
-// -> SafariPlatformSupport). On macOS 27 that builds a new suggestion window
-// and remote view on every focus-in: about 8 ms more main-thread work each
-// time, and the windows are kept. A field that declares any content type
-// skips the heuristic. So every input this kit makes declares one: the kind
-// Crystal asked for (a username, a password, a one-time code, ...), or
-// `plainText` for ordinary text, a content type AppKit has no AutoFill for.
+// -> SafariPlatformSupport). On macOS 26.5 and 27.2.1 that builds a new
+// suggestion window and remote view on every focus-in: about 10 ms more
+// main-thread work each time, and the windows are kept. A field that declares
+// a non-empty content type skips the heuristic. So every input this kit makes
+// declares one: the kind Crystal asked for (a username, a one-time code, ...),
+// or `plainTextContentType` for ordinary text, a type AppKit has no AutoFill
+// for. A declared password shows AppKit's AutoFill panel on every focus-in,
+// so a secure field declares one only when Crystal asks.
 //
 // Every text input goes through this file: the SwiftUI facades through
 // `View.apskTextContent(_:)`, the AppKit leaves and the renderer's own
@@ -35,6 +37,12 @@ enum APSKTextContentKind: Int32, CaseIterable {
     case newPassword = 6
     case oneTimeCode = 7
 
+    /// What the read-back C entries return for no editable text input, for
+    /// an input with no content type, and for a type this list does not name.
+    static let noTextInputCode: Int32 = -1
+    static let undeclaredCode: Int32 = -2
+    static let unnamedCode: Int32 = -3
+
     /// The kind an override carries; nil or a number this list does not
     /// name is `.plain`.
     init(override value: NSNumber?) {
@@ -47,8 +55,10 @@ extension APSKTextContentKind {
     /// The content type a plain input declares. AppKit offers AutoFill only
     /// for the types it names (`NSTextContentType.username` and the rest),
     /// so this one turns AutoFill off for the field, as a declared type
-    /// would, without guessing at what the field holds.
-    static let plainTextContentType = NSTextContentType(rawValue: "none")
+    /// would, without guessing at what the field holds. Reverse-DNS, so it
+    /// never meets a type Apple adds later; an empty value would count as no
+    /// type at all.
+    static let plainTextContentType = NSTextContentType(rawValue: "com.amberframework.asset-pipeline.plain-text")
 
     /// The AppKit content type; never nil, so the field never pays the
     /// AutoFill heuristic. The macOS 14 types fall back to the plain type
@@ -154,14 +164,17 @@ extension View {
 /// The hosting view of a SwiftUI text input. After each layout it declares
 /// its kind on the AppKit text input SwiftUI built inside (an NSTextField, or
 /// the NSTextView of a TextEditor, which SwiftUI's `textContentType` leaves
-/// undeclared). Once declared it only checks that the input is still there,
-/// so a layout costs one pointer check. A host with no editable input (a
-/// read-only editor) searches once per window it joins, not on every layout.
+/// undeclared). Once declared it only checks that the input is still inside
+/// it (a short walk up the superviews). A host with no editable input (a
+/// read-only editor) searches again only when it joins a window or changes
+/// size, not on every layout.
 final class APSKTextInputHostingView: NSHostingView<AnyView> {
     let textContent: APSKTextContentKind
     private weak var declaredInput: NSView?
     /// Set when a search in the current window found no editable input.
     private var foundNoInputInThisWindow = false
+    /// The size the last fruitless search ran at.
+    private var sizeOfFruitlessSearch = NSSize.zero
 
     init(rootView: AnyView, textContent: APSKTextContentKind) {
         self.textContent = textContent
@@ -189,9 +202,10 @@ final class APSKTextInputHostingView: NSHostingView<AnyView> {
     /// Declares the kind on the text input inside, once per input.
     func declareOnTextInput() {
         if let input = declaredInput, input.superview != nil, input.isDescendant(of: self) { return }
-        if foundNoInputInThisWindow { return }
+        if foundNoInputInThisWindow, bounds.size == sizeOfFruitlessSearch { return }
         guard let input = APSKTextContentKind.firstEditable(in: self) else {
             foundNoInputInThisWindow = window != nil
+            sizeOfFruitlessSearch = bounds.size
             return
         }
         textContent.declare(on: input)
@@ -221,11 +235,11 @@ public func apskDeclareTextContent(_ viewPointer: UnsafeMutableRawPointer?, _ ki
 /// `LibSwiftKitTextContent::NO_TEXT_INPUT`, `UNDECLARED` and `UNNAMED`.
 @_cdecl("apsk_text_content_kind")
 public func apskTextContentKind(_ viewPointer: UnsafeMutableRawPointer?) -> Int32 {
-    guard let viewPointer else { return -1 }
+    guard let viewPointer else { return APSKTextContentKind.noTextInputCode }
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
     let declared = APSKTextContentKind.declaredContentType(in: view)
-    guard declared.found else { return -1 }
-    guard let contentType = declared.contentType else { return -2 }
-    return APSKTextContentKind(contentType: contentType)?.rawValue ?? -3
+    guard declared.found else { return APSKTextContentKind.noTextInputCode }
+    guard let contentType = declared.contentType else { return APSKTextContentKind.undeclaredCode }
+    return APSKTextContentKind(contentType: contentType)?.rawValue ?? APSKTextContentKind.unnamedCode
 }
 #endif

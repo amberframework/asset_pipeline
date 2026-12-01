@@ -641,12 +641,12 @@ public func apskFloatingLabelFieldTiming(_ viewPointer: UnsafeMutableRawPointer,
 
 /// The `APSKTextContentKind` raw value the field's text field declares,
 /// -2 when it declares no content type, -3 for a type the kinds do not name,
-/// or -1 when the view is not a floating label field. Specs use it to check
+/// or -1 when the view is not a floating label field (or the pointer is NULL). Specs use it to check
 /// what Crystal passed.
 @_cdecl("apsk_floating_label_field_content_kind")
-public func apskFloatingLabelFieldContentKind(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
-    guard let field = floatingLabelField(viewPointer) else { return -1 }
-    guard let contentType = field.textField.contentType else { return -2 }
-    return APSKTextContentKind(contentType: contentType)?.rawValue ?? -3
+public func apskFloatingLabelFieldContentKind(_ viewPointer: UnsafeMutableRawPointer?) -> Int32 {
+    guard let viewPointer, let field = floatingLabelField(viewPointer) else { return -1 }
+    guard let contentType = field.textField.contentType else { return APSKTextContentKind.undeclaredCode }
+    return APSKTextContentKind(contentType: contentType)?.rawValue ?? APSKTextContentKind.unnamedCode
 }
 #endif

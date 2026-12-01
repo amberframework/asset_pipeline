@@ -3,7 +3,8 @@ require "../../src/ui"
 
 # Every text input the AppKit renderer builds declares a content type, so
 # AppKit's password AutoFill heuristic never runs on its focus (an untyped
-# field builds a new suggestion window on every focus-in on macOS 27). Each
+# field builds a new suggestion window on every focus-in on macOS 26.5 and
+# 27.2.1). Each
 # input renders through the real renderer; the read-back finds the editable
 # NSTextField or NSTextView inside it and names the type it declares.
 {% if flag?(:macos) %}
@@ -28,7 +29,7 @@ require "../../src/ui"
     end
   end
 
-  describe "text content declared to AppKit" do
+  describe UI::AppKit::Renderer, "text content" do
     it "declares plain text on every text input the app leaves alone" do
       TextContentSpec.list_of_text_inputs.each do |view|
         TextContentSpec.declared_kind(view).should eq(UI::TextContentType::Plain.value)
@@ -46,15 +47,16 @@ require "../../src/ui"
     end
 
     it "keeps the content type the app sets on each text input" do
-      {
-        UI::TextField.new("Username")   => UI::TextContentType::Username,
-        UI::SecureField.new("Password") => UI::TextContentType::NewPassword,
-        UI::TextField.new("Code")       => UI::TextContentType::OneTimeCode,
-        UI::SearchField.new             => UI::TextContentType::EmailAddress,
-        UI::TextEditor.new              => UI::TextContentType::URL,
-        UI::TextArea.new                => UI::TextContentType::TelephoneNumber,
-        UI::ComboBox.new                => UI::TextContentType::Username,
-      }.each do |view, kind|
+      [
+        {UI::TextField.new("Username"), UI::TextContentType::Username},
+        {UI::SecureField.new("Password"), UI::TextContentType::NewPassword},
+        {UI::TextField.new("Code"), UI::TextContentType::OneTimeCode},
+        {UI::SearchField.new, UI::TextContentType::EmailAddress},
+        {UI::TextEditor.new, UI::TextContentType::URL},
+        {UI::TextArea.new, UI::TextContentType::TelephoneNumber},
+        {UI::ComboBox.new, UI::TextContentType::Username},
+        {UI::TokenField.new(placeholder: "To"), UI::TextContentType::EmailAddress},
+      ].each do |view, kind|
         view.as(UI::DeclaresTextContent).text_content_type = kind
         TextContentSpec.declared_kind(view.as(UI::View)).should eq(kind.value)
       end

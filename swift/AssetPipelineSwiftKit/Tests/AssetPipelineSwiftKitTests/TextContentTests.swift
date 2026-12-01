@@ -59,6 +59,23 @@ final class TextContentTests: XCTestCase {
         }
     }
 
+    func testTheWindowsOwnLayoutPassDeclaresBeforeAnyFocus() {
+        // A window (never shown) lays its views out before it can take a
+        // click; that pass alone declares the type, with no read-back forcing
+        // a layout of its own.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 160), styleMask: [.titled],
+                              backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for (name, view) in makeEveryTextInput(kind: .oneTimeCode) {
+            window.contentView = view
+            window.layoutIfNeeded()
+            let input = APSKTextContentKind.firstEditable(in: view)
+            let declared = (input as? NSTextField)?.contentType ?? (input as? NSTextView)?.contentType
+            XCTAssertEqual(declared, .oneTimeCode, name)
+        }
+    }
+
     func testThePlainTypeIsNotAnAutoFillType() {
         let plain = APSKTextContentKind.plainTextContentType
         XCTAssertFalse(plain.rawValue.isEmpty, "an empty type is no declaration: AppKit runs the heuristic")

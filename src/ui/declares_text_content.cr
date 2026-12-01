@@ -15,8 +15,8 @@ module UI
   # ```
   module DeclaresTextContent
     # What the app says the input holds, or nil to let the input's other
-    # properties say (an email keyboard an
-    # email address, anything else plain text).
+    # properties say: a text field's email, URL or phone keyboard implies
+    # that kind, and everything else is plain text.
     property text_content_type : TextContentType? = nil
 
     # What the renderers declare to the platform: `text_content_type` when

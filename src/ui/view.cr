@@ -64,9 +64,10 @@ module UI
 
   # What a text input holds, for the platform's AutoFill. Set it on a text
   # input (`UI::DeclaresTextContent`) when the app wants AutoFill for the
-  # field: a username, a password (a secure field holds plain text until the
-  # app says so), a one-time code. Every other field holds
-  # plain text, which turns AutoFill off on macOS. iOS leaves a plain field to
+  # field: a username, a password, a one-time code. A field that leaves it
+  # unset holds plain text (a text field's email, URL or phone keyboard
+  # implies that kind; a secure field stays plain), which turns AutoFill off
+  # on macOS. iOS leaves a plain field to
   # UIKit; the web and Android renderers do not read this property yet.
   #
   # On macOS a text input that declares nothing pays AppKit's password
