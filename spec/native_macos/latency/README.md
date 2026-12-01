@@ -399,6 +399,11 @@ lane gives such a gate one re-run of its row before it fails:
   of a p95, p50 or mean (the analysis keeps the values behind each gate in
   the summary's `gate_samples`). A tap that never reached its handler, a run
   that hung and a second tap that started work are never pardoned.
+- An effect row's `effect_frames_over_refresh` counts the same long passes
+  by the measured refresh interval, so one stretch over its reference row's
+  count is one event too. Its re-run is measured against the reference row
+  of the first pass, which is not re-run. `effect_added_p95_ms` keeps no
+  samples and is never re-run.
 - The row runs again into `OUT/rerun/<row>`. A gate the re-run does not
   cross is `PARDONED`; a gate it crosses again fails, so a real slowdown
   still turns the lane red. Every limit stays the same.

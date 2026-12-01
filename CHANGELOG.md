@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Collections start right after a control is activated (macOS).**
+  `UI::CollectionAfterRelease` starts the garbage collection an app is about
+  to need on a background thread 4 ms after a control activation, when the
+  allocation since the last collection reaches 60 % of the trigger and no
+  mouse button is held. The collector still stops every thread, but the stop
+  lands while the main thread sleeps between inputs, not inside the next
+  press. It adds collections (32 to 47 per run in the tap-latency gc row).
+  Turn it off with `UI::CollectionAfterRelease.enabled = false`.
+
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
