@@ -238,8 +238,8 @@ in headless Chrome over the repo's own CDP harness
 | busy hold | at least 300 ms |
 | timers against their token | within one frame (16.7 ms) |
 | the `duration-fast` transition, median of seven | within 1.05 frames of the token (transition events land on frame boundaries) |
-| long animation frames, frames with over 16 ms of main-thread work | 0 |
-| main-thread time per frame | at most 4 ms at p95 |
+| long animation frames, stretches of main-thread work longer than one refresh interval | 0 |
+| main-thread time per refresh interval | at most 4 ms at p95 |
 | INP for the catalog page | at most 200 ms |
 | every lifecycle state, the effect registry, the debug checker | as specified |
 | Reduce Motion | springs and the revert window become the cross-fade; deadlines hold |
@@ -250,6 +250,20 @@ control's computed look in the first frame's `requestAnimationFrame`
 callback) and on next-paint times taken the way the module takes them
 (`requestAnimationFrame`, then a message task). INP counts every interaction
 of the run except the debug check's deliberately slowed tap.
+
+A frame is dropped when a stretch of main-thread work runs longer than one
+refresh interval of the display under test. A stretch is work run back to
+back: tasks less than 1 ms apart count as one, since a gap that short leaves
+no time to produce a frame. A longer stretch keeps the display from getting a
+frame on time. The refresh interval is measured, never assumed: the median
+gap between 120 `requestAnimationFrame` callbacks on the page, recorded as
+`refresh_interval_ms` and printed with the gates. At 60 Hz it is 16.67 ms and
+at 120 Hz 8.33 ms. The 4 ms budget is a p95 of main-thread time per refresh
+interval, with the work binned into intervals of the measured length. The
+lane used to count frames whose bin held more than a fixed 16 ms of work; a
+bin can hold up to one full interval, so 16.1 to 16.4 ms of work in a
+16.67 ms refresh failed that limit while still making its refresh. The
+busiest bin (`main_thread.max_ms`) is recorded in the result, not gated.
 
 The Swift motion file is checked by its own target, `make test-swift-motion`
 (macOS and iOS Simulator slices); `make test-web` checks the generated text.
