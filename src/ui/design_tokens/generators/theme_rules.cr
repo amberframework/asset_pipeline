@@ -125,6 +125,11 @@ module UI
           io << "  :root, [data-ap-theme] {\n"
           accent_roles.each do |role|
             io << "    --ap-color-#{role}-label: contrast-color(var(--ap-color-#{role}));\n"
+            # The tints move away from that label: contrast-color() of the
+            # label is the other of black and white, so contrast only grows.
+            away_from_label = "contrast-color(contrast-color(var(--ap-color-#{role})))"
+            io << "    --ap-color-#{role}-hovered: #{mix_css(role, away_from_label, tokens.state_tint.hover_fraction)};\n"
+            io << "    --ap-color-#{role}-pressed: #{mix_css(role, away_from_label, tokens.state_tint.pressed_fraction)};\n"
           end
           io << "  }\n"
         end
@@ -136,8 +141,9 @@ module UI
       # Selectors sit in `:where()` so an app's own rules win at any
       # specificity.
       private def emit_control_rules(io : IO, tokens : Tokens) : Nil
-        io << "/* form controls take the brand: accent-color and caret-color inherit from :root (C1, rows 72, 21, 73) */\n"
-        io << ":root {\n"
+        io << "/* form controls take the brand: accent-color and caret-color, set again on each\n"
+        io << "   [data-ap-theme] region so its own color-scheme resolves them (C1, rows 72, 21, 73) */\n"
+        io << ":root, [data-ap-theme] {\n"
         io << "  accent-color: var(--ap-color-control-accent);\n"
         io << "  caret-color: var(--ap-color-caret);\n"
         io << "}\n"

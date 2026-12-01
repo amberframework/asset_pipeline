@@ -140,6 +140,20 @@ describe UI::DesignTokens::ThemeRules do
     end
   end
 
+  it "rejects a state tint fraction outside 0 to 1" do
+    expect_raises(ArgumentError, /from 0.0 to 1.0/) do
+      UI::DesignTokens::ThemeColors.new(UI::DesignTokens::Tokens.default.colors_light, UI::DesignTokens::StateTint.new(pressed_fraction: 1.5))
+    end
+  end
+
+  it "sets accent-color and caret-color on every themed region, so its own scheme resolves them" do
+    css.should contain(":root, [data-ap-theme] {\n  accent-color: var(--ap-color-control-accent);\n  caret-color: var(--ap-color-caret);")
+  end
+
+  it "moves a system-accent fill away from its contrast-color() label" do
+    css.should contain("--ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), contrast-color(contrast-color(var(--ap-color-brand-primary))) 16%);")
+  end
+
   it "asks contrast-color() for the system-accent label and for runtime fills" do
     css.should contain("@supports (color: contrast-color(red)) {")
     css.should contain("--ap-color-brand-primary-label: contrast-color(var(--ap-color-brand-primary));")
@@ -183,7 +197,17 @@ describe UI::DesignTokens::AppleThemeColors do
     swift.should contain("public enum APSKThemeColors {")
     swift.should contain("public static var dangerLabel: APSKThemePlatformColor { dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }")
     swift.should contain("public static var brandPrimaryPressed: APSKThemePlatformColor { systemAccent(effect: .pressed) }")
-    swift.should contain("public static var selectionBackground: APSKThemePlatformColor? { nil }")
+    swift.should contain("public static var selectionBackground: APSKThemePlatformColor? { systemAccentSelection() }")
+  end
+
+  it "bakes each scheme on its own when a brand is the system accent in one scheme only" do
+    default = UI::DesignTokens::Tokens.default
+    half_brand = default.copy_with(colors_light: default.colors_light.copy_with(brand_primary: UI::DesignTokens::Color.hex("#f5e050")))
+    half_swift = UI::DesignTokens::AppleThemeColors.generate(half_brand)
+    # Lemon takes black in light; dark keeps the system accent's label.
+    half_swift.should contain("public static var brandPrimaryLabel: APSKThemePlatformColor { dynamic(light: srgb(0.0000, 0.0000, 0.0000, 1.000), dark: systemAccentLabel) }")
+    half_swift.should contain("public static var brandPrimaryPressed: APSKThemePlatformColor { dynamic(light: srgb(")
+    half_swift.should contain("dark: platformSelection) }")
   end
 
   it "matches the committed Swift file" do

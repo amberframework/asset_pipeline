@@ -699,12 +699,15 @@
 @supports (color: contrast-color(red)) {
   :root, [data-ap-theme] {
     --ap-color-brand-primary-label: contrast-color(var(--ap-color-brand-primary));
+    --ap-color-brand-primary-hovered: color-mix(in oklab, var(--ap-color-brand-primary), contrast-color(contrast-color(var(--ap-color-brand-primary))) 8%);
+    --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), contrast-color(contrast-color(var(--ap-color-brand-primary))) 16%);
   }
   .ap-fill-custom { color: contrast-color(var(--ap-fill)); }
 }
 
-/* form controls take the brand: accent-color and caret-color inherit from :root (C1, rows 72, 21, 73) */
-:root {
+/* form controls take the brand: accent-color and caret-color, set again on each
+   [data-ap-theme] region so its own color-scheme resolves them (C1, rows 72, 21, 73) */
+:root, [data-ap-theme] {
   accent-color: var(--ap-color-control-accent);
   caret-color: var(--ap-color-caret);
 }

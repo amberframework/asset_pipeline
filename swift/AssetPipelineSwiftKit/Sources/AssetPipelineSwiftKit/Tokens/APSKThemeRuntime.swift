@@ -25,15 +25,13 @@ extension APSKThemeColors {
     /// for the system accent. Main thread only, like the rest of the runtime.
     static var runtimeBrandTint: APSKThemePlatformColor? = nil
 
-    /// The share of the brand tint in a brand selection background, so dark
-    /// and light text both stay readable on it.
-    static let selectionTintShare: CGFloat = 0.35
-
     /// The selection background for a brand tint: the tint mixed into the
-    /// panel surface of each appearance.
+    /// canvas of each appearance at the token share (`selectionFraction`, the
+    /// web's `--ap-color-selection-background`). The tint is only known at
+    /// run time, so this one mix runs once when the brand is installed.
     static func brandSelection(_ tint: APSKThemePlatformColor) -> APSKThemePlatformColor {
-        let light = mix(resolved(tint, dark: false), into: resolved(surfacePanel, dark: false), share: selectionTintShare)
-        let dark = mix(resolved(tint, dark: true), into: resolved(surfacePanel, dark: true), share: selectionTintShare)
+        let light = mix(resolved(tint, dark: false), into: resolved(surfaceCanvas, dark: false), share: selectionFraction)
+        let dark = mix(resolved(tint, dark: true), into: resolved(surfaceCanvas, dark: true), share: selectionFraction)
         return dynamic(light: light, dark: dark)
     }
 
@@ -44,15 +42,47 @@ extension APSKThemeColors {
         return contrastRatio(white, fill) >= contrastRatio(black, fill) ? white : black
     }
 
-    /// `share` of `color` over `base`, mixed channel by channel in sRGB.
+    /// `share` of `color` mixed into `base` in OKLab, the same mix as the
+    /// token build (`ColorMath.mix`) and CSS `color-mix(in oklab, ...)`.
     static func mix(_ color: APSKThemePlatformColor, into base: APSKThemePlatformColor, share: CGFloat) -> APSKThemePlatformColor {
-        let top = srgbComponents(color)
-        let bottom = srgbComponents(base)
-        return srgb(
-            top.red * share + bottom.red * (1 - share),
-            top.green * share + bottom.green * (1 - share),
-            top.blue * share + bottom.blue * (1 - share),
-            1
+        let top = oklab(srgbComponents(color))
+        let bottom = oklab(srgbComponents(base))
+        let lab = (
+            bottom.0 + (top.0 - bottom.0) * share,
+            bottom.1 + (top.1 - bottom.1) * share,
+            bottom.2 + (top.2 - bottom.2) * share
+        )
+        let rgb = srgbFromOklab(lab)
+        return srgb(rgb.0, rgb.1, rgb.2, 1)
+    }
+
+    /// Gamma-encoded sRGB (0...1) to OKLab (Björn Ottosson's matrices).
+    static func oklab(_ c: (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat)) -> (CGFloat, CGFloat, CGFloat) {
+        func linear(_ x: CGFloat) -> CGFloat { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        let r = linear(c.red), g = linear(c.green), b = linear(c.blue)
+        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        return (
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+        )
+    }
+
+    /// OKLab back to gamma-encoded sRGB, clamped to 0...1.
+    static func srgbFromOklab(_ lab: (CGFloat, CGFloat, CGFloat)) -> (CGFloat, CGFloat, CGFloat) {
+        func encode(_ x: CGFloat) -> CGFloat {
+            let v = x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055
+            return min(max(v, 0), 1)
+        }
+        let l = pow(lab.0 + 0.3963377774 * lab.1 + 0.2158037573 * lab.2, 3)
+        let m = pow(lab.0 - 0.1055613458 * lab.1 - 0.0638541728 * lab.2, 3)
+        let s = pow(lab.0 - 0.0894841775 * lab.1 - 1.2914855480 * lab.2, 3)
+        return (
+            encode(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+            encode(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+            encode(-0.0041960863 * l - 0.7034418368 * m + 1.7076956941 * s)
         )
     }
 

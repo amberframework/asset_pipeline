@@ -125,6 +125,11 @@ module UI
       getter state_tint : StateTint
 
       def initialize(@palette : ColorPalette, @state_tint : StateTint)
+        {state_tint.hover_fraction, state_tint.pressed_fraction, state_tint.disabled_fraction, state_tint.selection_fraction}.each do |fraction|
+          unless 0.0 <= fraction <= 1.0
+            raise ArgumentError.new("StateTint fractions are shares of a mix, from 0.0 to 1.0; got #{fraction}")
+          end
+        end
       end
 
       def self.for(tokens : Tokens, scheme : Symbol) : ThemeColors

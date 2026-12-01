@@ -55,22 +55,39 @@ module UI
         dark_by_role = dark.palette.to_h
         ThemeColors::FILL_ROLES.each do |role|
           base = swift_name(role)
-          light_fill = light_by_role[role]
-          dark_fill = dark_by_role[role]
-          if light_fill.system_accent? || dark_fill.system_accent?
-            io << "    public static var #{base}Label: APSKThemePlatformColor { systemAccentLabel }\n"
-            io << "    public static var #{base}Hovered: APSKThemePlatformColor { systemAccent(effect: .hovered) }\n"
-            io << "    public static var #{base}Pressed: APSKThemePlatformColor { systemAccent(effect: .pressed) }\n"
-            io << "    public static var #{base}Disabled: APSKThemePlatformColor { systemAccent(effect: .disabled) }\n"
-            next
+          light_expressions = fill_expressions(light, role, light_by_role[role])
+          dark_expressions = fill_expressions(dark, role, dark_by_role[role])
+          {"Label", "Hovered", "Pressed", "Disabled"}.each do |suffix|
+            io << "    public static var #{base}#{suffix}: APSKThemePlatformColor { #{per_scheme(light_expressions[suffix], dark_expressions[suffix])} }\n"
           end
-          light_set = light.fill_colors_for(role, light_fill)
-          dark_set = dark.fill_colors_for(role, dark_fill)
-          io << "    public static var #{base}Label: APSKThemePlatformColor { #{pair(light_set.label, dark_set.label)} }\n"
-          io << "    public static var #{base}Hovered: APSKThemePlatformColor { #{pair(light_set.hover, dark_set.hover)} }\n"
-          io << "    public static var #{base}Pressed: APSKThemePlatformColor { #{pair(light_set.pressed, dark_set.pressed)} }\n"
-          io << "    public static var #{base}Disabled: APSKThemePlatformColor { #{pair(light_set.disabled, dark_set.disabled)} }\n"
         end
+      end
+
+      # The Swift expression of each derived color of *fill* in one scheme. A
+      # fill is the system accent in one scheme and a fixed color in the
+      # other only through a brand, so each scheme is baked on its own.
+      private def fill_expressions(theme : ThemeColors, role : String, fill : Color) : Hash(String, String)
+        if fill.system_accent?
+          return {
+            "Label"    => "systemAccentLabel",
+            "Hovered"  => "systemAccent(effect: .hovered)",
+            "Pressed"  => "systemAccent(effect: .pressed)",
+            "Disabled" => "systemAccent(effect: .disabled)",
+          }
+        end
+        fill_colors = theme.fill_colors_for(role, fill)
+        {
+          "Label"    => literal(fill_colors.label),
+          "Hovered"  => literal(fill_colors.hover),
+          "Pressed"  => literal(fill_colors.pressed),
+          "Disabled" => literal(fill_colors.disabled),
+        }
+      end
+
+      # One expression when both schemes agree, else a dynamic pair.
+      private def per_scheme(light_expression : String, dark_expression : String) : String
+        return light_expression if light_expression == dark_expression
+        "dynamic(light: #{light_expression}, dark: #{dark_expression})"
       end
 
       private def emit_text_colors(io : IO, light : ThemeColors, dark : ThemeColors) : Nil
@@ -88,9 +105,17 @@ module UI
         io << "    /// runtime brand tint).\n"
         if light_selection && dark_selection
           io << "    public static var selectionBackground: APSKThemePlatformColor? { #{pair(light_selection, dark_selection)} }\n"
+        elsif light_selection || dark_selection
+          # A brand that is the system accent in one scheme only.
+          light_expression = light_selection ? literal(light_selection) : "platformSelection"
+          dark_expression = dark_selection ? literal(dark_selection) : "platformSelection"
+          io << "    public static var selectionBackground: APSKThemePlatformColor? { #{per_scheme(light_expression, dark_expression)} }\n"
         else
           io << "    public static var selectionBackground: APSKThemePlatformColor? { systemAccentSelection() }\n"
         end
+        io << "    /// The share of a runtime brand tint mixed into the canvas behind selected\n"
+        io << "    /// text (`StateTint#selection_fraction`), the same share the web uses.\n"
+        io << "    public static let selectionFraction: CGFloat = #{"%.4f" % light.state_tint.selection_fraction}\n"
         io << "    /// Selected text keeps the primary text color.\n"
         io << "    public static var selectionText: APSKThemePlatformColor { #{pair(light.selection_text, dark.selection_text)} }\n"
       end
@@ -140,6 +165,17 @@ module UI
                 return brandSelection(tint)
             }
 
+            /// The selection color of a scheme whose brand is the system accent,
+            /// inside a brand that sets the other scheme.
+            static var platformSelection: APSKThemePlatformColor {
+                if let selection = systemAccentSelection() { return selection }
+                #if canImport(UIKit)
+                return UIColor.tintColor.withAlphaComponent(0.3)
+                #else
+                return NSColor.selectedTextBackgroundColor
+                #endif
+            }
+
             static func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat) -> APSKThemePlatformColor {
                 #if canImport(UIKit)
                 // UIKit's red/green/blue initializer is sRGB (extended).
@@ -164,10 +200,7 @@ module UI
       end
 
       private def pair(light_color : Color, dark_color : Color) : String
-        if light_color.system_accent? && dark_color.system_accent?
-          return "systemAccent()"
-        end
-        "dynamic(light: #{literal(light_color)}, dark: #{literal(dark_color)})"
+        per_scheme(literal(light_color), literal(dark_color))
       end
 
       private def literal(color : Color) : String

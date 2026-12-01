@@ -48,7 +48,7 @@ public enum APSKThemeColors {
     public static var brandSecondaryHovered: APSKThemePlatformColor { dynamic(light: srgb(0.1647, 0.2897, 0.6083, 1.000), dark: srgb(0.5715, 0.7017, 0.9850, 1.000)) }
     public static var brandSecondaryPressed: APSKThemePlatformColor { dynamic(light: srgb(0.1411, 0.2526, 0.5370, 1.000), dark: srgb(0.6076, 0.7282, 0.9882, 1.000)) }
     public static var brandSecondaryDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.6111, 0.6859, 0.8454, 1.000), dark: srgb(0.2276, 0.2994, 0.4480, 1.000)) }
-    public static var brandAccentLabel: APSKThemePlatformColor { dynamic(light: srgb(0.0000, 0.0000, 0.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
+    public static var brandAccentLabel: APSKThemePlatformColor { srgb(0.0000, 0.0000, 0.0000, 1.000) }
     public static var brandAccentHovered: APSKThemePlatformColor { dynamic(light: srgb(0.0312, 0.7840, 0.7547, 1.000), dark: srgb(0.2322, 0.8669, 0.8360, 1.000)) }
     public static var brandAccentPressed: APSKThemePlatformColor { dynamic(light: srgb(0.1700, 0.8096, 0.7802, 1.000), dark: srgb(0.3479, 0.8797, 0.8502, 1.000)) }
     public static var brandAccentDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.6373, 0.8904, 0.8572, 1.000), dark: srgb(0.0770, 0.3703, 0.3870, 1.000)) }
@@ -56,7 +56,7 @@ public enum APSKThemeColors {
     public static var successHovered: APSKThemePlatformColor { dynamic(light: srgb(0.0046, 0.3798, 0.2085, 1.000), dark: srgb(0.3932, 0.7645, 0.5179, 1.000)) }
     public static var successPressed: APSKThemePlatformColor { dynamic(light: srgb(0.0062, 0.3329, 0.1806, 1.000), dark: srgb(0.4539, 0.7857, 0.5593, 1.000)) }
     public static var successDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.5901, 0.7272, 0.6145, 1.000), dark: srgb(0.1454, 0.3287, 0.2571, 1.000)) }
-    public static var warningLabel: APSKThemePlatformColor { dynamic(light: srgb(0.0000, 0.0000, 0.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
+    public static var warningLabel: APSKThemePlatformColor { srgb(0.0000, 0.0000, 0.0000, 1.000) }
     public static var warningHovered: APSKThemePlatformColor { dynamic(light: srgb(0.6928, 0.4665, 0.0072, 1.000), dark: srgb(0.9549, 0.7166, 0.3076, 1.000)) }
     public static var warningPressed: APSKThemePlatformColor { dynamic(light: srgb(0.7315, 0.5082, 0.1286, 1.000), dark: srgb(0.9602, 0.7425, 0.3844, 1.000)) }
     public static var warningDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.8555, 0.7241, 0.5421, 1.000), dark: srgb(0.3916, 0.3117, 0.1885, 1.000)) }
@@ -84,6 +84,9 @@ public enum APSKThemeColors {
     /// highlight color (the brand is the system accent and the app set no
     /// runtime brand tint).
     public static var selectionBackground: APSKThemePlatformColor? { systemAccentSelection() }
+    /// The share of a runtime brand tint mixed into the canvas behind selected
+    /// text (`StateTint#selection_fraction`), the same share the web uses.
+    public static let selectionFraction: CGFloat = 0.2800
     /// Selected text keeps the primary text color.
     public static var selectionText: APSKThemePlatformColor { dynamic(light: srgb(0.0440, 0.0719, 0.0990, 1.000), dark: srgb(0.9432, 0.9334, 0.9177, 1.000)) }
 
@@ -128,6 +131,17 @@ public enum APSKThemeColors {
     static func systemAccentSelection() -> APSKThemePlatformColor? {
         guard let tint = runtimeBrandTint else { return nil }
         return brandSelection(tint)
+    }
+
+    /// The selection color of a scheme whose brand is the system accent,
+    /// inside a brand that sets the other scheme.
+    static var platformSelection: APSKThemePlatformColor {
+        if let selection = systemAccentSelection() { return selection }
+        #if canImport(UIKit)
+        return UIColor.tintColor.withAlphaComponent(0.3)
+        #else
+        return NSColor.selectedTextBackgroundColor
+        #endif
     }
 
     static func srgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat) -> APSKThemePlatformColor {
