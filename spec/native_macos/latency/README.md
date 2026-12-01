@@ -83,6 +83,16 @@ to 30 ms on the main thread, a stall the probe caused itself. The reads run afte
 their time (up to three renders, about 3 ms, per pass while an action runs)
 is not counted in the pass or in stalls.
 
+On a switch (`toggle_failure`), the pressed look is also read from the knob:
+the brightest luma along the switch's middle row, and the middle and width of
+the run of pixels near it, against the knob at mouse-down. A change of more
+than 24 in brightness, 1 pixel in place or 2 pixels in width counts. The mean
+luma of the whole toggle barely moves when only the knob changes. On macOS 27
+the held knob starts to fade about 70 ms after mouse-down, after the row's
+80 ms click has already let go, so on a switch the watch runs past mouse-up
+until the knob changes, and the flip counts too. On m4-mini-02 (macOS 27.2.1)
+the luma read alone saw no pressed look in 10 of 10 taps.
+
 Taps are paired by order: AppKit dispatches events in the order they were
 posted, so the k-th dispatch belongs to the k-th post (a row whose counts
 differ has lost an event and analyzes no taps), and a tap's action must start
