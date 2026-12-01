@@ -367,6 +367,7 @@ holds text. `TextFieldStyle::Automatic` stays the default.
 ```crystal
 field = UI::TextField.new("Email")
 field.style = UI::TextFieldStyle::FloatingLabel
+field.keyboard_type = UI::KeyboardType::EmailAddress # on macOS, the AppKit content type
 field.error_message = "Enter a full email address" # nil while the text is valid
 field.disabled = false
 ```
@@ -395,6 +396,14 @@ field.disabled = false
   and the tap-latency row `effect_11_floating_label_field` moves the focus
   into the first row's field on odd taps and out on even ones
   (`apsk_floating_label_field_drive_focus`).
+- **What the field holds.** On macOS the field gives AppKit a content type
+  from `keyboard_type`: `EmailAddress`, `URL` and `PhonePad` declare an
+  email address, a URL and a telephone number, and a secure field is a
+  password (`apsk_floating_label_field_content_kind` reads it back). A field
+  that declares nothing is left to AppKit's AutoFill heuristic, which on
+  macOS 27 builds a new suggestion window on every focus-in (about 8 ms more
+  main-thread work each time), so set `keyboard_type` on fields that hold
+  one of these kinds.
 - **Patches.** A mounted screen shows a new `error_message` in place
   (`apsk_floating_label_field_set_error`), keeping the field and what was
   typed.
