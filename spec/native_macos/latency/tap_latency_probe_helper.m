@@ -828,3 +828,54 @@ void probe_dump(const char *path) {
 }
 
 void probe_run_app(void) { [NSApp run]; }
+
+// --- Visible-rows scroll drive ----------------------------------------------
+// The visible-rows row's tap: moves the scroll view enclosing *view* (the
+// probe screen's own list) one *step* of a walk to the end of its content
+// and back (0, 1, ..., n, n-1, ..., 0), in 8 timed steps on successive
+// display frames (about 133 ms, ease out), so visible-row mounting runs on
+// each frame of the scroll and the scroll ends well before the next click
+// (taps are 300 ms apart). Lane code only: the library holds no timer.
+// Returns 1 (drove) when the tap's target is a move, -1 when it is not, and
+// 0 when *view* is not inside a scroll view (`EffectRow::DriveStatus`).
+
+static const int kProbeScrollSteps = 8;          // 8 frames, about 133 ms at 60 Hz
+static const NSTimeInterval kProbeScrollStepSeconds = 1.0 / 60.0;
+
+// The offset of the visible rect from the top of the document view.
+static double probe_scroll_offset_from_top(NSScrollView *scroll) {
+    NSClipView *clip = scroll.contentView;
+    NSView *document = scroll.documentView;
+    if (document.isFlipped) return clip.bounds.origin.y;
+    return NSHeight(document.frame) - NSHeight(clip.bounds) - clip.bounds.origin.y;
+}
+
+static void probe_scroll_to_offset_from_top(NSScrollView *scroll, double offset) {
+    NSClipView *clip = scroll.contentView;
+    NSView *document = scroll.documentView;
+    double y = document.isFlipped ? offset : NSHeight(document.frame) - NSHeight(clip.bounds) - offset;
+    [clip scrollToPoint:NSMakePoint(clip.bounds.origin.x, y)];
+    [scroll reflectScrolledClipView:clip];
+}
+
+int32_t probe_scroll_list_step(void *view, int32_t tap_number, double step) {
+    NSScrollView *scroll = ((__bridge NSView *)view).enclosingScrollView;
+    if (scroll == nil || scroll.documentView == nil || step <= 0) return 0;
+    double range = MAX(NSHeight(scroll.documentView.frame) - NSHeight(scroll.contentView.bounds), 0);
+    int steps_each_way = MAX((int)(range / step), 1);
+    int period = steps_each_way * 2;
+    int phase = ((tap_number % period) + period) % period;
+    int walk = phase <= period / 2 ? phase : period - phase;
+    double target = MIN(walk * step, range);
+    double start = probe_scroll_offset_from_top(scroll);
+    if (fabs(target - start) < 0.5) return -1;
+    __block int frame = 0;
+    [NSTimer scheduledTimerWithTimeInterval:kProbeScrollStepSeconds repeats:YES block:^(NSTimer *timer) {
+        frame += 1;
+        double t = (double)frame / kProbeScrollSteps;
+        double eased = 1.0 - (1.0 - t) * (1.0 - t);   // ease out
+        probe_scroll_to_offset_from_top(scroll, start + (target - start) * eased);
+        if (frame >= kProbeScrollSteps) [timer invalidate];
+    }];
+    return 1;
+}
