@@ -62,6 +62,16 @@ require "../../src/ui"
       end
     end
 
+    it "mounts a text field as a plain AppKit text field, as a hand-written form does" do
+      [false, true].each do |secure|
+        field = UI::TextField.new("Email")
+        field.secure_entry = secure
+        native = UI::AppKit::Renderer.new.render(field)
+        LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!).should eq(1)
+        native.handle.label.should eq(secure ? "NSSecureTextField" : "NSTextField")
+      end
+    end
+
     it "reads back an email keyboard as an email address" do
       field = UI::TextField.new("Email")
       field.keyboard_type = UI::KeyboardType::EmailAddress
