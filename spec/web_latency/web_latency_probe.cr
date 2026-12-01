@@ -36,8 +36,12 @@ module WebLatencyProbe
   # module but nothing else in the repo.
   LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/", "/public/js/", "/src/ui/design_tokens/dist/"]
 
-  # One frame at 60 Hz, the bin the per-frame main-thread time is summed in.
-  FRAME_MICROSECONDS = 16_667.0
+  # The dropped-frame rule: main-thread tasks less than this far apart are
+  # one stretch of work, since a gap that short leaves no time to produce a
+  # frame. A stretch longer than one refresh interval drops a frame.
+  STRETCH_GAP_MICROSECONDS = 1_000.0
+  # The requestAnimationFrame gaps whose median is the refresh interval.
+  REFRESH_SAMPLES = 120
 
   CONTENT_TYPES = {".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8"}
 
@@ -194,16 +198,20 @@ module WebLatencyProbe
     getter params : Params = Params.from_json(%({}))
   end
 
-  # The main thread's cost per 16.7 ms frame over a traced window.
+  # The main thread's cost per refresh interval over a traced window, and
+  # its stretches of work longer than one refresh interval.
   struct MainThreadCost
     include JSON::Serializable
 
     getter frames : Int32 = 0
     getter p95_ms : Float64 = -1.0
     getter max_ms : Float64 = -1.0
-    getter frames_over_16ms : Int32 = 0
+    getter refresh_interval_ms : Float64 = -1.0
+    getter frames_over_refresh : Int32 = 0
+    getter longest_work_ms : Float64 = -1.0
 
-    def initialize(@frames : Int32, @p95_ms : Float64, @max_ms : Float64, @frames_over_16ms : Int32)
+    def initialize(@frames : Int32, @p95_ms : Float64, @max_ms : Float64, @refresh_interval_ms : Float64,
+                   @frames_over_refresh : Int32, @longest_work_ms : Float64)
     end
   end
 
@@ -225,7 +233,7 @@ module WebLatencyProbe
 
     property motion_tokens : Hash(String, Float64) = {} of String => Float64
     property reduced_motion_tokens : Hash(String, Float64) = {} of String => Float64
-    property frame_interval_ms : Float64 = -1.0
+    property refresh_interval_ms : Float64 = -1.0
     property input_changed_in_next_frame_percent : Float64 = -1.0
     property list_of_unchanged_inputs : Array(String) = [] of String
     property input_frames_skipped : Int32 = -1
@@ -247,7 +255,7 @@ module WebLatencyProbe
     property busy_hold_samples : Int32 = 0
     property motion_duration_error_ms : MotionErrors = MotionErrors.new(-1.0, -1.0)
     property controls_with_undropped_taps : Int32 = -1
-    property main_thread : MainThreadCost = MainThreadCost.new(0, -1.0, -1.0, -1)
+    property main_thread : MainThreadCost = MainThreadCost.new(0, -1.0, -1.0, -1.0, -1, -1.0)
     property long_animation_frames : Int32 = -1
     property states : Hash(String, Bool) = {} of String => Bool
     property effect_registry : Hash(String, Bool) = {} of String => Bool
@@ -597,10 +605,10 @@ module WebLatencyProbe
     private def measure_input_first_paint : Nil
       paints = sample_input_looks(cycles: 30, focus_moves: 10)
       checked = paints.select(&.checked)
-      frame_interval = measure_frame_interval
+      frame_interval = measure_refresh_interval
       frames = paints.map(&.frame).sort!
       latencies = paints.map(&.latency).sort!
-      @result.frame_interval_ms = frame_interval
+      @result.refresh_interval_ms = frame_interval
       @result.input_changed_in_next_frame_percent = checked.empty? ? 0.0 : (checked.count(&.changed) * 100.0 / checked.size).round(1)
       @result.list_of_unchanged_inputs = checked.reject(&.changed).map { |paint| "#{paint.input_type} (focus #{paint.focus}, look #{paint.look})" }
       # A frame was skipped when the frame carrying the change began more
@@ -693,21 +701,32 @@ module WebLatencyProbe
       sorted[((sorted.size - 1) * fraction).round.to_i]
     end
 
-    # The page's frame interval: the median gap between rAF callbacks over
-    # one idle second. 16.7 ms on a 60 Hz display.
-    private def measure_frame_interval : Float64
-      evaluate_as(Float64, <<-JS)
+    # The refresh interval of the display under test: the median gap between
+    # REFRESH_SAMPLES requestAnimationFrame callbacks, never assumed. 16.67 ms
+    # at 60 Hz, 8.33 ms at 120 Hz.
+    private def measure_refresh_interval : Float64
+      interval = evaluate_as(Float64, <<-JS)
         new Promise((resolve) => {
           const stamps = [];
           const step = (time) => {
             stamps.push(time);
-            if (stamps.length < 61) { requestAnimationFrame(step); return; }
+            if (stamps.length <= #{REFRESH_SAMPLES}) { requestAnimationFrame(step); return; }
             const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
             resolve(gaps[Math.floor(gaps.length / 2)]);
           };
           requestAnimationFrame(step);
         })
         JS
+      raise "requestAnimationFrame gave no refresh interval" unless interval > 0
+      interval.round(3)
+    end
+
+    # The refresh interval measure_input_first_paint took; every later
+    # measure that counts frames uses it.
+    private def refresh_interval_ms : Float64
+      interval = @result.refresh_interval_ms
+      raise "the refresh interval was not measured" unless interval > 0
+      interval
     end
 
     # Busy, results and holds, timed from the module's debug records while
@@ -733,7 +752,7 @@ module WebLatencyProbe
         end
       end
       sleep(300.milliseconds)
-      main_thread = stop_trace
+      main_thread = stop_trace(refresh_interval_ms)
 
       {"quick-save", "slow-publish", "short-busy"}.each do |id|
         rows = records_for(id)
@@ -794,9 +813,12 @@ module WebLatencyProbe
       @devtools.call("Tracing.start", {transferMode: "ReportEvents", traceConfig: {includedCategories: TRACE_CATEGORIES}}.to_json)
     end
 
-    # Sums the renderer main thread's top-level task time in each 16.7 ms
-    # frame bin of the traced window.
-    private def stop_trace : MainThreadCost
+    # Sums the renderer main thread's task time in each bin of the traced
+    # window one refresh interval (*interval_ms*) long, for the 4 ms p95
+    # budget, and counts the stretches of work longer than the interval: a
+    # bin cannot hold more work than its own length, so the dropped-frame
+    # rule counts stretches, not bins.
+    private def stop_trace(interval_ms : Float64) : MainThreadCost
       @devtools.call("Tracing.end")
       @devtools.wait_for_event("Tracing.tracingComplete", 60.seconds)
       events = @devtools.take_events("Tracing.dataCollected").flat_map do |message|
@@ -808,13 +830,14 @@ module WebLatencyProbe
       raise "the trace has no main-thread tasks" if tasks.empty?
       first = tasks.min_of(&.timestamp_us)
       last = tasks.max_of { |task| task.timestamp_us + task.duration_us }
-      bins = Array.new(((last - first) / FRAME_MICROSECONDS).ceil.to_i + 1, 0.0)
+      bin_microseconds = interval_ms * 1000.0
+      bins = Array.new(((last - first) / bin_microseconds).ceil.to_i + 1, 0.0)
       tasks.each do |task|
         start = task.timestamp_us
         finish = task.timestamp_us + task.duration_us
-        index = ((start - first) / FRAME_MICROSECONDS).to_i
+        index = ((start - first) / bin_microseconds).to_i
         while start < finish && index < bins.size
-          bin_end = first + (index + 1) * FRAME_MICROSECONDS
+          bin_end = first + (index + 1) * bin_microseconds
           slice = Math.min(finish, bin_end) - start
           bins[index] += slice
           start = bin_end
@@ -823,7 +846,27 @@ module WebLatencyProbe
       end
       sorted = bins.map { |microseconds| microseconds / 1000.0 }.sort!
       p95 = sorted[((sorted.size - 1) * 0.95).round.to_i]
-      MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), sorted.count { |ms| ms > 16.0 })
+      list_of_stretch_lengths_ms = work_stretch_lengths_ms(tasks)
+      MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), interval_ms,
+        list_of_stretch_lengths_ms.count { |ms| ms > interval_ms }, (list_of_stretch_lengths_ms.max? || 0.0).round(3))
+    end
+
+    # The lengths, in milliseconds, of the stretches of work in *tasks*:
+    # tasks less than STRETCH_GAP_MICROSECONDS apart (or nested) are one
+    # stretch.
+    private def work_stretch_lengths_ms(tasks : Array(TraceEvent)) : Array(Float64)
+      list_of_stretches = [] of {Float64, Float64}
+      tasks.sort_by(&.timestamp_us).each do |task|
+        start = task.timestamp_us
+        finish = start + task.duration_us
+        last = list_of_stretches.last?
+        if last && start - last[1] < STRETCH_GAP_MICROSECONDS
+          list_of_stretches[-1] = {last[0], Math.max(last[1], finish)}
+        else
+          list_of_stretches << {start, finish}
+        end
+      end
+      list_of_stretches.map { |stretch| (stretch[1] - stretch[0]) / 1000.0 }
     end
 
     private def state_of(selector : String) : String
@@ -980,8 +1023,7 @@ module WebLatencyProbe
       median = samples[samples.size // 2]
       error = (median - result.token).abs
       @result.transition_duration_error_ms = error.round(2)
-      interval = @result.frame_interval_ms > 0 ? @result.frame_interval_ms : 1000.0 / 60
-      @result.transition_duration_error_frames = (error / interval).round(3)
+      @result.transition_duration_error_frames = (error / refresh_interval_ms).round(3)
     end
 
     # INP as browsers define it: each interaction's longest event, then the

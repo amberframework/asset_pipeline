@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **A dropped frame is work longer than one measured refresh interval.** The
+  macOS tap-latency lane and the web latency lane used to count frames whose
+  bin held more than a fixed 16 ms of main-thread work. A bin can hold up to
+  one full interval, so 16.1 to 16.4 ms of work in a 16.67 ms refresh failed
+  that limit while still making its refresh, and unchanged code failed it at
+  random. Both lanes now count stretches of main-thread work longer than one
+  refresh interval of the display under test; a stretch is work run back to
+  back (run-loop passes or tasks less than 1 ms apart count as one). The
+  interval is measured, never assumed: on macOS the median gap between the
+  probe's display-link ticks in each row, on the web the median gap between
+  120 `requestAnimationFrame` callbacks. Each run records it as
+  `refresh_interval_ms`. The effect rows' gate is now
+  `effect_frames_over_refresh` (still no more than the base row's, 0 for
+  `press`) and the web gate `main_thread.frames_over_refresh` (max 0); the
+  macOS `Dropped frames` column follows the same rule (`frame_gate.rb`). The
+  4 ms p95 budget stays a p95 of main-thread time per refresh interval and
+  the stall gates still count single run-loop passes over 16 ms. The web
+  lane's busiest bin (`main_thread.max_ms`, which was held to 16 ms) is now
+  recorded, not gated: the dropped-frame rule replaces it. A process pause
+  (the analysis's `list_of_process_pauses`, below) is left out of the effect
+  rows' stretches. No other limit changed.
 - **The tap-latency lane counts process pauses apart from main-thread
   stalls.** A pass over 16 ms in which the display link's own thread stopped
   for more than two frames, with at most 16 ms of the pass still ticking and
@@ -10,7 +31,6 @@
   `stall_p95_ms` now count main-thread stalls only, and
   `process_pause_count` is gated at 1 per row (31 of 2875 row runs since #48
   had one, one had four).
-
 - **The tap-latency lane's far-apart rows wait for the main run loop to
   settle, `toggle_failure` taps every 2.5 s, and a switch's press is read
   from its knob.** On macOS 26, AppKit's update cycle holds a queued click

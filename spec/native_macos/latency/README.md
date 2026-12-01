@@ -15,12 +15,13 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `tap_latency_probe.cr` | The probe's start: requires `tap_latency_probe_app.cr` and `effect_rows.cr`, then runs. |
 | `effect_row_registry.cr` | The effect rows (BUILD_PLAN 2.5): `TapLatencyProbe::EffectRows.add_effect` and `add_view`, one line per effect; see "Effect rows" below. |
 | `effect_rows.cr` | The effect rows asset_pipeline registers (today the lane's own state probe, `effect_00_state_probe`). |
-| `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per display frame against the row each one is built on. |
+| `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per refresh interval against the row each one is built on, and the stretches of work longer than one refresh interval. |
+| `frame_gate.rb` | The dropped-frame rule shared by `effect_frame_cost.rb` and `tap_latency_analysis.rb`: the measured refresh interval and the stretches of main-thread work; see "The dropped-frame rule" below. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
 | `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, or, on `settle:` rows, one interval after the previous cycle's start, then posted from the main queue) and their dispatch, on the rows that set `settle:` the wait for the main run loop to settle before each cycle, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
-| `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
+| `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses, the measured refresh interval and dropped frames. |
 | `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
 | `thresholds.yml` | The gates, the per-row probe settings, the known-failure marks and the regression tolerances. |
 | `baseline.json` | Today's values on the reference mini (the worst of three runs per gate), with the machine, compiler and date. |
@@ -113,8 +114,32 @@ was 1.2 ms (p50) with no display link, with the link on its own thread or
 with a `CVDisplayLink`, and 6 to 11 ms with the window's link on the main run
 loop (the view-layer report's phase1-evidence/click-wait-experiment). The
 helper now runs the window's display link on its own thread, so its ticks
-mark every refresh, and a frame counts as dropped when one main-thread pass
-covers a whole refresh interval.
+mark every refresh.
+
+### The dropped-frame rule
+
+A frame is dropped when a stretch of main-thread work runs longer than one
+refresh interval of the display under test. A stretch is work run back to
+back: run-loop passes less than 1 ms apart count as one, since a gap that
+short leaves no time to produce a frame. A longer stretch keeps the display
+from getting a frame on time.
+
+The refresh interval is measured, never assumed: the median gap between the
+display link's ticks in each row's `rows.txt`. Each row records it as
+`refresh_interval_ms` (in `summary.json`, `lane_summary.json` and the
+measurements table), and the lane prints it before the gate table. At 60 Hz
+it is 16.67 ms and at 120 Hz 8.33 ms. The `Dropped frames` column counts,
+for each stretch longer than the interval, the refreshes it covers tick to
+tick, and at least one.
+
+The effect gate used to count frames whose bin held more than a fixed 16 ms
+of work. A bin can hold up to one full interval, so 16.1 to 16.4 ms of work in
+a 16.67 ms refresh failed that limit while still making its refresh;
+unchanged code failed it at random. The 4 ms budget stays a p95 of
+main-thread time per refresh interval, and the stall gates still count
+single run-loop passes longer than 16 ms: a stall is a pass that long, a
+dropped frame is work longer than the display's interval. The shared code
+is `frame_gate.rb`.
 
 ### When a click starts: the settle wait
 
@@ -198,8 +223,7 @@ main-thread stalls only; `process_pause_count` counts the pauses, gated at
 1 per row, and the measurements table lists them beside the stalls. In 2875
 row runs recorded on m4-mini-01 since #48 (2026-11-29 to 12-01), 31 had one
 pause and one had four. `stalls.json` lists every long pass with its
-`tick_gap_ms` and `process_pause`. The effect rows' frame-cost check
-(`effect_frames_over_16ms`) still counts a pause as a frame over 16 ms.
+`tick_gap_ms` and `process_pause`.
 
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
@@ -384,10 +408,12 @@ its base row's gates, known failures and baseline values; `effect_rows:` in
 `thresholds.yml` adds known failures for one row. On top, each effect row
 gets:
 
-- `effect_added_p95_ms`: the main-thread time per display frame it adds over
+- `effect_added_p95_ms`: the main-thread time per refresh interval it adds over
   its base row in the same run, at p95, at most 4 ms (`effect_frame_cost.rb`);
-- `effect_frames_over_16ms`: frames with more than 16 ms of main-thread work,
-  no more than its base row had (none, for `press`);
+- `effect_frames_over_refresh`: stretches of main-thread work longer than one
+  measured refresh interval (see "The dropped-frame rule"), no more than its
+  base row had (none, for `press`); a process pause (see "Process pauses")
+  is left out of the stretches;
 - `motion_duration_error_ms`: each animation its effects start for a state,
   against the nearest motion token in `web_tokens.css` (durations, each
   spring's settle time within 0.1 %, the Reduce Motion fade), within one

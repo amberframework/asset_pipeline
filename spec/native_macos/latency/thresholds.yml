@@ -155,8 +155,9 @@
 #                                      control carries an effect, and quick)
 #
 # The lane also adds two gates per effect row (effect_frame_cost.rb): the
-# main-thread time per display frame the effect adds over its baseline row,
-# at p95 (at most 4 ms), and frames over 16 ms beyond the baseline row's.
+# main-thread time per refresh interval the effect adds over its baseline
+# row, at p95 (at most 4 ms), and stretches of main-thread work longer than
+# one measured refresh interval beyond the baseline row's (frame_gate.rb).
 #
 # An effect row takes its baseline row's gates (`rows:` lists name the base
 # row), known failures and baseline values. `effect_rows:` at the end adds

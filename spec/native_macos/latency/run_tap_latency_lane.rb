@@ -49,7 +49,7 @@ class RunTapLatencyLane
 
   GATE_LABELS = {
     "effect_added_p95_ms" => "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
-    "effect_frames_over_16ms" => "frames with more than 16 ms of main-thread work",
+    "effect_frames_over_refresh" => "stretches of main-thread work longer than one measured refresh interval",
     "hover_first_change_p95_ms" => "hover look committed after the pointer arrived, p95 (ms)",
     "hover_missing_taps" => "taps whose hover look never appeared",
     "busy_min_hold_ms" => "shortest time busy stayed on screen (ms)",
@@ -310,6 +310,18 @@ end
     puts
     puts measurements_table(rows, summaries)
     puts
+    # The deadline of the dropped-frame rule: measured from the display link
+    # in every row, never assumed (frame_gate.rb).
+    list_of_intervals = summaries.values.map { |summary| summary["refresh_interval_ms"] }.compact
+    interval_text = if list_of_intervals.empty?
+                      "not measured"
+                    elsif list_of_intervals.min == list_of_intervals.max
+                      "#{list_of_intervals.min} ms across #{list_of_intervals.size} rows"
+                    else
+                      "#{list_of_intervals.min} to #{list_of_intervals.max} ms across #{list_of_intervals.size} rows"
+                    end
+    puts "refresh interval of the display under test: #{interval_text} (display-link median per row)"
+    puts
     action_rows = rows.select { |name, _| summaries.dig(name, "work_starts").to_i > 0 }
     unless action_rows.empty?
       puts action_table(action_rows, summaries)
@@ -448,7 +460,7 @@ end
     header = ["Row (taps)", "Click waits for the app", "Pressed look committed after click", "Committed within 16 ms", "On glass within 16 ms",
               "Pressed look never appeared", "Pressed look after dispatch", "Action start after mouse-up", "Action start after mouse-up dispatch",
               "First visible change after mouse-up", "Final view after mouse-up",
-              "Main-thread stalls > 16 ms (count; p50 / p95 / max)", "Collections (count; pause p50 / p95 / max)", "Dropped frames"]
+              "Main-thread stalls > 16 ms (count; p50 / p95 / max)", "Collections (count; pause p50 / p95 / max)", "Refresh interval (ms)", "Dropped frames"]
     lines = ["| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
     rows.each do |name, row|
       summary = summaries[name]
@@ -468,7 +480,7 @@ end
         "#{summary["pressed_within_16ms_taps"]} of #{taps}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{taps}",
         summary["pressed_missing_taps"], triple(summary["press_pixels_from_dispatch_ms"]), triple(summary["action_start_after_up_ms"]),
         format_value(summary["action_start_from_dispatch_p95_ms"]) + " (p95)", triple(summary["first_change_after_up_ms"]),
-        triple(summary["final_view_after_up_ms"]), stall_text, gc_text, summary["dropped_frames"],
+        triple(summary["final_view_after_up_ms"]), stall_text, gc_text, format_value(summary["refresh_interval_ms"]), format_value(summary["dropped_frames"]),
       ]
       lines << "| #{cells.join(" | ")} |"
     end

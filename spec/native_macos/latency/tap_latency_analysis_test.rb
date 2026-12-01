@@ -383,6 +383,29 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 1, analyze(build_rows(1, extra_rows: pass))["dropped_frames"]
   end
 
+  def test_a_frame_is_dropped_only_by_work_longer_than_the_measured_refresh
+    # Ticks every 16 ms: the measured interval is 16 ms. A 15.5 ms pass makes
+    # its refresh even across a tick; 16.5 ms of work in two passes 0.5 ms
+    # apart is one stretch longer than the interval.
+    within = [[ANALYSIS::ITER_START, 1_030 * MS, 0], [ANALYSIS::ITER_END, 1_030 * MS + 15_500_000, 0]]
+    merged = [[ANALYSIS::ITER_START, 1_030 * MS, 0], [ANALYSIS::ITER_END, 1_038 * MS, 0],
+              [ANALYSIS::ITER_START, 1_038 * MS + 500_000, 0], [ANALYSIS::ITER_END, 1_046 * MS + 500_000, 0]]
+    summary = analyze(build_rows(1, extra_rows: within))
+    assert_equal 16.0, summary["refresh_interval_ms"]
+    assert_equal 0, summary["dropped_frames"]
+    assert_equal 1, analyze(build_rows(1, extra_rows: merged))["dropped_frames"]
+  end
+
+  def test_with_fewer_than_two_ticks_no_interval_or_dropped_frames_are_reported
+    no_ticks = build_rows(1).reject { |kind, _time, _value| kind == ANALYSIS::VSYNC }
+    one_tick = no_ticks + [[ANALYSIS::VSYNC, 1_016 * MS, 0]]
+    [no_ticks, one_tick].each do |rows|
+      summary = analyze(rows)
+      assert_nil summary["refresh_interval_ms"]
+      assert_nil summary["dropped_frames"]
+    end
+  end
+
   def test_a_half_written_row_is_ignored
     summary = analyze(build_rows(4, extra_rows: [[ANALYSIS::GC_START, 0, 0], [ANALYSIS::GC_END, 1_500 * MS, 0]]))
     assert_equal 0, summary["gc_collections"]
