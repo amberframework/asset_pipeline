@@ -63,7 +63,8 @@ describe UI::CollapsingHeader do
 
   it "collapses linearly over its collapse distance and clamps past it" do
     header.progress_at(-20.0).should eq(0.0)
-    header.progress_at(50.0).should eq(0.5)
+    header.progress_at(44.0).should eq(0.5)
+    header.collapse_distance.should eq(88.0)
     header.progress_at(400.0).should eq(1.0)
   end
 
@@ -74,8 +75,8 @@ describe UI::CollapsingHeader do
     header.title_size_at(0.5).should eq(27.0)
   end
 
-  it "rejects a zero collapse distance" do
-    expect_raises(ArgumentError) { UI::CollapsingHeader.new("Inbox", collapse_distance: 0.0) }
+  it "rejects a compact height that is not smaller than the expanded one" do
+    expect_raises(ArgumentError) { UI::CollapsingHeader.new("Inbox", expanded_height: 64.0, collapsed_height: 64.0) }
   end
 end
 
@@ -105,5 +106,19 @@ describe UI::LayoutMath do
     UI::LayoutMath.cycle_index(7, 6).should eq(1)
     UI::LayoutMath.cycle_index(-1, 6).should eq(5)
     UI::LayoutMath.cycle_hue_degrees(8, 6).should eq(120.0)
+  end
+
+  it "converts hsl() to sRGB as CSS does" do
+    UI::LayoutMath.hsl_color(0.0, 1.0, 0.5).should eq(UI::Color.new(r: 1.0, g: 0.0, b: 0.0))
+    UI::LayoutMath.hsl_color(120.0, 1.0, 0.5).should eq(UI::Color.new(r: 0.0, g: 1.0, b: 0.0))
+    color = UI::LayoutMath.hsl_color(240.0, 0.7, 0.5)
+    {color.r.round(3), color.g.round(3), color.b.round(3)}.should eq({0.15, 0.15, 0.85})
+  end
+
+  it "computes fluid spacing in points as the web does" do
+    scale = UI::DesignTokens::Tokens.default.fluid_spacing
+    scale.lg.to_css(scale.snap_rem).should eq("round(calc(1rem + 3vw), 0.125rem)")
+    scale.lg.points(1000.0, scale.snap_rem).should eq(46.0)
+    scale.lg.points(390.0, scale.snap_rem).should eq(28.0)
   end
 end

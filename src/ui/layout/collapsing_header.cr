@@ -4,8 +4,9 @@
 module UI
   # A large title bar at the top of a `UI::ScrollView` that shrinks to a
   # compact bar as the content scrolls, tied directly to the scroll position:
-  # scrolled `collapse_distance` points, it is fully compact; scrolling back
-  # grows it again.
+  # scrolled `collapse_distance` points (the height it loses), it is fully
+  # compact; scrolling back grows it again. The title shrinks by a scale
+  # transform, so the text is laid out once.
   #
   # The web runs it on `animation-timeline: scroll()` (off the main thread
   # where supported; ap-controls.js's scroll fallback elsewhere). macOS sets
@@ -25,14 +26,17 @@ module UI
     getter collapsed_height : Float64
     getter expanded_title_size : Float64
     getter collapsed_title_size : Float64
-    # Scrolled points over which the header goes from expanded to compact.
-    getter collapse_distance : Float64
 
     def initialize(@title : String, @expanded_height : Float64 = 152.0, @collapsed_height : Float64 = 64.0,
-                   @expanded_title_size : Float64 = 32.0, @collapsed_title_size : Float64 = 22.0,
-                   @collapse_distance : Float64 = 100.0)
-      raise ArgumentError.new("collapse_distance must be greater than 0") unless @collapse_distance > 0.0
-      raise ArgumentError.new("collapsed_height must not exceed expanded_height") if @collapsed_height > @expanded_height
+                   @expanded_title_size : Float64 = 32.0, @collapsed_title_size : Float64 = 22.0)
+      raise ArgumentError.new("collapsed_height must be less than expanded_height") unless @collapsed_height < @expanded_height
+    end
+
+    # Scrolled points over which the header goes from expanded to compact:
+    # the height it loses, so the content under it moves one to one with
+    # the scroll, as a sticky header does on the web.
+    def collapse_distance : Float64
+      expanded_height - collapsed_height
     end
 
     # How far the header has collapsed at a scroll offset, from 0.0

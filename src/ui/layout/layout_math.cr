@@ -34,5 +34,24 @@ module UI
     def self.cycle_hue_degrees(index : Int32, count : Int32) : Float64
       cycle_index(index, count) * (360.0 / count)
     end
+
+    # The sRGB color of CSS `hsl(hue saturation lightness)`, with saturation
+    # and lightness from 0.0 to 1.0, so a native palette cycle matches the
+    # web one.
+    def self.hsl_color(hue_degrees : Float64, saturation : Float64, lightness : Float64) : UI::Color
+      chroma = (1.0 - (2.0 * lightness - 1.0).abs) * saturation
+      sector = (hue_degrees % 360.0) / 60.0
+      second = chroma * (1.0 - ((sector % 2.0) - 1.0).abs)
+      red, green, blue = case sector.floor.to_i
+                         when 0 then {chroma, second, 0.0}
+                         when 1 then {second, chroma, 0.0}
+                         when 2 then {0.0, chroma, second}
+                         when 3 then {0.0, second, chroma}
+                         when 4 then {second, 0.0, chroma}
+                         else        {chroma, 0.0, second}
+                         end
+      lift = lightness - chroma / 2.0
+      UI::Color.new(r: red + lift, g: green + lift, b: blue + lift)
+    end
   end
 end
