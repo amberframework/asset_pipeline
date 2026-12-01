@@ -61,6 +61,17 @@ end
 # with the error mark. Every toggle on the screen takes the style.
 TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI::ToggleStyle::Expressive, scenario: :revert
 
+# C6c row 11: floating label field. The field is added to every row; each
+# tap moves the focus into the first row's field on odd taps and out of it
+# on even ones, so every tap runs the label float and the underline growth
+# (or their return) on the row's gates.
+TapLatencyProbe::EffectRows.add_view 11, "floating_label_field", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) { LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(view, tap_number.odd? ? 1 : 0) } do
+  field = UI::TextField.new("Email")
+  field.style = UI::TextFieldStyle::FloatingLabel
+  field.as(UI::View)
+end
+
 # Wave C6a: the disclosure, overlay and toast rows. Each added view mounts
 # beside the probe's controls so its first frame and per-frame cost are
 # measured with the rest of the screen. Rows 48 and 80 also act on the first
