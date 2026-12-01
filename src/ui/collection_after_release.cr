@@ -12,8 +12,9 @@
 # more collections in all: each one starts at 60 % of the trigger instead of
 # 100 % (32 to 47 per run in the tap-latency gc row).
 #
-# The SwiftKit action trampolines call `note_control_activated` (main
-# thread), and `UI::MainQueue.install_run_loop_turns` calls
+# The SwiftKit action trampoline for clicks, toggles and value changes
+# calls `note_control_activated` (main thread; text changes, which arrive
+# on key-down, do not count), and `UI::MainQueue.install_run_loop_turns` calls
 # `consider_collecting` each time the main run loop is about to wait. It
 # reads the collector's counters without its lock, so the main thread never
 # waits on the collector here, and asks the collector thread to collect when
@@ -70,13 +71,6 @@ module UI
       end
     end
 
-    @@last_activation : Time::Instant? = nil
-
-    # Main thread: a control's action is about to run.
-    def self.note_control_activated : Nil
-      @@last_activation = Time.instant
-    end
-
     {% if flag?(:macos) && (!flag?(:without_mt) && !flag?(:preview_mt) || flag?(:execution_context)) %}
       lib LibCollectorCounters
         fun GC_get_prof_stats_unsafe(stats : LibGC::ProfStats*, size : LibC::SizeT) : LibC::SizeT
@@ -90,10 +84,16 @@ module UI
         fun CGEventSourceButtonState(state : Int32, button : UInt32) : UInt8
       end
 
+      @@last_activation : Time::Instant? = nil
       @@tracker = TriggerTracker.new
       @@requests = Channel(Nil).new(1)
       @@last_collection_started_here = Atomic(UInt64).new(0_u64)
       @@has_collector = false
+
+      # Main thread: a control's action is about to run.
+      def self.note_control_activated : Nil
+        @@last_activation = Time.instant
+      end
 
       # Starts the collector thread. `UI::MainQueue.install_run_loop_turns`
       # calls it once, at startup, on the main thread.
@@ -104,6 +104,8 @@ module UI
           loop do
             @@requests.receive
             sleep COMMIT_GRACE
+            # A press that began during the grace keeps its turn.
+            next if button_held?
             GC.collect
             @@last_collection_started_here.set(GC.prof_stats.gc_no.to_u64)
           end
@@ -139,6 +141,9 @@ module UI
       end
     {% else %}
       # Without execution contexts (or off macOS) there is no collector thread.
+      def self.note_control_activated : Nil
+      end
+
       def self.start : Nil
       end
 

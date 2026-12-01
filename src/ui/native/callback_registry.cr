@@ -64,7 +64,6 @@ end
 fun ap_swiftkit_invoke_action_string(token : UInt64, value : LibC::Char*) : Void
   return if token == 0_u64
   return if value.null?
-  UI::CollectionAfterRelease.note_control_activated
   text = String.new(value)
   UI::CallbackRegistry.invoke_swiftkit_string(token, text)
 end
