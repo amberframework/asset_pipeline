@@ -9,8 +9,9 @@
   font, control size, image, bezel, intrinsic size, added constraints or
   backing scale change, and a control pinned to a width at priority 999 or
   above takes the pin's constant without measuring (AppKit's own
-  content-size constraints are no pin). Widths are unchanged; on the
-  rerender row, patch CPU fell from 15.5 to 9.7 ms.
+  content-size constraints are no pin). Measured on a wave branch that
+  also memoizes the free width per row, patch CPU on the rerender row fell
+  from 15.5 to 9.7 ms.
 
 - **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
   and loop effects click through their loop.** A settle row whose main run
