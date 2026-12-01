@@ -66,14 +66,14 @@ require "../../src/ui"
       AppKitCheckboxSliderSpec.double_value(native).should be_close(75.0, 1e-9)
     end
 
-    it "keeps the SwiftUI facade, still settable, for an override the NSSlider cannot draw" do
+    it "keeps the SwiftUI facade and its state for an override the NSSlider cannot draw" do
       slider = UI::Slider.new(0.0, 1.0, 0.5)
       slider.padding = UI::EdgeInsets.new(top: 4.0, trailing: 4.0, bottom: 4.0, leading: 4.0)
       native = UI::AppKit::Renderer.new.render(slider)
       AppKitCheckboxSliderSpec.class_name(native).should contain("HostingView")
+      # The facade storage answers apsk_slider_set_value too
+      # (AppKitCheckboxSliderTests#testASliderWithAnOverrideItCannotDrawKeepsSwiftUI).
       slider.swiftkit_state_handle.should_not be_nil
-      slider.value = 0.25
-      AppKitCheckboxSliderSpec.pump_main_run_loop
     end
   end
 {% end %}

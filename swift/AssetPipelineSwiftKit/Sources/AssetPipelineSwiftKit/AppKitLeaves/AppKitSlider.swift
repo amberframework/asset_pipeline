@@ -14,8 +14,9 @@
 // Every change while dragging reaches Crystal's `on_change` once per new
 // value, as the SwiftUI facade's `.onChange` did; a value Crystal sets
 // (`apsk_slider_set_value`) moves the knob without calling back. A `step`
-// snaps the value to the steps from `minimum`, as SwiftUI's stepped
-// slider does.
+// snaps the value to the steps from `minimum` and draws a tick per step
+// when the steps divide the range, as SwiftUI's stepped slider does; the
+// arrow keys and VoiceOver's increment move one step.
 //
 // The slider covers a tint (`tint_color`, drawn as the track fill), the
 // width overrides, hidden, opacity and the accessibility identifier and
@@ -32,15 +33,38 @@ enum APSKAppKitSliderMetrics {
     static let defaultWidth: CGFloat = 200
     /// AppKit's own height for a regular horizontal slider, measured once.
     static let height: CGFloat = NSSlider(frame: .zero).intrinsicContentSize.height
+    /// The same with tick marks below the track, measured once.
+    static let heightWithTickMarks: CGFloat = {
+        let slider = NSSlider(frame: .zero)
+        slider.numberOfTickMarks = 2
+        return slider.intrinsicContentSize.height
+    }()
+    /// The most tick marks a stepped slider draws; a finer step snaps
+    /// without them.
+    static let maximumTickMarks = 101
+
+    /// The tick marks a slider with *step* draws: one per step when the
+    /// steps divide the range evenly (as SwiftUI's stepped slider draws
+    /// them), else 0.
+    static func tickMarks(minimum: Double, maximum: Double, step: Double) -> Int {
+        guard step > 0, maximum > minimum else { return 0 }
+        let steps = (maximum - minimum) / step
+        let whole = steps.rounded()
+        guard abs(steps - whole) < 1e-9, whole >= 1, whole < Double(maximumTickMarks) else { return 0 }
+        return Int(whole) + 1
+    }
 
     /// The width a slider keeps: `minWidth` capped by `maxWidth`, else
-    /// `maxWidth`, else `defaultWidth`.
+    /// `maxWidth`, else `defaultWidth`. An infinite width (SwiftUI's
+    /// `.infinity`) counts as none.
     static func width(minWidth: CGFloat?, maxWidth: CGFloat?) -> CGFloat {
-        if let minWidth {
-            guard let maxWidth else { return minWidth }
-            return min(minWidth, maxWidth)
+        let least = minWidth.flatMap { $0.isFinite ? $0 : nil }
+        let most = maxWidth.flatMap { $0.isFinite ? $0 : nil }
+        if let least {
+            guard let most else { return least }
+            return min(least, most)
         }
-        return maxWidth ?? defaultWidth
+        return most ?? defaultWidth
     }
 }
 
@@ -55,12 +79,26 @@ final class APSKAppKitSlider: NSSlider {
     private(set) var reportedValue: Double
 
     init(value: Double, minimum: Double, maximum: Double, step: Double, width: CGFloat) {
-        self.fixedSize = NSSize(width: width, height: APSKAppKitSliderMetrics.height)
+        let tickMarks = APSKAppKitSliderMetrics.tickMarks(minimum: minimum, maximum: maximum, step: step)
+        let height = tickMarks > 0 ? APSKAppKitSliderMetrics.heightWithTickMarks : APSKAppKitSliderMetrics.height
+        self.fixedSize = NSSize(width: width, height: height)
         self.step = step
         self.reportedValue = value
         super.init(frame: NSRect(origin: .zero, size: fixedSize))
         minValue = minimum
         maxValue = maximum
+        if step > 0 {
+            // The arrow keys and VoiceOver's increment move one step;
+            // AppKit's own increment is 5 % of the range, which a coarser
+            // step would snap straight back from.
+            altIncrementValue = step
+        }
+        if tickMarks > 0 {
+            // As SwiftUI's stepped slider: a tick per step, and the knob
+            // stops only on them.
+            numberOfTickMarks = tickMarks
+            allowsTickMarkValuesOnly = true
+        }
         doubleValue = value
         isContinuous = true
         target = self
@@ -80,10 +118,12 @@ final class APSKAppKitSlider: NSSlider {
         return min(max(result, minValue), maxValue)
     }
 
-    /// Sets the shown value without calling Crystal (Crystal set it).
+    /// Sets the shown value without calling Crystal (Crystal set it), on a
+    /// step and inside the range, as the slider shows it.
     func setValueProgrammatically(_ newValue: Double) {
-        reportedValue = newValue
-        if doubleValue != newValue { doubleValue = newValue }
+        let shown = snapped(newValue)
+        reportedValue = shown
+        if doubleValue != shown { doubleValue = shown }
     }
 
     /// The person moved the knob: report each new value once.

@@ -199,6 +199,54 @@ final class AppKitCheckboxSliderTests: XCTestCase {
         XCTAssertEqual(FiredValues.list.map(\.1), [60, 70])
     }
 
+    func testVoiceOverAndTheKeyboardMoveACoarseSteppedSliderOneStep() throws {
+        // A rating slider: AppKit's own increment (5 % of the range) would
+        // snap straight back to the same step.
+        let overrides = SliderOverrides()
+        overrides.step = 1
+        let (view, _) = makeSlider(value: 2, minimum: 0, maximum: 5, overrides: overrides, token: 4)
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        slider.accessibilityPerformIncrement()
+        XCTAssertEqual(slider.doubleValue, 3)
+        XCTAssertEqual(FiredValues.list.map(\.1), [3])
+        slider.accessibilityPerformDecrement()
+        XCTAssertEqual(slider.doubleValue, 2)
+        XCTAssertEqual(FiredValues.list.map(\.1), [3, 2])
+    }
+
+    func testASteppedSliderDrawsATickPerStepWhenTheStepsDivideItsRange() throws {
+        let even = SliderOverrides()
+        even.step = 25
+        let (view, _) = makeSlider(value: 50, minimum: 0, maximum: 100, overrides: even)
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        XCTAssertEqual(slider.numberOfTickMarks, 5)
+        XCTAssertTrue(slider.allowsTickMarkValuesOnly)
+        XCTAssertEqual(slider.intrinsicContentSize.height, APSKAppKitSliderMetrics.heightWithTickMarks)
+        let uneven = SliderOverrides()
+        uneven.step = 30
+        let (other, _) = makeSlider(value: 60, minimum: 0, maximum: 100, overrides: uneven)
+        XCTAssertEqual((other as? APSKAppKitSlider)?.numberOfTickMarks, 0)
+        XCTAssertEqual(APSKAppKitSliderMetrics.tickMarks(minimum: 0, maximum: 1, step: 0.001), 0)
+    }
+
+    func testAValueCrystalSetsLandsOnAStepInsideTheRange() throws {
+        let overrides = SliderOverrides()
+        overrides.step = 10
+        let (view, state) = makeSlider(value: 50, minimum: 0, maximum: 100, overrides: overrides)
+        let carrier = try XCTUnwrap(state as? APSKSliderValueCarrier)
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        carrier.apskSetSliderValueProgrammatically(73)
+        XCTAssertEqual(slider.doubleValue, 70)
+        carrier.apskSetSliderValueProgrammatically(140)
+        XCTAssertEqual(slider.doubleValue, 100)
+        XCTAssertTrue(FiredValues.list.isEmpty)
+    }
+
+    func testAnInfiniteWidthCountsAsNone() {
+        XCTAssertEqual(APSKAppKitSliderMetrics.width(minWidth: nil, maxWidth: .infinity), APSKAppKitSliderMetrics.defaultWidth)
+        XCTAssertEqual(APSKAppKitSliderMetrics.width(minWidth: 280, maxWidth: .infinity), 280)
+    }
+
     func testCrystalSettingTheSliderCallsNothingBack() throws {
         let (view, state) = makeSlider(value: 0.1, overrides: SliderOverrides(), token: 5)
         let carrier = try XCTUnwrap(state as? APSKSliderValueCarrier)
