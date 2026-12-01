@@ -177,9 +177,13 @@ enum APSKScrollGeometry {
             if !isRightToLeft(scrollView, isHorizontal: true) { return fromLeft }
             return contentLength(of: scrollView, isHorizontal: true) - viewportLength(of: scrollView, isHorizontal: true) - fromLeft
         }
-        if clip.isFlipped { return Double(origin.y) + leadingInset(of: scrollView, isHorizontal: false) }
-        let documentHeight = Double(scrollView.documentView?.frame.height ?? 0)
-        return documentHeight - Double(origin.y) - Double(clip.bounds.height)
+        // The renderer pins the document's top to the clip view's top, so the
+        // document's frame is not at y = 0: measure from its top edge. An
+        // NSStackView is unflipped, so its top is its frame's maxY.
+        let insetTop = leadingInset(of: scrollView, isHorizontal: false)
+        guard let document = scrollView.documentView else { return Double(origin.y) + insetTop }
+        if clip.isFlipped { return Double(origin.y - document.frame.minY) + insetTop }
+        return Double(document.frame.maxY - origin.y - clip.bounds.height) + insetTop
     }
 
     static func viewportLength(of scrollView: NSScrollView, isHorizontal: Bool) -> Double {
@@ -197,11 +201,14 @@ enum APSKScrollGeometry {
                 ? contentLength(of: scrollView, isHorizontal: true) - viewportLength(of: scrollView, isHorizontal: true) - offset
                 : offset
             origin.x = CGFloat(fromLeft) - clip.contentInsets.left
-        } else if clip.isFlipped {
-            origin.y = CGFloat(offset - leadingInset(of: scrollView, isHorizontal: false))
         } else {
-            let documentHeight = Double(scrollView.documentView?.frame.height ?? 0)
-            origin.y = CGFloat(documentHeight - offset - Double(clip.bounds.height))
+            let insetTop = leadingInset(of: scrollView, isHorizontal: false)
+            let document = scrollView.documentView
+            if clip.isFlipped {
+                origin.y = (document?.frame.minY ?? 0) + CGFloat(offset - insetTop)
+            } else {
+                origin.y = (document?.frame.maxY ?? clip.bounds.height) - clip.bounds.height - CGFloat(offset - insetTop)
+            }
         }
         return origin
     }

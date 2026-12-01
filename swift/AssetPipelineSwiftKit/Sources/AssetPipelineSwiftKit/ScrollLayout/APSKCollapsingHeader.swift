@@ -256,10 +256,18 @@ enum APSKCollapsingHeaderContainer {
             header.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
         header.scrollView = scrollView
-        scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: CGFloat(header.rule.expandedHeight), left: 0, bottom: 0, right: 0)
+        // The content starts under the expanded header. The renderer pins the
+        // document's top to the clip view's top, which a top content inset
+        // fights in a window (the document follows the clip view's bounds), so
+        // a content stack gets the room as top padding inside it instead; the
+        // scroll offset is then the plain one and the content moves one to one.
+        if let stack = scrollView.documentView as? NSStackView {
+            stack.edgeInsets.top += CGFloat(header.rule.expandedHeight)
+        } else {
+            scrollView.automaticallyAdjustsContentInsets = false
+            scrollView.contentInsets = NSEdgeInsets(top: CGFloat(header.rule.expandedHeight), left: 0, bottom: 0, right: 0)
+        }
         scrollView.scrollerInsets = NSEdgeInsets(top: CGFloat(header.rule.collapsedHeight), left: 0, bottom: 0, right: 0)
-        APSKScrollGeometry.scroll(scrollView, to: 0, isHorizontal: false)
         APSKScrollProgressObserver.attach(to: scrollView) { [weak header] offset in header?.apply(scrollOffset: offset) }
         return container
     }
