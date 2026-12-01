@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Scroll and grid layout (wave C7).** `UI::ScrollView` gains `snap`
+  (mandatory or proximity), `snap_align`, `scroll_padding` and
+  `collapsing_header` (`UI::CollapsingHeader`, a large title that shrinks as
+  the content scrolls); `UI::Grid` gains `packing` (`UI::GridPacking::Masonry`).
+  The tokens gain fluid spacing rounded with `round()`
+  (`--ap-space-fluid-*`, `Tokens#fluid_spacing`, `Brand#override_fluid_spacing`)
+  and the sheet gains `.ap-p-fluid-*`, `.ap-gap-fluid-*` and `.ap-cycle-hue`
+  (`mod()`). `UI::LayoutMath`, `UI::ScrollSnapTarget` and
+  `UI::MasonryPlacement` hold the math every platform shares. Web lane:
+  `make test-latency-web-scroll-layout`. See
+  `docs/web-design-system/effects.md`.
+
 - **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
   and loop effects click through their loop.** A settle row whose main run
   loop still turns after the 1.5 s cap now fails, instead of posting the
