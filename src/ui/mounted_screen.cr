@@ -242,6 +242,9 @@
         return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
         # One native child per child view is what the stack patch relies on.
         return false unless native.children.size == previous.children.size
+        # A container that cannot hold the new children (a list row laid
+        # out by frame) is mounted again.
+        return false unless @renderer.holds_children?(native, view)
         if row_mounter = native.row_mounter
           return patch_visible_rows(previous.children, native, view.children, row_mounter, summary)
         end

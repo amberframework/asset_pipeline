@@ -72,6 +72,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 @interface NSView (APRowLineHeight)
 - (CGFloat)apRowHeightForWidth:(CGFloat)width;
 - (CGFloat)apRowNaturalWidth;
+- (void)apRowPlaceChildren;
 @end
 
 @interface APRowListView : NSView {
@@ -265,6 +266,9 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         [_naturalWidthBySlot setObject:@(natural_width) forKey:slot];
         [_measuredSizeByRow setObject:[NSValue valueWithSize:NSMakeSize(natural_width, height)] forKey:row];
         [self setHeight:height ofSlot:slot];
+        // A child may have changed size inside a row that keeps its own
+        // (a patched button title in a row with a spacer).
+        [row apRowPlaceChildren];
         _needsPlacement = YES;
         return;
     }

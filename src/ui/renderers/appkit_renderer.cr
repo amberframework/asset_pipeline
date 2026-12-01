@@ -639,8 +639,39 @@
       # other row stays an NSStackView.
       private def row_line_holds?(view : UI::HStack) : Bool
         view.children.all? do |child|
-          child.is_a?(UI::Label) || child.is_a?(UI::Button) || child.is_a?(UI::Toggle) || child.is_a?(UI::Spacer)
+          case child
+          when UI::Label
+            drawn_label?(child)
+          when UI::Button, UI::Toggle, UI::Spacer
+            true
+          else
+            false
+          end
         end
+      end
+
+      # Whether *label* draws its own text in a row line: shown, with no
+      # box of its own (background, corners, padding, border, shadow) and
+      # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
+      # requires.
+      private def drawn_label?(label : UI::Label) : Bool
+        padding = label.padding
+        !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
+          padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
+          label.border_width == 0.0 && label.border_color.nil? &&
+          label.shadow_radius == 0.0 && label.shadow_color.nil? &&
+          label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
+          label.minimum_width.nil? && label.minimum_height.nil? &&
+          label.maximum_width.nil? && label.maximum_height.nil?
+      end
+
+      # :nodoc:
+      # Whether *native* can take *view*'s children in a patch. A row line
+      # holds only the children `row_line_holds?` accepts; a patch that
+      # brings any other child mounts the row again (as an NSStackView).
+      def holds_children?(native : NativeView, view : UI::View) : Bool
+        return true unless native.handle.label == ROW_LINE_LABEL
+        view.is_a?(UI::HStack) && row_line_holds?(view)
       end
 
       # Set while a view mounted straight into a row line is rendered

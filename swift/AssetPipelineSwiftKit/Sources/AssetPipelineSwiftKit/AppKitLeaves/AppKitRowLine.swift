@@ -82,9 +82,14 @@ public final class APSKDrawnLabel: NSView {
         needsDisplay = true
         guard let row = superview as? APSKRowLineView else { return }
         let keepsHeight = heightBefore != nil && height(forWidth: width) == heightBefore
-        let keepsWidth = oneLineBefore == oneLineWidth || !row.slotFollowsText(of: self)
-        if keepsHeight && keepsWidth { return }
-        row.childFitChanged()
+        if keepsHeight && oneLineBefore == oneLineWidth { return }
+        // In a row as wide as the list (it holds a spacer) only the
+        // children move; otherwise the row's own size may change too.
+        if keepsHeight && row.spansList {
+          row.placeChildren()
+        } else {
+          row.childFitChanged()
+        }
     }
 
     private var attributes: [NSAttributedString.Key: Any] {
@@ -268,10 +273,17 @@ public final class APSKRowLineView: NSView {
             && child.intrinsicContentSize.width == NSView.noIntrinsicMetric
     }
 
-    /// Whether *label*'s slot is its text's own width (a row at its own
-    /// width, with no spacer), so new text of another width moves the row.
-    func slotFollowsText(of label: APSKDrawnLabel) -> Bool {
-        !shownChildren.contains(where: isSpacer)
+    /// Whether the row is as wide as the list (it holds a spacer).
+    var spansList: Bool {
+        shownChildren.contains(where: isSpacer)
+    }
+
+    /// Places the children again at the next layout (a child's size
+    /// changed and the row keeps its own size). Asks nothing of the list,
+    /// so the list may call it while it measures the row.
+    @objc(apRowPlaceChildren) public func placeChildren() {
+        childrenNeedPlacement = true
+        needsLayout = true
     }
 
     /// The width the row asks for: its children at their own widths, or
@@ -290,10 +302,19 @@ public final class APSKRowLineView: NSView {
         return ceil(width)
     }
 
-    /// A control's own size: its intrinsic size, or its fitting size where
-    /// it has none.
+    /// A control's own size: an exact width or height the view is pinned
+    /// to, else its intrinsic size, or its fitting size where it has none.
     private func ownSize(of child: NSView) -> NSSize {
         var size = child.intrinsicContentSize
+        for constraint in child.constraints
+        where constraint.firstItem === child && constraint.secondItem == nil
+            && constraint.relation == .equal && constraint.isActive {
+            switch constraint.firstAttribute {
+            case .width: size.width = constraint.constant
+            case .height: size.height = constraint.constant
+            default: break
+            }
+        }
         if size.width == NSView.noIntrinsicMetric || size.height == NSView.noIntrinsicMetric {
             let fitting = child.fittingSize
             if size.width == NSView.noIntrinsicMetric { size.width = fitting.width }

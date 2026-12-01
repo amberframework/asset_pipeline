@@ -632,5 +632,93 @@ require "../../src/ui"
       VisibleRowsSpec.class_name(row.children[1].handle.ptr!).should eq("APSKDrawnLabel")
       VisibleRowsSpec.label_text(row.children[1]).should eq("Extra")
     end
+
+    it "places a trailing label in a spacer row again when its text changes width" do
+      build = ->(count : String) do
+        screen = VisibleRowsSpec.build(40, 200.0)
+        list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+        spaced = UI::HStack.new(spacing: 8.0)
+        spaced << UI::Spacer.new
+        spaced << UI::Label.new(count)
+        list.children[0] = spaced
+        screen
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("12 items"))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      label = row.children[1]
+      width_before = VisibleRowsSpec.frame(label.handle.ptr!)[2]
+
+      mounted.update(build.call("3 items"))
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
+      label_frame = VisibleRowsSpec.frame(label.handle.ptr!)
+      label_frame[2].should be < width_before
+      (label_frame[0] + label_frame[2]).should be_close(VisibleRowsSpec.frame(row.handle.ptr!)[2], 0.5)
+    end
+
+    it "places a button in a spacer row again when its patched title changes width" do
+      build = ->(title : String) do
+        screen = VisibleRowsSpec.build(40, 200.0)
+        list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+        spaced = UI::HStack.new(spacing: 8.0)
+        spaced << UI::Label.new("Name")
+        spaced << UI::Spacer.new
+        spaced << UI::Button.new(title)
+        list.children[0] = spaced
+        screen
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("Follow"))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      button = row.children[2]
+      width_before = VisibleRowsSpec.frame(button.handle.ptr!)[2]
+
+      mounted.update(build.call("Following everyone"))
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
+      row.children[2].should be(button)
+      button_frame = VisibleRowsSpec.frame(button.handle.ptr!)
+      button_frame[2].should be > width_before
+      (button_frame[0] + button_frame[2]).should be_close(VisibleRowsSpec.frame(row.handle.ptr!)[2], 0.5)
+    end
+
+    it "keeps a list row whose label has a box of its own as a stack" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      padded = UI::Label.new("Padded")
+      padded.padding = UI::EdgeInsets.new(top: 4.0, leading: 4.0, bottom: 4.0, trailing: 4.0)
+      boxed = UI::HStack.new(spacing: 8.0)
+      boxed << padded
+      boxed << UI::Toggle.new("On", true)
+      list.children[0] = boxed
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+    end
+
+    it "mounts a row line again as a stack when a patch brings in a child it cannot hold" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+
+      next_screen = VisibleRowsSpec.build(40, 200.0)
+      list = next_screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      titles = UI::VStack.new(spacing: 2.0)
+      titles << UI::Label.new("Title")
+      titles << UI::Label.new("Subtitle")
+      list.children[0].as(UI::HStack).children[0] = titles
+      mounted.update(next_screen)
+      VisibleRowsSpec.drain_main_queue
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
   end
 {% end %}
