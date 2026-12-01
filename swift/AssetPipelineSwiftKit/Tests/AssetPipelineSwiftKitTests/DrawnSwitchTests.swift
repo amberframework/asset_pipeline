@@ -285,6 +285,21 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertEqual(control.lensTrackLayer.opacity, 1)
     }
 
+    func testAReleaseFadesEachLensLayerFromWhatItShows() throws {
+        let control = makeSwitch(isOn: true)
+        let point = NSPoint(x: 27, y: 12)
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: point, in: control))
+        // A click shorter than the fade-in: the track inside the lens is partway.
+        control.lensTrackLayer.removeAnimation(forKey: "opacity")
+        control.lensTrackLayer.opacity = 0.6
+        control.mouseUp(with: drawnMouse(.leftMouseUp, at: point, in: control))
+        let track = try XCTUnwrap(control.lensTrackLayer.animation(forKey: "opacity") as? CABasicAnimation)
+        XCTAssertEqual(track.fromValue as? Float, 0.6, "the track fades out from where its fade-in reached")
+        XCTAssertEqual(track.toValue as? Float, 0)
+        let rim = try XCTUnwrap(control.lensRimLayer.animation(forKey: "opacity") as? CABasicAnimation)
+        XCTAssertEqual(rim.fromValue as? Float, 1, "the rim fades out from full")
+    }
+
     func testTheLensFillsWithTheTrackAsTheKnobsWhiteClears() throws {
         let control = makeSwitch(isOn: true)
         control.mouseDown(with: drawnMouse(.leftMouseDown, at: NSPoint(x: 27, y: 12), in: control))

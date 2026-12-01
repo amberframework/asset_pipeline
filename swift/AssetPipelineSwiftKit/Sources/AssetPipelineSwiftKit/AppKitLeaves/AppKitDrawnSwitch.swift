@@ -455,7 +455,10 @@ final class APSKDrawnSwitch: NSControl {
         // The press layers are made at the first press; until then a value
         // change moves the track and knob alone.
         let press = lifted ? pressLayers() : madePressLayers
-        let fromLift = press.map { ($0.rim.presentation() ?? $0.rim).opacity }
+        // What each press layer shows now, read before the model values change.
+        let shownOpacity: [ObjectIdentifier: Float] = Dictionary(uniqueKeysWithValues: (press.map { [$0.rim, $0.fill, $0.track] } ?? []).map {
+            (ObjectIdentifier($0), ($0.presentation() ?? $0).opacity)
+        })
         let colors = palette()
 
         withoutActions {
@@ -521,9 +524,9 @@ final class APSKDrawnSwitch: NSControl {
         // knob's white gives way to the track over the fast duration.
         if lifted, let press {
             for layer in [press.rim, press.fill] { layer.removeAnimation(forKey: "opacity") }
-            let shown = (press.track.presentation() ?? press.track).opacity
+            let shown = shownOpacity[ObjectIdentifier(press.track)] ?? 0
             press.track.removeAnimation(forKey: "opacity")
-            if shown < 1 && !(fromLift.map { $0 >= 1 } ?? false) {
+            if shown < 1 {
                 let fadeIn = CABasicAnimation(keyPath: "opacity")
                 fadeIn.fromValue = shown
                 fadeIn.toValue = 1
@@ -534,7 +537,9 @@ final class APSKDrawnSwitch: NSControl {
         }
         for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] where !lifted {
             let to = layer.opacity
-            guard let from = fromLift, from != to else { continue }
+            // Each layer fades from what it shows, so a track still fading in
+            // goes out from there.
+            guard let from = shownOpacity[ObjectIdentifier(layer)], from != to else { continue }
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = from
             fade.toValue = to
