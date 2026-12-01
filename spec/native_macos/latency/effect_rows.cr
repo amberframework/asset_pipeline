@@ -173,8 +173,18 @@ TapLatencyProbe::EffectRows.add_view 76, "light_dark", motion: :static { TapLate
 module TapLatencyProbe
   # The small views the theme rows add to every row of the probe screen.
   module ThemeRowViews
-    def self.theme : UI::DesignTokens::ThemeColors
+    # Worked out once for the whole screen; every row reads the stored
+    # colors, as an app reads its theme.
+    class_getter theme : UI::DesignTokens::ThemeColors do
       UI::DesignTokens::ThemeColors.for(UI::DesignTokens::Tokens.default, :light)
+    end
+
+    class_getter danger_fill : UI::DesignTokens::FillColors do
+      theme.fill_colors_for("danger", UI::DesignTokens::Tokens.default.colors_light.danger)
+    end
+
+    class_getter warning_fill : UI::DesignTokens::FillColors do
+      theme.fill_colors_for("warning", UI::DesignTokens::Tokens.default.colors_light.warning)
     end
 
     def self.ui_color(color : UI::DesignTokens::Color) : UI::Color
@@ -183,7 +193,7 @@ module TapLatencyProbe
 
     # A danger fill in its pressed tint: the baked mix, not a runtime one.
     def self.tinted_fill : UI::View
-      danger = theme.fill_colors_for("danger", UI::DesignTokens::Tokens.default.colors_light.danger)
+      danger = danger_fill
       tile = UI::ZStack.new
       tile.minimum_width = 32.0
       tile.maximum_width = 32.0
@@ -195,7 +205,7 @@ module TapLatencyProbe
 
     # "Aa" on the warning fill, in the label color picked by WCAG contrast.
     def self.label_on_fill : UI::View
-      warning = theme.fill_colors_for("warning", UI::DesignTokens::Tokens.default.colors_light.warning)
+      warning = warning_fill
       label = UI::Label.new("Aa")
       label.text_color_role = nil
       label.text_color = ui_color(warning.label)

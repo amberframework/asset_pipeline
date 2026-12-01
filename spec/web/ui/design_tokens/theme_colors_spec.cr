@@ -199,9 +199,18 @@ describe UI::DesignTokens::AppleThemeColors do
 
   it "writes appearance-following colors with every fill's label and tints" do
     swift.should contain("public enum APSKThemeColors {")
-    swift.should contain("public static var dangerLabel: APSKThemePlatformColor { dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }")
+    swift.should contain("public static let dangerLabel: APSKThemePlatformColor = dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000))")
     swift.should contain("public static var brandPrimaryPressed: APSKThemePlatformColor { systemAccent(effect: .pressed) }")
     swift.should contain("public static var selectionBackground: APSKThemePlatformColor? { systemAccentSelection() }")
+  end
+
+  it "builds each baked color once and reads only the accent-following roles at mount" do
+    swift.should contain("public static let surfaceCanvas: APSKThemePlatformColor = dynamic(")
+    swift.should contain("public static let caretError: APSKThemePlatformColor = dynamic(")
+    swift.should contain("public static var caret: APSKThemePlatformColor { systemAccent() }")
+    swift.lines.select(&.starts_with?("    public static var ")).each do |line|
+      UI::DesignTokens::AppleThemeColors::RUNTIME_EXPRESSIONS.any? { |marker| line.includes?(marker) }.should be_true
+    end
   end
 
   it "bakes each scheme on its own when a brand is the system accent in one scheme only" do

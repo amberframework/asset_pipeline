@@ -9,8 +9,9 @@
 //   3. nothing: the control keeps the system accent the person chose.
 //
 // SwiftUI controls take it through `.tint`, which is applied once when the
-// control is built; a UIKit `UISwitch` takes it as `onTintColor`. Nothing
-// is recomputed per frame.
+// control is built; a UIKit `UISwitch` takes it as `onTintColor`. The
+// accent is worked out once per brand tint (`APSKThemeMountColors`) and
+// every control reads the stored color.
 
 import SwiftUI
 
@@ -21,16 +22,16 @@ import AppKit
 #endif
 
 enum ControlAccent {
-    /// The on color for a control, or nil to keep the system accent.
+    /// The on color for a control, or nil to keep the system accent. A
+    /// stored value (`APSKThemeMountColors`): no color math per view.
     static func color(explicit: APSKThemePlatformColor?) -> APSKThemePlatformColor? {
-        if let explicit { return explicit }
-        if APSKThemeColors.runtimeBrandTint != nil { return APSKThemeColors.controlAccent }
-        #if canImport(UIKit)
-        let isSystem = APSKThemeColors.controlAccent.isEqual(UIColor.tintColor)
-        #else
-        let isSystem = APSKThemeColors.controlAccent.isEqual(NSColor.controlAccentColor)
-        #endif
-        return isSystem ? nil : APSKThemeColors.controlAccent
+        explicit ?? APSKThemeMountColors.current.controlAccent
+    }
+
+    /// The SwiftUI color `.tint` takes, or nil to keep the system accent.
+    static func tint(explicit: APSKThemePlatformColor?) -> Color? {
+        if let explicit { return APSKThemeMountColors.swiftColor(explicit) }
+        return APSKThemeMountColors.current.controlAccentTint
     }
 
     /// The switch's on track for `onColor`: in each appearance, the color
@@ -61,7 +62,16 @@ enum ControlAccent {
 extension View {
     /// Tints a selection control with its accent (see `ControlAccent`).
     func apskControlAccent(explicit: APSKThemePlatformColor?) -> AnyView {
-        guard let accent = ControlAccent.color(explicit: explicit) else { return AnyView(self) }
-        return AnyView(tint(TextEntryTheme.swiftColor(accent)))
+        guard let accent = ControlAccent.tint(explicit: explicit) else { return AnyView(self) }
+        return AnyView(tint(accent))
+    }
+}
+
+extension AnyView {
+    /// The same, for a view already erased: with the system accent it is
+    /// returned as is, with no second wrapper.
+    func apskControlAccent(explicit: APSKThemePlatformColor?) -> AnyView {
+        guard let accent = ControlAccent.tint(explicit: explicit) else { return self }
+        return AnyView(tint(accent))
     }
 }

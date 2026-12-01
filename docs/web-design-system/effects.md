@@ -317,9 +317,12 @@ web's `color-mix()`, which lets a brand's CSS overrides carry their tints,
 and, on Apple platforms, the states of a runtime brand tint
 (`APSKRuntime.setBrandTint`): its hover, pressed, disabled and selection
 colors are OKLab mixes at the same token shares (`APSKThemeRuntime.swift`),
-resolved when a control mounts or its appearance changes, and the iOS
-switch track, darkened until the white knob reaches 3:1, set when the
-switch updates.
+mixed once when the tint is set, and the iOS switch track, darkened until
+the white knob reaches 3:1, worked out once per tint. Controls read stored
+colors at mount (`APSKThemeMountColors`): no view does color math, a baked
+color is a `static let` built once, and a field whose caret and selection
+are the system's own gets no tint and no focus probe. Themed fields in one
+window share a single focus watcher.
 
 | Row | Build | Web | macOS and iOS | Linux (GTK 4), documented |
 |---|---|---|---|---|

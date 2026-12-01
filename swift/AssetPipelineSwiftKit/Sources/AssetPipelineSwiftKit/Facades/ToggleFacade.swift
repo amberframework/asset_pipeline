@@ -210,8 +210,13 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
         // default (nil). A light on color is darkened until the system's
         // white knob reaches 3:1 on it (ControlAccent.switchTrack), so the
         // knob stays visible on and off and keeps its system color.
-        let onColor = ControlAccent.color(explicit: overrides.foregroundColor)
-        sw.onTintColor = onColor.map { ControlAccent.switchTrack(on: $0) }
+        // The brand track is stored once per tint; only a view's own
+        // tint_color is worked out here.
+        if let explicit = overrides.foregroundColor {
+            sw.onTintColor = ControlAccent.switchTrack(on: explicit)
+        } else {
+            sw.onTintColor = APSKThemeMountColors.current.controlAccentSwitchTrack
+        }
     }
 
     func makeCoordinator() -> Coordinator {

@@ -11,26 +11,63 @@
 //   - WCAG 2.2 relative luminance and contrast ratio, used for the label on a
 //     brand-tinted fill and by `ThemeColorsTests`.
 //
-// Nothing here runs per frame: the tint is stored once, and each color is
-// resolved when a control is mounted or its appearance changes.
+// Nothing here runs per view or per frame: setting the tint mixes its state
+// colors once, and controls read stored colors at mount.
 
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import SwiftUI
 
 extension APSKThemeColors {
     /// The brand tint the app installed (`APSKRuntime.setBrandTint`), or nil
     /// for the system accent. Main thread only, like the rest of the runtime.
-    static var runtimeBrandTint: APSKThemePlatformColor? = nil
+    /// Setting it mixes the tint's state colors once (`runtimeTintColors`)
+    /// and drops the colors controls read at mount (`APSKThemeMountColors`),
+    /// so the next mount builds them again, once.
+    static var runtimeBrandTint: APSKThemePlatformColor? = nil {
+        didSet {
+            runtimeTintColors = runtimeBrandTint.map(RuntimeTintColors.init(tint:))
+            APSKThemeMountColors.forget()
+        }
+    }
+
+    /// A runtime brand tint's derived colors, mixed in OKLab once when the
+    /// tint is set; every read after that is a stored color.
+    struct RuntimeTintColors {
+        let label: APSKThemePlatformColor
+        let hovered: APSKThemePlatformColor
+        let pressed: APSKThemePlatformColor
+        let disabled: APSKThemePlatformColor
+        let selection: APSKThemePlatformColor
+
+        init(tint: APSKThemePlatformColor) {
+            label = APSKThemeColors.contrastingLabel(on: tint)
+            hovered = APSKThemeColors.runtimeTint(tint, effect: .hovered)
+            pressed = APSKThemeColors.runtimeTint(tint, effect: .pressed)
+            disabled = APSKThemeColors.runtimeTint(tint, effect: .disabled)
+            selection = APSKThemeColors.brandSelection(tint)
+        }
+
+        func color(for effect: SystemAccentEffect) -> APSKThemePlatformColor {
+            switch effect {
+            case .hovered: return hovered
+            case .pressed: return pressed
+            case .disabled: return disabled
+            }
+        }
+    }
+
+    /// The stored state colors of the runtime brand tint, nil without one.
+    private(set) static var runtimeTintColors: RuntimeTintColors? = nil
 
     /// The selection background for a brand tint: the tint mixed into the
     /// canvas of each appearance at the token share (`selectionFraction`, the
     /// web's `--ap-color-selection-background`). The tint is only known at
-    /// run time, so this mix runs on the device each time the selection
-    /// color is read (at mount and on a focus or appearance change, never
-    /// per frame).
+    /// run time, so this mix runs on the device, once, when the tint is set
+    /// (`RuntimeTintColors`).
     static func brandSelection(_ tint: APSKThemePlatformColor) -> APSKThemePlatformColor {
         let light = mix(resolved(tint, dark: false), into: resolved(surfaceCanvas, dark: false), share: selectionFraction)
         let dark = mix(resolved(tint, dark: true), into: resolved(surfaceCanvas, dark: true), share: selectionFraction)
@@ -137,6 +174,76 @@ extension APSKThemeColors {
             out = color.usingColorSpace(.sRGB) ?? color
         }
         return out
+        #endif
+    }
+}
+
+/// The theme colors a control reads when it mounts, worked out once per
+/// brand tint and then shared by every view: whether the caret and the
+/// control accent differ from the system's, the SwiftUI colors `.tint`
+/// takes, and the selection colors. A mount reads stored values here and
+/// does no color math. `APSKThemeColors.runtimeBrandTint` drops it when the
+/// tint changes; the next read builds it again. Main thread only.
+struct APSKThemeMountColors {
+    /// The on color of selection controls, nil to keep the system accent.
+    let controlAccent: APSKThemePlatformColor?
+    /// `controlAccent` as the SwiftUI color `.tint` takes.
+    let controlAccentTint: Color?
+    /// The UIKit switch's on track for `controlAccent`, darkened until the
+    /// white knob reaches 3:1 (`ControlAccent.switchTrack`); nil on macOS
+    /// and with the system accent.
+    let controlAccentSwitchTrack: APSKThemePlatformColor?
+    /// The caret's SwiftUI color, nil when it is the system accent (the
+    /// field keeps the platform default and needs no tint).
+    let caretTint: Color?
+    /// The caret of an invalid field.
+    let caretErrorTint: Color
+    /// The caret and selection colors a focused text view takes.
+    let caret: APSKThemePlatformColor
+    let caretError: APSKThemePlatformColor
+    let selectionBackground: APSKThemePlatformColor?
+    let selectionText: APSKThemePlatformColor
+
+    private static var stored: APSKThemeMountColors?
+
+    /// The shared colors, built on the first read after a tint change.
+    static var current: APSKThemeMountColors {
+        if let stored { return stored }
+        let built = APSKThemeMountColors()
+        stored = built
+        return built
+    }
+
+    static func forget() { stored = nil }
+
+    private init() {
+        #if canImport(UIKit)
+        let systemAccent = UIColor.tintColor
+        #else
+        let systemAccent = NSColor.controlAccentColor
+        #endif
+        let hasRuntimeTint = APSKThemeColors.runtimeBrandTint != nil
+        let accent = APSKThemeColors.controlAccent
+        controlAccent = hasRuntimeTint || !accent.isEqual(systemAccent) ? accent : nil
+        controlAccentTint = controlAccent.map(Self.swiftColor)
+        #if canImport(UIKit)
+        controlAccentSwitchTrack = controlAccent.map { ControlAccent.switchTrack(on: $0) }
+        #else
+        controlAccentSwitchTrack = nil
+        #endif
+        caret = APSKThemeColors.caret
+        caretError = APSKThemeColors.caretError
+        caretTint = hasRuntimeTint || !caret.isEqual(systemAccent) ? Self.swiftColor(caret) : nil
+        caretErrorTint = Self.swiftColor(caretError)
+        selectionBackground = APSKThemeColors.selectionBackground
+        selectionText = APSKThemeColors.selectionText
+    }
+
+    static func swiftColor(_ color: APSKThemePlatformColor) -> Color {
+        #if canImport(UIKit)
+        return Color(uiColor: color)
+        #else
+        return Color(nsColor: color)
         #endif
     }
 }

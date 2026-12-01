@@ -20,9 +20,13 @@
 // `tintColor`; UIKit has no public control over the selected text's own
 // color, so full foreground control is web-only (`::selection`).
 //
-// Cost: the tint is a static modifier; the probe sets colors once each time
-// a text view inside its field takes the keyboard focus (window
-// `firstResponder` change), never per frame.
+// Cost at mount: every color is read from `APSKThemeMountColors`, worked
+// out once per brand tint. A field whose caret and selection are the
+// system's own (no brand, no tint, valid) gets nothing at all: no tint, no
+// probe view. A themed field gets a probe view, and all the probes in one
+// window share a single focus watcher, installed when the first probe
+// joins that window; it sets the colors once each time a text view takes
+// the keyboard focus, never per frame.
 
 import SwiftUI
 
@@ -35,44 +39,48 @@ import UIKit
 enum TextEntryTheme {
     /// The caret color for a field.
     static func caretColor(invalid: Bool) -> APSKThemePlatformColor {
-        invalid ? APSKThemeColors.caretError : APSKThemeColors.caret
+        let colors = APSKThemeMountColors.current
+        return invalid ? colors.caretError : colors.caret
     }
 
     /// True when the caret is the platform's own accent (no brand anywhere),
     /// so the field keeps the system default and needs no tint.
     static func keepsSystemCaret(invalid: Bool) -> Bool {
-        guard !invalid, APSKThemeColors.runtimeBrandTint == nil else { return false }
-        #if canImport(UIKit)
-        return APSKThemeColors.caret.isEqual(UIColor.tintColor)
-        #else
-        return APSKThemeColors.caret.isEqual(NSColor.controlAccentColor)
-        #endif
+        !invalid && APSKThemeMountColors.current.caretTint == nil
+    }
+
+    /// True when a focused text view needs colors set by hand: a themed
+    /// caret (a macOS `SecureField` ignores `.tint`) or a brand selection.
+    static func needsFocusProbe(invalid: Bool) -> Bool {
+        !keepsSystemCaret(invalid: invalid) || APSKThemeMountColors.current.selectionBackground != nil
     }
 
     static func swiftColor(_ color: APSKThemePlatformColor) -> Color {
-        #if canImport(UIKit)
-        return Color(uiColor: color)
-        #else
-        return Color(nsColor: color)
-        #endif
+        APSKThemeMountColors.swiftColor(color)
     }
 }
 
 struct TextEntryThemeModifier: ViewModifier {
     let invalid: Bool
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        let tinted: AnyView
-        if TextEntryTheme.keepsSystemCaret(invalid: invalid) {
-            tinted = AnyView(content)
+        let colors = APSKThemeMountColors.current
+        if let caret = invalid ? colors.caretErrorTint : colors.caretTint {
+            #if canImport(AppKit) && !canImport(UIKit)
+            content.tint(caret).background(TextEntryFocusProbe(invalid: invalid))
+            #else
+            content.tint(caret)
+            #endif
+        } else if TextEntryTheme.needsFocusProbe(invalid: invalid) {
+            #if canImport(AppKit) && !canImport(UIKit)
+            content.background(TextEntryFocusProbe(invalid: invalid))
+            #else
+            content
+            #endif
         } else {
-            tinted = AnyView(content.tint(TextEntryTheme.swiftColor(TextEntryTheme.caretColor(invalid: invalid))))
+            content
         }
-        #if canImport(AppKit) && !canImport(UIKit)
-        return tinted.background(TextEntryFocusProbe(invalid: invalid))
-        #else
-        return tinted
-        #endif
     }
 }
 
@@ -84,9 +92,10 @@ extension View {
 }
 
 #if canImport(AppKit) && !canImport(UIKit)
-/// A zero-cost view behind a text-entry control. When a text view inside
-/// the control's frame takes the keyboard focus, it sets that text view's
-/// caret and selection colors.
+/// A zero-size view behind a themed text-entry control. When a text view
+/// inside the control's frame takes the keyboard focus, its window's
+/// shared `TextEntryFocusWatcher` sets that text view's caret and
+/// selection colors.
 struct TextEntryFocusProbe: NSViewRepresentable {
     let invalid: Bool
 
@@ -105,20 +114,25 @@ struct TextEntryFocusProbe: NSViewRepresentable {
 
 final class TextEntryFocusProbeView: NSView {
     var invalid = false
-    private var focusObservation: NSKeyValueObservation?
+    private weak var joinedWindow: NSWindow?
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if let joinedWindow, joinedWindow !== newWindow {
+            TextEntryFocusWatcher.leave(joinedWindow, probe: self)
+            self.joinedWindow = nil
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        focusObservation = nil
-        guard let window else { return }
-        focusObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
-            // SwiftUI configures the field editor while focus moves; theme
-            // it once that settles.
-            DispatchQueue.main.async { self?.themeFocusedTextView() }
-        }
-        themeFocusedTextView()
+        guard let window, joinedWindow !== window else { return }
+        joinedWindow = window
+        TextEntryFocusWatcher.join(window, probe: self)
+        // A field mounted while a text view already holds the focus.
+        if window.firstResponder is NSTextView { themeFocusedTextView() }
     }
 
     /// Sets the caret and selection colors on the focused text view when it
@@ -130,11 +144,12 @@ final class TextEntryFocusProbeView: NSView {
     }
 
     static func apply(to textView: NSTextView, invalid: Bool) {
-        textView.insertionPointColor = TextEntryTheme.caretColor(invalid: invalid)
-        if let background = APSKThemeColors.selectionBackground {
+        let colors = APSKThemeMountColors.current
+        textView.insertionPointColor = invalid ? colors.caretError : colors.caret
+        if let background = colors.selectionBackground {
             var attributes = textView.selectedTextAttributes
             attributes[.backgroundColor] = background
-            attributes[.foregroundColor] = APSKThemeColors.selectionText
+            attributes[.foregroundColor] = colors.selectionText
             textView.selectedTextAttributes = attributes
         }
     }
@@ -142,7 +157,7 @@ final class TextEntryFocusProbeView: NSView {
     /// A field editor edits on behalf of its text field (its delegate); a
     /// text view (TextEditor) sits in a scroll view. Either belongs to this
     /// control when its center falls inside the probe's frame.
-    private func belongsToThisControl(_ textView: NSTextView) -> Bool {
+    func belongsToThisControl(_ textView: NSTextView) -> Bool {
         let shown: NSView
         if textView.isFieldEditor, let field = textView.delegate as? NSView {
             shown = field
@@ -153,6 +168,54 @@ final class TextEntryFocusProbeView: NSView {
         let shownFrame = shown.convert(shown.bounds, to: nil)
         let probeFrame = convert(bounds, to: nil)
         return probeFrame.contains(NSPoint(x: shownFrame.midX, y: shownFrame.midY))
+    }
+}
+
+/// One `firstResponder` observer per window, shared by every themed field
+/// in it. It is installed when the first probe joins the window and removed
+/// when the last one leaves. Main thread only.
+final class TextEntryFocusWatcher {
+    private static var watcherByWindow: [ObjectIdentifier: TextEntryFocusWatcher] = [:]
+
+    private let listOfProbes = NSHashTable<TextEntryFocusProbeView>.weakObjects()
+    private weak var window: NSWindow?
+    private var focusObservation: NSKeyValueObservation?
+
+    static func join(_ window: NSWindow, probe: TextEntryFocusProbeView) {
+        let key = ObjectIdentifier(window)
+        // A closed window's entry can share its address with a new window;
+        // the weak `window` tells them apart.
+        let existing = watcherByWindow[key].flatMap { $0.window === window ? $0 : nil }
+        let watcher = existing ?? {
+            let created = TextEntryFocusWatcher()
+            created.window = window
+            created.focusObservation = window.observe(\.firstResponder, options: [.new]) { [weak created] window, _ in
+                // SwiftUI configures the field editor while focus moves;
+                // theme it once that settles.
+                DispatchQueue.main.async { created?.themeFocusedTextView(in: window) }
+            }
+            watcherByWindow[key] = created
+            return created
+        }()
+        watcher.listOfProbes.add(probe)
+    }
+
+    static func leave(_ window: NSWindow, probe: TextEntryFocusProbeView) {
+        let key = ObjectIdentifier(window)
+        guard let watcher = watcherByWindow[key], watcher.window === window else { return }
+        watcher.listOfProbes.remove(probe)
+        if watcher.listOfProbes.allObjects.isEmpty {
+            watcher.focusObservation = nil
+            watcherByWindow[key] = nil
+        }
+    }
+
+    private func themeFocusedTextView(in window: NSWindow) {
+        guard let textView = window.firstResponder as? NSTextView else { return }
+        for probe in listOfProbes.allObjects where probe.belongsToThisControl(textView) {
+            TextEntryFocusProbeView.apply(to: textView, invalid: probe.invalid)
+            return
+        }
     }
 }
 #endif

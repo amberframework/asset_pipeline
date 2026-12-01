@@ -148,6 +148,26 @@ final class ThemeColorsTests: XCTestCase {
         XCTAssertTrue(ControlAccent.color(explicit: explicit) === explicit)
     }
 
+    /// Mount reads stored colors: without a brand a field and a control get
+    /// nothing added, and a tint change is seen by the next mount.
+    func testMountColorsAreStoredOncePerTintAndAddNothingWithoutABrand() {
+        APSKRuntime.clearBrandTint()
+        XCTAssertNil(APSKThemeMountColors.current.controlAccentTint, "no tint on controls")
+        XCTAssertNil(APSKThemeMountColors.current.caretTint, "no tint on fields")
+        XCTAssertFalse(TextEntryTheme.needsFocusProbe(invalid: false), "a plain field mounts no probe view")
+        XCTAssertTrue(TextEntryTheme.needsFocusProbe(invalid: true), "an invalid field draws the error caret")
+
+        APSKRuntime.setBrandTint(red: 0.1, green: 0.3, blue: 0.9, alpha: 1)
+        let first = APSKThemeMountColors.current
+        XCTAssertNotNil(first.controlAccentTint)
+        XCTAssertTrue(first.caret === APSKThemeMountColors.current.caret, "the second read is the stored color")
+        XCTAssertTrue(APSKThemeColors.brandPrimaryPressed === APSKThemeColors.brandPrimaryPressed, "tint states are mixed once")
+        XCTAssertTrue(TextEntryTheme.needsFocusProbe(invalid: false))
+
+        APSKRuntime.setBrandTint(red: 0.8, green: 0.2, blue: 0.1, alpha: 1)
+        XCTAssertFalse(first.caret === APSKThemeMountColors.current.caret, "a new tint is picked up")
+    }
+
     func testALightAccentGetsADarkerSwitchTrackSoTheWhiteKnobStaysVisible() {
         let white = APSKThemeColors.srgb(1, 1, 1, 1)
         let pale = APSKThemeColors.srgb(0.576, 0.773, 0.992, 1) // #93c5fd
