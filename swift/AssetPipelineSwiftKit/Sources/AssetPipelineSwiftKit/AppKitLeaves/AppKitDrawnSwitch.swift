@@ -512,7 +512,9 @@ final class APSKDrawnSwitch: NSControl {
         knobShadowLayer.removeAnimation(forKey: "shadowPath")
         addFade(on: knobLayer, "backgroundColor", from: fromWhite, to: white)
         addFade(on: trackLayer, "backgroundColor", from: fromTrack, to: colors.track)
-        for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] {
+        // The lens shows at once on a press (the pressed state is instant;
+        // its size still springs) and fades out on release.
+        for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] where !lifted {
             let to = layer.opacity
             guard let from = fromLift, from != to else { continue }
             let fade = CABasicAnimation(keyPath: "opacity")
