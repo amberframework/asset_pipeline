@@ -6,6 +6,8 @@
 # renderers' token reads). Nothing mixes colors on a device at runtime,
 # except the web, where `color-mix()` lets a brand's custom properties
 # cascade through the derived colors.
+#
+# Mixes run in OKLab (`color-mix(in oklab, ...)` on the web).
 
 module UI
   module DesignTokens
@@ -16,8 +18,7 @@ module UI
       # WCAG 2.2 AA for body text (success criterion 1.4.3).
       TEXT_CONTRAST_MINIMUM = 4.5
 
-      # Chroma below this is treated as achromatic: its hue is "powerless"
-      # (CSS Color 4, section 4.4.1), so a mix keeps the other color's hue.
+      # Chroma below this is treated as achromatic (no hue).
       ACHROMATIC_CHROMA = 0.0001
 
       BLACK = Color.rgb(0.0, 0.0, 0.0)
@@ -44,29 +45,33 @@ module UI
         contrast_ratio(fill, BLACK) >= contrast_ratio(fill, WHITE) ? BLACK : WHITE
       end
 
-      # *from* moved *fraction* of the way toward *toward* in OKLCH, the same
-      # interpolation as CSS `color-mix(in oklch, from, toward <fraction>)`:
-      # hue takes the shorter arc, and an achromatic side borrows the other
-      # side's hue.
+      # *from* moved *fraction* of the way toward *toward* in OKLab, the same
+      # interpolation as CSS `color-mix(in oklab, from, toward <fraction>)`.
+      # OKLab mixes along a straight line, so a tint never swings through
+      # another hue on its way (an OKLCH mix of red into a blue-gray canvas
+      # passes through magenta).
       def mix(from : Color, toward : Color, fraction : Float64) : Color
         if from.system_accent? || toward.system_accent?
           raise ArgumentError.new("Color::SYSTEM_ACCENT has no fixed value to mix; mix it on the platform")
         end
         weight = fraction.clamp(0.0, 1.0)
-        from_lightness, from_chroma, from_hue = oklch_of(from)
-        toward_lightness, toward_chroma, toward_hue = oklch_of(toward)
-        from_hue = toward_hue if from_chroma < ACHROMATIC_CHROMA
-        toward_hue = from_hue if toward_chroma < ACHROMATIC_CHROMA
-        hue_step = toward_hue - from_hue
-        hue_step -= 360.0 if hue_step > 180.0
-        hue_step += 360.0 if hue_step < -180.0
+        from_lightness, from_a, from_b = oklab_of(from)
+        toward_lightness, toward_a, toward_b = oklab_of(toward)
         lightness = from_lightness + (toward_lightness - from_lightness) * weight
-        chroma = from_chroma + (toward_chroma - from_chroma) * weight
-        hue = (from_hue + hue_step * weight) % 360.0
+        a_axis = from_a + (toward_a - from_a) * weight
+        b_axis = from_b + (toward_b - from_b) * weight
+        chroma = Math.sqrt(a_axis * a_axis + b_axis * b_axis)
+        hue = chroma < ACHROMATIC_CHROMA ? 0.0 : (Math.atan2(b_axis, a_axis) * 180.0 / Math::PI) % 360.0
         alpha = from.alpha + (toward.alpha - from.alpha) * weight
         Color.oklch(lightness, chroma, hue, alpha)
       end
-
+      
+      private def oklab_of(color : Color) : Tuple(Float64, Float64, Float64)
+        lightness, chroma, hue = oklch_of(color)
+        radians = hue * Math::PI / 180.0
+        {lightness, chroma * Math.cos(radians), chroma * Math.sin(radians)}
+      end
+      
       private def oklch_of(color : Color) : Tuple(Float64, Float64, Float64)
         lightness = color.l
         chroma = color.c

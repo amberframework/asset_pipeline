@@ -15,9 +15,9 @@ module UI
     # | Property | Value |
     # |---|---|
     # | `--ap-color-<role>-label` | black or white, whichever reads better (WCAG); `contrast-color()` where the browser has it, for roles that follow the system accent |
-    # | `--ap-color-<role>-hovered` | `color-mix(in oklch, <role>, <away from label> 8%)` |
+    # | `--ap-color-<role>-hovered` | `color-mix(in oklab, <role>, <away from label> 8%)` |
     # | `--ap-color-<role>-pressed` | the same mix at 16 % |
-    # | `--ap-color-<role>-disabled` | `color-mix(in oklch, <role>, surface-canvas 55%)` |
+    # | `--ap-color-<role>-disabled` | `color-mix(in oklab, <role>, surface-canvas 55%)` |
     #
     # The mixes reference the role's custom property, so a brand that
     # overrides `--ap-color-<role>` in CSS carries its tints with it. Native
@@ -56,7 +56,7 @@ module UI
         list_of_vars << {"--ap-color-caret", "var(--ap-color-brand-primary)"}
         list_of_vars << {"--ap-color-caret-error", "var(--ap-color-danger)"}
         list_of_vars << {"--ap-color-selection-background",
-                         "color-mix(in oklch, var(--ap-color-surface-canvas), var(--ap-color-brand-primary) #{percent(state_tint.selection_fraction)})"}
+                         "color-mix(in oklab, var(--ap-color-surface-canvas), var(--ap-color-brand-primary) #{percent(state_tint.selection_fraction)})"}
         list_of_vars << {"--ap-color-selection-text", "var(--ap-color-text-primary)"}
         list_of_vars
       end
@@ -117,8 +117,8 @@ module UI
         io << "  color: var(--ap-fill-label, #{SYSTEM_ACCENT_LABEL});\n"
         io << "  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);\n"
         io << "}\n"
-        io << ".ap-fill-custom:hover { background-color: color-mix(in oklch, var(--ap-fill), var(--ap-fill-state-target, #000) #{percent(tokens.state_tint.hover_fraction)}); }\n"
-        io << ".ap-fill-custom:active { background-color: color-mix(in oklch, var(--ap-fill), var(--ap-fill-state-target, #000) #{percent(tokens.state_tint.pressed_fraction)}); transition-duration: 0s; }\n"
+        io << ".ap-fill-custom:hover { background-color: color-mix(in oklab, var(--ap-fill), var(--ap-fill-state-target, #000) #{percent(tokens.state_tint.hover_fraction)}); }\n"
+        io << ".ap-fill-custom:active { background-color: color-mix(in oklab, var(--ap-fill), var(--ap-fill-state-target, #000) #{percent(tokens.state_tint.pressed_fraction)}); transition-duration: 0s; }\n"
         io << "@supports (color: contrast-color(red)) {\n"
         accent_roles = (ThemeColors.for(tokens, :light).system_accent_roles + ThemeColors.for(tokens, :dark).system_accent_roles).uniq
         unless accent_roles.empty?
@@ -196,7 +196,7 @@ module UI
       end
 
       private def mix_css(role : String, target : String, fraction : Float64) : String
-        "color-mix(in oklch, var(--ap-color-#{role}), #{target} #{percent(fraction)})"
+        "color-mix(in oklab, var(--ap-color-#{role}), #{target} #{percent(fraction)})"
       end
 
       private def light_dark(light : String, dark : String) : String

@@ -47,31 +47,31 @@ public enum APSKThemeColors {
     public static var brandSecondaryLabel: APSKThemePlatformColor { dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
     public static var brandSecondaryHovered: APSKThemePlatformColor { dynamic(light: srgb(0.1647, 0.2897, 0.6083, 1.000), dark: srgb(0.5715, 0.7017, 0.9850, 1.000)) }
     public static var brandSecondaryPressed: APSKThemePlatformColor { dynamic(light: srgb(0.1411, 0.2526, 0.5370, 1.000), dark: srgb(0.6076, 0.7282, 0.9882, 1.000)) }
-    public static var brandSecondaryDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.8426, 0.6123, 0.6703, 1.000), dark: srgb(0.2222, 0.3010, 0.4478, 1.000)) }
+    public static var brandSecondaryDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.6111, 0.6859, 0.8454, 1.000), dark: srgb(0.2276, 0.2994, 0.4480, 1.000)) }
     public static var brandAccentLabel: APSKThemePlatformColor { dynamic(light: srgb(0.0000, 0.0000, 0.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
     public static var brandAccentHovered: APSKThemePlatformColor { dynamic(light: srgb(0.0312, 0.7840, 0.7547, 1.000), dark: srgb(0.2322, 0.8669, 0.8360, 1.000)) }
     public static var brandAccentPressed: APSKThemePlatformColor { dynamic(light: srgb(0.1700, 0.8096, 0.7802, 1.000), dark: srgb(0.3479, 0.8797, 0.8502, 1.000)) }
-    public static var brandAccentDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.7692, 0.8731, 0.6777, 1.000), dark: srgb(0.0935, 0.3567, 0.4576, 1.000)) }
+    public static var brandAccentDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.6373, 0.8904, 0.8572, 1.000), dark: srgb(0.0770, 0.3703, 0.3870, 1.000)) }
     public static var successLabel: APSKThemePlatformColor { dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
     public static var successHovered: APSKThemePlatformColor { dynamic(light: srgb(0.0046, 0.3798, 0.2085, 1.000), dark: srgb(0.3932, 0.7645, 0.5179, 1.000)) }
     public static var successPressed: APSKThemePlatformColor { dynamic(light: srgb(0.0062, 0.3329, 0.1806, 1.000), dark: srgb(0.4539, 0.7857, 0.5593, 1.000)) }
-    public static var successDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.6799, 0.7053, 0.5378, 1.000), dark: srgb(0.0004, 0.3262, 0.3746, 1.000)) }
+    public static var successDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.5901, 0.7272, 0.6145, 1.000), dark: srgb(0.1454, 0.3287, 0.2571, 1.000)) }
     public static var warningLabel: APSKThemePlatformColor { dynamic(light: srgb(0.0000, 0.0000, 0.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
     public static var warningHovered: APSKThemePlatformColor { dynamic(light: srgb(0.6928, 0.4665, 0.0072, 1.000), dark: srgb(0.9549, 0.7166, 0.3076, 1.000)) }
     public static var warningPressed: APSKThemePlatformColor { dynamic(light: srgb(0.7315, 0.5082, 0.1286, 1.000), dark: srgb(0.9602, 0.7425, 0.3844, 1.000)) }
-    public static var warningDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.8475, 0.7282, 0.5393, 1.000), dark: srgb(0.4422, 0.2523, 0.3812, 1.000)) }
+    public static var warningDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.8555, 0.7241, 0.5421, 1.000), dark: srgb(0.3916, 0.3117, 0.1885, 1.000)) }
     public static var dangerLabel: APSKThemePlatformColor { dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
     public static var dangerHovered: APSKThemePlatformColor { dynamic(light: srgb(0.5662, 0.0233, 0.0382, 1.000), dark: srgb(0.9999, 0.5038, 0.4482, 1.000)) }
     public static var dangerPressed: APSKThemePlatformColor { dynamic(light: srgb(0.4994, 0.0177, 0.0291, 1.000), dark: srgb(0.9991, 0.5557, 0.5020, 1.000)) }
-    public static var dangerDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.8384, 0.6225, 0.4614, 1.000), dark: srgb(0.3690, 0.2162, 0.4178, 1.000)) }
+    public static var dangerDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.8632, 0.5980, 0.5492, 1.000), dark: srgb(0.4222, 0.2196, 0.2238, 1.000)) }
     public static var infoLabel: APSKThemePlatformColor { dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
     public static var infoHovered: APSKThemePlatformColor { dynamic(light: srgb(0.0008, 0.3532, 0.4975, 1.000), dark: srgb(0.3684, 0.7158, 0.9067, 1.000)) }
     public static var infoPressed: APSKThemePlatformColor { dynamic(light: srgb(0.0029, 0.3093, 0.4377, 1.000), dark: srgb(0.4320, 0.7412, 0.9162, 1.000)) }
-    public static var infoDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.5788, 0.7386, 0.6117, 1.000), dark: srgb(0.1652, 0.2984, 0.4254, 1.000)) }
+    public static var infoDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.5587, 0.7176, 0.8056, 1.000), dark: srgb(0.1387, 0.3056, 0.4151, 1.000)) }
     public static var surfaceInverseLabel: APSKThemePlatformColor { dynamic(light: srgb(1.0000, 1.0000, 1.0000, 1.000), dark: srgb(0.0000, 0.0000, 0.0000, 1.000)) }
     public static var surfaceInverseHovered: APSKThemePlatformColor { dynamic(light: srgb(0.0344, 0.0594, 0.0837, 1.000), dark: srgb(0.9477, 0.9387, 0.9242, 1.000)) }
     public static var surfaceInversePressed: APSKThemePlatformColor { dynamic(light: srgb(0.0262, 0.0471, 0.0688, 1.000), dark: srgb(0.9522, 0.9440, 0.9308, 1.000)) }
-    public static var surfaceInverseDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.5056, 0.5390, 0.5166, 1.000), dark: srgb(0.3626, 0.4130, 0.4005, 1.000)) }
+    public static var surfaceInverseDisabled: APSKThemePlatformColor { dynamic(light: srgb(0.5208, 0.5307, 0.5354, 1.000), dark: srgb(0.3858, 0.4011, 0.4258, 1.000)) }
 
     // MARK: caret, form-control accent and text selection
     /// The text caret (`insertionPointColor` on macOS, `tintColor` on iOS).
