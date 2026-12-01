@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-- **The tap-latency lane's `toggle_failure` row taps every 2.5 s.** At 2 s
-  apart its clicks landed on the edge of the macOS 26 `NSSwitch` motion
-  (about 1.2 s after each state change), during which AppKit's update cycle
-  holds a queued click until the next frame. The row's input-queue gates
-  split between runs on identical code (p50 0.35 to
-  12.7 ms); with the taps clear of the motion they measure the same every
-  run. No limit or baseline changed.
+- **Each tap-latency lane cycle waits for the main run loop to settle, and the
+  `toggle_failure` row taps every 2.5 s.** On macOS 26, AppKit's update cycle
+  holds a queued click until the next frame while a display update is pending,
+  and an `NSSwitch` keeps one pending for about 1.2 s after each state change.
+  At 2 s apart the row's clicks landed on the edge of that motion, and its
+  input-queue gates split between runs on identical code (p50 0.35 to
+  12.7 ms); at 2.5 s they were 0.32 to 0.42 ms in 6 of 6 runs. The probe now
+  starts each cycle once the main run loop has slept 25 ms, keeps that wait
+  out of the input latency, and records it (`settle_wait_ms`,
+  `unsettled_cycles`). A second click meant to land in motion does not wait.
+  No limit or baseline changed.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover
