@@ -37,6 +37,12 @@ module UI
     # view).
     abstract def placeholder_for_new_row : NativeView
 
+    # Patches *native*, which shows *previous*, to show *view*, and returns
+    # the view that shows it (*native*, or a new one when it could not be
+    # patched). `UI::MountedScreen` sets it, so a mounter can reuse the view
+    # of a row it took out for a row it mounts.
+    property row_patcher : Proc(View, NativeView, View, NativeView)? = nil
+
     # Puts *native*, the new view of the mounted row at *index*, where the
     # row's old view was in the native stack (a patch mounted the row again).
     abstract def put_mounted_row(index : Int32, native : NativeView) : Nil
@@ -263,6 +269,14 @@ module UI
       CallbackRegistry.unregister(@callback_ids) unless @callback_ids.empty?
       @handle.release! unless @handle.released?
       @state = State::TornDown
+    end
+
+    # Yields every row mounter in this subtree.
+    def each_row_mounter(&block : RowMounter ->) : Nil
+      if mounter = @row_mounter
+        yield mounter
+      end
+      @children.each(&.each_row_mounter(&block))
     end
 
     # Stops every row mounter in this subtree from mounting rows (the

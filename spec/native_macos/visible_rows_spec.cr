@@ -214,7 +214,29 @@ require "../../src/ui"
       VisibleRowsSpec.label_text(row.children[0]).should eq("Row 80 tap 0")
     end
 
+    it "shows a row it mounts in the patched view of a row it took out" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      first_row = VisibleRowsSpec.row_stack(mounted).children[0]
+
+      VisibleRowsSpec.scroll_to_row(mounted, 80)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+      VisibleRowsSpec.scroll_to_row(mounted, 40)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+
+      rows.mounted?(0).should be_false
+      reused_at = (0...120).find { |index| rows.mounted?(index) && VisibleRowsSpec.row_stack(mounted).children[index].same?(first_row) }
+      reused_at.should_not be_nil
+      if index = reused_at
+        VisibleRowsSpec.label_text(first_row.children[0]).should eq("Row #{index} tap 0")
+      end
+    end
+
     it "removes a row in place and keeps the scroll view
+
 
  and its mounted rows" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))

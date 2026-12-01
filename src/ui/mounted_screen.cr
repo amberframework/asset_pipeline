@@ -115,6 +115,7 @@
 
       def initialize(@renderer : NativeRenderer, @view : View)
         @native_view = @renderer.render(@view)
+        hand_row_mounters_the_patcher
       end
 
       # Patches the mounted native views to show *new_view*, and keeps it as
@@ -147,8 +148,25 @@
           # The window keeps its own reference until the new root replaces it.
           retire(previous_root)
         end
+        hand_row_mounters_the_patcher if summary.mounted_view_count > 0
         release_retired_views_later
         summary
+      end
+
+      # Patches *native*, which shows *previous*, to show *view* (a row a
+      # row mounter reuses for another row); returns the view that shows it.
+      def patch_row(previous : View, native : NativeView, view : View) : NativeView
+        patched = patch_or_mount(previous, native, view, PatchSummary.new)
+        retire(native) unless patched.same?(native)
+        release_retired_views_later
+        patched
+      end
+
+      # Lets every row mounter of the screen reuse the views of rows it took
+      # out (newly mounted stacks have none yet).
+      private def hand_row_mounters_the_patcher : Nil
+        patcher = ->patch_row(View, NativeView, View)
+        @native_view.each_row_mounter { |mounter| mounter.row_patcher ||= patcher }
       end
 
       # Releases every native view of the screen.

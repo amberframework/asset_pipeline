@@ -84,6 +84,11 @@
       # does one row).
       IDLE_BUDGET_MS = 4.0
 
+      # The most rows taken out whose views are kept to show rows mounted
+      # later (a mounted row reuses one, patched, instead of new native
+      # views, whose first drawing waits on the window server).
+      SPARE_ROW_LIMIT = 16
+
       # The views of the rows, newest first mounted from.
       getter list_of_views : Array(View)
 
@@ -91,6 +96,9 @@
       # The stack's arranged view for each row: it holds the row's view
       # while the row is mounted, and is the stack's child itself while not.
       @list_of_slots = [] of NativeView
+      # Views of rows taken out, with the row view each last showed, for
+      # rows mounted later to reuse.
+      @list_of_spare_rows = [] of {View, NativeView}
       @observers : Void* = Pointer(Void).null
       @idle_work : Void* = Pointer(Void).null
       # The measured height of the first row, the estimate for rows not yet
@@ -240,6 +248,9 @@
           @idle_work = Pointer(Void).null
           LibVisibleRows.ap_idle_work_stop(idle_work)
         end
+        list_of_spares = @list_of_spare_rows
+        @list_of_spare_rows = [] of {View, NativeView}
+        UI::MainQueue.post { list_of_spares.each { |(_, spare)| spare.teardown! } } unless list_of_spares.empty?
       end
 
       # Mounts at once the rows that meet the visible rect (plus `MARGIN`)
@@ -384,7 +395,7 @@
       private def mount_row(index : Int32) : Nil
         row_view = @list_of_views[index]? || return
         slot = @list_of_slots[index]
-        native = @renderer.render_subtree(row_view)
+        native = reuse_spare_row(row_view) || @renderer.render_subtree(row_view)
         height = LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, LibVisibleRows.ap_view_frame_width(slot.handle.ptr!))
         note_row_height(height) unless @row_height_measured
         replace_child(index, native)
@@ -392,15 +403,32 @@
       end
 
       # Takes row *index* out of its slot, which keeps the row's height; the
-      # row's view is released by a later `UI::MainQueue` drain (a row's own
-      # control may still be on the stack).
+      # row's view is kept to show a row mounted later, or released by a
+      # later `UI::MainQueue` drain (a row's own control may still be on the
+      # stack).
       private def unmount_row(index : Int32) : Nil
         slot = @list_of_slots[index]
         previous = @stack.children[index]
         LibVisibleRows.ap_row_slot_take_row(slot.handle.ptr!)
         replace_child(index, slot)
         @list_of_mounted[index] = false
-        UI::MainQueue.post { previous.teardown! }
+        shown_view = @list_of_views[index]?
+        if shown_view && @row_patcher && @list_of_spare_rows.size < SPARE_ROW_LIMIT
+          @list_of_spare_rows << {shown_view, previous}
+        else
+          UI::MainQueue.post { previous.teardown! }
+        end
+      end
+
+      # A spare row's view patched to show *row_view*, or nil when there is
+      # none (or no patcher yet).
+      private def reuse_spare_row(row_view : View) : NativeView?
+        patcher = @row_patcher
+        return nil unless patcher
+        spare = @list_of_spare_rows.pop?
+        return nil unless spare
+        shown_view, native = spare
+        patcher.call(shown_view, native, row_view)
       end
 
       private def replace_child(index : Int32, child : NativeView) : Nil
