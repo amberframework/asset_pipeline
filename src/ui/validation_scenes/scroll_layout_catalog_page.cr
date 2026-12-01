@@ -96,10 +96,10 @@ module UI
           "39-scroll-snap.html", "effect-39-scroll-snap", "effect_39_scroll_snap",
           "Scroll snap",
           "`UI::ScrollView#snap` makes each child of the content a resting point: `Mandatory` always rests on one, `Proximity` only when the scroll stops near one.",
-          "The browser runs the snap on the web. Natively the settle runs on spring-snappy (418 ms); the deceleration before it is the system's own.",
+          "The browser runs the snap on the web. Natively the settle is an additive spring-snappy spring (response 0.3 s, damping 0.85, settled in about 418 ms) on the render server; the deceleration before it is the system's own.",
           "Natively the settle lands in one step; the web follows the browser's own reduced-motion scrolling.",
           "The web's proximity distance is the browser's choice; natively it is 30 % of the viewport (`UI::SCROLL_SNAP_PROXIMITY_FRACTION`).",
-          "macOS: when a live scroll ends (NSScrollView.didEndLiveScrollNotification), the target from `UI::ScrollSnapTarget` is animated to on the clip view. iOS: scrollViewWillEndDragging sets the target offset, and the system decelerates to it.",
+          "macOS: when a live scroll ends (after any momentum), the scroll position moves at once to the target from `UI::ScrollSnapTarget`, and an additive Core Animation spring on the document view's layer (spring-snappy) carries the content there on the render server; under Reduce Motion it lands in one step. iOS: scrollViewWillEndDragging sets the target offset, and the system decelerates to it.",
           "AdwCarousel for paged (mandatory) snapping; custom snapping animates the GtkAdjustment to the nearest point at the end of a scroll. Until a GTK renderer exists: free scrolling.",
           ""),
         Entry.new(

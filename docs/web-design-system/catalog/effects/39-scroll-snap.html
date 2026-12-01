@@ -567,10 +567,10 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 </div>
 <div>
 <dl class="facts">
-<dt>Timing</dt><dd>The browser runs the snap on the web. Natively the settle runs on spring-snappy (418 ms); the deceleration before it is the system&#39;s own.</dd>
+<dt>Timing</dt><dd>The browser runs the snap on the web. Natively the settle is an additive spring-snappy spring (response 0.3 s, damping 0.85, settled in about 418 ms) on the render server; the deceleration before it is the system&#39;s own.</dd>
 <dt>Reduce Motion</dt><dd>Natively the settle lands in one step; the web follows the browser&#39;s own reduced-motion scrolling.</dd>
 <dt>Web only</dt><dd>The web&#39;s proximity distance is the browser&#39;s choice; natively it is 30 % of the viewport (<code>UI::SCROLL_SNAP_PROXIMITY_FRACTION</code>).</dd>
-<dt>macOS and iOS</dt><dd>macOS: when a live scroll ends (NSScrollView.didEndLiveScrollNotification), the target from <code>UI::ScrollSnapTarget</code> is animated to on the clip view. iOS: scrollViewWillEndDragging sets the target offset, and the system decelerates to it.</dd>
+<dt>macOS and iOS</dt><dd>macOS: when a live scroll ends (after any momentum), the scroll position moves at once to the target from <code>UI::ScrollSnapTarget</code>, and an additive Core Animation spring on the document view&#39;s layer (spring-snappy) carries the content there on the render server; under Reduce Motion it lands in one step. iOS: scrollViewWillEndDragging sets the target offset, and the system decelerates to it.</dd>
 <dt>Linux</dt><dd>AdwCarousel for paged (mandatory) snapping; custom snapping animates the GtkAdjustment to the nearest point at the end of a scroll. Until a GTK renderer exists: free scrolling.</dd>
 </dl>
 <h2 class="gates-pending">Gate numbers</h2>
