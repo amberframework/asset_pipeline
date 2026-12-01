@@ -17,7 +17,7 @@ module WebLatencyProbe
   struct ValueMotionPageResult
     include JSON::Serializable
 
-    getter main_thread : MainThreadCost = MainThreadCost.new(0, -1.0, -1.0, -1)
+    getter main_thread : MainThreadCost = MainThreadCost.unmeasured
     getter long_animation_frames : Int32 = -1
     # Largest gap between a motion's length and its token.
     getter motion_duration_error_ms : Float64 = -1.0
@@ -201,7 +201,7 @@ module WebLatencyProbe
         sleep(120.milliseconds)
       end
       sleep(500.milliseconds)
-      cost = stop_trace
+      cost = stop_trace(refresh_interval_ms)
       long_frames = evaluate_as(Int32, "__valueLane.loaf")
       checks["rapid_steps_show_the_real_value"] = rapid_steps_settle?(plus, minus)
 
@@ -278,7 +278,7 @@ module WebLatencyProbe
       sleep(760.milliseconds)
       late = revert_reading(share)
       sleep(800.milliseconds)
-      cost = stop_trace
+      cost = stop_trace(refresh_interval_ms)
       checks["a_failure_undraws_the_mark"] = late.running? && evaluate_bool(%(document.querySelector(#{share.to_json}).getAttribute("data-ap-state") === "error" && !document.querySelector(#{share.to_json}).checked))
       errors << (late.duration_ms - slow).abs
       # The spec's "done" rule: less than 90 % of the way at 300 ms, so the
@@ -415,7 +415,7 @@ module WebLatencyProbe
         sleep(150.milliseconds)
       end
       sleep(500.milliseconds)
-      cost = stop_trace
+      cost = stop_trace(refresh_interval_ms)
       long_frames = evaluate_as(Int32, "__valueLane.loaf")
       checks["rapid_toggles_show_the_real_prices"] = rolls_show_their_text?("[data-ap-effect=digit-roll]")
 
