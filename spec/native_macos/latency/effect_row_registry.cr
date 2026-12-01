@@ -138,14 +138,17 @@ module TapLatencyProbe
                    @taps_added_view : Bool = false, @click_fractions : Tuple(Float64, Float64) = {0.5, 0.5},
                    @toggle_style : UI::ToggleStyle? = nil,
                    @view_driver : Proc(Void*, Int32, Int32)? = nil,
-                   @tap_interval_ms : Int32? = nil)
+                   @tap_interval_ms : Int32? = nil,
+                   @reverting_view_builder : Proc(UI::View)? = nil)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
       end
       unless SLUG_PATTERN.matches?(@slug)
         raise ArgumentError.new("effect row slug must be snake_case, for example \"rotating_glow_border\", got #{@slug.inspect}")
       end
-      if @scenario.revert? && !@target.toggle?
+      # C6c row 62: a reverting view (`add_reverting_view`) is the tapped
+      # control of the revert scenario in place of the switch.
+      if @scenario.revert? && !@target.toggle? && @reverting_view_builder.nil?
         raise ArgumentError.new("#{row_name}: the revert scenario taps a switch, so the effect goes on: :toggle")
       end
       if @reacts_to_hover && !on_tapped_control?
@@ -167,6 +170,8 @@ module TapLatencyProbe
     # its effects receive. A switch style carries no effect, so its row
     # reads none.
     def on_tapped_control? : Bool
+      # C6c row 62: a reverting view carries no effect.
+      return false if @reverting_view_builder
       return false if toggle_style && @effect_builder.nil?
       scenario.revert? ? target.toggle? : target.button?
     end
@@ -200,6 +205,14 @@ module TapLatencyProbe
     # The view this row adds to each row of the screen, or nil.
     def added_view : UI::View?
       if builder = @view_builder
+        builder.call
+      end
+    end
+
+    # C6c row 62: the control the revert scenario taps in place of the
+    # failing switch (`add_reverting_view`), or nil.
+    def reverting_view : UI::View?
+      if builder = @reverting_view_builder
         builder.call
       end
     end
@@ -315,6 +328,17 @@ module TapLatencyProbe
     def self.add_switch_style(number : Int32, slug : String, style : UI::ToggleStyle, *,
                               scenario : EffectRow::Scenario = :revert) : EffectRow
       register(EffectRow.new(number, slug, :toggle, :state, scenario, false, false, toggle_style: style))
+    end
+
+    # C6c row 62: registers a value control whose action fails, tapped in
+    # place of the failing switch of `toggle_failure`, so the row runs that
+    # row's revert gates on it (the error mark, the revert's first move, its
+    # settling, its minimum motion, the missing taps). The view's action
+    # must fail and mark its work (`TapLatencyProbe::SaveAfterDelay`), and
+    # the probe's helper must find it as it finds a switch.
+    def self.add_reverting_view(number : Int32, slug : String, &builder : -> UI::View) : EffectRow
+      register(EffectRow.new(number, slug, :added_view, :state, :revert, false, false,
+        reverting_view_builder: builder))
     end
 
     def self.list_of_rows : Array(EffectRow)

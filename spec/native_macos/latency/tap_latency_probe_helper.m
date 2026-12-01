@@ -298,6 +298,8 @@ static double knob_center(void) {
   // render of the view's layers shows at its end point at once: read where
   // the thumb's presentation layer is instead, in pixels from the leading edge.
   CALayer *thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-switch.thumb");
+  // C6c row 62: the expressive slider's handle, read the same way.
+  if (!thumb) thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-slider.handle");
   if (thumb) {
     CALayer *shown = [thumb presentationLayer] ?: thumb;
     CALayer *host = [[g_revert_switch layer] presentationLayer] ?: [g_revert_switch layer];
@@ -500,6 +502,9 @@ static NSView *first_switch(NSView *view) {
   if ([view isKindOfClass:[NSSwitch class]]) return view;
   // The expressive switch style draws its own switch (an NSControl).
   if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSwitch"]) return view;
+  // C6c row 62: the expressive slider (its handle is the knob the revert
+  // watch reads; its well, the slider view, shows the error color).
+  if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSlider"]) return view;
   for (NSView *subview in [view subviews]) {
     NSView *found = first_switch(subview);
     if (found) return found;

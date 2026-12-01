@@ -261,7 +261,11 @@ module TapLatencyProbe
 
   def self.build_screen : UI::View
     root = UI::VStack.new(spacing: 6.0)
-    if SETTINGS.reverts_a_toggle?
+    if SETTINGS.reverts_a_toggle? && (reverting = effect_row.try(&.reverting_view))
+      # C6c row 62: a reverting view (the expressive slider) is tapped in
+      # place of the switch; its action fails after 600 ms and it springs back.
+      root << reverting
+    elsif SETTINGS.reverts_a_toggle?
       # The switch shows its new value at once; the save fails after 600 ms
       # (after the knob's slide ends) and the toggle slides back.
       root << with_row_effect(UI::Toggle.new("Sync", false,
