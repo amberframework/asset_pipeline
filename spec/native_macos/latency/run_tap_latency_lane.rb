@@ -289,7 +289,8 @@ end
     allowed = result[:ceiling] || result[:limit]
     return false if allowed.nil? || result[:measured].nil?
     if gate.end_with?("_percent")
-      taps = summary["taps"].to_i
+      # The press share leaves out taps that waited out a process pause.
+      taps = (gate.start_with?("pressed_") ? summary.fetch("press_taps", summary["taps"]) : summary["taps"]).to_i
       return false if taps < 2
       (result[:measured] + 100.0 / taps).round(1) >= allowed
     elsif gate.end_with?("_missing_taps") || gate == "stall_count" || gate == "process_pause_count" || gate == "taps_in_process_pause"
@@ -484,11 +485,14 @@ end
       stall_text += " (+#{pauses} process pause#{pauses == 1 ? "" : "s"}: #{summary["process_pause_ms"].join(", ")} ms)" if pauses > 0
       paused_taps = summary.fetch("taps_in_process_pause", 0)
       stall_text += " (#{paused_taps} tap#{paused_taps == 1 ? "" : "s"} in a pause)" if paused_taps > 0
+      press_taps = summary.fetch("press_taps", taps)
+      in_pause = taps - press_taps
+      press_note = in_pause > 0 ? " (+#{in_pause} in a pause)" : ""
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
       cells = [
         "#{name}: #{row["description"]} (#{taps})", triple(summary["input_queue_ms"]), triple(summary["press_pixels_from_post_ms"]),
-        "#{summary["pressed_within_16ms_taps"]} of #{taps}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{taps}",
+        "#{summary["pressed_within_16ms_taps"]} of #{press_taps}#{press_note}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{press_taps}#{press_note}",
         summary["pressed_missing_taps"], triple(summary["press_pixels_from_dispatch_ms"]), triple(summary["action_start_after_up_ms"]),
         format_value(summary["action_start_from_dispatch_p95_ms"]) + " (p95)", triple(summary["first_change_after_up_ms"]),
         triple(summary["final_view_after_up_ms"]), stall_text, gc_text, format_value(summary["refresh_interval_ms"]), format_value(summary["dropped_frames"]),

@@ -60,14 +60,17 @@
 #                                      row runs on m4-mini-01 since #48
 #                                      (2026-11-29 to 12-01), 31 had one and
 #                                      one had four, so at most 1 per row
-#   taps_in_process_pause              taps whose press window (click post to
-#                                      the pressed look, or to the mouse-up's
-#                                      dispatch when none showed) overlaps a
-#                                      process pause. They wait out the Mac,
-#                                      so the pressed and input-queue gates
-#                                      above leave them out (pressed_missing_taps
-#                                      still counts every tap); at most 1 per
-#                                      row, as for the pauses
+#   taps_in_process_pause              taps that waited out a process pause:
+#                                      the press window (click post to the
+#                                      pressed look, or to the mouse-up's
+#                                      dispatch when none showed) or the
+#                                      action window (mouse-up post to the
+#                                      action) overlaps one, and what is left
+#                                      after it fits in 16 ms. The pressed and
+#                                      input-queue gates, or the action-start
+#                                      gates, leave them out
+#                                      (pressed_missing_taps still counts every
+#                                      tap); at most 1 per row, as for the pauses
 #   collection_pause_p95_ms            p95 garbage-collection pause; Boehm stops
 #                                      the world, so this is a main-thread pause
 #   unsettled_cycles                   rows with `settle: true` (probe_flag:

@@ -370,6 +370,58 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 0, summary["pressed_missing_taps"]
   end
 
+  # The tap in the pause, with its pressed-look mark moved to *pixels_ms*
+  # after the click post, or dropped (nil).
+  def rows_with_the_paused_press_at(pixels_ms)
+    rows = rows_with_a_tap_in_a_pause.reject { |kind, time, _| kind == ANALYSIS::PRESS_PIXELS && time == 1_385 * MS }
+    pixels_ms ? rows + [[ANALYSIS::PRESS_PIXELS, (1_300 + pixels_ms) * MS, 0]] : rows
+  end
+
+  def test_a_press_slower_than_the_pause_explains_stays_in_the_press_gates
+    # Pressed at 120 ms (past mouse-up, as a switch's can be): 40 ms of it lie
+    # outside the 80 ms pause, so the app was slow too.
+    summary = analyze(rows_with_the_paused_press_at(120))
+    assert_equal 0, summary["taps_in_process_pause"]
+    assert_equal 66.7, summary["pressed_within_16ms_percent"]
+    assert_equal 120.0, summary["pressed_p95_ms"]
+  end
+
+  def test_a_press_that_misses_one_frame_only_by_the_pause_leaves_the_press_gates
+    # 96 ms, of which 80 in the pause: 16 ms of it is the app's.
+    summary = analyze(rows_with_the_paused_press_at(96))
+    assert_equal 1, summary["taps_in_process_pause"]
+    assert_equal 100.0, summary["pressed_within_16ms_percent"]
+  end
+
+  def test_a_tap_in_a_pause_with_no_pressed_look_still_counts_as_missing
+    summary = analyze(rows_with_the_paused_press_at(nil))
+    assert_equal 1, summary["pressed_missing_taps"]
+    assert_equal 1, summary["taps_in_process_pause"]
+    assert_equal 2.0, summary["input_queue_p50_ms"]
+  end
+
+  def test_a_pause_that_ends_at_the_click_post_leaves_the_tap_in
+    pause = [[ANALYSIS::ITER_START, 1_220 * MS, 0], [ANALYSIS::ITER_END, 1_300 * MS, 0]]
+    rows = build_rows(2, extra_rows: pause).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_220 * MS && time < 1_300 * MS }
+    summary = analyze(rows)
+    assert_equal 1, summary["process_pause_count"]
+    assert_equal 0, summary["taps_in_process_pause"]
+  end
+
+  def test_a_mouse_up_in_a_pause_leaves_the_action_start_gates
+    # The second tap's mouse-up (posted at 1400 ms) waits out an 80 ms pause
+    # (1401 to 1481 ms); it is dispatched at 1482 and the action starts at 1483.
+    rows = build_rows(3).reject { |kind, time, _| time >= 1_400 * MS && time < 1_600 * MS && [ANALYSIS::MOUSE_UP_DISPATCHED, ANALYSIS::ACTION_START, ANALYSIS::ACTION_END, ANALYSIS::VSYNC].include?(kind) }
+    rows += (6..18).map { |tick| [ANALYSIS::VSYNC, 1_300 * MS + tick * 16 * MS, 0] }.reject { |_kind, time, _| time > 1_401 * MS && time < 1_481 * MS }
+    rows += [[ANALYSIS::VSYNC, 1_482 * MS, 0], [ANALYSIS::ITER_START, 1_401 * MS, 0], [ANALYSIS::ITER_END, 1_481 * MS, 0],
+             [ANALYSIS::MOUSE_UP_DISPATCHED, 1_482 * MS, 0], [ANALYSIS::ACTION_START, 1_483 * MS, 1], [ANALYSIS::ACTION_END, 1_484 * MS, 2]]
+    summary = analyze(rows)
+    assert_equal 1, summary["process_pause_count"]
+    assert_equal 1, summary["taps_in_process_pause"]
+    assert_equal 3, summary["press_taps"]
+    assert_equal [3.0, 3.0], summary["gate_samples"]["action_start_p95_ms"]
+  end
+
   def test_a_process_pause_outside_every_press_window_leaves_the_taps_in
     # The same 80 ms pause, between the first tap's mouse-up and the second
     # click: no press waited on it.
@@ -706,6 +758,14 @@ class TapLatencyPardonTest < Minitest::Test
     assert_equal ["r"], lane.reruns
     statuses, = judge(summary("taps_in_process_pause" => 3), summary("taps_in_process_pause" => 0))
     assert_equal "FAIL", statuses["taps_in_process_pause"]
+  end
+
+  def test_one_late_press_beside_a_tap_in_a_pause_is_still_one_event_in_a_short_row
+    # A 10-tap row with one tap in a pause: 8 of the 9 counted presses made it.
+    lane = lane(summary)
+    result = { gate: "pressed_within_16ms_percent", limit: 100.0, measured: 88.9 }
+    assert lane.send(:single_event_miss?, result, summary("taps" => 10, "press_taps" => 9))
+    refute lane.send(:single_event_miss?, result.merge(measured: 77.8), summary("taps" => 10, "press_taps" => 9))
   end
 
   def test_one_stall_that_repeats_fails
