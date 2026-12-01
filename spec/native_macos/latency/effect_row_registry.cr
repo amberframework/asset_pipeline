@@ -137,7 +137,8 @@ module TapLatencyProbe
                    @effect_builder : Proc(UI::Effect)? = nil, @view_builder : Proc(UI::View)? = nil,
                    @taps_added_view : Bool = false, @click_fractions : Tuple(Float64, Float64) = {0.5, 0.5},
                    @toggle_style : UI::ToggleStyle? = nil,
-                   @view_driver : Proc(Void*, Int32, Int32)? = nil)
+                   @view_driver : Proc(Void*, Int32, Int32)? = nil,
+                   @tap_interval_ms : Int32? = nil)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
       end
@@ -224,10 +225,16 @@ module TapLatencyProbe
       status.drove?
     end
 
+    # C6c row 62: a row whose taps must come further apart than the lane's
+    # 300 ms (each tap starts an action that fails and reverts), or nil for
+    # the lane's own interval.
+    getter tap_interval_ms : Int32?
+
     # What the lane runner reads for this row.
     def to_listing : Listing
       Listing.new(row_name, slug, target.to_s.underscore, motion.to_s.underscore, PROBE_SCENARIOS[scenario],
-        base_row_name, used_in_lists?, reacts_to_hover?, on_tapped_control?, taps_added_view?, drives_added_view?)
+        base_row_name, used_in_lists?, reacts_to_hover?, on_tapped_control?, taps_added_view?, drives_added_view?,
+        tap_interval_ms)
     end
 
     # One row as `PROBE_LIST_EFFECT_ROWS=1` prints it.
@@ -245,9 +252,11 @@ module TapLatencyProbe
       getter on_tapped_control : Bool
       getter taps_added_view : Bool
       getter drives_added_view : Bool
+      # C6c row 62: the row's own tap interval, or nil.
+      getter tap_interval_ms : Int32?
 
       def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover,
-                     @on_tapped_control, @taps_added_view, @drives_added_view)
+                     @on_tapped_control, @taps_added_view, @drives_added_view, @tap_interval_ms = nil)
       end
     end
   end
@@ -289,12 +298,15 @@ module TapLatencyProbe
     # probe taps, at *click_at* (fractions of its width, odd and even taps).
     # With *drive*, each tap also acts on the first row's mounted view:
     # *drive* gets the native view and the tap number and returns the status
-    # of the entry point it calls (`EffectRow::DriveStatus`).
+    # of the entry point it calls (`EffectRow::DriveStatus`). *interval_ms*
+    # (C6c row 62) spaces the taps further apart than the lane's 300 ms, for
+    # a drive that starts an action each tap must wait out.
     def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion, lists : Bool = false,
                       taps : Bool = false, click_at : Tuple(Float64, Float64) = {0.5, 0.5},
-                      drive : Proc(Void*, Int32, Int32)? = nil, &builder : -> UI::View) : EffectRow
+                      drive : Proc(Void*, Int32, Int32)? = nil, interval_ms : Int32? = nil,
+                      &builder : -> UI::View) : EffectRow
       register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false, view_builder: builder,
-        taps_added_view: taps, click_fractions: click_at, view_driver: drive))
+        taps_added_view: taps, click_fractions: click_at, view_driver: drive, tap_interval_ms: interval_ms))
     end
 
     # Registers a switch style: every toggle of the screen takes *style*,

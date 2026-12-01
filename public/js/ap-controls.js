@@ -192,6 +192,8 @@ function writeValue(el, value) {
   } else if ("value" in el) {
     el.value = value;
   }
+  // C6c row 62: an expressive slider redraws at the value written back.
+  if (el.matches?.(EXPRESSIVE_SLIDER_INPUT)) showSliderValue(el);
 }
 
 function initialValue(el) {
@@ -460,6 +462,31 @@ document.addEventListener("keydown", onInteractionStart, true);
 document.addEventListener("click", onClick, true);
 document.addEventListener("change", onChange);
 document.addEventListener("input", onInput);
+
+// ---------------------------------------------------------------------------
+// C6c row 62: expressive slider
+// ---------------------------------------------------------------------------
+//
+// The expressive slider draws its tracks and handle from one custom property
+// on its wrapper, `--ap-slider-value` (a percentage). The range input laid
+// over them copies its value there on every `input` event (the drag follows
+// the pointer one to one) and whenever the lifecycle writes a value back
+// (`writeValue`: the revert after a failure, or a change dropped while
+// busy). CSS picks each move's curve: none while dragging, spring-smooth for
+// the revert in the error state.
+
+const EXPRESSIVE_SLIDER_INPUT = "[data-ap-slider-style] > input[type=\"range\"]";
+
+function showSliderValue(input) {
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const fraction = max > min ? Math.min(Math.max((Number(input.value) - min) / (max - min), 0), 1) : 0;
+  input.parentElement.style.setProperty("--ap-slider-value", `${Number((fraction * 100).toFixed(3))}%`);
+}
+
+document.addEventListener("input", (event) => {
+  if (event.target instanceof HTMLInputElement && event.target.matches(EXPRESSIVE_SLIDER_INPUT)) showSliderValue(event.target);
+});
 
 // ---------------------------------------------------------------------------
 // The effect registry

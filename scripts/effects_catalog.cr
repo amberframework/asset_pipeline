@@ -11,6 +11,8 @@ require "html"
 require "json"
 require "../src/ui"
 require "./effects_catalog/control_shapes"
+# C6c row 62: expressive slider
+require "./effects_catalog/expressive_slider"
 
 module EffectsCatalog
   OUTPUT_DIRECTORY = File.expand_path("../docs/web-design-system/catalog/effects", __DIR__)
@@ -216,7 +218,9 @@ module EffectsCatalog
         effect: UI::Effects::FlowingGradient.new,
         web_only: "None.",
         modern_replacement: nil),
-    ] + list_of_control_shape_entries).sort_by(&.slug)
+    ] + list_of_control_shape_entries +
+      # C6c row 62: expressive slider
+      list_of_expressive_slider_entries).sort_by(&.slug)
   end
 
   STYLE = <<-CSS
