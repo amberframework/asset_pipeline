@@ -10,7 +10,11 @@
 //              color at the bottom, with the corner radius
 //   highlight  a 1 pt line of light along the top edge, inside the fill
 //   shade      a 2 pt shade along the bottom edge, inside the fill
-//   inset      the pressed look: an inner shadow along the top edge
+//   inset      the pressed look: an inner shadow along the top edge, a ring
+//              just outside the fill whose shadow is pre-rendered into one
+//              image (`insetShadow`, cached per size, corner radius and
+//              scale), so the pressed frame composites an image instead of
+//              blurring a shadow
 //
 // When the control hands over its surface (`APSKEffectSurfaceHost`, the
 // AppKit button), the effect draws the fill and the control draws only its
@@ -70,6 +74,8 @@ public final class APSKLitButton: APSKEffect {
     public let highlight = CALayer()
     public let shade = CALayer()
     public let inset = CAShapeLayer()
+    /// The inset's inner shadow, pre-rendered (`APSKLitButton.insetShadowImage`).
+    public let insetShadow = CALayer()
 
     public private(set) weak var hostLayer: CALayer?
     /// Whether the control handed its surface to the effect.
@@ -78,6 +84,7 @@ public final class APSKLitButton: APSKEffect {
     public private(set) var isPressed = false
 
     private var observation: NSKeyValueObservation?
+    private var scaleObservation: NSKeyValueObservation?
     private weak var surfaceHost: APSKEffectSurfaceHost?
     private var hostClippedBefore = false
 
@@ -89,7 +96,7 @@ public final class APSKLitButton: APSKEffect {
         self.color = color
         self.cornerRadius = cornerRadius
         self.timing = timing
-        for layer in [surface, glow, contact, fill, highlight, shade, inset] {
+        for layer in [surface, glow, contact, fill, highlight, shade, inset, insetShadow] {
             APSKEffectLayers.disableImplicitAnimations(on: layer)
             layer.actions?["opacity"] = NSNull()
             layer.actions?["transform"] = NSNull()
@@ -104,6 +111,7 @@ public final class APSKLitButton: APSKEffect {
         hostClippedBefore = APSKPulseRing.clipsContent(of: layer)
         APSKPulseRing.setClipsContent(false, of: layer)
         let fillColor = color ?? Self.accentColor()
+        resolveColors(fillColor)
 
         glow.shadowColor = fillColor
         glow.shadowOpacity = 0.6
@@ -122,10 +130,11 @@ public final class APSKLitButton: APSKEffect {
             shade.backgroundColor = CGColor(gray: 0, alpha: 0.2)
             inset.fillColor = CGColor(gray: 0, alpha: 1)
             inset.fillRule = .evenOdd
-            inset.shadowColor = CGColor(gray: 0, alpha: 1)
-            inset.shadowOpacity = 0.27
-            inset.shadowRadius = 2
             inset.opacity = 0
+            // The ring and its shadow fade as one, as the single shadowed
+            // layer they replace did.
+            inset.allowsGroupOpacity = true
+            inset.addSublayer(insetShadow)
             fill.addSublayer(highlight)
             fill.addSublayer(shade)
             fill.addSublayer(inset)
@@ -136,6 +145,8 @@ public final class APSKLitButton: APSKEffect {
         // Under the control's own content: the title draws over the fill.
         layer.insertSublayer(surface, at: 0)
         observation = layer.observe(\.bounds, options: [.new]) { [weak self] _, _ in self?.layout() }
+        // A move to a display with another backing scale re-renders the shadow.
+        scaleObservation = layer.observe(\.contentsScale, options: [.new]) { [weak self] _, _ in self?.layout() }
         layout()
         showRestLook()
         if isPressed { showPressedLook() }
@@ -144,9 +155,11 @@ public final class APSKLitButton: APSKEffect {
     public func detach() {
         observation?.invalidate()
         observation = nil
+        scaleObservation?.invalidate()
+        scaleObservation = nil
         surface.removeAllAnimations()
         surface.removeFromSuperlayer()
-        for layer in [glow, contact, fill, highlight, shade, inset] {
+        for layer in [glow, contact, fill, highlight, shade, inset, insetShadow] {
             layer.removeAllAnimations()
             layer.removeFromSuperlayer()
         }
@@ -195,22 +208,29 @@ public final class APSKLitButton: APSKEffect {
             highlight.frame = CGRect(x: 0, y: yDown ? 0 : local.height - 1, width: local.width, height: 1)
             shade.frame = CGRect(x: 0, y: yDown ? local.height - 2 : 0, width: local.width, height: 2)
             // The inner shadow: a ring just outside the surface (clipped
-            // away by the fill) casts its shadow inward, 2 pt down.
+            // away by the fill) casts its shadow inward, 2 pt down on screen.
+            // The ring stays a shape (its edge shows through the fill's
+            // rounded edge); its shadow is the cached image above it.
             inset.frame = local
-            let ring = CGMutablePath()
-            ring.addRect(local.insetBy(dx: -20, dy: -20))
-            ring.addPath(CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            inset.path = ring
-            inset.shadowOffset = CGSize(width: 0, height: 2 * down)
+            inset.path = Self.insetRing(in: local, radius: radius)
+            let scale = max(layer.contentsScale, 1)
+            insetShadow.frame = local
+            insetShadow.contentsScale = scale
+            insetShadow.contents = Self.insetShadowImage(size: local.size, radius: radius, scale: scale)
         }
         CATransaction.commit()
     }
 
     // MARK: - Looks
 
-    private var restColors: [CGColor] {
-        let base = color ?? Self.accentColor()
-        return [Self.lighter(base, by: 0.18), base]
+    /// The fill gradient at rest, top to bottom, and pressed (the same two
+    /// colors swapped). Worked out at attach, so a press only assigns them.
+    private var restColors: [CGColor] = []
+    private var pressedColors: [CGColor] = []
+
+    private func resolveColors(_ base: CGColor) {
+        restColors = [Self.lighter(base, by: 0.18), base]
+        pressedColors = Array(restColors.reversed())
     }
 
     private func showRestLook() {
@@ -233,7 +253,7 @@ public final class APSKLitButton: APSKEffect {
         highlight.opacity = 0
         shade.opacity = 0
         inset.opacity = 1
-        fill.colors = Array(restColors.reversed())
+        fill.colors = pressedColors
         CATransaction.commit()
     }
 
@@ -251,7 +271,6 @@ public final class APSKLitButton: APSKEffect {
         let reduced = APSKEffectEnvironment.isReduceMotionOn
         let duration = reduced ? timing.reducedMotionSeconds : timing.releaseFadeSeconds
         let curve = reduced ? CAMediaTimingFunction(name: .linear) : timing.releaseFadeCurve
-        let pressedColors = Array(restColors.reversed())
         for (each, from) in [(glow, Float(0)), (contact, 0), (highlight, 0), (shade, 0), (inset, 1)] {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = each.presentation()?.opacity ?? from
@@ -287,6 +306,71 @@ public final class APSKLitButton: APSKEffect {
         surface.add(animation, forKey: Self.sinkKey)
         CATransaction.commit()
     }
+
+// MARK: - Pre-rendered inner shadow
+
+/// The inner shadow's look: black at 27 %, a 2 pt blur radius, 2 pt down.
+static let insetShadowOpacity: CGFloat = 0.27
+static let insetShadowRadius: CGFloat = 2
+static let insetShadowDrop: CGFloat = 2
+
+/// The ring whose shadow is the inner shadow: a rectangle 20 pt past the
+/// surface with the rounded surface cut out (even-odd).
+static func insetRing(in local: CGRect, radius: CGFloat) -> CGPath {
+    let ring = CGMutablePath()
+    ring.addRect(local.insetBy(dx: -20, dy: -20))
+    ring.addPath(CGPath(roundedRect: local, cornerWidth: radius, cornerHeight: radius, transform: nil))
+    return ring
+}
+
+struct InsetShadowKey: Hashable {
+    let width: CGFloat
+    let height: CGFloat
+    let radius: CGFloat
+    let scale: CGFloat
+}
+
+/// Rendered inner shadows, per size, corner radius and backing scale (the
+/// color is always black). Main thread only.
+static var insetShadowCache: [InsetShadowKey: CGImage] = [:]
+
+/// The inner shadow alone (not the ring that casts it) for a surface of
+/// `size` with `radius` corners, at `scale` pixels per point. The image
+/// reads top row first as seen on screen, which is how a layer shows its
+/// contents whether or not its coordinates are flipped, so one image
+/// serves both.
+///
+/// Core Graphics takes a blur in pixels where Core Animation takes a
+/// shadow radius in points: a layer shadow of radius r draws as a Core
+/// Graphics shadow of blur 2 r x scale, offset in pixels. The pixel test
+/// (`LitButtonShadowPixelTests`) holds the two to one level per channel.
+static func insetShadowImage(size: CGSize, radius: CGFloat, scale: CGFloat) -> CGImage? {
+    let key = InsetShadowKey(width: size.width, height: size.height, radius: radius, scale: scale)
+    if let known = insetShadowCache[key] { return known }
+    let width = Int((size.width * scale).rounded(.up))
+    let height = Int((size.height * scale).rounded(.up))
+    guard width > 0, height > 0,
+          let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    else { return nil }
+    context.scaleBy(x: scale, y: scale)
+    // Draw the ring far off the canvas and move only its shadow back:
+    // the image holds the shadow, the ring layer draws the ring. The
+    // context is y-up, so "down on screen" is -y.
+    let away: CGFloat = 10_000
+    context.setShadow(offset: CGSize(width: 0, height: (-insetShadowDrop - away) * scale),
+                      blur: 2 * insetShadowRadius * scale,
+                      color: CGColor(gray: 0, alpha: insetShadowOpacity))
+    context.translateBy(x: 0, y: away)
+    context.addPath(insetRing(in: CGRect(origin: .zero, size: size), radius: radius))
+    context.setFillColor(CGColor(gray: 0, alpha: 1))
+    context.fillPath(using: .evenOdd)
+    guard let image = context.makeImage() else { return nil }
+    if insetShadowCache.count >= 64 { insetShadowCache.removeAll() }
+    insetShadowCache[key] = image
+    return image
+}
 
     /// `color` mixed toward white by `amount` (0 to 1), in its own color
     /// space's components when it has three or four.

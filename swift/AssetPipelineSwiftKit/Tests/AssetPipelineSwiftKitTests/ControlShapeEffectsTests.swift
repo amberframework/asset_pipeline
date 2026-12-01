@@ -189,6 +189,22 @@ final class ControlShapeEffectsTests: XCTestCase {
         XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.0001)
     }
 
+    func testPressedGradientIsTheRestGradientSwapped() {
+        let layer = CALayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: 120, height: 32)
+        let base = CGColor(srgbRed: 0.36, green: 0.36, blue: 0.94, alpha: 1)
+        let lit = APSKLitButton(color: base, cornerRadius: 10, timing: litTiming())
+        lit.attach(to: layer)
+        let rest = lit.fill.colors as? [CGColor] ?? []
+        XCTAssertEqual(rest.count, 2)
+        XCTAssertEqual(rest.last, base, "the bottom of the fill is the button's color")
+        lit.apply(state: .pressed)
+        XCTAssertEqual(lit.fill.colors as? [CGColor] ?? [], Array(rest.reversed()))
+        lit.apply(state: .rest)
+        XCTAssertEqual(lit.fill.colors as? [CGColor] ?? [], rest)
+        lit.detach()
+    }
+
     func testLighterTintMixesTowardWhite() {
         let lighter = APSKLitButton.lighter(CGColor(srgbRed: 0, green: 0.5, blue: 1, alpha: 1), by: 0.5)
         let components = lighter.components ?? []
