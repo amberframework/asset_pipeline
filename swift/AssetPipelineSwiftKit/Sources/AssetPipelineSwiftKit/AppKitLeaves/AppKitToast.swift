@@ -245,6 +245,11 @@ final class APSKAppKitToastView: NSView {
     /// One frame: a press this recent may still wait in the event queue, so
     /// a collapse now could share its run-loop turn.
     static let quietInputAge: TimeInterval = 1.0 / 60
+    /// A wait shorter than this runs now: it is below the main queue's
+    /// timer precision, and a clock sum can leave a rounding step of a
+    /// frame that would otherwise re-arm without end on a clock that stands
+    /// still.
+    static let shortestWait: TimeInterval = 0.001
     /// Set by tests: replaces the seconds since the last click or key press
     /// (`lastInputAge()`, both sources).
     var lastInputAgeOverride: (() -> TimeInterval)?
@@ -393,7 +398,7 @@ final class APSKAppKitToastView: NSView {
               let stack = superview as? NSStackView, stack.arrangedSubviews.contains(self) else { return }
         let age = window == nil ? .infinity : lastInputAge()
         let wait = min(Self.quietInputAge - age, collapseDeadline - clock())
-        guard wait > 0 else {
+        guard wait >= Self.shortestWait else {
             collapseSlot(in: stack)
             return
         }
