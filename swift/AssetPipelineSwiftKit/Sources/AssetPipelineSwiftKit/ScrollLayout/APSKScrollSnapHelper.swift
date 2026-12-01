@@ -7,8 +7,10 @@
 // the helper reads the content stack's children's frames (placeholder rows
 // of a visible-rows list included), picks the target and moves there: the
 // scroll position lands at once, and an additive `spring-snappy` spring on
-// the document view's layer carries the content from where it was, run by
-// Core Animation. Under Reduce Motion it lands in one step.
+// the document view's layer translation carries the content from where it
+// was, run by the render server. A press during the settle removes the
+// spring before the press is handled. Under Reduce Motion it lands in one
+// step.
 //
 // iOS: `scrollViewWillEndDragging(_:withVelocity:targetContentOffset:)`
 // replaces the target with the snapped one; the system deceleration
@@ -55,6 +57,9 @@ public final class APSKScrollSnapHelper: NSObject {
         #if canImport(UIKit)
         APSKScrollDelegateHub.hub(for: scrollView).snapHelper = helper
         #elseif canImport(AppKit)
+        // The document is layer-backed from mount, so a settle never
+        // converts it on the main thread.
+        scrollView.documentView?.wantsLayer = true
         helper.token = NotificationCenter.default.addObserver(
             forName: NSScrollView.didEndLiveScrollNotification, object: scrollView, queue: nil
         ) { [weak helper] _ in helper?.settle() }
@@ -92,6 +97,7 @@ public final class APSKScrollSnapHelper: NSObject {
     #elseif canImport(AppKit)
     deinit {
         if let token { NotificationCenter.default.removeObserver(token) }
+        if let pressMonitor { NSEvent.removeMonitor(pressMonitor) }
     }
 
     /// Moves the scroll view to its snap target after a live scroll ended.
@@ -110,23 +116,51 @@ public final class APSKScrollSnapHelper: NSObject {
     }
 
     /// The content was *distance* points short of the target along the axis:
-    /// an additive spring on the document layer starts it there and lets it
-    /// settle at zero displacement. Core Animation runs it; the main thread
-    /// does no per-frame work.
+    /// an additive `spring-snappy` spring on the document layer's translation
+    /// starts it there and carries it to zero displacement. The render server
+    /// runs it; the main thread does no per-frame work.
     private func springContent(of scrollView: NSScrollView, from distance: Double) {
         guard let document = scrollView.documentView else { return }
-        document.wantsLayer = true
+        if document.layer == nil { document.wantsLayer = true }
         guard let layer = document.layer else { return }
-        let spring = AssetPipelineMotion.springSnappy.makeAnimation(keyPath: "position")
-        spring.isAdditive = true
         let flips = scrollView.contentView.isFlipped
         // Right to left, a larger offset moves the content toward the right.
         let sideways = APSKScrollGeometry.isRightToLeft(scrollView, isHorizontal: isHorizontal) ? -distance : distance
-        let displacement = isHorizontal ? CGPoint(x: sideways, y: 0)
-                                        : CGPoint(x: 0, y: flips ? distance : -distance)
-        spring.fromValue = NSValue(point: displacement)
-        spring.toValue = NSValue(point: .zero)
-        layer.add(spring, forKey: "apsk.scrollSnap")
+        let spring = AssetPipelineMotion.springSnappy.makeAnimation(
+            keyPath: isHorizontal ? "transform.translation.x" : "transform.translation.y")
+        spring.isAdditive = true
+        spring.fromValue = NSNumber(value: isHorizontal ? sideways : (flips ? distance : -distance))
+        spring.toValue = NSNumber(value: 0)
+        layer.add(spring, forKey: APSKScrollSnapHelper.settleKey)
+        stopSettleOnNextPress(of: layer, until: spring.duration)
+    }
+    
+    static let settleKey = "apsk.scrollSnap"
+    private var pressMonitor: Any?
+    private var settleEndsAt: CFTimeInterval = 0
+    
+    /// A press while the settle runs ends it first: the content is already at
+    /// its target, so removing the spring is one cheap layer change, and the
+    /// press draws its pressed state with nothing else in flight. The monitor
+    /// leaves once the spring has finished.
+    private func stopSettleOnNextPress(of layer: CALayer, until duration: CFTimeInterval) {
+        if pressMonitor == nil {
+            pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self, weak layer] event in
+                layer?.removeAnimation(forKey: APSKScrollSnapHelper.settleKey)
+                self?.removePressMonitor()
+                return event
+            }
+        }
+        settleEndsAt = CACurrentMediaTime() + duration
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, CACurrentMediaTime() >= self.settleEndsAt else { return }
+            self.removePressMonitor()
+        }
+    }
+    
+    private func removePressMonitor() {
+        if let pressMonitor { NSEvent.removeMonitor(pressMonitor) }
+        pressMonitor = nil
     }
     #endif
 }
