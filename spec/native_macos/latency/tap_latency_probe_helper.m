@@ -140,6 +140,11 @@ static long g_rest_ink = 0;
 // falling under BUSY_COVERAGE_FRACTION; a bezel that keeps its shape never
 // does, so the other rows read busy from the label ink alone.
 static long g_rest_coverage = 0;
+// Off unless the row turns it on (probe_watch_busy_coverage): only rows whose
+// effect closes the control's shape for busy read it; every other row reads
+// busy from the label ink alone.
+static int g_busy_coverage = 0;
+void probe_watch_busy_coverage(int on) { g_busy_coverage = on; }
 #define BUSY_COVERAGE_FRACTION 0.6
 #define COVERAGE_CONTRAST 12
 static int g_background_luma = -1;
@@ -445,7 +450,7 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       long ink = label_ink(g_target);
       if (g_rest_ink > 0 && ink < (long)(g_rest_ink * BUSY_INK_FRACTION)) {
         probe_mark(K_BUSY_PIXELS, ink); g_busy_watch = 0;
-      } else if (g_rest_coverage > 0) {
+      } else if (g_busy_coverage && g_rest_coverage > 0) {
         // C6c row 79: a busy look that closes the control's shape.
         long covered = view_coverage(g_target);
         if (covered < (long)(g_rest_coverage * BUSY_COVERAGE_FRACTION)) { probe_mark(K_BUSY_PIXELS, covered); g_busy_watch = 0; }
@@ -859,7 +864,7 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
         // tap can land while the control still shows the last check mark.
         if (g_watch_busy) {
           long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0;
-          long covered = view_coverage(g_target); if (covered > g_rest_coverage) g_rest_coverage = covered;
+          if (g_busy_coverage) { long covered = view_coverage(g_target); if (covered > g_rest_coverage) g_rest_coverage = covered; }
         }
       } else {
         // A switch keeps the watch past mouse-up until its knob changes: its

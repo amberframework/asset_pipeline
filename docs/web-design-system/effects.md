@@ -317,8 +317,10 @@ UI::Button.new("Pay").with_effect(UI::Effects::ShapeTransformation.new(pill_diam
   under 40 % of rest) cannot see a busy look that closes the control's
   shape, so the helper also reads busy when the drawn surface (pixels that
   differ from the window background) falls under 60 % of its rest amount.
-  A bezel that keeps its shape never changes that number, so the other
-  rows read as before.
+  That read is opt-in per row: only the transformation rows switch it on
+  (`busy_closes_shape: true` in the effect row registry, which calls
+  `probe_watch_busy_coverage`), so every other row reads busy from the
+  label ink alone, exactly as before.
 - **First paint.** The web lane records busy first paint (from pointer-up)
   and success or error first paint (from the action response) on page 79 and
   gates them at 120 ms and 50 ms.

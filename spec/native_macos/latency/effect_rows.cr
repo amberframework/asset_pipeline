@@ -210,5 +210,5 @@ end
 # the button to the busy pill on spring-snappy, then pops it into the check
 # (busy row) or takes the error color and mark (failure row), and opens it
 # back at rest, while the view's frame holds.
-TapLatencyProbe::EffectRows.add_effect 79, "transformations", on: :button, motion: :state, scenario: :busy { UI::Effects::ShapeTransformation.new }
-TapLatencyProbe::EffectRows.add_effect 79, "transformations_failure", on: :button, motion: :state, scenario: :failure { UI::Effects::ShapeTransformation.new }
+TapLatencyProbe::EffectRows.add_effect 79, "transformations", on: :button, motion: :state, scenario: :busy, busy_closes_shape: true { UI::Effects::ShapeTransformation.new }
+TapLatencyProbe::EffectRows.add_effect 79, "transformations_failure", on: :button, motion: :state, scenario: :failure, busy_closes_shape: true { UI::Effects::ShapeTransformation.new }

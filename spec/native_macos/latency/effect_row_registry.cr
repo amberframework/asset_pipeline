@@ -131,6 +131,12 @@ module TapLatencyProbe
     # A switch style the row gives every toggle, the tapped one included
     # (`add_switch_style`).
     getter toggle_style : UI::ToggleStyle?
+    # C6c row 79: true for an effect whose busy look closes the control's
+    # shape (the transformation's round pill). The lane then also reads busy
+    # when the drawn surface shrinks under 60 % of rest
+    # (`probe_watch_busy_coverage`); every other row reads busy from the
+    # label ink alone.
+    getter? busy_closes_shape : Bool
 
     def initialize(@number : Int32, @slug : String, @target : Target, @motion : Motion, @scenario : Scenario,
                    @used_in_lists : Bool, @reacts_to_hover : Bool,
@@ -138,7 +144,7 @@ module TapLatencyProbe
                    @taps_added_view : Bool = false, @click_fractions : Tuple(Float64, Float64) = {0.5, 0.5},
                    @toggle_style : UI::ToggleStyle? = nil,
                    @view_driver : Proc(Void*, Int32, Int32)? = nil,
-                   @tap_interval_ms : Int32? = nil)
+                   @tap_interval_ms : Int32? = nil, @busy_closes_shape : Bool = false)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
       end
@@ -286,11 +292,12 @@ module TapLatencyProbe
     # and the probe's own tapped control when it is of that kind.
     def self.add_effect(number : Int32, slug : String, *, on target : EffectRow::Target, motion : EffectRow::Motion,
                         scenario : EffectRow::Scenario = :press, lists : Bool = false, hover : Bool = false,
-                        &builder : -> UI::Effect) : EffectRow
+                        busy_closes_shape : Bool = false, &builder : -> UI::Effect) : EffectRow
       if target.added_view?
         raise ArgumentError.new("add_effect puts an effect on a control; use add_view for a view of its own")
       end
-      register(EffectRow.new(number, slug, target, motion, scenario, lists, hover, effect_builder: builder))
+      register(EffectRow.new(number, slug, target, motion, scenario, lists, hover, effect_builder: builder,
+        busy_closes_shape: busy_closes_shape))
     end
 
     # Registers an effect that is a view of its own, added to every row of
