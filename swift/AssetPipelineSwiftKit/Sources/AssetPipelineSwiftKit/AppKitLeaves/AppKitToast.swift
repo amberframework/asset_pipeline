@@ -18,9 +18,10 @@
 // on a main-queue turn of its own when the motion ends (Core Animation's
 // completion can arrive 60 to 75 ms later, about when the next click
 // does), and the slot collapses on a turn with no click or key press in
-// the last frame, so the layout the collapse causes (the whole list below
-// the toast moves) shares no run-loop turn with a press (unless presses
-// keep coming for 0.5 s, when it collapses anyway). It closes
+// the last frame (one the app dispatched, posted ones included, or one
+// still waiting in its queue), so the layout the collapse causes (the
+// whole list below the toast moves) shares no run-loop turn with a press
+// (unless presses keep coming for 0.5 s, when it collapses anyway). It closes
 // itself after `dismiss_after` with one scheduled work item per countdown
 // (`APSKToastCountdown`); the countdown pauses while the pointer is inside
 // (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
@@ -131,6 +132,43 @@ final class APSKToastCloseButton: APSKFocusReportingButton {
     }
 }
 
+/// When this app last dispatched a click or key press (the down events),
+/// on the monotonic clock: one local event monitor for the app, made when
+/// the first toast comes in. It sees every press the app dispatches,
+/// whether the hardware sent it or the app posted it to itself
+/// (`NSApp.postEvent`, which `CGEventSource` never counts). Main thread only.
+enum APSKAppPressClock {
+    private static var monitor: Any?
+    private static var lastPressUptime: TimeInterval?
+
+    static var isWatching: Bool { monitor != nil }
+
+    static func startWatching() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { event in
+            notePress(at: ProcessInfo.processInfo.systemUptime)
+            return event
+        }
+    }
+
+    /// Records a press dispatched at `uptime`. Internal for tests.
+    static func notePress(at uptime: TimeInterval) {
+        lastPressUptime = uptime
+    }
+
+    /// Seconds from the last press this app dispatched to `now`; infinite
+    /// before the first.
+    static func secondsSinceLastPress(now: TimeInterval) -> TimeInterval {
+        guard let lastPressUptime else { return .infinity }
+        return now - lastPressUptime
+    }
+
+    /// Forgets the last press. Internal for tests.
+    static func reset() {
+        lastPressUptime = nil
+    }
+}
+
 /// The toast view.
 final class APSKAppKitToastView: NSView {
     let messageField: NSTextField
@@ -193,8 +231,14 @@ final class APSKAppKitToastView: NSView {
     /// a collapse now could share its run-loop turn.
     static let quietInputAge: TimeInterval = 1.0 / 60
     /// Set by tests: replaces the seconds since the last click or key press
-    /// (`CGEventSource`).
+    /// (`lastInputAge()`, both sources).
     var lastInputAgeOverride: (() -> TimeInterval)?
+    /// Seconds since the last click or key press in this login session;
+    /// tests replace it to read the app's own presses alone.
+    var sessionPressAge: () -> TimeInterval = {
+        let presses: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        return presses.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
+    }
     /// The monotonic clock and the main-queue scheduler the exit end and the
     /// collapse use; tests pass their own (as `APSKToastCountdown` takes).
     var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -340,12 +384,15 @@ final class APSKAppKitToastView: NSView {
         schedule(wait, retry)
     }
 
-    /// Seconds since the last click or key press in this login session (the
-    /// down events: an up comes right after its down).
+    /// Seconds since the last click or key press (the down events: an up
+    /// comes right after its down): the newer of the last press this app
+    /// dispatched (`APSKAppPressClock`, which counts the app's own posted
+    /// events) and the last one in this login session (`CGEventSource`,
+    /// which counts a hardware press while it still waits in the app's
+    /// queue, but never an event the app posts to itself).
     private func lastInputAge() -> TimeInterval {
         if let lastInputAgeOverride { return lastInputAgeOverride() }
-        let presses: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
-        return presses.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
+        return min(APSKAppPressClock.secondsSinceLastPress(now: clock()), sessionPressAge())
     }
 
     /// A parked toast arranged in a stack again while its collapse waited
@@ -519,6 +566,7 @@ final class APSKAppKitToastView: NSView {
         }
         isShown = true
         isLeaving = false
+        APSKAppPressClock.startWatching()
         unpark()
         setVisible(true)
         announce()
