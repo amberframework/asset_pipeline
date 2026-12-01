@@ -1,11 +1,12 @@
 # Theme and color utilities (BUILD_PLAN C1, survey rows 10, 21/73, 40, 42,
-# 72, 74 and 76): WCAG contrast, OKLCH mixing, and the state tints, label
+# 72, 74 and 76): WCAG contrast, OKLab mixing, and the state tints, label
 # colors and selection colors every platform derives from one palette.
 #
 # Everything here runs when tokens are built (the generators and the
-# renderers' token reads). Nothing mixes colors on a device at runtime,
-# except the web, where `color-mix()` lets a brand's custom properties
-# cascade through the derived colors.
+# renderers' token reads). At runtime only two inputs are mixed: the web's
+# `color-mix()`, so a brand's custom properties cascade through the derived
+# colors, and a brand tint an Apple app installs at runtime, which
+# `APSKThemeRuntime.swift` mixes at the same shares. Neither runs per frame.
 #
 # Mixes run in OKLab (`color-mix(in oklab, ...)` on the web).
 

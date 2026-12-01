@@ -45,7 +45,7 @@ main { width: min(100% - 32px, 75vw); margin: 0 auto; padding: 32px 0 64px; }
 <dt>Timing</dt><dd>Hover in: ease-out over duration-fast (150 ms). Press in: instant (0 ms). Release: ease-out over duration-fast.</dd>
 <dt>Reduce Motion</dt><dd>Unchanged: a tint change is a cross-fade.</dd>
 <dt>Web only</dt><dd>The live <code>color-mix()</code>, which lets a brand&#39;s CSS overrides carry their tints. Native bakes the same mixes.</dd>
-<dt>macOS and iOS</dt><dd>macOS and iOS: the same mixes are computed when tokens are built and written to <code>APSKThemeColors</code> (<code>dangerHovered</code>, <code>dangerPressed</code>, ...). A system-accent fill uses the system&#39;s own rollover and pressed effects.</dd>
+<dt>macOS and iOS</dt><dd>macOS and iOS: the same mixes are computed when tokens are built and written to <code>APSKThemeColors</code> (<code>dangerHovered</code>, <code>dangerPressed</code>, ...). A system-accent fill uses the system&#39;s own rollover and pressed effects; a brand tint the app installs at runtime is mixed in OKLab at the same shares, away from its label.</dd>
 <dt>Linux</dt><dd>GTK CSS <code>mix()</code> with the same fractions.</dd>
 <dt>Gates</dt><dd>Static: nothing runs per frame on any platform. Tap-latency row <code>effect_40_color_mix_tints</code> proves no regression on the press screen.</dd>
 </dl>

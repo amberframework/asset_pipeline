@@ -55,7 +55,7 @@ module UI
           "Hover in: ease-out over duration-fast (150 ms). Press in: instant (0 ms). Release: ease-out over duration-fast.",
           "Unchanged: a tint change is a cross-fade.",
           "The live `color-mix()`, which lets a brand's CSS overrides carry their tints. Native bakes the same mixes.",
-          "macOS and iOS: the same mixes are computed when tokens are built and written to `APSKThemeColors` (`dangerHovered`, `dangerPressed`, ...). A system-accent fill uses the system's own rollover and pressed effects.",
+          "macOS and iOS: the same mixes are computed when tokens are built and written to `APSKThemeColors` (`dangerHovered`, `dangerPressed`, ...). A system-accent fill uses the system's own rollover and pressed effects; a brand tint the app installs at runtime is mixed in OKLab at the same shares, away from its label.",
           "GTK CSS `mix()` with the same fractions."),
         Entry.new(
           "42-brand-selection.html", "brand-selection", "effect_42_brand_selection",

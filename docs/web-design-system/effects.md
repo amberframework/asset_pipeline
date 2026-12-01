@@ -241,15 +241,22 @@ One palette, derived the same way on every platform. The math lives in
 `UI::DesignTokens::ColorMath` and `UI::DesignTokens::ThemeColors`
 (`src/ui/design_tokens/theme_colors.cr`); the web writes it with
 `ThemeRules` into `web_tokens.css`, and Apple platforms read it from the
-generated `APSKThemeColors` (`Tokens/AssetPipelineColors.swift`). Nothing
-mixes colors on a device at runtime, except the web's `color-mix()`, which
-lets a brand's CSS overrides carry their tints.
+generated `APSKThemeColors` (`Tokens/AssetPipelineColors.swift`). Every
+palette color is baked when tokens are built. Two things mix at runtime,
+because their input is only known then, and neither runs per frame: the
+web's `color-mix()`, which lets a brand's CSS overrides carry their tints,
+and, on Apple platforms, the states of a runtime brand tint
+(`APSKRuntime.setBrandTint`): its hover, pressed, disabled and selection
+colors are OKLab mixes at the same token shares (`APSKThemeRuntime.swift`),
+resolved when a control mounts or its appearance changes, and the iOS
+switch track, darkened until the white knob reaches 3:1, set when the
+switch updates.
 
 | Row | Build | Web | macOS and iOS | Linux (GTK 4), documented |
 |---|---|---|---|---|
 | 10 | `:has()` state | `.ap-field:has([aria-invalid])`, `:has(:focus-visible)`, `.ap-option-card:has(:checked)` | state bound in code by the renderer | state bound in code (`g_object_bind_property`) |
 | 21, 73 | caret | `caret-color: var(--ap-color-caret)` on `:root`; the danger color under `[aria-invalid]` | `insertionPointColor` (macOS), `tintColor` (iOS) | `caret-color` |
-| 40 | state tints | `--ap-color-<role>-hovered`, `-pressed`, `-disabled` as `color-mix(in oklab, ...)`; `.ap-fill-<role>` | baked `APSKThemeColors.<role>Hovered` etc.; system-accent fills use the system's rollover and pressed effects | `mix()` |
+| 40 | state tints | `--ap-color-<role>-hovered`, `-pressed`, `-disabled` as `color-mix(in oklab, ...)`; `.ap-fill-<role>` | baked `APSKThemeColors.<role>Hovered` etc.; a system-accent fill uses the system's rollover and pressed effects, and a runtime brand tint is mixed in OKLab at the token shares, away from its label | `mix()` |
 | 42 | selection | `::selection` from `--ap-color-selection-background` and `-text` | `selectedTextAttributes` with a brand; the person's highlight with the system accent; iOS takes the tint (partial) | `selection { }` |
 | 72 | form-control accent | `accent-color: var(--ap-color-control-accent)` on `:root` | the system accent, or the brand tint | `@accent_bg_color` |
 | 74 | readable labels | `--ap-color-<role>-label` picked by WCAG at build time; `contrast-color()` for the system accent and `.ap-fill-custom` | baked `APSKThemeColors.<role>Label` | `accent_fg_color`, else the build-time pick |

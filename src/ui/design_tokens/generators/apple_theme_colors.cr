@@ -8,12 +8,16 @@ module UI
     # Writes every palette role, plus each fill role's label and state tints,
     # the caret and the selection colors, as appearance-following platform
     # colors (`NSColor(name:dynamicProvider:)` on macOS, `UIColor { traits }`
-    # on iOS). Every value is baked here; nothing mixes colors on the device.
+    # on iOS). Every palette value is baked here.
     #
     # A role that is `Color::SYSTEM_ACCENT` maps to the platform accent
     # (`NSColor.controlAccentColor`, `UIColor.tintColor`); its hover and
     # pressed forms are the system's own (`withSystemEffect(.rollover)` and
-    # `.pressed` on macOS; the tint itself on iOS, which has no hover).
+    # `.pressed` on macOS; the tint itself on iOS, which has no hover). When
+    # the app installs a runtime brand tint, that role's states are OKLab
+    # mixes at the token shares, made on the device by `runtimeTint` because
+    # the tint is only known then; they resolve when a control mounts or its
+    # appearance changes, never per frame.
     module AppleThemeColors
       extend self
 

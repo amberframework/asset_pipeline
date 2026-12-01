@@ -28,7 +28,9 @@ extension APSKThemeColors {
     /// The selection background for a brand tint: the tint mixed into the
     /// canvas of each appearance at the token share (`selectionFraction`, the
     /// web's `--ap-color-selection-background`). The tint is only known at
-    /// run time, so this one mix runs once when the brand is installed.
+    /// run time, so this mix runs on the device each time the selection
+    /// color is read (at mount and on a focus or appearance change, never
+    /// per frame).
     static func brandSelection(_ tint: APSKThemePlatformColor) -> APSKThemePlatformColor {
         let light = mix(resolved(tint, dark: false), into: resolved(surfaceCanvas, dark: false), share: selectionFraction)
         let dark = mix(resolved(tint, dark: true), into: resolved(surfaceCanvas, dark: true), share: selectionFraction)
