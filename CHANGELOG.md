@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
+  and loop effects click through their loop.** A settle row whose main run
+  loop still turns after the 1.5 s cap now fails, instead of posting the
+  click in motion unseen. An effect row built on a settle row keeps
+  `settle: true` unless its effect loops: a loop never lets the main run
+  loop settle, so its row clicks through it on the fixed clock.
+
 - **Disclosure, overlays and toasts (wave C6a).** New `UI::Accordion` (one
   section open at a time), `UI::ShareButton` and the
   `UI::Effects::StateCursor` effect; `UI::Snackbar` gains an X close button,
@@ -106,6 +113,7 @@
   recorded, not gated: the dropped-frame rule replaces it. A process pause
   (the analysis's `list_of_process_pauses`, below) is left out of the effect
   rows' stretches. No other limit changed.
+
 - **The tap-latency lane counts process pauses apart from main-thread
   stalls.** A pass over 16 ms in which the display link's own thread stopped
   for more than two frames, with at most 16 ms of the pass still ticking and
