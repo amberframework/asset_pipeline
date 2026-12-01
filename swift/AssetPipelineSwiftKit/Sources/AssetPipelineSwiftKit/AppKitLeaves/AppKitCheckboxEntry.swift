@@ -3,9 +3,10 @@
 // A checkbox is a toggle with the checkbox style, so it mounts exactly the
 // view `UI::Toggle` mounts for that style (AppKitToggle.swift): AppKit's
 // `NSButton` checkbox, its title after the box, with the same press, focus,
-// action-phase and accessibility behavior. A SwiftUI checkbox in an
-// `NSHostingView` cost about 2 ms per row to mount (C1's first_mount A/B,
-// row 10 against press).
+// action-phase and accessibility behavior. With a SwiftUI checkbox in
+// an `NSHostingView` per row, the 40-row lane screen's first mount took 148
+// to 158 ms on m4-mini-01 against 56 to 60 ms for the press row (C1's
+// first_mount A/B, row 10).
 //
 // The checkbox's overrides are the toggle's common ones; whatever the
 // toggle's AppKit control cannot draw (a tint, background, padding,

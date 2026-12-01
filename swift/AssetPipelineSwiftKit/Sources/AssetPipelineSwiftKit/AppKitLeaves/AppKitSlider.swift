@@ -1,8 +1,9 @@
 // AppKitSlider — `UI::Slider` as a plain AppKit `NSSlider` on macOS.
 //
-// A SwiftUI `Slider` in an `NSHostingView` cost about 2 ms per row to mount
-// (C1's first_mount A/B, rows 72 against press); an `NSSlider` is built,
-// laid out and drawn by AppKit alone. AppKit draws the knob's pressed,
+// With a SwiftUI `Slider` in an `NSHostingView` per row, the 40-row lane
+// screen's first mount took 137 to 161 ms on m4-mini-01 against 56 to 60 ms
+// for the press row's plain AppKit controls (C1's first_mount A/B, row 72);
+// an `NSSlider` is built, laid out and drawn by AppKit alone. AppKit draws the knob's pressed,
 // hover and focus looks itself, in the first frame of the press.
 //
 // The slider keeps one fixed size, chosen once: its width is the view's
