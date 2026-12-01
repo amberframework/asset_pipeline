@@ -13,7 +13,7 @@
     # objc_bridge_visible_rows.m (in libasset_pipeline_bridge.a).
     @[Link(framework: "AppKit")]
     lib LibVisibleRows
-      fun ap_row_list_new(spacing : Float64, top : Float64, leading : Float64, bottom : Float64, trailing : Float64) : Void*
+      fun ap_row_list_new(spacing : Float64, top : Float64, leading : Float64, bottom : Float64, trailing : Float64, alignment : LibC::Long) : Void*
       fun ap_row_list_become_document_view(scroll_view : Void*, list : Void*) : Void
       fun ap_row_slot_new(height : Float64) : Void*
       fun ap_row_list_insert_slot(list : Void*, slot : Void*, index : LibC::Long) : Void

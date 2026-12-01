@@ -56,9 +56,9 @@ require "../../src/ui"
     # Sizes the scroll view and lays it out, as a window would.
     def self.lay_out(mounted : UI::MountedScreen, width : Float64, height : Float64) : Nil
       scroll_pointer = scroll_view(mounted).handle.ptr!
-      Bridge.objc_send_bool(scroll_pointer, sel("setTranslatesAutoresizingMaskIntoConstraints:"), 1)
+      VisibleRowsSpec::Bridge.objc_send_bool(scroll_pointer, sel("setTranslatesAutoresizingMaskIntoConstraints:"), 1)
       Bridge.objc_set_frame(scroll_pointer, Bridge::CGRect.new(x: 0.0, y: 0.0, width: width, height: height))
-      Bridge.objc_send(scroll_pointer, sel("layoutSubtreeIfNeeded"))
+      VisibleRowsSpec::Bridge.objc_send(scroll_pointer, sel("layoutSubtreeIfNeeded"))
     end
 
     # Scrolls row *index* (mounted or a placeholder) into view, and lays out
@@ -68,8 +68,8 @@ require "../../src/ui"
       list_pointer = row_stack(mounted).handle.ptr!
       slot_frame = LibVisibleRowsSpecFrame.objc_msgSend_frame(arranged_views(mounted)[index], sel("frame"))
       target = Bridge::CGRect.new(x: slot_frame.x, y: slot_frame.y, width: 1.0, height: 1.0)
-      Bridge.objc_send_rect_void(list_pointer, sel("scrollRectToVisible:"), target)
-      Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("layoutSubtreeIfNeeded"))
+      VisibleRowsSpec::Bridge.objc_send_rect_void(list_pointer, sel("scrollRectToVisible:"), target)
+      VisibleRowsSpec::Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("layoutSubtreeIfNeeded"))
     end
 
     # Runs the mounter's idle work until none is left, as the run loop's idle
@@ -95,6 +95,11 @@ require "../../src/ui"
       Array(Void*).new(count) { |index| UI::AppKit::LibVisibleRows.ap_row_list_slot_at(list_pointer, index) }
     end
 
+    # The scroll view's clip view.
+    def self.clip_view(mounted : UI::MountedScreen) : Void*
+      VisibleRowsSpec::Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("contentView"))
+    end
+
     # The frame of *view* (x, y, width, height).
     def self.frame(view : Void*) : {Float64, Float64, Float64, Float64}
       rect = LibVisibleRowsSpecFrame.objc_msgSend_frame(view, sel("frame"))
@@ -103,11 +108,11 @@ require "../../src/ui"
 
     # The superview of *native* (null when it is out of the view tree).
     def self.superview(native : UI::NativeView) : Void*
-      Bridge.objc_send(native.handle.ptr!, sel("superview"))
+      VisibleRowsSpec::Bridge.objc_send(native.handle.ptr!, sel("superview"))
     end
 
     def self.hidden?(view : Void*) : Bool
-      Bridge.objc_send(view, sel("isHidden")).address != 0
+      VisibleRowsSpec::Bridge.objc_send(view, sel("isHidden")).address != 0
     end
 
     # The stack's subviews, in order.
@@ -140,22 +145,71 @@ require "../../src/ui"
       rows.mounted?(119).should be_false
     end
 
-    it "places the rows by frame, as wide as the clip view, in a list as tall as its rows" do
+    it "places the rows by frame in a list as wide as the clip view and as tall as its rows, centered as the stack aligns them" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       list_pointer = VisibleRowsSpec.row_stack(mounted).handle.ptr!
-      clip_pointer = VisibleRowsSpec::Bridge.objc_send(VisibleRowsSpec.scroll_view(mounted).handle.ptr!, VisibleRowsSpec.sel("contentView"))
-      clip_width = VisibleRowsSpec.frame(clip_pointer)[2]
+      clip_width = VisibleRowsSpec.frame(VisibleRowsSpec.clip_view(mounted))[2]
       list_frame = VisibleRowsSpec.frame(list_pointer)
       first_row = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[0].handle.ptr!)
       second_row = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[1].handle.ptr!)
 
       clip_width.should be > 0.0
       list_frame[2].should eq(clip_width)
-      first_row.should eq({0.0, 0.0, clip_width, first_row[3]})
+      # A row keeps its own width, centered (a VStack's default alignment).
+      first_row[2].should be > 0.0
+      first_row[2].should be <= clip_width
+      first_row[0].should eq(((clip_width - first_row[2]) / 2).floor)
+      first_row[1].should eq(0.0)
       # The next row starts one spacing (6 pt) below the first.
       second_row[1].should eq(first_row[3] + 6.0)
       list_frame[3].should eq(VisibleRowsSpec.row_heights(mounted).sum + 6.0 * 119)
+    end
+
+    it "measures a row wider than the list at the list's width, so its label wraps" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      long_row = UI::HStack.new(spacing: 8.0)
+      long_row << UI::Label.new("A long label with many words that cannot fit on one line of a narrow list " * 3)
+      list.children[0] = long_row
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 240.0, 200.0)
+
+      clip_width = VisibleRowsSpec.frame(VisibleRowsSpec.clip_view(mounted))[2]
+      long_frame = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[0].handle.ptr!)
+      one_line_height = VisibleRowsSpec.row_heights(mounted)[1]
+      long_frame[2].should eq(clip_width)
+      long_frame[3].should be > one_line_height * 2
+    end
+
+    it "changes no frame when the list scrolls" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+      list_pointer = VisibleRowsSpec.row_stack(mounted).handle.ptr!
+      list_of_row_pointers = VisibleRowsSpec.subviews(mounted)
+      frames_before = list_of_row_pointers.map { |row| VisibleRowsSpec.frame(row) }
+      list_frame_before = VisibleRowsSpec.frame(list_pointer)
+
+      clip = VisibleRowsSpec.clip_view(mounted)
+      VisibleRowsSpec::Bridge.objc_send_rect_void(clip, VisibleRowsSpec.sel("scrollToPoint:"), VisibleRowsSpec::Bridge::CGRect.new(x: 0.0, y: 30.0, width: 0.0, height: 0.0))
+
+      list_of_row_pointers.map { |row| VisibleRowsSpec.frame(row) }.should eq(frames_before)
+      VisibleRowsSpec.frame(list_pointer).should eq(list_frame_before)
+      VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
+    end
+
+    it "places the rows again when the list gets narrower" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec.lay_out(mounted, 120.0, 200.0)
+
+      clip_width = VisibleRowsSpec.frame(VisibleRowsSpec.clip_view(mounted))[2]
+      VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).handle.ptr!)[2].should eq(clip_width)
+      row = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[0].handle.ptr!)
+      (row[0] + row[2]).should be <= clip_width
     end
 
     it "mounts every row when the renderer is told to" do

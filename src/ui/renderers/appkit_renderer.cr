@@ -524,11 +524,17 @@
 
       # A row list for the rows of *view*, the content of a vertical scroll
       # view that mounts only the rows on screen (VisibleRows): placed by
-      # frame in a flipped document view, with the stack's spacing and
-      # padding.
+      # frame in a flipped document view, with the stack's spacing, padding
+      # and alignment (a row narrower than the list sits where the stack's
+      # alignment puts it, as in `new_vertical_stack`).
       private def new_row_list(view : UI::VStack) : Void*
         list_padding = view.padding
-        LibVisibleRows.ap_row_list_new(view.spacing, list_padding.top, list_padding.leading, list_padding.bottom, list_padding.trailing)
+        row_alignment = case view.alignment
+                        when Alignment::Leading, Alignment::Fill then 0_i64
+                        when Alignment::Trailing                 then 2_i64
+                        else                                          1_i64
+                        end
+        LibVisibleRows.ap_row_list_new(view.spacing, list_padding.top, list_padding.leading, list_padding.bottom, list_padding.trailing, row_alignment)
       end
 
       # -----------------------------------------------------------------

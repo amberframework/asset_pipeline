@@ -72,24 +72,31 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     // slot -> pinned row, and row -> slot (strong both ways while pinned).
     NSMapTable<NSView *, NSView *> *_rowBySlot;
     NSMapTable<NSView *, NSView *> *_slotByRow;
+    // slot -> the width its row asks for (unbounded), as an NSNumber.
+    NSMapTable<NSView *, NSNumber *> *_naturalWidthBySlot;
     NSEdgeInsets _padding;
     CGFloat _spacing;
+    // 0 leading (and fill), 1 center, 2 trailing: where a row narrower than
+    // the list sits, as in a vertical NSStackView.
+    NSInteger _alignment;
     BOOL _needsPlacement;
 }
-- (instancetype)initWithSpacing:(CGFloat)spacing padding:(NSEdgeInsets)padding;
+- (instancetype)initWithSpacing:(CGFloat)spacing padding:(NSEdgeInsets)padding alignment:(NSInteger)alignment;
 - (void)placeRows;
 @end
 
 @implementation APRowListView
 
-- (instancetype)initWithSpacing:(CGFloat)spacing padding:(NSEdgeInsets)padding {
+- (instancetype)initWithSpacing:(CGFloat)spacing padding:(NSEdgeInsets)padding alignment:(NSInteger)alignment {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         _slots = [[NSMutableArray alloc] init];
         _rowBySlot = [[NSMapTable strongToStrongObjectsMapTable] retain];
         _slotByRow = [[NSMapTable strongToStrongObjectsMapTable] retain];
+        _naturalWidthBySlot = [[NSMapTable strongToStrongObjectsMapTable] retain];
         _padding = padding;
         _spacing = spacing;
+        _alignment = alignment;
         self.autoresizesSubviews = NO;
     }
     return self;
@@ -99,6 +106,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [_slots release];
     [_rowBySlot release];
     [_slotByRow release];
+    [_naturalWidthBySlot release];
     [super dealloc];
 }
 
@@ -107,7 +115,8 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 }
 
 // The list is as wide as the clip view (its superview) and as tall as its
-// rows: a width change places the rows again, at their new width.
+// rows: a width change measures again the rows the old or new width bounds,
+// and places the rows again.
 - (void)resizeWithOldSuperviewSize:(NSSize)oldSize {
     NSView *clip = self.superview;
     if (!clip) return;
@@ -117,11 +126,37 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 }
 
 - (void)setFrameSize:(NSSize)size {
+    CGFloat old_width = [self availableWidth];
     BOOL is_wider_or_narrower = size.width != self.frame.size.width;
     [super setFrameSize:size];
     if (is_wider_or_narrower) {
+        [self measureRowsBoundedBy:old_width];
         _needsPlacement = YES;
         [self placeRows];
+    }
+}
+
+// The width rows may take: the list's, less its padding.
+- (CGFloat)availableWidth {
+    return MAX(self.frame.size.width - _padding.left - _padding.right, 0);
+}
+
+// The width the row in *slot* asks for, unbounded (no bound when the slot
+// holds no measured row, so an empty slot spans the list).
+- (CGFloat)naturalWidthOfSlot:(NSView *)slot {
+    NSNumber *width = [_naturalWidthBySlot objectForKey:slot];
+    return width ? width.doubleValue : CGFLOAT_MAX;
+}
+
+// After a width change from *old_width*: each row whose width was or now is
+// bounded by the list (its text may wrap differently) is measured again.
+- (void)measureRowsBoundedBy:(CGFloat)old_width {
+    CGFloat width = [self availableWidth];
+    for (NSView *slot in _slots) {
+        NSView *row = [_rowBySlot objectForKey:slot];
+        if (!row) continue;
+        CGFloat natural = [self naturalWidthOfSlot:slot];
+        if (natural > width || (old_width > 0 && natural > old_width)) [self measureRow:row inSlot:slot];
     }
 }
 
@@ -143,12 +178,18 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (void)placeRows {
     if (!_needsPlacement) return;
     _needsPlacement = NO;
-    CGFloat width = MAX(self.frame.size.width - _padding.left - _padding.right, 0);
+    CGFloat width = [self availableWidth];
     CGFloat y = _padding.top;
     NSUInteger count = _slots.count;
     for (NSUInteger index = 0; index < count; index++) {
         NSView *slot = _slots[index];
-        NSRect frame = NSMakeRect(_padding.left, y, width, slot.frame.size.height);
+        // A row narrower than the list keeps its own width, at the list's
+        // alignment, as a vertical NSStackView places it.
+        CGFloat row_width = MIN([self naturalWidthOfSlot:slot], width);
+        CGFloat x = _padding.left;
+        if (_alignment == 1) x += floor((width - row_width) / 2);
+        if (_alignment == 2) x += width - row_width;
+        NSRect frame = NSMakeRect(x, y, row_width, slot.frame.size.height);
         if (!NSEqualRects(slot.frame, frame)) slot.frame = frame;
         NSView *row = [_rowBySlot objectForKey:slot];
         if (row && !NSEqualRects(row.frame, frame)) row.frame = frame;
@@ -181,15 +222,31 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (void)removeSlot:(NSView *)slot {
     NSView *row = [self unpinSlot:slot];
     if (row) [row removeFromSuperview];
+    [_naturalWidthBySlot removeObjectForKey:slot];
     NSUInteger current = [_slots indexOfObjectIdenticalTo:slot];
     if (current != NSNotFound) [_slots removeObjectAtIndex:current];
     _needsPlacement = YES;
 }
 
-// The height *row* asks for at the list's width (a layout of the row alone).
-- (CGFloat)heightOfRow:(NSView *)row {
-    CGFloat height = row.fittingSize.height;
-    return height > 0 ? height : 0;
+// Measures *row* for *slot*: its unbounded width, and its height at the
+// width it gets (its own, or the list's when that is narrower, where a
+// wrapping label wraps: the row is laid out at that width first, then
+// measured with its width held, so the label reports its wrapped height).
+- (void)measureRow:(NSView *)row inSlot:(NSView *)slot {
+    NSSize natural = row.fittingSize;
+    [_naturalWidthBySlot setObject:@(natural.width) forKey:slot];
+    CGFloat width = [self availableWidth];
+    CGFloat height = natural.height;
+    if (width > 0 && natural.width > width) {
+        if (row.frame.size.width != width) [row setFrameSize:NSMakeSize(width, MAX(row.frame.size.height, 1))];
+        [row layoutSubtreeIfNeeded];
+        NSLayoutConstraint *held_width = [row.widthAnchor constraintEqualToConstant:width];
+        held_width.active = YES;
+        height = row.fittingSize.height;
+        held_width.active = NO;
+    }
+    [self setHeight:height ofSlot:slot];
+    _needsPlacement = YES;
 }
 
 - (void)setHeight:(CGFloat)height ofSlot:(NSView *)slot {
@@ -221,8 +278,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [_rowBySlot setObject:row forKey:slot];
     [_slotByRow setObject:slot forKey:row];
     if (row.superview != self) [self addSubview:row];
-    [self setHeight:[self heightOfRow:row] ofSlot:slot];
-    _needsPlacement = YES;
+    [self measureRow:row inSlot:slot];
     [self placeRows];
     // A row already at the slot's frame (placeRows skips it) still needs it
     // when it came from another slot of the same height.
@@ -237,7 +293,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         NSView *row = [_rowBySlot objectForKey:slot];
         if (!row || row.hidden) continue;
         if (!ap_view_tree_asks_for_layout(row)) continue;
-        [self setHeight:[self heightOfRow:row] ofSlot:slot];
+        [self measureRow:row inSlot:slot];
     }
 }
 
@@ -267,9 +323,11 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 
 // The row list's C entry points (Crystal binds these in visible_rows.cr).
 
-// A +1 row list with the stack's spacing and padding.
-void *ap_row_list_new(double spacing, double top, double leading, double bottom, double trailing) {
-    return [[APRowListView alloc] initWithSpacing:spacing padding:NSEdgeInsetsMake(top, leading, bottom, trailing)];
+// A +1 row list with the stack's spacing, padding and alignment (0 leading or
+// fill, 1 center, 2 trailing).
+void *ap_row_list_new(double spacing, double top, double leading, double bottom, double trailing, long alignment) {
+    return [[APRowListView alloc] initWithSpacing:spacing padding:NSEdgeInsetsMake(top, leading, bottom, trailing)
+                                        alignment:(NSInteger)alignment];
 }
 
 // Makes *list* the document view of *scroll_view*: placed by frame, as wide
@@ -413,7 +471,9 @@ long ap_row_list_slot_count(void *list_view) {
 }
 
 void *ap_row_list_slot_at(void *list_view, long index) {
-    return ((APRowListView *)list_view).slots[(NSUInteger)index];
+    NSArray<NSView *> *slots = ((APRowListView *)list_view).slots;
+    if (index < 0 || (NSUInteger)index >= slots.count) return NULL;
+    return slots[(NSUInteger)index];
 }
 
 // Calls Crystal (`crystal_ui_callback_dispatch(tag)`) after the visible rect
