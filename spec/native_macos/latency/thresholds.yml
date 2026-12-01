@@ -62,11 +62,15 @@
 #                                      one had four, so at most 1 per row
 #   taps_in_process_pause              taps that waited out a process pause:
 #                                      the press window (click post to the
-#                                      pressed look, or to the mouse-up's
+#                                      pressed look, past mouse-up for a
+#                                      switch, or to the mouse-up's
 #                                      dispatch when none showed) or the
 #                                      action window (mouse-up post to the
 #                                      action) overlaps one, and what is left
-#                                      after it fits in 16 ms. The pressed and
+#                                      after it fits in 16 ms (any overlap
+#                                      when no pressed look showed; a mouse-up
+#                                      posted before a paused press showed is
+#                                      caught too). The pressed and
 #                                      input-queue gates, or the action-start
 #                                      gates, leave them out
 #                                      (pressed_missing_taps still counts every

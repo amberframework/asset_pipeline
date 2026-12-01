@@ -308,11 +308,15 @@ class TapLatencyAnalysis
       # look showed; the action window from the mouse-up post to the action
       # start. A window that overlaps a process pause waited out the Mac, not
       # the app, when what is left of it after the pause fits in one frame
-      # (16 ms): app work in the rest still fails the gates.
+      # (16 ms): app work in the rest still fails the gates. A press window
+      # with no pressed look counts on any overlap.
       press_overlap = pause_overlap_ns(down_posted, press_pixels || up_dispatched)
       press_in_pause = press_overlap > 0 && (press_pixels.nil? || press_pixels - down_posted - press_overlap <= FRAME_BUDGET_MS * 1_000_000)
       action_overlap = pause_overlap_ns(up_posted, action[0])
-      action_in_pause = action_overlap > 0 && action[0] - up_posted - action_overlap <= FRAME_BUDGET_MS * 1_000_000
+      # A mouse-up posted before a paused press showed also waits behind that
+      # press's delayed pass.
+      action_in_pause = (action_overlap > 0 && action[0] - up_posted - action_overlap <= FRAME_BUDGET_MS * 1_000_000) ||
+                        (press_in_pause && press_pixels && up_posted < press_pixels)
       tap.merge(
         "in_process_pause" => press_in_pause,
         "action_in_process_pause" => action_in_pause,

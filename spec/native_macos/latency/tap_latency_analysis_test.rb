@@ -408,6 +408,24 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 0, summary["taps_in_process_pause"]
   end
 
+  def test_a_mouse_up_behind_a_paused_press_leaves_both_gates_and_counts_once
+    # A 98 ms pause (1301 to 1399 ms), the mouse-down dispatched at 1399.5 ms
+    # and the pressed look at 1410 ms, after
+    # the mouse-up's post at 1400: 12 ms of the press is the app's, and the
+    # mouse-up waited behind that press.
+    rows = rows_with_a_tap_in_a_pause.reject do |kind, time, _|
+      (kind == ANALYSIS::ITER_END && [1_381 * MS, 1_383 * MS].include?(time)) || (kind == ANALYSIS::PRESS_PIXELS && time == 1_385 * MS) ||
+        ([ANALYSIS::MOUSE_DOWN_DISPATCHED, ANALYSIS::ITER_START].include?(kind) && time == 1_382 * MS) ||
+        (kind == ANALYSIS::VSYNC && time > 1_301 * MS && time < 1_399 * MS)
+    end
+    rows += [[ANALYSIS::ITER_END, 1_399 * MS, 0], [ANALYSIS::MOUSE_DOWN_DISPATCHED, 1_399_500_000, 0],
+             [ANALYSIS::ITER_START, 1_399_500_000, 0], [ANALYSIS::ITER_END, 1_400_500_000, 0], [ANALYSIS::PRESS_PIXELS, 1_410 * MS, 0]]
+    summary = analyze(rows)
+    assert_equal 1, summary["taps_in_process_pause"]
+    assert_equal 2, summary["press_taps"]
+    assert_equal 2, summary["gate_samples"]["action_start_p95_ms"].size
+  end
+
   def test_a_mouse_up_in_a_pause_leaves_the_action_start_gates
     # The second tap's mouse-up (posted at 1400 ms) waits out an 80 ms pause
     # (1401 to 1481 ms); it is dispatched at 1482 and the action starts at 1483.
@@ -420,6 +438,12 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 1, summary["taps_in_process_pause"]
     assert_equal 3, summary["press_taps"]
     assert_equal [3.0, 3.0], summary["gate_samples"]["action_start_p95_ms"]
+    # The same mouse-up with its action at 1520 ms: 40 ms beyond the pause is
+    # the app's, so the tap stays in the action-start gates.
+    slow = rows.reject { |kind, time, _| [ANALYSIS::ACTION_START, ANALYSIS::ACTION_END].include?(kind) && time >= 1_483 * MS && time < 1_485 * MS }
+    summary = analyze(slow + [[ANALYSIS::ACTION_START, 1_520 * MS, 1], [ANALYSIS::ACTION_END, 1_521 * MS, 2]])
+    assert_equal 0, summary["taps_in_process_pause"]
+    assert_equal 3, summary["gate_samples"]["action_start_p95_ms"].size
   end
 
   def test_a_process_pause_outside_every_press_window_leaves_the_taps_in

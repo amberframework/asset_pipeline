@@ -6,11 +6,11 @@
   the press and action-start gates.** A tap whose press window (click post
   to the pressed look, past mouse-up for a switch, or to the mouse-up's
   dispatch when none showed) overlaps a process pause, with what is left
-  after the pause within 16 ms, is marked `in_process_pause` and left out of
+  after the pause within 16 ms (any overlap when no pressed look showed), is marked `in_process_pause` and left out of
   `pressed_within_16ms_percent`, `pressed_p95_ms`,
   `pressed_from_dispatch_p95_ms`, `input_queue_p50_ms` and
   `input_queue_mean_ms`; one whose action window (mouse-up post to the
-  action) does so is left out of `action_start_p95_ms` and
+  action) does so, or that was posted before a paused press showed, is left out of `action_start_p95_ms` and
   `action_start_from_dispatch_p95_ms`. The new `taps_in_process_pause`
   counts them, at most 1 per row, re-run as one event like the pauses.
   `pressed_missing_taps` still counts every tap, and `press_taps` gives the
