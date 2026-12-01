@@ -66,20 +66,25 @@ public final class APSKDrawnLabel: NSView {
         text
     }
 
-    /// Sets new text. A text that keeps the label's height in its slot is
-    /// only drawn again; one that changes it asks the row to place its
-    /// children again.
+    /// Sets new text. A text that keeps the label's size in its slot (the
+    /// same one-line width, or a fixed slot it still fits at the same
+    /// height) is only drawn again; one that changes it asks the row to
+    /// place its children again.
     func setText(_ newText: String) {
         guard newText != text else { return }
         let width = bounds.width
+        let oneLineBefore = cachedOneLineWidth
         let heightBefore = width > 0 ? height(forWidth: width) : nil
         text = newText
         cachedLine = nil
         cachedOneLineWidth = nil
         cachedHeight = nil
         needsDisplay = true
-        if let heightBefore, height(forWidth: width) == heightBefore { return }
-        (superview as? APSKRowLineView)?.childFitChanged()
+        guard let row = superview as? APSKRowLineView else { return }
+        let keepsHeight = heightBefore != nil && height(forWidth: width) == heightBefore
+        let keepsWidth = oneLineBefore == oneLineWidth || !row.slotFollowsText(of: self)
+        if keepsHeight && keepsWidth { return }
+        row.childFitChanged()
     }
 
     private var attributes: [NSAttributedString.Key: Any] {
@@ -247,10 +252,42 @@ public final class APSKRowLineView: NSView {
     @objc public func childFitChanged() {
         childrenNeedPlacement = true
         needsLayout = true
+        // The list (APRowListView) measures the row again and places it.
+        let fitChanged = Selector(("apRowFitChanged:"))
+        if let list = superview, list.responds(to: fitChanged) { list.perform(fitChanged, with: self) }
     }
 
     private var shownChildren: [NSView] {
         subviews.filter { !$0.isHidden }
+    }
+
+    /// A spacer: a plain view with no size of its own, which takes the
+    /// width the row has left (as an NSStackView spacer does).
+    private func isSpacer(_ child: NSView) -> Bool {
+        type(of: child) == NSView.self && child.subviews.isEmpty
+            && child.intrinsicContentSize.width == NSView.noIntrinsicMetric
+    }
+
+    /// Whether *label*'s slot is its text's own width (a row at its own
+    /// width, with no spacer), so new text of another width moves the row.
+    func slotFollowsText(of label: APSKDrawnLabel) -> Bool {
+        !shownChildren.contains(where: isSpacer)
+    }
+
+    /// The width the row asks for: its children at their own widths, or
+    /// the whole list when it holds a spacer.
+    @objc public func apRowNaturalWidth() -> CGFloat {
+        let children = shownChildren
+        if children.contains(where: isSpacer) { return .greatestFiniteMagnitude }
+        var width = padding.left + padding.right + spacing * CGFloat(max(children.count - 1, 0))
+        for child in children {
+            if let label = child as? APSKDrawnLabel {
+                width += label.oneLineWidth
+            } else {
+                width += ownSize(of: child).width
+            }
+        }
+        return ceil(width)
     }
 
     /// A control's own size: its intrinsic size, or its fitting size where
@@ -272,10 +309,13 @@ public final class APSKRowLineView: NSView {
         var widths = [CGFloat](repeating: 0, count: children.count)
         var heights = [CGFloat](repeating: 0, count: children.count)
         var labelIndexes: [Int] = []
+        var spacerIndexes: [Int] = []
         var used = spacing * CGFloat(max(children.count - 1, 0))
         for (index, child) in children.enumerated() {
             if child is APSKDrawnLabel {
                 labelIndexes.append(index)
+            } else if isSpacer(child) {
+                spacerIndexes.append(index)
             } else {
                 let size = ownSize(of: child)
                 widths[index] = size.width
@@ -283,16 +323,22 @@ public final class APSKRowLineView: NSView {
                 used += size.width
             }
         }
-        // The labels share what is left: each its own width, and the last
-        // label also takes the rest, so a label's slot does not follow its
-        // text.
+        // The labels share what is left, each at most its own width (a
+        // label wraps in a narrower share); with no spacer the last label
+        // also takes the rest. Spacers split whatever the labels leave.
         var free = max(inner - used, 0)
         for (position, index) in labelIndexes.enumerated() {
             guard let label = children[index] as? APSKDrawnLabel else { continue }
+            let fairShare = floor(free / CGFloat(labelIndexes.count - position))
             let isLast = position == labelIndexes.count - 1
-            let share = isLast ? free : min(label.oneLineWidth, floor(free / CGFloat(labelIndexes.count - position)))
+            let share = isLast && spacerIndexes.isEmpty ? free : min(label.oneLineWidth, fairShare)
             widths[index] = share
             heights[index] = label.height(forWidth: share)
+            free = max(free - share, 0)
+        }
+        for (position, index) in spacerIndexes.enumerated() {
+            let share = floor(free / CGFloat(spacerIndexes.count - position))
+            widths[index] = share
             free = max(free - share, 0)
         }
         let contentHeight = heights.max() ?? 0

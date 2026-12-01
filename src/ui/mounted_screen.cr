@@ -198,7 +198,9 @@
       private def patch_or_mount(previous : View, native : NativeView, view : View, summary : PatchSummary) : NativeView
         return native if patch_in_place(previous, native, view, summary)
         summary.count_mounted_view
-        @renderer.render_subtree(view)
+        # Rendered the way the view it replaces was (a list row, a view in a
+        # row line).
+        @renderer.render_replacement(view, native)
       end
 
       # Whether *native* now shows *view* (it showed *previous*). False when
@@ -279,7 +281,7 @@
             if list_of_added_on_screen[index]
               list_of_mounted[index] = true
               summary.count_mounted_view
-              @renderer.render_subtree(view)
+              @renderer.render_list_row(view)
             else
               row_mounter.placeholder_for_new_row
             end
@@ -379,7 +381,7 @@
             native
           else
             summary.count_mounted_view
-            @renderer.render_subtree(view)
+            @renderer.render_child_of(container, view)
           end
         end
         previous_by_key.each_value { |entry| list_of_removed << entry[1] }

@@ -549,7 +549,7 @@
       def visit(view : UI::HStack)
         if @list_row_pending.try(&.same?(view))
           @list_row_pending = nil
-          return visit_row_line(view)
+          return visit_row_line(view) if row_line_holds?(view)
         end
         ptr = alloc_init("NSStackView")
 
@@ -630,7 +630,50 @@
       # Whether the view being visited goes straight into a row line.
       private def in_row_line? : Bool
         parent = @stack.last?
-        !parent.nil? && parent.handle.label == ROW_LINE_LABEL
+        return @renders_into_row_line if parent.nil?
+        parent.handle.label == ROW_LINE_LABEL
+      end
+
+      # Whether a row line can lay out *view*'s children by frame: labels,
+      # buttons, toggles and spacers, which have a size of their own. Any
+      # other row stays an NSStackView.
+      private def row_line_holds?(view : UI::HStack) : Bool
+        view.children.all? do |child|
+          child.is_a?(UI::Label) || child.is_a?(UI::Button) || child.is_a?(UI::Toggle) || child.is_a?(UI::Spacer)
+        end
+      end
+
+      # Set while a view mounted straight into a row line is rendered
+      # (`render_child_of`, `render_replacement`).
+      @renders_into_row_line = false
+
+      # :nodoc:
+      # Renders *view* to go into *container* (a keyed patch added it): in a
+      # row line, a label draws its own text as the row's other labels do.
+      def render_child_of(container : NativeView, view : UI::View) : NativeView
+        return render_into_row_line(view) if container.handle.label == ROW_LINE_LABEL
+        render_subtree(view)
+      end
+
+      # :nodoc:
+      # Renders *view* to replace *replaced* (a patch could not reuse it), the
+      # way *replaced* was rendered: a list row as a list row, and a view in a
+      # row line for the row line.
+      def render_replacement(view : UI::View, replaced : NativeView) : NativeView
+        return render_subtree(view) unless replaced.handle.valid?
+        return render_list_row(view) if replaced.handle.label == ROW_LINE_LABEL
+        superview = LibObjCBridge.objc_send(replaced.handle.ptr!, sel("superview"))
+        if !superview.null? && LibSwiftKitAppKitLeaves.apsk_view_is_row_line(superview) == 1
+          return render_into_row_line(view)
+        end
+        render_subtree(view)
+      end
+
+      private def render_into_row_line(view : UI::View) : NativeView
+        @renders_into_row_line = true
+        render_subtree(view)
+      ensure
+        @renders_into_row_line = false
       end
 
       # The row a list that mounts only its visible rows is about to render

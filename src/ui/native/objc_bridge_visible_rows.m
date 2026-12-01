@@ -71,6 +71,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 // SwiftKit) spans the list and answers its height for a width itself.
 @interface NSView (APRowLineHeight)
 - (CGFloat)apRowHeightForWidth:(CGFloat)width;
+- (CGFloat)apRowNaturalWidth;
 @end
 
 @interface APRowListView : NSView {
@@ -254,13 +255,15 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 // height it has at that width.
 - (void)measureRow:(NSView *)row inSlot:(NSView *)slot laidOutFirst:(BOOL)laid_out_first {
     if ([row respondsToSelector:@selector(apRowHeightForWidth:)]) {
-        // A row line spans the list: its height is what its children need
-        // at the list's width (one line each until the list has a width),
-        // worked out from cached sizes, with no layout pass.
-        CGFloat width = [self availableWidth];
-        CGFloat height = [row apRowHeightForWidth:(width > 0 ? width : CGFLOAT_MAX)];
-        [_naturalWidthBySlot setObject:@(CGFLOAT_MAX) forKey:slot];
-        [_measuredSizeByRow setObject:[NSValue valueWithSize:NSMakeSize(CGFLOAT_MAX, height)] forKey:row];
+        // A row line works out its own width (its children's, or the whole
+        // list when it holds a spacer) and its height at the width it gets,
+        // from cached sizes, with no layout pass.
+        CGFloat available = [self availableWidth];
+        CGFloat natural_width = [row apRowNaturalWidth];
+        CGFloat width = available > 0 ? MIN(natural_width, available) : natural_width;
+        CGFloat height = [row apRowHeightForWidth:width];
+        [_naturalWidthBySlot setObject:@(natural_width) forKey:slot];
+        [_measuredSizeByRow setObject:[NSValue valueWithSize:NSMakeSize(natural_width, height)] forKey:row];
         [self setHeight:height ofSlot:slot];
         _needsPlacement = YES;
         return;
@@ -374,8 +377,24 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     for (NSView *slot in _slots) {
         NSView *row = [_rowBySlot objectForKey:slot];
         if (!row || row.hidden) continue;
-        if (ap_view_tree_asks_for_layout(row)) [self measureLater:row];
+        if (!ap_view_tree_asks_for_layout(row)) continue;
+        // A row line measures in arithmetic: at once, so the row is placed
+        // in this frame; any other row waits for idle time.
+        if ([row respondsToSelector:@selector(apRowHeightForWidth:)]) {
+            [self measureRow:row inSlot:slot laidOutFirst:NO];
+        } else {
+            [self measureLater:row];
+        }
     }
+}
+
+// A row line in the list changed what it needs (new text of another width,
+// a wrap): it is measured again at once and the rows are placed.
+- (void)apRowFitChanged:(NSView *)row {
+    NSView *slot = [_slotByRow objectForKey:row];
+    if (!slot || row.hidden) return;
+    [self measureRow:row inSlot:slot laidOutFirst:NO];
+    [self placeRows];
 }
 
 - (NSUInteger)rowsWaitingToBeMeasured {

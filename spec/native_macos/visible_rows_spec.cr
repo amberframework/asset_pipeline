@@ -10,6 +10,7 @@ require "../../src/ui"
   # A view's frame (objc_msgSend returns a CGRect in registers on arm64).
   lib LibVisibleRowsSpecFrame
     fun objc_msgSend_frame = objc_msgSend(receiver : Void*, selector : Void*) : UI::AppKit::LibObjCBridge::CGRect
+    fun object_getClassName(object : Void*) : UInt8*
   end
 
   module VisibleRowsSpec
@@ -98,6 +99,25 @@ require "../../src/ui"
     # The scroll view's clip view.
     def self.clip_view(mounted : UI::MountedScreen) : Void*
       VisibleRowsSpec::Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("contentView"))
+    end
+
+    # The class name of the Objective-C object *object*.
+    def self.class_name(object : Void*) : String
+      String.new(LibVisibleRowsSpecFrame.object_getClassName(object))
+    end
+
+    # The UTF-8 text of an NSString (empty for nil).
+    def self.ns_string(string : Void*) : String
+      return "" if string.null?
+      String.new(Bridge.objc_send(string, sel("UTF8String")).as(UInt8*))
+    end
+
+    # Runs the blocks posted to the main queue (a label state sets its text
+    # there).
+    def self.drain_main_queue : Nil
+      run_loop = Bridge.objc_send(Bridge.objc_getClass("NSRunLoop".to_unsafe), sel("currentRunLoop"))
+      until_date = Bridge.objc_send_1d_ret_id(Bridge.objc_getClass("NSDate".to_unsafe), sel("dateWithTimeIntervalSinceNow:"), 0.05)
+      Bridge.objc_send_void_id(run_loop, sel("runUntilDate:"), until_date)
     end
 
     # The frame of *view* (x, y, width, height).
@@ -522,6 +542,95 @@ require "../../src/ui"
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, root)
 
       VisibleRowsSpec.appkit_leaf?(mounted.native_view.children[0]).should be_false
+    end
+
+    it "lays out a list row of labels, buttons and toggles as a row line whose labels draw their own text" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      label = row.children[0]
+
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      VisibleRowsSpec.class_name(label.handle.ptr!).should eq("APSKDrawnLabel")
+      VisibleRowsSpec.label_text(label).should eq("Row 0 tap 0")
+      # It reads as static text whose value is its text.
+      VisibleRowsSpec.ns_string(VisibleRowsSpec::Bridge.objc_send(label.handle.ptr!, VisibleRowsSpec.sel("accessibilityRole"))).should eq("AXStaticText")
+      VisibleRowsSpec.ns_string(VisibleRowsSpec::Bridge.objc_send(label.handle.ptr!, VisibleRowsSpec.sel("accessibilityValue"))).should eq("Row 0 tap 0")
+    end
+
+    it "keeps a list row with any other child as a stack" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      nested = UI::HStack.new(spacing: 8.0)
+      titles = UI::VStack.new(spacing: 2.0)
+      titles << UI::Label.new("Title")
+      titles << UI::Label.new("Subtitle")
+      nested << titles
+      nested << UI::Toggle.new("On", true)
+      list.children[0] = nested
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
+    it "gives a spacer in a row line the width the row has left, so the row spans the list" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      spaced = UI::HStack.new(spacing: 8.0)
+      spaced << UI::Label.new("Left")
+      spaced << UI::Spacer.new
+      spaced << UI::Toggle.new("On", true)
+      list.children[0] = spaced
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      clip_width = VisibleRowsSpec.frame(VisibleRowsSpec.clip_view(mounted))[2]
+      row_frame = VisibleRowsSpec.frame(row.handle.ptr!)
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      row_frame[2].should eq(clip_width)
+      (toggle_frame[0] + toggle_frame[2]).should be_close(row_frame[2], 0.5)
+      VisibleRowsSpec.frame(row.children[1].handle.ptr!)[2].should be > 0.0
+    end
+
+    it "redraws a label whose new text keeps its slot, and moves nothing" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      label = row.children[0]
+      row_before = VisibleRowsSpec.frame(row.handle.ptr!)
+      label_before = VisibleRowsSpec.frame(label.handle.ptr!)
+
+      # "tap 0" -> "tap 8": the same width in the system font's tabular digits.
+      mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 8))
+      VisibleRowsSpec.drain_main_queue
+
+      VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
+      VisibleRowsSpec.label_text(label).should eq("Row 0 tap 8")
+      VisibleRowsSpec.frame(row.handle.ptr!).should eq(row_before)
+      VisibleRowsSpec.frame(label.handle.ptr!).should eq(label_before)
+    end
+
+    it "mounts a label a keyed patch adds to a row line as a drawn label" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      next_screen = VisibleRowsSpec.build(40, 200.0)
+      list = next_screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      first_row = list.children[0].as(UI::HStack)
+      extra = UI::Label.new("Extra")
+      extra.id = "extra"
+      first_row.children.insert(1, extra)
+      first_row.children.each_with_index { |child, index| child.id ||= "child-#{index}" }
+      mounted.update(next_screen)
+      VisibleRowsSpec.drain_main_queue
+
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      VisibleRowsSpec.class_name(row.children[1].handle.ptr!).should eq("APSKDrawnLabel")
+      VisibleRowsSpec.label_text(row.children[1]).should eq("Extra")
     end
   end
 {% end %}
