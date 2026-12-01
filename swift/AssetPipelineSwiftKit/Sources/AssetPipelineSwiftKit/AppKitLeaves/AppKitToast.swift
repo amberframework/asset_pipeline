@@ -249,15 +249,19 @@ final class APSKAppKitToastView: NSView {
         isChangingVisibility = false
     }
 
-    /// Parks the toast after its exit: the layer is already clear, the slot
-    /// collapses through a constraint with no layout pass now (the stack is
-    /// laid out on the next display cycle), and keyboard focus leaves its
-    /// buttons.
+    /// Parks the toast after its exit: the layer is already clear, its stack
+    /// slot collapses through a constraint with no layout pass now (the stack
+    /// is laid out on the next display cycle), and keyboard focus leaves its
+    /// buttons. Only a stack view's arranged toast collapses: a toast placed
+    /// by frame has no constraints to give its height back when it returns,
+    /// so it keeps its frame, clear.
     private func park() {
         isParked = true
-        let collapse = parkedHeight ?? heightAnchor.constraint(equalToConstant: 0)
-        parkedHeight = collapse
-        collapse.isActive = true
+        if let stack = superview as? NSStackView, stack.arrangedSubviews.contains(self) {
+            let collapse = parkedHeight ?? heightAnchor.constraint(equalToConstant: 0)
+            parkedHeight = collapse
+            collapse.isActive = true
+        }
         actionButton?.isParked = true
         closeButton?.isParked = true
         if let window, let responder = window.firstResponder as? NSView, responder.isDescendant(of: self) {

@@ -185,6 +185,9 @@ final class OverlaysTests: XCTestCase {
         XCTAssertTrue(toast.isParked, "it rests clear in its slot")
         XCTAssertFalse(toast.isHidden, "a hide would detach it from a stack view")
         XCTAssertEqual(toast.layer?.opacity, 0)
+        XCTAssertNil(toast.parkedHeight, "a toast placed by frame keeps its frame")
+        toast.superview?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(toast.frame.height, 48)
         XCTAssertEqual(exits, [.close])
         XCTAssertEqual(firedTokens.map(\.0), [11, 13])
         firedTokens = []
@@ -206,13 +209,16 @@ final class OverlaysTests: XCTestCase {
                                         closeToken: 11, actionToken: 12, dismissToken: 13)
         toast.reduceMotionOverride = false
         toast.voiceOverOverride = false
-        // Arranged the way the renderer adds children (addArrangedSubview).
+        // The lane's path: presented at make time (before it has a window),
+        // then arranged the way the renderer adds children.
+        toast.present()
+        XCTAssertTrue(toast.isPresentPending)
         let stack = NSStackView()
         [label("Above"), toast, label("Below")].forEach(stack.addArrangedSubview)
         stack.orientation = .vertical
         stack.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
         let window = mount(stack, height: 160)
-        toast.present()
+        XCTAssertTrue(toast.isShown, "it came in when mounted")
         window.layoutIfNeeded()
         XCTAssertEqual(toast.frame.height, APSKToastMetrics.minHeight)
 
