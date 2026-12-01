@@ -19,7 +19,9 @@
 // - pressed: the track takes the fill once more, and the knob lifts into a
 //   50 × 31 clear lens around the same center (the knob's white fades out
 //   and a thin rim draws the lens), so the track shows through it.
-// - disabled: each track color at half its alpha; the knob stays as it is.
+// - disabled: each track color at half its alpha (macOS 26: a quarter while
+//   on); the knob stays as it is.
+// - macOS 26 only: in dark mode the knob is white at 85 %.
 // - no hover look; the keyboard focus ring follows the track.
 //
 // Every move runs on the render server (no timer, no per-frame callback);
@@ -42,6 +44,15 @@ final class APSKDrawnSwitch: NSControl {
     static let accentOverAlpha: CGFloat = 0.75
     /// A disabled switch draws each track color at half its alpha.
     static let disabledAlphaScale: CGFloat = 0.5
+    /// macOS 26 draws a disabled switch that is on at a quarter of each
+    /// track color's alpha (macOS 27: half, as off).
+    static let macOS26OnDisabledAlphaScale: CGFloat = 0.25
+    /// macOS 26 draws the knob in dark mode as white at 85 % (macOS 27:
+    /// opaque white), so the track tints it.
+    static let macOS26DarkKnobAlpha: CGFloat = 0.85
+    /// Whether this Mac draws macOS 26's switch (read once).
+    static let drawsMacOS26Look = !ProcessInfo.processInfo.isOperatingSystemAtLeast(
+        OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0))
     /// The lifted knob's lens shows what is under it at this scale.
     static let lensScale: CGFloat = 0.7
     static let knobShadowAlpha: CGFloat = 0.1
@@ -318,7 +329,7 @@ final class APSKDrawnSwitch: NSControl {
             let fill = base.withAlphaComponent(Self.fillAlpha)
             // Disabled, every track color draws at half its alpha, as the
             // system's track layers each take half opacity.
-            let scale = isEnabled ? 1 : Self.disabledAlphaScale
+            let scale = isEnabled ? 1 : Self.disabledAlphaScale(isOn: isOn, macOS26: Self.drawsMacOS26Look)
             func faded(_ color: NSColor) -> NSColor { color.withAlphaComponent(color.alphaComponent * scale) }
             let track: NSColor
             if !isOn {
@@ -337,6 +348,21 @@ final class APSKDrawnSwitch: NSControl {
                              shadow: NSColor.black.withAlphaComponent(Self.knobShadowAlpha).cgColor)
         }
         return result!
+    }
+
+    /// The share of each track color's alpha a disabled switch keeps.
+    static func disabledAlphaScale(isOn: Bool, macOS26: Bool) -> CGFloat {
+        isOn && macOS26 ? macOS26OnDisabledAlphaScale : disabledAlphaScale
+    }
+
+    /// The knob's white at rest (clear while it is lifted into the lens).
+    static func knobAlpha(isDark: Bool, macOS26: Bool) -> CGFloat {
+        isDark && macOS26 ? macOS26DarkKnobAlpha : 1
+    }
+
+    private func knobColor(lifted: Bool) -> CGColor {
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return NSColor.white.withAlphaComponent(lifted ? 0 : Self.knobAlpha(isDark: isDark, macOS26: Self.drawsMacOS26Look)).cgColor
     }
 
     /// Lays *colors* over one another, first at the bottom, as the system
@@ -377,7 +403,7 @@ final class APSKDrawnSwitch: NSControl {
         let colors = palette()
         withoutActions {
             trackLayer.backgroundColor = colors.track
-            knobLayer.backgroundColor = NSColor.white.withAlphaComponent(isPressedDown ? 0 : 1).cgColor
+            knobLayer.backgroundColor = knobColor(lifted: isPressedDown)
             knobLayer.shadowColor = colors.shadow
             knobShadowLayer.shadowColor = colors.shadow
             if let press = madePressLayers {
@@ -407,7 +433,7 @@ final class APSKDrawnSwitch: NSControl {
         let fromTrack = (trackLayer.presentation() ?? trackLayer).backgroundColor
         let fromWhite = (knobLayer.presentation() ?? knobLayer).backgroundColor
         let lifted = isPressedDown
-        let white = NSColor.white.withAlphaComponent(lifted ? 0 : 1).cgColor
+        let white = knobColor(lifted: lifted)
         let liftedOpacity: Float = lifted ? 1 : 0
         // The press layers are made at the first press; until then a value
         // change moves the track and knob alone.

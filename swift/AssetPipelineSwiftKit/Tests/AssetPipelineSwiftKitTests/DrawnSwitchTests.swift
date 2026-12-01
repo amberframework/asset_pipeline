@@ -213,5 +213,24 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertEqual(control.layerContentsRedrawPolicy, .never, "layers only: a visible-rect change marks nothing for display")
         XCTAssertTrue(control.wantsUpdateLayer)
     }
+
+    func testPressLayersAreMadeAtTheFirstPress() {
+        let control = makeSwitch(isOn: false)
+        XCTAssertFalse(control.hasPressLayers, "a resting switch holds the track and knob layers only")
+        control.setSwitchState(true, motion: .flip, reducesMotion: false)
+        XCTAssertFalse(control.hasPressLayers, "a value change needs no press layers")
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: NSPoint(x: 27, y: 12), in: control))
+        XCTAssertTrue(control.hasPressLayers)
+        XCTAssertEqual(control.lensRimLayer.opacity, 1)
+    }
+
+    func testMacOS26AndMacOS27Looks() {
+        XCTAssertEqual(APSKDrawnSwitch.disabledAlphaScale(isOn: true, macOS26: true), 0.25, "macOS 26: on and disabled at a quarter")
+        XCTAssertEqual(APSKDrawnSwitch.disabledAlphaScale(isOn: false, macOS26: true), 0.5)
+        XCTAssertEqual(APSKDrawnSwitch.disabledAlphaScale(isOn: true, macOS26: false), 0.5, "macOS 27: half either way")
+        XCTAssertEqual(APSKDrawnSwitch.knobAlpha(isDark: true, macOS26: true), 0.85, "macOS 26 dark: white at 85 %")
+        XCTAssertEqual(APSKDrawnSwitch.knobAlpha(isDark: false, macOS26: true), 1)
+        XCTAssertEqual(APSKDrawnSwitch.knobAlpha(isDark: true, macOS26: false), 1)
+    }
 }
 #endif
