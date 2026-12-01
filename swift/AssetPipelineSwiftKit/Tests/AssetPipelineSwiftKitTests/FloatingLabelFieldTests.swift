@@ -271,6 +271,57 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertFalse(field.prepareFieldEditor(), "a focused field (or a window with an editor) prepares nothing")
     }
 
+    func testTheTextInputWarmUpRunsOnceWithTheLooksHeldStillAndGivesTheFocusBack() {
+        APSKFloatingLabelField.hasWarmedUpTextInput = false
+        defer { APSKFloatingLabelField.hasWarmedUpTextInput = false }
+        let field = makeField()
+        let window = host(field)
+        defer { window.close() }
+        let other = NSButton(title: "Other", target: nil, action: nil)
+        window.contentView?.addSubview(other)
+        window.makeFirstResponder(other)
+        XCTAssertTrue(field.warmUpTextInputOnce(requiresKeyWindow: false))
+        XCTAssertTrue(APSKFloatingLabelField.hasWarmedUpTextInput)
+        XCTAssertTrue(window.firstResponder === other, "the focus goes back where it was")
+        XCTAssertFalse(field.isFocused)
+        XCTAssertFalse(field.isLabelFloated)
+        XCTAssertEqual(field.underlineScale, 0)
+        XCTAssertNil(field.labelLayer.animation(forKey: "transform"), "the label held still")
+        XCTAssertNil(field.underlineLayer.animation(forKey: "transform.scale.x"))
+        XCTAssertTrue(field.windowHasFieldEditor)
+        XCTAssertFalse(field.warmUpTextInputOnce(requiresKeyWindow: false), "once per process")
+        // A person's focus afterwards animates as usual.
+        XCTAssertTrue(window.makeFirstResponder(field.textField))
+        XCTAssertTrue(field.isFocused)
+        XCTAssertNotNil(field.labelLayer.animation(forKey: "transform"))
+    }
+
+    func testTheWarmUpLeavesAnotherFieldsEditingAlone() {
+        APSKFloatingLabelField.hasWarmedUpTextInput = false
+        defer { APSKFloatingLabelField.hasWarmedUpTextInput = false }
+        let first = makeField()
+        let window = host(first)
+        defer { window.close() }
+        let second = makeField()
+        second.frame = NSRect(x: 20, y: 120, width: 240, height: APSKFloatingLabelField.totalHeight)
+        window.contentView?.addSubview(second)
+        XCTAssertTrue(window.makeFirstResponder(second.textField))
+        XCTAssertFalse(first.warmUpTextInputOnce(requiresKeyWindow: false))
+        XCTAssertTrue(second.isFocused)
+        XCTAssertFalse(APSKFloatingLabelField.hasWarmedUpTextInput)
+    }
+
+    func testTheWarmUpWaitsForAKeyWindow() {
+        APSKFloatingLabelField.hasWarmedUpTextInput = false
+        defer { APSKFloatingLabelField.hasWarmedUpTextInput = false }
+        let field = makeField()
+        let window = host(field)
+        defer { window.close() }
+        XCTAssertFalse(window.isKeyWindow)
+        XCTAssertFalse(field.warmUpTextInputOnce())
+        XCTAssertFalse(APSKFloatingLabelField.hasWarmedUpTextInput)
+    }
+
     func testOneFieldEditorServesEveryFieldInTheWindow() {
         let first = makeField()
         let window = host(first)

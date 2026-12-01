@@ -445,18 +445,64 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
 
     // MARK: - Preparing the field editor
 
-    /// The first focus in a window makes AppKit build that window's field
-    /// editor (an NSTextView with its text storage, layout manager and text
-    /// container), set it up for this text field and lay out its first line.
-    /// Done inside a click, that one-time work held the main thread for about
-    /// 90 ms (the tap-latency lane, row 11). So the field prepares the field
-    /// editor itself on the main-queue turn after it enters a window, after
-    /// the mount and outside any input event; the first focus then finds it
-    /// ready and only starts the layer animations.
+    /// The first focus of an editable text field in a running, active app
+    /// does one-time work on the main thread: AppKit builds the window's
+    /// field editor (an NSTextView with its text storage, layout manager and
+    /// text container) and, the first time in the process, starts text
+    /// input for it (the input context's activation, the insertion
+    /// indicator, the text checking it sets up). Done inside a click, that
+    /// held the main thread for about 90 ms on one tap in the tap-latency
+    /// lane (row 11), where a field editor alone takes about 6 ms. So the
+    /// field does that work itself, outside any input event: on the
+    /// main-queue turn after it enters a window it prepares the window's
+    /// field editor, and once per process, while the window is key, it runs
+    /// one focus in and out with its own looks held still and gives the
+    /// focus back. A person's first focus then only starts the layer
+    /// animations.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil else { return }
-        DispatchQueue.main.async { [weak self] in self?.prepareFieldEditor() }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        guard let window else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
+                                               name: NSWindow.didBecomeKeyNotification, object: window)
+        DispatchQueue.main.async { [weak self] in
+            self?.prepareFieldEditor()
+            self?.warmUpTextInputOnce()
+        }
+    }
+
+    @objc private func windowBecameKey(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.warmUpTextInputOnce() }
+    }
+
+    /// Whether this process has already run the text-input warm-up. Main
+    /// thread only.
+    static var hasWarmedUpTextInput = false
+
+    /// Set while the warm-up's focus cycle runs: the field's looks hold still.
+    private var isWarmingUp = false
+
+    /// Runs one hidden focus in and out, once per process, when the window
+    /// is key, the field can take the focus and no other text is being
+    /// edited; the window's first responder is given back. Returns whether
+    /// it ran.
+    @discardableResult
+    func warmUpTextInputOnce(requiresKeyWindow: Bool = true) -> Bool {
+        guard !Self.hasWarmedUpTextInput, let window, isEnabled, !isFocused,
+              !requiresKeyWindow || window.isKeyWindow else { return false }
+        let responder = window.firstResponder
+        // Another field's editing stays untouched.
+        if responder is NSText { return false }
+        Self.hasWarmedUpTextInput = true
+        isWarmingUp = true
+        defer { isWarmingUp = false }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if window.makeFirstResponder(textField) {
+            window.makeFirstResponder(responder === window ? nil : responder)
+        }
+        CATransaction.commit()
+        return true
     }
 
     /// Whether the window already holds a field editor; one per window
@@ -488,7 +534,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// The text field took the focus or ended its editing: the state
     /// changes once, here, and the layers animate on the render server.
     func focusDidChange(_ focused: Bool) {
-        guard focused != isFocused else { return }
+        guard !isWarmingUp, focused != isFocused else { return }
         isFocused = focused
         show(animated: window != nil || animatesWithoutWindow, change: focused ? .focusIn : .focusOut)
     }
