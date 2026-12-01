@@ -30,6 +30,23 @@ import UIKit
 
 @objc(APSKToggleFacade)
 public class ToggleFacade: NSObject {
+    /// The SwiftUI toggle style the facade draws for a `toggleStyle` override.
+    enum SwiftUIStyle: Equatable {
+        case automatic, button, `switch`, checkbox
+    }
+
+    /// The drawn and expressive switches are drawn by the AppKit toggle
+    /// only; this fallback (an override they cannot draw, or iOS) and the
+    /// "system" style show the system switch.
+    static func swiftUIStyle(for name: String?) -> SwiftUIStyle {
+        switch name {
+        case "button": return .button
+        case "switch", "expressive", "system": return .switch
+        case "checkbox": return .checkbox
+        default: return .automatic
+        }
+    }
+
     @objc public static func makeToggle(
         label: String,
         isOn: Bool,
@@ -126,14 +143,11 @@ private struct ToggleHost: View {
                 .contentShape(Rectangle())
         )
 
-        switch overrides.toggleStyle {
-        case "button":   content = AnyView(content.toggleStyle(.button))
-        // The drawn and expressive switches are drawn by the AppKit toggle
-        // only; this fallback (an override they cannot draw, or iOS) and the
-        // "system" style show the system switch.
-        case "switch", "expressive", "system": content = AnyView(content.toggleStyle(.switch))
-        case "checkbox": content = AnyView(content.toggleStyle(.checkbox))
-        default: break
+        switch ToggleFacade.swiftUIStyle(for: overrides.toggleStyle) {
+        case .button: content = AnyView(content.toggleStyle(.button))
+        case .switch: content = AnyView(content.toggleStyle(.switch))
+        case .checkbox: content = AnyView(content.toggleStyle(.checkbox))
+        case .automatic: break
         }
 
         if let disabled = overrides.disabled, disabled.boolValue {

@@ -61,6 +61,8 @@ final class APSKDrawnSwitch: NSControl {
 
     weak var effectStates: APSKEffectStateObservers?
     var reducesMotion: () -> Bool = { APSKEffectEnvironment.isReduceMotionOn }
+    /// Whether the app is active (a seam for tests, whose runner is often not).
+    var isAppActive: () -> Bool = { NSApplication.shared.isActive }
     /// The on-track color; nil uses the system accent. A brand accent sets it.
     var tintColor: NSColor? {
         didSet { applyColors() }
@@ -324,7 +326,7 @@ final class APSKDrawnSwitch: NSControl {
     /// active app); a switch outside a window draws active.
     var showsActiveLook: Bool {
         guard let window else { return true }
-        return NSApplication.shared.isActive && (window.isMainWindow || window.isKeyWindow)
+        return isAppActive() && (window.isMainWindow || window.isKeyWindow)
     }
 
     private struct Palette {

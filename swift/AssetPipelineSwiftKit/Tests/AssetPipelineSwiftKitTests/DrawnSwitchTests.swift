@@ -32,6 +32,13 @@ private func drawnMouse(_ type: NSEvent.EventType, at point: NSPoint, in view: N
                        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
 }
 
+/// A window whose key state a test sets.
+private final class DrawnActivityWindow: NSWindow {
+    var isKey = false
+    override var isKeyWindow: Bool { isKey }
+    override var isMainWindow: Bool { false }
+}
+
 private func srgb(_ color: CGColor?) -> [CGFloat] {
     guard let color, let converted = color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil),
           let components = converted.components else { return [] }
@@ -215,12 +222,24 @@ final class DrawnSwitchTests: XCTestCase {
         let knob = control.knobLayer.position
         // A row moving in a scrolled list: the switch's origin changes, its
         // size does not, and a layout pass runs.
+        // Marks the layers so a placement pass would show: placing them
+        // again sets the track's frame and the knob's position back.
+        let marker = CGRect(x: 1, y: 1, width: 5, height: 5)
+        control.trackLayer.frame = marker
+        control.knobLayer.position = CGPoint(x: 1, y: 1)
         control.trackLayer.backgroundColor = NSColor.black.cgColor
         control.setFrameOrigin(NSPoint(x: 20, y: 44))
         control.needsLayout = true
         host.layoutSubtreeIfNeeded()
-        XCTAssertEqual(control.trackLayer.frame, track)
-        XCTAssertEqual(control.knobLayer.position, knob)
+        XCTAssertEqual(control.trackLayer.frame, marker, "a move with the same size placed the layers again")
+        XCTAssertEqual(control.knobLayer.position, CGPoint(x: 1, y: 1))
+        // A size change does place them again.
+        control.setFrameSize(NSSize(width: 60, height: 24))
+        control.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.trackLayer.frame, CGRect(x: 3, y: 0, width: 54, height: 24))
+        XCTAssertEqual(control.knobLayer.position, CGPoint(x: 21, y: 12))
+        _ = (track, knob)
         XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 1], "colors are not set again by a move")
         XCTAssertNil(control.knobLayer.animationKeys())
         XCTAssertFalse(control.hasPressLayers)
@@ -288,18 +307,30 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 0.098])
     }
 
-    func testTheWindowLosingItsActiveLookRecolorsTheOnTrack() throws {
-        let control = makeSwitch(isOn: true)
-        let host = try XCTUnwrap(control.window)
+    func testTheWindowsActiveLookRecolorsTheOnTrack() {
+        let control = APSKDrawnSwitch(isOn: true)
+        control.isAppActive = { true }
+        let host = DrawnActivityWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 60), styleMask: [.borderless],
+                                       backing: .buffered, defer: true)
+        host.isReleasedWhenClosed = false
+        host.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 120, height: 60))
+        host.contentView?.addSubview(control)
+        control.appearance = NSAppearance(named: .aqua)
+        window = host
+        let inactive = srgb(control.trackLayer.backgroundColor)
+        XCTAssertEqual(inactive, [0, 0, 0, 0.14], "inactive on: the fill and 4.7 % more")
+        host.isKey = true
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: host)
         let active = srgb(control.trackLayer.backgroundColor)
-        // The test host's window is neither key nor main, so the on track
-        // already shows the inactive look; a key-window change keeps it.
-        XCTAssertEqual(control.showsActiveLook, NSApplication.shared.isActive && (host.isMainWindow || host.isKeyWindow))
+        XCTAssertEqual(active.last, 1, "active on: the opaque accent")
+        XCTAssertNotEqual(active, inactive)
+        control.isAppActive = { false }
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApplication.shared)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), inactive, "the app going inactive dims it again")
+        control.isAppActive = { true }
+        host.isKey = false
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: host)
-        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), active)
-        if !control.showsActiveLook {
-            XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 0.14], "inactive on: the fill and 4.7 % more")
-        }
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), inactive)
     }
 
     func testAnAccentColorChangeRecolorsAMountedSwitch() {
@@ -371,10 +402,30 @@ private final class DrawnStateRecordingEffect: APSKEffect {
 /// `UI::Toggle`'s default switch (the drawn one) inside the AppKit toggle:
 /// the action-phase behaviors the system style's tests cover.
 final class DrawnToggleTests: XCTestCase {
+    private var window: NSWindow?
+
+    override func tearDown() {
+        window?.orderOut(nil)
+        window = nil
+        super.tearDown()
+    }
+
+    /// The toggle in a window, as a mounted screen holds it: a revert
+    /// slides or cross-fades only on screen.
     private func makeToggle(isOn: Bool) throws -> (APSKAppKitToggleView, APSKAppKitToggleState, APSKDrawnSwitch) {
         let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: isOn, overrides: ToggleOverrides(), actionToken: 0)
         let control = try XCTUnwrap(view.control as? APSKDrawnSwitch)
         view.reducesMotion = { false }
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80), styleMask: [.borderless],
+                            backing: .buffered, defer: true)
+        host.isReleasedWhenClosed = false
+        host.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+        view.translatesAutoresizingMaskIntoConstraints = true
+        view.frame = NSRect(origin: NSPoint(x: 20, y: 20), size: view.intrinsicContentSize)
+        host.contentView?.addSubview(view)
+        host.contentView?.layoutSubtreeIfNeeded()
+        window = host
+        XCTAssertNotNil(view.window)
         return (view, state, control)
     }
 
