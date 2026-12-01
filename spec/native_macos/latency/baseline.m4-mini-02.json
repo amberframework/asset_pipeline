@@ -11,7 +11,7 @@
   "compiler_package": "agent-crystal 1.22.3-incremental-8_2",
   "asset_pipeline_commit": "ea52784b865d1e99ec9c075b8ad41072ba7dcc01",
   "runs": 3,
-  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json.",
+  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json. The gc and rerender_one_row_120 rows were re-recorded alone with --only gc,rerender_one_row_120 --baseline-runs 5 (worst of 5) at ea52784b. Exception: the gc row stall_count and stall_p95_ms come from the gated lane run at ea52784b on the same mini (1 stall, 22.91 ms, 22.2 ms of it a stop-the-world collection), because none of the recorded runs saw a collection stall; stalls inside a collection are a known failure until phase 4, as in baseline.json.",
   "rows": {
     "press": {
       "pressed_within_16ms_percent": 100.0,
@@ -116,18 +116,18 @@
     },
     "rerender_one_row_120": {
       "pressed_within_16ms_percent": 100.0,
-      "pressed_p95_ms": 5.93,
-      "action_start_p95_ms": 2.95,
+      "pressed_p95_ms": 6.17,
+      "action_start_p95_ms": 3.03,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 4.71,
-      "action_start_from_dispatch_p95_ms": 1.39,
-      "input_queue_p50_ms": 0.28,
-      "input_queue_mean_ms": 0.554,
+      "pressed_from_dispatch_p95_ms": 4.77,
+      "action_start_from_dispatch_p95_ms": 1.46,
+      "input_queue_p50_ms": 0.26,
+      "input_queue_mean_ms": 0.432,
       "stall_count": 0,
       "stall_p95_ms": 0.0,
       "collection_pause_p95_ms": 0.0,
-      "apply_p95_ms": 0.67,
-      "view_on_glass_p95_ms": 25.79,
+      "apply_p95_ms": 0.66,
+      "view_on_glass_p95_ms": 25.51,
       "view_missing_taps": 0,
       "motion_duration_error_ms": null
     },
@@ -164,17 +164,17 @@
       "motion_duration_error_ms": null
     },
     "gc": {
-      "pressed_within_16ms_percent": 100.0,
-      "pressed_p95_ms": 5.71,
-      "action_start_p95_ms": 2.36,
+      "pressed_within_16ms_percent": 98.0,
+      "pressed_p95_ms": 5.16,
+      "action_start_p95_ms": 1.98,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 4.22,
-      "action_start_from_dispatch_p95_ms": 0.52,
-      "input_queue_p50_ms": 0.29,
-      "input_queue_mean_ms": 0.477,
-      "stall_count": 0,
-      "stall_p95_ms": 0.0,
-      "collection_pause_p95_ms": 32.26,
+      "pressed_from_dispatch_p95_ms": 4.12,
+      "action_start_from_dispatch_p95_ms": 0.5,
+      "input_queue_p50_ms": 0.26,
+      "input_queue_mean_ms": 0.591,
+      "stall_count": 1,
+      "stall_p95_ms": 22.91,
+      "collection_pause_p95_ms": 30.05,
       "motion_duration_error_ms": null
     },
     "quick": {
@@ -293,6 +293,18 @@
       "view_on_glass_p95_ms": 48.52,
       "view_missing_taps": 0,
       "motion_duration_error_ms": null
+    }
+  },
+  "rows_recorded_at": {
+    "rerender_one_row_120": {
+      "recorded_on": "2026-12-01T05:03:58Z",
+      "asset_pipeline_commit": "ea52784b865d1e99ec9c075b8ad41072ba7dcc01",
+      "runs": 5
+    },
+    "gc": {
+      "recorded_on": "2026-12-01T05:03:58Z",
+      "asset_pipeline_commit": "ea52784b865d1e99ec9c075b8ad41072ba7dcc01",
+      "runs": 5
     }
   }
 }
