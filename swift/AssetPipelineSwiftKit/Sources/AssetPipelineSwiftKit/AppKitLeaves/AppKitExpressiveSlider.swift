@@ -189,7 +189,7 @@ final class APSKExpressiveSlider: NSControl {
         set {
             guard newValue != storedIsEnabled else { return }
             storedIsEnabled = newValue
-            if !newValue && isPressedDown { endPress(sendsAction: false) }
+            if !newValue && isPressedDown { cancelPress() }
             let opacity: Float = newValue ? 1 : Self.disabledOpacity
             let from = (contentLayer.presentation() ?? contentLayer).opacity
             withoutActions { contentLayer.opacity = opacity }
@@ -445,7 +445,12 @@ final class APSKExpressiveSlider: NSControl {
                                                    dampingFraction: spring.dampingFraction)
         animation.fromValue = from
         animation.toValue = to
-        if let window { animation.duration = window }
+        if let window, animation.duration > window {
+            // The whole spring, played faster so it settles inside the
+            // window: no jump at the end (the duration stays the spring's
+            // settling time; the speed fits it to the window).
+            animation.speed = Float(animation.duration / window)
+        }
         layer.add(animation, forKey: keyPath)
     }
 
@@ -520,6 +525,16 @@ final class APSKExpressiveSlider: NSControl {
         sendAction(action, to: target)
     }
 
+    /// Ends a press without a release (the slider was disabled mid-drag):
+    /// the value from before the drag comes back, snapping there, and no
+    /// action is sent.
+    func cancelPress() {
+        isPressedDown = false
+        effectStates?.setPressed(false)
+        value = valueBeforeDrag
+        show(width: .release, place: .snap)
+    }
+
     /// One keyboard or accessibility step: the handle snaps to the next
     /// value and the action is sent.
     func moveByOneStep(_ direction: Double) {
@@ -589,17 +604,6 @@ final class APSKExpressiveSlider: NSControl {
     override func accessibilityPerformDecrement() -> Bool {
         moveByOneStep(-1)
         return isEnabled
-    }
-}
-
-/// A slider state whose value Crystal can set without firing its callback.
-public protocol APSKSliderValueCarrier: AnyObject {
-    func apskSetSliderValueProgrammatically(_ value: Double)
-}
-
-extension DoubleStorage: APSKSliderValueCarrier {
-    func apskSetSliderValueProgrammatically(_ value: Double) {
-        setProgrammatically(value)
     }
 }
 

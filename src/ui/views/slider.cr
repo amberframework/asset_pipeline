@@ -35,6 +35,11 @@ module UI
   # it off the main thread, once, when the person lets go. After
   # `ActionOutcome::Failure` the slider returns to the value it had before
   # the drag and shows the message.
+  #
+  # Actions run on the expressive style (`SliderStyle::Expressive`), which
+  # carries the busy, error and revert looks: a slider given an
+  # `action_builder` is drawn in that style, and setting
+  # `SliderStyle::Automatic` on it raises `ArgumentError`.
   class Slider < View
     include RunsActions
 
@@ -61,20 +66,37 @@ module UI
     property tint_color : Color? = nil
     property on_change : Proc(Float64, Nil)? = nil
     # Whether the slider is non-interactive (drawn at half opacity).
-    property disabled : Bool = false
+    property? disabled : Bool = false
 
     # How the slider is drawn; `SliderStyle::Automatic` keeps the platform's
-    # own slider.
+    # own slider. A slider with an action is always expressive.
     #
     # ```
     # volume = UI::Slider.new(0.0, 100.0, 60.0)
     # volume.style = UI::SliderStyle::Expressive
     # ```
-    property style : SliderStyle = SliderStyle::Automatic
+    getter style : SliderStyle = SliderStyle::Automatic
+
+    # Sets how the slider is drawn. Raises `ArgumentError` for
+    # `SliderStyle::Automatic` on a slider with an action, which only the
+    # expressive style runs.
+    def style=(new_style : SliderStyle) : SliderStyle
+      if new_style.automatic? && has_an_action?
+        raise ArgumentError.new("UI::Slider: a slider with an action_builder runs it in the expressive style; SliderStyle::Automatic has no busy, error or revert look")
+      end
+      @style = new_style
+    end
 
     # Builds the action a release runs off the main thread, from the new
     # value (`on_change` is not called when this is set).
-    property action_builder : Proc(Float64, Action)? = nil
+    getter action_builder : Proc(Float64, Action)? = nil
+
+    # Sets the action a release runs; a slider with an action is drawn in the
+    # expressive style.
+    def action_builder=(builder : Proc(Float64, Action)?) : Proc(Float64, Action)?
+      @style = SliderStyle::Expressive if builder
+      @action_builder = builder
+    end
 
     @[RuntimeState]
     @value_before_action : Float64 = 0.0
@@ -87,12 +109,13 @@ module UI
     end
 
     # A slider whose releases run the action *action_builder* builds from
-    # the new value:
+    # the new value, drawn in the expressive style:
     #
     # ```
     # UI::Slider.new(0.0, 100.0, volume, action_builder: Proc(Float64, UI::Action).new { |level| Audio::SaveVolume.new(level) })
     # ```
     def initialize(@minimum : Float64, @maximum : Float64, @value : Float64, *, @action_builder : Proc(Float64, Action), @on_outcome : Proc(ActionOutcome, Nil)? = nil)
+      @style = SliderStyle::Expressive
     end
 
     # Whether a release runs an action (`action_builder`) rather than

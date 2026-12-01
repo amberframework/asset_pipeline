@@ -15,10 +15,10 @@
       revert = motion.spring_smooth
       name = view.accessibility_label || view.label
 
-      state_slot = Pointer(Void).null.as(Void*)
+      state_slot = Pointer(Void).null
       ptr = UI::Native::LibSwiftKitExpressiveSlider.apsk_make_expressive_slider(
         view.value, view.minimum, view.maximum, view.step,
-        view.label.to_unsafe, name.to_unsafe, view.disabled ? 1 : 0, action_token,
+        view.label.to_unsafe, name.to_unsafe, view.disabled? ? 1 : 0, action_token,
         press_in.response_seconds, press_in.damping_fraction,
         snap.response_seconds, snap.damping_fraction,
         revert.response_seconds, revert.damping_fraction,

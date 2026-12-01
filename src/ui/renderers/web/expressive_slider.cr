@@ -45,7 +45,7 @@ module UI
         input.set_attribute("max", view.maximum.to_s)
         input.set_attribute("value", view.value.to_s)
         input.set_attribute("step", view.step > 0 ? view.step.to_s : "any")
-        input.set_attribute("disabled", "disabled") if view.disabled
+        input.set_attribute("disabled", "disabled") if view.disabled?
         if name = view.accessibility_label || (view.label.empty? ? nil : view.label)
           input.set_attribute("aria-label", name)
         end
