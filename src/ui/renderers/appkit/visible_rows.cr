@@ -14,8 +14,12 @@
     @[Link(framework: "AppKit")]
     lib LibVisibleRows
       fun ap_row_slot_new(height : Float64) : Void*
-      fun ap_row_slot_put_row(slot : Void*, row : Void*) : Void
+      fun ap_row_slot_put_row(stack : Void*, slot : Void*, row : Void*) : Void
+      fun ap_row_slot_hide_row(slot : Void*) : Void
       fun ap_row_slot_take_row(slot : Void*) : Void
+      fun ap_row_slot_drop_row(slot : Void*, row : Void*) : Void
+      fun ap_view_lay_out_and_draw(view : Void*) : Void
+      fun ap_stack_order_rows(stack : Void*) : Void
       fun ap_view_frame_height(view : Void*) : Float64
       fun ap_view_fitting_height(view : Void*) : Float64
       fun ap_scroll_view_visible_height(scroll_view : Void*) : Float64
@@ -34,14 +38,26 @@
     # the screen.
     #
     # Every row has a slot, a plain view that is the stack's arranged view
-    # for as long as the row is in the list. A mounted row's view sits in its
-    # slot, pinned to its four edges, so the row's own height decides the
-    # slot's; an empty slot (a row not mounted) keeps the height its row last
-    # had, or the first row's. Mounting a row or taking it out changes only
-    # what its slot holds, so the stack's arranged views never change on a
-    # scroll and the layout pass that follows lays out that slot alone: the
-    # other rows keep their frames, and their controls (whose macOS 26 glass
-    # rendering recomputes on any geometry change) do no work.
+    # for as long as the row is in the list. A mounted row's view is the
+    # stack's own subview (not arranged), pinned to its slot's four edges,
+    # so the row's own height decides the slot's; an empty slot (a row not
+    # mounted) keeps the height its row last had, or the first row's.
+    # Mounting a row or taking it out changes only what is pinned to its
+    # slot, so the stack's arranged views never change on a scroll and the
+    # layout pass that follows lays out that slot alone: the other rows keep
+    # their frames, and their controls (whose macOS 26 glass rendering
+    # recomputes on any geometry change) do no work.
+    #
+    # A row taken out is hidden and stays pinned to its slot (a spare row
+    # view, up to `SPARE_ROW_LIMIT`), the way a table view keeps the row
+    # views it reuses: it stays in the window with its size, layers and
+    # tracking areas, and a row mounted later is shown in it, patched and
+    # re-pinned to that row's slot, instead of in new native views (whose
+    # first layout and drawing wait on the window server). A row mounted
+    # again uses the spare left in its own slot first. The idle work fills
+    # the spare pool after the first mount (`SPARE_POOL_SIZE` rows past the
+    # kept ones, each laid out and drawn once), and lays out and draws each
+    # row it mounts within its own idle budget.
     #
     # The first mount measures the first row and mounts as many rows as fit
     # the scroll view's height plus `MARGIN`. Each time the visible rect
@@ -88,11 +104,9 @@
       # views, whose first drawing waits on the window server).
       SPARE_ROW_LIMIT = 16
 
-      # How long a row's view rests after it was taken out before a row
-      # mounted later reuses it: drawn again sooner, its layers' backing
-      # stores may still be on screen in the window server, and drawing waits
-      # for the next frame.
-      SPARE_REST_MS = 100.0
+      # How many spare row views the idle work makes after the first mount,
+      # so the first scrolled rows are shown in reused views too.
+      SPARE_POOL_SIZE = 8
 
       # The views of the rows, newest first mounted from.
       getter list_of_views : Array(View)
@@ -101,9 +115,18 @@
       # The stack's arranged view for each row: it holds the row's view
       # while the row is mounted, and is the stack's child itself while not.
       @list_of_slots = [] of NativeView
-      # Views of rows taken out, with the row view each last showed, for
-      # rows mounted later to reuse.
-      @list_of_spare_rows = [] of {View, NativeView, Float64}
+      # Spare row views (rows taken out, hidden and still pinned to their
+      # slots), oldest first: the row view each last showed, the native
+      # view, and the slot it is pinned to (nil once a patch put another row
+      # in that slot).
+      @list_of_spare_rows = [] of {View, NativeView, NativeView?}
+      # Whether the idle work has filled the spare pool after the first
+      # mount.
+      @spare_pool_filled = false
+      # Set when a reused row view moved to another slot: the stack's
+      # subviews are put in the rows' order (the accessibility order) at the
+      # end of the pass.
+      @rows_need_ordering = false
       @observers : Void* = Pointer(Void).null
       @idle_work : Void* = Pointer(Void).null
       # The measured height of the first row, the estimate for rows not yet
@@ -144,8 +167,8 @@
             # One measured row stands for the height of every row not yet
             # mounted (an empty slot's height).
             note_row_height(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!)) if index == 0
-            LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
             append(slot, native)
+            pin_row(slot, native)
             @list_of_mounted[index] = true
             filled_height += @row_height + spacing
           else
@@ -193,8 +216,7 @@
       # in that row's slot (`UI::MountedScreen` replaces the stack's child
       # and retires the old view).
       def put_mounted_row(index : Int32, native : NativeView) : Nil
-        slot = @list_of_slots[index]
-        LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
+        pin_row(@list_of_slots[index], native)
       end
 
       # Puts the slots in the order of *list_of_natives* (the stack's new
@@ -208,9 +230,7 @@
           if slot = slot_by_child[native]?
             slot
           elsif list_of_mounted[index]
-            slot = new_slot(@row_height)
-            LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
-            slot
+            new_slot(@row_height)
           else
             native
           end
@@ -218,6 +238,9 @@
         list_of_arranged = @list_of_slots.select { |slot| list_of_new_slots.any?(&.same?(slot)) }
         @list_of_slots.each do |slot|
           next if list_of_arranged.any?(&.same?(slot))
+          # The removed row pinned to the slot leaves the window with it.
+          drop_spare_in(slot)
+          LibVisibleRows.ap_row_slot_take_row(slot.handle.ptr!)
           @renderer.remove_arranged_child(@stack, slot)
           # A slot that held a removed row is the mounter's own to release;
           # a removed placeholder is a stack child the patch retires.
@@ -234,6 +257,11 @@
           list_of_arranged.insert(index, slot)
         end
         @list_of_slots = list_of_new_slots
+        list_of_new_slots.each_with_index do |slot, index|
+          native = list_of_natives[index]
+          pin_row(slot, native) if list_of_mounted[index] && !native.same?(slot)
+        end
+        order_rows
       end
 
       # The number of rows mounted now.
@@ -262,7 +290,7 @@
         end
         UI::MainQueue.post { list_of_held_slots.each(&.teardown!) } unless list_of_held_slots.empty?
         list_of_spares = @list_of_spare_rows
-        @list_of_spare_rows = [] of {View, NativeView, Float64}
+        @list_of_spare_rows = [] of {View, NativeView, NativeView?}
         UI::MainQueue.post { list_of_spares.each { |(_, spare, _)| spare.teardown! } } unless list_of_spares.empty?
       end
 
@@ -283,6 +311,7 @@
           return if first < 0
           (first..last).each { |index| mount_row(index) unless mounted?(index) }
           note_rows_wanted(first, last, ahead_first, ahead_last)
+          order_rows
           request_idle_work if idle_work_left?
         ensure
           @showing_rows = false
@@ -300,6 +329,7 @@
           break unless do_one_idle_step
           break if monotonic_ms - started >= IDLE_BUDGET_MS
         end
+        order_rows
         request_idle_work if idle_work_left?
       end
 
@@ -324,31 +354,73 @@
       end
 
       # Takes out one row outside the kept range when a wanted row waits and
-      # no rested spare row view is left (the view rests `SPARE_REST_MS`,
-      # then a later mount reuses it),
-      # else mounts the nearest wanted row not yet mounted, else takes out
-      # one row outside the kept range. False when there was nothing to do.
+      # no spare row view is left (a later mount reuses it), else mounts the
+      # nearest wanted row not yet mounted, laid out and drawn now, else
+      # takes out one row outside the kept range, else adds a spare row view
+      # to the pool. False when there was nothing to do.
       private def do_one_idle_step : Bool
-        if !has_a_rested_spare_row? && nearest_wanted_unmounted_row
+        if @list_of_spare_rows.empty? && nearest_wanted_unmounted_row
           if index = first_row_to_take_out
             unmount_row(index)
             return true
           end
         end
         if index = nearest_wanted_unmounted_row
-          mount_row(index)
+          native = mount_row(index)
+          LibVisibleRows.ap_view_lay_out_and_draw(native.handle.ptr!) if native
           return true
         end
         if index = first_row_to_take_out
           unmount_row(index)
           return true
         end
+        if index = next_row_for_the_spare_pool
+          add_spare_row(index)
+          return true
+        end
         false
       end
 
-      # Whether rows are left to mount ahead of the scroll or to take out.
+      # Whether rows are left to mount ahead of the scroll or to take out,
+      # or spare row views to make.
       def idle_work_left? : Bool
-        !nearest_wanted_unmounted_row.nil? || !first_row_to_take_out.nil?
+        !nearest_wanted_unmounted_row.nil? || !first_row_to_take_out.nil? || !next_row_for_the_spare_pool.nil?
+      end
+
+      # A row past the kept ones, on the side the list scrolls toward (else
+      # the other), to make a spare row view of while the pool is filled
+      # after the first mount; nil once it is full (or there is no such
+      # row, or no patcher to reuse the spares with).
+      private def next_row_for_the_spare_pool : Int32?
+        return nil if @spare_pool_filled || @row_patcher.nil?
+        if @list_of_spare_rows.size >= SPARE_POOL_SIZE || @kept_rows.end < @kept_rows.begin
+          @spare_pool_filled = true
+          return nil
+        end
+        row_count = @list_of_mounted.size
+        list_of_sides = [(@kept_rows.end + 1)...row_count, (0...@kept_rows.begin).reverse_each]
+        list_of_sides.reverse! unless @scrolls_toward_end
+        list_of_sides.each do |side|
+          side.each do |index|
+            next if mounted?(index) || spare_in?(@list_of_slots[index])
+            return index
+          end
+        end
+        @spare_pool_filled = true
+        nil
+      end
+
+      # Renders row *index* (off screen, past the kept rows) in new native
+      # views, lays it out and draws it in its slot, and keeps it there
+      # hidden as a spare.
+      private def add_spare_row(index : Int32) : Nil
+        row_view = @list_of_views[index]? || return
+        slot = @list_of_slots[index]
+        native = @renderer.render_subtree(row_view)
+        pin_row(slot, native)
+        LibVisibleRows.ap_view_lay_out_and_draw(native.handle.ptr!)
+        LibVisibleRows.ap_row_slot_hide_row(slot.handle.ptr!)
+        @list_of_spare_rows << {row_view, native, slot}
       end
 
       private def request_idle_work : Nil
@@ -384,7 +456,7 @@
       end
 
       private def holds_focus?(index : Int32) : Bool
-        LibVisibleRows.ap_view_holds_first_responder(@list_of_slots[index].handle.ptr!) == 1
+        LibVisibleRows.ap_view_holds_first_responder(@stack.children[index].handle.ptr!) == 1
       end
 
       # Adds *slot* as the stack's last arranged view and *child* (the
@@ -404,35 +476,91 @@
         @row_height_measured = true
       end
 
-      # Renders row *index* into its slot: the slot takes the row's height,
-      # and since the stack's arranged views do not change, only that slot
-      # is laid out again.
-      private def mount_row(index : Int32) : Nil
+      # Shows row *index* in its slot (a spare row view, patched, or new
+      # native views) and returns the row's view: the slot takes the row's
+      # height, and since the stack's arranged views do not change, only that
+      # slot is laid out again.
+      private def mount_row(index : Int32) : NativeView?
         row_view = @list_of_views[index]? || return
         slot = @list_of_slots[index]
-        native = reuse_spare_row(row_view) || @renderer.render_subtree(row_view)
+        native = reuse_spare_row(slot, row_view) || @renderer.render_subtree(row_view)
         note_row_height(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!)) unless @row_height_measured
-        LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
+        pin_row(slot, native)
         replace_child(index, native)
         @list_of_mounted[index] = true
+        native
       end
 
       # Takes row *index* out of its slot, which keeps the row's height; the
-      # row's view is kept to show a row mounted later, or released by a
-      # later `UI::MainQueue` drain (a row's own control may still be on the
-      # stack).
+      # row's view stays there hidden, a spare for a row mounted later, or
+      # leaves the window and is released by a later `UI::MainQueue` drain
+      # (a row's own control may still be on the stack).
       private def unmount_row(index : Int32) : Nil
         slot = @list_of_slots[index]
         previous = @stack.children[index]
-        LibVisibleRows.ap_row_slot_take_row(slot.handle.ptr!)
         replace_child(index, slot)
         @list_of_mounted[index] = false
         shown_view = @list_of_views[index]?
         if shown_view && @row_patcher && @list_of_spare_rows.size < SPARE_ROW_LIMIT
-          @list_of_spare_rows << {shown_view, previous, monotonic_ms}
+          LibVisibleRows.ap_row_slot_hide_row(slot.handle.ptr!)
+          @list_of_spare_rows << {shown_view, previous, slot}
         else
+          LibVisibleRows.ap_row_slot_take_row(slot.handle.ptr!)
           UI::MainQueue.post { previous.teardown! }
         end
+      end
+
+      # Pins *native*, a mounted row's view, to *slot* and shows it.
+      private def pin_row(slot : NativeView, native : NativeView) : Nil
+        drop_spare_in(slot) unless spare_in?(slot, native)
+        LibVisibleRows.ap_row_slot_put_row(@stack.handle.ptr!, slot.handle.ptr!, native.handle.ptr!)
+        @rows_need_ordering = true
+      end
+
+      # Whether a spare row view (*native*, when given) is pinned to *slot*.
+      private def spare_in?(slot : NativeView, native : NativeView? = nil) : Bool
+        @list_of_spare_rows.any? do |(_, spare, spare_slot)|
+          spare_slot && spare_slot.same?(slot) && (native.nil? || spare.same?(native))
+        end
+      end
+
+      # Takes the spare row view pinned to *slot*, if any, out of the pool
+      # and out of the window (another row is put in that slot).
+      private def drop_spare_in(slot : NativeView) : Nil
+        index = @list_of_spare_rows.index { |(_, _, spare_slot)| spare_slot && spare_slot.same?(slot) }
+        return unless index
+        _, spare, _ = @list_of_spare_rows.delete_at(index)
+        LibVisibleRows.ap_row_slot_drop_row(slot.handle.ptr!, spare.handle.ptr!)
+        UI::MainQueue.post { spare.teardown! }
+      end
+
+      # A spare row view patched to show *row_view* and pinned to *slot*:
+      # the one hidden in *slot* itself when there is one, else the oldest.
+      # Nil when there is none (or no patcher yet).
+      private def reuse_spare_row(slot : NativeView, row_view : View) : NativeView?
+        patcher = @row_patcher
+        return nil unless patcher
+        index = @list_of_spare_rows.index { |(_, _, spare_slot)| spare_slot && spare_slot.same?(slot) } || 0
+        spare = @list_of_spare_rows[index]?
+        return nil unless spare
+        @list_of_spare_rows.delete_at(index)
+        shown_view, native, spare_slot = spare
+        patched = patcher.call(shown_view, native, row_view)
+        unless patched.same?(native)
+          # A spare the patch could not reuse (it mounted new views) leaves
+          # the window; the patcher retired it.
+          slot_pointer = spare_slot ? spare_slot.handle.ptr! : Pointer(Void).null
+          LibVisibleRows.ap_row_slot_drop_row(slot_pointer, native.handle.ptr!)
+        end
+        patched
+      end
+
+      # Puts the stack's subviews in the rows' order after reused row views
+      # moved to other slots.
+      private def order_rows : Nil
+        return unless @rows_need_ordering
+        @rows_need_ordering = false
+        LibVisibleRows.ap_stack_order_rows(@stack.handle.ptr!)
       end
 
       # Milliseconds on the monotonic clock: `Time.instant` where the
@@ -449,26 +577,6 @@
           Time.monotonic.total_milliseconds
         end
       {% end %}
-
-      private def has_a_rested_spare_row? : Bool
-        spare = @list_of_spare_rows.first?
-        return false unless spare
-        monotonic_ms - spare[2] >= SPARE_REST_MS
-      end
-
-      # A spare row's view patched to show *row_view*, or nil when there is
-      # none (or no patcher yet).
-      private def reuse_spare_row(row_view : View) : NativeView?
-        patcher = @row_patcher
-        return nil unless patcher
-        spare = @list_of_spare_rows.first?
-        return nil unless spare
-        shown_view, native, taken_out_at = spare
-        # The oldest spare first, and only once it has rested.
-        return nil if monotonic_ms - taken_out_at < SPARE_REST_MS
-        @list_of_spare_rows.shift
-        patcher.call(shown_view, native, row_view)
-      end
 
       private def replace_child(index : Int32, child : NativeView) : Nil
         list_of_children = @stack.children.dup

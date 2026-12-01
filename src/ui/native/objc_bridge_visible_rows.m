@@ -19,16 +19,26 @@
 #if TARGET_OS_OSX
 
 // A row slot: the stack's arranged view for one row, for as long as the row
-// is in the list. It holds the row's view while the row is mounted and is
-// empty (a placeholder) while it is not. A mounted row is pinned to all four
-// edges, so its own height decides the slot's; an empty slot keeps the
+// is in the list. The row's view is not inside the slot: it is the stack's
+// own subview (not arranged), pinned to the slot's four edges, so the row's
+// own height decides the slot's, and moving a view from one slot to another
+// re-pins it without taking it out of the window. An empty slot keeps the
 // height its row last had through a required height constraint. Putting a
 // row of the same height in or taking it out changes no frame outside the
 // slot, so the layout pass that follows lays out that slot alone: the other
 // rows keep their frames, and their controls see no geometry change.
-// The slot keeps its height constraint as an associated object: a
-// deactivated constraint is in no view's `constraints`.
+//
+// A row taken out may stay pinned to its slot, hidden (a spare row view):
+// it keeps its size, its layers and its tracking areas, and a row mounted
+// later re-pins it to its own slot and shows it again, the way a table view
+// reuses its row views.
+//
+// The slot keeps its height constraint and the row pinned to it as
+// associated objects (a deactivated constraint is in no view's
+// `constraints`); the row keeps the four constraints that pin it.
 static char kAPRowSlotHeightKey;
+static char kAPRowSlotPinnedRowKey;
+static char kAPRowPinKey;
 
 void *ap_row_slot_new(double height) {
     NSView *slot = [[NSView alloc] initWithFrame:NSZeroRect];
@@ -43,31 +53,138 @@ static NSLayoutConstraint *ap_row_slot_height(NSView *slot) {
     return objc_getAssociatedObject(slot, &kAPRowSlotHeightKey);
 }
 
-// Puts *row* in *slot* (taking out whatever it held), pinned to its four
-// edges; while it is there the row's height is the slot's.
-void ap_row_slot_put_row(void *slot_view, void *row_view) {
+static NSView *ap_row_slot_pinned_row(NSView *slot) {
+    return objc_getAssociatedObject(slot, &kAPRowSlotPinnedRowKey);
+}
+
+// Unpins whatever row is pinned to *slot*; the slot keeps the height it has
+// now (the row's, once laid out). The row stays where it is in the view
+// tree. Returns the row (nil when none was pinned).
+static NSView *ap_row_slot_unpin(NSView *slot) {
+    NSView *row = ap_row_slot_pinned_row(slot);
+    if (!row) return nil;
+    NSLayoutConstraint *height = ap_row_slot_height(slot);
+    if (slot.frame.size.height > 0) height.constant = slot.frame.size.height;
+    height.active = YES;
+    NSArray<NSLayoutConstraint *> *pin = objc_getAssociatedObject(row, &kAPRowPinKey);
+    if (pin) [NSLayoutConstraint deactivateConstraints:pin];
+    objc_setAssociatedObject(row, &kAPRowPinKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [[row retain] autorelease];
+    objc_setAssociatedObject(slot, &kAPRowSlotPinnedRowKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return row;
+}
+
+// Pins *row* to *slot* in *stack* and shows it; while it is pinned the
+// row's height is the slot's. A row that is not the stack's subview yet goes
+// just above its slot (the subviews' order is the rows' order, which the
+// accessibility order follows); a row already in the stack (a spare row view
+// of another slot) is unpinned from that slot first and moved by its
+// constraints alone. A different row still pinned to *slot* is unpinned and,
+// when it is shown, taken out of the view tree (a patch replaced it).
+void ap_row_slot_put_row(void *stack_view, void *slot_view, void *row_view) {
+    NSView *stack = (NSView *)stack_view;
     NSView *slot = (NSView *)slot_view;
     NSView *row = (NSView *)row_view;
-    for (NSView *held in [NSArray arrayWithArray:slot.subviews]) [held removeFromSuperview];
+    NSView *held = ap_row_slot_pinned_row(slot);
+    if (held == row) {
+        row.hidden = NO;
+        return;
+    }
+    if (held) {
+        ap_row_slot_unpin(slot);
+        if (!held.hidden) [held removeFromSuperview];
+    }
+    NSArray<NSLayoutConstraint *> *old_pin = objc_getAssociatedObject(row, &kAPRowPinKey);
+    if (old_pin) {
+        NSView *old_slot = (NSView *)old_pin.firstObject.secondItem;
+        if (old_slot && ap_row_slot_pinned_row(old_slot) == row) ap_row_slot_unpin(old_slot);
+        [NSLayoutConstraint deactivateConstraints:old_pin];
+    }
     row.translatesAutoresizingMaskIntoConstraints = NO;
-    [slot addSubview:row];
-    [NSLayoutConstraint activateConstraints:@[
+    if (row.superview != stack) [stack addSubview:row positioned:NSWindowAbove relativeTo:slot];
+    NSArray<NSLayoutConstraint *> *pin = @[
         [row.leadingAnchor constraintEqualToAnchor:slot.leadingAnchor],
         [row.trailingAnchor constraintEqualToAnchor:slot.trailingAnchor],
         [row.topAnchor constraintEqualToAnchor:slot.topAnchor],
         [row.bottomAnchor constraintEqualToAnchor:slot.bottomAnchor],
-    ]];
+    ];
+    [NSLayoutConstraint activateConstraints:pin];
+    objc_setAssociatedObject(row, &kAPRowPinKey, pin, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(slot, &kAPRowSlotPinnedRowKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     ap_row_slot_height(slot).active = NO;
+    row.hidden = NO;
 }
 
-// Takes the row out of *slot*; the empty slot keeps the height it has now
-// (the row's, once laid out).
+// Hides the row pinned to *slot* and leaves it pinned there (a spare row
+// view): the slot keeps its height, and the row its size and its place in
+// the window.
+void ap_row_slot_hide_row(void *slot_view) {
+    NSView *row = ap_row_slot_pinned_row((NSView *)slot_view);
+    if (row) row.hidden = YES;
+}
+
+// Takes the row pinned to *slot* out of the view tree; the empty slot keeps
+// the height it has now.
 void ap_row_slot_take_row(void *slot_view) {
+    NSView *row = ap_row_slot_unpin((NSView *)slot_view);
+    if (row) [row removeFromSuperview];
+}
+
+// Takes *row* (a spare row view, pinned to *slot* or to no slot) out of the
+// view tree.
+void ap_row_slot_drop_row(void *slot_view, void *row_view) {
     NSView *slot = (NSView *)slot_view;
-    NSLayoutConstraint *height = ap_row_slot_height(slot);
-    if (slot.frame.size.height > 0) height.constant = slot.frame.size.height;
-    height.active = YES;
-    for (NSView *held in [NSArray arrayWithArray:slot.subviews]) [held removeFromSuperview];
+    NSView *row = (NSView *)row_view;
+    if (slot && ap_row_slot_pinned_row(slot) == row) ap_row_slot_unpin(slot);
+    [row removeFromSuperview];
+}
+
+// Lays out *view* (from its superview, which places it) and draws it now, so
+// the first layout and drawing of a row mounted in idle time are done (and
+// timed) in that idle turn, not in the frame after.
+void ap_view_lay_out_and_draw(void *view_pointer) {
+    NSView *view = (NSView *)view_pointer;
+    [(view.superview ?: view) layoutSubtreeIfNeeded];
+    [view displayIfNeeded];
+}
+
+// Puts the subviews of *stack* in the rows' order: each slot, then the row
+// pinned to it (a reused row view keeps its old place in the subviews until
+// then). Does nothing when they are in order already.
+static NSInteger ap_row_order_key(NSView *view, NSMapTable *keys) {
+    NSNumber *key = [keys objectForKey:view];
+    return key ? key.integerValue : NSIntegerMax;
+}
+
+static NSComparisonResult ap_row_order_compare(NSView *a, NSView *b, void *context) {
+    NSMapTable *keys = (NSMapTable *)context;
+    NSInteger key_a = ap_row_order_key(a, keys);
+    NSInteger key_b = ap_row_order_key(b, keys);
+    if (key_a < key_b) return NSOrderedAscending;
+    if (key_a > key_b) return NSOrderedDescending;
+    return NSOrderedSame;
+}
+
+void ap_stack_order_rows(void *stack_view) {
+    NSStackView *stack = (NSStackView *)stack_view;
+    NSMapTable *keys = [NSMapTable strongToStrongObjectsMapTable];
+    NSArray<NSView *> *slots = stack.arrangedSubviews;
+    for (NSUInteger index = 0; index < slots.count; index++) {
+        [keys setObject:@(index * 2) forKey:slots[index]];
+        NSView *row = ap_row_slot_pinned_row(slots[index]);
+        if (row) [keys setObject:@(index * 2 + 1) forKey:row];
+    }
+    NSInteger last = -1;
+    BOOL is_in_order = YES;
+    for (NSView *view in stack.subviews) {
+        NSInteger key = ap_row_order_key(view, keys);
+        if (key < last) {
+            is_in_order = NO;
+            break;
+        }
+        last = key;
+    }
+    if (!is_in_order) [stack sortSubviewsUsingFunction:ap_row_order_compare context:keys];
 }
 
 // The height of *view* after its last layout (0 before the first one).

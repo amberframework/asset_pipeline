@@ -87,6 +87,22 @@ require "../../src/ui"
       Array(Void*).new(count) { |index| Bridge.objc_send_long(list, sel("objectAtIndex:"), index.to_i64) }
     end
 
+    # The superview of *native* (null when it is out of the view tree).
+    def self.superview(native : UI::NativeView) : Void*
+      Bridge.objc_send(native.handle.ptr!, sel("superview"))
+    end
+
+    def self.hidden?(view : Void*) : Bool
+      Bridge.objc_send(view, sel("isHidden")).address != 0
+    end
+
+    # The stack's subviews, in order.
+    def self.subviews(mounted : UI::MountedScreen) : Array(Void*)
+      list = Bridge.objc_send(row_stack(mounted).handle.ptr!, sel("subviews"))
+      count = Bridge.objc_send(list, sel("count")).address.to_i
+      Array(Void*).new(count) { |index| Bridge.objc_send_long(list, sel("objectAtIndex:"), index.to_i64) }
+    end
+
     # The text an AppKit label shows.
     def self.label_text(native : UI::NativeView) : String
       string = Bridge.objc_send(native.handle.ptr!, sel("stringValue"))
@@ -223,8 +239,6 @@ require "../../src/ui"
       VisibleRowsSpec.scroll_to_row(mounted, 80)
       rows.show_rows_in_view
       VisibleRowsSpec.finish_idle_work(rows)
-      # Taken-out rows rest (`SPARE_REST_MS`) before a mount reuses them.
-      sleep (UI::AppKit::VisibleRows::SPARE_REST_MS + 20).milliseconds
       VisibleRowsSpec.scroll_to_row(mounted, 40)
       rows.show_rows_in_view
       VisibleRowsSpec.finish_idle_work(rows)
@@ -236,6 +250,46 @@ require "../../src/ui"
       list_of_reused.each do |index|
         row = VisibleRowsSpec.row_stack(mounted).children[index]
         VisibleRowsSpec.label_text(row.children[0]).should eq("Row #{index} tap 0")
+      end
+    end
+
+    it "keeps the rows it takes out in the window, shown again or hidden as spares" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      first_row = VisibleRowsSpec.row_stack(mounted).children[0]
+
+      VisibleRowsSpec.scroll_to_row(mounted, 80)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+
+      rows.mounted?(0).should be_false
+      # Row 0's view shows a row mounted later, or waits hidden for one.
+      VisibleRowsSpec.superview(first_row).should eq(VisibleRowsSpec.row_stack(mounted).handle.ptr!)
+      list_of_hidden = VisibleRowsSpec.subviews(mounted).select { |view| VisibleRowsSpec.hidden?(view) }
+      list_of_hidden.should_not be_empty
+    end
+
+    it "keeps the stack's subviews in the rows' order after reused row views move" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      VisibleRowsSpec.scroll_to_row(mounted, 80)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+      VisibleRowsSpec.scroll_to_row(mounted, 40)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+
+      list_of_subviews = VisibleRowsSpec.subviews(mounted)
+      list_of_slots = VisibleRowsSpec.arranged_views(mounted)
+      list_of_mounted_indexes = (0...120).select { |index| rows.mounted?(index) }
+      list_of_mounted_indexes.should_not be_empty
+      # Each mounted row comes right after its own slot.
+      list_of_mounted_indexes.each do |index|
+        row = VisibleRowsSpec.row_stack(mounted).children[index].handle.ptr!
+        slot_position = list_of_subviews.index(list_of_slots[index]) || raise "slot #{index} is not a subview"
+        list_of_subviews[slot_position + 1]?.should eq(row)
       end
     end
 
