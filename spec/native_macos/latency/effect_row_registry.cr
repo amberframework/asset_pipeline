@@ -10,14 +10,6 @@
 # TapLatencyProbe::EffectRows.add_effect 1, "rotating_glow_border", on: :button, motion: :loop, scenario: :busy { RotatingGlowBorder.new }
 # # A view of its own, added to every row.
 # TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
-# # A view whose value follows the taps: on scenario: :patch every tap
-# # patches it.
-# TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch { UI::Stepper.new(0.0, 99.0, (TapLatencyProbe.tap_count % 100).to_f) }
-# # A control style, not a `UI::Effect`: the probe puts its state probe
-# # effect on the tapped control, so the state gates still apply.
-# TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view|
-#   view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle)
-# end
 # # A view of its own that each tap acts on, as the person would: the first
 # # row's mounted view goes to `drive` with the tap number (1, 2, ...), and
 # # `drive` returns the SwiftKit entry point's status (`EffectRow::DriveStatus`).
@@ -129,10 +121,6 @@ module TapLatencyProbe
     # True for an effect that changes on hover: the row moves the pointer
     # onto the control before each tap and gates the first change.
     getter? reacts_to_hover : Bool
-    # True for a view laid over the control the probe taps (`add_view ...,
-    # over_tapped_control: true`): the tapped button sits in a `UI::ZStack`
-    # under the view, so every click must pass through it to reach the button.
-    getter? over_tapped_control : Bool = false
     # True for an added view the probe taps itself (a drawn control): it
     # takes the place of the probe's button, so every tap presses it.
     getter? taps_added_view : Bool
@@ -147,8 +135,6 @@ module TapLatencyProbe
     def initialize(@number : Int32, @slug : String, @target : Target, @motion : Motion, @scenario : Scenario,
                    @used_in_lists : Bool, @reacts_to_hover : Bool,
                    @effect_builder : Proc(UI::Effect)? = nil, @view_builder : Proc(UI::View)? = nil,
-                   @over_tapped_control : Bool = false,
-                   @style_builder : Proc(UI::View, Nil)? = nil,
                    @taps_added_view : Bool = false, @click_fractions : Tuple(Float64, Float64) = {0.5, 0.5},
                    @toggle_style : UI::ToggleStyle? = nil,
                    @view_driver : Proc(Void*, Int32, Int32)? = nil)
@@ -164,37 +150,15 @@ module TapLatencyProbe
       if @reacts_to_hover && !on_tapped_control?
         raise ArgumentError.new("#{row_name}: hover is measured on the control the probe taps (a button, or the switch in the revert scenario); register the effect on: #{@scenario.revert? ? ":toggle" : ":button"}")
       end
-      if @over_tapped_control && !@target.added_view?
-        raise ArgumentError.new("#{row_name}: only a view of its own (add_view) can lie over the tapped control")
-      end
-      if @over_tapped_control && !@scenario.press?
-        raise ArgumentError.new("#{row_name}: a view over the tapped control runs on the press screen only")
-      end
-      if @over_tapped_control && @used_in_lists
-        raise ArgumentError.new("#{row_name}: a view over the tapped control is not added to list rows, so it takes no 120-row run")
-      end
       unless @click_fractions.all? { |fraction| (0.0..1.0).includes?(fraction) }
         raise ArgumentError.new("#{row_name}: click fractions are fractions of the control's width, from 0.0 to 1.0, got #{@click_fractions}")
       end
       if @taps_added_view && @view_builder.nil?
         raise ArgumentError.new("#{row_name}: only an added view can be the tapped control")
       end
-      if @taps_added_view && @over_tapped_control
-        raise ArgumentError.new("#{row_name}: a view the probe taps is the tapped control, so it cannot also lie over it")
-      end
       if @used_in_lists && !(@scenario.press? || @scenario.patch?)
         raise ArgumentError.new("#{row_name}: the 120-row screen exists for the press and patch scenarios only")
       end
-      if @target.added_view? && !(@scenario.press? || @scenario.patch?)
-        raise ArgumentError.new("#{row_name}: an added view runs on the press or patch scenario only")
-      end
-    end
-
-    # True for a row that styles its control and adds no `UI::Effect` (an
-    # `add_style` row). The probe then puts its state probe effect on the
-    # tapped control, so the lane still reads the states the style gets.
-    def styles_without_an_effect? : Bool
-      !@style_builder.nil? && @effect_builder.nil?
     end
 
     # True when the probe's own tapped control carries the effect: a button,
@@ -221,19 +185,15 @@ module TapLatencyProbe
       if (style = toggle_style) && view.is_a?(UI::Toggle)
         view.style = style
       end
+      builder = @effect_builder
+      return unless builder
       matches = case view
                 when UI::Button then target.button?
                 when UI::Toggle then target.toggle?
                 when UI::Label  then target.label?
                 else                 false
                 end
-      return unless matches
-      if style = @style_builder
-        style.call(view)
-      end
-      if builder = @effect_builder
-        view.with_effect(builder.call)
-      end
+      view.with_effect(builder.call) if matches
     end
 
     # The view this row adds to each row of the screen, or nil.
@@ -286,8 +246,8 @@ module TapLatencyProbe
       getter taps_added_view : Bool
       getter drives_added_view : Bool
 
-      def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover, @on_tapped_control,
-                     @taps_added_view, @drives_added_view)
+      def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover,
+                     @on_tapped_control, @taps_added_view, @drives_added_view)
       end
     end
   end
@@ -324,51 +284,17 @@ module TapLatencyProbe
       register(EffectRow.new(number, slug, target, motion, scenario, lists, hover, effect_builder: builder))
     end
 
-    # Registers an effect that is a control style rather than a `UI::Effect`
-    # (the drawn check mark of `ToggleStyle::Checkbox`): *style* sets it on
-    # every row's *on* control, and on the probe's own tapped control when it
-    # is of that kind.
-    #
-    # ```
-    # TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view|
-    #   view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle)
-    # end
-    # ```
-    def self.add_style(number : Int32, slug : String, *, on target : EffectRow::Target, motion : EffectRow::Motion,
-                       scenario : EffectRow::Scenario = :press, lists : Bool = false, hover : Bool = false,
-                       &style : UI::View -> Nil) : EffectRow
-      if target.added_view?
-        raise ArgumentError.new("add_style styles a control; use add_view for a view of its own")
-      end
-      register(EffectRow.new(number, slug, target, motion, scenario, lists, hover, style_builder: style))
-    end
-
     # Registers an effect that is a view of its own, added to every row of
-    # the screen. On *scenario* `:press` (the default) the tap changes
-    # nothing; on `:patch` every tap builds the screen again and patches
-    # each added view, so a builder that reads `TapLatencyProbe.tap_count`
-    # gets a new value on every tap. With *over_tapped_control*, the view is
-    # laid over the button the probe taps instead (a `UI::ZStack`), for a view
-    # that must let clicks through to the control beneath it. With
-    # `taps: true` the view is also the control the probe taps, at *click_at*
-    # (fractions of its width, odd and even taps). With *drive*, each tap
-    # also acts on the first row's mounted view: *drive* gets the native view
-    # and the tap number and returns the status of the entry point it calls
-    # (`EffectRow::DriveStatus`).
-    #
-    # ```
-    # TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch do
-    #   UI::Stepper.new(0.0, 99.0, (TapLatencyProbe.tap_count % 100).to_f)
-    # end
-    # ```
-    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion,
-                      scenario : EffectRow::Scenario = :press, lists : Bool = false,
-                      over_tapped_control : Bool = false, taps : Bool = false,
-                      click_at : Tuple(Float64, Float64) = {0.5, 0.5},
+    # the press screen. With `taps: true` the view is also the control the
+    # probe taps, at *click_at* (fractions of its width, odd and even taps).
+    # With *drive*, each tap also acts on the first row's mounted view:
+    # *drive* gets the native view and the tap number and returns the status
+    # of the entry point it calls (`EffectRow::DriveStatus`).
+    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion, lists : Bool = false,
+                      taps : Bool = false, click_at : Tuple(Float64, Float64) = {0.5, 0.5},
                       drive : Proc(Void*, Int32, Int32)? = nil, &builder : -> UI::View) : EffectRow
-      register(EffectRow.new(number, slug, :added_view, motion, scenario, lists, false, view_builder: builder,
-        over_tapped_control: over_tapped_control, taps_added_view: taps, click_fractions: click_at,
-        view_driver: drive))
+      register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false, view_builder: builder,
+        taps_added_view: taps, click_fractions: click_at, view_driver: drive))
     end
 
     # Registers a switch style: every toggle of the screen takes *style*,

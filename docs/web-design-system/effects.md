@@ -191,10 +191,6 @@ effect; each effect also works on its own, on any view.
 - **Linux.** Each effect's `linux_fallback` names its static look and the
   GTK technique for when a GTK renderer exists.
 
-## Effects built on the seam
-
-- Value roll and stroke draw (digit roll, stepper roll, drawn check mark): [value-motion.md](value-motion.md).
-
 ## Control shape and indicator motion (BUILD_PLAN C6b)
 
 Two effects for any button, a new view, and two new styles on existing views.
@@ -264,7 +260,6 @@ picks the right curve each way.
 - **Linux.** Each entry's `linux_fallback` names its static look and the GTK
   technique (`AdwSplitButton`, a `.linked` box with per-corner radii, and
   GTK CSS on `:active`).
-
 ## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
 
 Two effects, one design token, one view. Catalog pages:

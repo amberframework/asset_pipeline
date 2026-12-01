@@ -54,9 +54,6 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
         } else if field.stringValue != text {
             field.stringValue = text
         }
-        // A digit roll on the label (`UI::Effects::DigitRoll`) rolls the
-        // characters that changed; without one this does nothing.
-        field.apskDigitRollTextDidChange()
     }
 }
 
@@ -245,49 +242,9 @@ final class APSKWrappingLabelField: NSTextField {
 
     /// Asks every wrapping label in *row* to compute its share again.
     static func invalidateShares(in row: NSStackView) {
-        objc_setAssociatedObject(row, &freeWidthKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         for view in row.arrangedSubviews {
             (label(in: view) as? APSKWrappingLabelField)?.invalidateShare()
         }
-    }
-
-    /// The width a row's controls and spacing leave for its labels, at one
-    /// row width and view count.
-    private final class RowFreeWidth {
-        let rowWidth: CGFloat
-        let viewCount: Int
-        let free: CGFloat
-
-        init(rowWidth: CGFloat, viewCount: Int, free: CGFloat) {
-            self.rowWidth = rowWidth
-            self.viewCount = viewCount
-            self.free = free
-        }
-    }
-
-    private static var freeWidthKey: UInt8 = 0
-
-    /// The width *row*'s controls and spacing leave for its labels, measured
-    /// once per main-queue turn however many wrapping labels the row holds:
-    /// each needs it for its share, and a control's fitting size lays the
-    /// control out in a layout engine of its own (a SwiftUI-hosted button
-    /// measures through its bezel). The measurement is dropped on the next
-    /// turn, when the row's width or view count changes, or when a label asks
-    /// the row for new shares.
-    private static func freeWidth(of row: NSStackView, visible: [NSView], controls: [NSView]) -> CGFloat {
-        if let measured = objc_getAssociatedObject(row, &freeWidthKey) as? RowFreeWidth,
-           measured.rowWidth == row.bounds.width, measured.viewCount == visible.count {
-            return measured.free
-        }
-        let spacing = row.spacing * CGFloat(max(visible.count - 1, 0))
-        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + $1.fittingSize.width }
-        let measured = RowFreeWidth(rowWidth: row.bounds.width, viewCount: visible.count, free: free)
-        objc_setAssociatedObject(row, &freeWidthKey, measured, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        DispatchQueue.main.async { [weak row] in
-            guard let row, objc_getAssociatedObject(row, &freeWidthKey) as? RowFreeWidth === measured else { return }
-            objc_setAssociatedObject(row, &freeWidthKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        }
-        return free
     }
 
     static let oneLineShareIdentifier = "apsk.one-line-share"
@@ -324,7 +281,8 @@ final class APSKWrappingLabelField: NSTextField {
         let visible = row.arrangedSubviews.filter { !$0.isHidden }
         let labels = visible.filter { Self.label(in: $0) != nil }
         let controls = visible.filter { Self.label(in: $0) == nil }
-        let free = Self.freeWidth(of: row, visible: visible, controls: controls)
+        let spacing = row.spacing * CGFloat(max(visible.count - 1, 0))
+        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + $1.fittingSize.width }
         let share = max(floor(free / CGFloat(max(labels.count, 1))), 0)
         let width = min(oneLineWidth, share)
         if let shareMinimum {
@@ -506,7 +464,6 @@ public func apskMakeAppKitLabel(
 @_cdecl("apsk_view_is_appkit_leaf")
 public func apskViewIsAppKitLeaf(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
-    return (view is NSTextField || view is APSKAppKitButtonView || view is APSKAppKitToggleView
-        || view is APSKAppKitStepperView) ? 1 : 0
+    return (view is NSTextField || view is APSKAppKitButtonView || view is APSKAppKitToggleView) ? 1 : 0
 }
 #endif

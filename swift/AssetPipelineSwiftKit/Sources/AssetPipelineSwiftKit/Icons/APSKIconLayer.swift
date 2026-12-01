@@ -133,41 +133,6 @@ public final class APSKIconLayer: CALayer {
         }
     }
 
-    /// Draws every stroke in from nothing by playing *spring* itself, as
-    /// design guide section 4.3 has layers play springs: a
-    /// `CASpringAnimation` with mass 1, stiffness (2π / response)² and
-    /// damping 4π × damping fraction / response, running until it settles.
-    /// `drawIn(spring: AssetPipelineMotion.springSmooth, reduceMotion:)`
-    /// matches the web, which draws icons in over the 735 ms `spring-smooth`
-    /// curve. With *reduceMotion*, the strokes appear whole and the icon
-    /// cross-fades in over 100 ms.
-    public func drawIn(spring: APSKMotionSpring, reduceMotion: Bool) {
-        drawIn(timing: .spring(spring), reduceMotion: reduceMotion)
-    }
-
-    /// Draws every stroke in from nothing, timed by *timing* (see
-    /// `APSKStrokeDrawTiming`). With *reduceMotion*, the strokes appear
-    /// whole and the icon cross-fades in over 100 ms.
-    public func drawIn(timing: APSKStrokeDrawTiming, reduceMotion: Bool) {
-        drawProgress = 1
-        if reduceMotion {
-            add(Self.reducedMotionFadeIn(), forKey: "apsk.icon.drawIn")
-            return
-        }
-        for element in elementLayers where element.role.isStroked {
-            element.layer.add(APSKStrokeDraw.animation(from: 0, to: 1, timing: timing), forKey: "apsk.icon.drawIn")
-        }
-    }
-
-    private static func reducedMotionFadeIn() -> CABasicAnimation {
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = APSKEffectEnvironment.reducedMotionCrossFadeDuration
-        fade.timingFunction = CAMediaTimingFunction(name: .linear)
-        return fade
-    }
-
     private func addColorAnimation(_ keyPath: String, on layer: CAShapeLayer, from: CGColor?, to: CGColor?,
                                    duration: CFTimeInterval, timing: CAMediaTimingFunction) {
         guard from != to else { return }

@@ -22,11 +22,6 @@ module UI
   # HIG: "Use an introductory label to let people know what types of items to
   # expect." — Combo boxes, Best practices.
   class ComboBox < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     # The current text value typed or selected by the user.
     property value : String
 

@@ -99,23 +99,8 @@ module Components
     #       .btn-primary { background-color: var(--color-blue-500); }
     #     CSS
     #   end
-    #
-    # Pass `scope:` to keep the rules inside the component's own markup with
-    # CSS `@scope`, so they cannot reach another component's elements and
-    # another component's rules of equal specificity cannot reach in:
-    #
-    #   class UserCard < Components::StatelessComponent
-    #     component_css <<-CSS, scope: ".user-card"
-    #       .button { background: var(--ap-color-brand-primary); }
-    #     CSS
-    #   end
-    #
-    # The registry then holds `@scope (.user-card) { .button { ... } }`.
-    # Browsers without `@scope` (Firefox before 146) ignore the whole block,
-    # so use it for rules the component can do without there, or keep them
-    # unscoped.
-    macro component_css(css_string, scope = nil)
-      @@_component_css : String = Components::CSS::ComponentCSSRegistry.scoped({{css_string}}, {{scope}})
+    macro component_css(css_string)
+      @@_component_css : String = {{css_string}}
 
       def self.component_css_string : String
         @@_component_css

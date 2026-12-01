@@ -228,13 +228,6 @@ module TapLatencyProbe
   # Main-thread state only: every reader and writer runs on the AppKit main
   # thread (the tap handler, mount, finish), so no lock is needed.
   @@tap_count = 0
-
-  # The taps handled so far (main thread). An added view's builder reads it
-  # to follow the taps (`EffectRows.add_view ... scenario: :patch`).
-  def self.tap_count : Int32
-    @@tap_count
-  end
-
   @@renderer = UI::AppKit::Renderer.new
   # The window's screen; holding it keeps the native views reachable, so the
   # collector cannot free them while AppKit shows them.
@@ -266,19 +259,19 @@ module TapLatencyProbe
     if SETTINGS.reverts_a_toggle?
       # The switch shows its new value at once; the save fails after 600 ms
       # (after the knob's slide ends) and the toggle slides back.
-      root << with_tapped_control_effect(UI::Toggle.new("Sync", false,
+      root << with_row_effect(UI::Toggle.new("Sync", false,
         action_builder: Proc(Bool, UI::Action).new { |_is_on| SaveAfterDelay.new(true, 600) },
         on_outcome: ->(outcome : UI::ActionOutcome) { show_outcome(outcome) }))
     elsif SETTINGS.runs_an_action?
       button = UI::Button.new("Tap me (#{SETTINGS.scenario})", action: SaveAfterDelay.new(SETTINGS.scenario == "slow_failure", SETTINGS.action_milliseconds),
         on_outcome: ->(outcome : UI::ActionOutcome) { show_outcome(outcome) })
       button.with_effect(SeamProbeEffect.new) if SETTINGS.scenario == "quick"
-      root << with_tapped_control_effect(button)
+      root << with_row_effect(button)
     elsif (row = effect_row) && row.taps_added_view? && (tapped_view = row.added_view)
       # A drawn control is the tapped control itself: every tap presses it.
       root << tapped_view
     else
-      root << under_row_overlay(with_tapped_control_effect(UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap }))
+      root << with_row_effect(UI::Button.new("Tap me (#{SETTINGS.scenario})") { handle_tap })
     end
     @@result_label = with_row_effect(UI::Label.new("Taps: #{@@tap_count}"))
     root << @@result_label
@@ -291,7 +284,7 @@ module TapLatencyProbe
       row << with_row_effect(UI::Label.new("Row #{index} · item #{index * 7 + changes}"))
       row << with_row_effect(UI::Button.new("Edit #{index}") { })
       row << with_row_effect(UI::Toggle.new("On", index.even?))
-      if (row_of_effect = effect_row) && !row_of_effect.over_tapped_control? && (added = row_of_effect.added_view)
+      if added = effect_row.try(&.added_view)
         row << added
       end
       list << row
@@ -302,38 +295,11 @@ module TapLatencyProbe
     root
   end
 
-  # The tapped *control*, or, for an effect row whose view lies over the
-  # tapped control, a `UI::ZStack` with *control* beneath that view. The
-  # stack is then the root's first child, so the clicks land on its center
-  # and reach the button only through the view on top.
-  def self.under_row_overlay(control : UI::View) : UI::View
-    row = effect_row
-    return control unless row && row.over_tapped_control?
-    overlay = row.added_view
-    return control unless overlay
-    stack = UI::ZStack.new
-    stack << control
-    stack << overlay
-    stack
-  end
-
   # *view* with the effect row's effect, when the row puts it on views of
   # that kind (PROBE_EFFECT_ROW).
   def self.with_row_effect(view : T) : T forall T
     effect_row.try(&.apply_effect(view))
     view
-  end
-
-  # The probe's tapped *control* with the effect row's effect. A style row
-  # (`add_style`) adds no effect, so the tapped control also gets the state
-  # probe effect, and the lane reads the states the styled control sends.
-  def self.with_tapped_control_effect(control : T) : T forall T
-    with_row_effect(control)
-    row = effect_row
-    if row && row.styles_without_an_effect? && row.on_tapped_control?
-      control.with_effect(StateProbeEffect.new)
-    end
-    control
   end
 
   # Mounts the screen (the first time, or every time with PROBE_UPDATE=rebuild)
@@ -369,15 +335,8 @@ module TapLatencyProbe
     root = mounted_screen.native_view
     LibTapLatencyProbe.probe_set_content(root.handle.ptr!)
     # The probe button and the result label are the root stack's first two
-    # children (build_screen), whatever native view backs each. Under a row
-    # overlay the button is the stack's first child: the probe watches the
-    # button's pixels and clicks its center, which the stack covers, so each
-    # click still passes through the overlay's hit test.
-    tapped = root.children[0]
-    if (row = effect_row) && row.over_tapped_control?
-      tapped = tapped.children[0]
-    end
-    LibTapLatencyProbe.probe_set_targets(tapped.handle.ptr!, root.children[1].handle.ptr!)
+    # children (build_screen), whatever native view backs each.
+    LibTapLatencyProbe.probe_set_targets(root.children[0].handle.ptr!, root.children[1].handle.ptr!)
     if row = effect_row
       first, second = row.click_fractions
       LibTapLatencyProbe.probe_set_click_fractions(first, second)

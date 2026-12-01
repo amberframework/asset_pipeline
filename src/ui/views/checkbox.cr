@@ -7,11 +7,6 @@ require "../view"
 module UI
   # Checkbox — Two-state checkbox control with a leading label.
   class Checkbox < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     property is_checked : Bool = false
     property label : String = ""
     property on_change : Proc(Bool, Nil)? = nil

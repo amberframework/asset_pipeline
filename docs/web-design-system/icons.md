@@ -131,20 +131,16 @@ icon.tintColor = NSColor.labelColor.cgColor
 icon.accentColor = NSColor.controlAccentColor.cgColor
 icon.onFillColor = NSColor.windowBackgroundColor.cgColor   // the surface behind the icon
 let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-icon.setFilled(true, duration: AssetPipelineMotion.durationBase,
-               timing: AssetPipelineMotion.easeStandard.timingFunction, reduceMotion: reduceMotion)
-icon.drawIn(spring: AssetPipelineMotion.springSmooth, reduceMotion: reduceMotion)
+icon.setFilled(true, duration: 0.24, timing: CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1),
+               reduceMotion: reduceMotion)
+icon.drawIn(duration: 0.31, timing: springSmoothCurve, reduceMotion: reduceMotion)
 ```
 
 - **No motion of its own.** Setting a property, laying out or resizing
   changes the layer at once: every implicit Core Animation action is off.
   Motion comes only from `setFilled(_:duration:timing:reduceMotion:)` and
-  the draw-ins, with the duration, curve or spring from the motion tokens.
-  `drawIn(spring:reduceMotion:)` plays a spring token as a
-  `CASpringAnimation` (design guide section 4.3), which matches the web's
-  735 ms `spring-smooth` draw-in; `drawIn(timing:reduceMotion:)` takes any
-  `APSKStrokeDrawTiming`, and `drawIn(duration:timing:reduceMotion:)` a
-  Bézier curve. All of them run on the render server.
+  `drawIn(duration:timing:reduceMotion:)`, with the duration and curve from
+  the motion tokens. Both run on the render server.
 - **Reduce Motion.** Pass the system setting (`accessibilityDisplayShouldReduceMotion`
   on macOS, `UIAccessibility.isReduceMotionEnabled` on iOS). The fill becomes
   a 100 ms linear cross-fade, and the draw-in becomes a 100 ms fade with the

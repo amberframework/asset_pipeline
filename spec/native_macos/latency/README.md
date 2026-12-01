@@ -13,8 +13,8 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | File | What it is |
 |---|---|
 | `tap_latency_probe.cr` | The probe's start: requires `tap_latency_probe_app.cr` and `effect_rows.cr`, then runs. |
-| `effect_row_registry.cr` | The effect rows (BUILD_PLAN 2.5): `TapLatencyProbe::EffectRows.add_effect`, `add_style` and `add_view`, one line per effect; see "Effect rows" below. |
-| `effect_rows.cr` | The effect rows asset_pipeline registers: the lane's own state probe (`effect_00_state_probe`), the digit roll (`effect_09_digit_roll`), the drawn check mark (`effect_51_drawn_check_mark`) and the stepper roll (`effect_78_stepper_roll`). |
+| `effect_row_registry.cr` | The effect rows (BUILD_PLAN 2.5): `TapLatencyProbe::EffectRows.add_effect` and `add_view`, one line per effect; see "Effect rows" below. |
+| `effect_rows.cr` | The effect rows asset_pipeline registers (today the lane's own state probe, `effect_00_state_probe`). |
 | `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per display frame against the row each one is built on. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
@@ -136,24 +136,6 @@ work, at the end of every main-thread pass, for one second:
   settling. A knob that never moves is a missing revert, whatever else
   changed on the switch.
 
-A toggle with the checkbox style (`APSKDrawnCheckbox`, the drawn check
-mark's row `effect_51_drawn_check_mark`) has no knob. The probe clicks the
-center of its box and reads:
-
-- the error mark: the same count of red pixels, over the checkbox, whose
-  border turns red;
-- the mark's ink: the check mark's shape layer as the screen shows it (its
-  presentation copy, since the undraw is a Core Animation animation that a
-  render of the model layer skips), drawn alone, counted in pixels; a read
-  before the undraw's first frame (whose presentation copy still carries
-  the model's end value) is skipped. Reading the presentation copy every
-  pass keeps the main run loop turning each frame while the mark moves, so
-  every frame is read. Its ink
-  is read once, 450 ms after mouse-up (the 240 ms draw-in has ended). The
-  first pass whose ink has dropped by more than 1 pixel marks the revert
-  starting, and each later pass that drops it again marks a step; the last
-  step is the undraw settling over `duration-slow`.
-
 Times run to the display refresh after the marking pass, as the other
 on-glass columns do. AppKit's switch slides with SwiftUI's animation on the
 main thread, so the run loop turns every frame while the knob moves and
@@ -255,44 +237,27 @@ needed:
 
 ```crystal
 # effect_rows.cr: an effect on a control, every row's and the tapped one
-TapLatencyProbe::EffectRows.add_effect 9, "digit_roll", on: :label, motion: :state, scenario: :patch, lists: true { UI::Effects::DigitRoll.new }
-# a control style, not a UI::Effect: the drawn check mark of the checkbox style
-TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view|
-  view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle)
-end
-# a view of its own, added to every row; on :patch every tap patches it
-TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch do
-  UI::Stepper.new(0.0, 99.0, (TapLatencyProbe.tap_count % 100).to_f)
-end
+TapLatencyProbe::EffectRows.add_effect 51, "drawn_check", on: :toggle, motion: :state, scenario: :revert { UI::Effects::StrokeDraw.new }
+# an effect that is a view of its own, added to every row
+TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
 # a drawn control: added to every row and tapped itself, first and last segment in turn
 TapLatencyProbe::EffectRows.add_view 17, "connected_buttons", motion: :state, taps: true, click_at: {0.17, 0.83} { connected_segments }
 # a switch style on every toggle, in the failing-switch scenario
 TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI::ToggleStyle::Expressive, scenario: :revert
 ```
 
-`add_style` registers a control style rather than a `UI::Effect`. With no
-effect on the tapped control there would be no states to read, so the probe
-puts its own state probe effect (`TapLatencyProbe::StateProbeEffect`) on the
-tapped control of a style row, and the row keeps its state gates
-(`effect_state_missing_taps`): they measure the press and focus hooks of the
-styled control. `add_view` takes `scenario: :press` (the default: the tap
-changes nothing) or `scenario: :patch` (every tap builds the screen again and
-patches each added view, so a builder that reads `TapLatencyProbe.tap_count`
-sets a new value on every tap); any other scenario is refused.
-
 | Choice | Values | What it does to the row |
 |---|---|---|
 | number | 0 to 99 | the survey row; catalog items without one take 78 (stepper roll), 79 (transformations), 80 (toast close), 81 (icon set); 0 is the lane's state probe |
 | `on:` | `:button`, `:toggle`, `:label` | which control of each row carries the effect (and the tapped control, when it is of that kind) |
 | `motion:` | `:static`, `:state`, `:loop` | on the press screen, 40 taps (static: proves no regression) or 100 taps every 300 ms (a loop runs 30 s of motion with taps through it) |
-| `scenario:` (`add_view`: `:press` or `:patch`; with `:patch` a view can follow `TapLatencyProbe.tap_count`, so each tap changes it) | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
+| `scenario:` | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
 | `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
 | `taps:` (`add_view`) | `true` | the added view takes the place of the probe's button, so every tap presses it (a drawn control's press, selection or flip); the pressed gate reads its pixels |
 | `click_at:` (`add_view`) | two fractions of the width, default `{0.5, 0.5}` | where odd and even taps land on the tapped view: a segmented control alternates two segments so every tap selects; a toggle is clicked on its switch |
 | `add_switch_style` | a `UI::ToggleStyle` | every toggle takes the style, the tapped one included; with `:revert`, the failing switch of `toggle_failure` (its error mark and knob slide back are read from the drawn switch); no effect states are read |
 | `drive:` | a `Proc(Void*, Int32, Nil)` (`add_view` only) | each tap also acts on the first row's mounted added view, as the person would (row 48 clicks an accordion header, row 80 closes and presents the toast): the proc gets the native view and the tap number inside the tap's main-thread turn, so the frame-cost gates measure what the action adds |
 | `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps`. Hover is measured on the tapped control, so a hover effect registers `on: :button` (`:toggle` with `:revert`); an effect meant for a card goes on the button for its row |
-| `over_tapped_control:` | `true` (`add_view` only) | the view lies over the tapped button in a `UI::ZStack` instead of joining each row, so every click must pass through it to reach the button (a pass-through overlay); not with `lists:` |
 
 `run_tap_latency_lane.rb` asks the probe for its rows
 (`PROBE_LIST_EFFECT_ROWS=1`) and adds them to the run. An effect row takes
@@ -314,8 +279,8 @@ gets:
   so the press gates cannot pass on AppKit's own pressed look alone.
 
 A registration that cannot run fails when the probe starts: hover on a
-control the probe does not tap, `lists:` on a scenario with no 120-row
-screen, or `over_tapped_control:` with `lists:`. The motion gate takes the nearest token, since an effect does not
+control the probe does not tap, or `lists:` on a scenario with no 120-row
+screen. The motion gate takes the nearest token, since an effect does not
 declare which token each motion plays. An effect whose cost comes from
 following the pointer every frame (the holographic ticket) keeps its own
 frame-cost probe; these rows post one arrival per tap, not a stream of

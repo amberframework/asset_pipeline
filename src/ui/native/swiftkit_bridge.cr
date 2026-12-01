@@ -366,15 +366,6 @@ end
     fun apsk_make_appkit_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
     fun apsk_make_appkit_button(label : UInt8*, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     fun apsk_make_appkit_toggle(label : UInt8*, is_on : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
-    # A stepper: an NSStepper with its rolling value, or the SwiftUI facade
-    # for overrides the AppKit stepper cannot draw.
-    fun apsk_make_appkit_stepper(label : UInt8*, value : Float64, minimum : Float64, maximum : Float64, overrides : Void*, action_token : UInt64) : Void*
-    # Sets a rendered AppKit stepper's value without calling Crystal (the
-    # digits roll); does nothing for a SwiftUI stepper.
-    fun apsk_appkit_stepper_set_value(view : Void*, value : Float64)
-    # The text a rendered AppKit stepper shows (specs), or -1 for a SwiftUI
-    # stepper.
-    fun apsk_appkit_stepper_shown_text(view : Void*, buffer : UInt8*, capacity : Int32) : Int32
     # The connected (style 1) and gliding (style 2) segmented controls
     # (AppKitLeaves/AppKitSegmentedControl.swift). *segments* is a C array
     # of UTF-8 strings; the change fires *action_token* with the new index.

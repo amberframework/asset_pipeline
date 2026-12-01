@@ -7,11 +7,6 @@ require "../view"
 module UI
   # DatePicker — Calendar-based date selection control.
   class DatePicker < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     property selected_date : Time = Time.utc
     property mode : DatePickerMode = DatePickerMode::Date
     property minimum_date : Time? = nil

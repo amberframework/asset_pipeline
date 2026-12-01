@@ -130,7 +130,7 @@ Source files in `src/ui/views/`. Canonical core mapping:
 | `Button` | `<button>` | NSButton | UIButton | MaterialButton |
 | `VStack` | flex column | NSStackView | UIStackView | LinearLayout |
 | `HStack` | flex row | NSStackView | UIStackView | LinearLayout |
-| `ZStack` | grid, one cell (`place-items`) | APSKOverlayStackView | APSKOverlayStackView | FrameLayout |
+| `ZStack` | position:relative | NSView | UIView | FrameLayout |
 | `Image` | `<img>` | NSImageView | UIImageView | ImageView |
 | `TextField` | `<input>` | NSTextField | UITextField | EditText |
 | `ScrollView` | overflow:auto | NSScrollView | UIScrollView | ScrollView |

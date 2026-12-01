@@ -2,24 +2,6 @@
 
 ## Unreleased
 
-- **Surfaces: frosted material, squircle corners, background patterns and a
-  face-aware avatar** (BUILD_PLAN C5, survey rows 08, 61, 14, 57, 43, 45).
-  `UI::Effects::FrostedMaterial` is one material layer: `backdrop-filter`
-  blur, saturation and brightness on the web (new
-  `--ap-material-brightness-<step>` tokens), `NSVisualEffectView` /
-  `UIVisualEffectView` natively, with Liquid Glass on 26; `GlassBackground`
-  now renders through it on the web. `UI::CornerShape` is a design token
-  (`Tokens#corner_shape`, default squircle, overridable by a `Brand`) and a
-  per-view `corner_shape`: `corner-shape: squircle` on the web with the plain
-  radius as the fallback, `cornerCurve = .continuous` and continuous SwiftUI
-  rounded rectangles natively. `UI::Effects::BackgroundPattern` tiles a
-  grid, dots, stripes or a checkerboard (CSS gradients and `.ap-bg-*`
-  utilities; one `CGPattern` layer natively). `UI::Avatar` crops a photo to
-  the largest face with Apple Vision on a `ui-work` worker, once per photo
-  and cached; the web uses a crop found ahead of time
-  (`AssetPipeline::Images::FaceCropManifest`, `scripts/find_face_crops.cr`).
-  Each Linux fallback is documented in `docs/web-design-system/effects.md`.
-  New web lane: `make test-latency-web-surfaces`.
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
@@ -38,22 +20,6 @@
   positioning) and expressive switch. Six catalog pages, the native
   `UI::ValidationScenes::ControlShapesScene` with its capture tool, six
   tap-latency rows and the web lane's `effects.*` gates for each page.
-
-- **Value roll and stroke draw (wave C3).** `UI::Effects::DigitRoll` rolls a
-  label to its new text on `spring-snappy`, matching characters from the
-  right, with `FollowChange`, `Up` or `Down` direction (survey rows 09 and
-  32, the rolling price). `UI::Stepper` rolls its value the same way
-  (`roll_direction`), as an `NSStepper` with a rolling field on macOS that a
-  patch keeps, SwiftUI's numeric text transition on iOS, and a minus, value,
-  plus group on the web. A checkbox's mark draws itself (row 51): in on
-  `spring-smooth` within the 240 ms success window, out on `ease-out` over
-  the 420 ms revert window when its action fails (still moving at 300 ms); on macOS the `ToggleStyle::Checkbox`
-  toggle is an `NSButton` with drawn box and mark layers. Swift gains
-  `APSKStrokeDraw` with `APSKStrokeDrawTiming` (`.spring`, `.springCurve`,
-  `.curve`), and `APSKIconLayer.drawIn` takes a spring (F3 review N4). The
-  web side is in `ap-controls.js` and the new `public/css/ap-controls.css`.
-  Catalog pages: `docs/web-design-system/catalog/effects/`; the web latency
-  lane gates each page. See `docs/web-design-system/value-motion.md`.
 - **Disclosure, overlays and toasts (wave C6a).** New `UI::Accordion` (one
   section open at a time), `UI::ShareButton` and the
   `UI::Effects::StateCursor` effect; `UI::Snackbar` gains an X close button,
@@ -131,32 +97,6 @@
   UIKit every copy after the first is now hidden from assistive technology.
 - **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
   UIKit, Android and the web already did.
-- **Layout utilities (effect library wave C2).** New typed properties:
-  `UI::View#aspect_ratio` (CSS `aspect-ratio`; a priority-999 Auto Layout
-  ratio constraint on macOS and iOS), `UI::View#hit_testing` /
-  `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled`
-  off on iOS; skipped by the ZStack's hit test on macOS),
-  `UI::Label#whitespace` (`UI::Whitespace`, applied in Crystal on every
-  platform plus `white-space-collapse` on the web), and
-  `UI::Image#load_priority` / `UI::AsyncImage#load_priority`
-  (`fetchpriority` and `loading` on the web; `URLSessionTask.priority`
-  natively). `UI::CounterStyle` formats list markers, including the Chinese
-  formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
-  places its children by its alignment on every platform, as SwiftUI does
-  (web: `display: grid; place-items`, each child in one grid cell; macOS and
-  iOS: `APSKOverlayStackView`): children with no natural size
-  (`UI::View#fills_overlay?`, true by default: stacks, grids, scroll views,
-  cards, maps, web views) fill the stack, and controls, images and sized
-  shapes keep their natural size. **Breaking:** a label, button, other
-  control or image in a ZStack is no longer stretched to the stack on macOS and iOS; pass
-  `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
-  longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
-  Every rendered page sets `user-select: none` on control labels and drag
-  handles and `scrollbar-gutter: stable` on the page and on vertical scroll
-  views, inside `@layer base` so utilities override them. New utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
-  `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
-  `select-*` classes add the `-webkit-` prefix. `component_css` takes
-  `scope:` to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover
@@ -172,6 +112,24 @@
   a per-frame cost gate (at most 4 ms added at p95), hover, busy-floor and
   motion-against-token gates, and the `quick` and `press_120` rows.
 
+- **Surfaces: frosted material, squircle corners, background patterns and a
+  face-aware avatar** (BUILD_PLAN C5, survey rows 08, 61, 14, 57, 43, 45).
+  `UI::Effects::FrostedMaterial` is one material layer: `backdrop-filter`
+  blur, saturation and brightness on the web (new
+  `--ap-material-brightness-<step>` tokens), `NSVisualEffectView` /
+  `UIVisualEffectView` natively, with Liquid Glass on 26; `GlassBackground`
+  now renders through it on the web. `UI::CornerShape` is a design token
+  (`Tokens#corner_shape`, default squircle, overridable by a `Brand`) and a
+  per-view `corner_shape`: `corner-shape: squircle` on the web with the plain
+  radius as the fallback, `cornerCurve = .continuous` and continuous SwiftUI
+  rounded rectangles natively. `UI::Effects::BackgroundPattern` tiles a
+  grid, dots, stripes or a checkerboard (CSS gradients and `.ap-bg-*`
+  utilities; one `CGPattern` layer natively). `UI::Avatar` crops a photo to
+  the largest face with Apple Vision on a `ui-work` worker, once per photo
+  and cached; the web uses a crop found ahead of time
+  (`AssetPipeline::Images::FaceCropManifest`, `scripts/find_face_crops.cr`).
+  Each Linux fallback is documented in `docs/web-design-system/effects.md`.
+  New web lane: `make test-latency-web-surfaces`.
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`

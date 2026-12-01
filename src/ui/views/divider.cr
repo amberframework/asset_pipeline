@@ -7,11 +7,6 @@ require "../view"
 module UI
   # Divider — Thin horizontal or vertical separator line between content.
   class Divider < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     property color : Color = Color.new(r: 0.8, g: 0.8, b: 0.8)
     property thickness : Float64 = 1.0
     property orientation : Symbol = :horizontal  # :horizontal, :vertical

@@ -8,11 +8,6 @@ module UI
   # A password/secure text input field.
   # This is a convenience wrapper around TextField with secure_entry = true.
   class SecureField < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     property text : String = ""
     property placeholder : String = ""
     # Name attribute for web POST submission. See `UI::TextField#name`

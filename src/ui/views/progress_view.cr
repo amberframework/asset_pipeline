@@ -7,11 +7,6 @@ require "../view"
 module UI
   # A progress indicator showing determinate or indeterminate progress.
   class ProgressView < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     # Current progress value (0.0 to 1.0). Nil = indeterminate.
     property value : Float64? = nil
 

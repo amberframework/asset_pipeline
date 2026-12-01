@@ -15,11 +15,6 @@ module UI
   # off the main thread (pressed, then busy after 100 ms, then the outcome)
   # or an instant `on_tap` block on the main thread.
   class IconButton < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     include RunsActions
     include AnswersTaps
 

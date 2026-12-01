@@ -7,11 +7,6 @@ require "../view"
 module UI
   # TimePicker — Time-of-day selection control.
   class TimePicker < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     property selected_time : Time = Time.utc
     property shows_24_hour : Bool = false
     property minute_interval : Int32 = 1

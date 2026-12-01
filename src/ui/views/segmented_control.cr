@@ -7,11 +7,6 @@ require "../view"
 module UI
   # SegmentedControl — Horizontal segmented selector for picking one option from a small set.
   class SegmentedControl < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     property segments : Array(String) = [] of String
     property selected_index : Int32 = 0
     property on_change : Proc(Int32, Nil)? = nil

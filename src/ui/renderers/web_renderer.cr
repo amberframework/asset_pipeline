@@ -57,25 +57,6 @@ module UI
       # swapped (with a brand override applied) by the host app before render.
       property design_tokens : UI::DesignTokens::Tokens = UI::DesignTokens::Tokens.default
 
-      # Base rules every rendered page gets with its tokens (BUILD_PLAN C2):
-      # - control labels and drag handles do not select when a person drags
-      #   across them, as native control labels never do (an app marks its own
-      #   drag handle with `data-ap-drag-handle`), while text inputs inside
-      #   a label stay selectable;
-      # - the page reserves its scrollbar's width, so content does not move
-      #   sideways when the page grows long enough to scroll.
-      # They sit in `@layer base`, so any utility class (`select-text`,
-      # `scrollbar-gutter-auto`) or component rule overrides them.
-      CONTROL_BASE_CSS = <<-CSS
-  @layer reset, tokens, base, components, utilities;
-  @layer base {
-    html { scrollbar-gutter: stable; }
-    button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
-    input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
-  }
-
-  CSS
-
       # Inject CSS custom properties from the active design tokens model as a
       # <style> element at the beginning of the output.
       #
@@ -91,7 +72,6 @@ module UI
           io << "<style>\n"
           io << t.to_css_custom_properties
           io << UI::DesignTokens::WebGenerator.generate(@design_tokens)
-          io << CONTROL_BASE_CSS
           io << "</style>\n"
         end
       end
@@ -149,7 +129,7 @@ module UI
 
       def visit(view : UI::Label)
         el = Components::Elements::Span.new
-        el << view.displayed_text
+        el << view.text
 
         # Font styles
         apply_font_styles(el, view.font)
@@ -167,14 +147,6 @@ module UI
         # Line clamping
         if view.number_of_lines > 0
           el.add_style("display: -webkit-box; -webkit-line-clamp: #{view.number_of_lines}; -webkit-box-orient: vertical; overflow: hidden")
-        end
-
-        # Whitespace: the text above already has the rule applied, so every
-        # platform draws the same characters; `white-space-collapse` keeps
-        # the browser from collapsing them again, and the `white-space`
-        # value before it does the same in a browser without the property.
-        if rule = view.whitespace
-          el.add_style("white-space: #{rule.legacy_css_value}; white-space-collapse: #{rule.css_value}")
         end
 
         # Phase 6.11 — strikethrough toggle. Equivalent to SwiftUI's
@@ -271,23 +243,23 @@ module UI
       end
 
       def visit(view : UI::ZStack)
-        # Every child sits in the same grid cell, layered in order, and the
-        # stack's alignment places them in it (`place-items`, survey row 67), as
-        # SwiftUI's ZStack does. A child with no natural size
-        # (`View#fills_overlay?`) stretches to fill the cell. The first child no
-        # longer sizes the stack on its own: the cell is as large as the largest child.
         el = Components::Elements::Div.new
-        el.add_style("position: relative; display: grid; place-items: #{zstack_place_items(view.alignment)}")
+        el.add_style("position: relative")
 
         apply_common_styles(el, view)
 
+        # ZStack children need position: absolute (except the first which
+        # establishes the size). We track the index during iteration.
         @element_stack.push(el)
-        view.children.each do |child|
+        view.children.each_with_index do |child, index|
           child.accept(self)
-          last_child = el.children.last?
-          if last_child.is_a?(Components::Elements::HTMLElement)
-            last_child.add_style("grid-area: 1 / 1")
-            last_child.add_style("place-self: stretch") if child.fills_overlay? && !view.alignment.fill?
+          # After visiting the child, the last child added to el needs
+          # position: absolute if it's not the first child.
+          if index > 0
+            last_child = el.children.last?
+            if last_child.is_a?(Components::Elements::HTMLElement)
+              last_child.add_style("position: absolute; top: 0; left: 0")
+            end
           end
         end
         @element_stack.pop
@@ -299,24 +271,10 @@ module UI
         end
       end
 
-      # The `place-items` value (block axis, then inline axis) for a ZStack's
-      # alignment.
-      private def zstack_place_items(alignment : UI::Alignment) : String
-        case alignment
-        in Alignment::Center   then "center"
-        in Alignment::Leading  then "center start"
-        in Alignment::Trailing then "center end"
-        in Alignment::Top      then "start center"
-        in Alignment::Bottom   then "end center"
-        in Alignment::Fill     then "stretch"
-        end
-      end
-
       def visit(view : UI::Image)
         el = Components::Elements::Img.new
         el.set_attribute("src", view.source)
         el.set_attribute("alt", view.accessibility_label || view.source)
-        apply_load_priority(el, view.load_priority)
 
         # Content mode -> object-fit
         case view.content_mode
@@ -396,10 +354,6 @@ module UI
           el.add_style("overflow-x: auto; overflow-y: hidden")
         when {false, true}
           el.add_style("overflow-x: hidden; overflow-y: auto")
-          # Reserve the scrollbar's width up front, so content does not move
-          # sideways when the scrollbar appears (macOS and iOS overlay
-          # scrollbars never take space, so native needs nothing).
-          el.add_style("scrollbar-gutter: stable")
         else
           el.add_style("overflow: hidden")
         end
@@ -429,16 +383,10 @@ module UI
       end
 
       def visit(view : UI::Toggle)
-        if view.style == UI::ToggleStyle::Checkbox
-          push_container(drawn_checkbox(view, view.label, view.is_on, view.disabled, view.tint_color))
-          return
-        end
-
         if view.style.expressive?
           visit_expressive_toggle(view)
           return
         end
-
         # Render as a label with a checkbox input styled as a switch
         el = Components::Elements::Div.new
         el.add_style("display: flex; align-items: center; gap: 8px")
@@ -479,60 +427,28 @@ module UI
       end
 
       def visit(view : UI::Checkbox)
-        push_container(drawn_checkbox(view, view.label, view.is_checked, false))
-      end
+        el = Components::Elements::Div.new
+        el.add_style("display: flex; align-items: center; gap: 8px")
 
-      # The checkbox whose check mark draws itself (survey row 51): a label
-      # around the real checkbox input, the SVG mark over it, and the label
-      # text, so a click on the text checks the box. `ap-controls.css` draws
-      # the box and the mark from the `data-ap-checkbox` attributes; the label
-      # carries the 44-point touch target.
-      private def drawn_checkbox(view : UI::View, label_text : String, is_checked : Bool, is_disabled : Bool,
-                                 tint : UI::Color? = nil) : Components::Elements::Label
-        el = Components::Elements::Label.new
-        el.set_attribute("data-ap-checkbox", "")
-        enforce_touch_target(el)
-
-        box = Components::Elements::Span.new
-        box.set_attribute("data-ap-checkbox-box", "")
-        if tint
-          # The tint fills the checked box in place of the brand color, and
-          # a darker mix of it is the pressed shade.
-          color = "rgba(#{to_rgb_int(tint.r)}, #{to_rgb_int(tint.g)}, #{to_rgb_int(tint.b)}, #{tint.a})"
-          box.add_style("--ap-color-brand-primary: #{color}; --ap-color-brand-primary-active: color-mix(in srgb, #{color} 85%, black)")
-        end
         input = Components::Elements::Input.new
         input.set_attribute("type", "checkbox")
-        input.set_attribute("data-ap-control", "checkbox")
-        input.set_attribute("checked", "checked") if is_checked
-        input.set_attribute("disabled", "disabled") if is_disabled
-        box.add_child(input)
-        mark = Components::Elements::Svg.new
-        mark.set_attribute("viewBox", "0 0 24 24")
-        mark.set_attribute("aria-hidden", "true")
-        mark.set_attribute("focusable", "false")
-        mark.add_raw_html(CHECK_MARK_PATH)
-        box.add_child(mark)
-        el.add_child(box)
-
-        unless label_text.empty?
-          label_el = Components::Elements::Span.new
-          label_el << label_text
-          el.add_child(label_el)
+        if view.is_checked
+          input.set_attribute("checked", "checked")
         end
 
+        enforce_touch_target(input)
+
         apply_common_styles(el, view)
-        el
-      end
 
-      # The check mark on the 24-unit icon grid, drawn by stroke-dashoffset
-      # over its normalized length of 1. `data-ap-icon-draw` makes the stroke
-      # an owner of a reduced-motion form in the base layer, so under Reduce
-      # Motion its 100 ms cross-fade (ap-controls.css) runs in full.
-      CHECK_MARK_PATH = %(<path data-ap-icon-draw="" pathLength="1" d="M6 12.5l4 4L18 8"/>)
+        @element_stack.push(el)
+        push_element(input)
+        unless view.label.empty?
+          label_el = Components::Elements::Span.new
+          label_el << view.label
+          push_element(label_el)
+        end
+        @element_stack.pop
 
-      # Adds *el* to the element being built, or makes it the root.
-      private def push_container(el : Components::Elements::HTMLElement) : Nil
         if parent = @element_stack.last?
           parent.as(Components::Elements::ContainerElement).add_child(el)
         else
@@ -978,15 +894,7 @@ module UI
 
       def visit(view : UI::Stepper)
         el = Components::Elements::Div.new
-        el.set_attribute("data-ap-stepper", "")
-        el.set_attribute("data-ap-control", "stepper")
-        el.set_attribute("role", "group")
-        el.set_attribute("aria-label", view.label) unless view.label.empty?
-        el.set_attribute("data-ap-min", view.minimum.to_s)
-        el.set_attribute("data-ap-max", view.maximum.to_s)
-        el.set_attribute("data-ap-step-size", view.step_value.to_s)
-        el.set_attribute("data-ap-value", view.value.to_s)
-        el.set_attribute("data-ap-wraps", "") if view.wraps
+        el.add_style("display: flex; align-items: center; gap: 8px")
 
         unless view.label.empty?
           label_el = Components::Elements::Span.new
@@ -994,34 +902,31 @@ module UI
           el.add_child(label_el)
         end
 
-        body = Components::Elements::Span.new
-        body.set_attribute("data-ap-stepper-body", "")
-        body.add_child(stepper_button(-1, view.decrement_label, "−", view.value <= view.minimum && !view.wraps))
-        value_el = Components::Elements::Output.new
-        value_el.set_attribute("data-ap-stepper-value", "")
-        value_el.set_attribute("aria-live", "polite")
-        # The value rolls like a lock wheel (`UI::Effects::DigitRoll`), the
-        # way the pressed button points unless `roll_direction` holds it.
-        roll = UI::Effects::DigitRoll.new(view.roll_direction)
-        value_el.set_attribute("data-ap-effect", roll.web_attributes.effect_name)
-        roll.web_attributes.list_of_custom_properties.each { |custom_property| value_el.add_style(custom_property.to_css) }
-        value_el << view.formatted_value
-        body.add_child(value_el)
-        body.add_child(stepper_button(1, view.increment_label, "+", view.value >= view.maximum && !view.wraps))
-        el.add_child(body)
+        minus_btn = Components::Elements::Button.new(type: "button")
+        minus_btn << "-"
+        minus_btn.add_style("width: 32px; height: 32px; border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); cursor: pointer")
+        enforce_touch_target(minus_btn)
+        el.add_child(minus_btn)
+
+        value_el = Components::Elements::Span.new
+        value_el << view.value.to_s
+        # The numeric value display is not a touch target; it just needs a
+        # readable width that scales with the surrounding viewport.
+        value_el.add_style("min-width: #{fluid_px(40, 12, 56)}; text-align: center")
+        el.add_child(value_el)
+
+        plus_btn = Components::Elements::Button.new(type: "button")
+        plus_btn << "+"
+        plus_btn.add_style("width: 32px; height: 32px; border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); cursor: pointer")
+        enforce_touch_target(plus_btn)
+        el.add_child(plus_btn)
 
         apply_common_styles(el, view)
-        push_container(el)
-      end
-
-      private def stepper_button(direction : Int32, accessible_name : String, glyph : String, is_disabled : Bool) : Components::Elements::Button
-        button = Components::Elements::Button.new(type: "button")
-        button.set_attribute("data-ap-step", direction.to_s)
-        button.set_attribute("aria-label", accessible_name)
-        button.set_attribute("disabled", "disabled") if is_disabled
-        button << glyph
-        enforce_touch_target(button)
-        button
+        if parent = @element_stack.last?
+          parent.as(Components::Elements::ContainerElement).add_child(el)
+        else
+          @root = el
+        end
       end
 
       def visit(view : UI::SegmentedControl)
@@ -1642,10 +1547,7 @@ module UI
         elsif !view.url.empty?
           img = Components::Elements::Img.new
           img.set_attribute("src", view.url)
-          img.set_attribute("loading", "lazy") if view.load_priority.automatic?
-          apply_load_priority(img, view.load_priority)
-          # A reserved ratio sizes the wrapper; the image fills it.
-          img.add_style("width: 100%; height: 100%") if view.aspect_ratio
+          img.set_attribute("loading", "lazy")
           case view.content_mode
           when UI::ContentMode::Fit     then img.add_style("object-fit: contain")
           when UI::ContentMode::Fill    then img.add_style("object-fit: cover")
@@ -2524,26 +2426,7 @@ module UI
           el.set_attribute("data-testid", tid)
         end
 
-        # Layout utilities (`UI::Layout`): a reserved aspect ratio, and
-        # hit testing that passes taps through a decorative overlay.
-        if ratio = view.aspect_ratio
-          el.add_style("aspect-ratio: #{ratio.to_css}")
-        end
-        if view.hit_testing.pass_through?
-          el.add_style("pointer-events: none")
-        end
-
         UI::Effect::WebHost.apply_effects(el, view)
-      end
-
-      # Writes an image's `fetchpriority` and `loading` attributes.
-      private def apply_load_priority(el : Components::Elements::HTMLElement, priority : UI::LoadPriority) : Nil
-        if fetch_priority = priority.fetch_priority_attribute
-          el.set_attribute("fetchpriority", fetch_priority)
-        end
-        if loading = priority.loading_attribute
-          el.set_attribute("loading", loading)
-        end
       end
 
       # Apply font properties as inline CSS.

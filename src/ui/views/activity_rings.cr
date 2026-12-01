@@ -12,11 +12,6 @@ module UI
   # circular field with the canonical ring colors, while exposing only the
   # geometry and progress values needed to place it cleanly in a larger layout.
   class ActivityRings < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     MOVE_COLOR     = Color.new(r: 250.0 / 255.0, g: 17.0 / 255.0, b: 79.0 / 255.0)
     EXERCISE_COLOR = Color.new(r: 166.0 / 255.0, g: 1.0, b: 0.0)
     STAND_COLOR    = Color.new(r: 0.0, g: 1.0, b: 246.0 / 255.0)
@@ -141,7 +136,6 @@ module UI
       target.maximum_height = maximum_height || target.maximum_height
       target.test_id = test_id
       target.adopt_effects_from(self)
-      target.adopt_layout_utilities_from(self)
     end
   end
 end

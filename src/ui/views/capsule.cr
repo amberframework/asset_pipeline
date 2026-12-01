@@ -7,11 +7,6 @@ require "../view"
 module UI
   # Capsule — Pill-shaped geometric primitive used for badges and chip backgrounds.
   class Capsule < View
-    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
-    def fills_overlay? : Bool
-      false
-    end
-
     property fill_color : Color = Color.new(r: 0.0, g: 0.0, b: 0.0)
     property stroke_color : Color? = nil
     property stroke_width : Float64 = 0.0

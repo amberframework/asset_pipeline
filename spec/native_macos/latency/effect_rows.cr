@@ -3,14 +3,9 @@
 # row runs as `effect_<NN>_<slug>` on m4-mini-01 with every other lane row.
 #
 # Add an effect on a control:
-#   TapLatencyProbe::EffectRows.add_effect 9, "digit_roll", on: :label, motion: :state, scenario: :patch { UI::Effects::DigitRoll.new }
-# Add an effect that is a view of its own (scenario: :patch patches it on
-# every tap, so its builder can follow TapLatencyProbe.tap_count):
+#   TapLatencyProbe::EffectRows.add_effect 51, "drawn_check", on: :toggle, motion: :state, scenario: :revert { UI::Effects::StrokeDraw.new }
+# Add an effect that is a view of its own:
 #   TapLatencyProbe::EffectRows.add_view 30, "status_dot", motion: :loop { UI::StatusDot.new("Live", tone: :live) }
-# Add an effect that is a control style rather than a UI::Effect (the probe
-# puts its state probe effect on the tapped control, so the state gates
-# still apply):
-#   TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view| ... end
 
 # The lane's own state probe: a tint per state on every row's button and on
 # the tapped one, so the row measures the state hooks themselves (hover,
@@ -26,49 +21,6 @@ TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true 
 TapLatencyProbe::EffectRows.add_view 30, "status_dot", motion: :loop, lists: true { UI::StatusDot.new("Live", tone: :live) }
 TapLatencyProbe::EffectRows.add_view 49, "dot_ring", motion: :loop { UI::DotRingLoader.new(diameter: 16.0) }
 TapLatencyProbe::EffectRows.add_view 66, "thinking_bar", motion: :loop { UI::ThinkingBar.new(width: 80.0, height: 4.0) }
-
-# BUILD_PLAN C2, layout utilities: drawn once, so each row only proves no
-# regression (40 taps). Each adds a view carrying the utility to every row of
-# the press screen; labels with collapsed whitespace, list markers and images
-# sit in list rows, so those rows also run on the 120-row screen. The
-# pass-through overlay lies over the tapped button instead, so every click
-# must pass through it (on macOS the ZStack skips it in its hit test). Rows
-# 07, 20, 35 and 38 change only the web, so they have no row here.
-TapLatencyProbe::EffectRows.add_view 13, "aspect_ratio", motion: :static { UI::Rectangle.new(32.0, 18.0).aspect_ratio(16, 9) }
-# The image row patches every row on each tap and swaps between two local
-# images, so each tap loads and sets 40 images inside the measured window.
-# A file:// load ignores the priority; the row measures the call path
-# (`apsk_layout_load_async_image`) and the decode, set and layout that follow.
-TapLatencyProbe::EffectRows.add_view 28, "image_load_priority", motion: :static, scenario: :patch, lists: true do
-  fixture = TapLatencyProbe.tap_count.even? ? "hero_image.png" : "hero_image_alt.png"
-  image = UI::AsyncImage.new("file://#{File.expand_path("fixtures/#{fixture}", __DIR__)}")
-  image.load_priority = UI::LoadPriority::High
-  image.minimum_width = 32.0
-  image.maximum_width = 32.0
-  image.aspect_ratio(16, 9)
-end
-TapLatencyProbe::EffectRows.add_view 44, "whitespace_collapse", motion: :static, lists: true { UI::Label.new("Name:   Ada\nRole:   Admin").tap { |label| label.whitespace = UI::Whitespace::PreserveBreaks } }
-TapLatencyProbe::EffectRows.add_view 46, "pass_hits_through", motion: :static, over_tapped_control: true do
-  overlay = UI::VStack.new
-  overlay << UI::Label.new("Special offer")
-  overlay.pass_hits_through
-end
-TapLatencyProbe::EffectRows.add_view 52, "formal_numerals", motion: :static, lists: true { UI::Label.new("#{UI::CounterStyle::SimpChineseFormal.marker(12)}Rice") }
-TapLatencyProbe::EffectRows.add_view 67, "centered_in_stack", motion: :static { UI::ZStack.new.tap { |stack| stack << UI::Label.new("Centered") } }
-
-# Value roll and stroke draw (BUILD_PLAN C3). The digit roll goes on every
-# label, and every tap changes the labels, so each patch rolls them; it runs
-# on the 120-row screen too. The drawn check mark is the checkbox style of
-# the switch whose action fails, so the row sees the mark undraw on revert.
-# The stepper roll is a stepper added to every row whose value is the tap
-# count, so every tap patches each stepper's value and its digits roll.
-TapLatencyProbe::EffectRows.add_effect 9, "digit_roll", on: :label, motion: :state, scenario: :patch, lists: true { UI::Effects::DigitRoll.new }
-TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view|
-  view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle)
-end
-TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch do
-  UI::Stepper.new(0.0, 99.0, (TapLatencyProbe.tap_count % 100).to_f)
-end
 
 # Control shape and indicator motion (BUILD_PLAN C6b). The two effects go on
 # every row's button and on the tapped one, and move on its press: the

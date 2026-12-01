@@ -50,13 +50,6 @@ describe "owners of a reduced-motion form in the base layer" do
     ReducedMotionOwnersSpecSupport.list_of_owner_selectors.should contain("[data-ap-effect]")
   end
 
-  it "makes C3's drawn check mark an owner, so its 100 ms cross-fade runs" do
-    html = ReducedMotionOwnersSpecSupport.render(UI::Checkbox.new("Email me updates", true))
-    attributes = ReducedMotionOwnersSpecSupport.attributes_of(html, /<path [^>]*>/)
-    attributes["d"].should eq("M6 12.5l4 4L18 8")
-    ReducedMotionOwnersSpecSupport.owner?(attributes).should be_true
-  end
-
   it "makes C6a's tooltip bubble an owner, so its 100 ms cross-fade runs" do
     tip = UI::Tooltip.new("Rated 4.9")
     tip.content = UI::Button.new("4.9")
