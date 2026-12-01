@@ -1,0 +1,216 @@
+{
+  "source": "m4-mini-01 (cluster-pool job 20261129T202016-b124d9) at C4 commit 7a370ce5: make test-latency-web and two tap-latency runs of the effect rows",
+  "pages": {
+    "05-scrolling-marquee": {
+      "measured_on": "m4-mini-01, 2026-11-29",
+      "list_of_gates": [
+        {
+          "gate": "Main-thread time added per frame, p95",
+          "limit": "4 ms or less",
+          "web": "0.04 ms",
+          "macos": "0.24 ms over press (effect_05_marquee, worst of 2 runs)"
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0 (largest frame 7.487 ms of main-thread work)"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": "n/a"
+        },
+        {
+          "gate": "Loop length against its token",
+          "limit": "within 16.7 ms",
+          "web": "0.00 ms off",
+          "macos": "token passed to Core Animation (Swift tests)"
+        },
+        {
+          "gate": "Reduce Motion form",
+          "limit": "as specified",
+          "web": "pass",
+          "macos": "pass (Swift tests)"
+        },
+        {
+          "gate": "Page checks",
+          "limit": "all true",
+          "web": "all 2 true",
+          "macos": "n/a"
+        }
+      ]
+    },
+    "18-skeleton-shimmer": {
+      "measured_on": "m4-mini-01, 2026-11-29",
+      "list_of_gates": [
+        {
+          "gate": "Main-thread time added per frame, p95",
+          "limit": "4 ms or less",
+          "web": "0.04 ms",
+          "macos": "0.75 ms over press (effect_18_skeleton, worst of 2 runs)"
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0 (largest frame 10.235 ms of main-thread work)"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": "n/a"
+        },
+        {
+          "gate": "Loop length against its token",
+          "limit": "within 16.7 ms",
+          "web": "0.00 ms off",
+          "macos": "token passed to Core Animation (Swift tests)"
+        },
+        {
+          "gate": "Reduce Motion form",
+          "limit": "as specified",
+          "web": "pass",
+          "macos": "pass (Swift tests)"
+        },
+        {
+          "gate": "Page checks",
+          "limit": "all true",
+          "web": "all 4 true",
+          "macos": "n/a"
+        },
+        {
+          "gate": "Busy holds at least hold-busy-min",
+          "limit": "300 ms or more",
+          "web": "301.50 ms",
+          "macos": "Swift tests (fake clock); live states wait for F2b"
+        }
+      ]
+    },
+    "30-pulsating-dot": {
+      "measured_on": "m4-mini-01, 2026-11-29",
+      "list_of_gates": [
+        {
+          "gate": "Main-thread time added per frame, p95",
+          "limit": "4 ms or less",
+          "web": "0.06 ms",
+          "macos": "0.70 ms over press (effect_30_status_dot, worst of 2 runs)"
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0 (largest frame 11.578 ms of main-thread work)"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": "n/a"
+        },
+        {
+          "gate": "Loop length against its token",
+          "limit": "within 16.7 ms",
+          "web": "0.00 ms off",
+          "macos": "token passed to Core Animation (Swift tests)"
+        },
+        {
+          "gate": "Reduce Motion form",
+          "limit": "as specified",
+          "web": "pass",
+          "macos": "pass (Swift tests)"
+        },
+        {
+          "gate": "Page checks",
+          "limit": "all true",
+          "web": "all 1 true",
+          "macos": "n/a"
+        }
+      ]
+    },
+    "49-stagger-and-dot-ring": {
+      "measured_on": "m4-mini-01, 2026-11-29",
+      "list_of_gates": [
+        {
+          "gate": "Main-thread time added per frame, p95",
+          "limit": "4 ms or less",
+          "web": "1.25 ms",
+          "macos": "0.77 ms over press (effect_49_dot_ring, worst of 2 runs)"
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0 (largest frame 8.598 ms of main-thread work)"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": "n/a"
+        },
+        {
+          "gate": "Loop length against its token",
+          "limit": "within 16.7 ms",
+          "web": "0.00 ms off",
+          "macos": "token passed to Core Animation (Swift tests)"
+        },
+        {
+          "gate": "Reduce Motion form",
+          "limit": "as specified",
+          "web": "pass",
+          "macos": "pass (Swift tests)"
+        },
+        {
+          "gate": "Page checks",
+          "limit": "all true",
+          "web": "all 5 true",
+          "macos": "n/a"
+        }
+      ]
+    },
+    "66-thinking-bar": {
+      "measured_on": "m4-mini-01, 2026-11-29",
+      "list_of_gates": [
+        {
+          "gate": "Main-thread time added per frame, p95",
+          "limit": "4 ms or less",
+          "web": "0.05 ms",
+          "macos": "0.73 ms over press (effect_66_thinking_bar, worst of 2 runs)"
+        },
+        {
+          "gate": "Frames over 16 ms",
+          "limit": "0",
+          "web": "0",
+          "macos": "0 (largest frame 10.624 ms of main-thread work)"
+        },
+        {
+          "gate": "Long animation frames",
+          "limit": "0",
+          "web": "0",
+          "macos": "n/a"
+        },
+        {
+          "gate": "Loop length against its token",
+          "limit": "within 16.7 ms",
+          "web": "0.00 ms off",
+          "macos": "token passed to Core Animation (Swift tests)"
+        },
+        {
+          "gate": "Reduce Motion form",
+          "limit": "as specified",
+          "web": "pass",
+          "macos": "pass (Swift tests)"
+        },
+        {
+          "gate": "Page checks",
+          "limit": "all true",
+          "web": "all 1 true",
+          "macos": "n/a"
+        }
+      ]
+    }
+  }
+}

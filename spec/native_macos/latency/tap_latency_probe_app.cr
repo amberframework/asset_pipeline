@@ -79,6 +79,7 @@ module TapLatencyProbe
   MARK_WORK_END     = 26 # an action's perform returned (ui-work thread)
   MARK_BUILD_START  = 27 # the screen's view tree is built again (app code)
   MARK_BUILD_END    = 28
+  MARK_DRIVEN       = 29 # an effect row's drive: acted on the added view (1) or changed nothing (0)
   MARK_GC_BASE      = 30
 
   LIST_OF_SCENARIOS    = {"press", "rerender", "slow", "slow_failure", "double_tap", "gc", "persist", "toggle_failure", "quick"}
@@ -352,7 +353,10 @@ module TapLatencyProbe
     @@tap_count += 1
     case SETTINGS.scenario
     when "press", "gc"
-      # No rerender: isolates the toolkit's own pressed-state path.
+      # No rerender: isolates the toolkit's own pressed-state path. An
+      # effect row registered with `drive:` acts on its first added view
+      # here, so the row measures what that action adds.
+      drive_first_added_view
     when "persist"
       # Happy Coach's persist!: the app state written to disk on the main
       # thread on every change, then a rebuild. Opening the file is a
@@ -366,6 +370,28 @@ module TapLatencyProbe
     end
     LibTapLatencyProbe.probe_mark(MARK_HEAP, GC.stats.heap_size.to_i64)
     LibTapLatencyProbe.probe_mark(MARK_ACTION_END, @@tap_count.to_i64)
+  end
+
+  # Where build_screen puts the first row's added view among the native
+  # children: root > scroll view > list > row 0 > its fourth child.
+  FIRST_ADDED_VIEW_PATH = {2, 0, 0, 3}
+
+  # Hands the first row's mounted added view to the effect row's driver
+  # with the tap number, and marks whether the tap drove it: the lane's
+  # `undriven_taps` gate counts the taps that did not.
+  def self.drive_first_added_view : Nil
+    row = effect_row
+    return unless row && row.drives_added_view?
+    mounted_screen = @@mounted_screen
+    return unless mounted_screen
+    added = mounted_screen.native_view
+    FIRST_ADDED_VIEW_PATH.each do |index|
+      child = added.children[index]?
+      raise ArgumentError.new("#{row.row_name}: the first row has no mounted added view to drive") unless child
+      added = child
+    end
+    drove = row.drive_added_view(added.handle.ptr!, @@tap_count)
+    LibTapLatencyProbe.probe_mark(MARK_DRIVEN, drove ? 1_i64 : 0_i64)
   end
 
   # Mounts and shows a one-row screen first, so the measured first mount is

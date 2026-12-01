@@ -22,6 +22,11 @@ gates). The token source is `UI::DesignTokens::MotionScale` in
 | `hold-success` | 1000 ms | the success look before the control rests |
 | `stagger-step` | 30 ms | the delay between siblings in a staggered entrance |
 | `duration-reduced-motion` | 100 ms | the cross-fade every move becomes under Reduce Motion |
+| `loop-spin` | 1000 ms | one turn of a spinner (the dot ring); it keeps turning under Reduce Motion |
+| `loop-shimmer` | 1200 ms | one sweep of the skeleton shimmer |
+| `loop-pulse` | 1800 ms | one ring of a pulsing status dot |
+| `loop-flow` | 2000 ms | one pass of the thinking bar's gradient |
+| `marquee-pace` | 2500 ms | the time a marquee strip takes to move 100 points (40 points a second) |
 | `ease-standard` | `cubic-bezier(0.25, 0.1, 0.25, 1)` | Core Animation `default` |
 | `ease-out` | `cubic-bezier(0, 0, 0.58, 1)` | Core Animation `easeOut` |
 | `ease-in` | `cubic-bezier(0.42, 0, 1, 1)` | Core Animation `easeIn` |
@@ -81,6 +86,20 @@ staggered entrances arrive together. Deadlines, holds and the busy delay do
 not change, so the runtime's timers read the same values either way. A
 spinner keeps turning, because it carries meaning; a shimmer or a pulse
 stops (each effect states its own form).
+
+The utility CSS base layer (`Components::CSS::Engine::Generator`) applies the
+same rule to every page. Under Reduce Motion it stops every transition and
+animation, except on owners of a reduced-motion form: controls
+(`data-ap-control`) and what is inside them, effect elements
+(`data-ap-effect`) and drawing icons (`data-ap-icon-draw`). On those, every
+transition and animation runs once, in `--ap-motion-duration-reduced-motion`
+(100 ms). Motion that carries meaning keeps running: a busy control
+(`data-ap-state="busy"`, its own `::before` and `::after` spinner) and any
+element marked `data-ap-reduced-motion="continue"` (the element and its
+pseudo-elements, not its contents), which the effect seam writes when every
+effect on a view is `ReducedMotionForm::Continue`. The base layer shortens
+motion; it cannot turn a move into a fade, so an owner whose change is a move
+switches to opacity in its own Reduce Motion block.
 
 ### Compatibility
 
@@ -245,6 +264,13 @@ lane used to count frames whose bin held more than a fixed 16 ms of work; a
 bin can hold up to one full interval, so 16.1 to 16.4 ms of work in a
 16.67 ms refresh failed that limit while still making its refresh. The
 busiest bin (`main_thread.max_ms`) is recorded in the result, not gated.
+The effect pages (`effects.<page>.main_thread.frames_over_refresh` in
+`thresholds.yml`), the disclosure, overlay and toast pages
+(`main_thread.frames_over_refresh` in `overlay_thresholds.yml`) and the
+surfaces pages (`worst_frames_over_refresh` in `surfaces_thresholds.yml`)
+use the same rule and the same measured interval, from one shared file,
+`spec/web_latency/web_frame_gate.cr`; a probe that measured no interval
+stops with an error instead of assuming 60 Hz.
 
 The Swift motion file is checked by its own target, `make test-swift-motion`
 (macOS and iOS Simulator slices); `make test-web` checks the generated text.

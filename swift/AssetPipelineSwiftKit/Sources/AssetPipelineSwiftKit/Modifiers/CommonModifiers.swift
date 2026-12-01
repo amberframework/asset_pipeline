@@ -33,7 +33,7 @@ enum CommonModifiers {
         }
         if let r = overrides.cornerRadius {
             current = AnyView(current.clipShape(
-                RoundedRectangle(cornerRadius: CGFloat(r.doubleValue))
+                RoundedRectangle(cornerRadius: CGFloat(r.doubleValue), style: APSKCornerShape.style)
             ))
         }
         if overrides.paddingTop != nil || overrides.paddingLeading != nil
@@ -48,7 +48,7 @@ enum CommonModifiers {
         }
         if let bw = overrides.borderWidth, let bc = overrides.borderColor {
             current = AnyView(current.overlay(
-                RoundedRectangle(cornerRadius: CGFloat(overrides.cornerRadius?.doubleValue ?? 0))
+                RoundedRectangle(cornerRadius: CGFloat(overrides.cornerRadius?.doubleValue ?? 0), style: APSKCornerShape.style)
                     .stroke(swiftColor(bc), lineWidth: CGFloat(bw.doubleValue))
             ))
         }

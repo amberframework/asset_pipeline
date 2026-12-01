@@ -1,0 +1,197 @@
+/*
+ * ap-effects.css: the motion of asset_pipeline's core effects on the web.
+ *
+ *   <link rel="stylesheet" href="/assets/web_tokens.css">
+ *   <link rel="stylesheet" href="/assets/ap-effects.css">
+ *   <script type="module" src="/assets/ap-controls.js"></script>
+ *
+ * Each effect keys off `[data-ap-effect~="name"]`, which the renderer writes
+ * from a `UI::Effect`. Every duration and curve is a motion token from
+ * web_tokens.css. Every loop animates `transform` or `opacity` only, so the
+ * compositor runs it and the main thread does no work per frame.
+ *
+ * Loops with `data-ap-loop-after="busy"` (or `-before`) run only while their control shows busy
+ * (`data-ap-state="busy"`, which ap-controls.js holds at least
+ * hold-busy-min). Under `prefers-reduced-motion: reduce`, the shimmer, the
+ * pulse, the flow and the marquee stop, a staggered entrance becomes one
+ * cross-fade, and the dot ring keeps turning, because a spinner carries
+ * meaning (design guide, section 1.6).
+ */
+
+:root {
+  --ap-shimmer-highlight: rgb(255 255 255 / 0.55);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-ap-theme="light"]) {
+    --ap-shimmer-highlight: rgb(255 255 255 / 0.10);
+  }
+}
+[data-ap-theme="dark"] {
+  --ap-shimmer-highlight: rgb(255 255 255 / 0.10);
+}
+
+/* ---- sweeping-shimmer (survey row 18): a light band crosses the view ---- */
+
+[data-ap-effect~="sweeping-shimmer"] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+[data-ap-effect~="sweeping-shimmer"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(90deg,
+    transparent calc(50% - var(--ap-shimmer-band, 30%) / 2),
+    var(--ap-shimmer-highlight) 50%,
+    transparent calc(50% + var(--ap-shimmer-band, 30%) / 2));
+  transform: translateX(-100%);
+  animation: ap-sweeping-shimmer var(--ap-motion-loop-shimmer) linear infinite;
+}
+@keyframes ap-sweeping-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+/* ---- flowing-gradient (survey row 66): the thinking bar ---- */
+
+[data-ap-effect~="flowing-gradient"] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+[data-ap-effect~="flowing-gradient"]::after {
+  /* Two tiles of the gradient, each three times the bar's width; sliding
+     one tile left brings the strip back to where it began. */
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 600%;
+  pointer-events: none;
+  background-image: var(--ap-flow-gradient);
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
+  animation: ap-flowing-gradient var(--ap-motion-loop-flow) linear infinite;
+}
+@keyframes ap-flowing-gradient {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* ---- pulse-ring (survey row 30): a ring grows out of the dot and fades ---- */
+
+[data-ap-effect~="pulse-ring"] {
+  position: relative;
+}
+[data-ap-effect~="pulse-ring"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  pointer-events: none;
+  opacity: 0;
+  animation: ap-pulse-ring var(--ap-motion-loop-pulse) var(--ap-motion-ease-out) infinite;
+}
+[data-ap-pulse-fill="color"]::before {
+  background: var(--ap-pulse-color);
+}
+@keyframes ap-pulse-ring {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(var(--ap-pulse-scale, 2.4)); opacity: 0; }
+}
+
+/* ---- dot-ring (survey row 49): dots light up in turn ---- */
+
+[data-ap-effect~="dot-ring"] {
+  position: relative;
+  display: inline-block;
+}
+[data-ap-effect~="dot-ring"] > .ap-dot-ring__dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--ap-dot-size);
+  height: var(--ap-dot-size);
+  margin: calc(var(--ap-dot-size) / -2);
+  border-radius: 50%;
+  background: var(--ap-dot-color);
+  opacity: 0.2;
+  transform: rotate(calc(var(--ap-dot-index) * 360deg / var(--ap-dot-count)))
+    translateY(calc(var(--ap-ring-size) / -2 + var(--ap-dot-size) / 2));
+  animation: ap-dot-ring var(--ap-motion-loop-spin) linear infinite;
+  /* Each dot starts one step after the one before; the negative offset
+     starts the ring mid-turn, so it never opens with every dot dim. */
+  animation-delay: calc(var(--ap-dot-index) * var(--ap-motion-loop-spin) / var(--ap-dot-count) - var(--ap-motion-loop-spin));
+}
+@keyframes ap-dot-ring {
+  from { opacity: 1; }
+  to { opacity: 0.2; }
+}
+
+/* ---- staggered-entrance (survey row 49): children arrive one by one ---- */
+
+[data-ap-effect~="staggered-entrance"] > * {
+  animation: ap-staggered-entrance var(--ap-motion-duration-base) var(--ap-motion-ease-out) backwards;
+  animation-delay: calc(var(--ap-stagger-index, 0) * var(--ap-motion-stagger-step));
+}
+@supports (animation-delay: calc(sibling-index() * 1ms)) {
+  [data-ap-effect~="staggered-entrance"] > * {
+    animation-delay: calc((sibling-index() - 1) * var(--ap-motion-stagger-step));
+  }
+}
+@keyframes ap-staggered-entrance {
+  from { opacity: 0; transform: translateY(var(--ap-stagger-offset, 8px)); }
+}
+@keyframes ap-staggered-fade {
+  from { opacity: 0; }
+}
+
+/* ---- marquee-scroll (survey row 05): a seamless sideways loop ---- */
+
+[data-ap-effect~="marquee-scroll"] {
+  display: flex;
+  flex: none;
+  width: max-content;
+  /* ap-controls.js sets the duration from the strip's width and the
+     marquee-pace token; until it runs, a typical strip's time. */
+  animation: ap-marquee-scroll var(--ap-marquee-duration, 20s) linear infinite;
+}
+[data-ap-effect~="marquee-scroll"]:hover {
+  animation-play-state: paused;
+}
+@keyframes ap-marquee-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* ---- loops that run only while their control is busy ---- */
+
+[data-ap-loop-after="busy"]:not([data-ap-state="busy"])::after,
+[data-ap-loop-before="busy"]:not([data-ap-state="busy"])::before {
+  animation: none;
+  opacity: 0;
+}
+
+/* ---- Reduce Motion (design guide, section 1.6) ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-effect~="sweeping-shimmer"]::after,
+  [data-ap-effect~="pulse-ring"]::before {
+    animation: none;
+    opacity: 0;
+  }
+  [data-ap-effect~="flowing-gradient"]::after,
+  [data-ap-effect~="marquee-scroll"] {
+    animation: none;
+    transform: none;
+  }
+  [data-ap-effect~="staggered-entrance"] > * {
+    animation: ap-staggered-fade var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard) backwards;
+    animation-delay: 0s;
+  }
+}

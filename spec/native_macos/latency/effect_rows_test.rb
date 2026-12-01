@@ -117,6 +117,46 @@ class EffectRowsTest < Minitest::Test
     refute_includes lane.send(:gates_for_row, "press").keys, "effect_state_missing_taps"
   end
 
+  def test_only_a_row_that_drives_its_added_view_takes_the_undriven_gate
+    lane = lane([listing("row_name" => "effect_48_accordion", "motion" => "state", "drives_added_view" => true),
+                 listing("row_name" => "effect_04_anchored_tooltip", "motion" => "static", "drives_added_view" => false)])
+    assert_equal true, rows_of(lane).fetch("effect_48_accordion").dig("probe", "drives_added_view")
+    assert_includes lane.send(:gates_for_row, "effect_48_accordion").keys, "undriven_taps"
+    refute_includes lane.send(:gates_for_row, "effect_04_anchored_tooltip").keys, "undriven_taps"
+    refute_includes lane.send(:gates_for_row, "press").keys, "undriven_taps"
+  end
+
+  # rows.txt of three taps that reach the handler, with *driven* marks.
+  def write_driven_row(out_dir, driven)
+    lines = []
+    (0..60).each { |frame| lines << "1 #{frame * 16 * MS + MS} 0" << "2 #{frame * 16 * MS + 3 * MS} 0" << "3 #{frame * 16 * MS} #{frame}" }
+    [100, 400, 700].each_with_index do |start, index|
+      lines << "10 #{start * MS} 0" << "11 #{(start + 1) * MS} 0" << "12 #{(start + 80) * MS} 0" << "13 #{(start + 81) * MS} 0"
+      lines << "14 #{(start + 4) * MS} 0" << "20 #{(start + 82) * MS} 0" << "21 #{(start + 83) * MS} 0"
+      lines << "29 #{(start + 83) * MS} #{driven[index]}" unless driven[index].nil?
+    end
+    File.write(File.join(out_dir, "rows.txt"), lines.join("\n") + "\n")
+  end
+
+  def test_every_tap_that_drove_its_view_leaves_no_undriven_taps
+    Dir.mktmpdir do |out_dir|
+      write_driven_row(out_dir, [1, 1, 1])
+      summary = TapLatencyAnalysis.new(out_dir).summary
+      assert_equal 3, summary["taps"]
+      assert_equal 3, summary["driven_taps"]
+      assert_equal 0, summary["undriven_taps"]
+    end
+  end
+
+  def test_taps_that_changed_nothing_or_left_no_mark_are_undriven
+    Dir.mktmpdir do |out_dir|
+      write_driven_row(out_dir, [1, 0, nil])
+      summary = TapLatencyAnalysis.new(out_dir).summary
+      assert_equal 1, summary["driven_taps"]
+      assert_equal 2, summary["undriven_taps"], "one changed nothing, one was never driven"
+    end
+  end
+
   def test_an_effect_row_is_compared_with_its_base_rows_baseline
     lane = lane([listing])
     assert_equal "press", lane.send(:baseline_row_name, "effect_18_skeleton")

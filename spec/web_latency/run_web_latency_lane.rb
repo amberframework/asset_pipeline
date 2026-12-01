@@ -47,11 +47,25 @@ class RunWebLatencyLane
       probe = build_probe
       result_path = File.join(@out_dir, "result.json")
       run!(probe, "--chrome", chrome, "--out", result_path)
-      verdict(JSON.parse(File.read(result_path)), pin.fetch("version"))
+      lifecycle = verdict(JSON.parse(File.read(result_path)), pin.fetch("version"))
+      extra_probes.reduce(lifecycle) do |worst, (probe_name, thresholds, label)|
+        extra_probe = build_probe(probe_name)
+        extra_path = File.join(@out_dir, "#{label}.json")
+        run!(extra_probe, "--chrome", chrome, "--out", extra_path)
+        [worst, verdict(JSON.parse(File.read(extra_path)), pin.fetch("version"), thresholds, label)].max
+      end
     end
   rescue LaneError => error
     warn "[web-latency] lane error: #{error.message}"
     2
+  end
+
+  # The probes this lane runs after its own, each as [probe name (a .cr file
+  # in the lane folder), thresholds file, label]. The control lane also runs
+  # C6a's disclosure, overlay and toast catalog pages; a subclass lane
+  # overrides this with its own list (often empty).
+  def extra_probes
+    [["overlay_pages_probe", "overlay_thresholds.yml", "overlays"]]
   end
 
   private
@@ -97,10 +111,10 @@ class RunWebLatencyLane
     FileUtils.rm_f(partial) if partial
   end
 
-  def build_probe
-    output = File.join(REPO_ROOT, "build/web-latency/web_latency_probe")
+  def build_probe(name = "web_latency_probe")
+    output = File.join(REPO_ROOT, "build/web-latency", name)
     FileUtils.mkdir_p(File.dirname(output))
-    run!(@crystal, "build", File.join(LANE_DIR, "web_latency_probe.cr"), "-o", output)
+    run!(@crystal, "build", File.join(LANE_DIR, "#{name}.cr"), "-o", output)
     output
   end
 
@@ -112,6 +126,10 @@ class RunWebLatencyLane
     stdout
   end
 
+  def thresholds_path
+    File.join(LANE_DIR, "thresholds.yml")
+  end
+
   def metric(result, path)
     path.split(".").reduce(result) { |value, key| value.is_a?(Hash) ? value[key] : nil }
   end
@@ -119,6 +137,7 @@ class RunWebLatencyLane
   def check(gate, value)
     if gate.key?("all_true")
       failing = value.is_a?(Hash) ? value.reject { |_, passed| passed == true }.keys : ["(missing)"]
+      failing = ["(no checks)"] if value.is_a?(Hash) && value.empty?
       return [failing.empty?, failing.empty? ? "all #{value.size} true" : "false: #{failing.join('; ')}"]
     end
     return [false, "missing"] if value.nil?
@@ -141,34 +160,41 @@ class RunWebLatencyLane
     }
   end
 
-  def verdict(result, version)
-    gates = YAML.safe_load(File.read(File.join(LANE_DIR, "thresholds.yml"))).fetch("gates")
+  # Compares a probe's result with its thresholds file: *thresholds* names a
+  # file in the lane folder, or nil for `thresholds_path` (a subclass's own
+  # file). The lifecycle probe (label "web") also runs the Reduce Motion
+  # checks, when the lane has any.
+  def verdict(result, version, thresholds = nil, label = "web")
+    path = thresholds ? File.join(LANE_DIR, thresholds) : thresholds_path
+    gates = YAML.safe_load(File.read(path)).fetch("gates")
     rows = gates.map do |gate|
       passed, shown = check(gate, metric(result, gate["metric"]))
       bound = gate.slice("max", "min", "equals", "all_true").map { |key, bound_value| "#{key} #{bound_value}" }.first
       [gate["metric"], shown, bound, passed]
     end
-    reduced = reduced_motion_checks(result)
-    failing = reduced.reject { |_, passed| passed }.keys
-    rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?]
+    if label == "web"
+      reduced = reduced_motion_checks(result)
+      failing = reduced.reject { |_, passed| passed }.keys
+      rows << ["reduced_motion", failing.empty? ? "all #{reduced.size} true" : "false: #{failing.join('; ')}", "all_true", failing.empty?] unless reduced.empty?
+    end
 
     width = rows.map { |row| row[0].size }.max
-    puts "[web-latency] Chrome for Testing #{version} · #{@out_dir}"
+    puts "[web-latency] #{label} · Chrome for Testing #{version} · #{@out_dir}"
     # The deadline of the dropped-frame rule, measured on the page.
     puts "[web-latency] refresh interval of the display under test: #{result["refresh_interval_ms"]} ms (requestAnimationFrame median)"
     rows.each do |name, shown, bound, passed|
       puts format("  %-#{width}s  %-44s  %-14s  %s", name, shown, bound, passed ? "pass" : "GATE CROSSED")
     end
     crossed = rows.reject { |row| row[3] }
-    File.write(File.join(@out_dir, "verdict.json"), JSON.pretty_generate(rows.map { |name, shown, bound, passed| { metric: name, measured: shown, gate: bound, passed: passed } }))
+    File.write(File.join(@out_dir, label == "web" ? "verdict.json" : "verdict-#{label}.json"), JSON.pretty_generate(rows.map { |name, shown, bound, passed| { metric: name, measured: shown, gate: bound, passed: passed } }))
     if crossed.empty?
-      puts "[web-latency] every gate passed (#{rows.size} gates)"
+      puts "[web-latency] #{label}: every gate passed (#{rows.size} gates)"
       0
     else
-      crossed.each { |name, shown, bound, _| puts "gate crossed: web / #{name}: measured #{shown} (#{bound})" }
+      crossed.each { |name, shown, bound, _| puts "gate crossed: #{label} / #{name}: measured #{shown} (#{bound})" }
       1
     end
   end
 end
 
-exit RunWebLatencyLane.new(ARGV).perform
+exit RunWebLatencyLane.new(ARGV).perform if $PROGRAM_NAME == __FILE__

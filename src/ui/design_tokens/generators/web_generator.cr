@@ -2,6 +2,7 @@
 # from a UI::DesignTokens::Tokens instance, consumed by the web renderer.
 
 require "../../design_tokens"
+require "./surface_rules"
 
 module UI
   module DesignTokens
@@ -38,6 +39,8 @@ module UI
           emit_reduced_motion(io, tokens.motion)
           io << "\n"
           emit_supports_fallback(io, tokens)
+          io << "\n"
+          SurfaceRules.emit_rules(io, tokens)
         end
       end
 
@@ -61,6 +64,8 @@ module UI
         emit_material_vars(io, tokens.material, indent: "  ")
         io << "\n"
         io << "  --ap-touch-target-min: #{format_px(tokens.touch_target_minimum_px)};\n"
+        io << "\n"
+        SurfaceRules.emit_root_vars(io, tokens, indent: "  ")
         io << "}\n"
       end
 
@@ -97,6 +102,8 @@ module UI
         io << "#{indent}--ap-material-blur-#{name}: #{format_px(step.blur_radius)};\n"
         io << "#{indent}--ap-material-opacity-#{name}: #{format_number(step.opacity)};\n"
         io << "#{indent}--ap-material-saturation-#{name}: #{format_number(step.saturation)};\n"
+        # The backdrop lift (C5): brightness() is 1 plus the step's luminance.
+        io << "#{indent}--ap-material-brightness-#{name}: #{format_number(1.0 + step.luminance)};\n"
       end
 
       # `@supports not (backdrop-filter)` fallback block. Browsers without
@@ -127,6 +134,7 @@ module UI
         io << "@media (prefers-color-scheme: dark) {\n"
         io << "  :root {\n"
         emit_color_vars(io, tokens.colors_dark, indent: "    ")
+        SurfaceRules.emit_edge_var(io, :dark, "    ")
         io << "  }\n"
         io << "}\n"
       end
@@ -136,6 +144,7 @@ module UI
         palette = scheme == :dark ? tokens.colors_dark : tokens.colors_light
         io << "[data-ap-theme=\"#{attr_value}\"] {\n"
         emit_color_vars(io, palette, indent: "  ")
+        SurfaceRules.emit_edge_var(io, scheme, "  ")
         io << "}\n"
       end
 
@@ -234,6 +243,12 @@ module UI
         io << "#{indent}--ap-motion-hold-success: #{scale.hold_success_ms}ms;\n"
         io << "#{indent}--ap-motion-stagger-step: #{scale.stagger_step_ms}ms;\n"
         io << "#{indent}--ap-motion-duration-reduced-motion: #{scale.duration_reduced_motion_ms}ms;\n"
+        io << "#{indent}/* motion — busy-indicator loops (they stop under Reduce Motion, except the spinner) */\n"
+        io << "#{indent}--ap-motion-loop-spin: #{scale.loop_spin_ms}ms;\n"
+        io << "#{indent}--ap-motion-loop-shimmer: #{scale.loop_shimmer_ms}ms;\n"
+        io << "#{indent}--ap-motion-loop-pulse: #{scale.loop_pulse_ms}ms;\n"
+        io << "#{indent}--ap-motion-loop-flow: #{scale.loop_flow_ms}ms;\n"
+        io << "#{indent}--ap-motion-marquee-pace: #{scale.marquee_pace_ms}ms;\n"
         io << "#{indent}/* motion — curves (Apple Core Animation) */\n"
         io << "#{indent}--ap-motion-ease-standard: #{scale.ease_standard.to_css};\n"
         io << "#{indent}--ap-motion-ease-out: #{scale.ease_out.to_css};\n"
