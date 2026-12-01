@@ -64,6 +64,22 @@ require "../../src/ui"
       Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("layoutSubtreeIfNeeded"))
     end
 
+    # Runs the mounter's idle work until none is left, as the run loop's idle
+    # turns would.
+    def self.finish_idle_work(rows : UI::AppKit::VisibleRows) : Nil
+      100.times do
+        break unless rows.idle_work_left?
+        rows.do_idle_work
+      end
+      raise "idle work never finished" if rows.idle_work_left?
+    end
+
+    # The height of each arranged row of the stack, from its last layout:
+    # equal heights put every row at the same place.
+    def self.row_heights(mounted : UI::MountedScreen) : Array(Float64)
+      row_stack(mounted).children.map { |row| UI::AppKit::LibVisibleRows.ap_view_frame_height(row.handle.ptr!) }
+    end
+
     # The text an AppKit label shows.
     def self.label_text(native : UI::NativeView) : String
       string = Bridge.objc_send(native.handle.ptr!, sel("stringValue"))
@@ -134,13 +150,48 @@ require "../../src/ui"
 
       VisibleRowsSpec.scroll_to_row(mounted, 80)
       rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
 
       rows.mounted?(0).should be_false
       rows.mounted_row_count.should be < 30
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
     end
 
-    it "removes a row in place and keeps the scroll view and its mounted rows" do
+    it "mounts the rows ahead of the visible rect in idle time, not on the scrolled frame" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      mounted_on_screen = rows.mounted_row_count
+      rows.idle_work_left?.should be_true
+
+      VisibleRowsSpec.finish_idle_work(rows)
+
+      # Half a screen (100 pt) of rows below the visible ones is mounted ahead.
+      rows.mounted_row_count.should be > mounted_on_screen
+      rows.mounted?(mounted_on_screen).should be_true
+      rows.mounted?(119).should be_false
+    end
+
+    it "leaves the other rows where they were when it mounts or takes out a row" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      heights_before = VisibleRowsSpec.row_heights(mounted)
+
+      VisibleRowsSpec.scroll_to_row(mounted, 80)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+
+      VisibleRowsSpec.row_heights(mounted).should eq(heights_before)
+    end
+
+    it "removes a row in place and keeps the scroll view
+ and its mounted rows" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       scroll_before = VisibleRowsSpec.scroll_view(mounted)
       first_row = VisibleRowsSpec.row_stack(mounted).children[0]

@@ -1,8 +1,9 @@
 # Visible-row mounting for the AppKit renderer (phase 3 of the view-layer
 # plan): a `UI::ScrollView` whose content is a `UI::VStack` mounts the rows
 # on screen and puts a placeholder of the row's height in place of each of
-# the others; scrolling mounts the rows that come into view and takes out
-# the ones that went far out of it.
+# the others. Rows near the visible rect are mounted ahead of the scroll in
+# idle time, so a scrolled frame finds its rows already mounted, and rows
+# far out of view are taken out, also in idle time.
 
 {% if flag?(:macos) %}
   require "weak_ref"
@@ -16,37 +17,57 @@
       fun ap_view_frame_height(view : Void*) : Float64
       fun ap_view_fitting_height(view : Void*) : Float64
       fun ap_scroll_view_visible_height(scroll_view : Void*) : Float64
-      fun ap_stack_rows_in_view(stack_view : Void*, scroll_view : Void*, margin : Float64, first : Int32*, last : Int32*) : Void
+      fun ap_stack_rows_in_view(stack_view : Void*, scroll_view : Void*, margin : Float64, ahead : Float64,
+                                first : Int32*, last : Int32*, ahead_first : Int32*, ahead_last : Int32*) : Void
       fun ap_scroll_view_observe_visible_rect(scroll_view : Void*, tag : UInt64) : Void*
       fun ap_scroll_view_stop_observing(observers : Void*) : Void
       fun ap_view_holds_first_responder(view : Void*) : Int32
+      fun ap_idle_work_new(tag : UInt64) : Void*
+      fun ap_idle_work_request(token : Void*) : Void
+      fun ap_idle_work_stop(token : Void*) : Void
     end
 
     # :nodoc:
-    # The rows of one scrolling `UI::VStack`, mounted while they are on
-    # screen.
+    # The rows of one scrolling `UI::VStack`, mounted while they are near
+    # the screen.
     #
     # The first mount measures the first row and mounts as many rows as fit
     # the scroll view's height plus `MARGIN`; the rest start as placeholders
-    # of the first row's height. Each time the visible rect moves, the rows
-    # that meet it (plus `MARGIN`) are mounted, and rows more than one
-    # screen of rows away are replaced by a placeholder of their last
-    # height (a row holding the keyboard focus stays). The stack's
-    # `NativeView` children stay one per row, so `UI::MountedScreen`
-    # patches the mounted rows in place (inserting, removing and moving
-    # rows by key) and hands this mounter the newest views of the others.
+    # of the first row's height. Each time the visible rect moves, any row
+    # that meets it (plus `MARGIN`) and is not mounted yet is mounted at
+    # once. The rows within `AHEAD_SCREENS` of a screen beyond that are
+    # mounted ahead of the scroll when the main run loop next goes idle, a
+    # few rows per idle turn (`IDLE_BUDGET_MS`), nearest first, so a scroll
+    # reaches rows that are already mounted. Rows more than one screen of
+    # rows beyond that are replaced, also in idle time, by a placeholder of
+    # their last height (a row holding the keyboard focus stays). A placeholder
+    # keeps its row's height, so a swap leaves the other rows where they were.
+    # The stack's `NativeView` children stay one per row, so
+    # `UI::MountedScreen` patches the mounted rows in place (inserting,
+    # removing and moving rows by key) and hands this mounter the newest
+    # views of the others.
     #
     # Main thread only.
     class VisibleRows < UI::RowMounter
-      # Points above and below the visible rect whose rows are mounted too,
-      # so a small scroll shows mounted rows.
+      # Points above and below the visible rect whose rows are mounted at
+      # once, so a small scroll shows mounted rows.
       MARGIN = 24.0
+
+      # How far beyond the visible rect, in screens (the scroll view's
+      # visible height), rows are mounted ahead of the scroll in idle time.
+      AHEAD_SCREENS = 0.5
+
+      # Main-thread time one idle turn may spend mounting and taking out
+      # rows before it leaves the rest for the next idle turn (it always
+      # does one row).
+      IDLE_BUDGET_MS = 4.0
 
       # The views of the rows, newest first mounted from.
       getter list_of_views : Array(View)
 
       @list_of_mounted : Array(Bool)
       @observers : Void* = Pointer(Void).null
+      @idle_work : Void* = Pointer(Void).null
       # The measured height of the first row, the estimate for rows not yet
       # mounted.
       @row_height : Float64 = 1.0
@@ -58,6 +79,15 @@
       # Set while the visible rect is being filled: mounting rows lays the
       # stack out again, which moves the visible rect.
       @showing_rows = false
+      # The rows to have mounted (the visible rows and the rows ahead of
+      # them) and, around them, the rows to keep, from the last look at the
+      # visible rect. The idle work mounts and takes out rows to match.
+      @wanted_rows : Range(Int32, Int32) = 0..-1
+      @kept_rows : Range(Int32, Int32) = 0..-1
+      # The first and last row that met the visible rect at that look, which
+      # the idle work mounts outward from.
+      @first_in_view = 0
+      @last_in_view = -1
 
       # Mounts *list_of_views* into *stack* (an empty vertical
       # `NSStackView`), the rows that fit the scroll view's height first.
@@ -90,6 +120,13 @@
         end
         @stack.track_callback_id(token)
         @observers = LibVisibleRows.ap_scroll_view_observe_visible_rect(@scroll_ptr, token)
+        idle_token = CallbackRegistry.register do
+          if mounter = weak_self.value
+            mounter.do_idle_work
+          end
+        end
+        @stack.track_callback_id(idle_token)
+        @idle_work = LibVisibleRows.ap_idle_work_new(idle_token)
       end
 
       def mounted?(index : Int32) : Bool
@@ -117,31 +154,115 @@
       def stop! : Nil
         @stopped = true
         observers = @observers
-        return if observers.null?
-        @observers = Pointer(Void).null
-        LibVisibleRows.ap_scroll_view_stop_observing(observers)
+        unless observers.null?
+          @observers = Pointer(Void).null
+          LibVisibleRows.ap_scroll_view_stop_observing(observers)
+        end
+        idle_work = @idle_work
+        unless idle_work.null?
+          @idle_work = Pointer(Void).null
+          LibVisibleRows.ap_idle_work_stop(idle_work)
+        end
       end
 
-      # Mounts the rows that meet the visible rect (plus `MARGIN`) and takes
-      # out the rows more than one screen of rows away from it.
+      # Mounts at once the rows that meet the visible rect (plus `MARGIN`)
+      # and are not mounted yet, then leaves mounting the rows ahead of them
+      # and taking out the rows far from them to the idle work.
       def show_rows_in_view : Nil
         return if @showing_rows || @stopped
         @showing_rows = true
         begin
+          ahead = LibVisibleRows.ap_scroll_view_visible_height(@scroll_ptr) * AHEAD_SCREENS
           first = -1
           last = -1
-          LibVisibleRows.ap_stack_rows_in_view(@stack.handle.ptr!, @scroll_ptr, MARGIN, pointerof(first), pointerof(last))
+          ahead_first = -1
+          ahead_last = -1
+          LibVisibleRows.ap_stack_rows_in_view(@stack.handle.ptr!, @scroll_ptr, MARGIN, ahead,
+            pointerof(first), pointerof(last), pointerof(ahead_first), pointerof(ahead_last))
           return if first < 0
           (first..last).each { |index| mount_row(index) unless mounted?(index) }
-          kept_row_count = last - first + 1
-          @list_of_mounted.each_with_index do |is_mounted, index|
-            next unless is_mounted
-            next unless index < first - kept_row_count || index > last + kept_row_count
-            unmount_row(index) unless holds_focus?(index)
-          end
+          note_rows_wanted(first, last, ahead_first, ahead_last)
+          request_idle_work if idle_work_left?
         ensure
           @showing_rows = false
         end
+      end
+
+      # One idle turn: mounts the wanted rows nearest the visible rect first
+      # and takes out the rows outside the kept range, until
+      # `IDLE_BUDGET_MS` is spent; asks for another idle turn when work is
+      # left.
+      def do_idle_work : Nil
+        return if @stopped || @showing_rows
+        started = Time.instant
+        loop do
+          break unless do_one_idle_step
+          break if (Time.instant - started).total_milliseconds >= IDLE_BUDGET_MS
+        end
+        request_idle_work if idle_work_left?
+      end
+
+      # Notes the rows to mount ahead of the visible rows *first* to *last*
+      # (*ahead_first* to *ahead_last*) and the rows to keep around them.
+      private def note_rows_wanted(first : Int32, last : Int32, ahead_first : Int32, ahead_last : Int32) : Nil
+        kept_row_count = last - first + 1
+        wanted_first = Math.min(ahead_first < 0 ? first : ahead_first, first)
+        wanted_last = Math.max(ahead_last, last)
+        @first_in_view = first
+        @last_in_view = last
+        @wanted_rows = wanted_first..wanted_last
+        @kept_rows = Math.max(wanted_first - kept_row_count, 0)..(wanted_last + kept_row_count)
+      end
+
+      # Mounts the nearest wanted row not yet mounted, else takes out one row
+      # outside the kept range. False when there was nothing to do.
+      private def do_one_idle_step : Bool
+        if index = nearest_wanted_unmounted_row
+          mount_row(index)
+          return true
+        end
+        if index = first_row_to_take_out
+          unmount_row(index)
+          return true
+        end
+        false
+      end
+
+      # Whether rows are left to mount ahead of the scroll or to take out.
+      def idle_work_left? : Bool
+        !nearest_wanted_unmounted_row.nil? || !first_row_to_take_out.nil?
+      end
+
+      private def request_idle_work : Nil
+        idle_work = @idle_work
+        LibVisibleRows.ap_idle_work_request(idle_work) unless idle_work.null?
+      end
+
+      # The wanted row nearest the visible rows that is not mounted, looking
+      # out from them one row each way at a time.
+      private def nearest_wanted_unmounted_row : Int32?
+        row_count = @list_of_mounted.size
+        wanted_first = Math.max(@wanted_rows.begin, 0)
+        wanted_last = Math.min(@wanted_rows.end, row_count - 1)
+        return nil if wanted_last < wanted_first
+        (0..(wanted_last - wanted_first)).each do |distance|
+          below = @last_in_view + distance
+          return below if below <= wanted_last && below >= wanted_first && !mounted?(below)
+          above = @first_in_view - distance
+          return above if above >= wanted_first && above <= wanted_last && !mounted?(above)
+        end
+        nil
+      end
+
+      # A mounted row outside the kept range that does not hold the keyboard
+      # focus.
+      private def first_row_to_take_out : Int32?
+        @list_of_mounted.each_with_index do |is_mounted, index|
+          next unless is_mounted
+          next if @kept_rows.includes?(index)
+          return index unless holds_focus?(index)
+        end
+        nil
       end
 
       private def holds_focus?(index : Int32) : Bool

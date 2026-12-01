@@ -57,11 +57,16 @@ double ap_scroll_view_visible_height(void *scroll_view) {
 
 // Writes the first and last index of the arranged subviews of *stack* that
 // meet the scroll view's visible rect grown by *margin* points above and
-// below, in stack order. Both are -1 when the stack has not been laid out
-// or no row meets the rect.
-void ap_stack_rows_in_view(void *stack_view, void *scroll_view, double margin, int *first, int *last) {
+// below (*first*, *last*), and by *margin* plus *ahead* points
+// (*ahead_first*, *ahead_last*), in stack order, from one layout of the
+// stack. Each is -1 when the stack has not been laid out or no row meets
+// that rect.
+void ap_stack_rows_in_view(void *stack_view, void *scroll_view, double margin, double ahead,
+                           int *first, int *last, int *ahead_first, int *ahead_last) {
     *first = -1;
     *last = -1;
+    *ahead_first = -1;
+    *ahead_last = -1;
     NSStackView *stack = (NSStackView *)stack_view;
     NSScrollView *scroll = (NSScrollView *)scroll_view;
     NSClipView *clip = scroll.contentView;
@@ -69,11 +74,15 @@ void ap_stack_rows_in_view(void *stack_view, void *scroll_view, double margin, i
     [stack layoutSubtreeIfNeeded];
     NSRect visible = [clip convertRect:clip.bounds toView:stack];
     if (visible.size.height <= 0 || stack.frame.size.height <= 0) return;
-    visible = NSInsetRect(visible, 0, -margin);
+    NSRect near = NSInsetRect(visible, 0, -margin);
+    NSRect wanted = NSInsetRect(visible, 0, -(margin + ahead));
     NSArray<NSView *> *rows = stack.arrangedSubviews;
     for (NSUInteger index = 0; index < rows.count; index++) {
         NSRect frame = rows[index].frame;
-        if (NSMaxY(frame) >= NSMinY(visible) && NSMinY(frame) <= NSMaxY(visible)) {
+        if (NSMaxY(frame) < NSMinY(wanted) || NSMinY(frame) > NSMaxY(wanted)) continue;
+        if (*ahead_first < 0) *ahead_first = (int)index;
+        *ahead_last = (int)index;
+        if (NSMaxY(frame) >= NSMinY(near) && NSMinY(frame) <= NSMaxY(near)) {
             if (*first < 0) *first = (int)index;
             *last = (int)index;
         }
@@ -135,6 +144,60 @@ int ap_view_holds_first_responder(void *view) {
     NSResponder *responder = row.window.firstResponder;
     if (![responder isKindOfClass:[NSView class]]) return 0;
     return [(NSView *)responder isDescendantOf:row] ? 1 : 0;
+}
+
+// Idle-time work for the rows ahead of the scroll: rows just outside the
+// visible rect are mounted (and rows far from it taken out) when the main
+// run loop is about to wait, so a scrolled frame finds the rows it shows
+// already mounted.
+//
+// `ap_idle_work_new` returns a +1 token (`ap_idle_work_stop` releases it)
+// that calls Crystal (`crystal_ui_callback_dispatch(tag)`) once per
+// `ap_idle_work_request`, when the run loop next goes idle; requests made
+// before then coalesce into one call. The notification is queued for the
+// common modes, so the work also runs between frames of a scroll the person
+// drags (event tracking).
+static NSString *const kAPVisibleRowsIdleNotification = @"APVisibleRowsIdle";
+
+void *ap_idle_work_new(unsigned long long tag) {
+    NSObject *sender = [[NSObject alloc] init];
+    id observer = [[NSNotificationCenter defaultCenter] addObserverForName:kAPVisibleRowsIdleNotification
+                                                                     object:sender
+                                                                      queue:nil
+                                                                 usingBlock:^(NSNotification *note) {
+        crystal_ui_callback_dispatch(tag);
+    }];
+    NSArray *token = [[NSArray alloc] initWithObjects:observer, sender, nil];
+    [sender release];
+    return token;
+}
+
+void ap_idle_work_request(void *token) {
+    NSArray *list = (NSArray *)token;
+    NSNotification *note = [NSNotification notificationWithName:kAPVisibleRowsIdleNotification object:list[1]];
+    [[NSNotificationQueue defaultQueue] enqueueNotification:note
+                                               postingStyle:NSPostWhenIdle
+                                               coalesceMask:(NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender)
+                                                   forModes:@[NSRunLoopCommonModes]];
+}
+
+// Stops the idle work *token* started (a queued request is dropped) and
+// releases it. From another thread (a finalizer), the work moves to the
+// main queue, which owns the notification queue it was posted on.
+void ap_idle_work_stop(void *token) {
+    NSArray *list = (NSArray *)token;
+    void (^stop)(void) = ^{
+        NSNotification *note = [NSNotification notificationWithName:kAPVisibleRowsIdleNotification object:list[1]];
+        [[NSNotificationQueue defaultQueue] dequeueNotificationsMatching:note
+                                                            coalesceMask:(NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender)];
+        [[NSNotificationCenter defaultCenter] removeObserver:list[0]];
+        [list release];
+    };
+    if ([NSThread isMainThread]) {
+        stop();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), stop);
+    }
 }
 
 #endif
