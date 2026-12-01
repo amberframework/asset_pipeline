@@ -281,5 +281,20 @@ final class ToastStackSlotTests: XCTestCase {
         XCTAssertEqual(zeroHeight, 16)
         XCTAssertEqual(zeroHeightNoSpacing, hidden)
     }
+
+    /// A toast in no window collapses its slot at once, even with a press in
+    /// the last frame: no click can wait on it.
+    func testWindowFreeParkCollapsesAtOnce() {
+        let toast = APSKAppKitToastView(message: "Saved", actionLabel: nil, closeLabel: "Close",
+                                        dismissAfter: 0, pausesOnHover: false,
+                                        closeToken: 11, actionToken: 12, dismissToken: 13)
+        toast.lastInputAgeOverride = { 0 }
+        let stack = NSStackView(views: [NSTextField(labelWithString: "Above"), toast])
+        stack.orientation = .vertical
+        toast.park()
+        XCTAssertTrue(toast.isSlotCollapsed)
+        toast.unpark()
+        XCTAssertFalse(toast.isSlotCollapsed)
+    }
 }
 #endif
