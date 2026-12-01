@@ -201,7 +201,8 @@ final class OverlaysTests: XCTestCase {
 
     /// The end of the exit stays cheap (lane row effect_80_toast_close): the
     /// toast keeps its stack slot, the slot collapses on the next layout
-    /// with no layout pass forced now, the tokens fire once each on the next
+    /// with no layout pass forced now (no click or key press came in the
+    /// last frame), the tokens fire once each on the next
     /// main-queue turn, and presenting again restores the toast.
     func testToastParksInItsStackSlotAndFiresTokensOnTheNextTurn() throws {
         let toast = APSKAppKitToastView(message: "Saved", actionLabel: "Undo", closeLabel: "Close",
@@ -296,6 +297,8 @@ final class OverlaysTests: XCTestCase {
                                         closeToken: 11, actionToken: 12, dismissToken: 13)
         toast.reduceMotionOverride = false
         toast.voiceOverOverride = false
+        // No press in the last frame: the slot collapses in the park's turn.
+        toast.lastInputAgeOverride = { .infinity }
         toast.present()
         if last { stack.addArrangedSubview(toast) } else { stack.insertArrangedSubview(toast, at: 1) }
         XCTAssertTrue(toast.isShown, "\(name): it came in when mounted")
