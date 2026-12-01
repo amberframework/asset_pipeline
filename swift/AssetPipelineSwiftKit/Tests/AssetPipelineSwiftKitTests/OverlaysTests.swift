@@ -209,6 +209,8 @@ final class OverlaysTests: XCTestCase {
                                         closeToken: 11, actionToken: 12, dismissToken: 13)
         toast.reduceMotionOverride = false
         toast.voiceOverOverride = false
+        // No press in the last frame: the slot collapses in the park's turn.
+        toast.lastInputAgeOverride = { .infinity }
         // The lane's path: presented at make time (before it has a window),
         // then arranged the way the renderer adds children.
         toast.present()
