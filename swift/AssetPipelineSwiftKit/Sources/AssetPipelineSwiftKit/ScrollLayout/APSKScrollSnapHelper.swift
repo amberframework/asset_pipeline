@@ -109,11 +109,22 @@ public final class APSKScrollSnapHelper: NSObject {
         let target = targetOffset(restingAt: current, in: scrollView)
         guard abs(target - current) >= 0.5 else { return false }
         APSKScrollGeometry.scroll(scrollView, to: target, isHorizontal: isHorizontal)
-        if !APSKEffectPlatform.isReduceMotionOn() {
+        if !(Self.reduceMotionOverride ?? APSKEffectPlatform.isReduceMotionOn()) {
             springContent(of: scrollView, from: target - current)
         }
         return true
     }
+
+    /// Tests set this to stand in for the system's Reduce Motion setting.
+    static var reduceMotionOverride: Bool?
+
+    /// The prefix of every settle spring's key. Each settle adds its own key,
+    /// so a settle that starts while another runs adds to it (both are
+    /// additive) instead of cutting it off.
+    static let settleKeyPrefix = "apsk.scrollSnap."
+    private var settleCount = 0
+    private var pressMonitor: Any?
+    private var settleEndsAt: CFTimeInterval = 0
 
     /// The content was *distance* points short of the target along the axis:
     /// an additive `spring-snappy` spring on the document layer's translation
@@ -131,23 +142,31 @@ public final class APSKScrollSnapHelper: NSObject {
         spring.isAdditive = true
         spring.fromValue = NSNumber(value: isHorizontal ? sideways : (flips ? distance : -distance))
         spring.toValue = NSNumber(value: 0)
-        layer.add(spring, forKey: APSKScrollSnapHelper.settleKey)
-        stopSettleOnNextPress(of: layer, until: spring.duration)
+        settleCount += 1
+        layer.add(spring, forKey: Self.settleKeyPrefix + String(settleCount))
+        stopSettleOnNextPress(until: spring.duration)
     }
-    
-    static let settleKey = "apsk.scrollSnap"
-    private var pressMonitor: Any?
-    private var settleEndsAt: CFTimeInterval = 0
-    
+
+    /// The settle springs running on the document layer now.
+    func listOfSettleAnimations() -> [CAAnimation] {
+        guard let layer = scrollView?.documentView?.layer else { return [] }
+        return (layer.animationKeys() ?? []).filter { $0.hasPrefix(Self.settleKeyPrefix) }
+            .compactMap { layer.animation(forKey: $0) }
+    }
+
+    /// True while a press would end a running settle.
+    var isWatchingForPress: Bool { pressMonitor != nil }
+
     /// A press while the settle runs ends it first: the content is already at
-    /// its target, so removing the spring is one cheap layer change, and the
+    /// its target, so removing the springs is one cheap layer change, and the
     /// press draws its pressed state with nothing else in flight. The monitor
-    /// leaves once the spring has finished.
-    private func stopSettleOnNextPress(of layer: CALayer, until duration: CFTimeInterval) {
+    /// leaves once the last spring has finished.
+    private func stopSettleOnNextPress(until duration: CFTimeInterval) {
         if pressMonitor == nil {
-            pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self, weak layer] event in
-                layer?.removeAnimation(forKey: APSKScrollSnapHelper.settleKey)
-                self?.removePressMonitor()
+            pressMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+            ) { [weak self] event in
+                self?.endSettleForPress()
                 return event
             }
         }
@@ -157,7 +176,18 @@ public final class APSKScrollSnapHelper: NSObject {
             self.removePressMonitor()
         }
     }
-    
+
+    /// Removes every running settle spring from the document layer the scroll
+    /// view holds now, and stops watching for presses.
+    func endSettleForPress() {
+        if let layer = scrollView?.documentView?.layer {
+            for key in (layer.animationKeys() ?? []) where key.hasPrefix(Self.settleKeyPrefix) {
+                layer.removeAnimation(forKey: key)
+            }
+        }
+        removePressMonitor()
+    }
+
     private func removePressMonitor() {
         if let pressMonitor { NSEvent.removeMonitor(pressMonitor) }
         pressMonitor = nil

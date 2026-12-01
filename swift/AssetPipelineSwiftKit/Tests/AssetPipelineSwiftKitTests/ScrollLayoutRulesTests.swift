@@ -170,6 +170,78 @@ final class ScrollLayoutAppKitTests: XCTestCase {
         XCTAssertEqual(apskScrollViewOffset(pointer, 0), 150, accuracy: 0.5)
     }
 
+    /// A snapped vertical list whose last live scroll stopped at 170 pt, 20 pt
+    /// short of the padded target at 190 pt.
+    private func settledList(reduceMotion: Bool = false) -> (NSScrollView, APSKScrollSnapHelper) {
+        APSKScrollSnapHelper.reduceMotionOverride = reduceMotion
+        let scrollView = makeScrollView(count: 6, rowHeight: 100, viewport: CGSize(width: 200, height: 200))
+        let helper = APSKScrollSnapHelper.attach(to: scrollView, snap: .mandatory, align: .start, leadingPadding: 10,
+                                                 trailingPadding: 0, isHorizontal: false)
+        _ = apskScrollViewLiveScrollTo(Unmanaged.passUnretained(scrollView).toOpaque(), 170, 0)
+        return (scrollView, helper)
+    }
+
+    override func tearDown() {
+        APSKScrollSnapHelper.reduceMotionOverride = nil
+        super.tearDown()
+    }
+
+    func testTheSettleIsOneAdditiveTranslationSpringFromWhereTheContentWas() throws {
+        let (scrollView, helper) = settledList()
+        XCTAssertTrue(scrollView.documentView?.wantsLayer ?? false, "layer-backed from mount")
+        let spring = try XCTUnwrap(helper.listOfSettleAnimations().first as? CASpringAnimation)
+        XCTAssertEqual(helper.listOfSettleAnimations().count, 1)
+        XCTAssertEqual(spring.keyPath, "transform.translation.y")
+        XCTAssertTrue(spring.isAdditive)
+        // 20 pt short of the target: a flipped document starts 20 pt down
+        // (positive y), an unflipped one 20 pt up.
+        let expected: Double = scrollView.contentView.isFlipped ? 20 : -20
+        XCTAssertEqual((spring.fromValue as? NSNumber)?.doubleValue ?? .nan, expected, accuracy: 0.5)
+        XCTAssertEqual((spring.toValue as? NSNumber)?.doubleValue ?? .nan, 0)
+        XCTAssertTrue(helper.isWatchingForPress)
+    }
+
+    func testARightToLeftSettleStartsTheContentToTheLeft() throws {
+        APSKScrollSnapHelper.reduceMotionOverride = false
+        let scrollView = makeRightToLeftCarousel()
+        let helper = APSKScrollSnapHelper.attach(to: scrollView, snap: .mandatory, align: .start, leadingPadding: 10,
+                                                 trailingPadding: 0, isHorizontal: true)
+        _ = apskScrollViewLiveScrollTo(Unmanaged.passUnretained(scrollView).toOpaque(), 170, 1)
+        let spring = try XCTUnwrap(helper.listOfSettleAnimations().first as? CASpringAnimation)
+        XCTAssertEqual(spring.keyPath, "transform.translation.x")
+        XCTAssertEqual((spring.fromValue as? NSNumber)?.doubleValue ?? .nan, -20, accuracy: 0.5)
+    }
+
+    func testAPressDuringTheSettleRemovesTheSpringAndStopsWatching() {
+        let (scrollView, helper) = settledList()
+        helper.endSettleForPress()
+        XCTAssertTrue(helper.listOfSettleAnimations().isEmpty)
+        XCTAssertFalse(helper.isWatchingForPress)
+        XCTAssertEqual(apskScrollViewOffset(Unmanaged.passUnretained(scrollView).toOpaque(), 0), 190, accuracy: 0.5)
+    }
+
+    func testTheWatchForAPressEndsWhenTheSpringHasSettled() {
+        let (_, helper) = settledList()
+        let duration = helper.listOfSettleAnimations().first?.duration ?? 0
+        let settled = expectation(description: "the watch ends")
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.1) { settled.fulfill() }
+        wait(for: [settled], timeout: duration + 2)
+        XCTAssertFalse(helper.isWatchingForPress)
+    }
+
+    func testASecondSettleAddsToTheFirstInsteadOfCuttingItOff() {
+        let (scrollView, helper) = settledList()
+        _ = apskScrollViewLiveScrollTo(Unmanaged.passUnretained(scrollView).toOpaque(), 270, 0)
+        XCTAssertEqual(helper.listOfSettleAnimations().count, 2)
+    }
+
+    func testUnderReduceMotionTheSnapLandsWithNoSpringAndNoWatch() {
+        let (scrollView, helper) = settledList(reduceMotion: true)
+        XCTAssertEqual(apskScrollViewOffset(Unmanaged.passUnretained(scrollView).toOpaque(), 0), 190, accuracy: 0.5)
+        XCTAssertTrue(helper.listOfSettleAnimations().isEmpty)
+        XCTAssertFalse(helper.isWatchingForPress)
+    }
+
     func testTheCollapsingHeaderFollowsTheScrollOffset() throws {
         let scrollView = makeScrollView(count: 20, rowHeight: 40, viewport: CGSize(width: 300, height: 300))
         let title = strdup("Inbox")
