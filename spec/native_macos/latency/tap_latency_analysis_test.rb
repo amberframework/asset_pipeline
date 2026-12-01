@@ -535,6 +535,19 @@ class TapLatencyActionGateTest < Minitest::Test
     assert_equal "FAIL", status.(first_clicks - [3] + [4])
   end
 
+  def test_a_settle_row_fails_when_a_cycle_never_settled
+    gates = lane.send(:gates_for_row, "slow").keys
+    assert_includes gates, "unsettled_cycles"
+    refute_includes lane.send(:gates_for_row, "press").keys, "unsettled_cycles"
+    row = { "probe" => { "taps" => 20, "settle" => true }, "known_failures" => [] }
+    status = lambda do |unsettled|
+      summary = action_summary.merge(gates.to_h { |gate| [gate, 0] }).merge(action_summary, "unsettled_cycles" => unsettled)
+      lane.send(:evaluate_gates, { "slow" => row }, { "slow" => summary }).find { |entry| entry[:gate] == "unsettled_cycles" }[:status]
+    end
+    assert_equal "PASS", status.(0)
+    assert_equal "FAIL", status.(1)
+  end
+
   def test_revert_gates_apply_to_the_toggle_row_only
     assert_includes lane.send(:gates_for_row, "toggle_failure").keys, "revert_motion_min_ms"
     refute_includes lane.send(:gates_for_row, "slow_failure").keys, "revert_motion_min_ms"

@@ -59,6 +59,32 @@ class EffectRowsTest < Minitest::Test
     assert_equal rows.fetch("slow_failure")["known_failures"], row["known_failures"]
   end
 
+  # An effect row on a settle row (busy, failure, revert) waits for the main
+  # run loop to settle before each cycle, as its base row does, and takes the
+  # unsettled-cycles gate; a loop effect never lets the loop settle, so its
+  # row clicks through the loop on the fixed clock. Press-screen rows never
+  # settle.
+  def test_effect_rows_on_settle_rows_settle_unless_their_effect_loops
+    bases = { "slow" => "slow", "slow_failure" => "slow_failure", "toggle_failure" => "toggle_failure" }
+    listings = bases.flat_map do |scenario, base|
+      %w[state loop].map do |motion|
+        listing("row_name" => "effect_0#{motion == "state" ? 1 : 2}_#{scenario}", "target" => scenario == "toggle_failure" ? "toggle" : "button",
+                "motion" => motion, "scenario" => scenario, "base_row_name" => base)
+      end
+    end
+    lane = lane(listings + [listing("row_name" => "effect_03_press", "motion" => "state")])
+    rows = rows_of(lane)
+    bases.each_key do |scenario|
+      state_row, loop_row = "effect_01_#{scenario}", "effect_02_#{scenario}"
+      assert_equal true, rows.fetch(state_row).dig("probe", "settle"), "#{state_row} inherits settle: true"
+      assert_includes lane.send(:gates_for_row, state_row).keys, "unsettled_cycles"
+      assert_equal false, rows.fetch(loop_row).dig("probe", "settle"), "#{loop_row}: a loop never settles"
+      refute_includes lane.send(:gates_for_row, loop_row).keys, "unsettled_cycles"
+    end
+    refute rows.fetch("effect_03_press").dig("probe", "settle"), "a press-screen effect row keeps the fixed clock"
+    refute_includes lane.send(:gates_for_row, "effect_03_press").keys, "unsettled_cycles"
+  end
+
   def test_thresholds_can_add_known_failures_for_one_effect_row
     lane = RunTapLatencyLane.allocate
     thresholds = YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml")))

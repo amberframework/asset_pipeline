@@ -62,6 +62,7 @@ class RunTapLatencyLane
     "revert_settled_p95_ms" => "knob settled after the work, p95 (ms)",
     "revert_motion_min_ms" => "shortest knob slide (ms)",
     "revert_missing_taps" => "failed taps whose knob never moved",
+    "unsettled_cycles" => "cycles posted while the main run loop still turned after the 1.5 s settle cap",
     "pressed_within_16ms_percent" => "pressed look committed within 16 ms of the click (% of taps)",
     "pressed_p95_ms" => "pressed look committed after the click, p95 (ms)",
     "pressed_missing_taps" => "taps whose pressed look never appeared",
@@ -219,6 +220,10 @@ end
     if listing.fetch("scenario") == "press"
       probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => EFFECT_ROW_INTERVAL_MS)
     end
+    # A loop effect keeps the main run loop turning for as long as it shows,
+    # so its clicks land in that motion by design and its cycles start on
+    # the fixed clock; any other effect row keeps its base row's `settle:`.
+    probe = probe.merge("settle" => false) if listing.fetch("motion") == "loop"
     placement = listing.fetch("target") == "added_view" ? "added to every row" : "on every row's #{listing.fetch("target")} and the tapped one"
     {
       "description" => "#{listing.fetch("slug")} (#{listing.fetch("motion")}) #{placement}, #{probe.fetch("rows")}-row screen, " \

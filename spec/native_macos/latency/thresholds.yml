@@ -62,6 +62,10 @@
 #                                      one had four, so at most 1 per row
 #   collection_pause_p95_ms            p95 garbage-collection pause; Boehm stops
 #                                      the world, so this is a main-thread pause
+#   unsettled_cycles                   rows with `settle: true` (probe_flag:
+#                                      settle): cycles whose main run loop
+#                                      still turned after the 1.5 s settle cap,
+#                                      so their click was posted in motion
 #
 # Action rows (rows: lists), where the button runs an `action:` off the main
 # thread (phase 1 of the view-layer plan):
@@ -206,6 +210,7 @@ tolerance:
   busy_min_hold_ms: { relative: 0.0, absolute: 16.0 }
   motion_duration_error_ms: { relative: 0.0, absolute: 16.7 }
   effect_state_missing_taps: { relative: 0.0, absolute: 1 }
+  unsettled_cycles: { relative: 0.0, absolute: 1 }
 
 gates:
   pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
@@ -239,6 +244,7 @@ gates:
   busy_min_hold_ms: { at_least: 300.0, rows: [quick] }
   motion_duration_error_ms: { at_most: 16.7, when_measured: true }
   effect_state_missing_taps: { at_most: 0, probe_flag: watches_effect_states }
+  unsettled_cycles: { at_most: 0, probe_flag: settle }
 
 rows:
   press:

@@ -95,9 +95,9 @@ changes, and the flip counts too. On m4-mini-02 (macOS 27.2.1) the luma read
 alone saw no pressed look in 10 of 10 taps; with the knob read, all 30 taps of
 three runs were seen before their mouse-up (pressed look after dispatch, p95
 80 to 87 ms). Effect rows built on `toggle_failure` (such as
-`effect_47_expressive_switch_revert`) inherit the knob read and `settle:`. Each tap
-records which read saw its press (`press_seen_by`: `luma` or `knob`) and
-whether it came after mouse-up (`press_after_mouse_up`); neither is gated.
+`effect_47_expressive_switch_revert`) inherit the knob read. Each tap records
+which read saw its press (`press_seen_by`: `luma` or `knob`) and whether it
+came after mouse-up (`press_after_mouse_up`); neither is gated.
 
 Taps are paired by order: AppKit dispatches events in the order they were
 posted, so the k-th dispatch belongs to the k-th post (a row whose counts
@@ -169,7 +169,16 @@ allows, so there each `toggle_failure` cycle waits about 0.65 s; with fixed
 times the waits piled up to the cap and the input-queue p50 split between
 0.6 and 6 ms again. Each wait is recorded: `settle_wait_ms` per tap in
 `taps.json`, and its p50, p95 and max plus `unsettled_cycles` (a loop still
-turning after 1.5 s, posted anyway) in `summary.json`. Neither is gated.
+turning after 1.5 s, posted anyway) in `summary.json`. The wait is not
+gated; `unsettled_cycles` is, at 0, on every settle row, so a change that
+keeps the main run loop turning past the cap fails there instead of hiding
+in the wait.
+
+Effect rows built on these rows (scenarios `:busy`, `:failure` and
+`:revert`) inherit `settle: true`, so a state effect there waits out its own
+motion before each cycle. A loop effect (`motion: :loop`) keeps the main run
+loop turning for as long as it shows, so its row sets `settle: false` and
+clicks through the loop on the fixed clock, as the press-screen loop rows do.
 
 Every other row keeps the fixed clock. `press`, `gc`, the rerender rows and
 the effect rows tap every 300 to 800 ms, as a person tapping quickly does: a
