@@ -308,6 +308,17 @@ UI::Button.new("Pay").with_effect(UI::Effects::ShapeTransformation.new(pill_diam
   effect's `tokens:` argument, `UI::DesignTokens::Tokens.default` by default)
   and the effect picks the one for the app's appearance; the web reads
   `--ap-color-success` and `--ap-color-danger`.
+- **Pressed look.** When the AppKit button hands its surface over, the
+  effect draws the press too: the fill darkens 18 % in the frame of the
+  press, with no motion, and fades back over `duration-fast` on `ease-out`.
+- **How the macOS lane reads it.** The tap-latency helper renders the view's
+  layer tree with `renderInContext`, which draws the mask, so a busy pill
+  leaves the window background around the circle. Its busy read (label ink
+  under 40 % of rest) cannot see a busy look that closes the control's
+  shape, so the helper also reads busy when the drawn surface (pixels that
+  differ from the window background) falls under 60 % of its rest amount.
+  A bezel that keeps its shape never changes that number, so the other
+  rows read as before.
 - **First paint.** The web lane records busy first paint (from pointer-up)
   and success or error first paint (from the action response) on page 79 and
   gates them at 120 ms and 50 ms.

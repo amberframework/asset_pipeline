@@ -319,3 +319,100 @@ final class ShapeTransformationTests: XCTestCase {
     }
     #endif
 }
+
+#if os(macOS)
+/// The pixels of *layer* as `render(in:)` draws them (what the tap-latency
+/// lane reads), at one pixel per point over a white background.
+private func renderedPixels(_ layer: CALayer) -> (width: Int, height: Int, bytes: [UInt8]) {
+    let width = Int(layer.bounds.width), height = Int(layer.bounds.height)
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    bytes.withUnsafeMutableBytes { buffer in
+        let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        layer.render(in: context)
+    }
+    return (width, height, bytes)
+}
+
+private func luma(_ pixels: (width: Int, height: Int, bytes: [UInt8]), x: Int, y: Int) -> Double {
+    let i = (y * pixels.width + x) * 4
+    return 0.299 * Double(pixels.bytes[i]) + 0.587 * Double(pixels.bytes[i + 1]) + 0.114 * Double(pixels.bytes[i + 2])
+}
+
+/// How many pixels differ from the white background.
+private func coverage(_ pixels: (width: Int, height: Int, bytes: [UInt8])) -> Int {
+    var covered = 0
+    for y in 0..<pixels.height { for x in 0..<pixels.width where luma(pixels, x: x, y: y) < 243 { covered += 1 } }
+    return covered
+}
+
+final class ShapeTransformationRenderedLookTests: XCTestCase {
+    private var savedAppearance = APSKShapeTransformation.isDarkAppearance
+    private var savedAccent = APSKShapeTransformation.accentColor
+
+    override func setUp() {
+        super.setUp()
+        savedAppearance = APSKShapeTransformation.isDarkAppearance
+        savedAccent = APSKShapeTransformation.accentColor
+        APSKShapeTransformation.isDarkAppearance = { false }
+        APSKShapeTransformation.accentColor = { CGColor(srgbRed: 0, green: 0.48, blue: 1, alpha: 1) }
+    }
+
+    override func tearDown() {
+        APSKShapeTransformation.isDarkAppearance = savedAppearance
+        APSKShapeTransformation.accentColor = savedAccent
+        APSKEffectEnvironment.reduceMotionOverride = nil
+        super.tearDown()
+    }
+
+    /// An AppKit button with the transformation attached, laid out at its size.
+    private func mountedButton() -> (APSKAppKitButtonView, APSKShapeTransformation, CALayer) {
+        let (view, state) = APSKAppKitButtonFactory.make(label: "Tap me (slow)", overrides: ButtonOverrides(), actionToken: 0)
+        state.actionPhase.runsActions = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        view.wantsLayer = true
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        let effect = makeTransformation()
+        effect.attach(to: view.layer!)
+        view.layoutSubtreeIfNeeded()
+        return (view, effect, view.layer!)
+    }
+
+    func testThePressedLookDarkensTheFillInTheFrameOfThePress() {
+        let (view, effect, layer) = mountedButton()
+        let rest = renderedPixels(layer)
+        effect.apply(state: .pressed)
+        XCTAssertTrue(effect.isPressed)
+        XCTAssertNil(effect.fill.animation(forKey: APSKShapeTransformation.pressFadeKey), "no motion: the darker fill is the model at once")
+        let pressed = renderedPixels(layer)
+        // A point on the fill clear of the title: its left end, mid-height.
+        let x = 3, y = rest.height / 2
+        XCTAssertLessThan(luma(pressed, x: x, y: y), luma(rest, x: x, y: y) - 5, "the held fill is darker")
+        effect.apply(state: .pending)
+        XCTAssertFalse(effect.isPressed)
+        let fade = effect.fill.animation(forKey: APSKShapeTransformation.pressFadeKey) as? CABasicAnimation
+        XCTAssertEqual(fade?.duration ?? 0, 0.15, accuracy: 0.0001, "the release fades back over duration-fast")
+        XCTAssertEqual(fade?.timingFunction, CAMediaTimingFunction(controlPoints: 0, 0, 0.58, 1))
+        effect.detach()
+        _ = view
+    }
+
+    func testTheBusyLookDrawsOnlyTheCircleAndTheRenderedTreeShowsIt() {
+        let (view, effect, layer) = mountedButton()
+        let rest = renderedPixels(layer)
+        effect.apply(state: .busy)
+        view.layoutSubtreeIfNeeded()
+        let busy = renderedPixels(layer)
+        // The mask is drawn by render(in:): only the centered circle is left.
+        XCTAssertEqual(luma(busy, x: 1, y: busy.height / 2), 255, accuracy: 1, "outside the circle shows the background")
+        XCTAssertLessThan(luma(busy, x: busy.width / 2, y: 2), 250, "the circle's top is drawn")
+        let restCovered = coverage(rest), busyCovered = coverage(busy)
+        XCTAssertLessThan(Double(busyCovered), Double(restCovered) * 0.6, "busy covers \(busyCovered) of \(restCovered) rest pixels")
+        effect.detach()
+    }
+}
+#endif
