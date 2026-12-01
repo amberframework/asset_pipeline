@@ -3,6 +3,7 @@
 
 require "../../design_tokens"
 require "./surface_rules"
+require "./theme_rules"
 
 module UI
   module DesignTokens
@@ -20,6 +21,8 @@ module UI
     #   [data-ap-theme="light"] { …light… }
     #   [data-ap-theme="dark"]  { …dark… }
     #   @media (prefers-reduced-motion: reduce) { :root { …cross-fade springs… } }
+    #   …surface rules, then the C1 theme rules (`ThemeRules`): light-dark(),
+    #   contrast-color(), accent-color, caret-color, ::selection, fills, :has()
     module WebGenerator
       extend self
 
@@ -41,6 +44,8 @@ module UI
           emit_supports_fallback(io, tokens)
           io << "\n"
           SurfaceRules.emit_rules(io, tokens)
+          io << "\n"
+          ThemeRules.emit_rules(io, tokens)
         end
       end
 
@@ -48,6 +53,7 @@ module UI
         io << ":root {\n"
         io << "  color-scheme: light dark;\n\n"
         emit_color_vars(io, scheme == :dark ? tokens.colors_dark : tokens.colors_light, indent: "  ")
+        ThemeRules.emit_derived_vars(io, tokens, scheme, "  ")
         io << "\n"
         emit_spacing_vars(io, tokens.spacing, indent: "  ")
         io << "\n"
@@ -134,6 +140,7 @@ module UI
         io << "@media (prefers-color-scheme: dark) {\n"
         io << "  :root {\n"
         emit_color_vars(io, tokens.colors_dark, indent: "    ")
+        ThemeRules.emit_derived_vars(io, tokens, :dark, "    ")
         SurfaceRules.emit_edge_var(io, :dark, "    ")
         io << "  }\n"
         io << "}\n"
@@ -144,6 +151,7 @@ module UI
         palette = scheme == :dark ? tokens.colors_dark : tokens.colors_light
         io << "[data-ap-theme=\"#{attr_value}\"] {\n"
         emit_color_vars(io, palette, indent: "  ")
+        ThemeRules.emit_derived_vars(io, tokens, scheme, "  ")
         SurfaceRules.emit_edge_var(io, scheme, "  ")
         io << "}\n"
       end

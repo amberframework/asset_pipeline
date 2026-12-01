@@ -5,6 +5,7 @@ require "./design_tokens/conversion"
 require "./design_tokens/material"
 require "./design_tokens/motion"
 require "./design_tokens/corner_shape"
+require "./design_tokens/theme_colors"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -713,6 +714,10 @@ module UI
       # draw. A view overrides it with `UI::View#corner_shape`.
       getter corner_shape : CornerShape
 
+      # How far hover, pressed, disabled and text selection move a fill
+      # (BUILD_PLAN C1). The derived colors are `ThemeColors.for(self, scheme)`.
+      getter state_tint : StateTint
+
       def initialize(
         @colors_light : ColorPalette,
         @colors_dark : ColorPalette,
@@ -725,6 +730,7 @@ module UI
         @material : Material = Defaults.material,
         @touch_target_minimum_px : Float64 = 44.0,
         @corner_shape : CornerShape = CornerShape::Squircle,
+        @state_tint : StateTint = StateTint.new,
       )
       end
 
@@ -743,6 +749,7 @@ module UI
         material : Material = @material,
         touch_target_minimum_px : Float64 = @touch_target_minimum_px,
         corner_shape : CornerShape = @corner_shape,
+        state_tint : StateTint = @state_tint,
       ) : Tokens
         Tokens.new(
           colors_light: colors_light,
@@ -756,6 +763,7 @@ module UI
           material: material,
           touch_target_minimum_px: touch_target_minimum_px,
           corner_shape: corner_shape,
+          state_tint: state_tint,
         )
       end
 
@@ -941,6 +949,7 @@ module UI
           material: override_material(base.material),
           touch_target_minimum_px: override_touch_target_minimum_px(base.touch_target_minimum_px),
           corner_shape: override_corner_shape(base.corner_shape),
+          state_tint: override_state_tint(base.state_tint),
         )
       end
 
@@ -993,6 +1002,12 @@ module UI
       # circles everywhere.
       protected def override_corner_shape(shape : CornerShape) : CornerShape
         shape
+      end
+
+      # Changes how far hover, pressed, disabled and selection move a fill,
+      # for example `tint.copy_with(pressed_fraction: 0.2)`.
+      protected def override_state_tint(tint : StateTint) : StateTint
+        tint
       end
     end
 
