@@ -591,3 +591,121 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
     translate: none;
   }
 }
+
+/* ======================================================================
+ * C6c row 79: transformations (catalog item, approved with gate)
+ *
+ * One button turns into a round busy pill, pops into a check on success
+ * (or takes the error color and mark), and opens back at rest. The button's
+ * own box keeps its width in every state: only its `clip-path` closes, from
+ * the full rounded rectangle (6px past the box, so a focus ring shows) to a
+ * circle as tall as the button (`--ap-morph-half`, written by the effect),
+ * on `spring-snappy`. The states are the `data-ap-state` values
+ * ap-controls.js writes: busy shows after `delay-busy` and holds at least
+ * `hold-busy-min`; success holds for `hold-success`, then rest.
+ *
+ *   rest -> busy     shape on spring-snappy; label fades out over
+ *                    duration-fast on ease-standard; the spinner fades in
+ *   busy -> success  the success color over duration-fast on ease-out, the
+ *                    check fades in, and a 0.92 -> 1 pop on spring-snappy
+ *   busy -> error    the error color and mark over duration-fast on ease-out
+ *   -> rest          shape on spring-snappy; label and fill back over
+ *                    duration-base on ease-standard
+ *
+ * The clip-path takes one paint pass per frame while it moves; the pop and
+ * the spinner run on the compositor. The web lane measures the page.
+ * ====================================================================== */
+
+[data-ap-effect~="shape-transformation"] {
+  position: relative;
+  clip-path: inset(-6px round calc(var(--ap-morph-radius, 8px) + 6px));
+  transition:
+    clip-path var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    color var(--ap-motion-duration-base) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-base) var(--ap-motion-ease-standard),
+    border-color var(--ap-motion-duration-base) var(--ap-motion-ease-standard);
+}
+[data-ap-effect~="shape-transformation"]:is([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
+  clip-path: inset(0 calc(50% - var(--ap-morph-half, 22px)) round var(--ap-morph-half, 22px));
+  color: transparent;
+  border-color: transparent;
+  transition:
+    clip-path var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="success"] {
+  background-color: var(--ap-color-success);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="error"] {
+  background-color: var(--ap-color-danger);
+}
+[data-ap-effect~="shape-transformation"][data-ap-morph-pop="pop"][data-ap-state="success"] {
+  animation: ap-shape-transformation-pop var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+}
+[data-ap-effect~="shape-transformation"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="busy"]::after {
+  opacity: 1;
+  border: 2px solid var(--ap-color-border-default);
+  border-top-color: var(--ap-color-text-primary);
+  border-radius: 50%;
+  animation: ap-shape-transformation-spin var(--ap-motion-loop-spin) linear infinite;
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="success"]::after {
+  opacity: 1;
+  width: 7px;
+  height: 12px;
+  border: solid currentColor;
+  border-width: 0 2.5px 2.5px 0;
+  rotate: 45deg;
+  translate: 0 -1px;
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="error"]::after {
+  content: "!";
+  opacity: 1;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+@keyframes ap-shape-transformation-pop {
+  from { scale: 0.92; }
+  to { scale: 1; }
+}
+@keyframes ap-shape-transformation-spin {
+  to { rotate: 1turn; }
+}
+
+/* Reduce Motion (design guide 1.6): each shape change is the 100 ms
+ * cross-fade with no spring and no pop; the spinner keeps turning. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-effect~="shape-transformation"],
+  [data-ap-effect~="shape-transformation"]:is([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
+    transition:
+      clip-path var(--ap-motion-duration-reduced-motion) linear,
+      color var(--ap-motion-duration-reduced-motion) linear,
+      background-color var(--ap-motion-duration-reduced-motion) linear,
+      border-color var(--ap-motion-duration-reduced-motion) linear;
+  }
+  [data-ap-effect~="shape-transformation"][data-ap-morph-pop="pop"][data-ap-state="success"] {
+    animation: none;
+  }
+  [data-ap-effect~="shape-transformation"]::after,
+  [data-ap-effect~="shape-transformation"]:is([data-ap-state="success"], [data-ap-state="error"])::after {
+    transition: opacity var(--ap-motion-duration-reduced-motion) linear;
+  }
+}

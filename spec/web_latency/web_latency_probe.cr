@@ -412,6 +412,8 @@ module WebLatencyProbe
       check_input_gate_on_unstyled_page
       measure_effect_pages
       measure_control_shape_pages
+      # C6c row 79: transformations
+      measure_transformation_page
       @result
     end
 
@@ -1024,5 +1026,7 @@ end
 
 require "./effect_pages_probe"
 require "./control_shape_pages_probe"
+# C6c row 79: transformations
+require "./transformation_page_probe"
 
 WebLatencyProbe.main(ARGV)

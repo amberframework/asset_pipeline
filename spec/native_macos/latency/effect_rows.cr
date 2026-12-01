@@ -153,3 +153,11 @@ module TapLatencyProbe
     end
   end
 end
+
+# C6c row 79: transformations (catalog item, approved with gate). The effect
+# goes on every row's button and on the tapped one: the slow action closes
+# the button to the busy pill on spring-snappy, then pops it into the check
+# (busy row) or takes the error color and mark (failure row), and opens it
+# back at rest, while the view's frame holds.
+TapLatencyProbe::EffectRows.add_effect 79, "transformations", on: :button, motion: :state, scenario: :busy { UI::Effects::ShapeTransformation.new }
+TapLatencyProbe::EffectRows.add_effect 79, "transformations_failure", on: :button, motion: :state, scenario: :failure { UI::Effects::ShapeTransformation.new }

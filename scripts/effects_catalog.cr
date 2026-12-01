@@ -11,6 +11,8 @@ require "html"
 require "json"
 require "../src/ui"
 require "./effects_catalog/control_shapes"
+# C6c row 79: transformations
+require "./effects_catalog/transformations"
 
 module EffectsCatalog
   OUTPUT_DIRECTORY = File.expand_path("../docs/web-design-system/catalog/effects", __DIR__)
@@ -216,7 +218,7 @@ module EffectsCatalog
         effect: UI::Effects::FlowingGradient.new,
         web_only: "None.",
         modern_replacement: nil),
-    ] + list_of_control_shape_entries).sort_by(&.slug)
+    ] + list_of_control_shape_entries + list_of_transformation_entries).sort_by(&.slug)
   end
 
   STYLE = <<-CSS

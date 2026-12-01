@@ -230,3 +230,23 @@ gates:
   # The shimmer page's busy-trigger loop: busy holds at least hold-busy-min.
   - metric: effects.18-skeleton-shimmer.busy_loop_hold_ms
     min: 300
+  # C6c row 79: transformations (catalog item, approved with gate). The demo
+  # buttons close to the busy pill and pop into the check or take the error
+  # color: the button's box keeps its width while the clip-path closes; the
+  # shape runs spring-snappy and the label duration-fast out and
+  # duration-base back, each within one frame; main-thread work per refresh
+  # interval stays at 4 ms or less at p95 with no stretch over one refresh
+  # interval and no long animation frame; under Reduce Motion nothing runs
+  # longer than the 100 ms fade and success shows no pop.
+  - metric: effects.79-transformations.main_thread.p95_ms
+    max: 4
+  - metric: effects.79-transformations.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.79-transformations.long_animation_frames
+    max: 0
+  - metric: effects.79-transformations.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.79-transformations.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.79-transformations.checks
+    all_true: true
