@@ -1113,6 +1113,37 @@ final class AppKitToggleEffectStateTests: XCTestCase {
         XCTAssertEqual(toggle.state, .off)
         XCTAssertEqual(effect.receivedStates, [.pending, .busy, .error, .revert, .error])
     }
+
+    /// The drawn checkbox's mark undraws after a failure, and its effects
+    /// get revert as a switch's do.
+    func testAFailedCheckSendsRevertToTheCheckboxEffects() throws {
+        let overrides = ToggleOverrides()
+        overrides.toggleStyle = "checkbox"
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Share", isOn: false, overrides: overrides, actionToken: 0)
+        view.reducesMotion = { false }
+        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        defer { window.orderOut(nil) }
+        let checkbox = try XCTUnwrap(view.control as? APSKDrawnCheckbox)
+        let effect = StateRecordingEffect()
+        view.wantsLayer = true
+        let layer = try XCTUnwrap(view.layer)
+        APSKEffectHost.attach(effect, named: "recording", to: layer)
+        state.actionPhase.effectStates.add(layer)
+        state.actionPhase.runsActions = true
+        checkbox.state = .on
+        view.flipped(checkbox)
+        let start = Date()
+        while state.actionPhase.phase != .busy && Date().timeIntervalSince(start) < 1 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+        }
+        pumpMainRunloop(0.05)
+        state.actionPhase.finish(.failure, message: "Could not save")
+        state.apskSetValueProgrammatically(false)
+        pumpMainRunloop(0.6)
+        XCTAssertEqual(state.actionPhase.phase, .error)
+        XCTAssertEqual(checkbox.state, .off)
+        XCTAssertEqual(effect.receivedStates, [.pending, .busy, .error, .revert, .error])
+    }
 }
 
 #endif

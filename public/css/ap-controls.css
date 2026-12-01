@@ -1,0 +1,246 @@
+/*
+ * ap-controls.css: the drawn looks of asset_pipeline's core controls on the
+ * web, with their motion from the tokens in web_tokens.css. Load it after
+ * web_tokens.css, beside ap-controls.js:
+ *
+ *   <link rel="stylesheet" href="/assets/web_tokens.css">
+ *   <link rel="stylesheet" href="/assets/ap-controls.css">
+ *   <script type="module" src="/assets/ap-controls.js"></script>
+ *
+ * Every rule keys off a data attribute the web renderer writes. Motion
+ * animates transform, opacity and stroke-dashoffset only, so the compositor
+ * runs it.
+ */
+
+/* ------------------------------------------------------------------------
+ * Checkbox: the check mark draws itself (survey row 51, design guide 2.4).
+ * The input stays the real control; the box is the input itself, and the
+ * mark is an SVG path over it, drawn in by stroke-dashoffset.
+ * --------------------------------------------------------------------- */
+
+[data-ap-checkbox] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+  cursor: pointer;
+}
+
+[data-ap-checkbox-box] {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+[data-ap-checkbox-box] > input {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ap-color-border-strong);
+  background: var(--ap-color-surface-panel);
+  cursor: pointer;
+  transition:
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    transform var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive);
+}
+
+[data-ap-checkbox]:hover [data-ap-checkbox-box] > input {
+  border-color: var(--ap-color-text-secondary);
+}
+
+/* Press: darker and a little smaller, in the first frame. */
+[data-ap-checkbox-box] > input:active {
+  transform: scale(0.95);
+  background: color-mix(in srgb, var(--ap-color-text-primary) 10%, var(--ap-color-surface-panel));
+  transition-duration: 0s;
+}
+
+[data-ap-checkbox-box] > input:checked {
+  background: var(--ap-color-brand-primary);
+  border-color: var(--ap-color-brand-primary);
+}
+
+[data-ap-checkbox-box] > input:checked:active {
+  background: var(--ap-color-brand-primary-active);
+}
+
+[data-ap-checkbox-box] > input:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+
+[data-ap-checkbox-box] > input:disabled,
+[data-ap-checkbox-box] > input:disabled + svg {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+[data-ap-checkbox-box] > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--ap-color-text-inverse);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The path has pathLength="1": an offset of 1 hides it, 0 draws it whole.
+ * It draws in on spring-smooth within the 240 ms success window, and
+ * undraws over the same window when the person clears the box. */
+[data-ap-checkbox-box] > svg path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset var(--ap-motion-duration-base) var(--ap-motion-spring-smooth);
+}
+
+[data-ap-checkbox-box] > input:checked + svg path {
+  stroke-dashoffset: 0;
+}
+
+/* After a failed action the mark undraws on ease-out over the 420 ms
+ * revert window: it starts at once and is still moving at 300 ms (90 % of
+ * the way at 311 ms), and the border takes the error color. */
+[data-ap-checkbox-box] > input[data-ap-state="error"] {
+  border-color: var(--ap-color-danger);
+}
+
+[data-ap-checkbox-box] > input[data-ap-state="error"] + svg path {
+  transition-duration: var(--ap-motion-duration-slow);
+  transition-timing-function: var(--ap-motion-ease-out);
+}
+
+/* Reduce Motion: the mark cross-fades over 100 ms instead of drawing. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-checkbox-box] > svg path,
+  [data-ap-checkbox-box] > input[data-ap-state="error"] + svg path {
+    stroke-dashoffset: 0;
+    opacity: 0;
+    transition: opacity var(--ap-motion-duration-reduced-motion) linear;
+  }
+
+  [data-ap-checkbox-box] > input:checked + svg path {
+    opacity: 1;
+  }
+
+  [data-ap-checkbox-box] > input {
+    transition-duration: var(--ap-motion-duration-reduced-motion);
+  }
+}
+
+/* ------------------------------------------------------------------------
+ * Digit roll (UI::Effects::DigitRoll, survey rows 09 and 32) and the
+ * stepper's rolling value. ap-controls.js builds one slot per character;
+ * each slot clips its glyphs top and bottom, so a glyph rolls in and out of
+ * view like a lock wheel.
+ * --------------------------------------------------------------------- */
+
+[data-ap-effect~="digit-roll"] {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ap-roll-text] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[data-ap-roll-line] {
+  display: inline-flex;
+  perspective: 12em;
+}
+
+[data-ap-roll-slot] {
+  position: relative;
+  display: inline-grid;
+  white-space: pre;
+  clip-path: inset(0 -0.6em);
+}
+
+/* The arriving glyph and the leaving one share the slot's one cell. */
+[data-ap-roll-slot] > span {
+  grid-area: 1 / 1;
+  backface-visibility: hidden;
+}
+
+[data-ap-roll-slot] > [data-ap-roll-leaving] {
+  pointer-events: none;
+}
+
+/* A slot the text no longer needs keeps no width while its glyph leaves. */
+[data-ap-roll-slot][data-ap-roll-closing] {
+  width: 0;
+}
+
+/* ------------------------------------------------------------------------
+ * Stepper: a minus button, the rolling value and a plus button.
+ * --------------------------------------------------------------------- */
+
+[data-ap-stepper] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ap-space-2);
+}
+
+[data-ap-stepper-body] {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--ap-color-border-default);
+  border-radius: var(--ap-radius-md);
+  overflow: hidden;
+  background: var(--ap-color-surface-panel);
+}
+
+[data-ap-stepper-body] > button {
+  font: inherit;
+  font-size: 1.15em;
+  line-height: 1;
+  border: 0;
+  min-width: 44px;
+  min-height: 44px;
+  background: color-mix(in srgb, var(--ap-color-brand-primary) 8%, var(--ap-color-surface-panel));
+  color: var(--ap-color-brand-primary);
+  cursor: pointer;
+  transition:
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+
+[data-ap-stepper-body] > button:hover {
+  background: color-mix(in srgb, var(--ap-color-brand-primary) 18%, var(--ap-color-surface-panel));
+}
+
+[data-ap-stepper-body] > button:active {
+  background: color-mix(in srgb, var(--ap-color-brand-primary) 28%, var(--ap-color-surface-panel));
+  transition-duration: 0s;
+}
+
+[data-ap-stepper-body] > button:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: -3px;
+}
+
+[data-ap-stepper-body] > button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+[data-ap-stepper-value] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3em;
+  padding: 0 var(--ap-space-2);
+  font-weight: 600;
+}

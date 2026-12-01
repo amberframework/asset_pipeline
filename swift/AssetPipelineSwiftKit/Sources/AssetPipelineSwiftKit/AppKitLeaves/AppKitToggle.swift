@@ -1,5 +1,6 @@
 // AppKitToggle — `UI::Toggle` as a plain AppKit `NSSwitch` on macOS (phase 3
-// of the view-layer plan), or an `NSButton` checkbox for the checkbox style.
+// of the view-layer plan), or an `NSButton` checkbox for the checkbox style
+// whose check mark draws itself (AppKitCheckbox.swift).
 //
 // The control draws its own hover, pressed and focus looks. The label sits
 // before the control, as SwiftUI's `Toggle` lays it out; with an `action:`
@@ -36,28 +37,6 @@ enum APSKAppKitToggleMetrics {
 /// and when it takes or loses the keyboard focus. It keeps AppKit's own
 /// mouse handling (no `mouseDown` override).
 final class APSKAppKitSwitch: NSSwitch {
-    weak var effectStates: APSKEffectStateObservers?
-
-    override var isHighlighted: Bool {
-        didSet { APSKAppKitPressRelay.highlightChanged(isHighlighted, effectStates: effectStates) }
-    }
-
-    override func becomeFirstResponder() -> Bool {
-        let became = super.becomeFirstResponder()
-        if became { effectStates?.setFocused(true) }
-        return became
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned { effectStates?.setFocused(false) }
-        return resigned
-    }
-}
-
-/// The checkbox a toggle with the checkbox style mounts, with the same
-/// effect hooks as `APSKAppKitSwitch`.
-final class APSKAppKitCheckbox: NSButton {
     weak var effectStates: APSKEffectStateObservers?
 
     override var isHighlighted: Bool {
@@ -370,7 +349,18 @@ final class APSKAppKitToggleView: NSView {
                 toggle.state = state
             }
         }
-        if let checkbox = control as? NSButton, checkbox.state != state { checkbox.state = state }
+        if let checkbox = control as? APSKDrawnCheckbox {
+            let changes = checkbox.state != state
+            checkbox.state = state
+            // The mark undraws over the revert window after a failure (its
+            // effects get revert first, as the switch's do), and jumps when
+            // Crystal set the value.
+            let reverts = revertsAFailure && window != nil
+            if reverts && changes { look.actionPhase.effectStates.sendRevert() }
+            if changes { checkbox.showState(reverts ? .revert : .jump) }
+        } else if let checkbox = control as? NSButton, checkbox.state != state {
+            checkbox.state = state
+        }
     }
 
     /// The knob slides back with AppKit's own switch motion, through the
@@ -399,9 +389,12 @@ final class APSKAppKitToggleView: NSView {
         let newValue = shownValue
         guard look.actionPhase.begin() else {
             showValue()
+            (control as? APSKDrawnCheckbox)?.showState(.jump)
             return
         }
         isOn = newValue
+        // The person checked or cleared the box: the mark draws itself.
+        (control as? APSKDrawnCheckbox)?.showState(.person)
         CallbackBridge.fire(token: actionToken, value: newValue ? 1.0 : 0.0)
     }
 
@@ -416,6 +409,7 @@ final class APSKAppKitToggleView: NSView {
         }
         showEnabled()
         well?.showError(look.phase == .error)
+        (control as? APSKDrawnCheckbox)?.showsError = look.phase == .error
         if !name.isEmpty { control.setAccessibilityLabel(look.isBusy ? "\(name), busy" : name) }
         invalidateIntrinsicContentSize()
         needsLayout = true
@@ -457,7 +451,11 @@ enum APSKAppKitToggleFactory {
         // title flips it; the switch gets a separate label before it.
         let isCheckbox = overrides.toggleStyle == "checkbox"
         if isCheckbox {
-            let checkbox = APSKAppKitCheckbox(checkboxWithTitle: label, target: nil, action: nil)
+            // The box and its self-drawing check mark are ours
+            // (AppKitCheckbox.swift); the button is still AppKit's.
+            let checkbox = APSKDrawnCheckbox(title: label)
+            checkbox.state = isOn ? .on : .off
+            checkbox.showState(.jump)
             checkbox.effectStates = state.actionPhase.effectStates
             control = checkbox
             size = control.intrinsicContentSize

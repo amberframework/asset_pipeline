@@ -227,3 +227,6 @@ side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
   from (`surfaces-lane-<commit>.md`). Refresh both from a lane log with
   `/usr/bin/ruby scripts/write_surfaces_measured.rb LANE_LOG HEAD_SHA`, whose
   header documents the JSON format, then regenerate the pages.
+## Effects built on the seam
+
+- Value roll and stroke draw (digit roll, stepper roll, drawn check mark): [value-motion.md](value-motion.md).

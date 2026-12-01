@@ -154,3 +154,40 @@ gates:
   # The shimmer page's busy-trigger loop: busy holds at least hold-busy-min.
   - metric: effects.18-skeleton-shimmer.busy_loop_hold_ms
     min: 300
+  # The value motion pages (BUILD_PLAN C3): the stepper's value roll, the
+  # drawn check mark (row 51) and the rolling price (rows 09 and 32).
+  # While values roll and marks draw, no long frames and main-thread work per
+  # frame inside the effect gate (4 ms at p95); each roll plays spring-snappy
+  # and each mark its window (duration-base, duration-slow) within one frame;
+  # every page check (roll direction, matching from the right, the real text
+  # for screen readers, the Reduce Motion cross-fade) holds.
+  - metric: value_motion.stepper-roll.long_animation_frames
+    max: 0
+  - metric: value_motion.stepper-roll.main_thread.frames_over_16ms
+    max: 0
+  - metric: value_motion.stepper-roll.main_thread.p95_ms
+    max: 4
+  - metric: value_motion.stepper-roll.motion_duration_error_ms
+    max: 16.7
+  - metric: value_motion.stepper-roll.checks
+    all_true: true
+  - metric: value_motion.51-drawn-check-mark.long_animation_frames
+    max: 0
+  - metric: value_motion.51-drawn-check-mark.main_thread.frames_over_16ms
+    max: 0
+  - metric: value_motion.51-drawn-check-mark.main_thread.p95_ms
+    max: 4
+  - metric: value_motion.51-drawn-check-mark.motion_duration_error_ms
+    max: 16.7
+  - metric: value_motion.51-drawn-check-mark.checks
+    all_true: true
+  - metric: value_motion.09-32-rolling-price.long_animation_frames
+    max: 0
+  - metric: value_motion.09-32-rolling-price.main_thread.frames_over_16ms
+    max: 0
+  - metric: value_motion.09-32-rolling-price.main_thread.p95_ms
+    max: 4
+  - metric: value_motion.09-32-rolling-price.motion_duration_error_ms
+    max: 16.7
+  - metric: value_motion.09-32-rolling-price.checks
+    all_true: true
