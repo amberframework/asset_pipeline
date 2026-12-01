@@ -514,10 +514,7 @@ under `build/latency-macos/runs/<stamp>/`.
   last other status, so two hosts never run one commit. A host that loses
   re-posts any result its claim covered, and only the winner posts an error
   status. A pending status counts as fresh for the pool's whole deadline
-  plus 15 minutes. Each pass lists the open pull requests labeled
-  `lane-priority` first, then the rest, highest number first in each group;
-  the label orders the queue only, and every commit runs the same lane and
-  gates. A commit that has only the single-host context
+  plus 15 minutes. A commit that has only the single-host context
   `tap-latency (m4-mini-01, our runner)` gets that result carried over, with
   no second run. Each host keeps its own pardon history, investigations,
   logs and runs in its own `~/build/tap-latency-ci`, so a row's third pardon
@@ -527,6 +524,12 @@ under `build/latency-macos/runs/<stamp>/`.
   starts. Until then it runs no lane on a commit without its own copy of
   that file (m4-mini-01 takes those); it still posts the statuses that need
   no lane (native UI unchanged, no lane at the commit, a carried result).
+- **Queue order.** Each pass takes the open pull requests labeled
+  `lane-priority` first, then the rest, highest number first in each group,
+  then the head of main. The label orders the queue only: every commit runs
+  the same lane and gates. After each lane the pass reads the list again, so
+  it runs each pull request's current head (a head replaced during the pass
+  is never run) and a label added during the pass counts from the next lane.
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos
