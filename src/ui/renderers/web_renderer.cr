@@ -303,12 +303,12 @@ module UI
         end
         el = Components::Elements::Input.new
         write_text_input_attributes(el, view)
-      
+
         # Placeholder
         unless view.placeholder.empty?
           el.set_attribute("placeholder", view.placeholder)
         end
-      
+
         # Font and text color
         apply_font_styles(el, view.font)
         el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}") # secret-scan-gate:allow
