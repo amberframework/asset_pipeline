@@ -217,6 +217,33 @@ final class ThemeColorsTests: XCTestCase {
         }
     }
 
+    /// An app's own text view in a window with themed fields keeps the
+    /// caret the app gave it.
+    func testAnAppsOwnTextViewKeepsItsCaretBesideAThemedField() throws {
+        APSKRuntime.clearBrandTint()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        window.contentView = content
+        let invalidField = makeField(secure: false, invalid: true)
+        invalidField.frame = NSRect(x: 0, y: 0, width: 240, height: 100)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 120, width: 240, height: 100))
+        let appTextView = NSTextView(frame: scroll.bounds)
+        appTextView.insertionPointColor = .systemGreen
+        scroll.documentView = appTextView
+        content.addSubview(invalidField)
+        content.addSubview(scroll)
+        content.layoutSubtreeIfNeeded()
+        settle()
+
+        XCTAssertTrue(window.makeFirstResponder(findView(NSTextField.self, in: invalidField)))
+        settle()
+        XCTAssertTrue(window.makeFirstResponder(appTextView))
+        settle()
+        assertSameColor(appTextView.insertionPointColor, .systemGreen, "the app's own caret stays")
+        window.close()
+    }
+
     private func makeField(secure: Bool, invalid: Bool) -> NSView {
         if secure {
             let overrides = SecureFieldOverrides()

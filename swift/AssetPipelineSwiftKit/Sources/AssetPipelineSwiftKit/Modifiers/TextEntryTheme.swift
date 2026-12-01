@@ -244,12 +244,13 @@ final class TextEntryFocusWatcher {
         TextEntryFocusProbeView.apply(to: textView, invalid: invalid)
     }
 
-    /// The caret of a field no probe claims, as every field had before the
-    /// probes became lazy: the theme caret (the system accent without a
-    /// brand). A themed text view also gets its own selection colors back.
+    /// Puts a text view a field themed back to the theme caret (the system
+    /// accent without a brand), as every field had before the probes became
+    /// lazy, and its own selection colors. A text view no field themed (an
+    /// app's own, a combo box) is left as it is.
     static func restore(_ textView: NSTextView) {
-        textView.insertionPointColor = APSKThemeMountColors.current.caret
         guard let original = originalSelectionByTextView.object(forKey: textView) else { return }
+        textView.insertionPointColor = APSKThemeMountColors.current.caret
         textView.selectedTextAttributes = original.attributes
         originalSelectionByTextView.removeObject(forKey: textView)
     }
