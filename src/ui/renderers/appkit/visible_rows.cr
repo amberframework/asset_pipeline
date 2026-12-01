@@ -103,7 +103,7 @@
       @list_of_slots = [] of NativeView
       # Views of rows taken out, with the row view each last showed, for
       # rows mounted later to reuse.
-      @list_of_spare_rows = [] of {View, NativeView, Time::Instant}
+      @list_of_spare_rows = [] of {View, NativeView, Float64}
       @observers : Void* = Pointer(Void).null
       @idle_work : Void* = Pointer(Void).null
       # The measured height of the first row, the estimate for rows not yet
@@ -262,7 +262,7 @@
         end
         UI::MainQueue.post { list_of_held_slots.each(&.teardown!) } unless list_of_held_slots.empty?
         list_of_spares = @list_of_spare_rows
-        @list_of_spare_rows = [] of {View, NativeView, Time::Instant}
+        @list_of_spare_rows = [] of {View, NativeView, Float64}
         UI::MainQueue.post { list_of_spares.each { |(_, spare, _)| spare.teardown! } } unless list_of_spares.empty?
       end
 
@@ -295,10 +295,10 @@
       # left.
       def do_idle_work : Nil
         return if @stopped || @showing_rows
-        started = Time.instant
+        started = monotonic_ms
         loop do
           break unless do_one_idle_step
-          break if (Time.instant - started).total_milliseconds >= IDLE_BUDGET_MS
+          break if monotonic_ms - started >= IDLE_BUDGET_MS
         end
         request_idle_work if idle_work_left?
       end
@@ -429,16 +429,31 @@
         @list_of_mounted[index] = false
         shown_view = @list_of_views[index]?
         if shown_view && @row_patcher && @list_of_spare_rows.size < SPARE_ROW_LIMIT
-          @list_of_spare_rows << {shown_view, previous, Time.instant}
+          @list_of_spare_rows << {shown_view, previous, monotonic_ms}
         else
           UI::MainQueue.post { previous.teardown! }
         end
       end
 
+      # Milliseconds on the monotonic clock: `Time.instant` where the
+      # compiler has it (crystal-alpha), else `Time.monotonic` (older
+      # compilers the web CI builds the macOS gate specs with).
+      {% if Time.has_constant?(:Instant) %}
+        @clock_origin : Time::Instant = Time.instant
+
+        private def monotonic_ms : Float64
+          (Time.instant - @clock_origin).total_milliseconds
+        end
+      {% else %}
+        private def monotonic_ms : Float64
+          Time.monotonic.total_milliseconds
+        end
+      {% end %}
+
       private def has_a_rested_spare_row? : Bool
         spare = @list_of_spare_rows.first?
         return false unless spare
-        (Time.instant - spare[2]).total_milliseconds >= SPARE_REST_MS
+        monotonic_ms - spare[2] >= SPARE_REST_MS
       end
 
       # A spare row's view patched to show *row_view*, or nil when there is
@@ -450,7 +465,7 @@
         return nil unless spare
         shown_view, native, taken_out_at = spare
         # The oldest spare first, and only once it has rested.
-        return nil if (Time.instant - taken_out_at).total_milliseconds < SPARE_REST_MS
+        return nil if monotonic_ms - taken_out_at < SPARE_REST_MS
         @list_of_spare_rows.shift
         patcher.call(shown_view, native, row_view)
       end
