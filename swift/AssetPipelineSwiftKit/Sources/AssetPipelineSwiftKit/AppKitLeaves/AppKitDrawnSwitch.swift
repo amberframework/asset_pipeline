@@ -89,8 +89,12 @@ final class APSKDrawnSwitch: NSControl {
         /// The extra fill a press lays over the track.
         let fill = CALayer()
         /// The lens the lifted knob becomes: the window's background with a
-        /// thin rim, showing the track at `lensScale` (`track`).
+        /// thin rim.
         let rim = CALayer()
+        /// The track as the lens shows it, at `lensScale` around the lens's
+        /// center. A layer of its own above the rim, not inside it: a layer
+        /// inside the clipping rim kept showing its earlier color and place
+        /// on screen after a press (drawn-switch-evidence, lens check).
         let track = CALayer()
     }
 
@@ -142,11 +146,11 @@ final class APSKDrawnSwitch: NSControl {
         made.fill.opacity = 0
         made.rim.borderWidth = 1
         made.rim.opacity = 0
-        made.rim.masksToBounds = true
-        made.rim.addSublayer(made.track)
+        made.track.opacity = 0
         withoutActions {
             contentLayer.insertSublayer(made.fill, above: trackLayer)
             contentLayer.addSublayer(made.rim)
+            contentLayer.addSublayer(made.track)
         }
         madePressLayers = made
         withoutActions {
@@ -243,6 +247,14 @@ final class APSKDrawnSwitch: NSControl {
         }
     }
 
+    /// Where the lens's track copy sits for a knob at *knobCenter*: the
+    /// track's middle, pulled toward the knob to `lensScale`.
+    private func lensTrackCenter(knobCenter center: CGPoint) -> CGPoint {
+        let track = trackFrame
+        return CGPoint(x: center.x + (track.midX - center.x) * Self.lensScale,
+                       y: center.y + (track.midY - center.y) * Self.lensScale)
+    }
+
     /// Sets the knob layers' model geometry for the current value and press.
     private func placeKnob() {
         let size = knobSize
@@ -256,7 +268,7 @@ final class APSKDrawnSwitch: NSControl {
         if let press = madePressLayers {
             press.track.bounds = CGRect(x: 0, y: 0, width: track.width * scale, height: track.height * scale)
             press.track.cornerRadius = track.height * scale / 2
-            press.track.position = CGPoint(x: (track.midX - center.x) * scale, y: (track.midY - center.y) * scale)
+            press.track.position = lensTrackCenter(knobCenter: center)
             moving.append(press.rim)
         }
         for layer in moving {
@@ -452,16 +464,16 @@ final class APSKDrawnSwitch: NSControl {
                 press.track.backgroundColor = colors.lensTrack
                 press.rim.opacity = liftedOpacity
                 press.fill.opacity = liftedOpacity
+                press.track.opacity = liftedOpacity
             }
         }
         let moving = [knobShadowLayer, knobLayer] + (press.map { [$0.rim] } ?? [])
-        let fills = [trackLayer] + (press.map { [$0.fill] } ?? [])
-        press?.track.removeAllAnimations()
+        let fills = [trackLayer] + (press.map { [$0.fill, $0.track] } ?? [])
         if transition == .jump || transition == .drag {
             if transition == .jump {
                 for layer in moving + fills { layer.removeAllAnimations() }
             } else {
-                for layer in moving { layer.removeAnimation(forKey: "position") }
+                for layer in moving + (press.map { [$0.track] } ?? []) { layer.removeAnimation(forKey: "position") }
             }
             return
         }
@@ -483,10 +495,22 @@ final class APSKDrawnSwitch: NSControl {
                 addSpring(on: layer, "position", from: NSValue(point: fromPosition), to: NSValue(point: layer.position), spring, held)
             }
         }
+        if let press {
+            // The track copy moves with the lens, and grows with it on a lift.
+            let to = press.track.position
+            let from = lensTrackCenter(knobCenter: fromPosition)
+            if from != to {
+                addSpring(on: press.track, "position", from: NSValue(point: from), to: NSValue(point: to), spring, held)
+            }
+            let grow = fromBounds.width / max(press.rim.bounds.width, 1)
+            if abs(grow - 1) > 0.01 {
+                addSpring(on: press.track, "transform.scale", from: grow, to: 1.0, spring, held)
+            }
+        }
         knobShadowLayer.removeAnimation(forKey: "shadowPath")
         addFade(on: knobLayer, "backgroundColor", from: fromWhite, to: white)
         addFade(on: trackLayer, "backgroundColor", from: fromTrack, to: colors.track)
-        for layer in press.map({ [$0.rim, $0.fill] }) ?? [] {
+        for layer in press.map({ [$0.rim, $0.fill, $0.track] }) ?? [] {
             let to = layer.opacity
             guard let from = fromLift, from != to else { continue }
             let fade = CABasicAnimation(keyPath: "opacity")

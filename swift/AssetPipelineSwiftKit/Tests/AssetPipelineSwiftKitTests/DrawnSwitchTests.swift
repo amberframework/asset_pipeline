@@ -208,10 +208,37 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertEqual(control.focusRingType, .exterior)
     }
 
-    func testNothingRedrawsTheSwitchWhileItScrolls() {
+    func testAScrollMoveLeavesTheLayersAlone() throws {
         let control = makeSwitch(isOn: false)
-        XCTAssertEqual(control.layerContentsRedrawPolicy, .never, "layers only: a visible-rect change marks nothing for display")
-        XCTAssertTrue(control.wantsUpdateLayer)
+        let host = try XCTUnwrap(control.superview)
+        let track = control.trackLayer.frame
+        let knob = control.knobLayer.position
+        // A row moving in a scrolled list: the switch's origin changes, its
+        // size does not, and a layout pass runs.
+        control.trackLayer.backgroundColor = NSColor.black.cgColor
+        control.setFrameOrigin(NSPoint(x: 20, y: 44))
+        control.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.trackLayer.frame, track)
+        XCTAssertEqual(control.knobLayer.position, knob)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 1], "colors are not set again by a move")
+        XCTAssertNil(control.knobLayer.animationKeys())
+        XCTAssertFalse(control.hasPressLayers)
+    }
+
+    func testTheLensShowsTheTrackAtSevenTenthsAroundTheLens() {
+        let control = makeSwitch(isOn: false)
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: NSPoint(x: 27, y: 12), in: control))
+        XCTAssertTrue(control.lensTrackLayer.superlayer === control.contentLayer, "a layer of its own, above the rim")
+        XCTAssertEqual(control.lensTrackLayer.bounds.size.width, 54 * 0.7, accuracy: 0.001)
+        XCTAssertEqual(control.lensTrackLayer.bounds.size.height, 24 * 0.7, accuracy: 0.001)
+        XCTAssertEqual(control.lensTrackLayer.position.x, 18 + (27 - 18) * 0.7, accuracy: 0.001, "pulled toward the knob")
+        XCTAssertEqual(control.lensTrackLayer.position.y, 12, accuracy: 0.001)
+        XCTAssertEqual(control.lensTrackLayer.opacity, 1)
+        XCTAssertNotNil(control.lensTrackLayer.animation(forKey: "transform.scale"), "it grows with the lens")
+        control.mouseUp(with: drawnMouse(.leftMouseUp, at: NSPoint(x: 27, y: 12), in: control))
+        XCTAssertEqual(control.lensTrackLayer.opacity, 0)
+        XCTAssertEqual(control.lensTrackLayer.position.x, 36 + (27 - 36) * 0.7, accuracy: 0.001, "and moves with the knob")
     }
 
     func testPressLayersAreMadeAtTheFirstPress() {
