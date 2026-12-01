@@ -257,12 +257,13 @@ still counts every tap. In the same way the action window, from the mouse-up
 post to the action start, marks `action_in_process_pause` and leaves the tap
 out of `action_start_p95_ms` and `action_start_from_dispatch_p95_ms`, as
 does a mouse-up posted before a paused press showed whose action starts
-within 32 ms of the pressed look (it waits behind that press's pass). `taps_in_process_pause` counts the taps either mark caught,
-gated at 1 per row as the pauses are, and `press_taps` the taps the press
-share divides by (the one-event re-run uses it too). Of the 3580 row runs
-kept on m4-mini-01 (surveyed 2026-12-01), 21 had one such tap and one had
-three (`press` at aea0dc06). The effect rows' frame gate leaves pause passes
-out of its stretches too (`effect_frame_cost.rb`).
+within 32 ms of the pressed look (it waits behind that press's pass).
+`taps_in_process_pause` counts the taps either mark caught, gated at 1 per
+row as the pauses are, and `press_taps` the taps the press share divides by
+(the one-event re-run uses it too). Of the 3580 row runs kept on m4-mini-01
+(surveyed 2026-12-01), 21 had one such tap and one had three (`press` at
+aea0dc06). The effect rows' frame gate leaves pause passes out of its
+stretches too (`effect_frame_cost.rb`).
 
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
