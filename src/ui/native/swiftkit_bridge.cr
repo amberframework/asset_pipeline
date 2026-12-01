@@ -392,12 +392,12 @@ end
     fun apsk_scroll_view_live_scroll_to(view : Void*, offset : Float64, horizontal : Int32) : Int32
     # A program's scroll to *offset* (no snap).
     fun apsk_scroll_view_scroll_to(view : Void*, offset : Float64, horizontal : Int32) : Int32
-    # An animated scroll (250 ms) of the collapsing header container's scroll
-    # view by half the collapse distance per tap, 0 to the distance and back.
-    fun apsk_collapsing_header_drive(view : Void*, tap_number : Int32) : Int32
-    # An animated scroll (250 ms) of the scroll view enclosing *view* by
-    # *step* per tap, to the end and back.
-    fun apsk_scroll_enclosing_step(view : Void*, tap_number : Int32, step : Float64) : Int32
+    # Where the collapsing header container's scroll view goes on a tap: half
+    # the collapse distance per tap, 0 to the distance and back (*out_offset*).
+    fun apsk_collapsing_header_drive(view : Void*, tap_number : Int32, out_offset : Float64*) : Int32
+    # Where the scroll view enclosing *view* goes on a tap: *step* per tap, to
+    # the end and back (*out_offset*).
+    fun apsk_scroll_enclosing_step(view : Void*, tap_number : Int32, step : Float64, out_offset : Float64*) : Int32
   end
 
   # Phase 3 of the view-layer plan: plain AppKit leaf controls

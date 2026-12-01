@@ -49,6 +49,8 @@ require "./effect_row_registry"
 @[Link(framework: "AppKit")]
 @[Link(framework: "QuartzCore")]
 lib LibTapLatencyProbe
+  # Steps a scroll to *target* over 8 display frames (lane rows of wave C7).
+  fun probe_scroll_in_steps(view : Void*, target : Float64, encloses : Int32) : Void
   fun probe_now_ns : UInt64
   fun probe_mark(kind : Int32, v : Int64) : Void
   fun probe_create_window(w : Float64, h : Float64) : Void*

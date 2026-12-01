@@ -828,3 +828,32 @@ void probe_dump(const char *path) {
 }
 
 void probe_run_app(void) { [NSApp run]; }
+
+// --- Scroll drives (BUILD_PLAN C7 lane rows) --------------------------------
+// A driven scroll in short timed steps on successive display frames, so the
+// scroll's observers (the collapsing header, visible-row mounting) run on
+// each frame of it, and it ends well before the next click (taps are 300 ms
+// apart). Lane code only: the library's ScrollLayout/ files hold no timer.
+// *view* is the scroll view, a view holding one, or (encloses = 1) a view
+// inside the scroll view to move.
+extern double apsk_scroll_view_offset(void *view, int32_t horizontal);
+extern int32_t apsk_scroll_view_scroll_to(void *view, double offset, int32_t horizontal);
+
+static const int kProbeScrollSteps = 8;          // 8 frames, about 133 ms at 60 Hz
+static const NSTimeInterval kProbeScrollStepSeconds = 1.0 / 60.0;
+
+void probe_scroll_in_steps(void *view, double target, int32_t encloses) {
+    NSView *leaf = (__bridge NSView *)view;
+    NSView *scroll_target = encloses ? (NSView *)leaf.enclosingScrollView : leaf;
+    if (scroll_target == nil) return;
+    void *target_pointer = (__bridge void *)scroll_target;
+    double start = apsk_scroll_view_offset(target_pointer, 0);
+    __block int step = 0;
+    [NSTimer scheduledTimerWithTimeInterval:kProbeScrollStepSeconds repeats:YES block:^(NSTimer *timer) {
+        step += 1;
+        double t = (double)step / kProbeScrollSteps;
+        double eased = 1.0 - (1.0 - t) * (1.0 - t);   // ease out
+        apsk_scroll_view_scroll_to(target_pointer, start + (target - start) * eased, 0);
+        if (step >= kProbeScrollSteps) [timer invalidate];
+    }];
+}

@@ -198,12 +198,14 @@ public func apskScrollViewScrollTo(_ view: UnsafeMutableRawPointer, _ offset: Do
     return APSKDriveStatus.of(changed: abs(after - before) >= 0.5).rawValue
 }
 
-/// The tap-latency lane's visible-rows scroll: moves the scroll view that
-/// encloses *view* (the probe screen's own list) by *step* points per tap,
-/// down to the end and back up, so visible-row mounting runs on every tap.
-/// Returns an `APSKDriveStatus`.
+/// The tap-latency lane's visible-rows scroll: where the scroll view that
+/// encloses *view* (the probe screen's own list) goes on tap *tapNumber*,
+/// *step* points per tap to the end and back, written to *outOffset*; the
+/// lane steps the scroll there over a few display frames. Returns an
+/// `APSKDriveStatus`: drove when that is a move.
 @_cdecl("apsk_scroll_enclosing_step")
-public func apskScrollEnclosingStep(_ view: UnsafeMutableRawPointer, _ tapNumber: Int32, _ step: Double) -> Int32 {
+public func apskScrollEnclosingStep(_ view: UnsafeMutableRawPointer, _ tapNumber: Int32, _ step: Double,
+                                    _ outOffset: UnsafeMutablePointer<Double>) -> Int32 {
     let leaf = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
     guard let scrollView = leaf.enclosingScrollView, step > 0 else { return APSKDriveStatus.wrongView.rawValue }
     let range = max(APSKScrollGeometry.contentLength(of: scrollView, isHorizontal: false)
@@ -211,19 +213,13 @@ public func apskScrollEnclosingStep(_ view: UnsafeMutableRawPointer, _ tapNumber
     let stepsEachWay = max(Int(range / step), 1)
     let target = min(Double(APSKScrollDrive.pingPong(Int(tapNumber), stepsEachWay: stepsEachWay)) * step, range)
     let before = APSKScrollGeometry.offset(of: scrollView, isHorizontal: false)
-    // Animated as a person's scroll is, so visible-row mounting runs on the
-    // frames of the scroll, not in one jump.
-    APSKScrollGeometry.animateScroll(scrollView, to: target, isHorizontal: false, duration: APSKScrollDrive.scrollDuration)
+    outOffset.pointee = target
     return APSKDriveStatus.of(changed: abs(target - before) >= 0.5).rawValue
 }
 #endif
 
 /// Tap-number patterns for the lane's scroll drives.
 public enum APSKScrollDrive {
-    /// How long each driven scroll animates: about a trackpad flick's
-    /// settle, so the observers run on most frames of the lane's 300 ms taps.
-    public static let scrollDuration: TimeInterval = 0.25
-
     /// 0, 1, ..., n, n-1, ..., 1, 0, 1, ...: tap *tapNumber* of a walk that
     /// goes *stepsEachWay* steps out and back.
     public static func pingPong(_ tapNumber: Int, stepsEachWay: Int) -> Int {

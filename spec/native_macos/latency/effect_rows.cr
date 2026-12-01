@@ -118,13 +118,13 @@ end
 # Scroll and grid layout (BUILD_PLAN C7).
 #
 # Row 25: a small scroll view with a collapsing header in every row; each
-# tap starts a 250 ms animated scroll of the first mounted one by 40 pt
+# tap scrolls the first mounted one by 40 pt in 8 frame steps (about 133 ms)
 # (half its 80 pt collapse distance: 0, 40, 80, 40, 0, ...), so every tap
 # changes the header and its per-frame main-thread write (height, title
 # scale, tint) runs on most frames of the 30 s loop, on the 40-row and
 # 120-row screens.
 TapLatencyProbe::EffectRows.add_view 25, "collapsing_header", motion: :loop, lists: true,
-  drive: ->(view : Void*, tap_number : Int32) { LibSwiftKitScrollLayoutAppKit.apsk_collapsing_header_drive(view, tap_number) } do
+  drive: ->(view : Void*, tap_number : Int32) { TapLatencyProbe::ScrollLayoutRowViews.drive_header(view, tap_number) } do
   TapLatencyProbe::ScrollLayoutRowViews.collapsing_header
 end
 # Rows 39 and 69: a sideways carousel that snaps (mandatory, 10 pt of
@@ -141,13 +141,13 @@ end
 # Row 03: a small masonry grid, placed once at mount.
 TapLatencyProbe::EffectRows.add_view 3, "masonry", motion: :static, lists: true { TapLatencyProbe::ScrollLayoutRowViews.masonry }
 # The plan's C7 done-test: the 120-row screen with visible rows on, scrolled
-# through the 30 s loop. Each tap starts a 250 ms animated scroll of the
-# probe screen's own list by 48 pt (to the end, then back), so visible-row
+# through the 30 s loop. Each tap scrolls the probe screen's own list by
+# 48 pt in 8 frame steps (to the end, then back), so visible-row
 # mounting runs on the frames of the scroll while the stall and
 # per-frame gates read the screen. The added view is a 1 pt spacer, so the
 # row measures the scrolling itself against `press_120`.
 TapLatencyProbe::EffectRows.add_view 0, "visible_rows_scroll", motion: :loop, lists: true,
-  drive: ->(view : Void*, tap_number : Int32) { LibSwiftKitScrollLayoutAppKit.apsk_scroll_enclosing_step(view, tap_number, TapLatencyProbe::ScrollLayoutRowViews::LIST_SCROLL_STEP) } do
+  drive: ->(view : Void*, tap_number : Int32) { TapLatencyProbe::ScrollLayoutRowViews.drive_list(view, tap_number) } do
   UI::Spacer.new(min_length: 1.0).as(UI::View)
 end
 
@@ -166,6 +166,25 @@ module TapLatencyProbe
       scroller.collapsing_header = UI::CollapsingHeader.new("Inbox", expanded_height: 120.0, collapsed_height: 40.0,
         expanded_title_size: 22.0, collapsed_title_size: 15.0)
       scroller
+    end
+
+    # Row 25's tap: the header's next scroll target, then a scroll there in
+    # 8 timed steps on successive display frames (about 133 ms, ending well
+    # before the next click).
+    def self.drive_header(view : Void*, tap_number : Int32) : Int32
+      target = 0.0
+      status = LibSwiftKitScrollLayoutAppKit.apsk_collapsing_header_drive(view, tap_number, pointerof(target))
+      LibTapLatencyProbe.probe_scroll_in_steps(view, target, 0) if status == 1
+      status
+    end
+
+    # The visible-rows row's tap: the list's next scroll target, then the same
+    # stepped scroll of the probe screen's own list.
+    def self.drive_list(view : Void*, tap_number : Int32) : Int32
+      target = 0.0
+      status = LibSwiftKitScrollLayoutAppKit.apsk_scroll_enclosing_step(view, tap_number, LIST_SCROLL_STEP, pointerof(target))
+      LibTapLatencyProbe.probe_scroll_in_steps(view, target, 1) if status == 1
+      status
     end
 
     def self.carousel(snap : UI::ScrollSnap) : UI::View

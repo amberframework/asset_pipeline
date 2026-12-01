@@ -311,23 +311,23 @@ public func apskCollapsingHeaderState(_ view: UnsafeMutableRawPointer, _ out: Un
 }
 
 #if canImport(AppKit) && !canImport(UIKit)
-/// The tap-latency lane's drive for row 25: an animated scroll of the
-/// container's scroll view by half the collapse distance per tap
-/// (0, d/2, d, d/2, 0, ...), so the header changes on every tap and its
-/// observer runs on each frame of the scroll.
-/// Returns an `APSKDriveStatus`.
+/// The tap-latency lane's drive for row 25: where the container's scroll
+/// view goes on tap *tapNumber*, half the collapse distance per tap
+/// (0, d/2, d, d/2, 0, ...), written to *outOffset*; the lane steps the
+/// scroll there over a few display frames. Returns an `APSKDriveStatus`:
+/// drove when the header changes there.
 @_cdecl("apsk_collapsing_header_drive")
-public func apskCollapsingHeaderDrive(_ view: UnsafeMutableRawPointer, _ tapNumber: Int32) -> Int32 {
+public func apskCollapsingHeaderDrive(_ view: UnsafeMutableRawPointer, _ tapNumber: Int32,
+                                      _ outOffset: UnsafeMutablePointer<Double>) -> Int32 {
     let container = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
     guard let header = APSKCollapsingHeaderContainer.header(in: container),
-          let scrollView = header.scrollView else { return APSKDriveStatus.wrongView.rawValue }
+          header.scrollView != nil else { return APSKDriveStatus.wrongView.rawValue }
     // Half the collapse distance per tap, 0 -> distance -> 0, so every tap
-    // changes the progress; animated, so the header's observer runs on the
-    // frames of the scroll.
+    // changes the progress.
     let step = header.rule.collapseDistance / 2
     let target = Double(APSKScrollDrive.pingPong(Int(tapNumber), stepsEachWay: 2)) * step
     let changes = header.rule.progress(at: target) != header.progress
-    APSKScrollGeometry.animateScroll(scrollView, to: target, isHorizontal: false, duration: APSKScrollDrive.scrollDuration)
+    outOffset.pointee = target
     return APSKDriveStatus.of(changed: changes).rawValue
 }
 #endif

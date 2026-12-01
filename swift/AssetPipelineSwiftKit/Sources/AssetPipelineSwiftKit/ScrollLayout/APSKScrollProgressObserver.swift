@@ -244,22 +244,6 @@ enum APSKScrollGeometry {
         scrollView.reflectScrolledClipView(clip)
     }
 
-    /// Moves the scroll view to *offset* over *duration* seconds, as a
-    /// person's scroll does: AppKit animates the clip view's bounds origin,
-    /// one bounds change (and one progress observer call) per frame.
-    static func animateScroll(_ scrollView: NSScrollView, to offset: Double, isHorizontal: Bool, duration: TimeInterval) {
-        let clip = scrollView.contentView
-        let origin = boundsOrigin(for: offset, in: scrollView, isHorizontal: isHorizontal)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.allowsImplicitAnimation = true
-            clip.animator().setBoundsOrigin(origin)
-        } completionHandler: { [weak scrollView] in
-            guard let scrollView else { return }
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-        }
-    }
-
     /// The first NSScrollView at or inside *view* (a collapsing header's
     /// container holds its scroll view), or nil.
     static func scrollView(in view: NSView) -> NSScrollView? {

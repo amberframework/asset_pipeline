@@ -257,8 +257,10 @@ final class ScrollLayoutAppKitTests: XCTestCase {
                                                                         title!, 152, 64, 32, 22))
         defer { Unmanaged<NSView>.fromOpaque(container).release() }
         for tap in 1...8 {
-            XCTAssertEqual(apskCollapsingHeaderDrive(container, Int32(tap)), APSKDriveStatus.drove.rawValue, "tap \(tap)")
-            // Land the animated scroll at once, as its last frame would.
+            var target = -1.0
+            XCTAssertEqual(apskCollapsingHeaderDrive(container, Int32(tap), &target), APSKDriveStatus.drove.rawValue, "tap \(tap)")
+            XCTAssertEqual(target, Double(APSKScrollDrive.pingPong(tap, stepsEachWay: 2)) * 44)
+            // Land the scroll at once, as the lane's last step does.
             let header = try XCTUnwrap(APSKCollapsingHeaderContainer.header(in: Unmanaged<NSView>.fromOpaque(container).takeUnretainedValue()))
             _ = apskScrollViewScrollTo(container, Double(APSKScrollDrive.pingPong(tap, stepsEachWay: 2)) * 44, 0)
             XCTAssertEqual(header.progress, Double(APSKScrollDrive.pingPong(tap, stepsEachWay: 2)) * 0.5, accuracy: 0.001)
