@@ -4,10 +4,11 @@
 // down, and the new digit leans in from the side of the arrow pressed. The
 // stepper's `roll_direction` can hold the roll always up or always down.
 //
-// The value is an `NSTextField` label that keeps the real text for
-// VoiceOver and for measuring; the digit roll (`Effects/DigitRoll.swift`)
-// draws it. The roll runs on Core Animation's render server, and under
-// Reduce Motion the changed digits cross-fade over 100 ms.
+// The value is a view that keeps the text and draws none of it
+// (`APSKStepperValueView`); the digit roll (`Effects/DigitRoll.swift`) draws
+// it, and VoiceOver reads the value from the stepper. The roll runs on
+// Core Animation's render server, and under Reduce Motion the changed
+// digits cross-fade over 100 ms.
 //
 // The view lays its parts out by frame with one intrinsic size, so a
 // stepper adds no constraints of its own. The value field is as wide as
@@ -165,6 +166,117 @@ final class APSKValueStepper: NSStepper {
     }
 }
 
+/// The stepper's value: a layer the digit roll draws its characters in,
+/// with the text kept for the roll, specs and probes. It draws no text of
+/// its own while the roll is attached. An `NSTextField` here drew the same
+/// text in a clear color under the roll, and each new value invalidated its
+/// intrinsic size, so every tap redrew each stepper's field and laid its row
+/// out again, `NSStepper` and its SwiftUI graph included. VoiceOver reads
+/// the value from the stepper.
+final class APSKStepperValueView: NSView, APSKDigitRollTextHost {
+    /// The label field this view stands in for: its height and its title
+    /// rectangle, so the roll sits where the field drew its text. Measured
+    /// once for the app (main thread only, as all AppKit).
+    private static let prototype: NSTextField = {
+        let field = NSTextField(labelWithString: "0")
+        field.font = APSKAppKitStepperView.valueFont
+        field.alignment = .center
+        return field
+    }()
+
+    /// The height the value's line of text takes.
+    static let lineHeight: CGFloat = prototype.intrinsicContentSize.height
+
+    /// The text shown. Setting a new text rolls the characters that changed.
+    var stringValue: String {
+        didSet {
+            guard stringValue != oldValue else { return }
+            if drawsOwnText { needsDisplay = true }
+            notifyHandlers()
+        }
+    }
+
+    let font: NSFont
+
+    private var handlers: [UUID: () -> Void] = [:]
+    private var style: APSKDigitRollTextStyle?
+
+    init(text: String, font: NSFont) {
+        self.stringValue = text
+        self.font = font
+        super.init(frame: .zero)
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// True when no roll is attached: the view then draws its text itself.
+    private var drawsOwnText = true {
+        didSet { needsDisplay = true }
+    }
+
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { !drawsOwnText }
+    override func updateLayer() {}
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard drawsOwnText else { return }
+        Self.prototype.cell?.title = stringValue
+        Self.prototype.cell?.drawInterior(withFrame: bounds, in: self)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: Self.lineHeight)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changes = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changes {
+            style = nil
+            notifyHandlers()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        style = nil
+        notifyHandlers()
+    }
+
+    private func notifyHandlers() {
+        for handler in handlers.values { handler() }
+    }
+
+    // MARK: - APSKDigitRollTextHost
+
+    var digitRollText: String { stringValue }
+
+    func digitRollTextStyle() -> APSKDigitRollTextStyle {
+        if let style { return style }
+        var color = CGColor(gray: 0, alpha: 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            color = NSColor.labelColor.cgColor
+        }
+        let textRect = Self.prototype.cell?.titleRect(forBounds: bounds) ?? bounds
+        let built = APSKDigitRollTextStyle(font: font as CTFont, color: color, textRect: textRect, alignment: .center)
+        style = built
+        return built
+    }
+
+    func digitRollShowsOwnText(_ shows: Bool) {
+        drawsOwnText = shows
+    }
+
+    func digitRollObserveChanges(_ handler: @escaping () -> Void) -> AnyObject {
+        let key = UUID()
+        handlers[key] = handler
+        return APSKDigitRollObservationToken { [weak self] in
+            self?.handlers[key] = nil
+        }
+    }
+}
 
 final class APSKAppKitStepperView: NSView {
     static let spacing: CGFloat = 8
@@ -173,7 +285,7 @@ final class APSKAppKitStepperView: NSView {
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
 
     let stepper = APSKValueStepper(frame: .zero)
-    let valueField = NSTextField(labelWithString: "")
+    let valueField: APSKStepperValueView
     let label: NSTextField?
     let roll: APSKDigitRollEffect
     let decimals: Int
@@ -183,9 +295,11 @@ final class APSKAppKitStepperView: NSView {
     init(label: String, value: Double, minimum: Double, maximum: Double, step: Double, wraps: Bool,
          direction: APSKDigitRollDirection) {
         self.label = label.isEmpty ? nil : NSTextField(labelWithString: label)
-        self.decimals = APSKAppKitStepperView.decimals(of: step)
+        let places = APSKAppKitStepperView.decimals(of: step)
+        self.decimals = places
         self.roll = APSKDigitRollEffect(direction: direction)
         self.shownValue = value
+        self.valueField = APSKStepperValueView(text: Self.format(value, decimals: places), font: Self.valueFont)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         stepper.minValue = minimum
@@ -197,13 +311,9 @@ final class APSKAppKitStepperView: NSView {
         stepper.target = self
         stepper.action = #selector(stepped(_:))
         stepper.translatesAutoresizingMaskIntoConstraints = true
-        valueField.font = Self.valueFont
-        valueField.alignment = .center
-        valueField.stringValue = format(value)
         valueField.translatesAutoresizingMaskIntoConstraints = true
         // The stepper names itself; VoiceOver reads its value from the
-        // stepper, not from the label beside it.
-        valueField.setAccessibilityElement(false)
+        // stepper, not from the value beside it.
         if let field = self.label {
             field.setAccessibilityElement(false)
             addSubview(field)
@@ -211,7 +321,7 @@ final class APSKAppKitStepperView: NSView {
         addSubview(valueField)
         addSubview(stepper)
         setAccessibilityElement(false)
-        if let layer = APSKAppKitStepperView.layer(of: valueField) {
+        if let layer = valueField.layer {
             APSKEffectHost.attach(roll, named: APSKDigitRollEffect.effectName, to: layer)
         }
     }
@@ -219,11 +329,6 @@ final class APSKAppKitStepperView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override var isFlipped: Bool { true }
-
-    private static func layer(of view: NSView) -> CALayer? {
-        view.wantsLayer = true
-        return view.layer
-    }
 
     /// The decimal places a step needs: 0 for whole steps, up to 3.
     static func decimals(of step: Double) -> Int {
@@ -237,6 +342,10 @@ final class APSKAppKitStepperView: NSView {
     }
 
     func format(_ value: Double) -> String {
+        Self.format(value, decimals: decimals)
+    }
+
+    static func format(_ value: Double, decimals: Int) -> String {
         decimals == 0 ? String(Int(value.rounded())) : String(format: "%.\(decimals)f", value)
     }
 
@@ -262,7 +371,7 @@ final class APSKAppKitStepperView: NSView {
     private lazy var valueWidth: CGFloat = measureValueWidth()
 
     private func measureValueWidth() -> CGFloat {
-        let font = valueField.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let font = valueField.font
         let widest = [stepper.minValue, stepper.maxValue].map { format($0) }.max { $0.count < $1.count } ?? ""
         let sample = String(repeating: "0", count: widest.count)
         let size = (sample as NSString).size(withAttributes: [.font: font])
@@ -270,7 +379,7 @@ final class APSKAppKitStepperView: NSView {
     }
 
     private var rowSize: NSSize {
-        let valueHeight = valueField.intrinsicContentSize.height
+        let valueHeight = APSKStepperValueView.lineHeight
         var width = valueWidth + Self.spacing + stepperSize.width
         var height = max(stepperSize.height, valueHeight)
         if let field = label {
@@ -292,7 +401,7 @@ final class APSKAppKitStepperView: NSView {
             field.frame = NSRect(x: 0, y: (row.height - size.height) / 2, width: ceil(size.width), height: size.height)
             x = ceil(size.width) + Self.spacing
         }
-        let valueHeight = valueField.intrinsicContentSize.height
+        let valueHeight = APSKStepperValueView.lineHeight
         valueField.frame = NSRect(x: x, y: (row.height - valueHeight) / 2, width: valueWidth, height: valueHeight)
         x += valueWidth + Self.spacing
         stepper.frame = NSRect(x: x, y: (row.height - stepperSize.height) / 2, width: stepperSize.width, height: stepperSize.height)
@@ -360,7 +469,6 @@ final class APSKAppKitStepperView: NSView {
             return
         }
         valueField.stringValue = text
-        valueField.apskDigitRollTextDidChange()
     }
 
     /// SwiftUI's `.hidden()`: the stepper keeps its space, but is not drawn

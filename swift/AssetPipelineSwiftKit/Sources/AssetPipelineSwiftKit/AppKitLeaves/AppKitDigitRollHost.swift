@@ -1,6 +1,6 @@
 // AppKitDigitRollHost — lets the digit roll (`Effects/DigitRoll.swift`)
-// draw over an AppKit text field: the AppKit label and the AppKit
-// stepper's value.
+// draw over an AppKit text field: the AppKit label. (The AppKit stepper's
+// value is its own host, `APSKStepperValueView` in AppKitStepper.swift.)
 //
 // While the roll is attached the field keeps its text (VoiceOver reads it,
 // layout measures it) but draws it in a clear color; the roll draws the
