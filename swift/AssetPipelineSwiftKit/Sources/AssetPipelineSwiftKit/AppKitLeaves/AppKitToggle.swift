@@ -492,10 +492,15 @@ enum APSKAppKitToggleFactory {
         // title flips it; the switch gets a separate label before it.
         let isCheckbox = overrides.toggleStyle == "checkbox"
         if isCheckbox {
-            let checkbox = APSKAppKitCheckbox(checkboxWithTitle: label, target: nil, action: nil)
+            // `init(frame:)` and a size measured once (AppKitCheckboxEntry.swift):
+            // `checkboxWithTitle:` sizes the button to fit and asking each
+            // checkbox its size measures it again, about 3 ms a checkbox.
+            let checkbox = APSKAppKitCheckbox(frame: .zero)
+            checkbox.setButtonType(.switch)
+            checkbox.title = label
             checkbox.effectStates = state.actionPhase.effectStates
             control = checkbox
-            size = control.intrinsicContentSize
+            size = APSKAppKitCheckboxMetrics.size(title: label)
         } else if overrides.toggleStyle == "expressive" {
             let toggle = APSKExpressiveSwitch(isOn: isOn)
             toggle.effectStates = state.actionPhase.effectStates

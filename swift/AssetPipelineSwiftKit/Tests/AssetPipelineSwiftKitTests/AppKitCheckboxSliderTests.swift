@@ -116,6 +116,15 @@ final class AppKitCheckboxSliderTests: XCTestCase {
         XCTAssertEqual(view.intrinsicContentSize, stock.intrinsicContentSize)
     }
 
+    func testTheMeasuredOnceSizeMatchesAStockCheckboxForEveryTitle() {
+        for title in ["", "W", "Option", "Remember me", "Edit 39", "A much longer checkbox title", "Ünïcødé 漢字"] {
+            let stock = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+            XCTAssertEqual(APSKAppKitCheckboxMetrics.size(title: title), stock.intrinsicContentSize, "title \(title)")
+            let (view, _) = makeCheckbox(title, isChecked: false, overrides: CheckboxOverrides())
+            XCTAssertEqual(view.intrinsicContentSize, stock.intrinsicContentSize, "title \(title)")
+        }
+    }
+
     func testACheckboxWithAnOverrideItCannotDrawKeepsSwiftUI() {
         for set in [{ (o: CheckboxOverrides) in o.backgroundColor = .red },
                     { (o: CheckboxOverrides) in o.foregroundColor = .green },

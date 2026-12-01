@@ -16,6 +16,35 @@
 import AppKit
 import Foundation
 
+/// A checkbox's size, measured once: on macOS 26 asking an `NSButton`
+/// checkbox its intrinsic size costs about 0.8 ms (and
+/// `checkboxWithTitle:` sizes the button to fit, about 2 ms more), while
+/// the size is the box and its gap, the same for every checkbox, plus the
+/// title's text width.
+enum APSKAppKitCheckboxMetrics {
+    /// A stock checkbox's size less its title's text width.
+    static let chrome: NSSize = {
+        let probe = NSButton(frame: .zero)
+        probe.setButtonType(.switch)
+        probe.title = "Xy"
+        let full = probe.intrinsicContentSize
+        return NSSize(width: full.width - APSKAppKitButtonMetrics.textWidth("Xy", font: titleFont), height: full.height)
+    }()
+    /// A checkbox with no title: the box alone.
+    static let untitled: NSSize = {
+        let probe = NSButton(frame: .zero)
+        probe.setButtonType(.switch)
+        probe.title = ""
+        return probe.intrinsicContentSize
+    }()
+    static let titleFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+
+    static func size(title: String) -> NSSize {
+        guard !title.isEmpty else { return untitled }
+        return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(title, font: titleFont), height: chrome.height)
+    }
+}
+
 extension ToggleOverrides {
     /// The toggle overrides a checkbox with *checkbox*'s overrides mounts
     /// with: the checkbox style plus every common override, so the toggle
