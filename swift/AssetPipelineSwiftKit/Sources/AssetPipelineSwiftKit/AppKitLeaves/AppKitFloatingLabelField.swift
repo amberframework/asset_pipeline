@@ -443,6 +443,46 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         CATransaction.commit()
     }
 
+    // MARK: - Preparing the field editor
+
+    /// The first focus in a window makes AppKit build that window's field
+    /// editor (an NSTextView with its text storage, layout manager and text
+    /// container), set it up for this text field and lay out its first line.
+    /// Done inside a click, that one-time work held the main thread for about
+    /// 90 ms (the tap-latency lane, row 11). So the field prepares the field
+    /// editor itself on the main-queue turn after it enters a window, after
+    /// the mount and outside any input event; the first focus then finds it
+    /// ready and only starts the layer animations.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in self?.prepareFieldEditor() }
+    }
+
+    /// Whether the window already holds a field editor; one per window
+    /// serves every field in it.
+    var windowHasFieldEditor: Bool {
+        window?.fieldEditor(false, for: textField) != nil
+    }
+
+    /// Builds the window's field editor and lays out a line of this field's
+    /// font in it, unless the field has the focus or the editor exists.
+    /// Returns whether it built one.
+    @discardableResult
+    func prepareFieldEditor() -> Bool {
+        guard let window, !isFocused, !windowHasFieldEditor,
+              let editor = window.fieldEditor(true, for: textField) as? NSTextView else { return false }
+        if let cell = textField.cell { _ = cell.setUpFieldEditorAttributes(editor) }
+        editor.font = textField.font
+        editor.string = label
+        if let layoutManager = editor.layoutManager, let container = editor.textContainer {
+            layoutManager.ensureLayout(for: container)
+        }
+        editor.string = ""
+        _ = editor.inputContext
+        return true
+    }
+
     // MARK: - Focus, text and error
 
     /// The text field took the focus or ended its editing: the state

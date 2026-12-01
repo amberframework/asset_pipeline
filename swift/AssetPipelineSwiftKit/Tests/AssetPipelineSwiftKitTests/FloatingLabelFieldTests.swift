@@ -253,6 +253,36 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertEqual(fade?.duration ?? 0, timing.reducedMotion, accuracy: 0.0001)
     }
 
+    func testEnteringAWindowPreparesTheFieldEditorSoTheFirstFocusBuildsNone() {
+        let field = makeField()
+        let window = host(field)
+        defer { window.close() }
+        let responderBefore = window.firstResponder
+        // The preparation runs on the main-queue turn after the field
+        // enters the window, outside any input event.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(field.windowHasFieldEditor, "the field editor is ready before any focus")
+        XCTAssertTrue(window.firstResponder === responderBefore, "preparing takes no focus")
+        XCTAssertFalse(field.isFocused)
+        let prepared = window.fieldEditor(false, for: field.textField)
+        XCTAssertTrue(window.makeFirstResponder(field.textField))
+        XCTAssertTrue(window.firstResponder === prepared, "the first focus uses the prepared editor; it builds none")
+        XCTAssertTrue(window.fieldEditor(false, for: field.textField) === prepared)
+        XCTAssertFalse(field.prepareFieldEditor(), "a focused field (or a window with an editor) prepares nothing")
+    }
+
+    func testOneFieldEditorServesEveryFieldInTheWindow() {
+        let first = makeField()
+        let window = host(first)
+        defer { window.close() }
+        let second = makeField()
+        second.frame = NSRect(x: 20, y: 120, width: 240, height: APSKFloatingLabelField.totalHeight)
+        window.contentView?.addSubview(second)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(second.windowHasFieldEditor)
+        XCTAssertFalse(second.prepareFieldEditor(), "the window's editor already exists")
+    }
+
     func testTheCEntryPointsDriveAndReadTheField() throws {
         let values = APSKFloatingLabelTiming.tokens.values
         let pointer = values.withUnsafeBufferPointer { buffer in
