@@ -31,10 +31,10 @@ module FloatingLabelFieldWebSpec
   # is exactly *list_of_selectors* (one selector per line).
   def self.rule(*list_of_selectors : String, within css : String = section) : String
     selector_text = list_of_selectors.join(", ")
-    pattern = list_of_selectors.map { |selector| Regex.escape(selector) }.join(",\s*")
+    pattern = list_of_selectors.map { |selector| Regex.escape(selector) }.join(",\\s*")
     # The list starts a rule: after a closing brace, an opening one (the
     # media block) or a comment's end.
-    head = css.index(Regex.new("[}{/]\s*#{pattern}\s*\{")) || raise "no rule for #{selector_text}"
+    head = css.index(Regex.new("[}{/]\\s*#{pattern}\\s*\\{")) || raise "no rule for #{selector_text}"
     body_start = css.index("{", head) || raise "no body for #{selector_text}"
     body_end = css.index("}", body_start) || raise "unclosed rule for #{selector_text}"
     css[body_start + 1...body_end]
@@ -57,7 +57,7 @@ describe "UI::TextFieldStyle::FloatingLabel on the web" do
     field.id = "email"
     html = FloatingLabelFieldWebSpec.render(field)
     html.should contain(%(<div data-component="text-field" data-ap-text-field-style="floating-label" id="email">))
-    html.should contain(%(<div data-ap-field-box="">))
+    html.should contain(%(<div data-ap-field-box="" style="font-size: 17.0px">))
     html.should contain(%(<input id="email-input" type="text" placeholder=" " data-ap-error-for="email-input-message"))
     html.should contain(%(<label for="email-input">Email</label>))
     html.should contain(%(<p id="email-input-message" class="ap-control-message" role="alert" hidden="hidden"></p>))

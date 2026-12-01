@@ -348,7 +348,7 @@ module UI
           el.set_attribute("inputmode", "url")
         end
 
-        el.set_attribute("disabled", "disabled") if view.disabled
+        el.set_attribute("disabled", "disabled") if view.disabled?
       end
 
       def visit(view : UI::ScrollView)

@@ -4,7 +4,7 @@
 
 - **C6c row 11: floating label field.** `UI::TextFieldStyle` (`Automatic`,
   `FloatingLabel`) and `TextField#style`, plus `TextField#error_message`
-  and `TextField#disabled`. The floating label field is an inset box whose
+  and `TextField#disabled?`. The floating label field is an inset box whose
   label floats up and scales to 75 % on focus while a 2-point accent
   underline grows from the center; focus in on `ease-out` over
   `duration-fast`, focus out on `ease-standard` over `duration-instant`,

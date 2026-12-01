@@ -49,7 +49,7 @@
       name = view.accessibility_label || ""
       ptr = LibSwiftKitFloatingLabelField.apsk_make_appkit_floating_label_field(
         view.placeholder.to_unsafe, view.text.to_unsafe, error_pointer,
-        view.secure_entry ? 1 : 0, view.disabled ? 1 : 0, action_token,
+        view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0, action_token,
         timings.to_unsafe, name.to_unsafe,
       )
       handle = ObjC.owned(ptr, label: "NSView[FloatingLabelField]")

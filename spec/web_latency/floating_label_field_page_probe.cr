@@ -50,7 +50,7 @@ module WebLatencyProbe
       fast = motion_token_ms("--ap-motion-duration-fast")
       instant = motion_token_ms("--ap-motion-duration-instant")
       checks = {
-        "label_floats_and_underline_grows_on_focus" => true,
+        "label_floats_and_underline_grows_on_focus"   => true,
         "label_returns_and_underline_shrinks_on_blur" => true,
       }
       errors = [] of Float64

@@ -70,7 +70,7 @@ module UI
 
     # Whether the field refuses input. A disabled field draws at half
     # opacity.
-    property disabled : Bool = false
+    property? disabled : Bool = false
 
     # Callback invoked when the text value changes.
     # Receives the new text string.
