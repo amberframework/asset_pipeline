@@ -50,13 +50,15 @@
 #                                      their p95 length (0 when there are none);
 #                                      process pauses are left out
 #   process_pause_count                passes over 16 ms in which the display
-#                                      link's own thread stopped too (ticks
-#                                      missing for 80% of the pass and over two
-#                                      frames) with under 1 ms of the app's own
-#                                      work: the Mac paused the whole process,
-#                                      as during a burst of process launches.
-#                                      In 3002 recorded row runs on m4-mini-01
-#                                      (2026-11-29 to 12-01), 42 had one and
+#                                      link's own thread stopped too: no tick
+#                                      for more than two refresh intervals
+#                                      inside the pass, at most 16 ms of the
+#                                      pass with ticks, and under 1 ms of the
+#                                      app's own work. The process, or the
+#                                      display it draws to, stopped, as during
+#                                      a burst of process launches. In 2875
+#                                      row runs on m4-mini-01 since #48
+#                                      (2026-11-29 to 12-01), 31 had one and
 #                                      one had four, so at most 1 per row
 #   collection_pause_p95_ms            p95 garbage-collection pause; Boehm stops
 #                                      the world, so this is a main-thread pause

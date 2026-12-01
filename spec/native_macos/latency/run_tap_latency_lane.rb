@@ -459,6 +459,8 @@ end
       taps = summary["taps"]
       stall = summary["stall_ms"]
       stall_text = stall.empty? ? "0" : "#{summary["stall_count"]}; #{triple(stall)}"
+      pauses = summary.fetch("process_pause_count", 0)
+      stall_text += " (+#{pauses} process pause#{pauses == 1 ? "" : "s"}: #{summary["process_pause_ms"].join(", ")} ms)" if pauses > 0
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
       cells = [

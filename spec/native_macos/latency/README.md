@@ -178,21 +178,28 @@ row, which the settle wait does not change.
 ### Process pauses
 
 Most of those single long passes are not the app's main thread at work: the
-whole process stops. The display link runs on its own thread, and in 11 of
-14 such passes of 35 to 120 ms its ticks stopped for as long as the pass. At
-the stall that refused `toggle_failure`'s pardon at #68 (87.8 ms, ticks
-missing for 88.9 ms, no app work in it), the Mac's system log shows dasd and
-launchd starting eight `contactsd` processes at once: 2432 log lines in
-300 ms, against 8 to 238 in quiet windows of the same half hour
-(investigations/toggle_failure.md on m4-mini-01). The analysis keeps such a
-pass apart: a pass over 16 ms is a process pause when the display link's
-ticks were missing for at least 80% of it and for more than two frames, and
-the app did under 1 ms of its own work in it (collection, render, action).
-`stall_count` and `stall_p95_ms` count main-thread stalls only;
-`process_pause_count` counts the pauses, gated at 1 per row. In 3002 row
-runs recorded on m4-mini-01 (2026-11-29 to 12-01), 42 had one pause and one
-had four. `stalls.json` lists every long pass with its `tick_gap_ms` and
-`process_pause`.
+process, or the display it draws to, stops. The display link runs on its
+own thread (since #48), and through ordinary main-thread passes of 17 to
+31 ms it keeps ticking every 16.7 ms. In 9 of 14 single passes of 35 to
+120 ms its ticks stopped for the whole pass, and in 2 more for 82 to 94% of
+it. At the stall that refused `toggle_failure`'s pardon at #68 (87.8 ms,
+ticks missing for 88.9 ms, no app work in it), the Mac's system log shows
+dasd and launchd starting eight `contactsd` processes at once: 2432 log
+lines in 300 ms, against 8 to 238 in quiet windows of the same half hour
+(investigations/toggle_failure.md on m4-mini-01).
+
+The analysis keeps such a pass apart. A pass over 16 ms is a process pause
+when, inside the pass, the display link's ticks stopped for more than two
+refresh intervals (the row's median tick interval), the part of the pass
+in which they still ticked is 16 ms or less, and the app did under 1 ms of
+its own work in it (collection, render, action). So a pause hides at most
+one frame of main-thread time. `stall_count` and `stall_p95_ms` count
+main-thread stalls only; `process_pause_count` counts the pauses, gated at
+1 per row, and the measurements table lists them beside the stalls. In 2875
+row runs recorded on m4-mini-01 since #48 (2026-11-29 to 12-01), 31 had one
+pause and one had four. `stalls.json` lists every long pass with its
+`tick_gap_ms` and `process_pause`. The effect rows' frame-cost check
+(`effect_frames_over_16ms`) still counts a pause as a frame over 16 ms.
 
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
