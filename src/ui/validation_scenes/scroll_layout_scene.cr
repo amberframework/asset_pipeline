@@ -137,9 +137,11 @@ module UI
         column
       end
 
-      # Twelve tiles whose colors cycle through six hues (CSS `mod()`), with
-      # padding grown with the window and snapped to 2 px (CSS `round()`).
+      # Twelve tiles in two rows of six, whose colors cycle through six hues
+      # (CSS `mod()`), with padding grown with the window and snapped to 2 px
+      # (CSS `round()`), here for a 1280 pt window.
       def css_math : View
+        rows = VStack.new(spacing: 8.0, alignment: Alignment::Leading)
         row = HStack.new(spacing: 8.0, alignment: Alignment::Center)
         padding = DesignTokens::Tokens.default.fluid_spacing.lg.points(1280.0, DesignTokens::Tokens.default.fluid_spacing.snap_rem)
         12.times do |index|
@@ -154,8 +156,12 @@ module UI
           tile << number.as(View)
           tile.test_id = "math-tile-#{index + 1}"
           row << tile.as(View)
+          if LayoutMath.cycle_index(index, HUE_COUNT) == HUE_COUNT - 1
+            rows << row.as(View)
+            row = HStack.new(spacing: 8.0, alignment: Alignment::Center)
+          end
         end
-        row
+        rows
       end
 
       # A sideways carousel that snaps each panel 10 pt in from the leading
@@ -187,7 +193,10 @@ module UI
       end
 
       private def panel(word : String, index : Int32, width : Float64, height : Float64) : View
-        page = ZStack.new(alignment: Alignment::Center)
+        # A stack with a spacer either side centers the word on every
+        # platform.
+        page = VStack.new(spacing: 0.0, alignment: Alignment::Center)
+        page << Spacer.new.as(View)
         page.minimum_width = width
         page.maximum_width = width
         page.minimum_height = height
@@ -198,6 +207,7 @@ module UI
         title.text_color = Color.new(r: 1.0, g: 1.0, b: 1.0)
         title.text_color_role = nil
         page << title.as(View)
+        page << Spacer.new.as(View)
         page
       end
     end
