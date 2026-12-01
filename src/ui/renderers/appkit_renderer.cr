@@ -1628,6 +1628,10 @@
       # Visit: SegmentedControl -> SwiftUI Picker(.segmented).
       # -----------------------------------------------------------------
       def visit(view : UI::SegmentedControl)
+        unless view.style.automatic?
+          visit_drawn_segmented_control(view)
+          return
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_segmented_control_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1651,6 +1655,68 @@
         handle = ObjC.owned(ptr, label: "NSHostingView[SegmentedControl]")
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
+        push_native(native)
+      end
+
+      # The connected and gliding segmented controls (BUILD_PLAN C6b, survey
+      # rows 17 and 55): an AppKit view drawn with layers, whose shape morph
+      # and indicator glide run on Core Animation's render server.
+      private def visit_drawn_segmented_control(view : UI::SegmentedControl) : Nil
+        action_token = 0_u64
+        if change_handler = view.on_change
+          action_token = UI::CallbackRegistry.register_action_with_value do |value|
+            change_handler.call(value.to_i32)
+          end
+        end
+        list_of_segments = view.segments
+        segments_buffer = Pointer(UInt8*).malloc({list_of_segments.size, 1}.max.to_u64)
+        list_of_segments.each_with_index { |segment, index| segments_buffer[index] = segment.to_unsafe }
+        style_code = view.style.connected? ? 1 : 2
+        name = view.accessibility_label || ""
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_segmented_control(
+          segments_buffer, list_of_segments.size.to_i32, view.selected_index.to_i32, style_code,
+          action_token, name.to_unsafe,
+        )
+        handle = ObjC.owned(ptr, label: "NSView[SegmentedControl]")
+        native = NativeView.new(handle)
+        native.track_callback_id(action_token) unless action_token == 0_u64
+        apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      # -----------------------------------------------------------------
+      # Visit: SplitButton -> an AppKit view drawn with layers, with a native
+      # NSMenu (BUILD_PLAN C6b, survey row 16).
+      # -----------------------------------------------------------------
+      def visit(view : UI::SplitButton)
+        list_of_callback_ids = [] of UInt64
+        primary_token = 0_u64
+        if tap_handler = view.on_tap
+          primary_token = UI::CallbackRegistry.register_action(&tap_handler)
+          list_of_callback_ids << primary_token
+        end
+        list_of_items = view.list_of_items
+        labels_buffer = Pointer(UInt8*).malloc({list_of_items.size, 1}.max.to_u64)
+        tokens_buffer = Pointer(UInt64).malloc({list_of_items.size, 1}.max.to_u64)
+        list_of_items.each_with_index do |item, index|
+          labels_buffer[index] = item.label.to_unsafe
+          token = 0_u64
+          if item_action = item.action
+            token = UI::CallbackRegistry.register_action(&item_action)
+            list_of_callback_ids << token
+          end
+          tokens_buffer[index] = token
+        end
+        split_label = view.label
+        name = view.accessibility_label || ""
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_split_button(
+          split_label.to_unsafe, labels_buffer, list_of_items.size.to_i32, tokens_buffer,
+          primary_token, name.to_unsafe,
+        )
+        handle = ObjC.owned(ptr, label: "NSView[SplitButton]")
+        native = NativeView.new(handle)
+        list_of_callback_ids.each { |id| native.track_callback_id(id) }
+        apply_common_properties(ptr, view)
         push_native(native)
       end
 
