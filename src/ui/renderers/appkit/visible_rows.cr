@@ -23,7 +23,9 @@
       fun ap_row_list_take_row(list : Void*, slot : Void*) : Void
       fun ap_row_list_drop_row(list : Void*, slot : Void*, row : Void*) : Void
       fun ap_row_list_order_rows(list : Void*) : Void
-      fun ap_row_list_measure_and_place(list : Void*) : Void
+      fun ap_row_list_note_patched_rows(list : Void*) : Void
+      fun ap_row_list_measure_waiting_rows(list : Void*, budget_ms : Float64) : LibC::Long
+      fun ap_row_list_rows_waiting_to_be_measured(list : Void*) : LibC::Long
       fun ap_row_list_place_rows(list : Void*) : Void
       fun ap_row_list_rows_in_view(list : Void*, scroll_view : Void*, margin : Float64, ahead : Float64,
                                    first : Int32*, last : Int32*, ahead_first : Int32*, ahead_last : Int32*) : Void
@@ -215,8 +217,10 @@
         @list_of_views = list_of_views
         @list_of_mounted = list_of_mounted
         # A patch that changed what a mounted row holds may change its
-        # height: only those rows are measured again.
-        LibVisibleRows.ap_row_list_measure_and_place(@list.handle.ptr!)
+        # height: those rows are measured again in idle time, so the tap
+        # does not wait for it.
+        LibVisibleRows.ap_row_list_note_patched_rows(@list.handle.ptr!)
+        request_idle_work if rows_wait_to_be_measured?
         return unless rows_changed
         # Rows came or went: fill the visible rect once the list has them.
         UI::MainQueue.post { show_rows_in_view }
@@ -339,6 +343,9 @@
       def do_idle_work : Nil
         return if @stopped || @showing_rows
         started = monotonic_ms
+        # Rows a patch changed are measured first (their height may have
+        # changed), within the same budget.
+        LibVisibleRows.ap_row_list_measure_waiting_rows(@list.handle.ptr!, IDLE_BUDGET_MS)
         loop do
           break unless do_one_idle_step
           break if monotonic_ms - started >= IDLE_BUDGET_MS
@@ -398,9 +405,14 @@
       end
 
       # Whether rows are left to mount ahead of the scroll or to take out,
-      # or spare row views to make.
+      # or spare row views to make, or rows to measure again.
       def idle_work_left? : Bool
-        !nearest_wanted_unmounted_row.nil? || !first_row_to_take_out.nil? || !next_row_for_the_spare_pool.nil?
+        rows_wait_to_be_measured? || !nearest_wanted_unmounted_row.nil? || !first_row_to_take_out.nil? || !next_row_for_the_spare_pool.nil?
+      end
+
+      # Whether rows a patch changed wait to be measured again.
+      private def rows_wait_to_be_measured? : Bool
+        LibVisibleRows.ap_row_list_rows_waiting_to_be_measured(@list.handle.ptr!) > 0
       end
 
       # A row past the kept ones, on the side the list scrolls toward (else

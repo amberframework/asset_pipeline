@@ -74,6 +74,11 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     NSMapTable<NSView *, NSView *> *_slotByRow;
     // slot -> the width its row asks for (unbounded), as an NSNumber.
     NSMapTable<NSView *, NSNumber *> *_naturalWidthBySlot;
+    // row -> its last measured size (width it asks for, height), as an
+    // NSValue: a row shown again in another slot takes it at once.
+    NSMapTable<NSView *, NSValue *> *_measuredSizeByRow;
+    // Rows a patch changed, measured again in idle time (not in the tap).
+    NSMutableArray<NSView *> *_rowsToMeasure;
     NSEdgeInsets _padding;
     CGFloat _spacing;
     // 0 leading (and fill), 1 center, 2 trailing: where a row narrower than
@@ -94,6 +99,8 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         _rowBySlot = [[NSMapTable strongToStrongObjectsMapTable] retain];
         _slotByRow = [[NSMapTable strongToStrongObjectsMapTable] retain];
         _naturalWidthBySlot = [[NSMapTable strongToStrongObjectsMapTable] retain];
+        _measuredSizeByRow = [[NSMapTable strongToStrongObjectsMapTable] retain];
+        _rowsToMeasure = [[NSMutableArray alloc] init];
         _padding = padding;
         _spacing = spacing;
         _alignment = alignment;
@@ -107,6 +114,8 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [_rowBySlot release];
     [_slotByRow release];
     [_naturalWidthBySlot release];
+    [_measuredSizeByRow release];
+    [_rowsToMeasure release];
     [super dealloc];
 }
 
@@ -156,7 +165,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         NSView *row = [_rowBySlot objectForKey:slot];
         if (!row) continue;
         CGFloat natural = [self naturalWidthOfSlot:slot];
-        if (natural > width || (old_width > 0 && natural > old_width)) [self measureRow:row inSlot:slot];
+        if (natural >= width - 0.5 || (old_width > 0 && natural >= old_width - 0.5)) [self measureRow:row inSlot:slot laidOutFirst:YES];
     }
 }
 
@@ -223,21 +232,36 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     NSView *row = [self unpinSlot:slot];
     if (row) [row removeFromSuperview];
     [_naturalWidthBySlot removeObjectForKey:slot];
+    if (row) [self forgetRow:row];
     NSUInteger current = [_slots indexOfObjectIdenticalTo:slot];
     if (current != NSNotFound) [_slots removeObjectAtIndex:current];
     _needsPlacement = YES;
 }
 
-// Measures *row* for *slot*: its unbounded width, and its height at the
-// width it gets (its own, or the list's when that is narrower, where a
-// wrapping label wraps: the row is laid out at that width first, then
-// measured with its width held, so the label reports its wrapped height).
-- (void)measureRow:(NSView *)row inSlot:(NSView *)slot {
+// Measures *row* for *slot* as a vertical NSStackView sizes its arranged
+// views: the row is pulled toward the list's width at the stack's own
+// priority (249.99998, below a view's hugging), so a row with a spacer
+// spans the list and a plain row keeps its own width, never wider than the
+// list. Its height is measured at that width: a row that reaches the list's
+// width (where a wrapping label wraps), or *laid_out_first*, is laid out at
+// the width first and measured with it held, so the label reports the
+// height it has at that width.
+- (void)measureRow:(NSView *)row inSlot:(NSView *)slot laidOutFirst:(BOOL)laid_out_first {
+    CGFloat available = [self availableWidth];
+    // Its own size first (a plain row's height); then, when it is narrower
+    // than the list, its width with the stack's pull toward the list's width
+    // (a row with a spacer spans the list).
     NSSize natural = row.fittingSize;
-    [_naturalWidthBySlot setObject:@(natural.width) forKey:slot];
-    CGFloat width = [self availableWidth];
+    if (available > 0 && natural.width < available) {
+        NSLayoutConstraint *pull = [row.widthAnchor constraintEqualToConstant:available];
+        pull.priority = 249.99998;
+        pull.active = YES;
+        natural.width = row.fittingSize.width;
+        pull.active = NO;
+    }
+    CGFloat width = available > 0 ? MIN(natural.width, available) : natural.width;
     CGFloat height = natural.height;
-    if (width > 0 && natural.width > width) {
+    if (available > 0 && width > 0 && (laid_out_first || width >= available - 0.5)) {
         if (row.frame.size.width != width) [row setFrameSize:NSMakeSize(width, MAX(row.frame.size.height, 1))];
         [row layoutSubtreeIfNeeded];
         NSLayoutConstraint *held_width = [row.widthAnchor constraintEqualToConstant:width];
@@ -245,8 +269,36 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         height = row.fittingSize.height;
         held_width.active = NO;
     }
+    [_naturalWidthBySlot setObject:@(natural.width) forKey:slot];
+    [_measuredSizeByRow setObject:[NSValue valueWithSize:NSMakeSize(natural.width, height)] forKey:row];
     [self setHeight:height ofSlot:slot];
     _needsPlacement = YES;
+}
+
+// Drops what the list knows of *row* (it left the list).
+- (void)forgetRow:(NSView *)row {
+    [_measuredSizeByRow removeObjectForKey:row];
+    [_rowsToMeasure removeObjectIdenticalTo:row];
+}
+
+// Asks for *row* to be measured again in idle time.
+- (void)measureLater:(NSView *)row {
+    if ([_rowsToMeasure indexOfObjectIdenticalTo:row] == NSNotFound) [_rowsToMeasure addObject:row];
+}
+
+// Measures the rows waiting for it, until *budget_ms* of main-thread time
+// is spent (at least one), then places the rows. Returns how many wait.
+- (NSUInteger)measureWaitingRowsWithin:(double)budget_ms {
+    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
+    while (_rowsToMeasure.count > 0) {
+        NSView *row = [[_rowsToMeasure.firstObject retain] autorelease];
+        [_rowsToMeasure removeObjectAtIndex:0];
+        NSView *slot = [_slotByRow objectForKey:row];
+        if (slot && !row.hidden) [self measureRow:row inSlot:slot laidOutFirst:NO];
+        if ((CFAbsoluteTimeGetCurrent() - started) * 1000.0 >= budget_ms) break;
+    }
+    [self placeRows];
+    return _rowsToMeasure.count;
 }
 
 - (void)setHeight:(CGFloat)height ofSlot:(NSView *)slot {
@@ -278,7 +330,18 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [_rowBySlot setObject:row forKey:slot];
     [_slotByRow setObject:slot forKey:row];
     if (row.superview != self) [self addSubview:row];
-    [self measureRow:row inSlot:slot];
+    // A row shown before takes its last measured size at once; one a
+    // patch changed since is measured again in idle time. A new row is
+    // measured now.
+    NSValue *measured = [_measuredSizeByRow objectForKey:row];
+    if (measured) {
+        [_naturalWidthBySlot setObject:@(measured.sizeValue.width) forKey:slot];
+        [self setHeight:measured.sizeValue.height ofSlot:slot];
+        if (ap_view_tree_asks_for_layout(row)) [self measureLater:row];
+    } else {
+        [self measureRow:row inSlot:slot laidOutFirst:NO];
+    }
+    _needsPlacement = YES;
     [self placeRows];
     // A row already at the slot's frame (placeRows skips it) still needs it
     // when it came from another slot of the same height.
@@ -286,15 +349,19 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     row.hidden = NO;
 }
 
-// Measures again the shown rows that ask for layout (a patch changed what
-// they hold); a row whose height changed resizes its slot.
-- (void)measureRowsAskingForLayout {
+// Notes the shown rows that ask for layout (a patch changed what they
+// hold): they are measured again in idle time, so the tap does not wait
+// for it; a row whose height changed then resizes its slot.
+- (void)noteRowsAskingForLayout {
     for (NSView *slot in _slots) {
         NSView *row = [_rowBySlot objectForKey:slot];
         if (!row || row.hidden) continue;
-        if (!ap_view_tree_asks_for_layout(row)) continue;
-        [self measureRow:row inSlot:slot];
+        if (ap_view_tree_asks_for_layout(row)) [self measureLater:row];
     }
+}
+
+- (NSUInteger)rowsWaitingToBeMeasured {
+    return _rowsToMeasure.count;
 }
 
 // Puts the subviews in the rows' order (the accessibility order): each row
@@ -370,8 +437,12 @@ void ap_row_list_hide_row(void *list_view, void *slot_view) {
 // Takes the row in *slot* out of the view tree; the empty slot keeps the
 // row's height.
 void ap_row_list_take_row(void *list_view, void *slot_view) {
-    NSView *row = [(APRowListView *)list_view unpinSlot:(NSView *)slot_view];
-    if (row) [row removeFromSuperview];
+    APRowListView *list = (APRowListView *)list_view;
+    NSView *row = [list unpinSlot:(NSView *)slot_view];
+    if (row) {
+        [list forgetRow:row];
+        [row removeFromSuperview];
+    }
 }
 
 // Takes *row* (a spare row view, in *slot* or in no slot) out of the view
@@ -381,6 +452,7 @@ void ap_row_list_drop_row(void *list_view, void *slot_view, void *row_view) {
     NSView *slot = (NSView *)slot_view;
     NSView *row = (NSView *)row_view;
     if (slot && [list rowInSlot:slot] == row) [list unpinSlot:slot];
+    [list forgetRow:row];
     [row removeFromSuperview];
 }
 
@@ -388,11 +460,21 @@ void ap_row_list_order_rows(void *list_view) {
     [(APRowListView *)list_view orderRows];
 }
 
-// Measures the shown rows a patch changed, then places the rows.
-void ap_row_list_measure_and_place(void *list_view) {
+// Notes the shown rows a patch changed, to be measured in idle time
+// (`ap_row_list_measure_waiting_rows`), then places the rows.
+void ap_row_list_note_patched_rows(void *list_view) {
     APRowListView *list = (APRowListView *)list_view;
-    [list measureRowsAskingForLayout];
+    [list noteRowsAskingForLayout];
     [list placeRows];
+}
+
+// Measures rows waiting for it within *budget_ms*; returns how many wait.
+long ap_row_list_measure_waiting_rows(void *list_view, double budget_ms) {
+    return (long)[(APRowListView *)list_view measureWaitingRowsWithin:budget_ms];
+}
+
+long ap_row_list_rows_waiting_to_be_measured(void *list_view) {
+    return (long)[(APRowListView *)list_view rowsWaitingToBeMeasured];
 }
 
 void ap_row_list_place_rows(void *list_view) {
