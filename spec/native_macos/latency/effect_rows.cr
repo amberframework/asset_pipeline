@@ -118,9 +118,11 @@ end
 # Scroll and grid layout (BUILD_PLAN C7).
 #
 # Row 25: a small scroll view with a collapsing header in every row; each
-# tap scrolls the first mounted one 40 pt (down past the collapse range,
-# then back), so the header's per-frame main-thread write (height, title
-# scale, tint) is measured on the 40-row and 120-row screens.
+# tap starts a 250 ms animated scroll of the first mounted one by 40 pt
+# (half its 80 pt collapse distance: 0, 40, 80, 40, 0, ...), so every tap
+# changes the header and its per-frame main-thread write (height, title
+# scale, tint) runs on most frames of the 30 s loop, on the 40-row and
+# 120-row screens.
 TapLatencyProbe::EffectRows.add_view 25, "collapsing_header", motion: :loop, lists: true,
   drive: ->(view : Void*, tap_number : Int32) { LibSwiftKitScrollLayoutAppKit.apsk_collapsing_header_drive(view, tap_number) } do
   TapLatencyProbe::ScrollLayoutRowViews.collapsing_header
@@ -139,8 +141,9 @@ end
 # Row 03: a small masonry grid, placed once at mount.
 TapLatencyProbe::EffectRows.add_view 3, "masonry", motion: :static, lists: true { TapLatencyProbe::ScrollLayoutRowViews.masonry }
 # The plan's C7 done-test: the 120-row screen with visible rows on, scrolled
-# through the 30 s loop. Each tap scrolls the probe screen's own list 48 pt
-# (to the end, then back), so visible-row mounting runs while the stall and
+# through the 30 s loop. Each tap starts a 250 ms animated scroll of the
+# probe screen's own list by 48 pt (to the end, then back), so visible-row
+# mounting runs on the frames of the scroll while the stall and
 # per-frame gates read the screen. The added view is a 1 pt spacer, so the
 # row measures the scrolling itself against `press_120`.
 TapLatencyProbe::EffectRows.add_view 0, "visible_rows_scroll", motion: :loop, lists: true,
@@ -160,7 +163,7 @@ module TapLatencyProbe
       scroller = UI::ScrollView.new(list)
       scroller.frame_width = 160.0
       scroller.frame_height = 160.0
-      scroller.collapsing_header = UI::CollapsingHeader.new("Inbox", expanded_height: 96.0, collapsed_height: 40.0,
+      scroller.collapsing_header = UI::CollapsingHeader.new("Inbox", expanded_height: 120.0, collapsed_height: 40.0,
         expanded_title_size: 22.0, collapsed_title_size: 15.0)
       scroller
     end

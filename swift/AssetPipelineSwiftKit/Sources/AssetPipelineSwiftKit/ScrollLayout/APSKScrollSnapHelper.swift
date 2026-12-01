@@ -120,7 +120,9 @@ public final class APSKScrollSnapHelper: NSObject {
         let spring = AssetPipelineMotion.springSnappy.makeAnimation(keyPath: "position")
         spring.isAdditive = true
         let flips = scrollView.contentView.isFlipped
-        let displacement = isHorizontal ? CGPoint(x: distance, y: 0)
+        // Right to left, a larger offset moves the content toward the right.
+        let sideways = APSKScrollGeometry.isRightToLeft(scrollView, isHorizontal: isHorizontal) ? -distance : distance
+        let displacement = isHorizontal ? CGPoint(x: sideways, y: 0)
                                         : CGPoint(x: 0, y: flips ? distance : -distance)
         spring.fromValue = NSValue(point: displacement)
         spring.toValue = NSValue(point: .zero)
@@ -207,16 +209,21 @@ public func apskScrollEnclosingStep(_ view: UnsafeMutableRawPointer, _ tapNumber
     let range = max(APSKScrollGeometry.contentLength(of: scrollView, isHorizontal: false)
         - APSKScrollGeometry.viewportLength(of: scrollView, isHorizontal: false), 0)
     let stepsEachWay = max(Int(range / step), 1)
-    let target = Double(APSKScrollDrive.pingPong(Int(tapNumber), stepsEachWay: stepsEachWay)) * step
+    let target = min(Double(APSKScrollDrive.pingPong(Int(tapNumber), stepsEachWay: stepsEachWay)) * step, range)
     let before = APSKScrollGeometry.offset(of: scrollView, isHorizontal: false)
-    APSKScrollGeometry.scroll(scrollView, to: min(target, range), isHorizontal: false)
-    let after = APSKScrollGeometry.offset(of: scrollView, isHorizontal: false)
-    return APSKDriveStatus.of(changed: abs(after - before) >= 0.5).rawValue
+    // Animated as a person's scroll is, so visible-row mounting runs on the
+    // frames of the scroll, not in one jump.
+    APSKScrollGeometry.animateScroll(scrollView, to: target, isHorizontal: false, duration: APSKScrollDrive.scrollDuration)
+    return APSKDriveStatus.of(changed: abs(target - before) >= 0.5).rawValue
 }
 #endif
 
 /// Tap-number patterns for the lane's scroll drives.
 public enum APSKScrollDrive {
+    /// How long each driven scroll animates: about a trackpad flick's
+    /// settle, so the observers run on most frames of the lane's 300 ms taps.
+    public static let scrollDuration: TimeInterval = 0.25
+
     /// 0, 1, ..., n, n-1, ..., 1, 0, 1, ...: tap *tapNumber* of a walk that
     /// goes *stepsEachWay* steps out and back.
     public static func pingPong(_ tapNumber: Int, stepsEachWay: Int) -> Int {

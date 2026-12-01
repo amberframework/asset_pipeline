@@ -6,7 +6,9 @@
 import XCTest
 import SwiftUI
 @testable import AssetPipelineSwiftKit
-#if canImport(AppKit) && !canImport(UIKit)
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
 import AppKit
 #endif
 
@@ -190,6 +192,143 @@ final class ScrollLayoutAppKitTests: XCTestCase {
         XCTAssertTrue(header.apply(scrollOffset: 200))
         XCTAssertFalse(header.apply(scrollOffset: 300))
         XCTAssertEqual(header.writeCount, 1)
+    }
+
+    /// A sideways scroll view of five 100 pt panels in a 200 pt viewport,
+    /// laid out right to left.
+    private func makeRightToLeftCarousel() -> NSScrollView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 0
+        stack.userInterfaceLayoutDirection = .rightToLeft
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        for _ in 0..<5 {
+            let panel = NSView()
+            panel.translatesAutoresizingMaskIntoConstraints = false
+            panel.widthAnchor.constraint(equalToConstant: 100).isActive = true
+            panel.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            stack.addArrangedSubview(panel)
+        }
+        let scrollView = NSScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        scrollView.userInterfaceLayoutDirection = .rightToLeft
+        scrollView.hasHorizontalScroller = true
+        scrollView.documentView = stack
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+        ])
+        scrollView.layoutSubtreeIfNeeded()
+        return scrollView
+    }
+
+    func testARightToLeftCarouselSnapsFromItsRightEdgeWithThePaddingOnTheRight() {
+        let scrollView = makeRightToLeftCarousel()
+        XCTAssertEqual(APSKScrollGeometry.contentLength(of: scrollView, isHorizontal: true), 500, accuracy: 0.5)
+        APSKScrollSnapHelper.attach(to: scrollView, snap: .mandatory, align: .start, leadingPadding: 10,
+                                    trailingPadding: 0, isHorizontal: true)
+        let pointer = Unmanaged.passUnretained(scrollView).toOpaque()
+        _ = apskScrollViewLiveScrollTo(pointer, 170, 1)
+        // 190 pt in from the right edge: the second panel's right edge sits
+        // 10 pt in from the viewport's right edge.
+        XCTAssertEqual(apskScrollViewOffset(pointer, 1), 190, accuracy: 0.5)
+        XCTAssertEqual(Double(scrollView.contentView.bounds.origin.x), 500 - 200 - 190, accuracy: 0.5)
+        let edges = APSKScrollGeometry.childEdges(of: scrollView, isHorizontal: true).map(\.leading).sorted()
+        XCTAssertEqual(edges, [0, 100, 200, 300, 400])
+    }
+
+    func testTheHeaderTitleSitsAtTheTrailingBottomCornerRightToLeft() throws {
+        let header = APSKCollapsingHeaderView(title: "Inbox", rule: try APSKCollapsingHeaderRule())
+        header.userInterfaceLayoutDirection = .rightToLeft
+        header.frame = CGRect(x: 0, y: 0, width: 300, height: 152)
+        header.layout()
+        XCTAssertEqual(header.titleLayer.anchorPoint, CGPoint(x: 1, y: 0))
+        XCTAssertEqual(header.titleLayer.position.x, 284, accuracy: 0.001)
+        header.userInterfaceLayoutDirection = .leftToRight
+        header.layout()
+        XCTAssertEqual(header.titleLayer.anchorPoint, CGPoint(x: 0, y: 0))
+        XCTAssertEqual(header.titleLayer.position.x, 16, accuracy: 0.001)
+    }
+
+    func testTheHeaderDriveChangesTheHeaderOnEveryTap() throws {
+        let scrollView = makeScrollView(count: 20, rowHeight: 40, viewport: CGSize(width: 300, height: 300))
+        let title = strdup("Inbox")
+        defer { free(title) }
+        let container = try XCTUnwrap(apskMakeCollapsingHeaderContainer(Unmanaged.passRetained(scrollView).toOpaque(),
+                                                                        title!, 152, 64, 32, 22))
+        defer { Unmanaged<NSView>.fromOpaque(container).release() }
+        for tap in 1...8 {
+            XCTAssertEqual(apskCollapsingHeaderDrive(container, Int32(tap)), APSKDriveStatus.drove.rawValue, "tap \(tap)")
+            // Land the animated scroll at once, as its last frame would.
+            let header = try XCTUnwrap(APSKCollapsingHeaderContainer.header(in: Unmanaged<NSView>.fromOpaque(container).takeUnretainedValue()))
+            _ = apskScrollViewScrollTo(container, Double(APSKScrollDrive.pingPong(tap, stepsEachWay: 2)) * 44, 0)
+            XCTAssertEqual(header.progress, Double(APSKScrollDrive.pingPong(tap, stepsEachWay: 2)) * 0.5, accuracy: 0.001)
+        }
+    }
+}
+#endif
+
+#if canImport(UIKit)
+/// The UIKit half: the snap target set in scrollViewWillEndDragging, the
+/// header container driven from scrollViewDidScroll, and a delegate the
+/// scroll view already had kept in the chain.
+@MainActor
+final class ScrollLayoutUIKitTests: XCTestCase {
+    private final class RecordingDelegate: NSObject, UIScrollViewDelegate {
+        var didScrollCount = 0
+        var didEndDeceleratingCount = 0
+        func scrollViewDidScroll(_ scrollView: UIScrollView) { didScrollCount += 1 }
+        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { didEndDeceleratingCount += 1 }
+    }
+
+    private func makeScrollView(count: Int, rowHeight: CGFloat) -> UIScrollView {
+        let scrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let stack = UIStackView()
+        stack.axis = .vertical
+        for _ in 0..<count {
+            let row = UIView()
+            row.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
+            stack.addArrangedSubview(row)
+        }
+        stack.frame = CGRect(x: 0, y: 0, width: 200, height: CGFloat(count) * rowHeight)
+        stack.layoutIfNeeded()
+        scrollView.addSubview(stack)
+        scrollView.contentSize = stack.frame.size
+        return scrollView
+    }
+
+    func testTheSnapSetsThePaddedTargetWhenDraggingEnds() {
+        let scrollView = makeScrollView(count: 6, rowHeight: 100)
+        APSKScrollSnapHelper.attach(to: scrollView, snap: .mandatory, align: .start, leadingPadding: 10,
+                                    trailingPadding: 0, isHorizontal: false)
+        var target = CGPoint(x: 0, y: 170)
+        scrollView.delegate?.scrollViewWillEndDragging?(scrollView, withVelocity: .zero, targetContentOffset: &target)
+        XCTAssertEqual(target.y, 190, accuracy: 0.5)
+    }
+
+    func testTheHeaderContainerFollowsTheScroll() throws {
+        let scrollView = makeScrollView(count: 30, rowHeight: 40)
+        let title = strdup("Inbox")
+        defer { free(title) }
+        let container = try XCTUnwrap(apskMakeCollapsingHeaderContainer(Unmanaged.passRetained(scrollView).toOpaque(),
+                                                                        title!, 152, 64, 32, 22))
+        defer { Unmanaged<UIView>.fromOpaque(container).release() }
+        var state = [Double](repeating: 0, count: 4)
+        scrollView.contentOffset = CGPoint(x: 0, y: -152 + 44)
+        XCTAssertEqual(apskCollapsingHeaderState(container, &state), 1)
+        XCTAssertEqual(state[1], 108, accuracy: 0.001)
+        XCTAssertEqual(state[2], 27.0 / 32.0, accuracy: 0.001)
+    }
+
+    func testADelegateTheScrollViewAlreadyHadStaysInTheChain() {
+        let scrollView = makeScrollView(count: 6, rowHeight: 100)
+        let existing = RecordingDelegate()
+        scrollView.delegate = existing
+        APSKScrollProgressObserver.attach(to: scrollView) { _ in }
+        XCTAssertFalse(scrollView.delegate === existing)
+        scrollView.contentOffset = CGPoint(x: 0, y: 50)
+        XCTAssertGreaterThan(existing.didScrollCount, 0)
+        scrollView.delegate?.scrollViewDidEndDecelerating?(scrollView)
+        XCTAssertEqual(existing.didEndDeceleratingCount, 1)
     }
 }
 #endif

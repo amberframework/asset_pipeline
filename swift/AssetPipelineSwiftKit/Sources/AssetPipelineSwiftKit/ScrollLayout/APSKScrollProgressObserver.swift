@@ -91,9 +91,18 @@ public final class APSKScrollProgressObserver: NSObject {
 /// and the frames of the content stack's children.
 enum APSKScrollGeometry {
     #if canImport(UIKit)
+    /// True when a sideways scroller runs right to left: offsets, child
+    /// edges and the leading padding are measured from the right edge.
+    static func isRightToLeft(_ scrollView: UIScrollView, isHorizontal: Bool) -> Bool {
+        isHorizontal && scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    }
+
     static func offset(of scrollView: UIScrollView, isHorizontal: Bool) -> Double {
         let inset = scrollView.adjustedContentInset
-        return Double(isHorizontal ? scrollView.contentOffset.x + inset.left : scrollView.contentOffset.y + inset.top)
+        if !isHorizontal { return Double(scrollView.contentOffset.y + inset.top) }
+        let fromLeft = Double(scrollView.contentOffset.x + inset.left)
+        if !isRightToLeft(scrollView, isHorizontal: true) { return fromLeft }
+        return contentLength(of: scrollView, isHorizontal: true) - viewportLength(of: scrollView, isHorizontal: true) - fromLeft
     }
 
     static func viewportLength(of scrollView: UIScrollView, isHorizontal: Bool) -> Double {
@@ -104,8 +113,11 @@ enum APSKScrollGeometry {
 
     static func contentOffset(for offset: Double, in scrollView: UIScrollView, isHorizontal: Bool) -> CGPoint {
         let inset = scrollView.adjustedContentInset
-        return isHorizontal ? CGPoint(x: CGFloat(offset) - inset.left, y: scrollView.contentOffset.y)
-                            : CGPoint(x: scrollView.contentOffset.x, y: CGFloat(offset) - inset.top)
+        if !isHorizontal { return CGPoint(x: scrollView.contentOffset.x, y: CGFloat(offset) - inset.top) }
+        let fromLeft = isRightToLeft(scrollView, isHorizontal: true)
+            ? contentLength(of: scrollView, isHorizontal: true) - viewportLength(of: scrollView, isHorizontal: true) - offset
+            : offset
+        return CGPoint(x: CGFloat(fromLeft) - inset.left, y: scrollView.contentOffset.y)
     }
 
     static func contentStack(of scrollView: UIScrollView) -> UIView? {
@@ -121,7 +133,11 @@ enum APSKScrollGeometry {
         let children = (stack as? UIStackView)?.arrangedSubviews ?? stack.subviews
         return children.map { child in
             let frame = child.convert(child.bounds, to: stack)
-            return isHorizontal ? (Double(frame.minX), Double(frame.width)) : (Double(frame.minY), Double(frame.height))
+            if !isHorizontal { return (Double(frame.minY), Double(frame.height)) }
+            if isRightToLeft(scrollView, isHorizontal: true) {
+                return (Double(stack.bounds.width - frame.maxX), Double(frame.width))
+            }
+            return (Double(frame.minX), Double(frame.width))
         }
     }
     #elseif canImport(AppKit)
@@ -147,10 +163,20 @@ enum APSKScrollGeometry {
     /// The offset from the content's leading edge. A flipped document (an
     /// NSStackView, the renderer's content) grows down from y = 0; an
     /// unflipped one measures from its top edge.
+    /// True when a sideways scroller runs right to left: offsets, child
+    /// edges and the leading padding are measured from the right edge.
+    static func isRightToLeft(_ scrollView: NSScrollView, isHorizontal: Bool) -> Bool {
+        isHorizontal && scrollView.userInterfaceLayoutDirection == .rightToLeft
+    }
+
     static func offset(of scrollView: NSScrollView, isHorizontal: Bool) -> Double {
         let clip = scrollView.contentView
         let origin = clip.bounds.origin
-        if isHorizontal { return Double(origin.x) + leadingInset(of: scrollView, isHorizontal: true) }
+        if isHorizontal {
+            let fromLeft = Double(origin.x) + Double(clip.contentInsets.left)
+            if !isRightToLeft(scrollView, isHorizontal: true) { return fromLeft }
+            return contentLength(of: scrollView, isHorizontal: true) - viewportLength(of: scrollView, isHorizontal: true) - fromLeft
+        }
         if clip.isFlipped { return Double(origin.y) + leadingInset(of: scrollView, isHorizontal: false) }
         let documentHeight = Double(scrollView.documentView?.frame.height ?? 0)
         return documentHeight - Double(origin.y) - Double(clip.bounds.height)
@@ -167,7 +193,10 @@ enum APSKScrollGeometry {
         let clip = scrollView.contentView
         var origin = clip.bounds.origin
         if isHorizontal {
-            origin.x = CGFloat(offset - leadingInset(of: scrollView, isHorizontal: true))
+            let fromLeft = isRightToLeft(scrollView, isHorizontal: true)
+                ? contentLength(of: scrollView, isHorizontal: true) - viewportLength(of: scrollView, isHorizontal: true) - offset
+                : offset
+            origin.x = CGFloat(fromLeft) - clip.contentInsets.left
         } else if clip.isFlipped {
             origin.y = CGFloat(offset - leadingInset(of: scrollView, isHorizontal: false))
         } else {
@@ -190,7 +219,12 @@ enum APSKScrollGeometry {
         let documentHeight = Double(document.bounds.height)
         return children.map { child in
             let frame = child.convert(child.bounds, to: document)
-            if isHorizontal { return (Double(frame.minX), Double(frame.width)) }
+            if isHorizontal {
+                if isRightToLeft(scrollView, isHorizontal: true) {
+                    return (Double(document.bounds.width - frame.maxX), Double(frame.width))
+                }
+                return (Double(frame.minX), Double(frame.width))
+            }
             let top = document.isFlipped ? Double(frame.minY) : documentHeight - Double(frame.maxY)
             return (top, Double(frame.height))
         }
@@ -201,6 +235,22 @@ enum APSKScrollGeometry {
         let clip = scrollView.contentView
         clip.scroll(to: boundsOrigin(for: offset, in: scrollView, isHorizontal: isHorizontal))
         scrollView.reflectScrolledClipView(clip)
+    }
+
+    /// Moves the scroll view to *offset* over *duration* seconds, as a
+    /// person's scroll does: AppKit animates the clip view's bounds origin,
+    /// one bounds change (and one progress observer call) per frame.
+    static func animateScroll(_ scrollView: NSScrollView, to offset: Double, isHorizontal: Bool, duration: TimeInterval) {
+        let clip = scrollView.contentView
+        let origin = boundsOrigin(for: offset, in: scrollView, isHorizontal: isHorizontal)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.allowsImplicitAnimation = true
+            clip.animator().setBoundsOrigin(origin)
+        } completionHandler: { [weak scrollView] in
+            guard let scrollView else { return }
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
     }
 
     /// The first NSScrollView at or inside *view* (a collapsing header's
@@ -219,25 +269,45 @@ enum APSKScrollGeometry {
 /// The one delegate a UIKit scroll view gets from asset_pipeline: it drives
 /// the progress observers from `scrollViewDidScroll` and sets the snap
 /// target in `scrollViewWillEndDragging`. The scroll view keeps it alive.
+///
+/// A delegate the scroll view already had stays in the chain: the hub calls
+/// it first in the two methods it handles (the snap then adjusts the target
+/// that delegate chose) and forwards every other delegate message to it.
 final class APSKScrollDelegateHub: NSObject, UIScrollViewDelegate {
     private static var key: UInt8 = 0
     var progressObservers: [APSKScrollProgressObserver] = []
     var snapHelper: APSKScrollSnapHelper?
+    /// The delegate the scroll view had before the hub (not retained, as
+    /// UIScrollView does not retain its delegate).
+    private(set) weak var chainedDelegate: UIScrollViewDelegate?
 
     static func hub(for scrollView: UIScrollView) -> APSKScrollDelegateHub {
         if let hub = objc_getAssociatedObject(scrollView, &key) as? APSKScrollDelegateHub { return hub }
         let hub = APSKScrollDelegateHub()
+        hub.chainedDelegate = scrollView.delegate
         objc_setAssociatedObject(scrollView, &key, hub, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         scrollView.delegate = hub
         return hub
     }
 
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || (chainedDelegate?.responds(to: selector) ?? false)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        if let chainedDelegate, chainedDelegate.responds(to: selector) { return chainedDelegate }
+        return super.forwardingTarget(for: selector)
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        chainedDelegate?.scrollViewDidScroll?(scrollView)
         for observer in progressObservers { observer.scrollDidMove() }
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                    targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        chainedDelegate?.scrollViewWillEndDragging?(scrollView, withVelocity: velocity,
+                                                    targetContentOffset: targetContentOffset)
         guard let snapHelper else { return }
         targetContentOffset.pointee = snapHelper.targetContentOffset(for: targetContentOffset.pointee)
     }

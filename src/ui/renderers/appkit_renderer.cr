@@ -732,6 +732,7 @@
         if header = view.collapsing_header
           container = LibSwiftKitScrollLayout.apsk_make_collapsing_header_container(ptr, header.title,
             header.expanded_height, header.collapsed_height, header.expanded_title_size, header.collapsed_title_size)
+          raise UI::CollapsingHeaderMountError.new("SwiftKit rejected the collapsing header #{header.title.inspect}") if container.null?
           return ObjC.owned(container, label: "NSView[CollapsingHeader]")
         end
         ObjC.owned(ptr, label: "NSScrollView")

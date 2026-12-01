@@ -69,7 +69,7 @@ public final class APSKCollapsingHeaderView: APSKCollapsingHeaderBase {
         titleLayer.font = font
         titleLayer.fontSize = CGFloat(rule.expandedTitleSize)
         titleLayer.string = title
-        titleLayer.anchorPoint = Self.leadingBottomAnchor
+        titleLayer.anchorPoint = Self.bottomAnchor(rightToLeft: false)
         let width = ceil((title as NSString).size(withAttributes: [.font: font]).width)
         titleLayer.bounds = CGRect(x: 0, y: 0, width: width + 2, height: ceil(CGFloat(rule.expandedTitleSize) * 1.25))
         host.addSublayer(titleLayer)
@@ -108,7 +108,11 @@ public final class APSKCollapsingHeaderView: APSKCollapsingHeaderBase {
     public var currentTintOpacity: Double { Double(tintLayer.opacity) }
 
     #if canImport(UIKit)
-    static let leadingBottomAnchor = CGPoint(x: 0, y: 1)
+    /// The title's leading-bottom corner (trailing-bottom in the left-to-right
+    /// sense when the layout runs right to left).
+    static func bottomAnchor(rightToLeft: Bool) -> CGPoint { CGPoint(x: rightToLeft ? 1 : 0, y: 1) }
+
+    var isRightToLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
 
     static func titleFont(size: CGFloat) -> UIFont { .systemFont(ofSize: size, weight: .bold) }
 
@@ -125,7 +129,10 @@ public final class APSKCollapsingHeaderView: APSKCollapsingHeaderBase {
     private func placeLayers() {
         APSKScrollProgressObserver.withoutImplicitAnimation {
             tintLayer.frame = bounds
-            titleLayer.position = CGPoint(x: Self.titleInsetLeading, y: bounds.height - Self.titleInsetBottom)
+            let rightToLeft = isRightToLeft
+            titleLayer.anchorPoint = Self.bottomAnchor(rightToLeft: rightToLeft)
+            titleLayer.position = CGPoint(x: rightToLeft ? bounds.width - Self.titleInsetLeading : Self.titleInsetLeading,
+                                          y: bounds.height - Self.titleInsetBottom)
             titleLayer.contentsScale = window?.screen.scale ?? UIScreen.main.scale
         }
     }
@@ -142,7 +149,11 @@ public final class APSKCollapsingHeaderView: APSKCollapsingHeaderBase {
     }
     #elseif canImport(AppKit)
     /// An unflipped layer grows up from its bottom edge.
-    static let leadingBottomAnchor = CGPoint(x: 0, y: 0)
+    /// The title's leading-bottom corner in an unflipped layer, which grows
+    /// up from its bottom edge (the right-hand corner right to left).
+    static func bottomAnchor(rightToLeft: Bool) -> CGPoint { CGPoint(x: rightToLeft ? 1 : 0, y: 0) }
+
+    var isRightToLeft: Bool { userInterfaceLayoutDirection == .rightToLeft }
 
     static func titleFont(size: CGFloat) -> NSFont { .systemFont(ofSize: size, weight: .bold) }
 
@@ -171,7 +182,10 @@ public final class APSKCollapsingHeaderView: APSKCollapsingHeaderBase {
     private func placeLayers() {
         APSKScrollProgressObserver.withoutImplicitAnimation {
             tintLayer.frame = bounds
-            titleLayer.position = CGPoint(x: Self.titleInsetLeading, y: Self.titleInsetBottom)
+            let rightToLeft = isRightToLeft
+            titleLayer.anchorPoint = Self.bottomAnchor(rightToLeft: rightToLeft)
+            titleLayer.position = CGPoint(x: rightToLeft ? bounds.width - Self.titleInsetLeading : Self.titleInsetLeading,
+                                          y: Self.titleInsetBottom)
             titleLayer.contentsScale = window?.backingScaleFactor ?? 2
         }
     }
@@ -289,18 +303,23 @@ public func apskCollapsingHeaderState(_ view: UnsafeMutableRawPointer, _ out: Un
 }
 
 #if canImport(AppKit) && !canImport(UIKit)
-/// The tap-latency lane's drive for row 25: scrolls the container's scroll
-/// view 40 pt per tap, down past the collapse range and back up
-/// (0, 40, 80, 120, 80, 40, 0, ...), so the header updates on each tap.
+/// The tap-latency lane's drive for row 25: an animated scroll of the
+/// container's scroll view by half the collapse distance per tap
+/// (0, d/2, d, d/2, 0, ...), so the header changes on every tap and its
+/// observer runs on each frame of the scroll.
 /// Returns an `APSKDriveStatus`.
 @_cdecl("apsk_collapsing_header_drive")
 public func apskCollapsingHeaderDrive(_ view: UnsafeMutableRawPointer, _ tapNumber: Int32) -> Int32 {
     let container = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
     guard let header = APSKCollapsingHeaderContainer.header(in: container),
           let scrollView = header.scrollView else { return APSKDriveStatus.wrongView.rawValue }
-    let target = Double(APSKScrollDrive.pingPong(Int(tapNumber), stepsEachWay: 3)) * 40
-    let before = header.writeCount
-    APSKScrollGeometry.scroll(scrollView, to: target, isHorizontal: false)
-    return APSKDriveStatus.of(changed: header.writeCount != before).rawValue
+    // Half the collapse distance per tap, 0 -> distance -> 0, so every tap
+    // changes the progress; animated, so the header's observer runs on the
+    // frames of the scroll.
+    let step = header.rule.collapseDistance / 2
+    let target = Double(APSKScrollDrive.pingPong(Int(tapNumber), stepsEachWay: 2)) * step
+    let changes = header.rule.progress(at: target) != header.progress
+    APSKScrollGeometry.animateScroll(scrollView, to: target, isHorizontal: false, duration: APSKScrollDrive.scrollDuration)
+    return APSKDriveStatus.of(changed: changes).rawValue
 }
 #endif

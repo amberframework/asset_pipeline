@@ -358,6 +358,13 @@ end
 # (swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/ScrollLayout/),
 # on both platforms. *view* is a scroll view, or a view holding one (a
 # collapsing header's container).
+module UI
+  # The SwiftKit collapsing header container could not be made (its heights
+  # or title sizes were rejected), so the scroll view cannot mount with it.
+  class CollapsingHeaderMountError < Exception
+  end
+end
+
 lib LibSwiftKitScrollLayout
   # Attaches the snap rule at mount (*snap*: 1 mandatory, 2 proximity;
   # *align*: 0 start, 1 center, 2 end; paddings along the scroll axis).
@@ -385,11 +392,11 @@ end
     fun apsk_scroll_view_live_scroll_to(view : Void*, offset : Float64, horizontal : Int32) : Int32
     # A program's scroll to *offset* (no snap).
     fun apsk_scroll_view_scroll_to(view : Void*, offset : Float64, horizontal : Int32) : Int32
-    # Scrolls the collapsing header container's scroll view 40 pt per tap,
-    # down past the collapse range and back.
+    # An animated scroll (250 ms) of the collapsing header container's scroll
+    # view by half the collapse distance per tap, 0 to the distance and back.
     fun apsk_collapsing_header_drive(view : Void*, tap_number : Int32) : Int32
-    # Scrolls the scroll view enclosing *view* by *step* per tap, to the end
-    # and back.
+    # An animated scroll (250 ms) of the scroll view enclosing *view* by
+    # *step* per tap, to the end and back.
     fun apsk_scroll_enclosing_step(view : Void*, tap_number : Int32, step : Float64) : Int32
   end
 
