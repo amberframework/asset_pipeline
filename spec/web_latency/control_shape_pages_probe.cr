@@ -240,7 +240,7 @@ module WebLatencyProbe
             sleep(450.milliseconds)
           end
         end
-        cost = stop_trace
+        cost = stop_trace(refresh_interval_ms)
         long_frames = evaluate_as(Int32, "__effectLane.loaf")
         checks["press_shows_in_first_frame"] = !first_frame.empty? && first_frame.all?
         measured = errors.reject(&.<(0))
