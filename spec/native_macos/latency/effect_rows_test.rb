@@ -380,6 +380,25 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  # A re-run's effect row (OUT/rerun) is compared with the first pass's
+  # reference row, which the lane does not re-run.
+  def test_a_re_run_is_compared_with_the_first_passs_reference_row
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 67.0]])
+      rerun_dir = File.join(out_dir, "rerun")
+      write_row(rerun_dir, "effect_18_skeleton", nil, tick_ms: 16.667)
+      lane = RunTapLatencyLane.allocate
+      lane.instance_variable_set(:@out_dir, out_dir)
+      row = { "effect" => { "number" => 18 }, "baseline_row" => "press" }
+      results = lane.send(:rerun_frame_cost_results, "effect_18_skeleton", row, rerun_dir).to_h { |result| [result[:gate], result] }
+      assert_equal 0, results["effect_frames_over_refresh"][:measured]
+      assert_equal "PASS", results["effect_frames_over_refresh"][:status]
+      assert_equal "PASS", results["effect_added_p95_ms"][:status]
+      assert_empty lane.send(:rerun_frame_cost_results, "press", { "baseline_row" => "press" }, rerun_dir)
+    end
+  end
+
   # rows.txt of one hover tap, one busy span and two motions.
   def test_the_analysis_reads_hover_the_busy_hold_and_motion
     Dir.mktmpdir do |out_dir|
