@@ -177,9 +177,10 @@ module WebLatencyProbe
       measured = errors.reject(&.<(0))
       checks["every_transition_measured"] = measured.size == errors.size
 
-      reduced_ok = measure_transformation_reduced_motion
+      # Read before the Reduce Motion pass reloads the page.
       busy_paints = evaluate_as(Array(Float64), "__morphLane.busy")
       result_paints = evaluate_as(Array(Float64), "__morphLane.result")
+      reduced_ok = measure_transformation_reduced_motion
       page = EffectPageResult.new(cost, long_frames, [] of String,
         measured.max? || NO_LOOP_MEASURED_MS, reduced_ok, [] of String, checks, -1.0)
       page.busy_first_paint_ms = busy_paints.max? || -1.0
