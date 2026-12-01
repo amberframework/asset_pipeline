@@ -685,9 +685,6 @@
         # Common properties
         apply_common_properties(ptr, view)
 
-        handle = ObjC.owned(ptr, label: "NSScrollView")
-        native = NativeView.new(handle)
-
         # Visit the content subtree in isolation (render_detached) so its
         # NSStackView is NOT added as a plain subview of NSScrollView via
         # addSubview:.  Use nsscrollview_set_document_view which calls
@@ -704,20 +701,40 @@
           ensure
             @visible_rows_request = nil
           end
-          if content_nv
-            native.add_child(content_nv)
-            if content_nv.handle.valid?
-              if view.scroll_horizontal && !view.scroll_vertical
-                # Sideways only: the content keeps its own width.
-                LibObjCBridge.nsscrollview_set_horizontal_document_view(ptr, content_nv.handle.ptr!)
-              else
-                LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
-              end
+          if content_nv && content_nv.handle.valid?
+            if view.scroll_horizontal && !view.scroll_vertical
+              # Sideways only: the content keeps its own width.
+              LibObjCBridge.nsscrollview_set_horizontal_document_view(ptr, content_nv.handle.ptr!)
+            else
+              LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
             end
           end
         end
 
+        native = NativeView.new(scroll_layout_handle(ptr, view))
+        native.add_child(content_nv) if content_nv
         push_native(native)
+      end
+
+      # Wave C7 (rows 39, 69 and 25): attaches the snap rule to the mounted
+      # scroll view *ptr* (+1) and, when the view has a collapsing header,
+      # wraps it in the header's container (after the document view is set,
+      # so the first offset is read from real content). Returns the handle
+      # the scroll view's `NativeView` owns: the scroll view, or the
+      # container.
+      private def scroll_layout_handle(ptr : Void*, view : UI::ScrollView) : NativeHandle
+        unless view.snap.none?
+          horizontal = view.scroll_horizontal && !view.scroll_vertical
+          rule = view.snap_target(0.0)
+          LibSwiftKitScrollLayout.apsk_scroll_view_attach_snap(ptr, view.snap.value, view.snap_align.value,
+            rule.leading_padding, rule.trailing_padding, horizontal ? 1 : 0)
+        end
+        if header = view.collapsing_header
+          container = LibSwiftKitScrollLayout.apsk_make_collapsing_header_container(ptr, header.title,
+            header.expanded_height, header.collapsed_height, header.expanded_title_size, header.collapsed_title_size)
+          return ObjC.owned(container, label: "NSView[CollapsingHeader]")
+        end
+        ObjC.owned(ptr, label: "NSScrollView")
       end
 
       # -----------------------------------------------------------------

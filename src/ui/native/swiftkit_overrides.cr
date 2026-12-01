@@ -583,6 +583,12 @@ module UI
           sender.set_int_array(target, :setRowCellCounts,
             view.children.map(&.size))
         end
+        # Masonry (wave C7, row 03): the facade packs the flat cells into
+        # the shortest of column_count columns.
+        if view.packing.masonry?
+          sender.set_string(target, :setPacking, "masonry")
+          sender.set_number(target, :setColumnCount, view.column_count.to_f64)
+        end
       end
 
       def self.populate_card(target : String, view : UI::Card, sender : Sender)

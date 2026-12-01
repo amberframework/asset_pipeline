@@ -1,0 +1,195 @@
+// Wave C7's Swift layout rules, with the cases of
+// spec/web/ui/layout/layout_math_spec.cr, so macOS and iOS land on the
+// same numbers as the Crystal methods (and the web). Plus the masonry
+// layout's cache, the snap helper and the collapsing header on AppKit.
+
+import XCTest
+import SwiftUI
+@testable import AssetPipelineSwiftKit
+#if canImport(AppKit) && !canImport(UIKit)
+import AppKit
+#endif
+
+final class ScrollSnapRuleTests: XCTestCase {
+    private let edges: [(leading: Double, length: Double)] = [(0, 400), (400, 400), (800, 400)]
+
+    func testRestsWhereTheScrollStoppedWhenSnappingIsOff() {
+        let rule = APSKScrollSnapRule(snap: .none, align: .start, viewportLength: 400)
+        XCTAssertEqual(rule.targetOffset(restingOffset: 130, childEdges: edges, contentLength: 1200), 130)
+    }
+
+    func testMandatoryAlwaysMovesToTheNearestChild() {
+        let rule = APSKScrollSnapRule(snap: .mandatory, align: .start, viewportLength: 400)
+        XCTAssertEqual(rule.targetOffset(restingOffset: 190, childEdges: edges, contentLength: 1200), 0)
+        XCTAssertEqual(rule.targetOffset(restingOffset: 210, childEdges: edges, contentLength: 1200), 400)
+    }
+
+    func testProximityMovesOnlyWhenNearAPoint() {
+        let rule = APSKScrollSnapRule(snap: .proximity, align: .start, viewportLength: 400)
+        XCTAssertEqual(rule.targetOffset(restingOffset: 100, childEdges: edges, contentLength: 1200), 0)
+        XCTAssertEqual(rule.targetOffset(restingOffset: 190, childEdges: edges, contentLength: 1200), 190)
+    }
+
+    func testScrollPaddingStopsAStartAlignedChildShortOfTheEdge() {
+        let rule = APSKScrollSnapRule(snap: .mandatory, align: .start, viewportLength: 400, leadingPadding: 10)
+        XCTAssertEqual(rule.targetOffset(restingOffset: 380, childEdges: edges, contentLength: 1200), 390)
+    }
+
+    func testCentersAChildInsideThePaddedViewport() {
+        let rule = APSKScrollSnapRule(snap: .mandatory, align: .center, viewportLength: 400)
+        XCTAssertEqual(rule.snapOffsets(childEdges: [(0, 200), (200, 200), (400, 200)], contentLength: 600), [0, 100, 200])
+    }
+
+    func testEndAlignsAChildAgainstTheTrailingEdge() {
+        let rule = APSKScrollSnapRule(snap: .mandatory, align: .end, viewportLength: 400)
+        XCTAssertEqual(rule.snapOffsets(childEdges: edges, contentLength: 1200), [0, 400, 800])
+    }
+
+    func testClampsOffsetsToTheScrollableRange() {
+        let rule = APSKScrollSnapRule(snap: .mandatory, align: .start, viewportLength: 400, leadingPadding: 10)
+        XCTAssertEqual(rule.snapOffsets(childEdges: edges, contentLength: 1000), [0, 390, 600])
+    }
+
+    func testTheProximityFractionMatchesCrystal() {
+        XCTAssertEqual(APSKScrollSnapRule.proximityFraction, 0.3)
+    }
+}
+
+final class CollapsingHeaderRuleTests: XCTestCase {
+    func testCollapsesOverTheHeightItLosesAndClampsPastIt() throws {
+        let header = try APSKCollapsingHeaderRule()
+        XCTAssertEqual(header.collapseDistance, 88)
+        XCTAssertEqual(header.progress(at: -20), 0)
+        XCTAssertEqual(header.progress(at: 44), 0.5)
+        XCTAssertEqual(header.progress(at: 400), 1)
+    }
+
+    func testInterpolatesHeightAndTitleSizeFromTheProgress() throws {
+        let header = try APSKCollapsingHeaderRule()
+        XCTAssertEqual(header.height(at: 0), 152)
+        XCTAssertEqual(header.height(at: 0.5), 108)
+        XCTAssertEqual(header.height(at: 1), 64)
+        XCTAssertEqual(header.titleSize(at: 0.5), 27)
+        XCTAssertEqual(header.titleScale(at: 1), 0.6875)
+    }
+
+    func testRejectsACollapsedHeightThatIsNotSmaller() {
+        XCTAssertThrowsError(try APSKCollapsingHeaderRule(expandedHeight: 64, collapsedHeight: 64))
+    }
+}
+
+final class MasonryPlacementTests: XCTestCase {
+    func testPutsEachCellInTheShortestColumnLeadingColumnOnTies() throws {
+        XCTAssertEqual(try APSKMasonryPlacement.columns(heights: [100, 40, 60, 30], columnCount: 2, spacing: 8), [0, 1, 1, 0])
+    }
+
+    func testFillsEveryColumnOnceBeforeStackingWhenCellsAreEqual() throws {
+        XCTAssertEqual(try APSKMasonryPlacement.columns(heights: [10, 10, 10, 10], columnCount: 3), [0, 1, 2, 0])
+    }
+
+    func testRejectsZeroColumns() {
+        XCTAssertThrowsError(try APSKMasonryPlacement.columns(heights: [1], columnCount: 0))
+    }
+
+    func testFramesStackEachColumnWithTheRowSpacing() throws {
+        let placement = try APSKMasonryPlacement.frames(heights: [100, 40, 60, 30], width: 208, columnCount: 2,
+                                                        columnSpacing: 8, rowSpacing: 8)
+        XCTAssertEqual(placement.frames, [
+            CGRect(x: 0, y: 0, width: 100, height: 100),
+            CGRect(x: 108, y: 0, width: 100, height: 40),
+            CGRect(x: 108, y: 48, width: 100, height: 60),
+            CGRect(x: 0, y: 108, width: 100, height: 30),
+        ])
+        XCTAssertEqual(placement.height, 138)
+    }
+}
+
+final class LayoutMathTests: XCTestCase {
+    func testRoundsToTheNearestStepHalfwayUpAsCSSRoundDoes() throws {
+        XCTAssertEqual(try APSKLayoutMath.roundToStep(17.3, step: 2), 18)
+        XCTAssertEqual(try APSKLayoutMath.roundToStep(17.0, step: 2), 18)
+        XCTAssertEqual(try APSKLayoutMath.roundToStep(16.9, step: 2), 16)
+        XCTAssertEqual(try APSKLayoutMath.roundToStep(-1.0, step: 2), 0)
+    }
+
+    func testCyclesIndexesWithTheSignOfTheCountAsCSSModDoes() throws {
+        XCTAssertEqual(try APSKLayoutMath.cycleIndex(7, count: 6), 1)
+        XCTAssertEqual(try APSKLayoutMath.cycleIndex(-1, count: 6), 5)
+        XCTAssertEqual(try APSKLayoutMath.cycleHueDegrees(8, count: 6), 120)
+    }
+
+    func testThePingPongWalkGoesOutAndBack() {
+        XCTAssertEqual((0..<8).map { APSKScrollDrive.pingPong($0, stepsEachWay: 3) }, [0, 1, 2, 3, 2, 1, 0, 1])
+    }
+}
+
+#if canImport(AppKit) && !canImport(UIKit)
+@MainActor
+final class ScrollLayoutAppKitTests: XCTestCase {
+    /// A vertical scroll view of *count* rows *rowHeight* tall in a flipped stack.
+    private func makeScrollView(count: Int, rowHeight: CGFloat, viewport: CGSize) -> NSScrollView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        for _ in 0..<count {
+            let row = NSView()
+            row.translatesAutoresizingMaskIntoConstraints = false
+            row.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
+            stack.addArrangedSubview(row)
+        }
+        let scrollView = NSScrollView(frame: CGRect(origin: .zero, size: viewport))
+        scrollView.hasVerticalScroller = true
+        scrollView.documentView = stack
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+        ])
+        scrollView.layoutSubtreeIfNeeded()
+        return scrollView
+    }
+
+    func testAMandatorySnapSettlesOnThePaddedChildEdgeWhenALiveScrollEnds() {
+        let scrollView = makeScrollView(count: 6, rowHeight: 100, viewport: CGSize(width: 200, height: 200))
+        APSKScrollSnapHelper.attach(to: scrollView, snap: .mandatory, align: .start, leadingPadding: 10,
+                                    trailingPadding: 0, isHorizontal: false)
+        let pointer = Unmanaged.passUnretained(scrollView).toOpaque()
+        XCTAssertEqual(apskScrollViewLiveScrollTo(pointer, 170, 0), APSKDriveStatus.drove.rawValue)
+        XCTAssertEqual(apskScrollViewOffset(pointer, 0), 190, accuracy: 0.5)
+    }
+
+    func testAProximitySnapStaysPutWhenFarFromEveryPoint() {
+        let scrollView = makeScrollView(count: 6, rowHeight: 300, viewport: CGSize(width: 200, height: 200))
+        APSKScrollSnapHelper.attach(to: scrollView, snap: .proximity, align: .start, leadingPadding: 0,
+                                    trailingPadding: 0, isHorizontal: false)
+        let pointer = Unmanaged.passUnretained(scrollView).toOpaque()
+        _ = apskScrollViewLiveScrollTo(pointer, 150, 0)
+        XCTAssertEqual(apskScrollViewOffset(pointer, 0), 150, accuracy: 0.5)
+    }
+
+    func testTheCollapsingHeaderFollowsTheScrollOffset() throws {
+        let scrollView = makeScrollView(count: 20, rowHeight: 40, viewport: CGSize(width: 300, height: 300))
+        let title = strdup("Inbox")
+        defer { free(title) }
+        let retained = Unmanaged.passRetained(scrollView).toOpaque()
+        let container = try XCTUnwrap(apskMakeCollapsingHeaderContainer(retained, title!, 152, 64, 32, 22))
+        defer { Unmanaged<NSView>.fromOpaque(container).release() }
+        var state = [Double](repeating: 0, count: 4)
+        for (offset, height, scale) in [(0.0, 152.0, 1.0), (44.0, 108.0, 27.0 / 32.0), (88.0, 64.0, 0.6875)] {
+            _ = apskScrollViewScrollTo(container, offset, 0)
+            XCTAssertEqual(apskCollapsingHeaderState(container, &state), 1)
+            XCTAssertEqual(state[1], height, accuracy: 0.001, "height at \(offset)")
+            XCTAssertEqual(state[2], scale, accuracy: 0.001, "title scale at \(offset)")
+            XCTAssertEqual(state[3], offset / 88, accuracy: 0.001, "tint at \(offset)")
+        }
+    }
+
+    func testTheHeaderWritesNothingWhenTheProgressHasNotChanged() throws {
+        let header = APSKCollapsingHeaderView(title: "Inbox", rule: try APSKCollapsingHeaderRule())
+        XCTAssertTrue(header.apply(scrollOffset: 200))
+        XCTAssertFalse(header.apply(scrollOffset: 300))
+        XCTAssertEqual(header.writeCount, 1)
+    }
+}
+#endif
