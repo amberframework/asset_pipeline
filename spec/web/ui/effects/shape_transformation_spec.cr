@@ -56,6 +56,16 @@ describe UI::Effects::ShapeTransformation do
     effect.pops_on_success?.should be_true
   end
 
+  it "takes its success and error colors from the design tokens, light and dark" do
+    tokens = UI::DesignTokens::Tokens.default
+    effect = UI::Effects::ShapeTransformation.new(tokens: tokens)
+    effect.success_color_light.should eq(tokens.colors_light.success)
+    effect.success_color_dark.should eq(tokens.colors_dark.success)
+    effect.error_color_light.should eq(tokens.colors_light.danger)
+    effect.error_color_dark.should eq(tokens.colors_dark.danger)
+    effect.should eq(UI::Effects::ShapeTransformation.new)
+  end
+
   it "rejects a diameter or a radius outside its range" do
     expect_raises(UI::Effects::InvalidOptionError, /pill_diameter must be 16.0 to 96.0/) { UI::Effects::ShapeTransformation.new(pill_diameter: 8.0) }
     expect_raises(UI::Effects::InvalidOptionError, /rest_corner_radius/) { UI::Effects::ShapeTransformation.new(rest_corner_radius: -1.0) }
@@ -119,14 +129,28 @@ describe "ap-effects.css row 79 (transformations)" do
     busy.should contain("animation: ap-shape-transformation-spin var(--ap-motion-loop-spin) linear infinite")
   end
 
-  it "takes the success color, draws the check and pops from 0.92 on spring-snappy" do
+  it "takes the success color, pops from 0.92 on spring-snappy and draws the check in on spring-smooth" do
     ShapeTransformationWebSpec.rule(%(#{ShapeTransformationWebSpec::SELECTOR}[data-ap-state="success"])).should contain("background-color: var(--ap-color-success)")
     check = ShapeTransformationWebSpec.rule(%(#{ShapeTransformationWebSpec::SELECTOR}[data-ap-state="success"]::after))
-    check.should contain("rotate: 45deg")
+    # A stroked check path is the mask; the fill sweeps across it on
+    # spring-smooth, from the base 0% width to the full check.
+    check.should contain("mask: url(\"data:image/svg+xml")
+    check.should contain("background-size: 100% 100%")
+    check.should contain("background-size var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth)")
+    ShapeTransformationWebSpec.rule(%(#{ShapeTransformationWebSpec::SELECTOR}::after)).should contain("background-size: 0% 100%")
     check.should contain("opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
     pop = ShapeTransformationWebSpec.rule(%(#{ShapeTransformationWebSpec::SELECTOR}[data-ap-morph-pop="pop"][data-ap-state="success"]))
     pop.should contain("animation: ap-shape-transformation-pop var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy)")
     ShapeTransformationWebSpec.section.should contain("from { transform: scale(0.92); }")
+  end
+
+  it "returns from an error on ease-standard over duration-fast, inside the 200 ms error-to-rest maximum" do
+    back = ShapeTransformationWebSpec.rule(%(#{ShapeTransformationWebSpec::SELECTOR}[data-ap-outcome="error"]:not([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"])))
+    {"clip-path", "color", "background-color", "border-color"}.each do |property|
+      back.should contain("#{property} var(--ap-motion-duration-fast) var(--ap-motion-ease-standard)")
+    end
+    back.should_not contain("spring")
+    File.read(File.join(ShapeTransformationWebSpec::REPO_ROOT, "public/js/ap-controls.js")).should contain("el.setAttribute(`${AP_PREFIX}outcome`, to)")
   end
 
   it "takes the error color with the error mark" do
@@ -140,5 +164,6 @@ describe "ap-effects.css row 79 (transformations)" do
     block.should contain("animation: none")
     block.should_not contain("spring-snappy")
     block.should_not contain("ap-shape-transformation-spin")
+    block.should_not contain("spring-smooth")
   end
 end

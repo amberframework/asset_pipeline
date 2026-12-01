@@ -285,17 +285,32 @@ UI::Button.new("Pay").with_effect(UI::Effects::ShapeTransformation.new(pill_diam
 | `rest_corner_radius` | 8.0 | 0 to 48 points | the full button's corner radius at rest |
 | `pops_on_success` | true | | the 0.92 to 1 pop when the check shows |
 | `motion` | `UI::Motion.default` | | the tokens the native timing reads |
+| `tokens` | `UI::DesignTokens::Tokens.default` | | the palettes the native success and error colors come from |
 
 - **Timing.** Busy keeps the timing table's 80 ms `delay-busy` and
   300 ms `hold-busy-min` (the action phases enforce them). Rest to busy: the
   shape closes on `spring-snappy` while the label cross-fades to the spinner
   over `duration-fast` on `ease-standard`. Busy to success: the success color
-  over `duration-fast` on `ease-out`, the check draws in and the circle pops
-  on `spring-snappy`, inside the 240 ms success window. Busy to error: the
-  error color and mark over `duration-fast`; the message under the button is
-  the button's own error message. Back to rest after `hold-success` (or on the
-  next press after an error): the shape opens on `spring-snappy` and the
-  label comes back over `duration-base` on `ease-standard`.
+  over `duration-fast` on `ease-out` and the circle pops on `spring-snappy`,
+  inside the 240 ms success window, while the check draws itself in on
+  `spring-smooth` (the timing table's curve for the check): a `strokeEnd`
+  draw natively, a fill sweeping a stroked-check mask on the web. Busy to
+  error: the error color and mark over `duration-fast`; the message under the
+  button is the button's own error message. Success to rest (after
+  `hold-success`): the shape opens on `spring-snappy` and the label comes back
+  over `duration-base` on `ease-standard`. Error to rest (on the next press):
+  the shape, label and fill come back over `duration-fast` on
+  `ease-standard`, inside the table's 200 ms maximum; on the web
+  `ap-controls.js` keeps the last outcome in `data-ap-outcome` so the CSS can
+  pick that timing.
+- **Colors.** The success and error colors are the design tokens' `success`
+  and `danger` roles: Crystal passes the light and dark values natively (the
+  effect's `tokens:` argument, `UI::DesignTokens::Tokens.default` by default)
+  and the effect picks the one for the app's appearance; the web reads
+  `--ap-color-success` and `--ap-color-danger`.
+- **First paint.** The web lane records busy first paint (from pointer-up)
+  and success or error first paint (from the action response) on page 79 and
+  gates them at 120 ms and 50 ms.
 - **Reduce Motion.** macOS: the full and pill looks swap through the 100 ms
   cross-fade, with no spring and no pop. Web: every change takes the 100 ms
   fade and the pop is off. The spinner keeps turning.
