@@ -104,8 +104,7 @@ module UI
           list << row.as(View)
         end
         scroller = ScrollView.new(list)
-        scroller.frame_width = 360.0
-        scroller.frame_height = 360.0
+        size_viewport(scroller, 360.0, 360.0)
         scroller.collapsing_header = CollapsingHeader.new("Inbox")
         scroller.test_id = "collapsing-header-scroller"
         scroller
@@ -131,8 +130,7 @@ module UI
           pages << panel(word, index, width: 200.0, height: 240.0)
         end
         scroller = ScrollView.new(pages)
-        scroller.frame_width = 200.0
-        scroller.frame_height = 240.0
+        size_viewport(scroller, 200.0, 240.0)
         scroller.snap = snap
         scroller.test_id = "snap-#{caption.downcase}"
         column << scroller.as(View)
@@ -170,12 +168,22 @@ module UI
         scroller = ScrollView.new(strip)
         scroller.scroll_horizontal = true
         scroller.scroll_vertical = false
-        scroller.frame_width = 400.0
-        scroller.frame_height = 200.0
+        size_viewport(scroller, 400.0, 200.0)
         scroller.snap = ScrollSnap::Mandatory
         scroller.scroll_padding = EdgeInsets.new(leading: 10.0)
         scroller.test_id = "scroll-padding-carousel"
         scroller
+      end
+
+      # Sizes a scroll view's viewport on every platform: the frame natively,
+      # the minimum and maximum size on the web.
+      private def size_viewport(scroller : ScrollView, width : Float64, height : Float64) : Nil
+        scroller.frame_width = width
+        scroller.frame_height = height
+        scroller.minimum_width = width
+        scroller.maximum_width = width
+        scroller.minimum_height = height
+        scroller.maximum_height = height
       end
 
       private def panel(word : String, index : Int32, width : Float64, height : Float64) : View

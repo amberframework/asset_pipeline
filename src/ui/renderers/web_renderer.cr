@@ -344,7 +344,7 @@ module UI
 
       def visit(view : UI::ScrollView)
         el = Components::Elements::Div.new
-
+      
         # Overflow based on scroll axes
         case {view.scroll_horizontal, view.scroll_vertical}
         when {true, true}
@@ -356,11 +356,19 @@ module UI
         else
           el.add_style("overflow: hidden")
         end
-
+        apply_scroll_layout_styles(el, view)
+      
         apply_common_styles(el, view)
-
-        # Visit the content child if present
-        if content = view.content
+      
+        header = view.collapsing_header
+        content = view.content
+        if header
+          push_container(el) do
+            push_element(collapsing_header_element(header))
+            content.accept(self) if content
+          end
+        elsif content
+          # Visit the content child if present
           push_container(el) do
             content.accept(self)
           end
@@ -1088,7 +1096,9 @@ module UI
       def visit(view : UI::Grid)
         el = Components::Elements::Div.new
         col_count = view.column_count
-        if col_count > 0
+        if view.packing.masonry?
+          apply_masonry_styles(el, view, col_count)
+        elsif col_count > 0
           el.add_style("display: grid; grid-template-columns: repeat(#{col_count}, 1fr); gap: #{view.row_spacing}px #{view.column_spacing}px")
         else
           el.add_style("display: grid; gap: #{view.row_spacing}px #{view.column_spacing}px")
@@ -3157,3 +3167,4 @@ end
 require "./web/busy_indicators"
 require "./web/overlays"
 require "./web/surfaces"
+require "./web/scroll_layout"
