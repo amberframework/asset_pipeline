@@ -348,10 +348,11 @@ TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true 
 | number | 0 to 99 | the survey row; catalog items without one take 78 (stepper roll), 79 (transformations), 80 (toast close), 81 (icon set); 0 is the lane's state probe |
 | `on:` | `:button`, `:toggle`, `:label` | which control of each row carries the effect (and the tapped control, when it is of that kind) |
 | `motion:` | `:static`, `:state`, `:loop` | on the press screen, 40 taps (static: proves no regression) or 100 taps every 300 ms (a loop runs 30 s of motion with taps through it) |
-| `scenario:` | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
+| `scenario:` (`add_view`: `:press` or `:patch`; with `:patch` a view can follow `TapLatencyProbe.tap_count`, so each tap changes it) | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
 | `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
 | `drive:` | a `Proc(Void*, Int32, Nil)` (`add_view` only) | each tap also acts on the first row's mounted added view, as the person would (row 48 clicks an accordion header, row 80 closes and presents the toast): the proc gets the native view and the tap number inside the tap's main-thread turn, so the frame-cost gates measure what the action adds |
 | `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps`. Hover is measured on the tapped control, so a hover effect registers `on: :button` (`:toggle` with `:revert`); an effect meant for a card goes on the button for its row |
+| `over_tapped_control:` | `true` (`add_view` only) | the view lies over the tapped button in a `UI::ZStack` instead of joining each row, so every click must pass through it to reach the button (a pass-through overlay); not with `lists:` |
 
 `run_tap_latency_lane.rb` asks the probe for its rows
 (`PROBE_LIST_EFFECT_ROWS=1`) and adds them to the run. An effect row takes
@@ -373,8 +374,8 @@ gets:
   so the press gates cannot pass on AppKit's own pressed look alone.
 
 A registration that cannot run fails when the probe starts: hover on a
-control the probe does not tap, or `lists:` on a scenario with no 120-row
-screen. The motion gate takes the nearest token, since an effect does not
+control the probe does not tap, `lists:` on a scenario with no 120-row
+screen, or `over_tapped_control:` with `lists:`. The motion gate takes the nearest token, since an effect does not
 declare which token each motion plays. An effect whose cost comes from
 following the pointer every frame (the holographic ticket) keeps its own
 frame-cost probe; these rows post one arrival per tap, not a stream of

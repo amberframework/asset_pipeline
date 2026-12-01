@@ -121,10 +121,15 @@ module TapLatencyProbe
     # True for an effect that changes on hover: the row moves the pointer
     # onto the control before each tap and gates the first change.
     getter? reacts_to_hover : Bool
+    # True for a view laid over the control the probe taps (`add_view ...,
+    # over_tapped_control: true`): the tapped button sits in a `UI::ZStack`
+    # under the view, so every click must pass through it to reach the button.
+    getter? over_tapped_control : Bool = false
 
     def initialize(@number : Int32, @slug : String, @target : Target, @motion : Motion, @scenario : Scenario,
                    @used_in_lists : Bool, @reacts_to_hover : Bool,
                    @effect_builder : Proc(UI::Effect)? = nil, @view_builder : Proc(UI::View)? = nil,
+                   @over_tapped_control : Bool = false,
                    @view_driver : Proc(Void*, Int32, Int32)? = nil)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
@@ -137,6 +142,18 @@ module TapLatencyProbe
       end
       if @reacts_to_hover && !on_tapped_control?
         raise ArgumentError.new("#{row_name}: hover is measured on the control the probe taps (a button, or the switch in the revert scenario); register the effect on: #{@scenario.revert? ? ":toggle" : ":button"}")
+      end
+      if @over_tapped_control && !@target.added_view?
+        raise ArgumentError.new("#{row_name}: only a view of its own (add_view) can lie over the tapped control")
+      end
+      if @target.added_view? && !(@scenario.press? || @scenario.patch?)
+        raise ArgumentError.new("#{row_name}: a view of its own runs on the press or patch screen only")
+      end
+      if @over_tapped_control && !@scenario.press?
+        raise ArgumentError.new("#{row_name}: a view over the tapped control runs on the press screen only")
+      end
+      if @over_tapped_control && @used_in_lists
+        raise ArgumentError.new("#{row_name}: a view over the tapped control is not added to list rows, so it takes no 120-row run")
       end
       if @used_in_lists && !(@scenario.press? || @scenario.patch?)
         raise ArgumentError.new("#{row_name}: the 120-row screen exists for the press and patch scenarios only")
@@ -246,13 +263,20 @@ module TapLatencyProbe
     end
 
     # Registers an effect that is a view of its own, added to every row of
-    # the press screen. With *drive*, each tap also acts on the first row's
-    # mounted view: *drive* gets the native view and the tap number and
-    # returns the status of the entry point it calls (`EffectRow::DriveStatus`).
-    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion, lists : Bool = false,
+    # the press screen. With `scenario: :patch`, every tap patches every row,
+    # so a view whose content follows `TapLatencyProbe.tap_count` changes on
+    # each tap. With *over_tapped_control*, the view is laid over the button
+    # the probe taps instead (a `UI::ZStack`), for a view that must let clicks
+    # through to the control beneath it. With *drive*, each tap also acts on
+    # the first row's mounted view: *drive* gets the native view and the tap
+    # number and returns the status of the entry point it calls
+    # (`EffectRow::DriveStatus`).
+    def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion,
+                      scenario : EffectRow::Scenario = :press, lists : Bool = false,
+                      over_tapped_control : Bool = false,
                       drive : Proc(Void*, Int32, Int32)? = nil, &builder : -> UI::View) : EffectRow
-      register(EffectRow.new(number, slug, :added_view, motion, :press, lists, false,
-        view_builder: builder, view_driver: drive))
+      register(EffectRow.new(number, slug, :added_view, motion, scenario, lists, false, view_builder: builder,
+        over_tapped_control: over_tapped_control, view_driver: drive))
     end
 
     def self.list_of_rows : Array(EffectRow)

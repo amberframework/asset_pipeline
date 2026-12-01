@@ -95,6 +95,32 @@
   meant to land in motion does not wait. On macOS 27 a held switch's knob
   fades while the toggle's mean luma barely moves, so the probe also reads
   the knob for a switch's pressed look. No limit or baseline changed.
+- **Layout utilities (effect library wave C2).** New typed properties:
+  `UI::View#aspect_ratio` (CSS `aspect-ratio`; a priority-999 Auto Layout
+  ratio constraint on macOS and iOS), `UI::View#hit_testing` /
+  `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled`
+  off on iOS; skipped by the ZStack's hit test on macOS),
+  `UI::Label#whitespace` (`UI::Whitespace`, applied in Crystal on every
+  platform plus `white-space-collapse` on the web), and
+  `UI::Image#load_priority` / `UI::AsyncImage#load_priority`
+  (`fetchpriority` and `loading` on the web; `URLSessionTask.priority`
+  natively). `UI::CounterStyle` formats list markers, including the Chinese
+  formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
+  places its children by its alignment on every platform, as SwiftUI does
+  (web: `display: grid; place-items`, each child in one grid cell; macOS and
+  iOS: `APSKOverlayStackView`): children with no natural size
+  (`UI::View#fills_overlay?`, true by default: stacks, grids, scroll views,
+  cards, maps, web views) fill the stack, and controls, images and sized
+  shapes keep their natural size. **Breaking:** a label, button, other
+  control or image in a ZStack is no longer stretched to the stack on macOS and iOS; pass
+  `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
+  longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
+  Every rendered page sets `user-select: none` on control labels and drag
+  handles and `scrollbar-gutter: stable` on the page and on vertical scroll
+  views, inside `@layer base` so utilities override them. New utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
+  `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
+  `select-*` classes add the `-webkit-` prefix. `component_css` takes
+  `scope:` to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover

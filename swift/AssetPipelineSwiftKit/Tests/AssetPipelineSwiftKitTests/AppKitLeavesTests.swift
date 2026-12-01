@@ -396,6 +396,30 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(wrapping.frame.width, 380)
     }
 
+    /// The free width a row's controls leave is measured once per main-queue
+    /// turn for all the row's wrapping labels: a control's fitting size lays
+    /// it out in a layout engine of its own. A new row width measures again.
+    func testARowMeasuresItsControlsOnceForAllItsWrappingLabels() throws {
+        let (first, _) = APSKAppKitLabel.make(text: "A first wrapping label with words enough to wrap in its share.", overrides: LabelOverrides())
+        let (second, _) = APSKAppKitLabel.make(text: "A second wrapping label with words enough to wrap in its share.", overrides: LabelOverrides())
+        let control = FittingSizeCountingButton(title: "Tap", target: nil, action: nil)
+        let row = row(of: [first, control, second], width: 400)
+        XCTAssertEqual(control.fittingSizeReads, 1, "one measurement for both labels")
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        let share = floor((400 - 2 * row.spacing - control.fittingSize.width) / 2)
+        XCTAssertGreaterThanOrEqual(first.frame.width, share - 1)
+        XCTAssertGreaterThanOrEqual(second.frame.width, share - 1)
+        // The next turn, at a new width, measures once again.
+        pumpMainRunloop(0.05)
+        control.fittingSizeReads = 0
+        let column = try XCTUnwrap(row.superview)
+        let columnWidth = try XCTUnwrap(column.constraints.first { $0.firstAttribute == .width && $0.firstItem === column })
+        columnWidth.constant = 300
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.fittingSizeReads, 1, "one measurement at the new width")
+    }
+
     func testNewTextIsMeasuredOnceInTheNextLayoutNotWhenSet() throws {
         let (field, state) = APSKAppKitLabel.make(text: "Row 1 · item 7", overrides: LabelOverrides())
         let wrapping = try XCTUnwrap(field as? APSKWrappingLabelField)
@@ -1115,4 +1139,16 @@ final class AppKitToggleEffectStateTests: XCTestCase {
     }
 }
 
+#endif
+
+#if os(macOS)
+/// A button that counts how often its fitting size is read.
+private final class FittingSizeCountingButton: NSButton {
+    var fittingSizeReads = 0
+
+    override var fittingSize: NSSize {
+        fittingSizeReads += 1
+        return super.fittingSize
+    }
+}
 #endif

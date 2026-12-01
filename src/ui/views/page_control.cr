@@ -17,6 +17,11 @@ module UI
   # HIG: "Center a page control at the bottom of the view or window." The host
   # is responsible for positioning; this view provides the control itself.
   class PageControl < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # Total number of pages (dots) to display.
     property total : Int32
 

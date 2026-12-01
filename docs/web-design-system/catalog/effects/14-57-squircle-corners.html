@@ -467,6 +467,12 @@
 @media (prefers-reduced-motion: reduce) {
   [data-ap-avatar-photo] { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
 }
+@layer reset, tokens, base, components, utilities;
+@layer base {
+  html { scrollbar-gutter: stable; }
+  button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+}
 </style>
 <style>
 body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary); }
@@ -500,7 +506,7 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 <p class="summary">Rows 14 (superellipse) and 57 (squircle) are one shape token: <code>UI::DesignTokens::Tokens#corner_shape</code>, squircle by default, overridden per view with <code>UI::View#corner_shape</code>.</p>
 <div class="layout">
 <div class="demo">
-<div style="display: flex; flex-direction: column; gap: 12.0px; align-items: flex-start" data-testid="effect-14-squircle-corners"><span style="font-size: 13.0px; font-weight: 600; color: var(--ap-color-text-primary); text-align: left">Squircle corners (14, 57)</span><div style="display: flex; flex-direction: row; gap: 24.0px; align-items: center"><div style="display: flex; flex-direction: column; gap: 8.0px; align-items: center"><div style="position: relative; background-color: rgba(92, 107, 242, 1.0); border-radius: 36.0px; corner-shape: round; min-width: 120.0px; max-width: 120.0px; min-height: 120.0px"></div><span style="font-size: 12.0px; color: var(--ap-color-text-primary); text-align: left">Round</span></div><div style="display: flex; flex-direction: column; gap: 8.0px; align-items: center"><div style="position: relative; background-color: rgba(92, 107, 242, 1.0); border-radius: 36.0px; corner-shape: squircle; min-width: 120.0px; max-width: 120.0px; min-height: 120.0px"></div><span style="font-size: 12.0px; color: var(--ap-color-text-primary); text-align: left">Squircle</span></div></div></div>
+<div style="display: flex; flex-direction: column; gap: 12.0px; align-items: flex-start" data-testid="effect-14-squircle-corners"><span style="font-size: 13.0px; font-weight: 600; color: var(--ap-color-text-primary); text-align: left">Squircle corners (14, 57)</span><div style="display: flex; flex-direction: row; gap: 24.0px; align-items: center"><div style="display: flex; flex-direction: column; gap: 8.0px; align-items: center"><div style="position: relative; display: grid; place-items: center; background-color: rgba(92, 107, 242, 1.0); border-radius: 36.0px; corner-shape: round; min-width: 120.0px; max-width: 120.0px; min-height: 120.0px"></div><span style="font-size: 12.0px; color: var(--ap-color-text-primary); text-align: left">Round</span></div><div style="display: flex; flex-direction: column; gap: 8.0px; align-items: center"><div style="position: relative; display: grid; place-items: center; background-color: rgba(92, 107, 242, 1.0); border-radius: 36.0px; corner-shape: squircle; min-width: 120.0px; max-width: 120.0px; min-height: 120.0px"></div><span style="font-size: 12.0px; color: var(--ap-color-text-primary); text-align: left">Squircle</span></div></div></div>
 </div>
 <div>
 <dl class="facts">
