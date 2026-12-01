@@ -24,7 +24,12 @@ module FloatingLabelFieldWebSpec
   # The C6c row 11 part of ap-effects.css.
   def self.section : String
     start = EFFECTS_CSS.index("C6c row 11: floating label field") || raise "ap-effects.css has no C6c row 11 section"
-    EFFECTS_CSS[start..]
+    # The section ends where the next C6c row's block begins.
+    stop = nil
+    if following = EFFECTS_CSS.index("C6c row ", start + "C6c row 11".size)
+      stop = EFFECTS_CSS.rindex("\n/*", following)
+    end
+    stop ? EFFECTS_CSS[start...stop] : EFFECTS_CSS[start..]
   end
 
   # The declarations of the first rule in the section whose selector list

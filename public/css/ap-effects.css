@@ -709,6 +709,8 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
     transition: opacity var(--ap-motion-duration-reduced-motion) linear;
   }
 }
+
+/* ======================================================================
  * C6c row 11: floating label field
  *
  * `UI::TextField` with `style: FloatingLabel`: an inset field with a soft
