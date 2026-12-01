@@ -54,6 +54,51 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 100.0, summary["pressed_within_16ms_percent"]
   end
 
+  # Each cycle marks its settle wait just before its first click: 0 ms, 40 ms,
+  # then one that hit the cap (written as -wait - 1 microseconds).
+  def test_the_settle_wait_is_recorded_apart_from_the_input_latency
+    settles = [[1_000 * MS - 1 * MS, 0], [1_300 * MS - 1 * MS, 40_000], [1_600 * MS - 1 * MS, -1_500_001]]
+    summary = analyze(build_rows(3, extra_rows: settles.map { |time, value| [ANALYSIS::SETTLE, time, value] }))
+    assert_equal 2.0, summary["input_queue_p50_ms"]
+    assert_equal({ "n" => 3, "p50" => 40.0, "p95" => 1500.0, "max" => 1500.0 }, summary["settle_wait_ms"])
+    assert_equal 1, summary["unsettled_cycles"]
+  end
+
+  def test_a_click_with_no_settle_mark_of_its_own_has_no_settle_wait
+    summary = analyze(build_rows(2, extra_rows: [[ANALYSIS::SETTLE, 1_000 * MS - 1 * MS, 5_000]]))
+    assert_equal({ "n" => 1, "p50" => 5.0, "p95" => 5.0, "max" => 5.0 }, summary["settle_wait_ms"])
+    assert_equal 0, summary["unsettled_cycles"]
+  end
+
+  # Only the rows that tap seconds apart start each cycle on a settled main
+  # run loop; the rows that tap every few hundred milliseconds keep the fixed
+  # clock, so motion a tap leaves behind reaches their next click.
+  def test_only_the_far_apart_rows_wait_for_the_main_run_loop_to_settle
+    rows = YAML.load_file(File.join(__dir__, "thresholds.yml")).fetch("rows")
+    settling = rows.select { |_, row| row.is_a?(Hash) && row.dig("probe", "settle") }.keys.sort
+    assert_equal %w[double_tap double_tap_pending slow slow_failure toggle_failure], settling
+    settling.each { |name| assert_operator rows[name]["probe"]["interval_ms"], :>=, 2000 }
+  end
+
+  # A switch's knob can first change after mouse-up (the held look starts late,
+  # or only the flip shows): the mark still belongs to its own tap, until the
+  # next mouse-down.
+  def test_a_switch_press_seen_after_mouse_up_counts_for_its_own_tap
+    summary = analyze(build_rows(3, skip_pixels: [0, 1, 2], extra_rows: [0, 1, 2].map { |index| [ANALYSIS::PRESS_PIXELS, 1_000 * MS + index * 300 * MS + 130 * MS, 0] }))
+    assert_equal 0, summary["pressed_missing_taps"]
+    assert_equal 128.0, summary["pressed_from_dispatch_p95_ms"]
+  end
+
+  def test_each_tap_records_which_read_saw_the_press_and_whether_it_came_after_mouse_up
+    knob_mark = [ANALYSIS::PRESS_PIXELS, 1_000 * MS + 300 * MS + 130 * MS, -50_001]
+    taps = Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "rows.txt"), build_rows(2, skip_pixels: [1], extra_rows: [knob_mark]).map { |row| row.join(" ") }.join("\n") + "\n")
+      ANALYSIS.new(dir, "test").list_of_taps
+    end
+    assert_equal ["luma", "knob"], taps.map { |tap| tap["press_seen_by"] }
+    assert_equal [false, true], taps.map { |tap| tap["press_after_mouse_up"] }
+  end
+
   def test_the_values_behind_each_gate_are_kept
     samples = analyze(build_rows(4, pixels_ms: 3)).fetch("gate_samples")
     assert_equal 4, samples.fetch("pressed_p95_ms").size

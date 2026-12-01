@@ -18,7 +18,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per display frame against the row each one is built on. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
-| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
+| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, or, on `settle:` rows, one interval after the previous cycle's start, then posted from the main queue) and their dispatch, on the rows that set `settle:` the wait for the main run loop to settle before each cycle, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
 | `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
@@ -40,7 +40,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
 | `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
-| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2 s |
+| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 | `quick` | the button's `action:` ends 90 ms after touch-up, 10 ms into busy, so busy holds for `hold-busy-min` (300 ms); the button carries the lane's seam probe effect (draws nothing), so the probe sees each state it receives; 30 taps every 700 ms |
 | `press_120` | `press` on the 120-row screen; `reference_only`: it runs only when an effect used in lists is built on it |
@@ -65,7 +65,8 @@ only; the probe's app and window therefore answer as active and key
 (`ProbeFrontmostApplication`, `ProbeKeyWindow`).
 
 The pressed time runs from the moment the click is posted (the click thread
-stamps it at its fixed time, the way a person clicks) to the end of the first
+stamps it at its scheduled time, the way a person clicks; on a `settle:` row,
+once the main run loop has settled) to the end of the first
 main-thread pass after which the target button's pixels differ from its look
 just before the press. That is when the pass committed the look to Core
 Animation; it reaches the glass at the next display refresh, about one frame
@@ -81,6 +82,21 @@ tree after every subview change, such as the spinner going in, and cost 20
 to 30 ms on the main thread, a stall the probe caused itself. The reads run after the pass's end mark, so
 their time (up to three renders, about 3 ms, per pass while an action runs)
 is not counted in the pass or in stalls.
+
+On a switch (`toggle_failure`), the pressed look is also read from the knob:
+the brightest luma along the switch's middle row, and the middle and width of
+the run of pixels near it, against the knob at mouse-down. A change of more
+than 24 in brightness, 1 pixel in place or 2 pixels in width counts. The mean
+luma of the whole toggle barely moves when only the knob changes. On macOS 27
+the held knob starts to fade 58 to 87 ms after mouse-down, close to the row's
+80 ms mouse-up, so on a switch the watch runs past mouse-up until the knob
+changes, and the flip counts too. On m4-mini-02 (macOS 27.2.1) the luma read
+alone saw no pressed look in 10 of 10 taps; with the knob read, all 30 taps of
+three runs were seen before their mouse-up (pressed look after dispatch, p95
+80 to 87 ms). Effect rows built on `toggle_failure` (such as
+`effect_47_expressive_switch_revert`) inherit the knob read and `settle:`. Each tap
+records which read saw its press (`press_seen_by`: `luma` or `knob`) and
+whether it came after mouse-up (`press_after_mouse_up`); neither is gated.
 
 Taps are paired by order: AppKit dispatches events in the order they were
 posted, so the k-th dispatch belongs to the k-th post (a row whose counts
@@ -99,6 +115,65 @@ loop (the view-layer report's phase1-evidence/click-wait-experiment). The
 helper now runs the window's display link on its own thread, so its ticks
 mark every refresh, and a frame counts as dropped when one main-thread pass
 covers a whole refresh interval.
+
+### When a click starts: the settle wait
+
+On macOS 26, while an app has a display update pending, AppKit's update cycle
+holds a click that is already queued until the display's next submission
+deadline, so the click waits 0 to 17 ms with the main thread idle. A control
+whose motion runs from the main thread keeps an update pending until the
+motion ends: an `NSSwitch` keeps the main run loop turning every frame for
+about 1.2 s after each state change, though its knob looks still after about
+0.37 s. A click posted at a fixed time landed in that motion in some runs and
+after it in others, so a row's input-queue gates split between runs on
+identical code (`toggle_failure`, "The revert after a failed action").
+
+The rows that tap seconds apart (`slow`, `slow_failure`, `toggle_failure`,
+`double_tap`, `double_tap_pending`) are meant to start each cycle on an idle
+app, and set `settle: true`. On those rows each cycle starts once the main
+run loop has settled. From its scheduled time, the click thread waits until
+the loop has slept for 25 ms (one and a half frames at 60 Hz, so a loop that
+turns on every refresh never reads as settled). If it had to wait, it then
+waits a fresh random part of a frame, so posts do not lock to the refresh,
+and checks again. The click is stamped after the wait, so the wait is not
+part of the input latency. A settle row counts each interval from the
+previous cycle's start, so a wait never carries into the next cycle. On
+macOS 27 the switch keeps the main run loop turning for about 2.3 s after
+its revert (about 1.2 s on macOS 26), longer than the row's 2.5 s cycle
+allows, so there each `toggle_failure` cycle waits about 0.65 s; with fixed
+times the waits piled up to the cap and the input-queue p50 split between
+0.6 and 6 ms again. Each wait is recorded: `settle_wait_ms` per tap in
+`taps.json`, and its p50, p95 and max plus `unsettled_cycles` (a loop still
+turning after 1.5 s, posted anyway) in `summary.json`. Neither is gated.
+
+Every other row keeps the fixed clock. `press`, `gc`, the rerender rows and
+the effect rows tap every 300 to 800 ms, as a person tapping quickly does: a
+change that keeps the main run loop turning longer after a tap puts the next
+click into that motion, and their input-queue and pressed gates catch it. A
+loop effect's row taps through the loop on the same fixed clock.
+
+Some clicks land in motion on purpose. The second click of `double_tap`
+comes 400 ms after the first mouse-down, about 320 ms into the first one's
+action while the button shows busy; across nine lane runs every one of them
+was posted in motion, and AppKit held it a frame (p50 9.8 ms). The second
+click of `double_tap_pending` comes 30 ms after the first one's mouse-up,
+while it is still pending and before busy shows; every one was posted in
+motion too (p50 7.6 ms). Neither second click waits to settle. On hover rows
+the click follows the pointer's arrival by 120 ms, in whatever motion the
+hover starts, as a person's click would.
+
+The audit behind this (nine full lane runs on m4-mini-01, every row): a click
+posted while the main run loop was turning every frame waited a p50 of 4 to
+15 ms, and every other click 0.34 to 0.55 ms. Only `toggle_failure`, at 2 s
+apart, landed in motion as a rule (62 of its 90 clicks). About one first click
+in 60 in `slow`, `double_tap` and `double_tap_pending` was posted just after
+a burst of four or five run-loop wakes that came after hundreds of
+milliseconds of quiet, and some of them waited a frame. Two effect rows
+click in motion without being held: `effect_48_accordion` (21 of 200 clicks)
+and `effect_55_gliding_indicator` (8 of 100), where the previous tap's
+motion is still running. Most single-event misses the lane re-runs are a different
+thing: one main-thread pass of 20 to 120 ms in an otherwise quiet row
+(`stall_count`, `stall_p95_ms`), which the settle wait does not change.
 
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
@@ -142,6 +217,32 @@ main thread, so the run loop turns every frame while the knob moves and
 every frame is read. Its length is AppKit's, near 290 ms on macOS 26,
 whatever an animation context asks for; the 200 ms floor catches a knob that
 jumps.
+
+The row taps every 2.5 s, so each click lands 1.65 to 1.8 s after the previous
+action's work ended. On macOS 26 an `NSSwitch` keeps its motion running for
+about 1.2 s after each state change: the main run loop turns every frame until
+then, though the knob looks still after about 0.37 s. While that motion runs,
+AppKit's update cycle holds a click that is already in the app's event queue
+until the next frame deadline (its scheduler, `_modeScheduling` in AppKit,
+waits for the display's submission deadline while an update is pending), so
+the click waits 0 to 17 ms with the main thread idle.
+
+At 2 s apart, the clicks landed 1.15 to 1.3 s after the work, on the edge of
+that motion. On identical code the row's input-queue p50 ranged from 0.35 to
+12.7 ms between runs, most of them under 1.6 ms or above 4.5 ms: every click
+posted later than about 1.24 s after the work was fast, and most posted
+earlier waited for a frame. Runs started over ssh never showed it; runs under
+the lane's launchd agent, in the logged-in session, showed it in about half of
+them. Turning the update cycle off (`NSApplicationUpdateCycleEnabled`) removed
+the wait but made the switch's own flip reach the pixels 7 to 19 ms later
+(p50), so the row moves its taps clear of the motion instead. A click during a
+switch's motion still waits for the next frame; that is AppKit's behavior on
+macOS 26. A user feels it as a later pressed look: in the slow runs the
+switch's pressed look reached the screen at p50 76 to 79 ms, against 60 ms in
+fast runs. No row gates a second click inside that 1.2 s window today. PR #67
+describes the traces and the 2.5 s verification. The row also sets `settle:`
+("When a click starts: the settle wait"), so a click here waits out the tail
+at any spacing; the row keeps 2.5 s.
 
 ## Gates and known failures
 
