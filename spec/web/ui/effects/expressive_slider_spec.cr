@@ -31,7 +31,7 @@ module ExpressiveSliderWebSpec
     finish = EFFECTS_CSS.index("/* C6c row", start + 1) || EFFECTS_CSS.size
     EFFECTS_CSS[start...finish]
   end
-  
+
   # The row 62 Reduce Motion block.
   def self.reduced_motion_block : String
     css = slider_css
