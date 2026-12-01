@@ -265,7 +265,14 @@ final class OverlayMotionCostTests: XCTestCase {
         content.layoutSubtreeIfNeeded()
         // One warm-up pass loads fonts, icon paths and the spring solver.
         view.clickHeader(at: 0); spin(0.8); view.clickHeader(at: 0); spin(0.8)
-        toast.present(); spin(0.5); toast.leave(.close); spin(0.3)
+        toast.present(); spin(0.5)
+        // The first XCTest wait sets up its waiter (20 to 30 ms on the main
+        // thread); it runs here, so the measured window holds only the views.
+        let warmLeft = expectation(description: "warm-up toast left")
+        toast.onExit = { _ in warmLeft.fulfill() }
+        toast.leave(.close)
+        wait(for: [warmLeft], timeout: 2)
+        spin(0.3)
 
         let smooth = AssetPipelineMotion.springSmooth.settleDuration
         let snappy = AssetPipelineMotion.springSnappy.settleDuration
