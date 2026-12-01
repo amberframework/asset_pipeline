@@ -14,7 +14,9 @@
 //   * synthetic mouse-down / mouse-up: the time the click thread stamped
 //     it and the time AppKit dispatched it on the main thread,
 //   * the first time the pressed pixels of the target view differ from rest
-//     (rest is read at mouse-down dispatch, so it is the look just before the press),
+//     (rest is read at mouse-down dispatch, so it is the look just before the press);
+//     on a switch, also the first pass whose knob differs from its look at
+//     mouse-down, watched past mouse-up until the knob changes,
 //   * for action rows: the first pass after mouse-up in which the target's
 //     label ink (pixels that stand out from the bezel: the label's text) has
 //     fallen under 40% of its rest amount, which is the busy look (a spinner
@@ -25,8 +27,9 @@
 //     first pass whose knob moved from where it sat before the outcome, and
 //     every later pass that moved it (the last is the motion settling),
 //   * marks written by Crystal (action start/end, rerender start/end, GC),
-//   * before each cycle's first event, how long the click thread waited for
-//     the main run loop to settle (see settle_before below),
+//   * on rows that set PROBE_SETTLE, before each cycle's first event, how
+//     long the click thread waited for the main run loop to settle (see
+//     settle_before below),
 //   * on hover rows (effect rows whose effect changes on hover): the time
 //     the pointer was moved onto the control (an enter event posted for the
 //     effect's tracking area), its dispatch, and the first pass whose
@@ -37,10 +40,10 @@
 //
 // Synthetic clicks are stamped by a background thread at fixed wall-clock
 // times and posted from the main queue, so a busy main thread shows up as
-// queued input latency, the way a person's real click would wait. Each
-// cycle starts once the main run loop has settled (settle_before), and the
-// click is stamped after that wait, so the wait is recorded on its own and
-// is not part of the input latency.
+// queued input latency, the way a person's real click would wait. On rows
+// that set PROBE_SETTLE, each cycle starts once the main run loop has settled
+// (settle_before), and the click is stamped after that wait, so the wait is
+// recorded on its own and is not part of the input latency.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import <QuartzCore/QuartzCore.h>
@@ -238,24 +241,45 @@ static double fingerprint_distance(Fingerprint a, Fingerprint b) {
   return largest;
 }
 
-// The knob: the middle of the brightest run along the switch's middle row,
-// in pixels from its leading edge; -1 when the switch has no pixels.
-static double knob_center(void) {
+// The knob, read along the switch's middle row: the brightest luma there, and
+// the middle and width of the run within 6 of it, in pixels from the leading
+// edge; center -1 when the switch has no pixels.
+typedef struct { double center; int brightest; long width; } KnobLook;
+static KnobLook knob_look(void) {
+  KnobLook look = { -1, 0, 0 };
   ViewPixels px = view_pixels(g_revert_switch);
-  if (!px.data) return -1;
+  if (!px.data) return look;
   unsigned char *row = px.data + (px.height / 2) * px.bytes_per_row;
-  int brightest = 0;
   for (NSInteger x = 0; x < px.width; x++) {
     unsigned char *p = row + x * 4;
     int luma = (int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]);
-    if (luma > brightest) brightest = luma;
+    if (luma > look.brightest) look.brightest = luma;
   }
-  double sum = 0; long count = 0;
+  double sum = 0;
   for (NSInteger x = 0; x < px.width; x++) {
     unsigned char *p = row + x * 4;
-    if ((int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) >= brightest - 6) { sum += x; count++; }
+    if ((int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) >= look.brightest - 6) { sum += x; look.width++; }
   }
-  return count ? sum / count : -1;
+  if (look.width) look.center = sum / look.width;
+  return look;
+}
+
+// The switch's pressed look, read from its knob: on macOS 27 the held knob
+// fades (its brightest luma falls), and on every version the flip moves it,
+// while the mean luma of the whole toggle barely changes. A change from the
+// look at mouse-down in brightness, place or width counts.
+#define KNOB_PRESS_LUMA 24
+#define KNOB_PRESS_WIDTH_PX 2
+static KnobLook g_knob_rest = { -1, 0, 0 };
+static int knob_look_changed(KnobLook now, KnobLook rest) {
+  if (now.center < 0 || rest.center < 0) return 0;
+  return abs(now.brightest - rest.brightest) > KNOB_PRESS_LUMA || fabs(now.center - rest.center) > KNOB_MOVED_PX ||
+         labs(now.width - rest.width) > KNOB_PRESS_WIDTH_PX;
+}
+
+// The knob's middle, as the revert watch reads it.
+static double knob_center(void) {
+  return knob_look().center;
 }
 
 // Pixels of the well whose red leads green and blue by 60. The error mark
@@ -355,6 +379,8 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
     if (g_pixel_watch && g_target) {
       double l = view_luma(g_target);
       if (g_pixel_watch == 1 && fabs(l - g_rest_luma) > 1.0) {
+        probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
+      } else if (g_pixel_watch == 1 && g_revert_switch && knob_look_changed(knob_look(), g_knob_rest)) {
         probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
       }
     }
@@ -605,8 +631,10 @@ static void (*g_done_cb)(void) = NULL;
 // the display's next submission deadline: 0 to 17 ms with the main thread
 // idle. A click posted at a fixed time could land in that motion or just
 // after it, and a row's input-queue gates split between runs on identical
-// code (the toggle_failure row, view-layer phase 3 lane investigation). So
-// each cycle waits from its scheduled time until the main run loop has slept
+// code (the toggle_failure row, view-layer phase 3 lane investigation). So,
+// on a row that sets PROBE_SETTLE (rows that tap seconds apart, meant to
+// start each cycle on an idle app), each cycle waits from its scheduled time
+// until the main run loop has slept
 // for SETTLE_QUIET_MS (one and a half frames at 60 Hz, so a loop driven by
 // every vsync never reads as settled), then, if it had to wait, for a fresh
 // random part of a frame so posts do not lock to vsync, and checks again.
@@ -614,15 +642,23 @@ static void (*g_done_cb)(void) = NULL;
 // part of the input latency, which starts at the click's own stamp. A loop
 // still turning after SETTLE_CAP_MS posts anyway, marked as unsettled.
 // Clicks meant to land during motion (a row's second click, second_tap_ms)
-// do not wait.
+// do not wait. Rows that tap every few hundred milliseconds keep the fixed
+// clock: a change that keeps the main run loop turning longer after a tap
+// puts their next click into that motion, which their gates should see.
 #define SETTLE_QUIET_MS 25
 #define SETTLE_CAP_MS 1500
+static int g_settles = 0;
+void probe_set_settle(int settles) { g_settles = settles; }
+
 static int main_loop_settled(uint64_t now) {
-  return !atomic_load(&g_loop_in_pass) && now - atomic_load(&g_loop_pass_ended_at) >= (uint64_t)SETTLE_QUIET_MS * 1000000ull;
+  if (atomic_load(&g_loop_in_pass)) return 0;
+  uint64_t ended = atomic_load(&g_loop_pass_ended_at);
+  return now > ended && now - ended >= (uint64_t)SETTLE_QUIET_MS * 1000000ull; // a pass that ended after `now` was read is not settled
 }
 
 static uint64_t settle_before(uint64_t at) {
   while (probe_now_ns() < at) usleep(200);
+  if (!g_settles) return at;
   uint64_t started = probe_now_ns(), now = started;
   int settled = 1;
   while (!main_loop_settled(now)) {
@@ -737,11 +773,15 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
         }
         g_hover_watch = 0; // a hover look that has not shown by the press never did
         g_rest_luma = view_luma(g_target); g_pixel_watch = 1;
+        if (g_revert_switch) g_knob_rest = knob_look();
         // The label's ink at rest: the most seen at any mouse-down, since a
         // tap can land while the control still shows the last check mark.
         if (g_watch_busy) { long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0; }
       } else {
-        g_pixel_watch = 0;
+        // A switch keeps the watch past mouse-up until its knob changes: its
+        // held look can start after an 80 ms click (macOS 27), and the flip
+        // follows the mouse-up. The next mouse-down starts a new watch.
+        if (!g_revert_switch) g_pixel_watch = 0;
         if (g_watch_busy) g_busy_watch = 1;
         if (g_watches_result && g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
         if (g_watch_revert && g_revert_switch) {

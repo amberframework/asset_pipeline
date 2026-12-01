@@ -29,6 +29,8 @@
 #                      every row and on the tapped control
 #   PROBE_HOVER        1 = move the pointer onto the tapped control before each
 #                      tap and watch for its hover look
+#   PROBE_SETTLE       1 = start each cycle once the main run loop has settled
+#                      (the helper's settle_before); rows that tap far apart
 #   PROBE_LIST_EFFECT_ROWS  1 = print the registered effect rows as JSON and exit
 #   PROBE_OUT          output directory
 #   PROBE_CAPTURE_TAP  evidence only: write PNG frames of this tap (1-based)
@@ -54,6 +56,7 @@ lib LibTapLatencyProbe
   fun probe_set_targets(target : Void*, result_target : Void*) : Void
   fun probe_lay_out_window(marks_first_mount : Int32) : Void
   fun probe_reset_rest : Void
+  fun probe_set_settle(settles : Int32) : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, hovers : Int32, done : ->) : Void
   fun probe_watch_action : Void
   fun probe_watch_result : Void
@@ -95,7 +98,8 @@ module TapLatencyProbe
     update_mode : String,
     changed_row_count : Int32,
     effect_row_name : String?,
-    hovers : Bool do
+    hovers : Bool,
+    settles : Bool do
     def self.from_environment : ProbeSettings
       scenario = ENV["PROBE_SCENARIO"]? || "rerender"
       unless LIST_OF_SCENARIOS.includes?(scenario)
@@ -119,6 +123,7 @@ module TapLatencyProbe
         changed_row_count: (ENV["PROBE_CHANGED_ROWS"]? || (ENV["PROBE_ROWS"]? || "40")).to_i,
         effect_row_name: ENV["PROBE_EFFECT_ROW"]?.presence,
         hovers: ENV["PROBE_HOVER"]? == "1",
+        settles: ENV["PROBE_SETTLE"]? == "1",
       )
     end
 
@@ -438,6 +443,7 @@ module TapLatencyProbe
     # when the target view visibly changed. After a rebuild, mount_screen
     # retargets the new view and the helper reads its rest look at the next
     # mouse-down.
+    LibTapLatencyProbe.probe_set_settle(SETTINGS.settles ? 1 : 0)
     LibTapLatencyProbe.probe_start(SETTINGS.tap_count, SETTINGS.interval_ms, SETTINGS.hold_ms,
       SETTINGS.second_tap_ms, 1, SETTINGS.hovers ? 1 : 0, -> { TapLatencyProbe.finish })
     UI::MainQueue.install_run_loop_turns

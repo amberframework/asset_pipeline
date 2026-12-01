@@ -18,7 +18,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per display frame against the row each one is built on. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
-| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, once the main run loop has settled, then posted from the main queue), the settle wait before each cycle and their dispatch, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
+| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, on the rows that set `settle:` the wait for the main run loop to settle before each cycle, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
 | `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
@@ -65,8 +65,8 @@ only; the probe's app and window therefore answer as active and key
 (`ProbeFrontmostApplication`, `ProbeKeyWindow`).
 
 The pressed time runs from the moment the click is posted (the click thread
-stamps it at its fixed time, once the main run loop has settled, the way a
-person clicks) to the end of the first
+stamps it at its scheduled time, the way a person clicks; on a `settle:` row,
+once the main run loop has settled) to the end of the first
 main-thread pass after which the target button's pixels differ from its look
 just before the press. That is when the pass committed the look to Core
 Animation; it reaches the glass at the next display refresh, about one frame
@@ -113,34 +113,46 @@ about 1.2 s after each state change, though its knob looks still after about
 after it in others, so a row's input-queue gates split between runs on
 identical code (`toggle_failure`, "The revert after a failed action").
 
-So each cycle starts once the main run loop has settled. From its scheduled
-time, the click thread waits until the loop has slept for 25 ms (one and a
-half frames at 60 Hz, so a loop that turns on every refresh never reads as
-settled). If it had to wait, it then waits a fresh random part of a frame, so
-posts do not lock to the refresh, and checks again. The click is stamped
-after the wait, so the wait is not part of the input latency. Each wait is
-recorded: `settle_wait_ms` per tap in `taps.json`, and its p50, p95 and max
-plus `unsettled_cycles` (a loop still turning after 1.5 s, posted anyway) in
-`summary.json`. Neither is gated. On hover rows the cycle settles before the
-pointer arrives, and the click follows 120 ms later in whatever motion the
+The rows that tap seconds apart (`slow`, `slow_failure`, `toggle_failure`,
+`double_tap`, `double_tap_pending`) are meant to start each cycle on an idle
+app, and set `settle: true`. On those rows each cycle starts once the main
+run loop has settled. From its scheduled time, the click thread waits until
+the loop has slept for 25 ms (one and a half frames at 60 Hz, so a loop that
+turns on every refresh never reads as settled). If it had to wait, it then
+waits a fresh random part of a frame, so posts do not lock to the refresh,
+and checks again. The click is stamped after the wait, so the wait is not
+part of the input latency. Each wait is recorded: `settle_wait_ms` per tap in
+`taps.json`, and its p50, p95 and max plus `unsettled_cycles` (a loop still
+turning after 1.5 s, posted anyway) in `summary.json`. Neither is gated.
+
+Every other row keeps the fixed clock. `press`, `gc`, the rerender rows and
+the effect rows tap every 300 to 800 ms, as a person tapping quickly does: a
+change that keeps the main run loop turning longer after a tap puts the next
+click into that motion, and their input-queue and pressed gates catch it. A
+loop effect's row taps through the loop on the same fixed clock.
+
+Some clicks land in motion on purpose. The second click of `double_tap`
+comes 400 ms after the first mouse-down, about 320 ms into the first one's
+action while the button shows busy; across nine lane runs every one of them
+was posted in motion, and AppKit held it a frame (p50 9.7 ms). The second
+click of `double_tap_pending` comes 30 ms after the first one's mouse-up,
+while it is still pending and before busy shows; every one was posted in
+motion too (p50 7.9 ms). Neither second click waits to settle. On hover rows
+the click follows the pointer's arrival by 120 ms, in whatever motion the
 hover starts, as a person's click would.
 
-Two kinds of click land in motion on purpose and do not wait. The second
-click of `double_tap` and `double_tap_pending` comes 400 ms or 60 ms into the
-first one's action, while the button shows busy; across nine lane runs every
-one of them was posted in motion, and AppKit held it a frame (p50 7.6 to
-9.8 ms). The hover rows' clicks follow the pointer's arrival.
-
-The audit behind this (nine lane runs on m4-mini-01, every row): a click
+The audit behind this (nine full lane runs on m4-mini-01, every row): a click
 posted while the main run loop was turning every frame waited a p50 of 4 to
-15 ms, and every other click 0.4 to 0.6 ms. Only `toggle_failure`, at 2 s
-apart, landed in motion as a rule (62 of its 90 clicks). Elsewhere about one
-first click in a hundred (in `slow`, `double_tap` and `double_tap_pending`)
-landed just after a burst of four or five run-loop wakes that came after
-hundreds of milliseconds of quiet, and waited a frame. Most single-event
-misses the lane re-runs are a different thing: one main-thread pass of 20 to
-120 ms in an otherwise quiet row (`stall_count`, `stall_p95_ms`), which the
-settle wait does not change.
+15 ms, and every other click 0.34 to 0.55 ms. Only `toggle_failure`, at 2 s
+apart, landed in motion as a rule (62 of its 90 clicks). About one first click
+in 60 in `slow`, `double_tap` and `double_tap_pending` was posted just after
+a burst of four or five run-loop wakes that came after hundreds of
+milliseconds of quiet, and some of them waited a frame. Two effect rows
+click in motion without being held: `effect_48_accordion` (21 of 200 clicks)
+and `effect_55_gliding_indicator` (8 of 100), where the hover's motion is
+still running. Most single-event misses the lane re-runs are a different
+thing: one main-thread pass of 20 to 120 ms in an otherwise quiet row
+(`stall_count`, `stall_p95_ms`), which the settle wait does not change.
 
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
@@ -207,9 +219,9 @@ switch's motion still waits for the next frame; that is AppKit's behavior on
 macOS 26. A user feels it as a later pressed look: in the slow runs the
 switch's pressed look reached the screen at p50 76 to 79 ms, against 60 ms in
 fast runs. No row gates a second click inside that 1.2 s window today. PR #67
-describes the traces and the 2.5 s verification. Every row now also waits for the main run loop to
-settle before each cycle ("When a click starts: the settle wait"), so a
-click here would wait out the tail at any spacing; the row keeps 2.5 s.
+describes the traces and the 2.5 s verification. The row also sets `settle:`
+("When a click starts: the settle wait"), so a click here waits out the tail
+at any spacing; the row keeps 2.5 s.
 
 ## Gates and known failures
 

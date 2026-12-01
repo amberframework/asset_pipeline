@@ -279,7 +279,7 @@ rows:
     known_failures: [stall_count, stall_p95_ms, render_to_commit_p95_ms]
   slow:
     description: "action: makes a 1 s blocking call off the main thread; the outcome patches a label"
-    probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
+    probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000, settle: true }
     # Busy shows 96 to 108 ms after touch-up in every run (gate: 120 ms).
     known_failures: []
   gc:
@@ -312,13 +312,13 @@ rows:
     known_failures: []
   slow_failure:
     description: "The same action fails; the button shows the error"
-    probe: { scenario: slow_failure, rows: 40, taps: 10, interval_ms: 2000 }
+    probe: { scenario: slow_failure, rows: 40, taps: 10, interval_ms: 2000, settle: true }
     # Phase 3: one pass of about 19 ms in 10 taps at the outcome (18 before
     # phase 3).
     known_failures: [stall_count, stall_p95_ms]
   toggle_failure:
     description: "A switch whose action fails after 600 ms slides back and takes the error color"
-    probe: { scenario: toggle_failure, rows: 40, taps: 10, interval_ms: 2500 }
+    probe: { scenario: toggle_failure, rows: 40, taps: 10, interval_ms: 2500, settle: true }
     # Taps 2.5 s apart, so each click lands 1.65 to 1.8 s after the previous
     # action's work ended. On macOS 26 an NSSwitch keeps its motion running
     # for about 1.2 s after each state change (the main run loop turns every
@@ -342,14 +342,14 @@ rows:
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, revert_visible_p95_ms]
   double_tap:
     description: "A second tap 400 ms into each 1 s action"
-    probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, second_tap_ms: 400 }
+    probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, second_tap_ms: 400, settle: true }
     # Phase 3: the second tap is dropped while busy. One run of three had one
     # tap whose busy look showed at 121 ms and an action start of 16.4 ms p95;
     # the other two were 100 % and 4 to 6 ms.
     known_failures: [action_start_p95_ms, busy_within_120ms_percent]
   double_tap_pending:
     description: "A second click 30 ms after the first one's mouse-up, while it is still pending (before busy)"
-    probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, hold_ms: 30, second_tap_ms: 60 }
+    probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, hold_ms: 30, second_tap_ms: 60, settle: true }
     # Click-relative noise (the 0 to 17 ms idle dispatch wait): the worst of three
     # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms
     # after dispatch at p95. The stalls of phase 1 are gone.

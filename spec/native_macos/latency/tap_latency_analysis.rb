@@ -212,7 +212,8 @@ class TapLatencyAnalysis
   # action runs while its own mouse-up is handled, so it starts between that
   # mouse-up's dispatch and the next one; a tap with no action there never
   # reached the handler. Its pressed pixels appear between its mouse-down and
-  # mouse-up dispatch (the helper stops watching at mouse-up).
+  # mouse-up dispatch (the helper stops watching at mouse-up), or, on a switch,
+  # before the next mouse-down (the knob watch runs past mouse-up).
   def build_taps
     downs_posted = times(MOUSE_DOWN_POSTED)
     downs_dispatched = times(MOUSE_DOWN_DISPATCHED)
@@ -239,7 +240,11 @@ class TapLatencyAnalysis
       end
       next tap unless action
       press_commit = first_after(ITER_END, down_dispatched)
-      press_pixels = times(PRESS_PIXELS).find { |time| time >= down_dispatched && time <= up_dispatched }
+      # A switch's press watch runs past mouse-up until its knob changes, so
+      # its mark can come before the next mouse-down; other rows stop at
+      # mouse-up.
+      next_down_dispatched_for_press = downs_dispatched[index + 1]
+      press_pixels = times(PRESS_PIXELS).find { |time| time >= down_dispatched && (next_down_dispatched_for_press.nil? || time < next_down_dispatched_for_press) }
       press_pixels_vsync = press_pixels && first_after(VSYNC, press_pixels)
       render_after = first_after(RENDER_END, action[0])
       next_down = downs_posted[index + 1]
