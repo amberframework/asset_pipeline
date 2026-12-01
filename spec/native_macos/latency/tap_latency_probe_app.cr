@@ -372,11 +372,12 @@ module TapLatencyProbe
     LibTapLatencyProbe.probe_mark(MARK_ACTION_END, @@tap_count.to_i64)
   end
 
-  # Where build_screen puts the first row's added view among the native
-  # children: root > scroll view > list > row 0 > its fourth child.
-  FIRST_ADDED_VIEW_PATH = {2, 0, 0, 3}
+  # Where build_screen puts the list among the native children: root >
+  # scroll view > list. Each row's added view is its fourth child.
+  LIST_PATH        = {2, 0}
+  ADDED_VIEW_INDEX = 3
 
-  # Hands the first row's mounted added view to the effect row's driver
+  # Hands the first mounted row's added view to the effect row's driver
   # with the tap number, and marks whether the tap drove it: the lane's
   # `undriven_taps` gate counts the taps that did not.
   def self.drive_first_added_view : Nil
@@ -384,12 +385,15 @@ module TapLatencyProbe
     return unless row && row.drives_added_view?
     mounted_screen = @@mounted_screen
     return unless mounted_screen
-    added = mounted_screen.native_view
-    FIRST_ADDED_VIEW_PATH.each do |index|
-      child = added.children[index]?
-      raise ArgumentError.new("#{row.row_name}: the first row has no mounted added view to drive") unless child
-      added = child
+    list = mounted_screen.native_view
+    LIST_PATH.each do |index|
+      list = list.children[index]? || raise ArgumentError.new("#{row.row_name}: the screen has no mounted list")
     end
+    # The first mounted row: a row that scrolled far out of view is a
+    # placeholder with no children (visible-row mounting), so a drive that
+    # scrolls the list moves on to the first row still mounted.
+    added = list.children.each.compact_map(&.children[ADDED_VIEW_INDEX]?).first?
+    raise ArgumentError.new("#{row.row_name}: no mounted row has an added view to drive") unless added
     drove = row.drive_added_view(added.handle.ptr!, @@tap_count)
     LibTapLatencyProbe.probe_mark(MARK_DRIVEN, drove ? 1_i64 : 0_i64)
   end

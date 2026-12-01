@@ -168,7 +168,7 @@ public func apskScrollViewOffset(_ view: UnsafeMutableRawPointer, _ horizontal: 
 /// Acts as a person's scroll would on macOS: starts a live scroll, moves the
 /// scroll view at or inside *view* to *offset*, and ends the live scroll,
 /// so an attached snap helper settles. Returns an `APSKDriveStatus`: drove
-/// when the scroll position changed.
+/// when the scroll or the settle moved the view.
 @_cdecl("apsk_scroll_view_live_scroll_to")
 public func apskScrollViewLiveScrollTo(_ view: UnsafeMutableRawPointer, _ offset: Double, _ horizontal: Int32) -> Int32 {
     guard let scrollView = scrollViewFrom(view) else { return APSKDriveStatus.wrongView.rawValue }
@@ -176,9 +176,12 @@ public func apskScrollViewLiveScrollTo(_ view: UnsafeMutableRawPointer, _ offset
     let before = APSKScrollGeometry.offset(of: scrollView, isHorizontal: isHorizontal)
     NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
     APSKScrollGeometry.scroll(scrollView, to: offset, isHorizontal: isHorizontal)
+    let scrolled = APSKScrollGeometry.offset(of: scrollView, isHorizontal: isHorizontal)
     NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
     let after = APSKScrollGeometry.offset(of: scrollView, isHorizontal: isHorizontal)
-    return APSKDriveStatus.of(changed: abs(after - before) >= 0.5).rawValue
+    // Moved by the scroll, by the settle, or both (a settle can land back
+    // where the last one did).
+    return APSKDriveStatus.of(changed: abs(scrolled - before) >= 0.5 || abs(after - scrolled) >= 0.5).rawValue
 }
 
 /// Moves the scroll view at or inside *view* to *offset* with no live
