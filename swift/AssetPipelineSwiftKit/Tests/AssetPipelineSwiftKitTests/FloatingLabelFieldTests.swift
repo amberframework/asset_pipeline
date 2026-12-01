@@ -283,6 +283,25 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertFalse(second.prepareFieldEditor(), "the window's editor already exists")
     }
 
+    func testTheFieldDeclaresItsContentTypeSoAppKitSkipsTheAutoFillHeuristic() throws {
+        guard #available(macOS 14.0, *) else { throw XCTSkip("the declared content types arrived in macOS 14") }
+        // A field with no content type leaves AppKit's AutoFill heuristic to
+        // build a suggestion window on each focus-in; a declared kind skips it.
+        let cases: [(APSKTextContentKind, NSTextContentType?)] = [
+            (.undeclared, nil), (.emailAddress, .emailAddress), (.url, .URL), (.telephoneNumber, .telephoneNumber),
+        ]
+        for (kind, contentType) in cases {
+            let field = APSKFloatingLabelField(label: "Email", text: "", isSecure: false, errorMessage: nil,
+                                               timing: timing, contentKind: kind)
+            XCTAssertEqual(field.textField.contentType, contentType, "kind \(kind)")
+            XCTAssertEqual(APSKTextContentKind(contentType: field.textField.contentType), kind)
+        }
+        let secure = APSKFloatingLabelField(label: "Password", text: "", isSecure: true, errorMessage: nil,
+                                            timing: timing, contentKind: .emailAddress)
+        XCTAssertEqual(secure.textField.contentType, .password, "a secure field is a password")
+        XCTAssertNil(APSKTextContentKind(rawValue: 9), "an unknown raw value is no kind at the C entry")
+    }
+
     func testTheCEntryPointsDriveAndReadTheField() throws {
         let values = APSKFloatingLabelTiming.tokens.values
         let pointer = values.withUnsafeBufferPointer { buffer in
@@ -316,6 +335,9 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertEqual(apskFloatingLabelFieldTiming(raw, &timings), 1)
         XCTAssertEqual(timings, values)
         XCTAssertEqual(field.textField.accessibilityLabel(), "Email address")
+        XCTAssertEqual(field.textField.contentType, APSKTextContentKind.emailAddress.contentType,
+                       "kind 1 declares an email address")
+        XCTAssertEqual(apskFloatingLabelFieldContentKind(raw), APSKTextContentKind.emailAddress.rawValue)
 
         let other = NSView()
         let otherRaw = Unmanaged.passUnretained(other).toOpaque()

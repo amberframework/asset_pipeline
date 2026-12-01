@@ -133,14 +133,16 @@ final class APSKFloatingLabelSecureTextField: NSSecureTextField {
 /// heuristic build a new suggestion window on every focus-in (about 8 ms
 /// of main-thread work each time on macOS 27, and the windows are kept);
 /// a declared type skips the heuristic.
-enum APSKTextContentKind: Int32 {
+enum APSKTextContentKind: Int32, CaseIterable {
     case undeclared = 0
     case emailAddress = 1
     case url = 2
     case telephoneNumber = 3
 
     /// The AppKit content type; nil leaves the field to the heuristic.
+    /// These types arrived in macOS 14; on macOS 13 every kind is nil.
     var contentType: NSTextContentType? {
+        guard #available(macOS 14.0, *) else { return nil }
         switch self {
         case .undeclared: return nil
         case .emailAddress: return .emailAddress
@@ -152,12 +154,7 @@ enum APSKTextContentKind: Int32 {
     /// The kind a content type declares, `.undeclared` for nil or a type
     /// this list does not name.
     init(contentType: NSTextContentType?) {
-        switch contentType {
-        case .some(.emailAddress): self = .emailAddress
-        case .some(.URL): self = .url
-        case .some(.telephoneNumber): self = .telephoneNumber
-        default: self = .undeclared
-        }
+        self = Self.allCases.first { kind in kind != .undeclared && kind.contentType == contentType } ?? .undeclared
     }
 }
 
