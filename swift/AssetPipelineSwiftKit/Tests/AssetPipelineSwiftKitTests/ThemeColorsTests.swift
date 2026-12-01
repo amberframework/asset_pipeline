@@ -164,9 +164,35 @@ final class ThemeColorsTests: XCTestCase {
         XCTAssertTrue(APSKThemeColors.brandPrimaryPressed === APSKThemeColors.brandPrimaryPressed, "tint states are mixed once")
         XCTAssertTrue(TextEntryTheme.needsFocusProbe(invalid: false))
 
+        let firstPressed = APSKThemeColors.brandPrimaryPressed
+        APSKRuntime.setBrandTint(red: 0.1, green: 0.3, blue: 0.9, alpha: 1)
+        XCTAssertTrue(APSKThemeColors.brandPrimaryPressed === firstPressed, "setting the same tint again keeps the stored mixes")
+
         APSKRuntime.setBrandTint(red: 0.8, green: 0.2, blue: 0.1, alpha: 1)
         XCTAssertFalse(first.caret === APSKThemeMountColors.current.caret, "a new tint is picked up")
+        XCTAssertFalse(APSKThemeColors.brandPrimaryPressed === firstPressed, "a new tint is mixed again")
     }
+
+    #if canImport(AppKit) && !canImport(UIKit)
+    /// A window's field editor is shared: after an invalid field themed it,
+    /// focus on a plain field puts back the editor's own caret and selection.
+    func testAFieldEditorThemedByOneFieldGoesBackForAPlainField() {
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        let ownCaret = editor.insertionPointColor
+        let ownSelection = editor.selectedTextAttributes[.backgroundColor] as? NSColor
+
+        TextEntryFocusWatcher.theme(editor, invalid: true)
+        XCTAssertTrue(editor.insertionPointColor === APSKThemeMountColors.current.caretError)
+
+        TextEntryFocusWatcher.restore(editor)
+        XCTAssertTrue(editor.insertionPointColor.isEqual(ownCaret), "the plain field gets the editor's own caret")
+        XCTAssertEqual(editor.selectedTextAttributes[.backgroundColor] as? NSColor, ownSelection)
+
+        TextEntryFocusWatcher.restore(editor)
+        XCTAssertTrue(editor.insertionPointColor.isEqual(ownCaret), "restoring an unthemed editor changes nothing")
+    }
+    #endif
 
     func testALightAccentGetsADarkerSwitchTrackSoTheWhiteKnobStaysVisible() {
         let white = APSKThemeColors.srgb(1, 1, 1, 1)

@@ -54,10 +54,6 @@ enum TextEntryTheme {
     static func needsFocusProbe(invalid: Bool) -> Bool {
         !keepsSystemCaret(invalid: invalid) || APSKThemeMountColors.current.selectionBackground != nil
     }
-
-    static func swiftColor(_ color: APSKThemePlatformColor) -> Color {
-        APSKThemeMountColors.swiftColor(color)
-    }
 }
 
 struct TextEntryThemeModifier: ViewModifier {
@@ -140,7 +136,7 @@ final class TextEntryFocusProbeView: NSView {
     func themeFocusedTextView() {
         guard let window, let textView = window.firstResponder as? NSTextView,
               belongsToThisControl(textView) else { return }
-        TextEntryFocusProbeView.apply(to: textView, invalid: invalid)
+        TextEntryFocusWatcher.theme(textView, invalid: invalid)
     }
 
     static func apply(to textView: NSTextView, invalid: Bool) {
@@ -205,6 +201,8 @@ final class TextEntryFocusWatcher {
         guard let watcher = watcherByWindow[key], watcher.window === window else { return }
         watcher.listOfProbes.remove(probe)
         if watcher.listOfProbes.allObjects.isEmpty {
+            // The window's field editor goes back to its own look.
+            if let editor = window.fieldEditor(false, for: nil) as? NSTextView { restore(editor) }
             watcher.focusObservation = nil
             watcherByWindow[key] = nil
         }
@@ -213,9 +211,43 @@ final class TextEntryFocusWatcher {
     private func themeFocusedTextView(in window: NSWindow) {
         guard let textView = window.firstResponder as? NSTextView else { return }
         for probe in listOfProbes.allObjects where probe.belongsToThisControl(textView) {
-            TextEntryFocusProbeView.apply(to: textView, invalid: probe.invalid)
+            TextEntryFocusWatcher.theme(textView, invalid: probe.invalid)
             return
         }
+        // A field no probe claims (plain, unbranded): the window's shared
+        // field editor may still carry another field's colors.
+        TextEntryFocusWatcher.restore(textView)
+    }
+
+    /// The caret and selection a text view showed before a field themed
+    /// it. A window's field editor is shared by all its fields, so focus
+    /// moving to an unthemed field puts that look back.
+    final class OriginalLook {
+        let caret: NSColor
+        let selection: [NSAttributedString.Key: Any]
+
+        init(_ textView: NSTextView) {
+            caret = textView.insertionPointColor
+            selection = textView.selectedTextAttributes
+        }
+    }
+
+    private static let originalLookByTextView = NSMapTable<NSTextView, OriginalLook>.weakToStrongObjects()
+
+    /// Themes `textView`, keeping its own look the first time.
+    static func theme(_ textView: NSTextView, invalid: Bool) {
+        if originalLookByTextView.object(forKey: textView) == nil {
+            originalLookByTextView.setObject(OriginalLook(textView), forKey: textView)
+        }
+        TextEntryFocusProbeView.apply(to: textView, invalid: invalid)
+    }
+
+    /// Puts back a themed text view's own look; nothing for one never themed.
+    static func restore(_ textView: NSTextView) {
+        guard let original = originalLookByTextView.object(forKey: textView) else { return }
+        textView.insertionPointColor = original.caret
+        textView.selectedTextAttributes = original.selection
+        originalLookByTextView.removeObject(forKey: textView)
     }
 }
 #endif

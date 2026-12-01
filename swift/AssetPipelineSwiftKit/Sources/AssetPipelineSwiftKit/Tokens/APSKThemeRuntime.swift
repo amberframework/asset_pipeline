@@ -29,6 +29,10 @@ extension APSKThemeColors {
     /// so the next mount builds them again, once.
     static var runtimeBrandTint: APSKThemePlatformColor? = nil {
         didSet {
+            // Renderers set the tint on every render; the same tint keeps
+            // the stored colors.
+            if oldValue == nil, runtimeBrandTint == nil { return }
+            if let oldValue, let runtimeBrandTint, oldValue.isEqual(runtimeBrandTint) { return }
             runtimeTintColors = runtimeBrandTint.map(RuntimeTintColors.init(tint:))
             APSKThemeMountColors.forget()
         }
