@@ -49,17 +49,19 @@ require "../../src/ui"
     end
 
     it "declares what the field holds to AppKit, so the AutoFill heuristic is skipped for a declared kind" do
+      # The specs build with MACOSX_DEPLOYMENT_TARGET 26.0, so they run where
+      # AppKit has these content types (macOS 14 and later).
       {
-        UI::KeyboardType::Default      => 0,
-        UI::KeyboardType::EmailAddress => 1,
-        UI::KeyboardType::URL          => 2,
-        UI::KeyboardType::PhonePad     => 3,
-        UI::KeyboardType::NumberPad    => 0,
+        UI::KeyboardType::Default      => UI::Native::FloatingLabelContentKind::Undeclared,
+        UI::KeyboardType::EmailAddress => UI::Native::FloatingLabelContentKind::EmailAddress,
+        UI::KeyboardType::URL          => UI::Native::FloatingLabelContentKind::URL,
+        UI::KeyboardType::PhonePad     => UI::Native::FloatingLabelContentKind::TelephoneNumber,
+        UI::KeyboardType::NumberPad    => UI::Native::FloatingLabelContentKind::Undeclared,
       }.each do |keyboard_type, kind|
         field = FloatingLabelFieldSpec.floating_field("Email")
         field.keyboard_type = keyboard_type
         native = UI::AppKit::Renderer.new.render(field)
-        UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(kind)
+        UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(kind.value)
       end
     end
 

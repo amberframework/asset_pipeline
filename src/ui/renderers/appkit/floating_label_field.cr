@@ -42,6 +42,16 @@
       # `floating_label_content_kind`), or -1 for another kind of view.
       fun apsk_floating_label_field_content_kind(view : Void*) : Int32
     end
+
+    # What a floating label field holds, as the Swift field's
+    # `APSKTextContentKind` raw values; AppKit reads it as the text field's
+    # content type.
+    enum FloatingLabelContentKind : Int32
+      Undeclared      = 0
+      EmailAddress    = 1
+      URL             = 2
+      TelephoneNumber = 3
+    end
   end
 
   class UI::AppKit::Renderer
@@ -57,7 +67,7 @@
       ptr = UI::Native::LibSwiftKitFloatingLabelField.apsk_make_appkit_floating_label_field(
         view.placeholder.to_unsafe, view.text.to_unsafe, error_pointer,
         view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0, action_token,
-        timings.to_unsafe, name.to_unsafe, floating_label_content_kind(view),
+        timings.to_unsafe, name.to_unsafe, floating_label_content_kind(view).value,
       )
       handle = ObjC.owned(ptr, label: "NSView[FloatingLabelField]")
       native = NativeView.new(handle)
@@ -69,19 +79,19 @@
     # What the field holds, as the Swift field's `APSKTextContentKind` raw
     # value: AppKit reads it as the text field's content type. A field that
     # declares none is left to AppKit's AutoFill heuristic, which builds a
-    # new suggestion window on every focus-in (about 8 ms of main-thread work
-    # each time on macOS 27); a declared kind skips it. A secure field is
+    # new suggestion window on every focus-in (about 8 ms more main-thread
+    # work each time on macOS 27); a declared kind skips it. A secure field is
     # always a password, whatever this returns.
-    private def floating_label_content_kind(view : UI::TextField) : Int32
+    private def floating_label_content_kind(view : UI::TextField) : UI::Native::FloatingLabelContentKind
       keyboard_type = view.keyboard_type
       if keyboard_type.email_address?
-        1
+        UI::Native::FloatingLabelContentKind::EmailAddress
       elsif keyboard_type.url?
-        2
+        UI::Native::FloatingLabelContentKind::URL
       elsif keyboard_type.phone_pad?
-        3
+        UI::Native::FloatingLabelContentKind::TelephoneNumber
       else
-        0
+        UI::Native::FloatingLabelContentKind::Undeclared
       end
     end
 

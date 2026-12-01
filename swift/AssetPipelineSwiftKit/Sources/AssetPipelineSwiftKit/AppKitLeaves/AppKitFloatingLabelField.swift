@@ -131,7 +131,7 @@ final class APSKFloatingLabelSecureTextField: NSSecureTextField {
 /// (`UI::TextField#keyboard_type`). AppKit reads it as the text field's
 /// `contentType`. A field with no content type makes AppKit's AutoFill
 /// heuristic build a new suggestion window on every focus-in (about 8 ms
-/// of main-thread work each time on macOS 27, and the windows are kept);
+/// more main-thread work each time on macOS 27, and the windows are kept);
 /// a declared type skips the heuristic.
 enum APSKTextContentKind: Int32, CaseIterable {
     case undeclared = 0
@@ -154,7 +154,12 @@ enum APSKTextContentKind: Int32, CaseIterable {
     /// The kind a content type declares, `.undeclared` for nil or a type
     /// this list does not name.
     init(contentType: NSTextContentType?) {
-        self = Self.allCases.first { kind in kind != .undeclared && kind.contentType == contentType } ?? .undeclared
+        // nil is no kind, also on macOS 13, where every kind's type is nil.
+        guard let contentType else {
+            self = .undeclared
+            return
+        }
+        self = Self.allCases.first { kind in kind.contentType == contentType } ?? .undeclared
     }
 }
 
@@ -667,7 +672,6 @@ public func apskFloatingLabelFieldTiming(_ viewPointer: UnsafeMutableRawPointer,
     for (index, value) in field.timing.values.enumerated() { out[index] = value }
     return 1
 }
-#endif
 
 /// The `APSKTextContentKind` raw value the field's text field declares
 /// (0 for none), or -1 when the view is not a floating label field. Specs
@@ -677,3 +681,4 @@ public func apskFloatingLabelFieldContentKind(_ viewPointer: UnsafeMutableRawPoi
     guard let field = floatingLabelField(viewPointer) else { return -1 }
     return APSKTextContentKind(contentType: field.textField.contentType).rawValue
 }
+#endif
