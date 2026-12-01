@@ -286,6 +286,96 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 1, analyze(build_rows(4, extra_rows: during))["stall_count"]
   end
 
+  # A pass over 16 ms in which the display link's own thread also stopped,
+  # with no app work in it, is a process pause, not a main-thread stall.
+  def test_a_pass_the_display_link_also_missed_is_a_process_pause
+    pause = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0]]
+    rows = build_rows(1, extra_rows: pause).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_150 * MS && time < 1_230 * MS }
+    rows += [[ANALYSIS::VSYNC, 1_232 * MS, 0]]
+    summary = analyze(rows)
+    assert_equal 0, summary["stall_count"]
+    assert_equal 1, summary["process_pause_count"]
+    assert_equal [80.0], summary["process_pause_ms"]
+  end
+
+  def test_a_long_pass_with_the_display_link_ticking_stays_a_stall
+    pass = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0]]
+    ticks = (0..6).map { |tick| [ANALYSIS::VSYNC, 1_150 * MS + tick * 16 * MS, 0] }
+    summary = analyze(build_rows(1, extra_rows: pass + ticks))
+    assert_equal 1, summary["stall_count"]
+    assert_equal 0, summary["process_pause_count"]
+  end
+
+  def test_a_pass_with_app_work_stays_a_stall_even_when_the_display_link_missed_it
+    pass = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0],
+            [ANALYSIS::GC_START, 1_160 * MS, 0], [ANALYSIS::GC_END, 1_170 * MS, 0]]
+    rows = build_rows(1, extra_rows: pass).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_150 * MS && time < 1_230 * MS }
+    summary = analyze(rows + [[ANALYSIS::VSYNC, 1_232 * MS, 0]])
+    assert_equal 1, summary["stall_count"]
+    assert_equal 0, summary["process_pause_count"]
+  end
+
+  # A pass from 1150 to 1230 ms with the ticks inside it removed except
+  # *kept*, plus a tick at 1232 ms (the next refresh).
+  def paused_rows(kept: [], extra: [])
+    pass = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0]]
+    rows = build_rows(1, extra_rows: pass + extra).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_150 * MS && time < 1_230 * MS }
+    rows + kept.map { |ms| [ANALYSIS::VSYNC, ms * MS, 0] } + [[ANALYSIS::VSYNC, 1_232 * MS, 0]]
+  end
+
+  def test_ticks_missing_only_outside_the_pass_do_not_make_it_a_pause
+    # A 25 ms pass ticking for its first 20 ms; the ticks then stop for 40 ms
+    # after it. Only 5 ms of the pass had no tick.
+    pass = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_175 * MS, 0]]
+    rows = build_rows(1, extra_rows: pass).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_170 * MS && time < 1_210 * MS }
+    rows += [[ANALYSIS::VSYNC, 1_154 * MS, 0], [ANALYSIS::VSYNC, 1_170 * MS, 0], [ANALYSIS::VSYNC, 1_210 * MS, 0]]
+    summary = analyze(rows)
+    assert_equal [1, 0], [summary["stall_count"], summary["process_pause_count"]]
+  end
+
+  def test_a_long_pass_whose_ticking_part_is_over_a_frame_stays_a_stall
+    # 80 ms pass: ticks stop for 56 ms of it, so 24 ms ran with the link
+    # ticking, main-thread time a person would feel.
+    summary = analyze(paused_rows(kept: [1_152, 1_168, 1_174]))
+    assert_equal [1, 0], [summary["stall_count"], summary["process_pause_count"]]
+  end
+
+  def test_a_pause_needs_more_than_two_frames_without_a_tick
+    # Ticks stop for 32 ms (two frames) inside a 32 ms pass: a stall.
+    pass = [[ANALYSIS::ITER_START, 1_120 * MS, 0], [ANALYSIS::ITER_END, 1_152 * MS, 0]]
+    rows = build_rows(1, extra_rows: pass).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_120 * MS && time < 1_152 * MS }
+    summary = analyze(rows)
+    assert_equal [1, 0], [summary["stall_count"], summary["process_pause_count"]]
+  end
+
+  def test_render_or_action_work_in_the_pass_keeps_it_a_stall
+    [[ANALYSIS::RENDER_START, ANALYSIS::RENDER_END], [ANALYSIS::ACTION_START, ANALYSIS::ACTION_END]].each do |begin_kind, end_kind|
+      summary = analyze(paused_rows(extra: [[begin_kind, 1_160 * MS, 0], [end_kind, 1_162 * MS, 0]]))
+      assert_equal [1, 0], [summary["stall_count"], summary["process_pause_count"]], "work #{begin_kind}"
+    end
+    # Under 1 ms of app work does not.
+    summary = analyze(paused_rows(extra: [[ANALYSIS::RENDER_START, 1_160 * MS, 0], [ANALYSIS::RENDER_END, 1_160 * MS + 500_000, 0]]))
+    assert_equal [0, 1], [summary["stall_count"], summary["process_pause_count"]]
+  end
+
+  def test_a_row_with_no_ticks_counts_every_long_pass_as_a_stall
+    pass = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0]]
+    rows = build_rows(1, extra_rows: pass).reject { |kind, _, _| kind == ANALYSIS::VSYNC }
+    summary = analyze(rows)
+    assert_equal [1, 0], [summary["stall_count"], summary["process_pause_count"]]
+  end
+
+  def test_stalls_json_lists_stalls_and_pauses_with_their_tick_gap
+    Dir.mktmpdir do |dir|
+      rows = paused_rows + [[ANALYSIS::ITER_START, 1_050 * MS, 0], [ANALYSIS::ITER_END, 1_080 * MS, 0]]
+      File.write(File.join(dir, "rows.txt"), rows.map { |row| row.join(" ") }.join("\n") + "\n")
+      ANALYSIS.new(dir, "test").write_files
+      passes = JSON.parse(File.read(File.join(dir, "stalls.json")))
+      assert_equal [[30.0, false], [80.0, true]], passes.map { |pass| [pass["ms"], pass["process_pause"]] }.sort
+      assert_equal 80.0, passes.find { |pass| pass["process_pause"] }["tick_gap_ms"]
+    end
+  end
+
   def test_a_frame_is_dropped_when_one_pass_covers_a_whole_refresh
     # Ticks every 16 ms from the click post; a pass from 20 to 60 ms covers
     # the refresh intervals 32-48 (ticks 32, 48 inside: one whole interval).
@@ -310,7 +400,7 @@ class TapLatencyGateTest < Minitest::Test
   def summary(overrides = {})
     { "taps" => 10, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
       "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
-      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
+      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
   end
 
   def row(known_failures = [])
@@ -326,6 +416,12 @@ class TapLatencyGateTest < Minitest::Test
 
   def test_a_clean_row_passes
     assert_equal ["PASS"], statuses(lane(BASELINE), summary).values.uniq
+  end
+
+  def test_one_process_pause_passes_and_two_fail
+    status = ->(count) { statuses(lane(BASELINE), summary("process_pause_count" => count))["process_pause_count"] }
+    assert_equal "PASS", status.(1)
+    assert_equal "FAIL", status.(2)
   end
 
   def test_a_dropped_tap_fails
@@ -475,7 +571,7 @@ class TapLatencyPardonTest < Minitest::Test
   def summary(overrides = {})
     { "taps" => 100, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
       "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
-      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0,
+      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "collection_pause_p95_ms" => 0.0,
       "gate_samples" => { "stall_p95_ms" => [] } }.merge(overrides)
   end
 
@@ -500,6 +596,15 @@ class TapLatencyPardonTest < Minitest::Test
     assert_equal "PARDONED", statuses["stall_count"]
     assert_equal "PARDONED", statuses["stall_p95_ms"]
     assert_equal ["r"], lane.reruns
+  end
+
+  def test_a_second_process_pause_is_re_run_and_pardoned_when_it_does_not_repeat
+    statuses, lane = judge(summary("process_pause_count" => 2), summary("process_pause_count" => 0))
+    assert_equal "PARDONED", statuses["process_pause_count"]
+    assert_equal ["r"], lane.reruns
+    statuses, lane = judge(summary("process_pause_count" => 3), summary("process_pause_count" => 0))
+    assert_equal "FAIL", statuses["process_pause_count"]
+    assert_nil lane.reruns
   end
 
   def test_one_stall_that_repeats_fails
