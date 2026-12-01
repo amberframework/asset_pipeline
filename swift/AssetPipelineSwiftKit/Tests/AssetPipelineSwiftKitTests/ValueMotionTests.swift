@@ -269,6 +269,23 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(draw.duration, AssetPipelineMotion.durationBase, accuracy: 0.0001)
     }
 
+    // The native side of the web's `data-ap-icon-draw` owner mark: under
+    // Reduce Motion the checked mark keeps its 100 ms cross-fade.
+    func testUnderReduceMotionACheckedMarkCrossFadesForTheWholeWindow() throws {
+        let overrides = ToggleOverrides()
+        overrides.toggleStyle = "checkbox"
+        let (view, _) = APSKAppKitToggleFactory.make(label: "Email me", isOn: false, overrides: overrides, actionToken: 0)
+        let checkbox = try XCTUnwrap(view.control as? APSKDrawnCheckbox)
+        checkbox.reducesMotion = { true }
+        checkbox.state = .on
+        view.flipped(checkbox)
+        XCTAssertEqual(checkbox.markLayer.strokeEnd, 1)
+        XCTAssertNil(checkbox.markLayer.animation(forKey: APSKStrokeDraw.animationKey))
+        let fade = try XCTUnwrap(checkbox.markLayer.animation(forKey: kCATransition) as? CATransition)
+        XCTAssertEqual(fade.type, .fade)
+        XCTAssertEqual(fade.duration, APSKEffectEnvironment.reducedMotionCrossFadeDuration, accuracy: 0.0001)
+    }
+
     func testACheckboxSetByCrystalJumpsWithoutMotion() throws {
         let overrides = ToggleOverrides()
         overrides.toggleStyle = "checkbox"
