@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **AppKit rows measure their buttons and switches only when they change.**
+  A wrapping label's share of its row read each control's `fittingSize`, a
+  layout engine of its own per control, every time the share was computed.
+  An AppKit button and switch now keep that fitting width until their title,
+  font, control size, image, bezel, intrinsic size, added constraints or
+  backing scale change, and a control pinned to a width at priority 999 or
+  above takes the pin's constant without measuring (AppKit's own
+  content-size constraints are no pin). Measured on a wave branch that
+  also memoizes the free width per row, patch CPU on the rerender row fell
+  from 15.5 to 9.7 ms.
+
 - **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
   and loop effects click through their loop.** A settle row whose main run
   loop still turns after the 1.5 s cap now fails, instead of posting the

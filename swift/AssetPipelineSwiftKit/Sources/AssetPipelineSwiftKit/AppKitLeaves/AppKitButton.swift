@@ -59,6 +59,28 @@ final class APSKAppKitButton: NSButton {
     /// The size the button keeps while its title is covered.
     var coveredSize: NSSize? = nil
 
+    // Each part that sets the intrinsic size tells the button view, which
+    // keeps its fitting width for the row (`APSKFittingWidthCaching`).
+    override var title: String { didSet { dropFittingWidth() } }
+    override var attributedTitle: NSAttributedString { didSet { dropFittingWidth() } }
+    override var font: NSFont? { didSet { dropFittingWidth() } }
+    override var controlSize: NSControl.ControlSize { didSet { dropFittingWidth() } }
+    override var image: NSImage? { didSet { dropFittingWidth() } }
+    override var bezelStyle: NSButton.BezelStyle { didSet { dropFittingWidth() } }
+    override var isBordered: Bool { didSet { dropFittingWidth() } }
+
+    /// AppKit invalidates the button itself as it lays out its bezel. That
+    /// changes the size only of a button with a symbol, whose size AppKit
+    /// measures; a titled button's size is the metrics above.
+    override func invalidateIntrinsicContentSize() {
+        if image != nil { dropFittingWidth() }
+        super.invalidateIntrinsicContentSize()
+    }
+
+    private func dropFittingWidth() {
+        (superview as? APSKAppKitButtonView)?.fittingWidthCache.drop()
+    }
+
     override var intrinsicContentSize: NSSize {
         if let coveredSize { return coveredSize }
         guard image == nil, let font else { return super.intrinsicContentSize }
@@ -128,9 +150,10 @@ enum APSKAppKitPressRelay {
 /// check mark over its title and the error line under it. A button
 /// without an action never shows them, but keeps the same view so the
 /// phase can start on a later render.
-final class APSKAppKitButtonView: NSView {
+final class APSKAppKitButtonView: NSView, APSKFittingWidthCaching {
     let button: APSKAppKitButton
     let look: APSKAppKitActionLook
+    let fittingWidthCache = APSKFittingWidthCache()
     /// The app's accessibility label, when it set one.
     let fixedName: String?
 
@@ -175,6 +198,11 @@ final class APSKAppKitButtonView: NSView {
     }
 
     override var firstBaselineOffsetFromTop: CGFloat { button.firstBaselineOffsetFromTop }
+
+    override func invalidateIntrinsicContentSize() {
+        fittingWidthCache.drop()
+        super.invalidateIntrinsicContentSize()
+    }
 
     override func layout() {
         super.layout()

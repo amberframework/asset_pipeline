@@ -202,8 +202,12 @@ final class APSKAppKitSwitchWell: NSView {
 /// it (or a checkbox, which carries its own title after the box, as
 /// SwiftUI's checkbox does), the spinner slot while it runs actions, and
 /// the error line under it.
-final class APSKAppKitToggleView: NSView {
+final class APSKAppKitToggleView: NSView, APSKFittingWidthCaching {
     let control: NSControl
+    /// The fitting width a row keeps for the toggle. Its intrinsic size reads
+    /// the control's size measured at creation and the label's text, both
+    /// fixed then, and the phase parts, which invalidate it.
+    let fittingWidthCache = APSKFittingWidthCache()
     /// The switch's well (track tint and error ring); nil for a checkbox.
     let well: APSKAppKitSwitchWell?
     let label: NSTextField?
@@ -281,6 +285,11 @@ final class APSKAppKitToggleView: NSView {
         }
         if look.runsActions { width += APSKAppKitToggleMetrics.spinnerSpacing + APSKAppKitToggleMetrics.spinnerSlot }
         return NSSize(width: width, height: height)
+    }
+
+    override func invalidateIntrinsicContentSize() {
+        fittingWidthCache.drop()
+        super.invalidateIntrinsicContentSize()
     }
 
     override var intrinsicContentSize: NSSize {
