@@ -47,7 +47,7 @@ platform unit conventions) on every target.
 | VStack | `src/ui/views/vstack.cr` |
 | ZStack | `src/ui/views/zstack.cr` |
 
-## Tier 2 — Platform default (56 widgets)
+## Tier 2 — Platform default (55 widgets)
 
 These have a meaningful semantic on every platform; their visual
 treatment shifts based on the renderer. No gating; Phase 3's SwiftUI
@@ -97,7 +97,6 @@ bridge gives them their Apple polish.
 | Sheet | `src/ui/views/sheet.cr` | Yes | Bottom sheet / modal sheet. |
 | Slider | `src/ui/views/slider.cr` | Yes | |
 | Snackbar | `src/ui/views/snackbar.cr` | — | |
-| SplitButton | `src/ui/views/split_button.cr` | — | Primary action plus a menu. Layer-drawn pill on AppKit, two buttons and a popover menu on web; other renderers use the Button plus MenuButton fallback. |
 | Stepper | `src/ui/views/stepper.cr` | Yes | |
 | TabView | `src/ui/views/tab_view.cr` | Yes | |
 | TextArea | `src/ui/views/text_area.cr` | Yes | |
@@ -166,5 +165,3 @@ itself gated to Apple-family targets because it references the Tier 3
   `confirmation_dialog`, `icon_button`, `link_button`, and `snackbar`
   from Tier 1 to Tier 2. Codex Checkpoint 4 added the WithWebFallback
   companion table.
-* **2026-11-29** — BUILD_PLAN C6b added `SplitButton` to Tier 2
-  (56 Tier 2 widgets).

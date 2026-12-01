@@ -123,25 +123,6 @@ extension APSKEffectPlatform {
     }
 }
 
-/// Platform colors effects read. Main thread only.
-public enum APSKEffectPlatformColors {
-    /// The person's accent color in the current appearance (AppKit's
-    /// `controlAccentColor`, UIKit's `tintColor` default blue).
-    public static func accent() -> CGColor {
-        #if canImport(UIKit)
-        return UIColor.systemBlue.cgColor
-        #elseif canImport(AppKit)
-        var color = NSColor.controlAccentColor.cgColor
-        NSApp?.effectiveAppearance.performAsCurrentDrawingAppearance {
-            color = NSColor.controlAccentColor.cgColor
-        }
-        return color
-        #else
-        return CGColor(srgbRed: 0.0, green: 0.478, blue: 1.0, alpha: 1)
-        #endif
-    }
-}
-
 /// Which way "down" points in a plain layer's space on this platform.
 enum APSKEffectPlatformGeometry {
     /// UIKit layers run top-down; AppKit layers run bottom-up unless their

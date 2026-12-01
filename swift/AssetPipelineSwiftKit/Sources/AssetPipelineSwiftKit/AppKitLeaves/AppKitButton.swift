@@ -58,17 +58,11 @@ final class APSKAppKitButton: NSButton {
     var plainImage: NSImage? = nil
     /// The size the button keeps while its title is covered.
     var coveredSize: NSSize? = nil
-    /// Set while an effect draws the button's surface (the lit button):
-    /// the button is borderless, draws its title in this color, and keeps
-    /// the push button's size.
-    var surfaceForeground: NSColor? = nil
 
     override var intrinsicContentSize: NSSize {
         if let coveredSize { return coveredSize }
         guard image == nil, let font else { return super.intrinsicContentSize }
-        let chrome = surfaceForeground == nil
-            ? APSKAppKitButtonMetrics.chrome(for: bezelStyle, bordered: isBordered, font: font)
-            : APSKAppKitButtonMetrics.chrome(for: .push, bordered: true, font: font)
+        let chrome = APSKAppKitButtonMetrics.chrome(for: bezelStyle, bordered: isBordered, font: font)
         return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(plainTitle, font: font), height: chrome.height)
     }
 
@@ -134,16 +128,11 @@ enum APSKAppKitPressRelay {
 /// check mark over its title and the error line under it. A button
 /// without an action never shows them, but keeps the same view so the
 /// phase can start on a later render.
-final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
+final class APSKAppKitButtonView: NSView {
     let button: APSKAppKitButton
     let look: APSKAppKitActionLook
     /// The app's accessibility label, when it set one.
     let fixedName: String?
-    /// The effect drawing the surface hears about layout through this.
-    var onEffectSurfaceChange: (() -> Void)?
-    /// Whether the button had a border before an effect took its surface.
-    private var wasBordered = true
-    private var tintBeforeSurface: NSColor?
 
     /// What VoiceOver reads: the app's label, else the current title, else
     /// the symbol's description.
@@ -191,9 +180,6 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
         super.layout()
         let size = button.intrinsicContentSize
         button.frame = NSRect(x: 0, y: 0, width: bounds.width, height: size.height)
-        // The bezel moved: an effect drawing the surface follows it, whether
-        // or not this button has made its action parts.
-        defer { onEffectSurfaceChange?() }
         guard look.hasParts else { return }
         let spinnerSize: CGFloat = 16
         look.spinner.frame = NSRect(x: (bounds.width - spinnerSize) / 2, y: (size.height - spinnerSize) / 2,
@@ -208,36 +194,6 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
             let error = look.errorLine.intrinsicContentSize
             look.errorLine.frame = NSRect(x: 0, y: size.height + 4, width: max(bounds.width, error.width), height: error.height)
         }
-    }
-
-    // MARK: - APSKEffectSurfaceHost
-
-    /// The button's bezel, in this view's (and its layer's) coordinates.
-    var effectSurfaceFrame: CGRect { button.frame }
-
-    func effectDidTakeSurface(foreground: CGColor) {
-        if button.surfaceForeground == nil {
-            wasBordered = button.isBordered
-            tintBeforeSurface = button.contentTintColor
-        }
-        button.surfaceForeground = NSColor(cgColor: foreground) ?? .white
-        button.isBordered = false
-        button.contentTintColor = button.surfaceForeground
-        showTitle()
-        button.invalidateIntrinsicContentSize()
-        invalidateIntrinsicContentSize()
-        needsLayout = true
-    }
-
-    func effectDidReleaseSurface() {
-        guard button.surfaceForeground != nil else { return }
-        button.surfaceForeground = nil
-        button.isBordered = wasBordered
-        button.contentTintColor = tintBeforeSurface
-        showTitle()
-        button.invalidateIntrinsicContentSize()
-        invalidateIntrinsicContentSize()
-        needsLayout = true
     }
 
     func setTitle(_ title: String) {
@@ -261,17 +217,7 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
         } else {
             button.coveredSize = nil
             button.image = button.plainImage
-            if let foreground = button.surfaceForeground {
-                let centered = NSMutableParagraphStyle()
-                centered.alignment = .center
-                button.attributedTitle = NSAttributedString(string: button.plainTitle, attributes: [
-                    .foregroundColor: foreground,
-                    .font: button.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
-                    .paragraphStyle: centered,
-                ])
-            } else {
-                button.title = button.plainTitle
-            }
+            button.title = button.plainTitle
         }
     }
 

@@ -10,7 +10,6 @@
 require "html"
 require "json"
 require "../src/ui"
-require "./effects_catalog/control_shapes"
 
 module EffectsCatalog
   OUTPUT_DIRECTORY = File.expand_path("../docs/web-design-system/catalog/effects", __DIR__)
@@ -64,31 +63,9 @@ module EffectsCatalog
     states : String,
     reduced_motion : String,
     native : String,
-    effect : UI::Effect?,
+    effect : UI::Effect,
     web_only : String,
-    modern_replacement : String?,
-    # For a page about a view or a style rather than an effect (the C6b
-    # controls): its Linux form, which an effect would carry itself.
-    view_linux_fallback : UI::Effect::LinuxFallback? = nil,
-    # Where the page's motion runs on each platform, when it differs from
-    # the render-server and compositor default (the C6b pages).
-    where_it_runs : String? = nil do
-    # The Linux form the page prints: the effect's, else the view's.
-    def linux_fallback : UI::Effect::LinuxFallback
-      if shown_effect = effect
-        shown_effect.linux_fallback
-      else
-        view_linux_fallback || raise ArgumentError.new("catalog entry #{slug} needs an effect or a view_linux_fallback")
-      end
-    end
-
-    # Where the page's motion runs: every C6b view moves on the render
-    # server, as the effects declare for themselves.
-    def runs_on_render_server? : Bool
-      shown_effect = effect
-      shown_effect.nil? || shown_effect.runs_on.render_server?
-    end
-  end
+    modern_replacement : String?
 
   def self.render(view : UI::View) : String
     UI::Web::Renderer.new.render(view)
@@ -142,7 +119,7 @@ module EffectsCatalog
     marquee.id = "marquee"
     ticker = UI::Marquee.new(["BTC 64,210 ▲1.2%", "ETH 3,402 ▼0.4%", "SOL 151 ▲3.1%", "ADA 0.61 ▲0.8%"], width: 520.0)
 
-    ([
+    [
       Entry.new(
         slug: "05-scrolling-marquee", survey_row: "05", title: "Scrolling marquee",
         lede: "A strip of logos or prices that scrolls sideways forever with no visible jump. It holds its items in copies that cover the window across the whole loop and slides left by one copy, so the last frame matches the first.",
@@ -216,7 +193,7 @@ module EffectsCatalog
         effect: UI::Effects::FlowingGradient.new,
         web_only: "None.",
         modern_replacement: nil),
-    ] + list_of_control_shape_entries).sort_by(&.slug)
+    ]
   end
 
   STYLE = <<-CSS
@@ -287,12 +264,12 @@ module EffectsCatalog
         io << "<tr><th>" << escape(row.what) << "</th><td><code>" << row.token << "</code></td><td>" << escape(row.value) << "</td></tr>\n"
       end
       io << "</tbody></table>\n"
-      fallback = entry.linux_fallback
+      fallback = entry.effect.linux_fallback
       io << "<h2>Behavior</h2>\n<table><tbody>\n"
       rows = [
         {"States", entry.states},
         {"Reduce Motion", entry.reduced_motion},
-        {"Where it runs", entry.where_it_runs || (entry.runs_on_render_server? ? "Render server (Core Animation) and the compositor: no main-thread work per frame." : "Main thread.")},
+        {"Where it runs", "#{entry.effect.runs_on.render_server? ? "Render server (Core Animation) and the compositor: no main-thread work per frame." : "Main thread."}"},
         {"macOS and iOS", entry.native},
         {"Linux (native)", "Static look: #{fallback.static_look}. Once a GTK renderer exists: #{fallback.gtk_technique}."},
         {"Android and watchOS", "The static look."},

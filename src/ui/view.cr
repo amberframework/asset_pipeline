@@ -66,23 +66,6 @@ module UI
   enum ToggleStyle
     Switch   # iOS-style toggle switch
     Checkbox # Standard checkbox
-    # The Material 3 style switch with three thumb sizes (survey row 47): a
-    # small quiet thumb when off, a larger thumb with a check mark when on,
-    # and a still larger one while pressed. Drawn with layers on macOS; the
-    # SwiftUI facade and iOS keep the system switch.
-    Expressive
-  end
-
-  # Style for segmented controls.
-  enum SegmentedControlStyle
-    # The platform's own segmented control.
-    Automatic
-    # A row of buttons cut from one pill (survey row 17): the selected one
-    # morphs into its own pill, and the pressed one's inner corners tighten.
-    Connected
-    # One pill indicator behind the selected item that glides to the next
-    # selection (survey row 55).
-    Gliding
   end
 
   # Style for picker controls
