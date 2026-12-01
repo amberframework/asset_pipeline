@@ -234,3 +234,42 @@ side of each card comes from the same `UI::ValidationScenes::SurfacesScene`
   from (`surfaces-lane-<commit>.md`). Refresh both from a lane log with
   `/usr/bin/ruby scripts/write_surfaces_measured.rb LANE_LOG HEAD_SHA`, whose
   header documents the JSON format, then regenerate the pages.
+
+## Theme and color utilities (BUILD_PLAN C1)
+
+One palette, derived the same way on every platform. The math lives in
+`UI::DesignTokens::ColorMath` and `UI::DesignTokens::ThemeColors`
+(`src/ui/design_tokens/theme_colors.cr`); the web writes it with
+`ThemeRules` into `web_tokens.css`, and Apple platforms read it from the
+generated `APSKThemeColors` (`Tokens/AssetPipelineColors.swift`). Nothing
+mixes colors on a device at runtime, except the web's `color-mix()`, which
+lets a brand's CSS overrides carry their tints.
+
+| Row | Build | Web | macOS and iOS | Linux (GTK 4), documented |
+|---|---|---|---|---|
+| 10 | `:has()` state | `.ap-field:has([aria-invalid])`, `:has(:focus-visible)`, `.ap-option-card:has(:checked)` | state bound in code by the renderer | state bound in code (`g_object_bind_property`) |
+| 21, 73 | caret | `caret-color: var(--ap-color-caret)` on `:root`; the danger color under `[aria-invalid]` | `insertionPointColor` (macOS), `tintColor` (iOS) | `caret-color` |
+| 40 | state tints | `--ap-color-<role>-hovered`, `-pressed`, `-disabled` as `color-mix(in oklab, ...)`; `.ap-fill-<role>` | baked `APSKThemeColors.<role>Hovered` etc.; system-accent fills use the system's rollover and pressed effects | `mix()` |
+| 42 | selection | `::selection` from `--ap-color-selection-background` and `-text` | `selectedTextAttributes` with a brand; the person's highlight with the system accent; iOS takes the tint (partial) | `selection { }` |
+| 72 | form-control accent | `accent-color: var(--ap-color-control-accent)` on `:root` | the system accent, or the brand tint | `@accent_bg_color` |
+| 74 | readable labels | `--ap-color-<role>-label` picked by WCAG at build time; `contrast-color()` for the system accent and `.ap-fill-custom` | baked `APSKThemeColors.<role>Label` | `accent_fg_color`, else the build-time pick |
+| 76 | light and dark | every color token as one `light-dark()` pair; `[data-ap-theme]` sets `color-scheme` | `NSColor(name:dynamicProvider:)`, `UIColor { traits }` | `AdwStyleManager` |
+
+Rules the derivation keeps:
+
+- A fill's label is black or white, whichever reaches the higher WCAG
+  contrast; one of the two always reaches 4.58:1. A spec checks every
+  generated pair at 4.5:1 for the default tokens and two brands.
+- Hover (8 %) and pressed (16 %) move the fill away from its label color,
+  so the label's contrast only grows. Disabled mixes 55 % toward the canvas.
+  An app changes the fractions with `Brand#override_state_tint`.
+- Mixes run in OKLab, so a tint keeps its hue.
+- Timing: hover eases in over `duration-fast` on `ease-out`, press is
+  instant, release eases out over `duration-fast` (design guide, section 2).
+  Reduce Motion leaves color changes as they are: they are already
+  cross-fades.
+- Nothing runs per frame. The seven tap-latency rows (`effect_10` to
+  `effect_76`) are static rows that prove no regression.
+
+Catalog pages: `catalog/effects/10-has-state-selectors.html` to
+`76-light-dark.html`, written by `scripts/regenerate_theme_catalog.cr`.
