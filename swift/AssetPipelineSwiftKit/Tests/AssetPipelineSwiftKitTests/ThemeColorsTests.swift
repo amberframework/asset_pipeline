@@ -244,6 +244,51 @@ final class ThemeColorsTests: XCTestCase {
         window.close()
     }
 
+    /// An app's own SwiftUI TextField shares the window's field editor with
+    /// kit fields; after a kit field themed the editor, the app field shows
+    /// the colors SwiftUI gives it (its own `.tint`, else the accent).
+    func testAnAppsOwnSwiftUIFieldKeepsItsColorsAfterAKitField() throws {
+        for (brand, invalid, green) in [(false, true, true), (true, false, true), (true, false, false)] {
+            if brand { APSKRuntime.setBrandTint(red: 0.9, green: 0.1, blue: 0.6, alpha: 1) } else { APSKRuntime.clearBrandTint() }
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .aqua)
+            let content = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 360))
+            window.contentView = content
+            let kitField = makeField(secure: false, invalid: invalid)
+            kitField.frame = NSRect(x: 0, y: 0, width: 240, height: 100)
+            let appField = NSHostingView(rootView: AppOwnField(green: green))
+            appField.frame = NSRect(x: 0, y: 140, width: 240, height: 60)
+            content.addSubview(kitField)
+            content.addSubview(appField)
+            content.layoutSubtreeIfNeeded()
+            settle()
+
+            XCTAssertTrue(window.makeFirstResponder(findView(NSTextField.self, in: kitField)))
+            settle()
+            XCTAssertTrue(window.makeFirstResponder(findView(NSTextField.self, in: appField)))
+            settle()
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            let expected: NSColor = green ? .systemGreen : .controlAccentColor
+            assertSameColor(editor.insertionPointColor, expected, "app field (brand: \(brand), green: \(green))")
+            window.close()
+        }
+        APSKRuntime.clearBrandTint()
+    }
+
+    private struct AppOwnField: View {
+        @State var text = "abc"
+        let green: Bool
+
+        var body: some View {
+            if green {
+                TextField("", text: $text).tint(.green)
+            } else {
+                TextField("", text: $text)
+            }
+        }
+    }
+
     private func makeField(secure: Bool, invalid: Bool) -> NSView {
         if secure {
             let overrides = SecureFieldOverrides()

@@ -228,6 +228,10 @@ final class TextEntryFocusWatcher {
     /// moving to a field no probe claims puts them back.
     final class OriginalSelection {
         let attributes: [NSAttributedString.Key: Any]
+        /// What the kit last wrote, so a restore touches only colors that are
+        /// still the kit's (SwiftUI rewrites a TextField editor on focus).
+        var writtenCaret: NSColor?
+        var writtenBackground: NSColor?
 
         init(_ textView: NSTextView) {
             attributes = textView.selectedTextAttributes
@@ -238,10 +242,14 @@ final class TextEntryFocusWatcher {
 
     /// Themes `textView`, keeping its own selection colors the first time.
     static func theme(_ textView: NSTextView, invalid: Bool) {
-        if originalSelectionByTextView.object(forKey: textView) == nil {
-            originalSelectionByTextView.setObject(OriginalSelection(textView), forKey: textView)
-        }
+        let record = originalSelectionByTextView.object(forKey: textView) ?? {
+            let created = OriginalSelection(textView)
+            originalSelectionByTextView.setObject(created, forKey: textView)
+            return created
+        }()
         TextEntryFocusProbeView.apply(to: textView, invalid: invalid)
+        record.writtenCaret = textView.insertionPointColor
+        record.writtenBackground = textView.selectedTextAttributes[.backgroundColor] as? NSColor
     }
 
     /// Puts a text view a field themed back to the theme caret (the system
@@ -250,8 +258,13 @@ final class TextEntryFocusWatcher {
     /// app's own, a combo box) is left as it is.
     static func restore(_ textView: NSTextView) {
         guard let original = originalSelectionByTextView.object(forKey: textView) else { return }
-        textView.insertionPointColor = APSKThemeMountColors.current.caret
-        textView.selectedTextAttributes = original.attributes
+        if let written = original.writtenCaret, textView.insertionPointColor.isEqual(written) {
+            textView.insertionPointColor = APSKThemeMountColors.current.caret
+        }
+        if let written = original.writtenBackground,
+           (textView.selectedTextAttributes[.backgroundColor] as? NSColor)?.isEqual(written) == true {
+            textView.selectedTextAttributes = original.attributes
+        }
         originalSelectionByTextView.removeObject(forKey: textView)
     }
 
