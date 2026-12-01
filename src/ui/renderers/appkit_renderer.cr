@@ -287,7 +287,13 @@
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
         text = view.text
-        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
+        # A label in a list row draws its own text at the size its row gives
+        # it (AppKitRowLine.swift); any other label is an NSTextField.
+        ptr = if in_row_line?
+                LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
+              else
+                LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
+              end
 
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
@@ -541,6 +547,10 @@
       # Visit: HStack -> NSStackView (horizontal, orientation = 0)
       # -----------------------------------------------------------------
       def visit(view : UI::HStack)
+        if @list_row_pending.try(&.same?(view))
+          @list_row_pending = nil
+          return visit_row_line(view)
+        end
         ptr = alloc_init("NSStackView")
 
         # NSUserInterfaceLayoutOrientationHorizontal = 0
@@ -592,6 +602,49 @@
         pop_stack
 
         push_native(native)
+      end
+
+      # A row of a list that mounts only its visible rows: a row line, which
+      # places its children by frame (AppKitRowLine.swift). Its labels draw
+      # their own text in the width left after the row's controls.
+      private def visit_row_line(view : UI::HStack) : Nil
+        row_padding = view.padding
+        vertical_alignment = case view.alignment
+                             when Alignment::Top, Alignment::Fill then 0
+                             when Alignment::Bottom               then 2
+                             else                                      1
+                             end
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_row_line(view.spacing, vertical_alignment,
+          row_padding.top, row_padding.leading, row_padding.bottom, row_padding.trailing)
+        apply_common_properties(ptr, view)
+        native = NativeView.new(ObjC.owned(ptr, label: ROW_LINE_LABEL))
+        push_stack(native, is_nsstack: false)
+        view.children.each(&.accept(self))
+        pop_stack
+        push_native(native)
+      end
+
+      # The handle label of a row line.
+      ROW_LINE_LABEL = "NSView[row-line]"
+
+      # Whether the view being visited goes straight into a row line.
+      private def in_row_line? : Bool
+        parent = @stack.last?
+        !parent.nil? && parent.handle.label == ROW_LINE_LABEL
+      end
+
+      # The row a list that mounts only its visible rows is about to render
+      # (`render_list_row`): an HStack is mounted as a row line.
+      @list_row_pending : UI::View? = nil
+
+      # :nodoc:
+      # Renders *view*, a row of a list that mounts only its visible rows
+      # (VisibleRows): a `UI::HStack` row is laid out by frame.
+      def render_list_row(view : UI::View) : NativeView
+        @list_row_pending = view if view.is_a?(UI::HStack)
+        render_subtree(view)
+      ensure
+        @list_row_pending = nil
       end
 
       # -----------------------------------------------------------------
@@ -4503,6 +4556,10 @@
       # Puts *child* into the stack *container* at *index* (moving it when
       # it is already there).
       def insert_arranged_child(container : NativeView, child : NativeView, index : Int32) : Nil
+        if container.handle.label == ROW_LINE_LABEL
+          LibSwiftKitAppKitLeaves.apsk_row_line_insert_child(container.handle.ptr!, child.handle.ptr!, index)
+          return
+        end
         LibObjCBridge.objc_send_id_long(container.handle.ptr!, sel("insertArrangedSubview:atIndex:"), child.handle.ptr!, index.to_i64)
       end
 
@@ -4510,7 +4567,9 @@
       # Takes *child* out of the stack *container* and out of the view tree.
       def remove_arranged_child(container : NativeView, child : NativeView) : Nil
         child_ptr = child.handle.ptr!
-        LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
+        unless container.handle.label == ROW_LINE_LABEL
+          LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
+        end
         LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
       end
 

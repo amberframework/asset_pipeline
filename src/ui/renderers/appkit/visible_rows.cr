@@ -175,7 +175,7 @@
         list_of_views.each_with_index do |row_view, index|
           slot = new_slot(@row_height)
           if filled_height <= viewport_height + MARGIN
-            native = @renderer.render_subtree(row_view)
+            native = @renderer.render_list_row(row_view)
             append(slot, native)
             pin_row(slot, native)
             # One measured row stands for the height of every row not yet
@@ -443,7 +443,7 @@
       private def add_spare_row(index : Int32) : Nil
         row_view = @list_of_views[index]? || return
         slot = @list_of_slots[index]
-        native = @renderer.render_subtree(row_view)
+        native = @renderer.render_list_row(row_view)
         pin_row(slot, native)
         LibVisibleRows.ap_view_lay_out_and_draw(native.handle.ptr!)
         LibVisibleRows.ap_row_list_hide_row(@list.handle.ptr!, slot.handle.ptr!)
@@ -510,7 +510,7 @@
       private def mount_row(index : Int32) : NativeView?
         row_view = @list_of_views[index]? || return
         slot = @list_of_slots[index]
-        native = reuse_spare_row(slot, row_view) || @renderer.render_subtree(row_view)
+        native = reuse_spare_row(slot, row_view) || @renderer.render_list_row(row_view)
         pin_row(slot, native)
         note_row_height(LibVisibleRows.ap_view_frame_height(slot.handle.ptr!)) unless @row_height_measured
         replace_child(index, native)

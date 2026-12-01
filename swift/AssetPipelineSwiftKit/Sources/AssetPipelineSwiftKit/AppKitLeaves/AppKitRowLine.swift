@@ -1,0 +1,394 @@
+// AppKitRowLine — the rows of a list that mounts only its visible rows
+// (`UI::AppKit::VisibleRows`), laid out by frame (view-layer plan,
+// native-baseline PATTERN.md R2, R3, R4, R1).
+//
+// A list row (`UI::HStack`) is an `APSKRowLineView`: it places its children
+// left to right at fixed frames in `layout()`, which AppKit runs only when
+// the row's size changes or a child's fit changed. There is no Auto Layout
+// between the children. A row line spans the list's width; its controls keep
+// their own size, and the row's label takes the width left after them (its
+// slot), so the label's size comes from the row, not from its text.
+//
+// A read-only label in a row line is an `APSKDrawnLabel`: a fixed-size view
+// that draws its text itself. It typesets a text once (a cached `CTLine`),
+// keeps one backing store (`.onSetNeedsDisplay` at a constant size), and a
+// new text that still fits its slot marks it for display and nothing else:
+// no intrinsic size, no constraint and no layout invalidation (R1). Only a
+// text whose height in the slot changes (a wrap) asks the row to place its
+// children again. `NSTextField` stays for every other label.
+
+#if os(macOS)
+import AppKit
+import CoreText
+import Foundation
+
+/// A read-only label that draws its text at a fixed size.
+@objc(APSKDrawnLabel)
+public final class APSKDrawnLabel: NSView {
+    private var text = ""
+    private let font: NSFont
+    private let color: NSColor
+    private let textAlignment: NSTextAlignment
+    private let lineCap: Int
+    private let strikethrough: Bool
+
+    /// The text typeset on one line, made once per text.
+    private var cachedLine: CTLine?
+    private var cachedOneLineWidth: CGFloat?
+    /// The height measured for a width, cached per text.
+    private var cachedHeight: (width: CGFloat, height: CGFloat)?
+
+    /// How many times this label typeset a text (specs).
+    private(set) var typesetCount = 0
+
+    /// AppKit's label insets: text starts 2 pt in from each side, as in an
+    /// `NSTextField` label, so the text sits where it did.
+    static let sideInset: CGFloat = 2
+
+    init(font: NSFont, color: NSColor, alignment: NSTextAlignment, lineCap: Int, strikethrough: Bool) {
+        self.font = font
+        self.color = color
+        self.textAlignment = alignment
+        self.lineCap = lineCap
+        self.strikethrough = strikethrough
+        super.init(frame: .zero)
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    public override var isFlipped: Bool { true }
+
+    /// The text the label shows (the same name an `NSTextField` uses).
+    @objc public var stringValue: String {
+        text
+    }
+
+    /// Sets new text. A text that keeps the label's height in its slot is
+    /// only drawn again; one that changes it asks the row to place its
+    /// children again.
+    func setText(_ newText: String) {
+        guard newText != text else { return }
+        let width = bounds.width
+        let heightBefore = width > 0 ? height(forWidth: width) : nil
+        text = newText
+        cachedLine = nil
+        cachedOneLineWidth = nil
+        cachedHeight = nil
+        needsDisplay = true
+        if let heightBefore, height(forWidth: width) == heightBefore { return }
+        (superview as? APSKRowLineView)?.childFitChanged()
+    }
+
+    private var attributes: [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = textAlignment
+        paragraph.lineBreakMode = lineCap == 1 ? .byTruncatingTail : .byWordWrapping
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: paragraph,
+        ]
+        if strikethrough { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        return attributes
+    }
+
+    private var attributedText: NSAttributedString {
+        NSAttributedString(string: text, attributes: attributes)
+    }
+
+    /// The text on one line, typeset once per text.
+    private var line: CTLine {
+        if let cachedLine { return cachedLine }
+        typesetCount += 1
+        // Drawn in the context's fill color, the label color resolved for the
+        // appearance at draw time.
+        let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
+        let plain = NSAttributedString(string: text, attributes: [.font: font, fromContext: true])
+        let made = CTLineCreateWithAttributedString(plain)
+        cachedLine = made
+        return made
+    }
+
+    /// The width the text takes on one line, insets included.
+    var oneLineWidth: CGFloat {
+        if let cachedOneLineWidth { return cachedOneLineWidth }
+        let width = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))) + 2 * Self.sideInset
+        cachedOneLineWidth = width
+        return width
+    }
+
+    /// One line's height, as an `NSTextField` label of this font has.
+    var lineHeight: CGFloat {
+        ceil(font.ascender - font.descender + font.leading)
+    }
+
+    /// The label's height at *width*: one line when the text fits (or the
+    /// label truncates to one line), else the wrapped text, at most `lineCap`
+    /// lines.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        if lineCap == 1 || oneLineWidth <= width + 0.5 { return lineHeight }
+        if let cachedHeight, abs(cachedHeight.width - width) < 0.5 { return cachedHeight.height }
+        let bounding = attributedText.boundingRect(
+            with: NSSize(width: max(width - 2 * Self.sideInset, 1), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading])
+        var height = ceil(bounding.height)
+        if lineCap > 1 { height = min(height, lineHeight * CGFloat(lineCap)) }
+        height = max(height, lineHeight)
+        cachedHeight = (width, height)
+        return height
+    }
+
+    public override var intrinsicContentSize: NSSize {
+        NSSize(width: oneLineWidth, height: lineHeight)
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        guard !text.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
+        let inner = bounds.insetBy(dx: Self.sideInset, dy: 0)
+        if !strikethrough, oneLineWidth <= bounds.width + 0.5 {
+            // The cached line, at its baseline, in the label's color.
+            let textWidth = oneLineWidth - 2 * Self.sideInset
+            var x = inner.minX
+            switch textAlignment {
+            case .center: x = inner.minX + floor((inner.width - textWidth) / 2)
+            case .right: x = inner.maxX - textWidth
+            default: break
+            }
+            context.saveGState()
+            context.textMatrix = .identity
+            context.translateBy(x: 0, y: bounds.height)
+            context.scaleBy(x: 1, y: -1)
+            context.setFillColor(color.cgColor)
+            let baseline = bounds.height - floor((bounds.height - lineHeight) / 2) - ceil(font.ascender)
+            context.textPosition = CGPoint(x: x, y: baseline)
+            CTLineDraw(line, context)
+            context.restoreGState()
+        } else {
+            attributedText.draw(with: inner, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
+        }
+    }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    // Accessibility: a static text whose value is the label's text, as an
+    // `NSTextField` label reports.
+    public override func isAccessibilityElement() -> Bool { true }
+    public override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+    public override func accessibilityValue() -> Any? { text }
+}
+
+/// The drawn label's reactive state: `apsk_label_set_text` sets its text.
+@objc(APSKDrawnLabelState)
+public final class APSKDrawnLabelState: NSObject, APSKTextCarrier {
+    public weak var label: APSKDrawnLabel?
+
+    init(label: APSKDrawnLabel) {
+        self.label = label
+        super.init()
+    }
+
+    public func apskSetText(_ text: String) {
+        label?.setText(text)
+    }
+}
+
+/// A list row laid out by frame: children left to right, controls at their
+/// own size, labels sharing the width left after them.
+@objc(APSKRowLineView)
+public final class APSKRowLineView: NSView {
+    private let spacing: CGFloat
+    /// 0 top, 1 center, 2 bottom: where a child shorter than the row sits.
+    private let verticalAlignment: Int
+    private let padding: NSEdgeInsets
+    /// The size the children were last placed for.
+    private var placedSize = NSSize(width: -1, height: -1)
+    private var childrenNeedPlacement = true
+
+    init(spacing: CGFloat, verticalAlignment: Int, padding: NSEdgeInsets) {
+        self.spacing = spacing
+        self.verticalAlignment = verticalAlignment
+        self.padding = padding
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    public override var isFlipped: Bool { true }
+
+    /// A new size places the children again at the next layout.
+    public override func setFrameSize(_ newSize: NSSize) {
+        let isResized = newSize != frame.size
+        super.setFrameSize(newSize)
+        if isResized { needsLayout = true }
+    }
+
+    public override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        subview.translatesAutoresizingMaskIntoConstraints = true
+        subview.autoresizingMask = []
+        childFitChanged()
+    }
+
+    public override func willRemoveSubview(_ subview: NSView) {
+        super.willRemoveSubview(subview)
+        childFitChanged()
+    }
+
+    /// A child's size changed: the children are placed again at the next
+    /// layout, and the list measures this row again.
+    @objc public func childFitChanged() {
+        childrenNeedPlacement = true
+        needsLayout = true
+    }
+
+    private var shownChildren: [NSView] {
+        subviews.filter { !$0.isHidden }
+    }
+
+    /// A control's own size: its intrinsic size, or its fitting size where
+    /// it has none.
+    private func ownSize(of child: NSView) -> NSSize {
+        var size = child.intrinsicContentSize
+        if size.width == NSView.noIntrinsicMetric || size.height == NSView.noIntrinsicMetric {
+            let fitting = child.fittingSize
+            if size.width == NSView.noIntrinsicMetric { size.width = fitting.width }
+            if size.height == NSView.noIntrinsicMetric { size.height = fitting.height }
+        }
+        return size
+    }
+
+    /// The children's frames for a row *width* wide, and the row's height.
+    private func frames(forWidth width: CGFloat) -> (frames: [NSRect], height: CGFloat) {
+        let children = shownChildren
+        let inner = max(width - padding.left - padding.right, 0)
+        var widths = [CGFloat](repeating: 0, count: children.count)
+        var heights = [CGFloat](repeating: 0, count: children.count)
+        var labelIndexes: [Int] = []
+        var used = spacing * CGFloat(max(children.count - 1, 0))
+        for (index, child) in children.enumerated() {
+            if child is APSKDrawnLabel {
+                labelIndexes.append(index)
+            } else {
+                let size = ownSize(of: child)
+                widths[index] = size.width
+                heights[index] = size.height
+                used += size.width
+            }
+        }
+        // The labels share what is left: each its own width, and the last
+        // label also takes the rest, so a label's slot does not follow its
+        // text.
+        var free = max(inner - used, 0)
+        for (position, index) in labelIndexes.enumerated() {
+            guard let label = children[index] as? APSKDrawnLabel else { continue }
+            let isLast = position == labelIndexes.count - 1
+            let share = isLast ? free : min(label.oneLineWidth, floor(free / CGFloat(labelIndexes.count - position)))
+            widths[index] = share
+            heights[index] = label.height(forWidth: share)
+            free = max(free - share, 0)
+        }
+        let contentHeight = heights.max() ?? 0
+        var frames: [NSRect] = []
+        var x = padding.left
+        for index in children.indices {
+            var y = padding.top
+            switch verticalAlignment {
+            case 1: y += floor((contentHeight - heights[index]) / 2)
+            case 2: y += contentHeight - heights[index]
+            default: break
+            }
+            frames.append(NSRect(x: x, y: y, width: widths[index], height: heights[index]))
+            x += widths[index] + spacing
+        }
+        return (frames, contentHeight + padding.top + padding.bottom)
+    }
+
+    /// The row's height at *width* (the list measures rows with it).
+    @objc public func apRowHeight(forWidth width: CGFloat) -> CGFloat {
+        frames(forWidth: width).height
+    }
+
+    public override func layout() {
+        super.layout()
+        guard childrenNeedPlacement || bounds.size != placedSize else { return }
+        childrenNeedPlacement = false
+        placedSize = bounds.size
+        let children = shownChildren
+        let placement = frames(forWidth: bounds.width)
+        for (index, child) in children.enumerated() where child.frame != placement.frames[index] {
+            child.frame = placement.frames[index]
+        }
+    }
+
+    /// Inserts *child* as the row's child at *index* (a patch added or moved
+    /// it).
+    func insertChild(_ child: NSView, at index: Int) {
+        let others = subviews.filter { $0 !== child }
+        if index < others.count {
+            if child.superview === self {
+                // Moving within the row keeps the view in the window.
+                child.removeFromSuperview()
+            }
+            addSubview(child, positioned: .below, relativeTo: others[index])
+        } else {
+            if child.superview === self { child.removeFromSuperview() }
+            addSubview(child)
+        }
+    }
+}
+
+/// A +1 row line for a list row.
+@_cdecl("apsk_make_row_line")
+public func apskMakeRowLine(
+    _ spacing: Double, _ verticalAlignment: Int32,
+    _ top: Double, _ leading: Double, _ bottom: Double, _ trailing: Double
+) -> UnsafeMutableRawPointer {
+    let row = APSKRowLineView(spacing: CGFloat(spacing), verticalAlignment: Int(verticalAlignment),
+                              padding: NSEdgeInsets(top: top, left: leading, bottom: bottom, right: trailing))
+    return Unmanaged.passRetained(row).toOpaque()
+}
+
+/// 1 when *view* is a row line.
+@_cdecl("apsk_view_is_row_line")
+public func apskViewIsRowLine(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
+    Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue() is APSKRowLineView ? 1 : 0
+}
+
+/// Puts *child* into the row line *row* at *index* (moving it when it is
+/// there already).
+@_cdecl("apsk_row_line_insert_child")
+public func apskRowLineInsertChild(_ rowPointer: UnsafeMutableRawPointer, _ childPointer: UnsafeMutableRawPointer, _ index: Int) {
+    let row = Unmanaged<APSKRowLineView>.fromOpaque(rowPointer).takeUnretainedValue()
+    let child = Unmanaged<NSView>.fromOpaque(childPointer).takeUnretainedValue()
+    row.insertChild(child, at: index)
+}
+
+/// Builds a label inside a row line: a drawn label when the label is plain
+/// read-only text the AppKit label supports, else what
+/// `apsk_make_appkit_label` builds. Same ownership as that function.
+@_cdecl("apsk_make_row_line_label")
+public func apskMakeRowLineLabel(
+    _ cText: UnsafePointer<CChar>?,
+    _ overridesPointer: UnsafeMutableRawPointer,
+    _ outState: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+) -> UnsafeMutableRawPointer {
+    let overrides = Unmanaged<LabelOverrides>.fromOpaque(overridesPointer).takeUnretainedValue()
+    guard APSKAppKitLabel.supports(overrides), overrides.hidden?.boolValue != true else {
+        return apskMakeAppKitLabel(cText, overridesPointer, outState)
+    }
+    let text = cText.map { String(cString: $0) } ?? ""
+    let label = APSKAppKitLabel.makeDrawn(overrides: overrides)
+    label.setText(text)
+    let state = APSKDrawnLabelState(label: label)
+    outState?.pointee = Unmanaged.passRetained(state).toOpaque()
+    return Unmanaged.passRetained(label).toOpaque()
+}
+#endif

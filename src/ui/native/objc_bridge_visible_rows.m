@@ -67,6 +67,12 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 // for layout; a slot whose height changes moves the slots below it, which
 // change position only.
 
+// A list row laid out by frame (APSKRowLineView, AppKitRowLine.swift in the
+// SwiftKit) spans the list and answers its height for a width itself.
+@interface NSView (APRowLineHeight)
+- (CGFloat)apRowHeightForWidth:(CGFloat)width;
+@end
+
 @interface APRowListView : NSView {
     NSMutableArray<NSView *> *_slots;
     // slot -> pinned row, and row -> slot (strong both ways while pinned).
@@ -247,6 +253,18 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 // the width first and measured with it held, so the label reports the
 // height it has at that width.
 - (void)measureRow:(NSView *)row inSlot:(NSView *)slot laidOutFirst:(BOOL)laid_out_first {
+    if ([row respondsToSelector:@selector(apRowHeightForWidth:)]) {
+        // A row line spans the list: its height is what its children need
+        // at the list's width (one line each until the list has a width),
+        // worked out from cached sizes, with no layout pass.
+        CGFloat width = [self availableWidth];
+        CGFloat height = [row apRowHeightForWidth:(width > 0 ? width : CGFLOAT_MAX)];
+        [_naturalWidthBySlot setObject:@(CGFLOAT_MAX) forKey:slot];
+        [_measuredSizeByRow setObject:[NSValue valueWithSize:NSMakeSize(CGFLOAT_MAX, height)] forKey:row];
+        [self setHeight:height ofSlot:slot];
+        _needsPlacement = YES;
+        return;
+    }
     CGFloat available = [self availableWidth];
     // Its own size first (a plain row's height); then, when it is narrower
     // than the list, its width with the stack's pull toward the list's width
