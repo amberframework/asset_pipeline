@@ -151,14 +151,13 @@ gates:
   # driven by real input. The press shows in the first frame; every
   # transition runs its motion token within one frame (press-in on
   # spring-interactive, release on spring-snappy, color on duration-fast);
-  # main-thread work per frame stays at 4 ms or less at p95 with no frame
-  # over 16 ms and no long animation frame; under Reduce Motion nothing moves
+  # main-thread work per refresh interval stays at 4 ms or less at p95, no
+  # stretch of work runs longer than one measured refresh interval, and no
+  # long animation frame; under Reduce Motion nothing moves
   # longer than the 100 ms fade; and each page's end states hold.
   - metric: effects.16-split-button.main_thread.p95_ms
     max: 4
-  - metric: effects.16-split-button.main_thread.max_ms
-    max: 16
-  - metric: effects.16-split-button.main_thread.frames_over_16ms
+  - metric: effects.16-split-button.main_thread.frames_over_refresh
     max: 0
   - metric: effects.16-split-button.long_animation_frames
     max: 0
@@ -170,9 +169,7 @@ gates:
     all_true: true
   - metric: effects.17-connected-buttons.main_thread.p95_ms
     max: 4
-  - metric: effects.17-connected-buttons.main_thread.max_ms
-    max: 16
-  - metric: effects.17-connected-buttons.main_thread.frames_over_16ms
+  - metric: effects.17-connected-buttons.main_thread.frames_over_refresh
     max: 0
   - metric: effects.17-connected-buttons.long_animation_frames
     max: 0
@@ -184,9 +181,7 @@ gates:
     all_true: true
   - metric: effects.36-lit-button.main_thread.p95_ms
     max: 4
-  - metric: effects.36-lit-button.main_thread.max_ms
-    max: 16
-  - metric: effects.36-lit-button.main_thread.frames_over_16ms
+  - metric: effects.36-lit-button.main_thread.frames_over_refresh
     max: 0
   - metric: effects.36-lit-button.long_animation_frames
     max: 0
@@ -198,9 +193,7 @@ gates:
     all_true: true
   - metric: effects.47-expressive-switch.main_thread.p95_ms
     max: 4
-  - metric: effects.47-expressive-switch.main_thread.max_ms
-    max: 16
-  - metric: effects.47-expressive-switch.main_thread.frames_over_16ms
+  - metric: effects.47-expressive-switch.main_thread.frames_over_refresh
     max: 0
   - metric: effects.47-expressive-switch.long_animation_frames
     max: 0
@@ -212,9 +205,7 @@ gates:
     all_true: true
   - metric: effects.55-gliding-indicator.main_thread.p95_ms
     max: 4
-  - metric: effects.55-gliding-indicator.main_thread.max_ms
-    max: 16
-  - metric: effects.55-gliding-indicator.main_thread.frames_over_16ms
+  - metric: effects.55-gliding-indicator.main_thread.frames_over_refresh
     max: 0
   - metric: effects.55-gliding-indicator.long_animation_frames
     max: 0
@@ -226,9 +217,7 @@ gates:
     all_true: true
   - metric: effects.56-press-squeeze.main_thread.p95_ms
     max: 4
-  - metric: effects.56-press-squeeze.main_thread.max_ms
-    max: 16
-  - metric: effects.56-press-squeeze.main_thread.frames_over_16ms
+  - metric: effects.56-press-squeeze.main_thread.frames_over_refresh
     max: 0
   - metric: effects.56-press-squeeze.long_animation_frames
     max: 0
