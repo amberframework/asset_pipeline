@@ -112,14 +112,16 @@
       getter list_of_views : Array(View)
 
       @list_of_mounted : Array(Bool)
-      # The stack's arranged view for each row: it holds the row's view
-      # while the row is mounted, and is the stack's child itself while not.
+      # The stack's arranged view for each row: the row's view is pinned to
+      # it while the row is mounted, and it is the stack's child itself while
+      # not.
       @list_of_slots = [] of NativeView
-      # Spare row views (rows taken out, hidden and still pinned to their
-      # slots), oldest first: the row view each last showed, the native
-      # view, and the slot it is pinned to (nil once a patch put another row
-      # in that slot).
-      @list_of_spare_rows = [] of {View, NativeView, NativeView?}
+      # A spare row view: a row taken out, hidden and still pinned to *slot*;
+      # *shown_view* is the row view it last showed.
+      record SpareRow, shown_view : View, native : NativeView, slot : NativeView
+
+      # Spare row views, oldest first.
+      @list_of_spare_rows = [] of SpareRow
       # Whether the idle work has filled the spare pool after the first
       # mount.
       @spare_pool_filled = false
@@ -290,8 +292,8 @@
         end
         UI::MainQueue.post { list_of_held_slots.each(&.teardown!) } unless list_of_held_slots.empty?
         list_of_spares = @list_of_spare_rows
-        @list_of_spare_rows = [] of {View, NativeView, NativeView?}
-        UI::MainQueue.post { list_of_spares.each { |(_, spare, _)| spare.teardown! } } unless list_of_spares.empty?
+        @list_of_spare_rows = [] of SpareRow
+        UI::MainQueue.post { list_of_spares.each(&.native.teardown!) } unless list_of_spares.empty?
       end
 
       # Mounts at once the rows that meet the visible rect (plus `MARGIN`)
@@ -378,6 +380,8 @@
           add_spare_row(index)
           return true
         end
+        # Nothing left to do: the spare pool is as full as it gets.
+        @spare_pool_filled = true
         false
       end
 
@@ -393,22 +397,19 @@
       # row, or no patcher to reuse the spares with).
       private def next_row_for_the_spare_pool : Int32?
         return nil if @spare_pool_filled || @row_patcher.nil?
+        return nil if @list_of_spare_rows.size >= SPARE_POOL_SIZE
         # Not before the first look at the visible rect.
         return nil if @kept_rows.end < @kept_rows.begin
-        if @list_of_spare_rows.size >= SPARE_POOL_SIZE
-          @spare_pool_filled = true
-          return nil
-        end
-        row_count = @list_of_mounted.size
-        list_of_sides = [(@kept_rows.end + 1)...row_count, (0...@kept_rows.begin).reverse_each]
+        row_count = Math.min(@list_of_mounted.size, @list_of_slots.size)
+        list_of_sides = [Math.max(@kept_rows.end + 1, 0)...row_count, (0...Math.min(@kept_rows.begin, row_count)).reverse_each]
         list_of_sides.reverse! unless @scrolls_toward_end
         list_of_sides.each do |side|
           side.each do |index|
-            next if mounted?(index) || spare_in?(@list_of_slots[index])
+            slot = @list_of_slots[index]? || next
+            next if mounted?(index) || spare_in?(slot)
             return index
           end
         end
-        @spare_pool_filled = true
         nil
       end
 
@@ -422,7 +423,8 @@
         pin_row(slot, native)
         LibVisibleRows.ap_view_lay_out_and_draw(native.handle.ptr!)
         LibVisibleRows.ap_row_slot_hide_row(slot.handle.ptr!)
-        @list_of_spare_rows << {row_view, native, slot}
+        @list_of_spare_rows << SpareRow.new(row_view, native, slot)
+        @spare_pool_filled = true if @list_of_spare_rows.size >= SPARE_POOL_SIZE
       end
 
       private def request_idle_work : Nil
@@ -505,7 +507,7 @@
         shown_view = @list_of_views[index]?
         if shown_view && @row_patcher && @list_of_spare_rows.size < SPARE_ROW_LIMIT
           LibVisibleRows.ap_row_slot_hide_row(slot.handle.ptr!)
-          @list_of_spare_rows << {shown_view, previous, slot}
+          @list_of_spare_rows << SpareRow.new(shown_view, previous, slot)
         else
           LibVisibleRows.ap_row_slot_take_row(slot.handle.ptr!)
           UI::MainQueue.post { previous.teardown! }
@@ -521,17 +523,17 @@
 
       # Whether a spare row view (*native*, when given) is pinned to *slot*.
       private def spare_in?(slot : NativeView, native : NativeView? = nil) : Bool
-        @list_of_spare_rows.any? do |(_, spare, spare_slot)|
-          spare_slot && spare_slot.same?(slot) && (native.nil? || spare.same?(native))
+        @list_of_spare_rows.any? do |spare|
+          spare.slot.same?(slot) && (native.nil? || spare.native.same?(native))
         end
       end
 
       # Takes the spare row view pinned to *slot*, if any, out of the pool
       # and out of the window (another row is put in that slot).
       private def drop_spare_in(slot : NativeView) : Nil
-        index = @list_of_spare_rows.index { |(_, _, spare_slot)| spare_slot && spare_slot.same?(slot) }
+        index = @list_of_spare_rows.index(&.slot.same?(slot))
         return unless index
-        _, spare, _ = @list_of_spare_rows.delete_at(index)
+        spare = @list_of_spare_rows.delete_at(index).native
         LibVisibleRows.ap_row_slot_drop_row(slot.handle.ptr!, spare.handle.ptr!)
         UI::MainQueue.post { spare.teardown! }
       end
@@ -542,18 +544,15 @@
       private def reuse_spare_row(slot : NativeView, row_view : View) : NativeView?
         patcher = @row_patcher
         return nil unless patcher
-        index = @list_of_spare_rows.index { |(_, _, spare_slot)| spare_slot && spare_slot.same?(slot) } || 0
+        index = @list_of_spare_rows.index(&.slot.same?(slot)) || 0
         spare = @list_of_spare_rows[index]?
         return nil unless spare
         @list_of_spare_rows.delete_at(index)
-        shown_view, native, spare_slot = spare
-        patched = patcher.call(shown_view, native, row_view)
-        unless patched.same?(native)
-          # A spare the patch could not reuse (it mounted new views) leaves
-          # the window; the patcher retired it.
-          slot_pointer = spare_slot ? spare_slot.handle.ptr! : Pointer(Void).null
-          LibVisibleRows.ap_row_slot_drop_row(slot_pointer, native.handle.ptr!)
-        end
+        native = spare.native
+        patched = patcher.call(spare.shown_view, native, row_view)
+        # A spare the patch could not reuse (it mounted new views) leaves the
+        # window; the patcher retired it.
+        LibVisibleRows.ap_row_slot_drop_row(spare.slot.handle.ptr!, native.handle.ptr!) unless patched.same?(native)
         patched
       end
 

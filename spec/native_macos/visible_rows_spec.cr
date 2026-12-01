@@ -293,6 +293,21 @@ require "../../src/ui"
       end
     end
 
+    it "runs its idle work safely after a patch shortens a scrolled list" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      VisibleRowsSpec.scroll_to_row(mounted, 110)
+      rows.show_rows_in_view
+
+      mounted.update(VisibleRowsSpec.build(10, 200.0, tap: 1))
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+
+      VisibleRowsSpec.row_stack(mounted).children.size.should eq(10)
+      rows.mounted?(0).should be_true
+    end
+
     it "lets a mounted row that grows make its slot taller" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
