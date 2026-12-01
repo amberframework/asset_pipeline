@@ -15,7 +15,7 @@ Set these in Crystal, on the view. They are typed properties, not settings.
 
 | Row | Utility | Crystal | Web | macOS and iOS | Linux (GTK 4, documented) |
 |---|---|---|---|---|---|
-| 13 | Space reserved before media loads | `view.aspect_ratio(16, 9)` or `view.aspect_ratio = UI::AspectRatio::VIDEO` | `aspect-ratio: 16 / 9` | one Auto Layout constraint, width = height x ratio, priority 999 | `GtkAspectFrame` |
+| 13 | Space reserved before media loads | `view.aspect_ratio(16, 9)` or `view.aspect_ratio = UI::AspectRatio::VIDEO` | `aspect-ratio: 16 / 9` | one Auto Layout constraint at priority 999: width = height x ratio, or the free side pinned to the size the ratio gives when one side is pinned | `GtkAspectFrame` |
 | 46 | A decorative overlay lets taps through | `view.pass_hits_through` (`hit_testing = UI::HitTesting::PassThrough`) | `pointer-events: none` | iOS: `isUserInteractionEnabled = false`. macOS: a `UI::ZStack` skips the view when it finds the view under the pointer | `gtk_widget_set_can_target(widget, FALSE)` |
 | 44 | Spaces and line breaks kept or collapsed | `label.whitespace = UI::Whitespace::Preserve` (`Collapse`, `PreserveBreaks`, `PreserveSpaces`) | the transformed text plus `white-space-collapse` | the same transform in Crystal (`UI::Label#displayed_text`) | the same transform |
 | 28 | The hero image loads first | `image.load_priority = UI::LoadPriority::High` (`UI::Image`, `UI::AsyncImage`) | `fetchpriority="high" loading="eager"`; `Low` writes `fetchpriority="low" loading="lazy"` | a `UI::AsyncImage` loads its URL with `URLSession` at `URLSessionTask.highPriority` (or `lowPriority`) | libsoup message priority |

@@ -327,8 +327,8 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertEqual(Double(APSKLayout.aspectRatio(of: view) ?? 0), 16.0 / 9.0, accuracy: 0.0001)
     }
 
-    /// With only the width pinned, the ratio is the multiplier constraint
-    /// and decides the height.
+    /// With only the width pinned, the ratio pins the height to the size it
+    /// gives (a constant, not a multiplier the engine solves on each mount).
     func testAspectRatioSetsTheHeightForAPinnedWidth() {
         let container = APSKPlatformView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         let media = APSKPlatformView()
@@ -341,7 +341,10 @@ final class LayoutUtilitiesTests: XCTestCase {
             media.topAnchor.constraint(equalTo: container.topAnchor),
         ])
         let ratio = APSKLayout.setAspectRatio(16.0 / 9.0, on: media)
-        XCTAssertEqual(Double(ratio?.multiplier ?? 0), 16.0 / 9.0, accuracy: 0.0001)
+        XCTAssertEqual(ratio?.firstAttribute, .height)
+        XCTAssertNil(ratio?.secondItem)
+        XCTAssertEqual(Double(ratio?.constant ?? 0), 18, accuracy: 0.0001)
+        XCTAssertEqual(Double(APSKLayout.aspectRatio(of: media) ?? 0), 16.0 / 9.0, accuracy: 0.0001)
         #if canImport(UIKit)
         container.layoutIfNeeded()
         #else
@@ -349,6 +352,34 @@ final class LayoutUtilitiesTests: XCTestCase {
         #endif
         XCTAssertEqual(media.frame.width, 32, accuracy: 0.5)
         XCTAssertEqual(media.frame.height, 18, accuracy: 0.5)
+    }
+
+    /// With only the height pinned, the ratio pins the width; setting the
+    /// ratio again replaces that pin instead of adding a second one.
+    func testAspectRatioSetsTheWidthForAPinnedHeight() {
+        let container = APSKPlatformView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let media = APSKPlatformView()
+        container.addSubview(media)
+        let height = media.heightAnchor.constraint(equalToConstant: 30)
+        height.priority = NSLayoutConstraint.Priority(999)
+        NSLayoutConstraint.activate([
+            height,
+            media.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            media.topAnchor.constraint(equalTo: container.topAnchor),
+        ])
+        APSKLayout.setAspectRatio(2, on: media)
+        let ratio = APSKLayout.setAspectRatio(4.0 / 3.0, on: media)
+        let ratios = media.constraints.filter { $0.identifier == APSKLayout.aspectRatioConstraintIdentifier && $0.isActive }
+        XCTAssertEqual(ratios.count, 1)
+        XCTAssertEqual(ratio?.firstAttribute, .width)
+        XCTAssertEqual(Double(ratio?.constant ?? 0), 40, accuracy: 0.0001)
+        #if canImport(UIKit)
+        container.layoutIfNeeded()
+        #else
+        container.layoutSubtreeIfNeeded()
+        #endif
+        XCTAssertEqual(media.frame.width, 40, accuracy: 0.5)
+        XCTAssertEqual(media.frame.height, 30, accuracy: 0.5)
     }
 
     /// A body that is not an image empties the view, as a view mounted for

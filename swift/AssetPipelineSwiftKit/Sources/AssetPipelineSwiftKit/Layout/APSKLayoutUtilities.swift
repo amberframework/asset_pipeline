@@ -2,9 +2,10 @@
 // `UI::View#aspect_ratio`, `UI::View#hit_testing` and
 // `UI::AsyncImage#load_priority`.
 //
-// - An aspect ratio is one Auto Layout constraint, width equal to height times
-//   the ratio, at priority 999, so a required size the app sets still wins;
-//   none when the view already pins both its width and height.
+// - An aspect ratio is one Auto Layout constraint at priority 999, so a
+//   required size the app sets still wins: width equal to height times the
+//   ratio, or, when the view pins one dimension, the other pinned to the size
+//   the ratio gives; none when the view already pins both.
 // - Pass-through hit testing: UIKit has `isUserInteractionEnabled`. AppKit
 //   has no per-view switch, so the view is marked, and a `UI::ZStack` (the
 //   only container whose children overlap) is an `APSKOverlayStackView`,
@@ -38,13 +39,21 @@ public enum APSKLayout {
     private static var aspectRatioKey: UInt8 = 0
 
     /// Keeps *view* at *ratio* (width divided by height) with one
-    /// constraint, width equal to height times the ratio. When *view*
-    /// already pins both its width and height (constants at priority 999 or
-    /// above, as the renderers set a sized shape before the ratio), the size
-    /// is decided and no constraint is added, as on the web, where
-    /// `aspect-ratio` is ignored when width and height are both set. A third
-    /// constraint there was redundant with the two pins, and Auto Layout
-    /// paid for it with an optimization pass on every mount.
+    /// constraint at priority 999, so a required size the app sets still
+    /// wins. Which constraint depends on the size pins *view* already has
+    /// (constants at priority 999 or above, which the renderers set before
+    /// the ratio):
+    ///
+    /// - no pin: width equal to height times the ratio;
+    /// - one dimension pinned: the other dimension pinned to the constant
+    ///   the ratio gives (a 32-wide image at 16:9 is pinned 18 high). A
+    ///   multiplier there links the two dimensions in the engine, which
+    ///   then solves the free one against the view's content hugging on
+    ///   every mount; the constant decides the same size directly;
+    /// - both pinned: none, as on the web, where `aspect-ratio` is ignored
+    ///   when width and height are both set. A third constraint there was
+    ///   redundant with the two pins, and Auto Layout paid for it with an
+    ///   optimization pass on every mount.
     ///
     /// The pins are read now, so pins added later meet the ratio only when
     /// it is set again. Returns the constraint placed, or nil when both
@@ -57,10 +66,19 @@ public enum APSKLayout {
         }
         objc_setAssociatedObject(view, &aspectRatioKey, NSNumber(value: Double(ratio)), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         view.translatesAutoresizingMaskIntoConstraints = false
-        if pinnedConstant(of: view, attribute: .width) != nil, pinnedConstant(of: view, attribute: .height) != nil {
+        let pinnedWidth = pinnedConstant(of: view, attribute: .width)
+        let pinnedHeight = pinnedConstant(of: view, attribute: .height)
+        let constraint: NSLayoutConstraint
+        switch (pinnedWidth, pinnedHeight) {
+        case (.some, .some):
             return nil
+        case (.some(let width), nil):
+            constraint = view.heightAnchor.constraint(equalToConstant: width / ratio)
+        case (nil, .some(let height)):
+            constraint = view.widthAnchor.constraint(equalToConstant: height * ratio)
+        case (nil, nil):
+            constraint = view.widthAnchor.constraint(equalTo: view.heightAnchor, multiplier: ratio)
         }
-        let constraint = view.widthAnchor.constraint(equalTo: view.heightAnchor, multiplier: ratio)
         constraint.identifier = aspectRatioConstraintIdentifier
         #if canImport(UIKit)
         constraint.priority = UILayoutPriority(999)
