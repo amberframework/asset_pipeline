@@ -7,6 +7,11 @@ require "../view"
 module UI
   # An indeterminate activity/loading spinner.
   class ActivityIndicator < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # Whether the indicator is currently animating
     property is_animating : Bool = true
 

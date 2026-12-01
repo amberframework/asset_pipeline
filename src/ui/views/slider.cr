@@ -10,6 +10,11 @@ require "../view"
 module UI
   # Slider — Continuous-value slider control with configurable range and step.
   class Slider < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     getter value : Float64 = 0.0
 
     # Reactive setter — programmatically drag a rendered SwiftUI Slider

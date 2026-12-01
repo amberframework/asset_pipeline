@@ -11,3 +11,32 @@
 # the tapped one, so the row measures the state hooks themselves (hover,
 # pressed, focus, disabled and the action phases reach an effect).
 TapLatencyProbe::EffectRows.add_effect 0, "state_probe", on: :button, motion: :state, hover: true { TapLatencyProbe::StateProbeEffect.new }
+
+# BUILD_PLAN C2, layout utilities: drawn once, so each row only proves no
+# regression (40 taps). Each adds a view carrying the utility to every row of
+# the press screen; labels with collapsed whitespace, list markers and images
+# sit in list rows, so those rows also run on the 120-row screen. The
+# pass-through overlay lies over the tapped button instead, so every click
+# must pass through it (on macOS the ZStack skips it in its hit test). Rows
+# 07, 20, 35 and 38 change only the web, so they have no row here.
+TapLatencyProbe::EffectRows.add_view 13, "aspect_ratio", motion: :static { UI::Rectangle.new(32.0, 18.0).aspect_ratio(16, 9) }
+# The image row patches every row on each tap and swaps between two local
+# images, so each tap loads and sets 40 images inside the measured window.
+# A file:// load ignores the priority; the row measures the call path
+# (`apsk_layout_load_async_image`) and the decode, set and layout that follow.
+TapLatencyProbe::EffectRows.add_view 28, "image_load_priority", motion: :static, scenario: :patch, lists: true do
+  fixture = TapLatencyProbe.tap_count.even? ? "hero_image.png" : "hero_image_alt.png"
+  image = UI::AsyncImage.new("file://#{File.expand_path("fixtures/#{fixture}", __DIR__)}")
+  image.load_priority = UI::LoadPriority::High
+  image.minimum_width = 32.0
+  image.maximum_width = 32.0
+  image.aspect_ratio(16, 9)
+end
+TapLatencyProbe::EffectRows.add_view 44, "whitespace_collapse", motion: :static, lists: true { UI::Label.new("Name:   Ada\nRole:   Admin").tap { |label| label.whitespace = UI::Whitespace::PreserveBreaks } }
+TapLatencyProbe::EffectRows.add_view 46, "pass_hits_through", motion: :static, over_tapped_control: true do
+  overlay = UI::VStack.new
+  overlay << UI::Label.new("Special offer")
+  overlay.pass_hits_through
+end
+TapLatencyProbe::EffectRows.add_view 52, "formal_numerals", motion: :static, lists: true { UI::Label.new("#{UI::CounterStyle::SimpChineseFormal.marker(12)}Rice") }
+TapLatencyProbe::EffectRows.add_view 67, "centered_in_stack", motion: :static { UI::ZStack.new.tap { |stack| stack << UI::Label.new("Centered") } }

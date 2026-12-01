@@ -24,6 +24,11 @@ module UI
 
   # PathView — Vector path primitive driven by an explicit drawing command sequence.
   class PathView < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property segments : Array(PathSegment) = [] of PathSegment
     property fill_color : Color? = nil
     property stroke_color : Color = Color.new(r: 0.0, g: 0.0, b: 0.0)

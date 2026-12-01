@@ -7,6 +7,11 @@ require "../view"
 module UI
   # SearchField — Single-line search input with platform-idiomatic clear and scope affordances.
   class SearchField < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property text : String = ""
     property placeholder : String = "Search"
     property is_searching : Bool = false
