@@ -507,6 +507,9 @@ final class APSKDrawnSwitch: NSControl {
             let grow = fromBounds.width / max(press.rim.bounds.width, 1)
             if lifted && abs(grow - 1) > 0.01 {
                 addSpring(on: press.track, "transform.scale", from: grow, to: 1.0, spring, held)
+            } else if !lifted {
+                // A release ends the lift's growth; the copy fades at full size.
+                press.track.removeAnimation(forKey: "transform.scale")
             }
         }
         knobShadowLayer.removeAnimation(forKey: "shadowPath")

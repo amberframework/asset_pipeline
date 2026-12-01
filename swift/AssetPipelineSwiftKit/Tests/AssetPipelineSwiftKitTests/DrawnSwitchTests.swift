@@ -113,8 +113,43 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 0.049])
         XCTAssertEqual(control.trackLayer.opacity, 1)
         XCTAssertEqual(control.knobLayer.opacity, 1)
+    }
+
+    func testDisabledOnTrackInAnActiveWindowFadesTheAccentByTheSystemsShare() {
+        // An active window, so the on track draws the accent at full alpha
+        // and only the disabled share can bring its alpha below 1.
+        let control = APSKDrawnSwitch(isOn: true)
+        control.isAppActive = { true }
+        control.reducesMotion = { false }
+        let host = DrawnActivityWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 60), styleMask: [.borderless],
+                                       backing: .buffered, defer: true)
+        host.isReleasedWhenClosed = false
+        host.isKey = true
+        host.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 120, height: 60))
+        host.contentView?.addSubview(control)
+        window = host
+        control.appearance = NSAppearance(named: .aqua)
+        let accent = NSColor(srgbRed: 0, green: 0.478, blue: 1, alpha: 1)
+        control.tintColor = accent
+        XCTAssertTrue(control.showsActiveLook)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor).last, 1, "enabled on: the opaque accent")
+        control.isEnabled = false
+        let scale = APSKDrawnSwitch.disabledAlphaScale(isOn: true, macOS26: APSKDrawnSwitch.drawsMacOS26Look)
+        let expected = APSKDrawnSwitch.composite([
+            accent.withAlphaComponent(scale), NSColor.black.withAlphaComponent(0.098 * scale),
+            accent.withAlphaComponent(0.75 * scale),
+        ])
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), srgb(expected.cgColor),
+                       "disabled on: each layer at the system's share (a quarter on macOS 26, half on 27)")
+    }
+
+    func testTheDarkKnobDrawsTheSystemsWhiteForThisMacOS() {
+        let control = makeSwitch(isOn: false)
+        control.appearance = NSAppearance(named: .darkAqua)
         control.setSwitchState(true, motion: .none, reducesMotion: false)
-        XCTAssertLessThan(srgb(control.trackLayer.backgroundColor).last ?? 1, 1, "a disabled on track lets the background through")
+        let alpha = APSKDrawnSwitch.knobAlpha(isDark: true, macOS26: APSKDrawnSwitch.drawsMacOS26Look)
+        XCTAssertEqual(control.knobLayer.backgroundColor.map(srgb), [1, 1, 1, (alpha * 1000).rounded() / 1000],
+                       "dark: white at 85 % on macOS 26, opaque on 27")
     }
 
     func testPressLiftsTheKnobIntoTheLensAndAClickFlipsOnce() {
