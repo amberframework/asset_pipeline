@@ -19,26 +19,41 @@ import Foundation
 /// A checkbox's size, measured once: on macOS 26 asking an `NSButton`
 /// checkbox its intrinsic size costs about 0.8 ms (and
 /// `checkboxWithTitle:` sizes the button to fit, about 2 ms more), while
-/// the size is the box and its gap, the same for every checkbox, plus the
-/// title's text width.
+/// for a one-line title at the regular control size (every checkbox the
+/// kit builds) the size is the box and its gap plus the title's text
+/// width. A title with a line break is measured by the button itself.
 enum APSKAppKitCheckboxMetrics {
+    /// Builds the checkbox `checkboxWithTitle:` builds, without sizing it
+    /// to fit.
+    static func configure(_ checkbox: NSButton, title: String) {
+        checkbox.setButtonType(.switch)
+        checkbox.bezelStyle = .regularSquare
+        checkbox.imageScaling = .scaleProportionallyDown
+        checkbox.lineBreakMode = .byTruncatingTail
+        checkbox.title = title
+    }
+
+    /// The size *checkbox* (configured with *title*) draws at.
+    static func size(of checkbox: NSButton, title: String) -> NSSize {
+        title.rangeOfCharacter(from: .newlines) == nil ? size(title: title) : checkbox.intrinsicContentSize
+    }
+
     /// A stock checkbox's size less its title's text width.
     static let chrome: NSSize = {
         let probe = NSButton(frame: .zero)
-        probe.setButtonType(.switch)
-        probe.title = "Xy"
+        configure(probe, title: "Xy")
         let full = probe.intrinsicContentSize
         return NSSize(width: full.width - APSKAppKitButtonMetrics.textWidth("Xy", font: titleFont), height: full.height)
     }()
     /// A checkbox with no title: the box alone.
     static let untitled: NSSize = {
         let probe = NSButton(frame: .zero)
-        probe.setButtonType(.switch)
-        probe.title = ""
+        configure(probe, title: "")
         return probe.intrinsicContentSize
     }()
     static let titleFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
 
+    /// The size of a checkbox with the one-line *title*.
     static func size(title: String) -> NSSize {
         guard !title.isEmpty else { return untitled }
         return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(title, font: titleFont), height: chrome.height)

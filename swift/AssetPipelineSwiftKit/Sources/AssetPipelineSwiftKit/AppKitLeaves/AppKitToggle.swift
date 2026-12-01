@@ -496,11 +496,10 @@ enum APSKAppKitToggleFactory {
             // `checkboxWithTitle:` sizes the button to fit and asking each
             // checkbox its size measures it again, about 3 ms a checkbox.
             let checkbox = APSKAppKitCheckbox(frame: .zero)
-            checkbox.setButtonType(.switch)
-            checkbox.title = label
+            APSKAppKitCheckboxMetrics.configure(checkbox, title: label)
             checkbox.effectStates = state.actionPhase.effectStates
             control = checkbox
-            size = APSKAppKitCheckboxMetrics.size(title: label)
+            size = APSKAppKitCheckboxMetrics.size(of: checkbox, title: label)
         } else if overrides.toggleStyle == "expressive" {
             let toggle = APSKExpressiveSwitch(isOn: isOn)
             toggle.effectStates = state.actionPhase.effectStates

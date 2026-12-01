@@ -117,12 +117,28 @@ final class AppKitCheckboxSliderTests: XCTestCase {
     }
 
     func testTheMeasuredOnceSizeMatchesAStockCheckboxForEveryTitle() {
-        for title in ["", "W", "Option", "Remember me", "Edit 39", "A much longer checkbox title", "Ünïcødé 漢字"] {
+        for title in ["", " ", "W", "Option", "Remember me", "Edit 39", "A much longer checkbox title", "Ünïcødé 漢字",
+                      "👩‍👩‍👧 🇺🇸", "مرحبا بالعالم", "שלום", "สวัสดีครับ", "Two\nlines", "Three\nshort\nlines", "Para\u{2029}graph"] {
             let stock = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-            XCTAssertEqual(APSKAppKitCheckboxMetrics.size(title: title), stock.intrinsicContentSize, "title \(title)")
+            // A title with a line break is measured by the button; the others by the stored chrome.
+            let probe = NSButton(frame: .zero)
+            APSKAppKitCheckboxMetrics.configure(probe, title: title)
+            XCTAssertEqual(APSKAppKitCheckboxMetrics.size(of: probe, title: title), stock.intrinsicContentSize, "title \(title)")
             let (view, _) = makeCheckbox(title, isChecked: false, overrides: CheckboxOverrides())
             XCTAssertEqual(view.intrinsicContentSize, stock.intrinsicContentSize, "title \(title)")
         }
+    }
+
+    func testTheCheckboxIsBuiltAsCheckboxWithTitleBuildsIt() throws {
+        let (view, _) = makeCheckbox("Option", isChecked: false, overrides: CheckboxOverrides())
+        let box = try XCTUnwrap((view as? APSKAppKitToggleView)?.control as? NSButton)
+        let stock = NSButton(checkboxWithTitle: "Option", target: nil, action: nil)
+        XCTAssertEqual(box.bezelStyle, stock.bezelStyle)
+        XCTAssertEqual(box.imageScaling, stock.imageScaling)
+        XCTAssertEqual(box.lineBreakMode, stock.lineBreakMode)
+        XCTAssertEqual(box.font, stock.font)
+        XCTAssertEqual(box.imagePosition, stock.imagePosition)
+        XCTAssertEqual(box.isBordered, stock.isBordered)
     }
 
     func testACheckboxWithAnOverrideItCannotDrawKeepsSwiftUI() {
