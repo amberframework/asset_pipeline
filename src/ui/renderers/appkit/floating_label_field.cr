@@ -5,36 +5,39 @@
 # underline.
 
 {% if flag?(:macos) %}
-  # The `@_cdecl` entry points of the floating label field. Each takes the
-  # view a make call returned. The drive and set-error calls return an
-  # `APSKDriveStatus` (1 changed, 0 another kind of view, -1 unchanged).
-  @[Link(framework: "AppKit")]
-  lib LibSwiftKitFloatingLabelField
-    # How many numbers the timing array holds: focus in (seconds, then the
-    # curve's x1, y1, x2, y2), focus out (the same five), the error colors
-    # (the same five), and the Reduce Motion fade in seconds.
-    TIMING_VALUE_COUNT = 16
-    # How many numbers `apsk_floating_label_field_state` writes.
-    STATE_VALUE_COUNT = 5
+  module UI::Native
+    # The `@_cdecl` entry points of the floating label field. Each takes the
+    # view a make call returned. The drive and set-error calls return an
+    # `APSKDriveStatus` (1 changed, 0 another kind of view, -1 unchanged).
+    @[Link(framework: "AppKit")]
+    lib LibSwiftKitFloatingLabelField
+      # How many numbers the timing array holds: focus in (seconds, then the
+      # curve's x1, y1, x2, y2), focus out (the same five), the error colors
+      # (the same five), the disabled fade (the same five), and the Reduce
+      # Motion fade in seconds.
+      TIMING_VALUE_COUNT = 21
+      # How many numbers `apsk_floating_label_field_state` writes.
+      STATE_VALUE_COUNT = 5
 
-    # Returns a +1 retained view; each edit fires *action_token* (0 for
-    # none) with the new text. *error_message* is NULL while the text is
-    # valid.
-    fun apsk_make_appkit_floating_label_field(label : UInt8*, text : UInt8*, error_message : UInt8*,
-                                              is_secure : Int32, is_disabled : Int32, action_token : UInt64,
-                                              timings : Float64*, accessibility_label : UInt8*) : Void*
-    # Moves the focus into the field (*focused* 1) or out of it (0), as the
-    # person would.
-    fun apsk_floating_label_field_drive_focus(view : Void*, focused : Int32) : Int32
-    # Shows *message* under the field; NULL or "" clears it.
-    fun apsk_floating_label_field_set_error(view : Void*, message : UInt8*) : Int32
-    # Writes label floated (0 or 1), the underline's model x scale, focused
-    # (0 or 1), in error (0 or 1) and the label's model scale into *out*.
-    # Returns 0 when the view is not a floating label field.
-    fun apsk_floating_label_field_state(view : Void*, out : Float64*) : Int32
-    # Reads back the timings the field was made with into *out*
-    # (TIMING_VALUE_COUNT numbers). Returns 0 for another kind of view.
-    fun apsk_floating_label_field_timing(view : Void*, out : Float64*) : Int32
+      # Returns a +1 retained view; each edit fires *action_token* (0 for
+      # none) with the new text. *error_message* is NULL while the text is
+      # valid.
+      fun apsk_make_appkit_floating_label_field(label : UInt8*, text : UInt8*, error_message : UInt8*,
+                                                is_secure : Int32, is_disabled : Int32, action_token : UInt64,
+                                                timings : Float64*, accessibility_label : UInt8*) : Void*
+      # Moves the focus into the field (*focused* 1) or out of it (0), as the
+      # person would.
+      fun apsk_floating_label_field_drive_focus(view : Void*, focused : Int32) : Int32
+      # Shows *message* under the field; NULL or "" clears it.
+      fun apsk_floating_label_field_set_error(view : Void*, message : UInt8*) : Int32
+      # Writes label floated (0 or 1), the underline's model x scale, focused
+      # (0 or 1), in error (0 or 1) and the label's model scale into *out*.
+      # Returns 0 when the view is not a floating label field.
+      fun apsk_floating_label_field_state(view : Void*, out : Float64*) : Int32
+      # Reads back the timings the field was made with into *out*
+      # (TIMING_VALUE_COUNT numbers). Returns 0 for another kind of view.
+      fun apsk_floating_label_field_timing(view : Void*, out : Float64*) : Int32
+    end
   end
 
   class UI::AppKit::Renderer
@@ -47,7 +50,7 @@
       error_message = view.error_message
       error_pointer = error_message ? error_message.to_unsafe : Pointer(UInt8).null
       name = view.accessibility_label || ""
-      ptr = LibSwiftKitFloatingLabelField.apsk_make_appkit_floating_label_field(
+      ptr = UI::Native::LibSwiftKitFloatingLabelField.apsk_make_appkit_floating_label_field(
         view.placeholder.to_unsafe, view.text.to_unsafe, error_pointer,
         view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0, action_token,
         timings.to_unsafe, name.to_unsafe,
@@ -62,6 +65,7 @@
     # The timing array the Swift field reads, from the motion tokens: focus
     # in on `ease-out` over `duration-fast`, focus out on `ease-standard`
     # over `duration-instant`, the error colors on `ease-out` over
+    # `duration-fast`, the disabled fade on `ease-standard` over
     # `duration-fast`, and the Reduce Motion cross-fade.
     private def floating_label_timings(motion : UI::Motion) : Array(Float64)
       list_of_values = [] of Float64
@@ -69,6 +73,7 @@
         {motion.duration_fast, motion.ease_out},
         {motion.duration_instant, motion.ease_standard},
         {motion.duration_fast, motion.ease_out},
+        {motion.duration_fast, motion.ease_standard},
       }.each do |duration, curve|
         list_of_values.push(duration.total_seconds, curve.x1, curve.y1, curve.x2, curve.y2)
       end

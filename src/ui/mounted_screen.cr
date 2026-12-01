@@ -514,7 +514,7 @@
         {% if flag?(:macos) %}
           if view.style.floating_label?
             message_pointer = message ? message.to_unsafe : Pointer(UInt8).null
-            LibSwiftKitFloatingLabelField.apsk_floating_label_field_set_error(native.handle.ptr!, message_pointer)
+            UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_set_error(native.handle.ptr!, message_pointer)
             return true
           end
         {% end %}

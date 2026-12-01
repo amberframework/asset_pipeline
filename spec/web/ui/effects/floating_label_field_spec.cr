@@ -123,12 +123,14 @@ describe "the floating label field CSS" do
     box.should contain("box-shadow: inset 0 -1px 0 var(--ap-color-text-secondary)")
   end
 
-  it "rests the label inside the field and returns it on ease-standard over duration-instant (focus out)" do
+  it "rests the label inside the field and returns it, color included, on ease-standard over duration-instant (focus out)" do
     label = FloatingLabelFieldWebSpec.rule("[data-ap-field-box] > label")
     label.should contain("transform-origin: left top")
-    label.should contain("translate var(--ap-motion-duration-instant) var(--ap-motion-ease-standard)")
-    label.should contain("scale var(--ap-motion-duration-instant) var(--ap-motion-ease-standard)")
-    label.should contain("color var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    label.should contain("--ap-floating-label-move: var(--ap-motion-duration-instant) var(--ap-motion-ease-standard)")
+    label.should contain("--ap-floating-label-color: var(--ap-motion-duration-instant) var(--ap-motion-ease-standard)")
+    label.should contain("translate var(--ap-floating-label-move)")
+    label.should contain("scale var(--ap-floating-label-move)")
+    label.should contain("color var(--ap-floating-label-color)")
   end
 
   it "grows a 2px underline from the center, at scale 0 while unfocused" do
@@ -150,8 +152,9 @@ describe "the floating label field CSS" do
   it "focuses in on ease-out over duration-fast: the label in the accent color, the underline to full width" do
     label = FloatingLabelFieldWebSpec.rule("[data-ap-field-box]:focus-within > label")
     label.should contain("color: var(--ap-color-brand-primary)")
-    label.should contain("translate var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
-    label.should contain("scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    label.should contain("--ap-floating-label-move: var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    label.should contain("--ap-floating-label-color: var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    label.should_not contain("transition")
     underline = FloatingLabelFieldWebSpec.rule("[data-ap-field-box]:focus-within::after")
     underline.should contain("scale: 1 1")
     underline.should contain("scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
@@ -160,6 +163,8 @@ describe "the floating label field CSS" do
   it "takes the error color on the label and the underline on ease-out over duration-fast" do
     label = FloatingLabelFieldWebSpec.rule(%([data-ap-field-box]:has(> input[aria-invalid="true"]) > label))
     label.should contain("color: var(--ap-color-danger)")
+    label.should contain("--ap-floating-label-color: var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    label.should_not contain("transition")
     underline = FloatingLabelFieldWebSpec.rule(%([data-ap-field-box]:has(> input[aria-invalid="true"])::after))
     underline.should contain("background: var(--ap-color-danger)")
     underline.should contain("scale: 1 1")
@@ -171,14 +176,16 @@ describe "the floating label field CSS" do
     FloatingLabelFieldWebSpec.rule(%([data-ap-text-field-style="floating-label"] > .ap-control-message[hidden])).should contain("visibility: hidden")
   end
 
-  it "draws a disabled field at half opacity" do
+  it "draws a disabled field at half opacity, cross-fading on ease-standard over duration-fast" do
     FloatingLabelFieldWebSpec.rule(%([data-ap-text-field-style="floating-label"]:has(input:disabled))).should contain("opacity: 0.5")
+    FloatingLabelFieldWebSpec.rule(%([data-ap-text-field-style="floating-label"]))
+      .should contain("transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard)")
   end
 
   it "under Reduce Motion fades the label and the underline over the 100 ms cross-fade, with no slide or scale" do
     block = FloatingLabelFieldWebSpec.reduced_motion_block
     label = FloatingLabelFieldWebSpec.rule("[data-ap-field-box] > label", "[data-ap-field-box]:focus-within > label", within: block)
-    label.should contain("transition: color var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    label.should contain("transition: color var(--ap-floating-label-color)")
     label.should contain("animation: ap-floating-label-rest var(--ap-motion-duration-reduced-motion) linear")
     FloatingLabelFieldWebSpec.rule("[data-ap-field-box]:focus-within > label",
       "[data-ap-field-box]:has(> input:not(:placeholder-shown)) > label", within: block).should contain("animation-name: ap-floating-label-up")

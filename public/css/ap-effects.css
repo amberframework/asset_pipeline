@@ -719,8 +719,11 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
  * while a 2px accent underline grows out from the center. The label stays
  * up while the field holds text (`:not(:placeholder-shown)`; the input's
  * placeholder is one space). Focus in runs on `ease-out` over
- * `duration-fast`, focus out on `ease-standard` over `duration-instant`;
- * colors change on `ease-out` over `duration-fast`. The label moves by
+ * `duration-fast`, focus out on `ease-standard` over `duration-instant`,
+ * the label's color with each (`--ap-floating-label-move` and
+ * `--ap-floating-label-color` name the change's timing for each state); the
+ * error color comes in on `ease-out` over `duration-fast`, and a disabled
+ * change cross-fades on `ease-standard` over `duration-fast`. The label moves by
  * `translate` and `scale` and the underline by `scale`, which the
  * compositor runs; only the colors repaint.
  * ====================================================================== */
@@ -731,6 +734,7 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
   gap: 4px;
   min-width: 240px;
   vertical-align: top;
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
 }
 [data-ap-text-field-style="floating-label"] > [data-ap-field-box] {
   position: relative;
@@ -763,10 +767,13 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
   color: var(--ap-color-text-secondary);
   pointer-events: none;
   transform-origin: left top;
+  /* At rest the timing is focus out's: ease-standard over duration-instant. */
+  --ap-floating-label-move: var(--ap-motion-duration-instant) var(--ap-motion-ease-standard);
+  --ap-floating-label-color: var(--ap-motion-duration-instant) var(--ap-motion-ease-standard);
   transition:
-    translate var(--ap-motion-duration-instant) var(--ap-motion-ease-standard),
-    scale var(--ap-motion-duration-instant) var(--ap-motion-ease-standard),
-    color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+    translate var(--ap-floating-label-move),
+    scale var(--ap-floating-label-move),
+    color var(--ap-floating-label-color);
 }
 /* The underline: 2px, grown from the center. */
 [data-ap-field-box]::after {
@@ -792,10 +799,8 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 }
 [data-ap-field-box]:focus-within > label {
   color: var(--ap-color-brand-primary);
-  transition:
-    translate var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
-    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
-    color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+  --ap-floating-label-move: var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+  --ap-floating-label-color: var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
 }
 [data-ap-field-box]:focus-within::after {
   scale: 1 1;
@@ -808,6 +813,7 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
    touched. */
 [data-ap-field-box]:has(> input[aria-invalid="true"]) > label {
   color: var(--ap-color-danger);
+  --ap-floating-label-color: var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
 }
 [data-ap-field-box]:has(> input[aria-invalid="true"])::after {
   scale: 1 1;
@@ -840,7 +846,7 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 @media (prefers-reduced-motion: reduce) {
   [data-ap-field-box] > label,
   [data-ap-field-box]:focus-within > label {
-    transition: color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+    transition: color var(--ap-floating-label-color);
     animation: ap-floating-label-rest var(--ap-motion-duration-reduced-motion) linear;
   }
   [data-ap-field-box]:focus-within > label,

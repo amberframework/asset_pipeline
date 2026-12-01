@@ -24,8 +24,9 @@ import Foundation
 import QuartzCore
 
 /// The timings a floating label field animates with: one duration and
-/// curve per change, plus the Reduce Motion cross-fade. Crystal passes them
-/// from the motion tokens (`UI::Motion`).
+/// curve per change (focus in, focus out, error, disabled), plus the Reduce
+/// Motion cross-fade. Crystal passes them from the motion tokens
+/// (`UI::Motion`), so an app's token override reaches the field.
 struct APSKFloatingLabelTiming: Equatable {
     var focusIn: CFTimeInterval
     var focusInCurve: APSKMotionCurve
@@ -33,24 +34,29 @@ struct APSKFloatingLabelTiming: Equatable {
     var focusOutCurve: APSKMotionCurve
     var error: CFTimeInterval
     var errorCurve: APSKMotionCurve
+    var disabled: CFTimeInterval
+    var disabledCurve: APSKMotionCurve
     var reducedMotion: CFTimeInterval
 
     /// How many numbers the C array form holds.
-    static let valueCount = 16
+    static let valueCount = 21
 
-    /// The library's own tokens: focus in on `ease-out` over
-    /// `duration-fast`, focus out on `ease-standard` over
-    /// `duration-instant`, the error colors on `ease-out` over
-    /// `duration-fast`.
+    /// The library's default tokens, the same values Crystal passes for
+    /// `UI::Motion.default`: focus in on `ease-out` over `duration-fast`,
+    /// focus out on `ease-standard` over `duration-instant`, the error
+    /// colors on `ease-out` over `duration-fast`, the disabled fade on
+    /// `ease-standard` over `duration-fast`. Only a NULL timing array (and
+    /// the tests) read it.
     static let tokens = APSKFloatingLabelTiming(
         focusIn: AssetPipelineMotion.durationFast, focusInCurve: AssetPipelineMotion.easeOut,
         focusOut: AssetPipelineMotion.durationInstant, focusOutCurve: AssetPipelineMotion.easeStandard,
         error: AssetPipelineMotion.durationFast, errorCurve: AssetPipelineMotion.easeOut,
+        disabled: AssetPipelineMotion.durationFast, disabledCurve: AssetPipelineMotion.easeStandard,
         reducedMotion: APSKEffectEnvironment.reducedMotionCrossFadeDuration)
 
     /// Reads the C array form: focus in (seconds, x1, y1, x2, y2), focus out
-    /// (the same five), error (the same five), then the Reduce Motion fade
-    /// in seconds. A NULL pointer reads as the library tokens.
+    /// (the same five), error (the same five), disabled (the same five),
+    /// then the Reduce Motion fade in seconds. A NULL pointer reads as the library tokens.
     init(values: UnsafePointer<Double>?) {
         guard let values else {
             self = Self.tokens
@@ -62,18 +68,21 @@ struct APSKFloatingLabelTiming: Equatable {
         self.init(focusIn: values[0], focusInCurve: curve(at: 1),
                   focusOut: values[5], focusOutCurve: curve(at: 6),
                   error: values[10], errorCurve: curve(at: 11),
-                  reducedMotion: values[15])
+                  disabled: values[15], disabledCurve: curve(at: 16),
+                  reducedMotion: values[20])
     }
 
     init(focusIn: CFTimeInterval, focusInCurve: APSKMotionCurve, focusOut: CFTimeInterval,
          focusOutCurve: APSKMotionCurve, error: CFTimeInterval, errorCurve: APSKMotionCurve,
-         reducedMotion: CFTimeInterval) {
+         disabled: CFTimeInterval, disabledCurve: APSKMotionCurve, reducedMotion: CFTimeInterval) {
         self.focusIn = focusIn
         self.focusInCurve = focusInCurve
         self.focusOut = focusOut
         self.focusOutCurve = focusOutCurve
         self.error = error
         self.errorCurve = errorCurve
+        self.disabled = disabled
+        self.disabledCurve = disabledCurve
         self.reducedMotion = reducedMotion
     }
 
@@ -81,7 +90,7 @@ struct APSKFloatingLabelTiming: Equatable {
     var values: [Double] {
         func parts(_ curve: APSKMotionCurve) -> [Double] { [curve.x1, curve.y1, curve.x2, curve.y2] }
         return [focusIn] + parts(focusInCurve) + [focusOut] + parts(focusOutCurve)
-            + [error] + parts(errorCurve) + [reducedMotion]
+            + [error] + parts(errorCurve) + [disabled] + parts(disabledCurve) + [reducedMotion]
     }
 }
 
@@ -244,16 +253,21 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// The underline's model scale along x: 0 at rest, 1 when shown.
     var underlineScale: CGFloat { underlineLayer.transform.m11 }
 
-    /// A disabled field refuses input and draws at half opacity.
+    /// A disabled field refuses input and draws at half opacity. In a
+    /// window the change cross-fades on the disabled timing (`ease-standard`
+    /// over `duration-fast`, section 1.3); under Reduce Motion it is a fade
+    /// already, so it keeps that timing.
     var isEnabled: Bool {
         get { storedIsEnabled }
         set {
+            guard newValue != storedIsEnabled else { return }
             storedIsEnabled = newValue
             textField.isEnabled = newValue
             let opacity: Float = newValue ? 1 : Self.disabledOpacity
-            withoutActions {
-                contentLayer.opacity = opacity
-                textField.alphaValue = CGFloat(opacity)
+            let from = layer.map { ($0.presentation() ?? $0).opacity } ?? opacity
+            withoutActions { alphaValue = CGFloat(opacity) }
+            if window != nil || animatesWithoutWindow, let layer {
+                add(on: layer, "opacity", from: from, to: opacity, duration: timing.disabled, curve: timing.disabledCurve)
             }
         }
     }
@@ -398,15 +412,17 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         if fromScaleX != toScaleX {
             add(on: underlineLayer, "transform.scale.x", from: fromScaleX, to: toScaleX, duration: duration, curve: curve)
         }
-        // Colors change on the error timing (ease-out, duration-fast).
+        // Colors change with the change's own timing: the accent in on the
+        // focus-in timing, back out on the focus-out timing, the error
+        // color on the error timing.
         let colors = palette()
         if let fromLabelColor, fromLabelColor != colors.label {
             add(on: labelLayer, "foregroundColor", from: fromLabelColor, to: colors.label,
-                duration: timing.error, curve: timing.errorCurve)
+                duration: duration, curve: curve)
         }
         if let fromUnderlineColor, fromUnderlineColor != colors.underline {
             add(on: underlineLayer, "backgroundColor", from: fromUnderlineColor, to: colors.underline,
-                duration: timing.error, curve: timing.errorCurve)
+                duration: duration, curve: curve)
         }
     }
 

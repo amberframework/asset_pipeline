@@ -34,8 +34,9 @@ module EffectsCatalog
         ],
         list_of_timing_rows: [
           TimingRow.new("Focus in: label floats, underline grows", "duration-fast, ease-out", "#{ms(motion.duration_fast)}, ease-out"),
-          TimingRow.new("Focus out: label returns, underline shrinks", "duration-instant, ease-standard", "#{ms(motion.duration_instant)}, ease-standard"),
+          TimingRow.new("Focus out: label and its color return, underline shrinks", "duration-instant, ease-standard", "#{ms(motion.duration_instant)}, ease-standard"),
           TimingRow.new("Error: underline and label take the error color", "duration-fast, ease-out", "#{ms(motion.duration_fast)}, ease-out"),
+          TimingRow.new("Disabled change: cross-fade to 0.5", "duration-fast, ease-standard", "#{ms(motion.duration_fast)}, ease-standard"),
           TimingRow.new("Reduce Motion: label and underline", "duration-reduced-motion", "#{ms(motion.duration_reduced_motion)} cross-fade"),
         ],
         states: "Rest (label inside at body size, no underline), focus (label up at 75 % in the accent color, 2-point underline at full width), filled and unfocused (label stays up, no underline), error (underline and label in the error color, the message under the field as its aria-describedby or accessibility help; the text is never rewritten), disabled (0.5 opacity, no input).",

@@ -348,12 +348,12 @@ field.disabled = false
 | Rest | `<label for>` at `top: 18px`, underline `scale: 0 1` | label `CATextLayer` with an identity transform, underline `transform.scale.x` 0 |
 | Focus in | `:focus-within`: label `translate: 0 -11px; scale: 0.75` in the accent color, underline `scale: 1 1`; `ease-out` over `duration-fast` | `APSKFloatingLabelField`: the text field's `becomeFirstResponder` adds `CABasicAnimation`s on the label's `transform` and the underline's `transform.scale.x`, `ease-out` over `duration-fast` |
 | Filled, unfocused | `:has(> input:not(:placeholder-shown))` keeps the label up (the input's placeholder is one space) | the label stays floated while `stringValue` is not empty |
-| Focus out | the element's own transition: `ease-standard` over `duration-instant` | `textDidEndEditing`: the same keys, `ease-standard` over `duration-instant` |
+| Focus out | the resting rule's timing, `ease-standard` over `duration-instant`, for the move and the label color | `textDidEndEditing`: the same keys and the label color, `ease-standard` over `duration-instant` |
 | Error | `aria-invalid="true"` on the input (from `error_message` or from ap-controls.js through `data-ap-error-for`): label and underline in `--ap-color-danger`, message under the box as `aria-describedby` | label, underline and message line in the error color on `ease-out` over `duration-fast`; the message is the text field's accessibility help and is announced once |
-| Disabled | `disabled` on the input, the wrapper at `opacity: 0.5` | the text field disabled, the layers and the text at 0.5 opacity |
+| Disabled | `disabled` on the input, the wrapper at `opacity: 0.5`, cross-faded on `ease-standard` over `duration-fast` | the text field disabled, the whole field at 0.5 opacity, cross-faded on `ease-standard` over `duration-fast` in a window |
 
 - **Timing from Crystal.** The AppKit renderer passes the curves and
-  durations from `UI::Motion.for(design_tokens)` into the Swift field (16
+  durations from `UI::Motion.for(design_tokens)` into the Swift field (21
   numbers); `apsk_floating_label_field_timing` reads them back.
 - **Reduce Motion.** No slide and no scale. Web: the label's two states name
   two 100 ms opacity keyframes, so each change of state fades the label in

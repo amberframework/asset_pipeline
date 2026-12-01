@@ -66,7 +66,7 @@ TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI:
 # on even ones, so every tap runs the label float and the underline growth
 # (or their return) on the row's gates.
 TapLatencyProbe::EffectRows.add_view 11, "floating_label_field", motion: :state,
-  drive: ->(view : Void*, tap_number : Int32) { LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(view, tap_number.odd? ? 1 : 0) } do
+  drive: ->(view : Void*, tap_number : Int32) { UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(view, tap_number.odd? ? 1 : 0) } do
   field = UI::TextField.new("Email")
   field.style = UI::TextFieldStyle::FloatingLabel
   field.as(UI::View)

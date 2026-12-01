@@ -8,7 +8,7 @@ require "../../src/ui"
 # Reduce Motion) is covered by the Swift package's FloatingLabelFieldTests.
 {% if flag?(:macos) %}
   module FloatingLabelFieldSpec
-    alias Field = LibSwiftKitFloatingLabelField
+    alias Field = UI::Native::LibSwiftKitFloatingLabelField
 
     # Label floated, underline x scale, focused, in error, label scale.
     def self.state(native : UI::NativeView) : Array(Float64)
@@ -41,17 +41,17 @@ require "../../src/ui"
     it "floats the label and grows the underline when the focus moves in, and back when it leaves" do
       native = UI::AppKit::Renderer.new.render(FloatingLabelFieldSpec.floating_field("Email"))
       pointer = native.handle.ptr!
-      LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(pointer, 1).should eq(1)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(pointer, 1).should eq(1)
       FloatingLabelFieldSpec.state(native)[0..2].should eq([1.0, 1.0, 1.0])
-      LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(pointer, 1).should eq(-1)
-      LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(pointer, 0).should eq(1)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(pointer, 1).should eq(-1)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(pointer, 0).should eq(1)
       FloatingLabelFieldSpec.state(native)[0..2].should eq([0.0, 0.0, 0.0])
     end
 
     it "passes the motion tokens' timings to the native field" do
       native = UI::AppKit::Renderer.new.render(FloatingLabelFieldSpec.floating_field("Email"))
-      values = Array(Float64).new(LibSwiftKitFloatingLabelField::TIMING_VALUE_COUNT, -1.0)
-      LibSwiftKitFloatingLabelField.apsk_floating_label_field_timing(native.handle.ptr!, values.to_unsafe).should eq(1)
+      values = Array(Float64).new(UI::Native::LibSwiftKitFloatingLabelField::TIMING_VALUE_COUNT, -1.0)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_timing(native.handle.ptr!, values.to_unsafe).should eq(1)
       motion = UI::Motion.default
       fast_out = motion.ease_out
       standard = motion.ease_standard
@@ -59,6 +59,7 @@ require "../../src/ui"
         motion.duration_fast.total_seconds, fast_out.x1, fast_out.y1, fast_out.x2, fast_out.y2,
         motion.duration_instant.total_seconds, standard.x1, standard.y1, standard.x2, standard.y2,
         motion.duration_fast.total_seconds, fast_out.x1, fast_out.y1, fast_out.x2, fast_out.y2,
+        motion.duration_fast.total_seconds, standard.x1, standard.y1, standard.x2, standard.y2,
         motion.duration_reduced_motion.total_seconds,
       ])
     end
@@ -68,7 +69,7 @@ require "../../src/ui"
       field.error_message = "Enter a full email address"
       native = UI::AppKit::Renderer.new.render(field)
       FloatingLabelFieldSpec.state(native)[3].should eq(1.0)
-      LibSwiftKitFloatingLabelField.apsk_floating_label_field_set_error(native.handle.ptr!, Pointer(UInt8).null).should eq(1)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_set_error(native.handle.ptr!, Pointer(UInt8).null).should eq(1)
       FloatingLabelFieldSpec.state(native)[3].should eq(0.0)
     end
 
@@ -92,9 +93,9 @@ require "../../src/ui"
 
     it "keeps the default text field for the automatic style" do
       native = UI::AppKit::Renderer.new.render(UI::TextField.new("Email"))
-      values = Array(Float64).new(LibSwiftKitFloatingLabelField::STATE_VALUE_COUNT, -1.0)
-      LibSwiftKitFloatingLabelField.apsk_floating_label_field_state(native.handle.ptr!, values.to_unsafe).should eq(0)
-      LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(native.handle.ptr!, 1).should eq(0)
+      values = Array(Float64).new(UI::Native::LibSwiftKitFloatingLabelField::STATE_VALUE_COUNT, -1.0)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_state(native.handle.ptr!, values.to_unsafe).should eq(0)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(native.handle.ptr!, 1).should eq(0)
     end
   end
 {% end %}

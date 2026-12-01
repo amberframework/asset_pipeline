@@ -20,7 +20,8 @@ module UI
         wrapper.set_attribute("data-ap-text-field-style", "floating-label")
         apply_common_styles(wrapper, view)
 
-        input_id = view.id.try { |id| "#{id}-input" } || next_generated_id("ap-field")
+        view_id = view.id
+        input_id = view_id ? "#{view_id}-input" : next_generated_id("ap-field")
         message_id = "#{input_id}-message"
 
         box = Components::Elements::Div.new

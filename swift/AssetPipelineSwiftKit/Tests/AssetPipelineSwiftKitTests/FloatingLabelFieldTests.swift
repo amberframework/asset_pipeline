@@ -68,14 +68,20 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertEqual(timing.focusOutCurve, AssetPipelineMotion.easeStandard)
         XCTAssertEqual(timing.error, 0.150, accuracy: 0.0001)
         XCTAssertEqual(timing.errorCurve, AssetPipelineMotion.easeOut)
+        XCTAssertEqual(timing.disabled, 0.150, accuracy: 0.0001)
+        XCTAssertEqual(timing.disabledCurve, AssetPipelineMotion.easeStandard)
         XCTAssertEqual(timing.reducedMotion, 0.1, accuracy: 0.0001)
     }
 
     func testTimingsRoundTripThroughTheCArray() {
-        let values: [Double] = [0.2, 0.1, 0.2, 0.3, 0.4, 0.09, 0.5, 0.6, 0.7, 0.8, 0.25, 0, 0, 0.58, 1, 0.12]
+        let values: [Double] = [0.2, 0.1, 0.2, 0.3, 0.4, 0.09, 0.5, 0.6, 0.7, 0.8, 0.25, 0, 0, 0.58, 1, 0.16, 0.25, 0.1, 0.25, 1, 0.12]
+        XCTAssertEqual(values.count, APSKFloatingLabelTiming.valueCount)
         let read = values.withUnsafeBufferPointer { APSKFloatingLabelTiming(values: $0.baseAddress) }
         XCTAssertEqual(read.values, values)
         XCTAssertEqual(read.focusOutCurve, APSKMotionCurve(x1: 0.5, y1: 0.6, x2: 0.7, y2: 0.8))
+        XCTAssertEqual(read.disabled, 0.16)
+        XCTAssertEqual(read.disabledCurve, APSKMotionCurve(x1: 0.25, y1: 0.1, x2: 0.25, y2: 1))
+        XCTAssertEqual(read.reducedMotion, 0.12)
         XCTAssertEqual(APSKFloatingLabelTiming(values: nil), .tokens)
     }
 
@@ -119,7 +125,10 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertEqual(controlPoints(grow?.timingFunction), points(timing.focusInCurve))
         let accent = field.palette().label
         XCTAssertEqual(field.labelLayer.foregroundColor, accent)
-        XCTAssertNotNil(basic(field.labelLayer, "foregroundColor"), "the label's color fades to the accent")
+        let colorIn = basic(field.labelLayer, "foregroundColor")
+        XCTAssertNotNil(colorIn, "the label's color fades to the accent")
+        XCTAssertEqual(colorIn?.duration ?? 0, timing.focusIn, accuracy: 0.0001)
+        XCTAssertEqual(controlPoints(colorIn?.timingFunction), points(timing.focusInCurve))
     }
 
     func testFocusOutReturnsTheLabelOnTheFocusOutTiming() {
@@ -140,6 +149,10 @@ final class FloatingLabelFieldTests: XCTestCase {
         let shrink = basic(field.underlineLayer, "transform.scale.x")
         XCTAssertEqual(shrink?.duration ?? 0, timing.focusOut, accuracy: 0.0001)
         XCTAssertEqual(controlPoints(shrink?.timingFunction), points(timing.focusOutCurve))
+        let colorOut = basic(field.labelLayer, "foregroundColor")
+        XCTAssertEqual(colorOut?.duration ?? 0, timing.focusOut, accuracy: 0.0001, "the color returns within the focus-out window")
+        XCTAssertLessThanOrEqual(colorOut?.duration ?? 1, 0.1)
+        XCTAssertEqual(controlPoints(colorOut?.timingFunction), points(timing.focusOutCurve))
     }
 
     func testAFilledFieldKeepsTheLabelUpWhenUnfocused() {
@@ -203,9 +216,26 @@ final class FloatingLabelFieldTests: XCTestCase {
     func testDisabledDrawsAtHalfOpacityAndRefusesInput() {
         let field = makeField(text: "Locked")
         field.isEnabled = false
-        XCTAssertEqual(field.contentLayer.opacity, 0.5)
-        XCTAssertEqual(field.textField.alphaValue, 0.5, accuracy: 0.001)
+        XCTAssertEqual(field.alphaValue, 0.5, accuracy: 0.001)
         XCTAssertFalse(field.textField.isEnabled)
+        XCTAssertNil(field.layer?.animation(forKey: "opacity"), "outside a window (at mount) it does not animate")
+    }
+
+    func testADisabledChangeCrossFadesOnTheDisabledTiming() {
+        let field = makeField(text: "Locked")
+        let window = host(field)
+        defer { window.close() }
+        field.isEnabled = false
+        let fade = field.layer?.animation(forKey: "opacity") as? CABasicAnimation
+        XCTAssertEqual(fade?.fromValue as? Float, 1)
+        XCTAssertEqual(fade?.toValue as? Float, 0.5)
+        XCTAssertEqual(fade?.duration ?? 0, timing.disabled, accuracy: 0.0001)
+        XCTAssertEqual(controlPoints(fade?.timingFunction), points(timing.disabledCurve))
+        field.layer?.removeAllAnimations()
+        field.isEnabled = true
+        XCTAssertEqual(field.alphaValue, 1, accuracy: 0.001)
+        XCTAssertTrue(field.textField.isEnabled)
+        XCTAssertEqual((field.layer?.animation(forKey: "opacity") as? CABasicAnimation)?.duration ?? 0, timing.disabled, accuracy: 0.0001)
     }
 
     func testReduceMotionCrossFadesInPlaceOfTheScaleAndSlide() {
