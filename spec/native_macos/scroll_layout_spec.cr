@@ -77,8 +77,14 @@ require "./support/objc_rect_message"
       list_of_columns = UI::MasonryPlacement.list_of_columns(list_of_heights, column_count: 3, spacing: 12.0)
       column_width = (420.0 - 2 * 12.0) / 3.0
       list_of_column_bottoms = [0.0, 0.0, 0.0]
-      list_of_frames.each_with_index do |(_, card_view), index|
-        leading, top, width, _height = ScrollLayoutSpec.frame_in(card_view, grid_view)
+      # Measured from the grid content's own top-left corner (card 1's),
+      # so a hosting view with no window to size it still compares.
+      list_of_placed = list_of_frames.map { |(_, card_view)| ScrollLayoutSpec.frame_in(card_view, grid_view) }
+      origin_leading = list_of_placed.min_of(&.[0])
+      origin_top = list_of_placed.min_of(&.[1])
+      list_of_placed.each_with_index do |(placed_leading, placed_top, width, _height), index|
+        leading = placed_leading - origin_leading
+        top = placed_top - origin_top
         column = list_of_columns[index]
         expected_top = list_of_column_bottoms[column] > 0.0 ? list_of_column_bottoms[column] + 12.0 : 0.0
         fail "card #{index + 1} is at x #{leading}, expected column #{column}" unless (leading - column * (column_width + 12.0)).abs < 1.0
