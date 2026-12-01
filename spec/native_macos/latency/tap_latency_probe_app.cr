@@ -59,6 +59,7 @@ lib LibTapLatencyProbe
   fun probe_reset_rest : Void
   fun probe_set_settle(settles : Int32) : Void
   fun probe_watch_busy_coverage(on : Int32) : Void
+  fun probe_watch_revert_slider(on : Int32) : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, hovers : Int32, done : ->) : Void
   fun probe_watch_action : Void
   fun probe_watch_result : Void
@@ -463,6 +464,11 @@ module TapLatencyProbe
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
     warm_up_the_toolkit
+    # C6c row 62: only a row that reverts a view of its own (the expressive
+    # slider) has the helper watch the slider as its reverting control.
+    if (row = effect_row) && row.reverts_a_view_of_its_own?
+      LibTapLatencyProbe.probe_watch_revert_slider(1)
+    end
     mount_screen
     LibTapLatencyProbe.probe_lay_out_window(1)
     LibTapLatencyProbe.probe_watch_action if SETTINGS.runs_an_action?

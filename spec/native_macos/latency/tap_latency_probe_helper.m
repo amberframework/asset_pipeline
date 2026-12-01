@@ -534,13 +534,20 @@ void probe_lay_out_window(int marks_first_mount) {
 // each control is backed (SwiftUI hosting view or AppKit control).
 static int g_watches_result = 0; // 1 = a row watches the result label
 
+// C6c row 62: off unless the row turns it on (probe_watch_revert_slider):
+// only a row whose reverting control is the expressive slider treats the
+// slider as its switch; every other row, the slider rows included, finds
+// only switches, as before.
+static int g_revert_slider = 0;
+void probe_watch_revert_slider(int on) { g_revert_slider = on; }
+
 static NSView *first_switch(NSView *view) {
   if ([view isKindOfClass:[NSSwitch class]]) return view;
   // The expressive switch style draws its own switch (an NSControl).
   if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSwitch"]) return view;
   // C6c row 62: the expressive slider (its handle is the knob the revert
   // watch reads; its well, the slider view, shows the error color).
-  if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSlider"]) return view;
+  if (g_revert_slider && [NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSlider"]) return view;
   for (NSView *subview in [view subviews]) {
     NSView *found = first_switch(subview);
     if (found) return found;

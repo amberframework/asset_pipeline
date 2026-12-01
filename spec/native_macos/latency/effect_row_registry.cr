@@ -215,6 +215,13 @@ module TapLatencyProbe
       end
     end
 
+    # C6c row 62: true when the row taps a view of its own in place of the
+    # failing switch (`add_reverting_view`); the helper then watches that
+    # view as the reverting control.
+    def reverts_a_view_of_its_own? : Bool
+      !@reverting_view_builder.nil?
+    end
+
     # C6c row 62: the control the revert scenario taps in place of the
     # failing switch (`add_reverting_view`), or nil.
     def reverting_view : UI::View?
