@@ -89,6 +89,16 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 128.0, summary["pressed_from_dispatch_p95_ms"]
   end
 
+  def test_each_tap_records_which_read_saw_the_press_and_whether_it_came_after_mouse_up
+    knob_mark = [ANALYSIS::PRESS_PIXELS, 1_000 * MS + 300 * MS + 130 * MS, -50_001]
+    taps = Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "rows.txt"), build_rows(2, skip_pixels: [1], extra_rows: [knob_mark]).map { |row| row.join(" ") }.join("\n") + "\n")
+      ANALYSIS.new(dir, "test").list_of_taps
+    end
+    assert_equal ["luma", "knob"], taps.map { |tap| tap["press_seen_by"] }
+    assert_equal [false, true], taps.map { |tap| tap["press_after_mouse_up"] }
+  end
+
   def test_the_values_behind_each_gate_are_kept
     samples = analyze(build_rows(4, pixels_ms: 3)).fetch("gate_samples")
     assert_equal 4, samples.fetch("pressed_p95_ms").size

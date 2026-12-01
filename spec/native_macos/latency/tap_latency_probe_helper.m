@@ -58,7 +58,8 @@ enum {
   K_EFFECT_STATE = 8,   // v = the APSKEffectState raw value
   K_EFFECT_MOTION = 9,  // v = the motion's length in microseconds
   K_MD_POST = 10, K_MD_DISPATCH = 11, K_MU_POST = 12, K_MU_DISPATCH = 13,
-  K_PRESS_PIXELS = 14, K_BUSY_PIXELS = 15, K_RESULT_PIXELS = 16,
+  K_PRESS_PIXELS = 14, // v = luma x 1000; negative (-1 - v) when a switch's knob read saw it
+  K_BUSY_PIXELS = 15, K_RESULT_PIXELS = 16,
   K_FIRST_MOUNT_LAID_OUT = 17,
   K_REVERT_FIRST = 18, K_REVERT_CHANGE = 19,
   // 20..39 reserved for Crystal marks
@@ -381,7 +382,7 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       if (g_pixel_watch == 1 && fabs(l - g_rest_luma) > 1.0) {
         probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
       } else if (g_pixel_watch == 1 && g_revert_switch && knob_look_changed(knob_look(), g_knob_rest)) {
-        probe_mark(K_PRESS_PIXELS, (int64_t)(l * 1000)); g_pixel_watch = 0;
+        probe_mark(K_PRESS_PIXELS, -1 - (int64_t)(l * 1000)); g_pixel_watch = 0; // negative: the knob read saw it
       }
     }
     if (g_hover_watch && g_target) {

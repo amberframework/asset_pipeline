@@ -18,7 +18,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per display frame against the row each one is built on. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
-| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, then posted from the main queue) and their dispatch, on the rows that set `settle:` the wait for the main run loop to settle before each cycle, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
+| `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, or, on `settle:` rows, one interval after the previous cycle's start, then posted from the main queue) and their dispatch, on the rows that set `settle:` the wait for the main run loop to settle before each cycle, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
 | `tap_latency_analysis_test.rb` | Unit tests for the analysis and the gates on hand-built `rows.txt` files (standard-library minitest); `make test-latency-macos` runs them first. |
 | `tap_latency_analysis.rb` | Derives per-tap latencies, stalls over 16 ms split by cause (collection, render, synchronous action work, other), collection pauses and dropped frames. |
 | `run_tap_latency_lane.rb` | Runs each row of `thresholds.yml` once under a deadline (a hung probe is sampled, then killed), prints both tables and applies the gates. |
@@ -88,10 +88,15 @@ the brightest luma along the switch's middle row, and the middle and width of
 the run of pixels near it, against the knob at mouse-down. A change of more
 than 24 in brightness, 1 pixel in place or 2 pixels in width counts. The mean
 luma of the whole toggle barely moves when only the knob changes. On macOS 27
-the held knob starts to fade about 70 ms after mouse-down, after the row's
-80 ms click has already let go, so on a switch the watch runs past mouse-up
-until the knob changes, and the flip counts too. On m4-mini-02 (macOS 27.2.1)
-the luma read alone saw no pressed look in 10 of 10 taps.
+the held knob starts to fade 58 to 87 ms after mouse-down, close to the row's
+80 ms mouse-up, so on a switch the watch runs past mouse-up until the knob
+changes, and the flip counts too. On m4-mini-02 (macOS 27.2.1) the luma read
+alone saw no pressed look in 10 of 10 taps; with the knob read, all 30 taps of
+three runs were seen before their mouse-up (pressed look after dispatch, p95
+80 to 87 ms). Effect rows built on `toggle_failure` (such as
+`effect_47_expressive_switch_revert`) inherit the knob read and `settle:`. Each tap
+records which read saw its press (`press_seen_by`: `luma` or `knob`) and
+whether it came after mouse-up (`press_after_mouse_up`); neither is gated.
 
 Taps are paired by order: AppKit dispatches events in the order they were
 posted, so the k-th dispatch belongs to the k-th post (a row whose counts
@@ -150,10 +155,10 @@ loop effect's row taps through the loop on the same fixed clock.
 Some clicks land in motion on purpose. The second click of `double_tap`
 comes 400 ms after the first mouse-down, about 320 ms into the first one's
 action while the button shows busy; across nine lane runs every one of them
-was posted in motion, and AppKit held it a frame (p50 9.7 ms). The second
+was posted in motion, and AppKit held it a frame (p50 9.8 ms). The second
 click of `double_tap_pending` comes 30 ms after the first one's mouse-up,
 while it is still pending and before busy shows; every one was posted in
-motion too (p50 7.9 ms). Neither second click waits to settle. On hover rows
+motion too (p50 7.6 ms). Neither second click waits to settle. On hover rows
 the click follows the pointer's arrival by 120 ms, in whatever motion the
 hover starts, as a person's click would.
 
@@ -165,8 +170,8 @@ in 60 in `slow`, `double_tap` and `double_tap_pending` was posted just after
 a burst of four or five run-loop wakes that came after hundreds of
 milliseconds of quiet, and some of them waited a frame. Two effect rows
 click in motion without being held: `effect_48_accordion` (21 of 200 clicks)
-and `effect_55_gliding_indicator` (8 of 100), where the hover's motion is
-still running. Most single-event misses the lane re-runs are a different
+and `effect_55_gliding_indicator` (8 of 100), where the previous tap's
+motion is still running. Most single-event misses the lane re-runs are a different
 thing: one main-thread pass of 20 to 120 ms in an otherwise quiet row
 (`stall_count`, `stall_p95_ms`), which the settle wait does not change.
 

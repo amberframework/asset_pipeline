@@ -95,6 +95,8 @@ class TapLatencyAnalysis
     @effect_states = rows.select { |kind, _, _| kind == EFFECT_STATE }.map { |_, time, value| [time, value] }
     @effect_motion_ms = rows.select { |kind, _, _| kind == EFFECT_MOTION }.map { |_, _, value| (value / 1000.0).round(2) }
     @settle_marks = rows.select { |kind, _, _| kind == SETTLE }.map { |_, time, value| [time, value] }.sort
+    # A press mark's value is negative when a switch's knob read saw it.
+    @press_seen_by_knob = rows.select { |kind, _, value| kind == PRESS_PIXELS && value < 0 }.map { |_, time, _| time }.to_h { |time| [time, true] }
   end
 
   def summary
@@ -277,6 +279,10 @@ class TapLatencyAnalysis
         "result_after_work_ms" => result && ms(result - work[1]),
         "press_commit_from_dispatch_ms" => press_commit && ms(press_commit - down_dispatched),
         "press_pixels_from_dispatch_ms" => press_pixels && ms(press_pixels - down_dispatched),
+        # Recorded, not gated: which read saw the press, and whether it came
+        # after the click's mouse-up (a switch's watch runs past it).
+        "press_seen_by" => press_pixels && (@press_seen_by_knob[press_pixels] ? "knob" : "luma"),
+        "press_after_mouse_up" => press_pixels && press_pixels > up_dispatched,
         "press_pixels_from_post_ms" => press_pixels && ms(press_pixels - down_posted),
         "press_pixels_glass_from_post_ms" => press_pixels_vsync && ms(press_pixels_vsync - down_posted),
         "action_start_after_up_ms" => ms(action[0] - up_posted),
