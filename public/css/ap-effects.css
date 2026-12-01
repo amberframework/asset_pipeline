@@ -636,8 +636,7 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
   inset: 0 2px;
   pointer-events: none;
 }
-[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track],
-[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-handle] {
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > * {
   position: absolute;
   pointer-events: none;
 }
@@ -646,20 +645,20 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
   height: 16px;
   transition: var(--ap-slider-place-transition), background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
 }
-[data-ap-slider-style="expressive"] > [data-ap-slider-track="active"] {
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="active"] {
   left: -2px;
   width: max(0px, calc(var(--ap-slider-value) - 6px));
   border-radius: 8px 2px 2px 8px;
   background: currentColor;
 }
-[data-ap-slider-style="expressive"] > [data-ap-slider-track="inactive"] {
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="inactive"] {
   left: calc(var(--ap-slider-value) + 8px);
   right: -2px;
   border-radius: 2px 8px 8px 2px;
   background: color-mix(in srgb, currentColor 24%, transparent);
 }
 /* The stop dot, 8px from the far end. */
-[data-ap-slider-style="expressive"] > [data-ap-slider-track="inactive"]::after {
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="inactive"]::after {
   content: "";
   position: absolute;
   top: 6px;
@@ -750,7 +749,7 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
     width var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
     outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
 }
-[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-track="active"] {
+[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-track="active"] {
   background: var(--ap-color-danger);
 }
 /* The runtime's message goes under the slider. */

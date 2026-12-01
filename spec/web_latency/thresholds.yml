@@ -227,6 +227,26 @@ gates:
     equals: true
   - metric: effects.56-press-squeeze.checks
     all_true: true
+  # C6c row 62: expressive slider. Press, drag and release with real input:
+  # the press narrow shows in the first frame, the handle stays under the
+  # pointer at every drag step, each transition runs its token within one
+  # frame (press on spring-interactive, release on duration-fast, the revert
+  # on duration-slow), the failing slider springs back to its old place in
+  # the error color with the message underneath; main-thread p95 at most
+  # 4 ms, no frame over the refresh interval, no long animation frame; under
+  # Reduce Motion nothing moves longer than the 100 ms fade.
+  - metric: effects.62-expressive-slider.main_thread.p95_ms
+    max: 4
+  - metric: effects.62-expressive-slider.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.62-expressive-slider.long_animation_frames
+    max: 0
+  - metric: effects.62-expressive-slider.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.62-expressive-slider.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.62-expressive-slider.checks
+    all_true: true
   # The shimmer page's busy-trigger loop: busy holds at least hold-busy-min.
   - metric: effects.18-skeleton-shimmer.busy_loop_hold_ms
     min: 300
