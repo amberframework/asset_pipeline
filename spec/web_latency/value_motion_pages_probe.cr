@@ -256,7 +256,7 @@ module WebLatencyProbe
       load_value_motion_page(slug, reduced_motion: false)
       base = motion_token("durationBase")
       slow = motion_token("durationSlow")
-      interval = @result.frame_interval_ms > 0 ? @result.frame_interval_ms : 1000.0 / 60
+      interval = refresh_interval_ms
       checks = {} of String => Bool
       errors = [] of Float64
       email = "#check-email input"
