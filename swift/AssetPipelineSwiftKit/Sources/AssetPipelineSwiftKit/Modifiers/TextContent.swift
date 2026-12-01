@@ -155,10 +155,13 @@ extension View {
 /// its kind on the AppKit text input SwiftUI built inside (an NSTextField, or
 /// the NSTextView of a TextEditor, which SwiftUI's `textContentType` leaves
 /// undeclared). Once declared it only checks that the input is still there,
-/// so a layout costs one pointer check.
+/// so a layout costs one pointer check. A host with no editable input (a
+/// read-only editor) searches once per window it joins, not on every layout.
 final class APSKTextInputHostingView: NSHostingView<AnyView> {
     let textContent: APSKTextContentKind
     private weak var declaredInput: NSView?
+    /// Set when a search in the current window found no editable input.
+    private var foundNoInputInThisWindow = false
 
     init(rootView: AnyView, textContent: APSKTextContentKind) {
         self.textContent = textContent
@@ -178,10 +181,19 @@ final class APSKTextInputHostingView: NSHostingView<AnyView> {
         declareOnTextInput()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        foundNoInputInThisWindow = false
+    }
+
     /// Declares the kind on the text input inside, once per input.
     func declareOnTextInput() {
         if let input = declaredInput, input.superview != nil, input.isDescendant(of: self) { return }
-        guard let input = APSKTextContentKind.firstEditable(in: self) else { return }
+        if foundNoInputInThisWindow { return }
+        guard let input = APSKTextContentKind.firstEditable(in: self) else {
+            foundNoInputInThisWindow = window != nil
+            return
+        }
         textContent.declare(on: input)
         declaredInput = input
     }
@@ -192,22 +204,24 @@ final class APSKTextInputHostingView: NSHostingView<AnyView> {
 /// Declares the `APSKTextContentKind` raw value *kind* (an unknown value is
 /// plain) on the AppKit text input *viewPointer* points at, for the inputs
 /// the Crystal renderer builds itself (NSComboBox). Returns 1, or 0 when the
-/// view is not an NSTextField or NSTextView.
+/// view is not an NSTextField or NSTextView (or the pointer is NULL).
 @_cdecl("apsk_declare_text_content")
-public func apskDeclareTextContent(_ viewPointer: UnsafeMutableRawPointer, _ kind: Int32) -> Int32 {
+public func apskDeclareTextContent(_ viewPointer: UnsafeMutableRawPointer?, _ kind: Int32) -> Int32 {
+    guard let viewPointer else { return 0 }
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
     let declared = (APSKTextContentKind(rawValue: kind) ?? .plain).declare(on: view)
     return declared ? 1 : 0
 }
 
 /// The text input content kind the input at or under *viewPointer* declares,
-/// for specs and lanes: an `APSKTextContentKind` raw value;
-/// `APSK_TEXT_CONTENT_UNDECLARED` (-2) when it declares no content type (it
-/// pays the AutoFill heuristic on focus); `APSK_TEXT_CONTENT_UNNAMED` (-3)
+/// for specs and lanes: an `APSKTextContentKind` raw value; -2 when it
+/// declares no content type (it pays the AutoFill heuristic on focus); -3
 /// for a type this list does not name; -1 when there is no editable text
-/// input there.
+/// input there (or the pointer is NULL). Crystal names these
+/// `LibSwiftKitTextContent::NO_TEXT_INPUT`, `UNDECLARED` and `UNNAMED`.
 @_cdecl("apsk_text_content_kind")
-public func apskTextContentKind(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
+public func apskTextContentKind(_ viewPointer: UnsafeMutableRawPointer?) -> Int32 {
+    guard let viewPointer else { return -1 }
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
     let declared = APSKTextContentKind.declaredContentType(in: view)
     guard declared.found else { return -1 }

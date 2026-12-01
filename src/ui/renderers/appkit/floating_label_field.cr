@@ -38,9 +38,10 @@
       # Reads back the timings the field was made with into *out*
       # (TIMING_VALUE_COUNT numbers). Returns 0 for another kind of view.
       fun apsk_floating_label_field_timing(view : Void*, out : Float64*) : Int32
-      # The `UI::TextContentType` value the field declares to AppKit, -2 for
-      # no content type, -3 for one the enum does not name, or -1 for another
-      # kind of view.
+      # The `UI::TextContentType` value the field declares to AppKit,
+      # `LibSwiftKitTextContent::UNDECLARED` for no content type,
+      # `LibSwiftKitTextContent::UNNAMED` for one the enum does not name, or -1
+      # for another kind of view.
       fun apsk_floating_label_field_content_kind(view : Void*) : Int32
     end
   end

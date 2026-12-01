@@ -300,6 +300,10 @@ final class FloatingLabelFieldTests: XCTestCase {
             XCTAssertEqual(APSKTextContentKind(contentType: field.textField.contentType), kind)
         }
         XCTAssertNil(APSKTextContentKind(rawValue: 9), "an unknown raw value is no kind at the C entry")
+        let secure = APSKFloatingLabelField(label: "Password", text: "", isSecure: true, errorMessage: nil, timing: timing)
+        XCTAssertEqual(secure.textField.contentType, .password, "with no kind given, a secure field is a password")
+        let plain = APSKFloatingLabelField(label: "Notes", text: "", isSecure: false, errorMessage: nil, timing: timing)
+        XCTAssertEqual(plain.textField.contentType, APSKTextContentKind.plainTextContentType)
     }
 
     func testTheCEntryPointsDriveAndReadTheField() throws {
