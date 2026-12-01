@@ -1,5 +1,9 @@
-// AppKitToggle — `UI::Toggle` as a plain AppKit `NSSwitch` on macOS (phase 3
-// of the view-layer plan), or an `NSButton` checkbox for the checkbox style.
+// AppKitToggle — `UI::Toggle` on macOS: the drawn system-look switch
+// (AppKitDrawnSwitch.swift) by default, AppKit's own `NSSwitch` for the
+// `system` style, or an `NSButton` checkbox for the checkbox style. On
+// macOS 26 and 27 `NSSwitch` is SwiftUI-hosted and lays out again on every
+// scroll step, which stalls scrolling lists of toggles
+// (visible-rows-evidence, session 4), so it is opt-in.
 //
 // The control draws its own hover, pressed and focus looks. The label sits
 // before the control, as SwiftUI's `Toggle` lays it out; with an `action:`
@@ -472,7 +476,7 @@ public final class APSKAppKitToggleState: NSObject, APSKActionPhaseCarrier, APSK
 enum APSKAppKitToggleFactory {
     static func supports(_ overrides: ToggleOverrides) -> Bool {
         let style = overrides.toggleStyle
-        return (style == nil || style == "switch" || style == "checkbox" || style == "expressive")
+        return (style == nil || style == "switch" || style == "system" || style == "checkbox" || style == "expressive")
             && overrides.foregroundColor == nil
             && overrides.backgroundColor == nil && overrides.cornerRadius == nil
             && overrides.paddingTop == nil && overrides.paddingLeading == nil
@@ -501,21 +505,26 @@ enum APSKAppKitToggleFactory {
             toggle.effectStates = state.actionPhase.effectStates
             control = toggle
             size = APSKExpressiveSwitch.trackSize
-        } else {
+        } else if overrides.toggleStyle == "system" {
             let toggle = APSKAppKitSwitch(frame: .zero)
             toggle.effectStates = state.actionPhase.effectStates
             control = toggle
             size = APSKAppKitToggleMetrics.switchSize
+        } else {
+            let toggle = APSKDrawnSwitch(isOn: isOn)
+            toggle.effectStates = state.actionPhase.effectStates
+            control = toggle
+            size = APSKDrawnSwitch.trackSize
         }
         control.translatesAutoresizingMaskIntoConstraints = true
         let name = overrides.apskAccessibilityLabel ?? label
         let view = APSKAppKitToggleView(control: control, controlSize: size, label: isCheckbox ? "" : label, isOn: isOn,
                                         look: APSKAppKitActionLook(state.actionPhase), name: name)
         view.actionToken = actionToken
-        if let expressive = control as? APSKExpressiveSwitch {
-            // One Reduce Motion seam (the view's) for the switch's own flips too.
-            expressive.reducesMotion = { [weak view] in view?.reducesMotion() ?? APSKEffectEnvironment.isReduceMotionOn }
-        }
+        // One Reduce Motion seam (the view's) for the switch's own flips too.
+        let viewReducesMotion: () -> Bool = { [weak view] in view?.reducesMotion() ?? APSKEffectEnvironment.isReduceMotionOn }
+        if let expressive = control as? APSKExpressiveSwitch { expressive.reducesMotion = viewReducesMotion }
+        if let drawn = control as? APSKDrawnSwitch { drawn.reducesMotion = viewReducesMotion }
         control.target = view
         control.action = #selector(APSKAppKitToggleView.flipped(_:))
         if !name.isEmpty { control.setAccessibilityLabel(name) }
