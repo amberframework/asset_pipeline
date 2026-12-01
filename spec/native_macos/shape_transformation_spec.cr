@@ -62,6 +62,8 @@ require "../../src/ui"
       ShapeTransformationSpec::Lib.apsk_effect_shape_transformation_timing(layer, 2).should eq(motion.duration_fast.total_seconds)
       ShapeTransformationSpec::Lib.apsk_effect_shape_transformation_timing(layer, 3).should eq(motion.duration_base.total_seconds)
       ShapeTransformationSpec::Lib.apsk_effect_shape_transformation_timing(layer, 4).should eq(motion.duration_reduced_motion.total_seconds)
+      ShapeTransformationSpec::Lib.apsk_effect_shape_transformation_timing(layer, 5).should eq(motion.spring_smooth.response_seconds)
+      ShapeTransformationSpec::Lib.apsk_effect_shape_transformation_timing(layer, 6).should eq(motion.spring_smooth.damping_fraction)
     end
   end
 {% end %}

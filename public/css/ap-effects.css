@@ -606,11 +606,14 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
  *
  *   rest -> busy     shape on spring-snappy; label fades out over
  *                    duration-fast on ease-standard; the spinner fades in
- *   busy -> success  the success color over duration-fast on ease-out, the
- *                    check fades in, and a 0.92 -> 1 pop on spring-snappy
+ *   busy -> success  the success color over duration-fast on ease-out, a
+ *                    0.92 -> 1 pop on spring-snappy, and the check drawing
+ *                    itself in on spring-smooth
  *   busy -> error    the error color and mark over duration-fast on ease-out
- *   -> rest          shape on spring-snappy; label and fill back over
+ *   success -> rest  shape on spring-snappy; label and fill back over
  *                    duration-base on ease-standard
+ *   error -> rest    shape, label and fill back over duration-fast on
+ *                    ease-standard (the 200 ms maximum)
  *
  * The clip-path takes one paint pass per frame while it moves; the pop and
  * the spinner run on the compositor. The web lane measures the page.
@@ -624,6 +627,16 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
     color var(--ap-motion-duration-base) var(--ap-motion-ease-standard),
     background-color var(--ap-motion-duration-base) var(--ap-motion-ease-standard),
     border-color var(--ap-motion-duration-base) var(--ap-motion-ease-standard);
+}
+/* Back to rest after an error (`data-ap-outcome`, written by ap-controls.js):
+ * the timing table's error -> rest row, ease-standard over duration-fast,
+ * the shape included, so it ends inside the 200 ms maximum. */
+[data-ap-effect~="shape-transformation"][data-ap-outcome="error"]:not([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
+  transition:
+    clip-path var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
 }
 [data-ap-effect~="shape-transformation"]:is([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
   clip-path: inset(0 calc(50% - var(--ap-morph-half, 22px)) round var(--ap-morph-half, 22px));
@@ -654,6 +667,9 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
   box-sizing: border-box;
   color: #fff;
   opacity: 0;
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 0% 100%;
   pointer-events: none;
   transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
 }
@@ -664,15 +680,18 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
   border-radius: 50%;
   animation: ap-shape-transformation-spin var(--ap-motion-loop-spin) linear infinite;
 }
+/* The check is a stroked path used as a mask; a fill sweeps across it from
+ * the start of the stroke to its end on spring-smooth, so the check draws
+ * itself in (the timing table's success row). */
 [data-ap-effect~="shape-transformation"][data-ap-state="success"]::after {
   opacity: 1;
-  width: 7px;
-  height: 12px;
-  border: solid currentColor;
-  border-width: 0 2.5px 2.5px 0;
-  rotate: 45deg;
-  translate: 0 -1px;
-  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 100% 100%;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    background-size var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth);
 }
 [data-ap-effect~="shape-transformation"][data-ap-state="error"]::after {
   content: "!";
@@ -691,9 +710,11 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 }
 
 /* Reduce Motion (design guide 1.6): each shape change is the 100 ms
- * cross-fade with no spring and no pop; the spinner keeps turning. */
+ * cross-fade with no spring and no pop; the check shows whole in the same
+ * fade; the spinner keeps turning. */
 @media (prefers-reduced-motion: reduce) {
   [data-ap-effect~="shape-transformation"],
+  [data-ap-effect~="shape-transformation"][data-ap-outcome="error"]:not([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]),
   [data-ap-effect~="shape-transformation"]:is([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
     transition:
       clip-path var(--ap-motion-duration-reduced-motion) linear,

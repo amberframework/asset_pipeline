@@ -149,6 +149,11 @@ function transition(el, to, run) {
   } else {
     el.setAttribute(STATE_ATTRIBUTE, to);
   }
+  // C6c row 79: the last outcome stays on the control (`data-ap-outcome`),
+  // so its CSS can time the way back to rest by where it comes from (an
+  // error returns within the timing table's 200 ms; a success over
+  // duration-base).
+  if (to === "success" || to === "error") el.setAttribute(`${AP_PREFIX}outcome`, to);
   if (to === "busy") {
     el.setAttribute("aria-busy", "true");
   } else {

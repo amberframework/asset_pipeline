@@ -23,6 +23,37 @@ module WebLatencyProbe
   # about 2.8 s: 1.2 s of work, the 1 s success hold and the open).
   TRANSFORMATION_CYCLES = 3
 
+  # C6c row 79: the first-paint times of page 79 (BUILD_PLAN 2.5, web table),
+  # in result.json beside the page's other numbers.
+  struct EffectPageResult
+    # The slowest busy first paint after pointer-up, in ms (-1 unmeasured).
+    property busy_first_paint_ms : Float64 = -1.0
+    # The slowest success or error first paint after the response arrived,
+    # in ms (-1 unmeasured).
+    property result_first_paint_ms : Float64 = -1.0
+  end
+
+  # Records, for every transformation button on the page, the first frame
+  # after busy shows (from pointer-up) and the first frame after success or
+  # error shows (from the action response's responseEnd).
+  FIRST_PAINT_RECORDER = <<-JS
+  (() => {
+    const lane = globalThis.__morphLane = { busy: [], result: [] };
+    let up = 0;
+    for (const el of document.querySelectorAll('[data-ap-effect~="shape-transformation"]')) {
+      el.addEventListener("pointerup", (event) => { up = event.timeStamp; });
+      el.addEventListener("ap:busy", () => requestAnimationFrame((at) => lane.busy.push(at - up)));
+      for (const type of ["success", "error"]) {
+        el.addEventListener(`ap:${type}`, () => requestAnimationFrame((at) => {
+          const list = performance.getEntriesByType("resource").filter((entry) => entry.name.includes("/actions/"));
+          const last = list[list.length - 1];
+          if (last) lane.result.push(at - last.responseEnd);
+        }));
+      }
+    }
+  })()
+  JS
+
   class Run
     # Waits until *selector* shows *state* (`rest` is no attribute).
     private def wait_for_control_state(selector : String, state : String, timeout : Time::Span = 4.seconds) : Nil
@@ -89,6 +120,8 @@ module WebLatencyProbe
       snappy = motion_token_ms("--ap-motion-spring-snappy-duration")
       fast = motion_token_ms("--ap-motion-duration-fast")
       base = motion_token_ms("--ap-motion-duration-base")
+      smooth = motion_token_ms("--ap-motion-spring-smooth-duration")
+      evaluate(FIRST_PAINT_RECORDER)
       checks = {} of String => Bool
       errors = [] of Float64
       save = "#morph-save"
@@ -106,6 +139,8 @@ module WebLatencyProbe
         wait_for_control_state(save, "success")
         sleep(16.milliseconds)
         errors << duration_error(css_animation_durations(save, "ap-shape-transformation-pop"), snappy)
+        # The check draws itself in on spring-smooth (the mask's fill sweeps).
+        errors << duration_error(durations_for(save, ["background-size"]), smooth)
         sleep(300.milliseconds)
         checks["success_look"] = checks.fetch("success_look", true) && shows_token_background?(save, "--ap-color-success") &&
                                  (border_box_width(save) - width).abs < 0.5
@@ -128,14 +163,29 @@ module WebLatencyProbe
         JS
       checks["error_look_and_message"] = message_shows && shows_token_background?(fail_button, "--ap-color-danger") &&
                                          (border_box_width(fail_button) - width).abs < 0.5
+      # Error to rest (the next press): ease-standard over duration-fast for
+      # the shape, label and fill, inside the timing table's 200 ms.
+      tap(fail_button)
+      sleep(16.milliseconds)
+      back = durations_for(fail_button, ["clip-path", "color", "background-color"])
+      errors << duration_error(back, fast)
+      checks["error_returns_within_200_ms"] = !back.empty? && back.all?(&.<=(200.0))
+      wait_for_control_state(fail_button, "error")
+      sleep(300.milliseconds)
       cost = stop_trace(refresh_interval_ms)
       long_frames = evaluate_as(Int32, "__effectLane.loaf")
       measured = errors.reject(&.<(0))
       checks["every_transition_measured"] = measured.size == errors.size
 
+      # Read before the Reduce Motion pass reloads the page.
+      busy_paints = evaluate_as(Array(Float64), "__morphLane.busy")
+      result_paints = evaluate_as(Array(Float64), "__morphLane.result")
       reduced_ok = measure_transformation_reduced_motion
-      @result.effects[TRANSFORMATION_PAGE] = EffectPageResult.new(cost, long_frames, [] of String,
+      page = EffectPageResult.new(cost, long_frames, [] of String,
         measured.max? || NO_LOOP_MEASURED_MS, reduced_ok, [] of String, checks, -1.0)
+      page.busy_first_paint_ms = busy_paints.max? || -1.0
+      page.result_first_paint_ms = result_paints.max? || -1.0
+      @result.effects[TRANSFORMATION_PAGE] = page
     end
 
     # Under Reduce Motion: every transition on the button lasts at most the

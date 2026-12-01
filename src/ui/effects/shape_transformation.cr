@@ -16,7 +16,10 @@ module UI
                                                     fade_seconds : Float64, rest_fade_seconds : Float64,
                                                     sx1 : Float64, sy1 : Float64, sx2 : Float64, sy2 : Float64,
                                                     ox1 : Float64, oy1 : Float64, ox2 : Float64, oy2 : Float64,
-                                                    reduced_motion_seconds : Float64)
+                                                    reduced_motion_seconds : Float64,
+                                                    draw_response : Float64, draw_damping_fraction : Float64,
+                                                    success_light : Float64*, success_dark : Float64*,
+                                                    error_light : Float64*, error_dark : Float64*)
         # The shape the mask shows on *layer*: 0 the full button, 1 the
         # pill; -1 when none is attached.
         fun apsk_effect_shape_transformation_shape(layer : Void*) : Int32
@@ -28,7 +31,8 @@ module UI
         fun apsk_effect_shape_transformation_glyph(layer : Void*) : Int32
         # One timing argument passed at attach (0 the morph's response, 1
         # its damping fraction, 2 the fade, 3 the fade back to rest, 4 the
-        # Reduce Motion fade); -1 when none is attached.
+        # Reduce Motion fade, 5 and 6 the check's draw-in spring); -1 when
+        # none is attached.
         fun apsk_effect_shape_transformation_timing(layer : Void*, index : Int32) : Float64
       end
     {% end %}
@@ -53,13 +57,21 @@ module UI
     #   `spring-snappy`, while the label cross-fades to the spinner over
     #   `duration-fast` on `ease-standard`;
     # - busy to success: the circle takes the success color over
-    #   `duration-fast` on `ease-out`, the check draws in and the circle pops
-    #   from 0.92 to 1 on `spring-snappy`, inside the 240 ms success window;
-    # - busy to error: the circle takes the error color with the error mark,
-    #   and the button's own error message shows under it;
-    # - back to rest (after `hold-success`, or on the next press after an
-    #   error): the shape opens on `spring-snappy` and the label cross-fades
-    #   back over `duration-base` on `ease-standard`.
+    #   `duration-fast` on `ease-out` and pops from 0.92 to 1 on
+    #   `spring-snappy`, both in the success window; the check draws itself
+    #   in on `spring-smooth`, the timing table's curve for the check;
+    # - busy to error: the circle takes the error color with the error mark
+    #   over `duration-fast` on `ease-out`, and the button's own error
+    #   message shows under it;
+    # - back to rest: after `hold-success` the shape opens on `spring-snappy`
+    #   and the label cross-fades back over `duration-base` on
+    #   `ease-standard`; after an error (on the next press) the fade takes
+    #   `duration-fast`, inside the timing table's 200 ms maximum.
+    #
+    # The success and error colors are the design tokens' `success` and
+    # `danger` roles, in the light and dark palettes (`--ap-color-success` and
+    # `--ap-color-danger` on the web); natively the effect picks the one for
+    # the appearance the app shows.
     #
     # Under Reduce Motion each shape change is the 100 ms cross-fade between
     # the full and the pill look, with no spring and no pop.
@@ -82,9 +94,20 @@ module UI
       getter? pops_on_success : Bool
       # The motion tokens the native timing reads.
       getter motion : UI::Motion
+      # The success color in the light and dark palettes.
+      getter success_color_light : UI::DesignTokens::Color
+      getter success_color_dark : UI::DesignTokens::Color
+      # The error (`danger`) color in the light and dark palettes.
+      getter error_color_light : UI::DesignTokens::Color
+      getter error_color_dark : UI::DesignTokens::Color
 
       def initialize(@pill_diameter : Float64? = nil, @rest_corner_radius : Float64 = 8.0,
-                     @pops_on_success : Bool = true, @motion : UI::Motion = UI::Motion.default)
+                     @pops_on_success : Bool = true, @motion : UI::Motion = UI::Motion.default,
+                     tokens : UI::DesignTokens::Tokens = UI::DesignTokens::Tokens.default)
+        @success_color_light = tokens.colors_light.success
+        @success_color_dark = tokens.colors_dark.success
+        @error_color_light = tokens.colors_light.danger
+        @error_color_dark = tokens.colors_dark.danger
         if diameter = @pill_diameter
           unless PILL_DIAMETER_RANGE.includes?(diameter)
             raise InvalidOptionError.new("ShapeTransformation pill_diameter must be #{PILL_DIAMETER_RANGE.begin} to #{PILL_DIAMETER_RANGE.end} points, got #{diameter}")
@@ -108,6 +131,12 @@ module UI
       def attach_native(layer : Void*) : Nil
         {% if flag?(:macos) || flag?(:ios) %}
           spring = motion.spring_snappy
+          draw = motion.spring_smooth
+          # Locals, so each pointer below stays valid for the call.
+          success_light = ShapeTransformation.components(success_color_light)
+          success_dark = ShapeTransformation.components(success_color_dark)
+          error_light = ShapeTransformation.components(error_color_light)
+          error_dark = ShapeTransformation.components(error_color_dark)
           sx1, sy1, sx2, sy2 = motion.ease_standard.control_points
           ox1, oy1, ox2, oy2 = motion.ease_out.control_points
           # 0 asks Swift for a circle as tall as the button.
@@ -117,8 +146,17 @@ module UI
             spring.response_seconds, spring.damping_fraction,
             motion.duration_fast.total_seconds, motion.duration_base.total_seconds,
             sx1, sy1, sx2, sy2, ox1, oy1, ox2, oy2,
-            motion.duration_reduced_motion.total_seconds)
+            motion.duration_reduced_motion.total_seconds,
+            draw.response_seconds, draw.damping_fraction,
+            success_light.to_unsafe, success_dark.to_unsafe,
+            error_light.to_unsafe, error_dark.to_unsafe)
         {% end %}
+      end
+
+      # The four sRGB components (red, green, blue, alpha) of *color*, as the
+      # Swift entry point reads them.
+      protected def self.components(color : UI::DesignTokens::Color) : StaticArray(Float64, 4)
+        StaticArray[color.r, color.g, color.b, color.alpha]
       end
 
       def reduced_motion_form : UI::Effect::ReducedMotionForm

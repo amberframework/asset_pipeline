@@ -270,6 +270,17 @@ gates:
     equals: true
   - metric: effects.79-transformations.checks
     all_true: true
+  # Busy first paint at most 120 ms after pointer-up; success or error first
+  # paint at most 50 ms after the action response arrives (BUILD_PLAN 2.5).
+  # The min of 0 fails an unmeasured page (-1).
+  - metric: effects.79-transformations.busy_first_paint_ms
+    max: 120
+  - metric: effects.79-transformations.busy_first_paint_ms
+    min: 0
+  - metric: effects.79-transformations.result_first_paint_ms
+    max: 50
+  - metric: effects.79-transformations.result_first_paint_ms
+    min: 0
   # C6c row 11: floating label field
   - metric: effects.11-floating-label-field.main_thread.p95_ms
     max: 4

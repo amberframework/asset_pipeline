@@ -15,10 +15,17 @@ private let tokenTiming = APSKShapeTransformation.Timing(
     morphResponse: 0.30, morphDampingFraction: 0.85,
     fadeSeconds: 0.15, restFadeSeconds: 0.24,
     standardCurve: [0.25, 0.1, 0.25, 1], outCurve: [0, 0, 0.58, 1],
-    reducedMotionSeconds: 0.1)
+    reducedMotionSeconds: 0.1, drawResponse: 0.50, drawDampingFraction: 1.0)
+
+/// The default tokens' success and danger colors, light and dark.
+private let tokenColors = APSKShapeTransformation.ResultColors(
+    successLight: CGColor(srgbRed: 0.002, green: 0.428, blue: 0.237, alpha: 1),
+    successDark: CGColor(srgbRed: 0.327, green: 0.743, blue: 0.477, alpha: 1),
+    errorLight: CGColor(srgbRed: 0.634, green: 0.030, blue: 0.048, alpha: 1),
+    errorDark: CGColor(srgbRed: 0.999, green: 0.449, blue: 0.393, alpha: 1))
 
 private func makeTransformation(pops: Bool = true, diameter: CGFloat? = nil) -> APSKShapeTransformation {
-    APSKShapeTransformation(pillDiameter: diameter, restCornerRadius: 8, popsOnSuccess: pops, timing: tokenTiming)
+    APSKShapeTransformation(pillDiameter: diameter, restCornerRadius: 8, popsOnSuccess: pops, timing: tokenTiming, colors: tokenColors)
 }
 
 private func plainHost() -> CALayer {
@@ -37,7 +44,17 @@ private func assertSnappy(_ animation: CAAnimation?, _ message: String, file: St
 
 final class ShapeTransformationTests: XCTestCase {
 
+    private var savedAppearance = APSKShapeTransformation.isDarkAppearance
+
+    override func setUp() {
+        super.setUp()
+        savedAppearance = APSKShapeTransformation.isDarkAppearance
+        // The light appearance, whatever this Mac shows.
+        APSKShapeTransformation.isDarkAppearance = { false }
+    }
+
     override func tearDown() {
+        APSKShapeTransformation.isDarkAppearance = savedAppearance
         APSKEffectEnvironment.reduceMotionOverride = nil
         super.tearDown()
     }
@@ -94,7 +111,7 @@ final class ShapeTransformationTests: XCTestCase {
         effect.apply(state: .success)
         XCTAssertEqual(effect.glyph, .check)
         XCTAssertEqual(effect.cap.opacity, 1)
-        XCTAssertEqual(effect.cap.fillColor, APSKShapeTransformation.successColor)
+        XCTAssertEqual(effect.cap.fillColor, tokenColors.successLight)
         let fade = effect.cap.animation(forKey: APSKShapeTransformation.capFadeKey) as? CABasicAnimation
         XCTAssertEqual(fade?.duration ?? 0, 0.15, accuracy: 0.0001, "the color lands within the 240 ms window")
         XCTAssertEqual(fade?.timingFunction, CAMediaTimingFunction(controlPoints: 0, 0, 0.58, 1))
@@ -103,7 +120,9 @@ final class ShapeTransformationTests: XCTestCase {
         XCTAssertEqual(pop?.fromValue as? CGFloat, 0.92)
         XCTAssertEqual(pop?.toValue as? CGFloat, 1)
         XCTAssertEqual(pop?.keyPath, "transform.scale")
-        assertSnappy(effect.glyphLayer.animation(forKey: APSKShapeTransformation.drawKey), "check draw-in")
+        let draw = effect.glyphLayer.animation(forKey: APSKShapeTransformation.drawKey) as? CASpringAnimation
+        XCTAssertEqual(Double(draw?.stiffness ?? 0), APSKEffectSpring.stiffness(response: 0.50), accuracy: 0.01, "the check draws in on spring-smooth")
+        XCTAssertEqual(Double(draw?.damping ?? 0), APSKEffectSpring.damping(response: 0.50, dampingFraction: 1.0), accuracy: 0.01)
         XCTAssertEqual(effect.glyphLayer.animation(forKey: APSKShapeTransformation.drawKey).flatMap { ($0 as? CABasicAnimation)?.keyPath }, "strokeEnd")
         XCTAssertEqual(effect.shape, .pill)
     }
@@ -116,6 +135,20 @@ final class ShapeTransformationTests: XCTestCase {
         effect.apply(state: .success)
         XCTAssertEqual(effect.shape, .pill, "a quick action skips busy and still lands in the circle")
         XCTAssertEqual(effect.glyph, .check)
+    }
+
+    func testDarkAppearanceTakesTheDarkTokenColors() {
+        APSKShapeTransformation.isDarkAppearance = { true }
+        let layer = plainHost()
+        let effect = makeTransformation()
+        effect.attach(to: layer)
+        effect.apply(state: .busy)
+        effect.apply(state: .success)
+        XCTAssertEqual(effect.cap.fillColor, tokenColors.successDark)
+        effect.apply(state: .pressed)
+        effect.apply(state: .busy)
+        effect.apply(state: .error)
+        XCTAssertEqual(effect.cap.fillColor, tokenColors.errorDark)
     }
 
     func testPopCanBeTurnedOff() {
@@ -135,7 +168,7 @@ final class ShapeTransformationTests: XCTestCase {
         effect.apply(state: .busy)
         effect.apply(state: .error)
         XCTAssertEqual(effect.glyph, .error)
-        XCTAssertEqual(effect.cap.fillColor, APSKShapeTransformation.errorColor)
+        XCTAssertEqual(effect.cap.fillColor, tokenColors.errorLight)
         XCTAssertEqual(effect.cap.opacity, 1)
         XCTAssertNil(effect.cap.animation(forKey: APSKShapeTransformation.popKey))
         XCTAssertEqual(effect.shape, .pill)
@@ -156,12 +189,24 @@ final class ShapeTransformationTests: XCTestCase {
             XCTAssertEqual(effect.glyph, .none)
             XCTAssertEqual(effect.cap.opacity, 0)
             XCTAssertEqual(effect.maskModelWidth, 126, accuracy: 0.01)
-            assertSnappy(effect.mask.animation(forKey: APSKShapeTransformation.morphKey), "open morph")
+            let openMorph = effect.mask.animation(forKey: APSKShapeTransformation.morphKey)
+            if outcome == .success {
+                assertSnappy(openMorph, "open morph after success")
+            } else {
+                // Error to rest: ease-standard over duration-fast, the shape too.
+                XCTAssertFalse(openMorph is CASpringAnimation)
+                XCTAssertEqual(openMorph?.duration ?? 0, 0.15, accuracy: 0.0001)
+                XCTAssertEqual(openMorph?.timingFunction, CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1))
+            }
             let label = content.animation(forKey: APSKShapeTransformation.labelFadeKey) as? CATransition
-            XCTAssertEqual(label?.duration ?? 0, 0.24, accuracy: 0.0001)
+            // Success rests over duration-base; error over duration-fast,
+            // inside the timing table's 200 ms error-to-rest maximum.
+            let expected = outcome == .success ? 0.24 : 0.15
+            XCTAssertEqual(label?.duration ?? 0, expected, accuracy: 0.0001, "\(outcome)")
             XCTAssertEqual(label?.timingFunction, CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1))
             let capFade = effect.cap.animation(forKey: APSKShapeTransformation.capFadeKey) as? CABasicAnimation
-            XCTAssertEqual(capFade?.duration ?? 0, 0.24, accuracy: 0.0001)
+            XCTAssertEqual(capFade?.duration ?? 0, expected, accuracy: 0.0001)
+            XCTAssertLessThanOrEqual(expected, outcome == .error ? 0.2 : 0.3)
         }
     }
 
@@ -222,13 +267,16 @@ final class ShapeTransformationTests: XCTestCase {
         let pointer = Unmanaged.passUnretained(layer).toOpaque()
         XCTAssertEqual(apskEffectShapeTransformationShape(pointer), -1)
         apskEffectShapeTransformationAttach(pointer, 0, 8, 1, 0.30, 0.85, 0.15, 0.24,
-                                            0.25, 0.1, 0.25, 1, 0, 0, 0.58, 1, 0.1)
+                                            0.25, 0.1, 0.25, 1, 0, 0, 0.58, 1, 0.1,
+                                            0.50, 1.0, [0, 0.4, 0.2, 1], [0.3, 0.7, 0.5, 1], [0.6, 0, 0, 1], [1, 0.4, 0.4, 1])
         XCTAssertEqual(apskEffectShapeTransformationShape(pointer), 0)
         XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 0), 0.30)
         XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 1), 0.85)
         XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 2), 0.15)
         XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 3), 0.24)
         XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 4), 0.1)
+        XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 5), 0.50)
+        XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 6), 1.0)
         XCTAssertEqual(apskEffectShapeTransformationTiming(pointer, 9), -1)
         APSKEffectHost.apply(state: .busy, to: layer)
         XCTAssertEqual(apskEffectShapeTransformationShape(pointer), 1)

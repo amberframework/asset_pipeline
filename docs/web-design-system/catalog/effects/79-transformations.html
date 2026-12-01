@@ -75,19 +75,21 @@
 <tr><th>Busy shows</th><td><code>delay-busy, hold-busy-min</code></td><td>80 ms after the press, then held at least 300 ms</td></tr>
 <tr><th>Shape closes to the pill</th><td><code>spring-snappy</code></td><td>90 % in 153 ms, 418 ms to settle; a circle as tall as the button, centered</td></tr>
 <tr><th>Label out, spinner in</th><td><code>duration-fast, ease-standard</code></td><td>150 ms cross-fade</td></tr>
-<tr><th>Success color and check</th><td><code>duration-fast, ease-out</code></td><td>150 ms, inside the 240 ms success window</td></tr>
+<tr><th>Success color</th><td><code>duration-fast, ease-out</code></td><td>150 ms, inside the 240 ms success window</td></tr>
+<tr><th>Check draws itself in</th><td><code>spring-smooth</code></td><td>90 % in 310 ms; a stroke draw natively, a fill sweeping a stroked mask on the web</td></tr>
 <tr><th>Success pop, 0.92 to 1</th><td><code>spring-snappy</code></td><td>90 % in 153 ms</td></tr>
 <tr><th>Error color and mark</th><td><code>duration-fast, ease-out</code></td><td>150 ms; the message shows under the button</td></tr>
 <tr><th>Success hold</th><td><code>hold-success</code></td><td>1000 ms</td></tr>
-<tr><th>Shape opens back</th><td><code>spring-snappy</code></td><td>418 ms to settle</td></tr>
-<tr><th>Label and fill back</th><td><code>duration-base, ease-standard</code></td><td>240 ms</td></tr>
+<tr><th>Success to rest: shape opens</th><td><code>spring-snappy</code></td><td>418 ms to settle</td></tr>
+<tr><th>Success to rest: label and fill</th><td><code>duration-base, ease-standard</code></td><td>240 ms</td></tr>
+<tr><th>Error to rest (next press): shape, label and fill</th><td><code>duration-fast, ease-standard</code></td><td>150 ms, inside the timing table&#39;s 200 ms maximum</td></tr>
 </tbody></table>
 <h2>Behavior</h2>
 <table><tbody>
 <tr><th>States</th><td>Rest (the full button), pending (unchanged for the 80 ms before busy), busy (the pill with the spinner), success (the pill in the success color with the check), error (the pill in the error color with the error mark, the message under it), and back to rest after the success hold or on the next press after an error.</td></tr>
 <tr><th>Reduce Motion</th><td>Web: each shape change takes the 100 ms fade with no overshoot, and the success pop is off; the spinner keeps turning. macOS: the full and pill looks swap through a 100 ms cross-fade, with no spring and no pop.</td></tr>
 <tr><th>Where it runs</th><td>macOS and iOS: Core Animation on the render server (a path morph and a scale). Web: the clip-path closes with one paint pass per frame on the main thread; the pop and the spinner run on the compositor; the web lane measures this page.</td></tr>
-<tr><th>macOS and iOS</th><td>macOS and iOS: a mask CAShapeLayer on the button&#39;s layer whose path morphs between APSKShapeMorph&#39;s full rounded rectangle and a circle on a CASpringAnimation; the AppKit button hands its surface to the effect, which paints the fill under the title; a cap layer in the success or error color pops on a transform.scale spring and draws its check with strokeEnd. The view&#39;s frame never animates.</td></tr>
+<tr><th>macOS and iOS</th><td>macOS and iOS: a mask CAShapeLayer on the button&#39;s layer whose path morphs between APSKShapeMorph&#39;s full rounded rectangle and a circle on a CASpringAnimation; the AppKit button hands its surface to the effect, which paints the fill under the title; a cap layer in the success or error color (the design tokens&#39; success and danger, light or dark by the app&#39;s appearance) pops on a transform.scale spring and draws its check with strokeEnd on spring-smooth. The view&#39;s frame never animates.</td></tr>
 <tr><th>Linux (native)</th><td>Static look: the button keeps its shape; the spinner, check mark and error mark show in the label&#39;s place. Once a GTK renderer exists: a GtkSnapshot rounded clip whose width and radius move on an AdwSpringAnimation, with the label in a GtkStack cross-fade.</td></tr>
 <tr><th>Android and watchOS</th><td>The static look.</td></tr>
 <tr><th>Web only</th><td>None. The phase strip and the outcome choice on this page are page script for the demo only.</td></tr>

@@ -26,14 +26,17 @@
 //   rest -> busy      the shape closes on `spring-snappy`; the label
 //                     cross-fades to the spinner over `duration-fast` on
 //                     `ease-standard` (the timing table's busy row)
-//   busy -> success   the cap fades in over `duration-fast` (`ease-out`),
-//                     pops from 0.92 to 1 and draws its check on
-//                     `spring-snappy`, inside the 240 ms success window
+//   busy -> success   the cap fades in over `duration-fast` (`ease-out`)
+//                     and pops from 0.92 to 1 on `spring-snappy`; the check
+//                     draws itself in on `spring-smooth` (the timing table)
 //   busy -> error     the cap fades in over `duration-fast` (`ease-out`)
 //                     with the error glyph; no pop
 //   -> rest           the shape opens on `spring-snappy`; the cap fades out
-//                     and the label cross-fades back over `duration-base` on
-//                     `ease-standard`
+//                     and the label cross-fades back on `ease-standard`, over
+//                     `duration-base` after success and `duration-fast` after
+//                     an error (the table's 200 ms maximum)
+// The success and error colors are the design tokens' `success` and
+// `danger`, light and dark, picked by the appearance the app shows.
 // Under Reduce Motion every shape change is the 100 ms cross-fade between
 // the full and the pill look, with no spring and no pop (design guide 1.6).
 //
@@ -89,10 +92,15 @@ public final class APSKShapeTransformation: APSKEffect {
         public let outCurve: [Float]
         /// The Reduce Motion cross-fade (`duration-reduced-motion`).
         public let reducedMotionSeconds: CFTimeInterval
+        /// The check mark's draw-in spring (`spring-smooth`).
+        public let drawResponse: Double
+        public let drawDampingFraction: Double
 
         public init(morphResponse: Double, morphDampingFraction: Double, fadeSeconds: CFTimeInterval,
                     restFadeSeconds: CFTimeInterval, standardCurve: [Float], outCurve: [Float],
-                    reducedMotionSeconds: CFTimeInterval) {
+                    reducedMotionSeconds: CFTimeInterval, drawResponse: Double, drawDampingFraction: Double) {
+            self.drawResponse = drawResponse
+            self.drawDampingFraction = drawDampingFraction
             self.morphResponse = morphResponse
             self.morphDampingFraction = morphDampingFraction
             self.fadeSeconds = fadeSeconds
@@ -108,6 +116,31 @@ public final class APSKShapeTransformation: APSKEffect {
         }
     }
 
+    /// The success and error colors in the light and dark appearance, from
+    /// the design tokens Crystal passes (`success` and `danger`).
+    public struct ResultColors {
+        public let successLight: CGColor
+        public let successDark: CGColor
+        public let errorLight: CGColor
+        public let errorDark: CGColor
+
+        public init(successLight: CGColor, successDark: CGColor, errorLight: CGColor, errorDark: CGColor) {
+            self.successLight = successLight
+            self.successDark = successDark
+            self.errorLight = errorLight
+            self.errorDark = errorDark
+        }
+
+        /// The color of *glyph* in the appearance the app shows now.
+        public func color(for glyph: Glyph, dark: Bool) -> CGColor? {
+            switch glyph {
+            case .check: return dark ? successDark : successLight
+            case .error: return dark ? errorDark : errorLight
+            case .none: return nil
+            }
+        }
+    }
+
     /// The pill's diameter in points; nil makes it as tall as the surface.
     public let pillDiameter: CGFloat?
     /// The corner radius of the full shape at rest, in points.
@@ -115,6 +148,7 @@ public final class APSKShapeTransformation: APSKEffect {
     /// Whether the success cap pops from 0.92 to 1.
     public let popsOnSuccess: Bool
     public let timing: Timing
+    public let colors: ResultColors
 
     public let mask = CAShapeLayer()
     public let band = CAShapeLayer()
@@ -122,12 +156,10 @@ public final class APSKShapeTransformation: APSKEffect {
     public let cap = CAShapeLayer()
     public let glyphLayer = CAShapeLayer()
 
-    /// The fill color when the effect draws the surface, and the cap's
-    /// colors. Tests may replace them.
+    /// The fill color when the effect draws the surface. Tests may replace it.
     public static var accentColor: () -> CGColor = { APSKEffectPlatformColors.accent() }
-    /// Apple's system green and red (light appearance).
-    public static var successColor = CGColor(srgbRed: 0.204, green: 0.780, blue: 0.349, alpha: 1)
-    public static var errorColor = CGColor(srgbRed: 1.0, green: 0.231, blue: 0.188, alpha: 1)
+    /// Whether the app shows the dark appearance now. Tests may replace it.
+    public static var isDarkAppearance: () -> Bool = { APSKEffectPlatformColors.isDarkAppearance() }
 
     public private(set) weak var hostLayer: CALayer?
     /// The shape the mask's model path shows now.
@@ -143,7 +175,8 @@ public final class APSKShapeTransformation: APSKEffect {
     private var laidOutSurface: CGRect = .null
     private var laidOutBounds: CGRect = .null
 
-    public init(pillDiameter: CGFloat?, restCornerRadius: CGFloat, popsOnSuccess: Bool, timing: Timing) {
+    public init(pillDiameter: CGFloat?, restCornerRadius: CGFloat, popsOnSuccess: Bool, timing: Timing, colors: ResultColors) {
+        self.colors = colors
         self.pillDiameter = pillDiameter
         self.restCornerRadius = restCornerRadius
         self.popsOnSuccess = popsOnSuccess
@@ -273,18 +306,48 @@ public final class APSKShapeTransformation: APSKEffect {
         if label { fadeContent(seconds: timing.fadeSeconds) }
     }
 
+    /// Back to rest. Error to rest takes `duration-fast` on `ease-standard`
+    /// (the timing table's 200 ms maximum); success to rest takes
+    /// `duration-base`.
     private func open() {
-        showCap(.none)
+        let fromError = glyph == .error
+        let seconds = fromError ? timing.fadeSeconds : timing.restFadeSeconds
+        showCap(.none, fadeSeconds: seconds)
         guard shape != .full else { return }
         shape = .full
-        morph()
-        fadeContent(seconds: timing.restFadeSeconds)
+        morph(easingOver: fromError ? timing.fadeSeconds : nil)
+        fadeContent(seconds: seconds)
     }
 
-    private func morph() {
-        APSKShapeMorph.morph(mask, to: path(for: shape, surface: surfaceFrame),
-                             response: timing.morphResponse, dampingFraction: timing.morphDampingFraction,
-                             key: Self.morphKey, reducesMotion: reducesMotion)
+    /// Moves the mask to the current shape: on `spring-snappy`, or, with
+    /// *easingOver*, on `ease-standard` over that many seconds (the way
+    /// back from an error, which the timing table holds to 200 ms).
+    private func morph(easingOver seconds: CFTimeInterval? = nil) {
+        let target = path(for: shape, surface: surfaceFrame)
+        guard !reducesMotion else {
+            // The Reduce Motion form: the new shape at once, through the
+            // cross-fade Crystal passed (`duration-reduced-motion`).
+            mask.removeAnimation(forKey: Self.morphKey)
+            APSKShapeMorph.setPathWithoutAnimation(mask, to: target)
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = timing.reducedMotionSeconds
+            mask.add(fade, forKey: kCATransition)
+            return
+        }
+        if let seconds {
+            let from = mask.presentation()?.path ?? mask.path
+            APSKShapeMorph.setPathWithoutAnimation(mask, to: target)
+            let ease = CABasicAnimation(keyPath: "path")
+            ease.fromValue = from
+            ease.toValue = target
+            ease.duration = seconds
+            ease.timingFunction = timing.curve(timing.standardCurve)
+            mask.add(ease, forKey: Self.morphKey)
+            return
+        }
+        APSKShapeMorph.morph(mask, to: target, response: timing.morphResponse,
+                             dampingFraction: timing.morphDampingFraction, key: Self.morphKey, reducesMotion: false)
     }
 
     /// Cross-fades the control's own content (its title, spinner and check
@@ -302,7 +365,7 @@ public final class APSKShapeTransformation: APSKEffect {
         }
     }
 
-    private func showCap(_ next: Glyph) {
+    private func showCap(_ next: Glyph, fadeSeconds restSeconds: CFTimeInterval? = nil) {
         guard next != glyph else { return }
         let previous = glyph
         glyph = next
@@ -314,7 +377,7 @@ public final class APSKShapeTransformation: APSKEffect {
         case .none:
             cap.opacity = 0
         case .check, .error:
-            cap.fillColor = next == .check ? Self.successColor : Self.errorColor
+            cap.fillColor = colors.color(for: next, dark: Self.isDarkAppearance())
             glyphLayer.path = glyphPath(next)
             glyphLayer.lineWidth = max(cap.bounds.width * 0.11, 1.5)
             cap.opacity = 1
@@ -327,7 +390,7 @@ public final class APSKShapeTransformation: APSKEffect {
         if reduced {
             fade.duration = timing.reducedMotionSeconds
         } else if next == .none {
-            fade.duration = timing.restFadeSeconds
+            fade.duration = restSeconds ?? timing.restFadeSeconds
             fade.timingFunction = timing.curve(timing.standardCurve)
         } else {
             fade.duration = timing.fadeSeconds
@@ -340,9 +403,10 @@ public final class APSKShapeTransformation: APSKEffect {
             glyphLayer.removeAnimation(forKey: Self.drawKey)
             return
         }
-        // The check draws in and the disc pops, both on spring-snappy.
-        let draw = APSKEffectSpring.animation(keyPath: "strokeEnd", response: timing.morphResponse,
-                                              dampingFraction: timing.morphDampingFraction)
+        // The check draws itself in on spring-smooth (the timing table's
+        // success row); the disc pops on spring-snappy.
+        let draw = APSKEffectSpring.animation(keyPath: "strokeEnd", response: timing.drawResponse,
+                                              dampingFraction: timing.drawDampingFraction)
         draw.fromValue = 0
         draw.toValue = 1
         glyphLayer.add(draw, forKey: Self.drawKey)
@@ -447,20 +511,30 @@ public func apskEffectShapeTransformationAttach(
     _ fadeSeconds: Double, _ restFadeSeconds: Double,
     _ sx1: Double, _ sy1: Double, _ sx2: Double, _ sy2: Double,
     _ ox1: Double, _ oy1: Double, _ ox2: Double, _ oy2: Double,
-    _ reducedMotionSeconds: Double
+    _ reducedMotionSeconds: Double,
+    _ drawResponse: Double, _ drawDampingFraction: Double,
+    _ successLight: UnsafePointer<Double>, _ successDark: UnsafePointer<Double>,
+    _ errorLight: UnsafePointer<Double>, _ errorDark: UnsafePointer<Double>
 ) {
     let timing = APSKShapeTransformation.Timing(
         morphResponse: morphResponse, morphDampingFraction: morphDampingFraction,
         fadeSeconds: fadeSeconds, restFadeSeconds: restFadeSeconds,
         standardCurve: [sx1, sy1, sx2, sy2].map { Float($0) },
         outCurve: [ox1, oy1, ox2, oy2].map { Float($0) },
-        reducedMotionSeconds: reducedMotionSeconds
+        reducedMotionSeconds: reducedMotionSeconds,
+        drawResponse: drawResponse, drawDampingFraction: drawDampingFraction
     )
+    // Each color is four sRGB components (red, green, blue, alpha).
+    func color(_ c: UnsafePointer<Double>) -> CGColor { CGColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: c[3]) }
+    let colors = APSKShapeTransformation.ResultColors(
+        successLight: color(successLight), successDark: color(successDark),
+        errorLight: color(errorLight), errorDark: color(errorDark))
     let effect = APSKShapeTransformation(
         pillDiameter: pillDiameter > 0 ? CGFloat(pillDiameter) : nil,
         restCornerRadius: CGFloat(restCornerRadius),
         popsOnSuccess: popsOnSuccess != 0,
-        timing: timing
+        timing: timing,
+        colors: colors
     )
     APSKEffectHost.attach(effect, named: APSKShapeTransformation.effectName, to: APSKEffectHost.layer(from: layerPointer))
 }
@@ -496,7 +570,8 @@ public func apskEffectShapeTransformationGlyph(_ layerPointer: UnsafeMutableRawP
 /// One timing argument Crystal passed at attach, read back so a spec can
 /// hold it to the motion token: 0 the morph's response, 1 its damping
 /// fraction, 2 the fade seconds, 3 the rest fade seconds, 4 the Reduce
-/// Motion seconds. -1 when none is attached or the index is unknown.
+/// Motion seconds, 5 the check's draw-in response, 6 its damping
+/// fraction. -1 when none is attached or the index is unknown.
 @_cdecl("apsk_effect_shape_transformation_timing")
 public func apskEffectShapeTransformationTiming(_ layerPointer: UnsafeMutableRawPointer, _ index: Int32) -> Double {
     guard let timing = apskShapeTransformation(on: layerPointer)?.timing else { return -1 }
@@ -506,6 +581,8 @@ public func apskEffectShapeTransformationTiming(_ layerPointer: UnsafeMutableRaw
     case 2: return timing.fadeSeconds
     case 3: return timing.restFadeSeconds
     case 4: return timing.reducedMotionSeconds
+    case 5: return timing.drawResponse
+    case 6: return timing.drawDampingFraction
     default: return -1
     }
 }
