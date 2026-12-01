@@ -174,23 +174,62 @@ final class ThemeColorsTests: XCTestCase {
     }
 
     #if canImport(AppKit) && !canImport(UIKit)
-    /// A window's field editor is shared: after an invalid field themed it,
-    /// focus on a plain field puts back the editor's own caret and selection.
-    func testAFieldEditorThemedByOneFieldGoesBackForAPlainField() {
-        let editor = NSTextView()
-        editor.isFieldEditor = true
-        let ownCaret = editor.insertionPointColor
-        let ownSelection = editor.selectedTextAttributes[.backgroundColor] as? NSColor
+    /// A window's field editors are shared by its fields. With no brand, a
+    /// plain field after an invalid one, and a plain field after the
+    /// invalid one has left the window, draw the theme caret (the system
+    /// accent), as every field did when each carried its own probe.
+    func testAPlainFieldAfterAnInvalidOneDrawsTheThemeCaret() throws {
+        APSKRuntime.clearBrandTint()
+        for secure in [false, true] {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .aqua)
+            let content = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+            window.contentView = content
+            let invalidField = makeField(secure: secure, invalid: true)
+            invalidField.frame = NSRect(x: 0, y: 0, width: 240, height: 100)
+            let plainField = makeField(secure: secure, invalid: false)
+            plainField.frame = NSRect(x: 0, y: 120, width: 240, height: 100)
+            content.addSubview(invalidField)
+            content.addSubview(plainField)
+            content.layoutSubtreeIfNeeded()
+            settle()
 
-        TextEntryFocusWatcher.theme(editor, invalid: true)
-        XCTAssertTrue(editor.insertionPointColor === APSKThemeMountColors.current.caretError)
+            XCTAssertTrue(window.makeFirstResponder(findView(NSTextField.self, in: invalidField)))
+            settle()
+            let invalidEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            assertSameColor(invalidEditor.insertionPointColor, APSKThemeColors.caretError, "invalid field (secure: \(secure))")
 
-        TextEntryFocusWatcher.restore(editor)
-        XCTAssertTrue(editor.insertionPointColor.isEqual(ownCaret), "the plain field gets the editor's own caret")
-        XCTAssertEqual(editor.selectedTextAttributes[.backgroundColor] as? NSColor, ownSelection)
+            XCTAssertTrue(window.makeFirstResponder(findView(NSTextField.self, in: plainField)))
+            settle()
+            let plainEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            assertSameColor(plainEditor.insertionPointColor, NSColor.controlAccentColor, "plain field after an invalid one (secure: \(secure))")
 
-        TextEntryFocusWatcher.restore(editor)
-        XCTAssertTrue(editor.insertionPointColor.isEqual(ownCaret), "restoring an unthemed editor changes nothing")
+            XCTAssertTrue(window.makeFirstResponder(findView(NSTextField.self, in: invalidField)))
+            settle()
+            invalidField.removeFromSuperview()
+            settle()
+            XCTAssertTrue(window.makeFirstResponder(findView(NSTextField.self, in: plainField)))
+            settle()
+            let laterEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            assertSameColor(laterEditor.insertionPointColor, NSColor.controlAccentColor, "plain field after the invalid one left (secure: \(secure))")
+            window.close()
+        }
+    }
+
+    private func makeField(secure: Bool, invalid: Bool) -> NSView {
+        if secure {
+            let overrides = SecureFieldOverrides()
+            overrides.invalid = invalid ? true : nil
+            return SecureFieldFacade.makeSecureField(placeholder: "", initialText: "abc", overrides: overrides, actionToken: 0)
+        }
+        let overrides = TextFieldOverrides()
+        overrides.invalid = invalid ? true : nil
+        return TextFieldFacade.makeTextField(placeholder: "", initialText: "abc", overrides: overrides, actionToken: 0)
+    }
+
+    private func settle() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
     }
     #endif
 

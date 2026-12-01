@@ -25,7 +25,7 @@ module UI
 
       # Swift expressions that read the system accent or the runtime brand
       # tint: a role built from one is read at mount, not baked.
-      RUNTIME_EXPRESSIONS = {"systemAccent", "platformSelection"}
+      RUNTIME_EXPRESSIONS = {"systemAccent", "platformSelection"} # :nodoc:
 
       def generate(tokens : Tokens) : String
         light = ThemeColors.for(tokens, :light)

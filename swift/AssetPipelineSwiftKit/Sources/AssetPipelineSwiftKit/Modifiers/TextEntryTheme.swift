@@ -26,7 +26,10 @@
 // probe view. A themed field gets a probe view, and all the probes in one
 // window share a single focus watcher, installed when the first probe
 // joins that window; it sets the colors once each time a text view takes
-// the keyboard focus, never per frame.
+// the keyboard focus, never per frame. A window's field editors are shared
+// by its fields, so when focus reaches a field no probe claims, or the
+// window's last themed field leaves, the watcher puts the theme caret and
+// the editor's own selection colors back (`restore`).
 
 import SwiftUI
 
@@ -201,8 +204,9 @@ final class TextEntryFocusWatcher {
         guard let watcher = watcherByWindow[key], watcher.window === window else { return }
         watcher.listOfProbes.remove(probe)
         if watcher.listOfProbes.allObjects.isEmpty {
-            // The window's field editor goes back to its own look.
-            if let editor = window.fieldEditor(false, for: nil) as? NSTextView { restore(editor) }
+            // Every text view a field in this window themed goes back to
+            // the theme caret and its own selection colors.
+            for textView in themedTextViews(in: window) { restore(textView) }
             watcher.focusObservation = nil
             watcherByWindow[key] = nil
         }
@@ -219,35 +223,42 @@ final class TextEntryFocusWatcher {
         TextEntryFocusWatcher.restore(textView)
     }
 
-    /// The caret and selection a text view showed before a field themed
-    /// it. A window's field editor is shared by all its fields, so focus
-    /// moving to an unthemed field puts that look back.
-    final class OriginalLook {
-        let caret: NSColor
-        let selection: [NSAttributedString.Key: Any]
+    /// The selection colors a text view showed before a field themed it.
+    /// The field editors are shared by the fields of a window, so focus
+    /// moving to a field no probe claims puts them back.
+    final class OriginalSelection {
+        let attributes: [NSAttributedString.Key: Any]
 
         init(_ textView: NSTextView) {
-            caret = textView.insertionPointColor
-            selection = textView.selectedTextAttributes
+            attributes = textView.selectedTextAttributes
         }
     }
 
-    private static let originalLookByTextView = NSMapTable<NSTextView, OriginalLook>.weakToStrongObjects()
+    private static let originalSelectionByTextView = NSMapTable<NSTextView, OriginalSelection>.weakToStrongObjects()
 
-    /// Themes `textView`, keeping its own look the first time.
+    /// Themes `textView`, keeping its own selection colors the first time.
     static func theme(_ textView: NSTextView, invalid: Bool) {
-        if originalLookByTextView.object(forKey: textView) == nil {
-            originalLookByTextView.setObject(OriginalLook(textView), forKey: textView)
+        if originalSelectionByTextView.object(forKey: textView) == nil {
+            originalSelectionByTextView.setObject(OriginalSelection(textView), forKey: textView)
         }
         TextEntryFocusProbeView.apply(to: textView, invalid: invalid)
     }
 
-    /// Puts back a themed text view's own look; nothing for one never themed.
+    /// The caret of a field no probe claims, as every field had before the
+    /// probes became lazy: the theme caret (the system accent without a
+    /// brand). A themed text view also gets its own selection colors back.
     static func restore(_ textView: NSTextView) {
-        guard let original = originalLookByTextView.object(forKey: textView) else { return }
-        textView.insertionPointColor = original.caret
-        textView.selectedTextAttributes = original.selection
-        originalLookByTextView.removeObject(forKey: textView)
+        textView.insertionPointColor = APSKThemeMountColors.current.caret
+        guard let original = originalSelectionByTextView.object(forKey: textView) else { return }
+        textView.selectedTextAttributes = original.attributes
+        originalSelectionByTextView.removeObject(forKey: textView)
+    }
+
+    /// The live text views a field themed that sit in `window` (or in no
+    /// window: a field editor leaves the window when editing ends).
+    static func themedTextViews(in window: NSWindow) -> [NSTextView] {
+        (originalSelectionByTextView.keyEnumerator().allObjects as? [NSTextView] ?? [])
+            .filter { $0.window == nil || $0.window === window }
     }
 }
 #endif
