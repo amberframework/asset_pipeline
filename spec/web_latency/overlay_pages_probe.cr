@@ -18,14 +18,16 @@
 # - the accordion keeps one section open; the toast's countdown, pause on
 #   hover and close; the share button's states;
 # - hover and press change the look in the next frame;
-# - main-thread time per frame while things move (Chrome trace), long
-#   animation frames, and INP;
+# - main-thread time per refresh interval while things move (Chrome
+#   trace), stretches of work longer than one measured refresh interval,
+#   long animation frames, and INP;
 # - the Reduce Motion forms.
 
 require "http/server"
 require "option_parser"
 require "file_utils"
 require "../../scripts/cdp_probes/devtools"
+require "./web_frame_gate"
 
 module OverlayPagesProbe
   REPO_ROOT    = File.expand_path("../..", __DIR__)
@@ -33,9 +35,6 @@ module OverlayPagesProbe
 
   LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/", "/public/js/", "/public/css/", "/src/ui/design_tokens/dist/"]
   CONTENT_TYPES           = {".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8"}
-
-  # One frame at 60 Hz, the bin the per-frame main-thread time is summed in.
-  FRAME_MICROSECONDS = 16_667.0
 
   # The window sizes the placement check runs at: a desktop window and a
   # phone-sized one, where an overlay has the least room.
@@ -548,18 +547,10 @@ module OverlayPagesProbe
     end
   end
 
-  # The main thread's cost per 16.7 ms frame over a traced window.
-  struct MainThreadCost
-    include JSON::Serializable
-
-    getter frames : Int32
-    getter p95_ms : Float64
-    getter max_ms : Float64
-    getter frames_over_16ms : Int32
-
-    def initialize(@frames : Int32, @p95_ms : Float64, @max_ms : Float64, @frames_over_16ms : Int32)
-    end
-  end
+  # The main thread's cost per refresh interval inside the motion windows,
+  # and its stretches of work longer than one refresh interval
+  # (web_frame_gate.cr).
+  alias MainThreadCost = WebFrameGate::MainThreadCost
 
   # Everything the probe measured; the lane runner reads it.
   class Result
@@ -582,7 +573,10 @@ module OverlayPagesProbe
     property toast_close_hit_area_px : Float64 = -1.0
     property menu_enter_error_frames : Float64 = -1.0
     property menu_exit_error_frames : Float64 = -1.0
-    property frame_interval_ms : Float64 = -1.0
+    # The refresh interval of the display under test (requestAnimationFrame
+    # median), the deadline of the dropped-frame rule and the frame length
+    # the motion errors are counted in.
+    property refresh_interval_ms : Float64 = -1.0
     property input_samples : Int32 = 0
     property input_changed_in_next_frame_percent : Float64 = -1.0
     property list_of_inputs_unchanged : Array(String) = [] of String
@@ -715,7 +709,7 @@ module OverlayPagesProbe
       set_viewport(1280, 900)
       load_page("48-exclusive-accordion", reduced_motion: false)
       @result.motion_tokens = evaluate_as(Hash(String, Float64), "APControls.motion()")
-      @result.frame_interval_ms = measure_frame_interval
+      @result.refresh_interval_ms = measure_refresh_interval
       check_placement
       measure_accordion
       measure_menu
@@ -768,8 +762,15 @@ module OverlayPagesProbe
     end
 
     private def frames(milliseconds : Float64) : Float64
-      interval = @result.frame_interval_ms > 0 ? @result.frame_interval_ms : 16.667
-      milliseconds / interval
+      milliseconds / refresh_interval_ms
+    end
+
+    # The refresh interval perform measured first; every measure that
+    # counts frames uses it.
+    private def refresh_interval_ms : Float64
+      interval = @result.refresh_interval_ms
+      raise WebFrameGate::NoRefreshIntervalError.new("the refresh interval was not measured") unless interval > 0
+      interval
     end
 
     private def median(values : Array(Float64)) : Float64
@@ -782,19 +783,11 @@ module OverlayPagesProbe
       @result.motion_tokens[name]? || raise "motion token #{name} is missing"
     end
 
-    private def measure_frame_interval : Float64
-      evaluate_as(Float64, <<-JS)
-        new Promise((resolve) => {
-          const stamps = [];
-          const step = (time) => {
-            stamps.push(time);
-            if (stamps.length < 61) { requestAnimationFrame(step); return; }
-            const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
-            resolve(gaps[Math.floor(gaps.length / 2)]);
-          };
-          requestAnimationFrame(step);
-        })
-        JS
+    # The refresh interval of the display under test: the median gap between
+    # WebFrameGate::REFRESH_SAMPLES requestAnimationFrame callbacks, never
+    # assumed. 16.67 ms at 60 Hz, 8.33 ms at 120 Hz.
+    private def measure_refresh_interval : Float64
+      WebFrameGate.checked_refresh_interval(evaluate_as(Float64, WebFrameGate::REFRESH_INTERVAL_SCRIPT))
     end
 
     # Every menu, popover and tooltip, at each corner, at each window size,
@@ -992,7 +985,9 @@ module OverlayPagesProbe
     LIST_OF_MOTION_PAGES = {"48-exclusive-accordion" => "accordion", "64-menu-stagger" => "menu", "80-toast-close" => "toast"}
 
     private def trace_motions : MainThreadCost
+      interval_ms = refresh_interval_ms
       list_of_frame_ms = [] of Float64
+      list_of_stretch_lengths_ms = [] of Float64
       long_animation_frames = 0
       LIST_OF_MOTION_PAGES.each do |slug, kind|
         load_page(slug, reduced_motion: false)
@@ -1000,19 +995,23 @@ module OverlayPagesProbe
         played = evaluate_as(Int32, "window.__c6a.motions(#{kind.to_json})")
         raise "the #{kind} page played no motions" if played.zero?
         long_animation_frames += evaluate_as(Int32, "window.__c6a.loaf.length")
-        list_of_frame_ms.concat(stop_trace_frames)
+        frame_ms, stretch_lengths_ms = stop_trace_work(interval_ms)
+        list_of_frame_ms.concat(frame_ms)
+        list_of_stretch_lengths_ms.concat(stretch_lengths_ms)
       end
       @result.long_animation_frames = long_animation_frames
       raise "the trace has no frames inside a motion" if list_of_frame_ms.empty?
-      sorted = list_of_frame_ms.sort
-      p95 = sorted[((sorted.size - 1) * 0.95).round.to_i]
-      MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), sorted.count { |ms| ms > 16.0 })
+      MainThreadCost.from_work(list_of_frame_ms, list_of_stretch_lengths_ms, interval_ms)
     end
 
-    # Ends the trace and returns the renderer main thread's top-level task
-    # time in each 16.7 ms frame bin inside a motion window (from a
-    # c6a-motion-start mark to the next c6a-motion-end mark).
-    private def stop_trace_frames : Array(Float64)
+    # Ends the trace and returns, for the motion windows (each from a
+    # c6a-motion-start mark to the next c6a-motion-end mark), the renderer
+    # main thread's top-level task time in each bin one refresh interval
+    # (*interval_ms*) long, and the lengths of the stretches of work formed
+    # by the tasks that overlap a window. A task overlapping a window counts
+    # whole in its stretch, so work just outside a window still lengthens a
+    # stretch that reaches into it.
+    private def stop_trace_work(interval_ms : Float64) : Tuple(Array(Float64), Array(Float64))
       @devtools.call("Tracing.end")
       @devtools.wait_for_event("Tracing.tracingComplete", 60.seconds)
       events = @devtools.take_events("Tracing.dataCollected").flat_map do |message|
@@ -1033,22 +1032,14 @@ module OverlayPagesProbe
         end
       end
       raise "the trace has no motion marks (blink.user_timing)" if list_of_windows.empty?
-      list_of_windows.flat_map do |(window_start, window_end)|
-        bins = Array.new(((window_end - window_start) / FRAME_MICROSECONDS).ceil.to_i, 0.0)
-        tasks.each do |task|
-          start = Math.max(task.timestamp_us, window_start)
-          finish = Math.min(task.timestamp_us + task.duration_us, window_end)
-          next unless start < finish
-          index = ((start - window_start) / FRAME_MICROSECONDS).to_i
-          while start < finish && index < bins.size
-            bin_end = window_start + (index + 1) * FRAME_MICROSECONDS
-            bins[index] += Math.min(finish, bin_end) - start
-            start = bin_end
-            index += 1
-          end
-        end
-        bins.map { |microseconds| microseconds / 1000.0 }
+      list_of_spans = tasks.map { |task| {task.timestamp_us, task.timestamp_us + task.duration_us} }
+      list_of_frame_ms = list_of_windows.flat_map do |(window_start, window_end)|
+        WebFrameGate.work_per_interval_ms(list_of_spans, window_start, window_end, interval_ms)
       end
+      list_of_window_spans = list_of_spans.select do |(start, finish)|
+        list_of_windows.any? { |(window_start, window_end)| finish >= window_start && start <= window_end }
+      end
+      {list_of_frame_ms, WebFrameGate.work_stretch_lengths_ms(list_of_window_spans)}
     end
   end
 

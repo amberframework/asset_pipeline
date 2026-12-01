@@ -264,6 +264,13 @@ lane used to count frames whose bin held more than a fixed 16 ms of work; a
 bin can hold up to one full interval, so 16.1 to 16.4 ms of work in a
 16.67 ms refresh failed that limit while still making its refresh. The
 busiest bin (`main_thread.max_ms`) is recorded in the result, not gated.
+The effect pages (`effects.<page>.main_thread.frames_over_refresh` in
+`thresholds.yml`), the disclosure, overlay and toast pages
+(`main_thread.frames_over_refresh` in `overlay_thresholds.yml`) and the
+surfaces pages (`worst_frames_over_refresh` in `surfaces_thresholds.yml`)
+use the same rule and the same measured interval, from one shared file,
+`spec/web_latency/web_frame_gate.cr`; a probe that measured no interval
+stops with an error instead of assuming 60 Hz.
 
 The Swift motion file is checked by its own target, `make test-swift-motion`
 (macOS and iOS Simulator slices); `make test-web` checks the generated text.

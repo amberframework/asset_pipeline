@@ -9,7 +9,10 @@
   `Popover#trigger_label` renders a trigger that opens it. On the web,
   tooltips, menus and popovers are anchored with CSS anchor positioning and
   stay inside the window (`ap-overlays.js` places them where anchor
-  positioning is missing). Native AppKit and UIKit views for each.
+  positioning is missing). Native AppKit and UIKit views for each. The
+  overlay pages' web gate `main_thread.frames_over_refresh` (max 0) counts
+  stretches of main-thread work longer than one measured refresh interval
+  inside the motions; `main_thread.max_ms` is recorded, not gated.
   **Breaking for web pages:** the Sheet, Popover, Snackbar, MenuButton,
   Tooltip and DisclosureGroup web visits no longer write inline styles; they
   emit classes styled by `public/css/ap-overlays.css` and behavior from
@@ -43,7 +46,10 @@
   `APSKEffectLayerFollower.onResize`. The effect catalog pages
   (`docs/web-design-system/catalog/effects/`), the native
   `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
-  lane's `effects.*` gates. On the web, effects that cannot all show on one
+  lane's `effects.*` gates (per page: 4 ms p95 per refresh interval, and
+  `main_thread.frames_over_refresh` max 0, stretches of main-thread work
+  longer than one measured refresh interval; `main_thread.max_ms` is
+  recorded, not gated). On the web, effects that cannot all show on one
   element (two on one pseudo-element, or a pulse ring with a shimmer or flow
   that clips it) raise `UI::Effect::ConflictingWebEffectsError`
   (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
@@ -156,7 +162,9 @@
   and cached; the web uses a crop found ahead of time
   (`AssetPipeline::Images::FaceCropManifest`, `scripts/find_face_crops.cr`).
   Each Linux fallback is documented in `docs/web-design-system/effects.md`.
-  New web lane: `make test-latency-web-surfaces`.
+  New web lane: `make test-latency-web-surfaces` (frame gate
+  `worst_frames_over_refresh`, max 0: stretches of main-thread work longer
+  than one measured refresh interval).
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`
