@@ -94,7 +94,8 @@ void ap_row_slot_put_row(void *stack_view, void *slot_view, void *row_view) {
         ap_row_slot_unpin(slot);
         if (!held.hidden) [held removeFromSuperview];
     }
-    NSArray<NSLayoutConstraint *> *old_pin = objc_getAssociatedObject(row, &kAPRowPinKey);
+    // Unpinning the old slot releases the row's pin array: keep it alive here.
+    NSArray<NSLayoutConstraint *> *old_pin = [[objc_getAssociatedObject(row, &kAPRowPinKey) retain] autorelease];
     if (old_pin) {
         NSView *old_slot = (NSView *)old_pin.firstObject.secondItem;
         if (old_slot && ap_row_slot_pinned_row(old_slot) == row) ap_row_slot_unpin(old_slot);
