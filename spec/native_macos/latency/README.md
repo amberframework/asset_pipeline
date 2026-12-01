@@ -407,6 +407,10 @@ needed:
 TapLatencyProbe::EffectRows.add_effect 51, "drawn_check", on: :toggle, motion: :state, scenario: :revert { UI::Effects::StrokeDraw.new }
 # an effect that is a view of its own, added to every row
 TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
+# a drawn control: added to every row and tapped itself, first and last segment in turn
+TapLatencyProbe::EffectRows.add_view 17, "connected_buttons", motion: :state, taps: true, click_at: {0.17, 0.83} { connected_segments }
+# a switch style on every toggle, in the failing-switch scenario
+TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI::ToggleStyle::Expressive, scenario: :revert
 ```
 
 | Choice | Values | What it does to the row |
@@ -416,6 +420,9 @@ TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true 
 | `motion:` | `:static`, `:state`, `:loop` | on the press screen, 40 taps (static: proves no regression) or 100 taps every 300 ms (a loop runs 30 s of motion with taps through it) |
 | `scenario:` | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
 | `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
+| `taps:` (`add_view`) | `true` | the added view takes the place of the probe's button, so every tap presses it (a drawn control's press, selection or flip); the pressed gate reads its pixels |
+| `click_at:` (`add_view`) | two fractions of the width, default `{0.5, 0.5}` | where odd and even taps land on the tapped view: a segmented control alternates two segments so every tap selects; a toggle is clicked on its switch |
+| `add_switch_style` | a `UI::ToggleStyle` | every toggle takes the style, the tapped one included; with `:revert`, the failing switch of `toggle_failure` (its error mark and knob slide back are read from the drawn switch); no effect states are read |
 | `drive:` | a `Proc(Void*, Int32, Nil)` (`add_view` only) | each tap also acts on the first row's mounted added view, as the person would (row 48 clicks an accordion header, row 80 closes and presents the toast): the proc gets the native view and the tap number inside the tap's main-thread turn, so the frame-cost gates measure what the action adds |
 | `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps`. Hover is measured on the tapped control, so a hover effect registers `on: :button` (`:toggle` with `:revert`); an effect meant for a card goes on the button for its row |
 
