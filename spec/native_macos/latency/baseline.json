@@ -11,7 +11,7 @@
   "compiler_package": "agent-crystal 1.22.3-incremental-6",
   "asset_pipeline_commit": "a303191d4a694a2641648d7801d528d6e91af6ed",
   "runs": 3,
-  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json. Exception: the gc row stall_count and stall_p95_ms come from the lane run at 65ddb90f on the same mini (1 stall, 24.11 ms, a stop-the-world collection), because none of the three recorded runs saw a collection stall; stalls inside a collection are a known failure until phase 4. rerender_rapid was re-recorded alone with --only rerender_rapid --baseline-runs 5 (worst of 5) at 3b1102bb on m4-mini-01 (2026-12-01): the earlier record of view_on_glass_p95_ms (37.98) sat at the bottom of the 38.05-47.6 ms its lane runs measured on main and branches, so the band crossed on identical code; the five runs read 40.72-45.63 ms.",
+  "note": "Recorded by `make record-latency-baseline-macos`: per row and gate, the worst value of the runs. Full summaries are in each run's lane_summary.json. Exception: the gc row stall_count and stall_p95_ms come from the lane run at 65ddb90f on the same mini (1 stall, 24.11 ms, a stop-the-world collection), because none of the three recorded runs saw a collection stall; stalls inside a collection are a known failure until phase 4. rerender_rapid was re-recorded alone with --only rerender_rapid --baseline-runs 5 (worst of 5) at 3b1102bb on m4-mini-01 (2026-12-01): the earlier record of view_on_glass_p95_ms (37.98) sat at the bottom of what its lane runs measured on main and branches: 38.05-47.6 ms in the 14 runs of 2026-12-01 00:34-05:33 UTC, 37.4-47.82 ms since 2026-11-30, so the band crossed on identical code; the five runs read 40.72-45.63 ms. The settle rows (slow, slow_failure, toggle_failure, double_tap, double_tap_pending) were re-recorded with --only and --baseline-runs 5 at ba276303 on m4-mini-01 (2026-12-01, the recording holding all 8 pool cores), after the settle wait and the process-pause count changed what they measure. slow takes the worst of runs 1, 2, 3 and 5: in run 4 the probe process was paused during slow (process pauses of 45.25 and 39.62 ms) and a 63.27 ms pass with no collection, render or action work came with them. slow_failure, run right after, takes runs 1, 2, 3 and 5 too, except its stall_count and stall_p95_ms, which take all five: its run-4 pass of 20.23 ms was an AppKit pass, not a process pause, the size of the outcome pass its known failures describe; its other run-4 values (one busy look at 149.8 ms among them) are left out with slow's run 4.",
   "rows": {
     "press": {
       "pressed_within_16ms_percent": 100.0,
@@ -142,19 +142,22 @@
     },
     "slow": {
       "pressed_within_16ms_percent": 100.0,
-      "pressed_p95_ms": 7.68,
-      "action_start_p95_ms": 13.78,
+      "pressed_p95_ms": 6.28,
+      "action_start_p95_ms": 3.28,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 4.72,
-      "action_start_from_dispatch_p95_ms": 3.26,
-      "input_queue_p50_ms": 1.62,
-      "input_queue_mean_ms": 1.747,
+      "pressed_from_dispatch_p95_ms": 5.0,
+      "action_start_from_dispatch_p95_ms": 2.62,
+      "input_queue_p50_ms": 0.53,
+      "input_queue_mean_ms": 0.692,
       "stall_count": 0,
       "stall_p95_ms": 0.0,
+      "process_pause_count": 0,
       "collection_pause_p95_ms": 0.0,
       "busy_within_120ms_percent": 100.0,
       "busy_missing_taps": 0,
-      "result_within_50ms_percent": 100.0
+      "result_within_50ms_percent": 100.0,
+      "motion_duration_error_ms": null,
+      "unsettled_cycles": 0
     },
     "gc": {
       "pressed_within_16ms_percent": 100.0,
@@ -171,67 +174,79 @@
     },
     "slow_failure": {
       "pressed_within_16ms_percent": 100.0,
-      "pressed_p95_ms": 10.02,
-      "action_start_p95_ms": 7.47,
+      "pressed_p95_ms": 7.97,
+      "action_start_p95_ms": 3.85,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 7.58,
-      "action_start_from_dispatch_p95_ms": 5.11,
-      "input_queue_p50_ms": 1.62,
-      "input_queue_mean_ms": 1.696,
+      "pressed_from_dispatch_p95_ms": 6.84,
+      "action_start_from_dispatch_p95_ms": 3.3,
+      "input_queue_p50_ms": 0.51,
+      "input_queue_mean_ms": 0.669,
       "stall_count": 1,
-      "stall_p95_ms": 18.93,
+      "stall_p95_ms": 20.23,
+      "process_pause_count": 0,
       "collection_pause_p95_ms": 0.0,
       "busy_within_120ms_percent": 100.0,
       "busy_missing_taps": 0,
-      "result_within_50ms_percent": 100.0
+      "result_within_50ms_percent": 100.0,
+      "motion_duration_error_ms": null,
+      "unsettled_cycles": 0
     },
     "toggle_failure": {
       "pressed_within_16ms_percent": 0.0,
-      "pressed_p95_ms": 65.87,
-      "action_start_p95_ms": 17.2,
+      "pressed_p95_ms": 71.86,
+      "action_start_p95_ms": 18.1,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 63.55,
-      "action_start_from_dispatch_p95_ms": 2.81,
-      "input_queue_p50_ms": 1.56,
-      "input_queue_mean_ms": 1.66,
-      "stall_count": 2,
-      "stall_p95_ms": 22.56,
+      "pressed_from_dispatch_p95_ms": 70.73,
+      "action_start_from_dispatch_p95_ms": 2.06,
+      "input_queue_p50_ms": 0.57,
+      "input_queue_mean_ms": 0.982,
+      "stall_count": 1,
+      "stall_p95_ms": 19.05,
+      "process_pause_count": 0,
       "collection_pause_p95_ms": 0.0,
-      "error_visible_p95_ms": 35.23,
+      "error_visible_p95_ms": 28.47,
       "error_missing_taps": 0,
-      "revert_visible_p95_ms": 117.54,
-      "revert_settled_p95_ms": 383.28,
-      "revert_motion_min_ms": 264.52,
-      "revert_missing_taps": 0
+      "revert_visible_p95_ms": 116.73,
+      "revert_settled_p95_ms": 383.39,
+      "revert_motion_min_ms": 264.09,
+      "revert_missing_taps": 0,
+      "motion_duration_error_ms": null,
+      "unsettled_cycles": 0
     },
     "double_tap": {
       "pressed_within_16ms_percent": 100.0,
-      "pressed_p95_ms": 7.21,
-      "action_start_p95_ms": 16.39,
+      "pressed_p95_ms": 6.41,
+      "action_start_p95_ms": 3.56,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 5.27,
-      "action_start_from_dispatch_p95_ms": 3.71,
-      "input_queue_p50_ms": 1.51,
-      "input_queue_mean_ms": 1.488,
+      "pressed_from_dispatch_p95_ms": 4.37,
+      "action_start_from_dispatch_p95_ms": 2.33,
+      "input_queue_p50_ms": 0.53,
+      "input_queue_mean_ms": 0.805,
       "stall_count": 0,
       "stall_p95_ms": 0.0,
+      "process_pause_count": 0,
       "collection_pause_p95_ms": 0.0,
-      "busy_within_120ms_percent": 95.0,
+      "busy_within_120ms_percent": 100.0,
       "busy_missing_taps": 0,
-      "result_within_50ms_percent": 100.0
+      "result_within_50ms_percent": 100.0,
+      "motion_duration_error_ms": null,
+      "unsettled_cycles": 0
     },
     "double_tap_pending": {
       "pressed_within_16ms_percent": 100.0,
-      "pressed_p95_ms": 6.99,
-      "action_start_p95_ms": 6.73,
+      "pressed_p95_ms": 6.19,
+      "action_start_p95_ms": 6.37,
       "pressed_missing_taps": 0,
-      "pressed_from_dispatch_p95_ms": 4.95,
-      "action_start_from_dispatch_p95_ms": 3.22,
-      "input_queue_p50_ms": 1.65,
-      "input_queue_mean_ms": 1.539,
+      "pressed_from_dispatch_p95_ms": 4.85,
+      "action_start_from_dispatch_p95_ms": 2.81,
+      "input_queue_p50_ms": 0.54,
+      "input_queue_mean_ms": 0.768,
       "stall_count": 0,
       "stall_p95_ms": 0.0,
-      "collection_pause_p95_ms": 0.0
+      "process_pause_count": 0,
+      "collection_pause_p95_ms": 0.0,
+      "motion_duration_error_ms": null,
+      "unsettled_cycles": 0
     },
     "persist": {
       "pressed_within_16ms_percent": 95.0,
@@ -295,6 +310,31 @@
     "rerender_rapid": {
       "recorded_on": "2026-12-01T06:11:28Z",
       "asset_pipeline_commit": "3b1102bbfa6e2d8edc70536d4afe63f69572564d",
+      "runs": 5
+    },
+    "slow": {
+      "recorded_on": "2026-12-01T07:45:49Z",
+      "asset_pipeline_commit": "ba27630335eee3b47ead70a34043d391aff383b3",
+      "runs": 4
+    },
+    "slow_failure": {
+      "recorded_on": "2026-12-01T07:45:49Z",
+      "asset_pipeline_commit": "ba27630335eee3b47ead70a34043d391aff383b3",
+      "runs": 4
+    },
+    "toggle_failure": {
+      "recorded_on": "2026-12-01T07:45:49Z",
+      "asset_pipeline_commit": "ba27630335eee3b47ead70a34043d391aff383b3",
+      "runs": 5
+    },
+    "double_tap": {
+      "recorded_on": "2026-12-01T07:45:49Z",
+      "asset_pipeline_commit": "ba27630335eee3b47ead70a34043d391aff383b3",
+      "runs": 5
+    },
+    "double_tap_pending": {
+      "recorded_on": "2026-12-01T07:45:49Z",
+      "asset_pipeline_commit": "ba27630335eee3b47ead70a34043d391aff383b3",
       "runs": 5
     }
   }
