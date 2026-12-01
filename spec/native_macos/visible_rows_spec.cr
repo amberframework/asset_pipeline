@@ -720,5 +720,37 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
     end
+
+    it "measures a spacer row again when a label's new text makes the other label wrap or unwrap" do
+      long_name = "A rather long name that takes a good share of the row"
+      build = ->(name : String) do
+        screen = VisibleRowsSpec.build(40, 200.0)
+        list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+        spaced = UI::HStack.new(spacing: 8.0)
+        name_label = UI::Label.new(name)
+        name_label.number_of_lines = 1
+        spaced << name_label
+        spaced << UI::Spacer.new
+        spaced << UI::Label.new("A detail that runs to about two hundred and fifty points")
+        list.children[0] = spaced
+        screen
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call(long_name))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      wrapped_height = VisibleRowsSpec.frame(row.handle.ptr!)[3]
+
+      # A short name leaves the detail room for one line: the row gets shorter.
+      mounted.update(build.call("Al"))
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
+      one_line_height = VisibleRowsSpec.frame(row.handle.ptr!)[3]
+      one_line_height.should be < wrapped_height
+
+      # A one-line name that grows makes the detail wrap: the row grows back.
+      mounted.update(build.call(long_name))
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec.frame(row.handle.ptr!)[3].should eq(wrapped_height)
+    end
   end
 {% end %}
