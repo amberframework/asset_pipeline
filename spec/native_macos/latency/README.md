@@ -597,3 +597,5 @@ exit 2. What each lane needs:
   `Choreographer` frame callbacks to logcat with `SystemClock.uptimeNanos`, and
   read per-frame timings from `dumpsys gfxinfo <package> framestats` for the
   stall and dropped-frame columns.
+
+<!-- two-lane proof b: this pull request is closed unmerged once both lanes post -->
