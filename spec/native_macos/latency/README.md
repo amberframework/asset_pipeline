@@ -180,11 +180,12 @@ gated; `unsettled_cycles` is, at 0, on every settle row, so a change that
 keeps the main run loop turning past the cap fails there instead of hiding
 in the wait.
 
-Effect rows built on these rows (scenarios `:busy`, `:failure` and
-`:revert`) inherit `settle: true`, so a state effect there waits out its own
-motion before each cycle. A loop effect (`motion: :loop`) keeps the main run
-loop turning for as long as it shows, so its row sets `settle: false` and
-clicks through the loop on the fixed clock, as the press-screen loop rows do.
+Effect rows built on `slow`, `slow_failure` and `toggle_failure` (scenarios
+`:busy`, `:failure` and `:revert`) inherit `settle: true`, so a state effect
+there waits out its own motion before each cycle. A loop effect (`motion:
+:loop`) keeps the main run loop turning for as long as it shows, so its row
+sets `settle: false` and clicks through the loop on the fixed clock, as the
+press-screen loop rows do.
 
 Every other row keeps the fixed clock. `press`, `gc`, the rerender rows and
 the effect rows tap every 300 to 800 ms, as a person tapping quickly does: a
