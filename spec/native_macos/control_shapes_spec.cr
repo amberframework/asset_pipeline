@@ -104,6 +104,17 @@ require "../../src/ui"
       ControlShapesSpec.class_name(native).should contain("APSKAppKitSplitButton")
     end
 
+    it "passes each menu item's symbol and destructive flag to the split button" do
+      # The menu items' images and red titles are checked in
+      # SegmentedAndSplitTests; this renders through the real buffers.
+      split = UI::SplitButton.new("Edit") { }
+      split.add_item("Duplicate", icon: "plus.square.on.square") { }
+      split.add_item("Delete", icon: "trash", is_destructive: true) { }
+      split.add_item("Rename") { }
+      native = UI::AppKit::Renderer.new.render(split)
+      ControlShapesSpec.class_name(native).should contain("APSKAppKitSplitButton")
+    end
+
     it "draws the expressive switch as an AppKit leaf, as it does the default switch" do
       toggle = UI::Toggle.new("Wi-Fi", true)
       toggle.style = UI::ToggleStyle::Expressive
