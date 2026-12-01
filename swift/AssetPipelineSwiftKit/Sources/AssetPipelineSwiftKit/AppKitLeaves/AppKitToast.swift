@@ -18,8 +18,8 @@
 // on a main-queue turn of its own when the motion ends (Core Animation's
 // completion can arrive 60 to 75 ms later, about when the next click
 // does), and the slot collapses on a turn with no click or key press in
-// the last frame (one the app dispatched, posted ones included, or one
-// still waiting in its queue), so the layout the collapse causes (the
+// the last frame (one the app dispatched or one waiting in its queue,
+// posted ones included), so the layout the collapse causes (the
 // whole list below the toast moves) shares no run-loop turn with a press
 // (unless presses keep coming for 0.5 s, when it collapses anyway). It closes
 // itself after `dismiss_after` with one scheduled work item per countdown
@@ -132,20 +132,28 @@ final class APSKToastCloseButton: APSKFocusReportingButton {
     }
 }
 
-/// When this app last dispatched a click or key press (the down events),
-/// on the monotonic clock: one local event monitor for the app, made when
-/// the first toast comes in. It sees every press the app dispatches,
-/// whether the hardware sent it or the app posted it to itself
-/// (`NSApp.postEvent`, which `CGEventSource` never counts). Main thread only.
+/// The app's own record of clicks and key presses (the down events), on
+/// the monotonic clock, whether the hardware sent them or the app posted
+/// them to itself (`NSApp.postEvent`, which `CGEventSource` never counts):
+/// when the app last dispatched one (one local event monitor for the app,
+/// made when the first toast comes in), and whether one waits in the app's
+/// event queue now. Presses that nested tracking loops take (menus, control
+/// tracking, window drags) never reach the monitor. Main thread only.
 enum APSKAppPressClock {
     private static var monitor: Any?
     private static var lastPressUptime: TimeInterval?
+    /// A run-loop mode no source, timer or observer is added to: the peek
+    /// below runs the main run loop in it, so nothing but AppKit's own event
+    /// fetch can run there (no Core Animation commit, no display cycle, no
+    /// main-queue block).
+    private static let peekMode = RunLoop.Mode("APSKAppPressClockPeek")
+    private static let pressEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
 
     static var isWatching: Bool { monitor != nil }
 
     static func startWatching() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) { event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: pressEvents) { event in
             notePress(at: ProcessInfo.processInfo.systemUptime)
             return event
         }
@@ -156,11 +164,18 @@ enum APSKAppPressClock {
         lastPressUptime = uptime
     }
 
-    /// Seconds from the last press this app dispatched to `now`; infinite
-    /// before the first.
+    /// Seconds from the last press this app dispatched to `now` (never
+    /// below 0); infinite before the first.
     static func secondsSinceLastPress(now: TimeInterval) -> TimeInterval {
         guard let lastPressUptime else { return .infinity }
-        return now - lastPressUptime
+        return max(now - lastPressUptime, 0)
+    }
+
+    /// Whether a click or key press waits in the app's event queue now,
+    /// left there (a non-blocking look, with no dequeue). It sees a press
+    /// posted before this call; one posted later in the same turn it cannot.
+    static func isPressWaiting() -> Bool {
+        NSApp.nextEvent(matching: pressEvents, until: .distantPast, inMode: peekMode, dequeue: false) != nil
     }
 
     /// Forgets the last press. Internal for tests.
@@ -233,6 +248,9 @@ final class APSKAppKitToastView: NSView {
     /// Set by tests: replaces the seconds since the last click or key press
     /// (`lastInputAge()`, both sources).
     var lastInputAgeOverride: (() -> TimeInterval)?
+    /// Whether a click or key press waits in the app's event queue now;
+    /// tests replace it.
+    var pressWaiting: () -> Bool = { APSKAppPressClock.isPressWaiting() }
     /// Seconds since the last click or key press in this login session;
     /// tests replace it to read the app's own presses alone.
     var sessionPressAge: () -> TimeInterval = {
@@ -385,13 +403,14 @@ final class APSKAppKitToastView: NSView {
     }
 
     /// Seconds since the last click or key press (the down events: an up
-    /// comes right after its down): the newer of the last press this app
-    /// dispatched (`APSKAppPressClock`, which counts the app's own posted
-    /// events) and the last one in this login session (`CGEventSource`,
-    /// which counts a hardware press while it still waits in the app's
-    /// queue, but never an event the app posts to itself).
+    /// comes right after its down). A press waiting in the app's event queue
+    /// now (`pressWaiting`, posted ones included) is 0 s old. Otherwise the
+    /// newer of the last press this app dispatched (`APSKAppPressClock`,
+    /// posted ones included) and the last one in this login session
+    /// (`CGEventSource`: hardware presses only).
     private func lastInputAge() -> TimeInterval {
         if let lastInputAgeOverride { return lastInputAgeOverride() }
+        if pressWaiting() { return 0 }
         return min(APSKAppPressClock.secondsSinceLastPress(now: clock()), sessionPressAge())
     }
 

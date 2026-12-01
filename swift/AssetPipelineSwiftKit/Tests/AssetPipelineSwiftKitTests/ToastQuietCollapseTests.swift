@@ -51,6 +51,7 @@ final class ToastQuietCollapseTests: XCTestCase {
         // run here, before the record starts.
         drainMainQueue()
         firedTokens = []
+        APSKAppPressClock.reset()
         APSKRuntime._installTestTrampoline(recordToken)
     }
 
@@ -208,17 +209,27 @@ final class ToastQuietCollapseTests: XCTestCase {
         XCTAssertEqual(toast.frame.height, 0)
     }
 
-    /// A press the app dispatched counts, with the session's own record
-    /// reading no press at all (as for the clicks the tap-latency probe
-    /// posts with `NSApp.postEvent`): the collapse waits until that press is
-    /// a frame old, then runs.
-    func testAPressTheAppDispatchedHoldsTheCollapse() {
-        let scheduler = ManualScheduler()
+    /// The toast with every press source replaced but one: `appPressAge`
+    /// for the app's press clock (nil leaves it real), `sessionAge` for
+    /// `CGEventSource`, `waiting` for the queue peek.
+    private func toastReadingPresses(_ scheduler: ManualScheduler, sessionAge: TimeInterval = .infinity,
+                                     waiting: @escaping () -> Bool = { false })
+        -> (toast: APSKAppKitToastView, window: NSWindow) {
         let (toast, _, _, window) = mountedStack(scheduler: scheduler) { 0 }
         toast.lastInputAgeOverride = nil
-        toast.sessionPressAge = { .infinity }
+        toast.sessionPressAge = { sessionAge }
+        toast.pressWaiting = waiting
+        return (toast, window)
+    }
+
+    /// A press the app dispatched counts on its own (the session's record
+    /// reads no press, as for the clicks the tap-latency probe posts with
+    /// `NSApp.postEvent`): the collapse waits until that press is a frame
+    /// old, then runs.
+    func testAPressTheAppDispatchedHoldsTheCollapse() {
+        let scheduler = ManualScheduler()
+        let (toast, window) = toastReadingPresses(scheduler)
         XCTAssertTrue(APSKAppPressClock.isWatching, "the first toast to come in starts the app's press clock")
-        defer { APSKAppPressClock.reset() }
 
         toast.leave(.close)
         APSKAppPressClock.notePress(at: scheduler.now)
@@ -231,27 +242,68 @@ final class ToastQuietCollapseTests: XCTestCase {
         XCTAssertEqual(toast.frame.height, 0)
     }
 
-    /// The app's press clock hears a mouse-down the app posts to itself and
-    /// dispatches, as the tap-latency probe's clicks are.
-    func testThePressClockHearsAPostedMouseDown() {
+    /// A hardware press in the session (`CGEventSource`) counts on its own,
+    /// with the app's clock reading no press.
+    func testAPressInTheSessionHoldsTheCollapse() {
+        let scheduler = ManualScheduler()
+        let (toast, _) = toastReadingPresses(scheduler, sessionAge: frame / 2)
+        toast.leave(.close)
+        toast.finishLeaving(.close)
+        XCTAssertFalse(toast.isSlotCollapsed, "a session press half a frame old")
+        XCTAssertEqual(scheduler.live.last?.delay ?? 0, frame / 2, accuracy: 1e-9, "it waits out the rest of the frame")
+    }
+
+    /// A press waiting in the app's queue counts as 0 s old, with both
+    /// clocks reading no press; once it is gone, the next turn collapses.
+    func testAPressWaitingInTheQueueHoldsTheCollapse() {
+        let scheduler = ManualScheduler()
+        var waiting = true
+        let (toast, _) = toastReadingPresses(scheduler) { waiting }
+        toast.leave(.close)
+        toast.finishLeaving(.close)
+        XCTAssertFalse(toast.isSlotCollapsed, "a click waits in the queue")
+        XCTAssertEqual(scheduler.live.last?.delay ?? 0, frame, accuracy: 1e-9)
+        waiting = false
+        scheduler.runNext()
+        XCTAssertTrue(toast.isSlotCollapsed)
+    }
+
+    /// The real peek sees a mouse-down the app posted to itself and has not
+    /// dispatched yet, and leaves it in the queue; the real monitor records
+    /// it once the app dispatches it.
+    func testThePressClockSeesAPostedMouseDownWaitingThenDispatched() {
         let (_, _, _, window) = mountedStack(scheduler: nil) { 0 }
-        APSKAppPressClock.reset()
-        defer { APSKAppPressClock.reset() }
-        XCTAssertEqual(APSKAppPressClock.secondsSinceLastPress(now: ProcessInfo.processInfo.systemUptime), .infinity)
+        drainPressEvents()
+        XCTAssertFalse(APSKAppPressClock.isPressWaiting(), "the queue holds no press")
+        let posted = ProcessInfo.processInfo.systemUptime
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 4, y: 4), modifierFlags: [],
-                                            timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: window.windowNumber, context: nil,
-                                            eventNumber: 0, clickCount: 1, pressure: 1) else {
+                                            timestamp: posted, windowNumber: window.windowNumber, context: nil,
+                                            eventNumber: 4242, clickCount: 1, pressure: 1) else {
             return XCTFail("could not make a mouse-down")
         }
         NSApp.postEvent(down, atStart: false)
+        XCTAssertTrue(APSKAppPressClock.isPressWaiting(), "the posted mouse-down waits in the queue")
+        XCTAssertTrue(APSKAppPressClock.isPressWaiting(), "the look left it there")
+        XCTAssertEqual(APSKAppPressClock.secondsSinceLastPress(now: ProcessInfo.processInfo.systemUptime), .infinity,
+                       "not dispatched yet")
+
         guard let dequeued = NSApp.nextEvent(matching: .leftMouseDown, until: Date(timeIntervalSinceNow: 1),
                                              inMode: .default, dequeue: true) else {
             return XCTFail("the posted mouse-down never came out of the queue")
         }
+        XCTAssertEqual(dequeued.eventNumber, 4242, "the test's own mouse-down")
+        let before = ProcessInfo.processInfo.systemUptime
         NSApp.sendEvent(dequeued)
-        XCTAssertLessThan(APSKAppPressClock.secondsSinceLastPress(now: ProcessInfo.processInfo.systemUptime), 1,
-                          "the dispatched mouse-down was recorded")
+        let after = ProcessInfo.processInfo.systemUptime
+        XCTAssertFalse(APSKAppPressClock.isPressWaiting())
+        XCTAssertLessThanOrEqual(APSKAppPressClock.secondsSinceLastPress(now: after), after - before,
+                                 "the monitor stamped the dispatch")
+    }
+
+    /// Takes every press already in the app's queue out, undispatched.
+    private func drainPressEvents() {
+        while NSApp.nextEvent(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown],
+                              until: .distantPast, inMode: .default, dequeue: true) != nil {}
     }
 
     /// Presented again while its collapse waits, the toast keeps its slot:
@@ -289,9 +341,9 @@ final class ToastQuietCollapseTests: XCTestCase {
         other.orientation = .vertical
         other.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
         window.contentView?.addSubview(other)
-        pressAge = 1
+        pressAge = 0
         other.addArrangedSubview(toast)
-        XCTAssertTrue(toast.isSlotCollapsed, "arranged again, it collapses there")
+        XCTAssertTrue(toast.isSlotCollapsed, "arranged again, it collapses there, even right after a press")
         window.layoutIfNeeded()
         XCTAssertEqual(toast.frame.height, 0)
         XCTAssertEqual(other.customSpacing(after: other.arrangedSubviews[0]), 0, "and takes its spacing out")
