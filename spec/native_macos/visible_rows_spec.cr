@@ -223,6 +223,11 @@ require "../../src/ui"
       VisibleRowsSpec.scroll_to_row(mounted, 80)
       rows.show_rows_in_view
       VisibleRowsSpec.finish_idle_work(rows)
+      # Taken-out rows rest (`SPARE_REST_MS`) before a mount reuses them.
+      sleep (UI::AppKit::VisibleRows::SPARE_REST_MS + 20).milliseconds
+      VisibleRowsSpec.scroll_to_row(mounted, 40)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
 
       list_of_reused = (0...120).select do |index|
         rows.mounted?(index) && list_of_first_rows.any?(&.same?(VisibleRowsSpec.row_stack(mounted).children[index]))

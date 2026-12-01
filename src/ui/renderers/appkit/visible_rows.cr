@@ -89,6 +89,12 @@
       # views, whose first drawing waits on the window server).
       SPARE_ROW_LIMIT = 16
 
+      # How long a row's view rests after it was taken out before a row
+      # mounted later reuses it: drawn again sooner, its layers' backing
+      # stores may still be on screen in the window server, and drawing waits
+      # for the next frame.
+      SPARE_REST_MS = 100.0
+
       # The views of the rows, newest first mounted from.
       getter list_of_views : Array(View)
 
@@ -98,7 +104,7 @@
       @list_of_slots = [] of NativeView
       # Views of rows taken out, with the row view each last showed, for
       # rows mounted later to reuse.
-      @list_of_spare_rows = [] of {View, NativeView}
+      @list_of_spare_rows = [] of {View, NativeView, Time::Instant}
       @observers : Void* = Pointer(Void).null
       @idle_work : Void* = Pointer(Void).null
       # The measured height of the first row, the estimate for rows not yet
@@ -249,8 +255,8 @@
           LibVisibleRows.ap_idle_work_stop(idle_work)
         end
         list_of_spares = @list_of_spare_rows
-        @list_of_spare_rows = [] of {View, NativeView}
-        UI::MainQueue.post { list_of_spares.each { |(_, spare)| spare.teardown! } } unless list_of_spares.empty?
+        @list_of_spare_rows = [] of {View, NativeView, Time::Instant}
+        UI::MainQueue.post { list_of_spares.each { |(_, spare, _)| spare.teardown! } } unless list_of_spares.empty?
       end
 
       # Mounts at once the rows that meet the visible rect (plus `MARGIN`)
@@ -315,7 +321,7 @@
       # else mounts the nearest wanted row not yet mounted, else takes out
       # one row outside the kept range. False when there was nothing to do.
       private def do_one_idle_step : Bool
-        if @list_of_spare_rows.empty? && nearest_wanted_unmounted_row
+        if !has_a_rested_spare_row? && nearest_wanted_unmounted_row
           if index = first_row_to_take_out
             unmount_row(index)
             return true
@@ -422,10 +428,16 @@
         @list_of_mounted[index] = false
         shown_view = @list_of_views[index]?
         if shown_view && @row_patcher && @list_of_spare_rows.size < SPARE_ROW_LIMIT
-          @list_of_spare_rows << {shown_view, previous}
+          @list_of_spare_rows << {shown_view, previous, Time.instant}
         else
           UI::MainQueue.post { previous.teardown! }
         end
+      end
+
+      private def has_a_rested_spare_row? : Bool
+        spare = @list_of_spare_rows.first?
+        return false unless spare
+        (Time.instant - spare[2]).total_milliseconds >= SPARE_REST_MS
       end
 
       # A spare row's view patched to show *row_view*, or nil when there is
@@ -433,9 +445,12 @@
       private def reuse_spare_row(row_view : View) : NativeView?
         patcher = @row_patcher
         return nil unless patcher
-        spare = @list_of_spare_rows.pop?
+        spare = @list_of_spare_rows.first?
         return nil unless spare
-        shown_view, native = spare
+        shown_view, native, taken_out_at = spare
+        # The oldest spare first, and only once it has rested.
+        return nil if (Time.instant - taken_out_at).total_milliseconds < SPARE_REST_MS
+        @list_of_spare_rows.shift
         patcher.call(shown_view, native, row_view)
       end
 
