@@ -340,6 +340,57 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal [1, 0], [summary["stall_count"], summary["process_pause_count"]]
   end
 
+  # Three taps; the second (posted at 1300 ms) lands in an 80 ms process
+  # pause: its pass runs 1301 to 1381 ms with no display-link tick, the
+  # mouse-down is dispatched at 1382 and the pressed look shows at 1385
+  # (85 ms after the post).
+  def rows_with_a_tap_in_a_pause
+    rows = build_rows(3).reject { |_kind, time, _| time >= 1_300 * MS && time < 1_600 * MS }
+    base = 1_300 * MS
+    rows += (0..18).map { |tick| [ANALYSIS::VSYNC, base + tick * 16 * MS, 0] }.reject { |_kind, time, _| time > base + 1 * MS && time < base + 81 * MS }
+    rows + [[ANALYSIS::VSYNC, base + 82 * MS, 0],
+            [ANALYSIS::MOUSE_DOWN_POSTED, base, 0], [ANALYSIS::ITER_START, base + 1 * MS, 0], [ANALYSIS::ITER_END, base + 81 * MS, 0],
+            [ANALYSIS::MOUSE_DOWN_DISPATCHED, base + 82 * MS, 0], [ANALYSIS::ITER_START, base + 82 * MS, 0], [ANALYSIS::ITER_END, base + 83 * MS, 0],
+            [ANALYSIS::PRESS_PIXELS, base + 85 * MS, 0],
+            [ANALYSIS::MOUSE_UP_POSTED, base + 100 * MS, 0], [ANALYSIS::MOUSE_UP_DISPATCHED, base + 102 * MS, 0],
+            [ANALYSIS::ACTION_START, base + 103 * MS, 1], [ANALYSIS::ACTION_END, base + 104 * MS, 2]]
+  end
+
+  def test_a_tap_whose_press_falls_in_a_process_pause_leaves_the_press_gates
+    summary = analyze(rows_with_a_tap_in_a_pause)
+    assert_equal 3, summary["taps"]
+    assert_equal 1, summary["process_pause_count"]
+    assert_equal 1, summary["taps_in_process_pause"]
+    assert_equal 100.0, summary["pressed_within_16ms_percent"]
+    assert_equal 5.0, summary["pressed_p95_ms"]
+    assert_equal 3.0, summary["pressed_from_dispatch_p95_ms"]
+    assert_equal 2.0, summary["input_queue_p50_ms"]
+    assert_equal 2.0, summary["input_queue_mean_ms"]
+    assert_equal [5.0, 5.0], summary["gate_samples"]["pressed_p95_ms"]
+    assert_equal 0, summary["pressed_missing_taps"]
+  end
+
+  def test_a_process_pause_outside_every_press_window_leaves_the_taps_in
+    # The same 80 ms pause, between the first tap's mouse-up and the second
+    # click: no press waited on it.
+    pause = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0]]
+    rows = build_rows(2, extra_rows: pause).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_150 * MS && time < 1_230 * MS }
+    summary = analyze(rows + [[ANALYSIS::VSYNC, 1_232 * MS, 0]])
+    assert_equal 1, summary["process_pause_count"]
+    assert_equal 0, summary["taps_in_process_pause"]
+    assert_equal 2, summary["gate_samples"]["pressed_p95_ms"].size
+  end
+
+  def test_a_slow_press_with_no_pause_still_fails_the_press_gate
+    # The same late press with the display link ticking through the 80 ms
+    # pass: a main-thread stall, so the tap stays in the press gates.
+    rows = rows_with_a_tap_in_a_pause + (1..4).map { |tick| [ANALYSIS::VSYNC, 1_300 * MS + tick * 16 * MS, 0] }
+    summary = analyze(rows)
+    assert_equal 0, summary["taps_in_process_pause"]
+    assert_equal 1, summary["stall_count"]
+    assert_equal 66.7, summary["pressed_within_16ms_percent"]
+  end
+
   def test_a_pause_needs_more_than_two_frames_without_a_tick
     # Ticks stop for 32 ms (two frames) inside a 32 ms pass: a stall.
     pass = [[ANALYSIS::ITER_START, 1_120 * MS, 0], [ANALYSIS::ITER_END, 1_152 * MS, 0]]
@@ -423,7 +474,7 @@ class TapLatencyGateTest < Minitest::Test
   def summary(overrides = {})
     { "taps" => 10, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
       "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
-      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
+      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "taps_in_process_pause" => 0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
   end
 
   def row(known_failures = [])
@@ -439,6 +490,12 @@ class TapLatencyGateTest < Minitest::Test
 
   def test_a_clean_row_passes
     assert_equal ["PASS"], statuses(lane(BASELINE), summary).values.uniq
+  end
+
+  def test_one_tap_in_a_process_pause_passes_and_two_fail
+    status = ->(count) { statuses(lane(BASELINE), summary("taps_in_process_pause" => count))["taps_in_process_pause"] }
+    assert_equal "PASS", status.(1)
+    assert_equal "FAIL", status.(2)
   end
 
   def test_one_process_pause_passes_and_two_fail
@@ -607,7 +664,7 @@ class TapLatencyPardonTest < Minitest::Test
   def summary(overrides = {})
     { "taps" => 100, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
       "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
-      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "collection_pause_p95_ms" => 0.0,
+      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "taps_in_process_pause" => 0, "collection_pause_p95_ms" => 0.0,
       "gate_samples" => { "stall_p95_ms" => [] } }.merge(overrides)
   end
 
@@ -641,6 +698,14 @@ class TapLatencyPardonTest < Minitest::Test
     statuses, lane = judge(summary("process_pause_count" => 3), summary("process_pause_count" => 0))
     assert_equal "FAIL", statuses["process_pause_count"]
     assert_nil lane.reruns
+  end
+
+  def test_a_second_tap_in_a_process_pause_is_re_run_and_pardoned_when_it_does_not_repeat
+    statuses, lane = judge(summary("taps_in_process_pause" => 2), summary("taps_in_process_pause" => 0))
+    assert_equal "PARDONED", statuses["taps_in_process_pause"]
+    assert_equal ["r"], lane.reruns
+    statuses, = judge(summary("taps_in_process_pause" => 3), summary("taps_in_process_pause" => 0))
+    assert_equal "FAIL", statuses["taps_in_process_pause"]
   end
 
   def test_one_stall_that_repeats_fails

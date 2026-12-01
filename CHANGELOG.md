@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The tap-latency lane leaves a tap that lands in a process pause out of
+  the press gates.** A tap whose press window (click post to pressed look)
+  overlaps a process pause is marked `in_process_pause` and left out of
+  `pressed_within_16ms_percent`, `pressed_p95_ms`,
+  `pressed_from_dispatch_p95_ms`, `input_queue_p50_ms` and
+  `input_queue_mean_ms`; the new `taps_in_process_pause` counts such taps,
+  at most 1 per row, re-run as one event like the pauses.
+  `pressed_missing_taps` still counts every tap.
+
 - **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
   and loop effects click through their loop.** A settle row whose main run
   loop still turns after the 1.5 s cap now fails, instead of posting the

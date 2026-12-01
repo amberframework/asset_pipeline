@@ -298,7 +298,13 @@ class TapLatencyAnalysis
       error_mark = work && times(ERROR_MARK).find { |time| time >= work[1] && (downs_posted[index + 1].nil? || time < downs_posted[index + 1]) }
       on_glass = ->(time) { time && first_after(VSYNC, time) }
       error_glass, revert_first_glass, revert_last_glass = [error_mark, revert_first, revert_last].map(&on_glass)
+      # The press window, from the click post to the pressed look (or to the
+      # mouse-up's dispatch when no pressed look showed): a tap whose window
+      # overlaps a process pause waited out the Mac, not the app.
+      press_end = press_pixels || up_dispatched
+      in_pause = list_of_process_pauses.any? { |pause| pause["start_ns"] < press_end && pause["finish_ns"] > down_posted }
       tap.merge(
+        "in_process_pause" => in_pause,
         "error_visible_after_work_ms" => error_glass && ms(error_glass - work[1]),
         "revert_visible_after_work_ms" => revert_first_glass && ms(revert_first_glass - work[1]),
         "revert_settled_after_work_ms" => revert_last_glass && ms(revert_last_glass - work[1]),
@@ -450,8 +456,12 @@ class TapLatencyAnalysis
     stalls = list_of_stalls
     frame_ms, dropped = dropped_frames
     pick = ->(key) { taps.map { |tap| tap[key] } }
+    # The press gates (pressed look and input queue) leave out a tap whose
+    # press window overlaps a process pause; taps_in_process_pause counts them.
+    press_taps = taps.reject { |tap| tap["in_process_pause"] }
+    press_pick = ->(key) { press_taps.map { |tap| tap[key] } }
     p95 = ->(values) { self.class.stat(values).fetch("p95", 0.0) }
-    within_budget = ->(key) { taps.count { |tap| (tap[key] || Float::INFINITY) <= FRAME_BUDGET_MS } }
+    within_budget = ->(key) { press_taps.count { |tap| (tap[key] || Float::INFINITY) <= FRAME_BUDGET_MS } }
     # The contract: the pressed look is committed (the target button's pixels
     # changed at the end of a main-thread pass) within 16 ms of the click being
     # posted. A tap whose pressed look never appeared fails it.
@@ -467,27 +477,28 @@ class TapLatencyAnalysis
       "clicks_that_started_work" => taps.map { |tap| tap["tap"] },
       # The display's refresh interval, measured from the display link.
       "refresh_interval_ms" => frame_ms,
-      "input_queue_ms" => self.class.stat(pick.("input_queue_ms")),
-      "input_queue_p50_ms" => self.class.stat(pick.("input_queue_ms")).fetch("p50", 0.0),
+      "input_queue_ms" => self.class.stat(press_pick.("input_queue_ms")),
+      "input_queue_p50_ms" => self.class.stat(press_pick.("input_queue_ms")).fetch("p50", 0.0),
       # The mean moves with main-thread work that holds a click for part of
       # each frame, which the p50 can miss.
-      "input_queue_mean_ms" => self.class.mean(pick.("input_queue_ms")),
+      "input_queue_mean_ms" => self.class.mean(press_pick.("input_queue_ms")),
       # Recorded, not gated: how long each cycle waited for the main run loop
       # to settle before its first event, and the cycles that never settled.
       "settle_wait_ms" => self.class.stat(list_of_taps.map { |tap| tap["settle_wait_ms"] }),
       "unsettled_cycles" => list_of_taps.count { |tap| tap["settled"] == false },
-      "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
-      "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
-      "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),
-      "press_pixels_glass_from_post_ms" => self.class.stat(pick.("press_pixels_glass_from_post_ms")),
+      "press_commit_from_dispatch_ms" => self.class.stat(press_pick.("press_commit_from_dispatch_ms")),
+      "press_pixels_from_dispatch_ms" => self.class.stat(press_pick.("press_pixels_from_dispatch_ms")),
+      "press_pixels_from_post_ms" => self.class.stat(press_pick.("press_pixels_from_post_ms")),
+      "press_pixels_glass_from_post_ms" => self.class.stat(press_pick.("press_pixels_glass_from_post_ms")),
       "pressed_within_16ms_taps" => pressed_within,
-      "pressed_within_16ms_percent" => taps.empty? ? 0.0 : (100.0 * pressed_within / taps.size).round(1),
+      "pressed_within_16ms_percent" => press_taps.empty? ? 0.0 : (100.0 * pressed_within / press_taps.size).round(1),
+      "taps_in_process_pause" => taps.size - press_taps.size,
       "pressed_on_glass_within_16ms_taps" => within_budget.("press_pixels_glass_from_post_ms"),
       "pressed_missing_taps" => taps.count { |tap| tap["press_pixels_from_post_ms"].nil? },
       # p95 over the presses that showed; a press that never showed is counted
       # by pressed_missing_taps instead.
-      "pressed_p95_ms" => p95.(pick.("press_pixels_from_post_ms")),
-      "pressed_from_dispatch_p95_ms" => p95.(pick.("press_pixels_from_dispatch_ms")),
+      "pressed_p95_ms" => p95.(press_pick.("press_pixels_from_post_ms")),
+      "pressed_from_dispatch_p95_ms" => p95.(press_pick.("press_pixels_from_dispatch_ms")),
       "action_start_after_up_ms" => self.class.stat(pick.("action_start_after_up_ms")),
       "action_start_p95_ms" => p95.(pick.("action_start_after_up_ms")),
       "action_start_from_dispatch_p95_ms" => p95.(pick.("action_start_after_up_dispatch_ms")),
@@ -572,12 +583,12 @@ class TapLatencyAnalysis
       # miss one event explains (the gate holds without that event) from a
       # slower row.
       "gate_samples" => {
-        "pressed_p95_ms" => pick.("press_pixels_from_post_ms").compact,
-        "pressed_from_dispatch_p95_ms" => pick.("press_pixels_from_dispatch_ms").compact,
+        "pressed_p95_ms" => press_pick.("press_pixels_from_post_ms").compact,
+        "pressed_from_dispatch_p95_ms" => press_pick.("press_pixels_from_dispatch_ms").compact,
         "action_start_p95_ms" => pick.("action_start_after_up_ms").compact,
         "action_start_from_dispatch_p95_ms" => pick.("action_start_after_up_dispatch_ms").compact,
-        "input_queue_p50_ms" => pick.("input_queue_ms").compact,
-        "input_queue_mean_ms" => pick.("input_queue_ms").compact,
+        "input_queue_p50_ms" => press_pick.("input_queue_ms").compact,
+        "input_queue_mean_ms" => press_pick.("input_queue_ms").compact,
         "apply_p95_ms" => tap_renders.map { |start, finish| ms(finish - start) },
         "view_on_glass_p95_ms" => pick.("view_on_glass_after_up_ms").compact,
         "stall_p95_ms" => stalls.map { |stall| stall["ms"] },
