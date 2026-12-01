@@ -103,6 +103,149 @@ final class ToastStackSlotTests: XCTestCase {
         XCTAssertEqual(stack.customSpacing(after: neighbors[1]), 20)
     }
 
+    // MARK: Two toasts in one stack (review f3b3da33, MAJOR 1)
+
+    /// Where two toasts sit among the two labels.
+    private enum Pair: String { case trailing, middle, middleAndTrailing }
+
+    /// Adds two toasts at `pair`, with `insertArrangedSubview` for a middle
+    /// slot and `addArrangedSubview` for a trailing one.
+    private func arrange(_ toasts: [NSView], in stack: NSStackView, as pair: Pair) {
+        switch pair {
+        case .trailing:
+            toasts.forEach(stack.addArrangedSubview)
+        case .middle:
+            stack.insertArrangedSubview(toasts[0], at: 1)
+            stack.insertArrangedSubview(toasts[1], at: 2)
+        case .middleAndTrailing:
+            stack.insertArrangedSubview(toasts[0], at: 1)
+            stack.addArrangedSubview(toasts[1])
+        }
+    }
+
+    /// The custom spacing after every arranged view.
+    private func spacings(_ stack: NSStackView) -> [CGFloat] {
+        stack.arrangedSubviews.map { stack.customSpacing(after: $0) }
+    }
+
+    private func describe(_ values: [CGFloat]) -> [String] {
+        values.map { $0 == NSStackView.useDefaultSpacing ? "default" : "\($0)" }
+    }
+
+    private func checkTwoParkedToastsGiveTheirSlotsBack(
+        _ orientation: NSUserInterfaceLayoutOrientation, _ pair: Pair, parkOrder: [Int], unparkOrder: [Int],
+        hostSpacingAfterBelow: CGFloat? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let (stack, neighbors) = makeStack(orientation)
+        if let hostSpacingAfterBelow { stack.setCustomSpacing(hostSpacingAfterBelow, after: neighbors[1]) }
+        let before = layOut(stack, neighbors)
+
+        let toasts = [makePresentedToast(), makePresentedToast()]
+        arrange(toasts, in: stack, as: pair)
+        let hostSpacings = spacings(stack)
+        let presented = layOut(stack, neighbors)
+        XCTAssertNotEqual(presented, before, "the presented toasts take their slots", file: file, line: line)
+
+        parkOrder.forEach { toasts[$0].park() }
+        let parked = layOut(stack, neighbors)
+        let name = "\(orientation == .vertical ? "vertical" : "horizontal") \(pair.rawValue) park \(parkOrder)"
+            + " unpark \(unparkOrder)"
+        print("ToastStackSlot two \(name): before size \(before.stackSize) frames \(before.neighborFrames)",
+              "| parked size \(parked.stackSize) frames \(parked.neighborFrames)")
+        XCTAssertEqual(parked, before, "the parked toasts leave no gap (\(name))", file: file, line: line)
+
+        unparkOrder.forEach { toasts[$0].unpark() }
+        let unparked = spacings(stack)
+        print("ToastStackSlot two \(name): host spacings \(describe(hostSpacings))",
+              "after unpark \(describe(unparked))")
+        XCTAssertEqual(unparked, hostSpacings, "every spacing is the host's again (\(name))", file: file, line: line)
+        XCTAssertEqual(layOut(stack, neighbors), presented, "unparking restores both slots (\(name))",
+                       file: file, line: line)
+    }
+
+    private func checkEveryOrder(_ pair: Pair, file: StaticString = #filePath, line: UInt = #line) {
+        for orientation in [NSUserInterfaceLayoutOrientation.vertical, .horizontal] {
+            for parkOrder in [[0, 1], [1, 0]] {
+                for unparkOrder in [[0, 1], [1, 0]] {
+                    checkTwoParkedToastsGiveTheirSlotsBack(orientation, pair, parkOrder: parkOrder,
+                                                           unparkOrder: unparkOrder, file: file, line: line)
+                }
+            }
+        }
+    }
+
+    func testTwoTrailingToasts() { checkEveryOrder(.trailing) }
+    func testTwoMiddleToasts() { checkEveryOrder(.middle) }
+    func testOneMiddleAndOneTrailingToast() { checkEveryOrder(.middleAndTrailing) }
+
+    /// A host's custom spacing after the last label comes back once both
+    /// trailing toasts unpark, in either order.
+    func testTwoTrailingToastsRestoreAHostsCustomSpacing() {
+        for parkOrder in [[0, 1], [1, 0]] {
+            for unparkOrder in [[0, 1], [1, 0]] {
+                checkTwoParkedToastsGiveTheirSlotsBack(.vertical, .trailing, parkOrder: parkOrder,
+                                                       unparkOrder: unparkOrder, hostSpacingAfterBelow: 20)
+            }
+        }
+    }
+
+    /// One toast comes back and leaves again while the other stays parked:
+    /// the stack is still as it was before both came in.
+    func testToastParksAgainWhileTheOtherStaysParked() {
+        let (stack, neighbors) = makeStack(.vertical)
+        let before = layOut(stack, neighbors)
+        let toasts = [makePresentedToast(), makePresentedToast()]
+        arrange(toasts, in: stack, as: .trailing)
+        let hostSpacings = spacings(stack)
+        toasts[0].park()
+        toasts[1].park()
+        toasts[0].unpark()
+        XCTAssertEqual(stack.customSpacing(after: toasts[0]), 0, "the live toast is last before a parked one")
+        toasts[0].park()
+        XCTAssertEqual(layOut(stack, neighbors), before)
+        toasts[1].unpark()
+        toasts[0].unpark()
+        XCTAssertEqual(spacings(stack), hostSpacings)
+    }
+
+    // MARK: The renderer's size pins (review f3b3da33, MINOR 3)
+
+    /// A Snackbar with `maximum_width` 400 carries the renderer's width pin
+    /// (`objc_constrain_width`, an equality at 999). Parked, it gives back
+    /// the stack's fitting width; unparked, it has its pin again.
+    func testParkedToastWithAWidthPinGivesBackTheStacksWidth() {
+        checkPinnedToast(.vertical) { $0.widthAnchor.constraint(equalToConstant: 400) }
+    }
+
+    /// The same across a horizontal stack, with `minimum_height` 120
+    /// (`objc_constrain_height`).
+    func testParkedToastWithAHeightPinGivesBackTheStacksHeight() {
+        checkPinnedToast(.horizontal) { $0.heightAnchor.constraint(equalToConstant: 120) }
+    }
+
+    private func checkPinnedToast(_ orientation: NSUserInterfaceLayoutOrientation,
+                                  file: StaticString = #filePath, line: UInt = #line,
+                                  pin makePin: (NSView) -> NSLayoutConstraint) {
+        let (stack, neighbors) = makeStack(orientation)
+        let before = layOut(stack, neighbors)
+        let toast = makePresentedToast()
+        let pin = makePin(toast)
+        pin.priority = NSLayoutConstraint.Priority(999)
+        pin.isActive = true
+        arrange(toast, in: stack, at: .last)
+        let presented = layOut(stack, neighbors)
+        toast.park()
+        let parked = layOut(stack, neighbors)
+        print("ToastStackSlot pinned \(orientation == .vertical ? "vertical" : "horizontal"):",
+              "before size \(before.stackSize) presented size \(presented.stackSize)",
+              "parked size \(parked.stackSize) toast \(toast.frame)")
+        XCTAssertEqual(parked, before, "the parked toast's pin no longer sizes the stack", file: file, line: line)
+        XCTAssertFalse(stack.hasAmbiguousLayout, file: file, line: line)
+        toast.unpark()
+        XCTAssertTrue(pin.isActive, "unparking gives the pin back", file: file, line: line)
+        XCTAssertEqual(layOut(stack, neighbors), presented, file: file, line: line)
+    }
+
     /// The AppKit fact behind the fix: a stack keeps its spacing on both
     /// sides of a zero-height arranged view, so the gap between its
     /// neighbors doubles; with the spacing after it set to 0 the gap matches
