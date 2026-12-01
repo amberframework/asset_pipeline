@@ -206,6 +206,17 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
     refute host_poster.send(:carry_legacy_status, "a" * 40, [])
   end
 
+  def test_a_long_description_keeps_its_host_and_its_note
+    host_poster = poster("--host", "m4-mini-02")
+    posted = []
+    host_poster.define_singleton_method(:github_post) { |_path, body| posted << body }
+    host_poster.send(:post_status, "a" * 40, "failure", "tap-latency lane: FAIL (" + "x" * 200 + ")", CheckTapLatencyForOpenBranches::GATE_FILES_NOTE)
+    description = posted.first["description"]
+    assert_equal 140, description.size
+    assert description.start_with?("m4-mini-02: tap-latency lane: FAIL")
+    assert description.end_with?(CheckTapLatencyForOpenBranches::GATE_FILES_NOTE)
+  end
+
   def test_a_pending_status_outlasts_a_pooled_lane
     assert_operator CheckTapLatencyForOpenBranches::STALE_PENDING_SECONDS, :>, CheckTapLatencyForOpenBranches::POOLED_LANE_DEADLINE_SECONDS
   end

@@ -344,7 +344,9 @@ under `build/latency-macos/runs/<stamp>/`.
   is refused per host, within that host's last ten runs. Each host names
   itself in the first line of `~/build/tap-latency-ci/host_label` (no file
   means m4-mini-01). A new host's baseline must be on main before its poster
-  starts; until then it leaves every commit to m4-mini-01.
+  starts. Until then it runs no lane on a commit without its own copy of
+  that file (m4-mini-01 takes those); it still posts the statuses that need
+  no lane (native UI unchanged, no lane at the commit, a carried result).
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos

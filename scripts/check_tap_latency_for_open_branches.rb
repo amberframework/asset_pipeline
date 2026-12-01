@@ -322,6 +322,8 @@ class CheckTapLatencyForOpenBranches
   HOST_LABEL_PATTERN = /\A[a-z0-9][a-z0-9-]{0,31}\z/
   CLAIM_TEXT = "claimed; starting the lane"
   CLAIM_SETTLE_SECONDS = 20
+  # Kept at the end of a cut description.
+  GATE_FILES_NOTE = " (this branch edits its own gate files)"
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
   # Files a sandboxed child must not be able to read (the pass refuses to run
   # when it can), relative to the home directory.
@@ -1009,10 +1011,12 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
-  # Every description starts with the host that posted it.
-  def post_status(sha, state, description)
+  # Every description starts with the host that posted it. GitHub keeps 140
+  # characters; the description is cut so a note at its end survives.
+  def post_status(sha, state, description, note = "")
+    room = 140 - "#{@host_label}: ".size - note.size
     github_post("repos/#{@repo}/statuses/#{sha}", "state" => state, "context" => @context,
-                "description" => "#{@host_label}: #{description}"[0, 140])
+                "description" => "#{@host_label}: #{description[0, room]}#{note}")
   end
 
   def host_baseline_path
@@ -1085,8 +1089,9 @@ class CheckTapLatencyForOpenBranches
       LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
     end
     state, verdict = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s, edits_its_gates: !gate_files.empty?)
-    verdict = "#{verdict} (this branch edits its own gate files)" unless gate_files.empty?
-    post_status(sha, state, verdict)
+    note = gate_files.empty? ? "" : GATE_FILES_NOTE
+    post_status(sha, state, verdict, note)
+    verdict = "#{verdict}#{note}"
     comment_tables(candidate[:pull_number], sha, verdict, tables, gate_files) if candidate[:pull_number]
     log("#{sha}: #{verdict}")
   rescue StandardError => error
@@ -1254,10 +1259,10 @@ class CheckTapLatencyForOpenBranches
     end
     # The poster's own line, after the lane's output: whether this run was quiet.
     File.write(log_path, output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n")
-    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see #{log_path}", "", output] if status.nil?
+    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see logs/#{sha}.lane.log", "", output] if status.nil?
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
     tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join
-    return ["error", "the lane did not finish; see #{log_path}", tables, output] if verdict.empty?
+    return ["error", "the lane did not finish; see logs/#{sha}.lane.log", tables, output] if verdict.empty?
     state = if status.success? && verdict.start_with?("tap-latency lane: PASS") then "success"
             elsif verdict.start_with?("tap-latency lane: FAIL") then "failure"
             else "error"
