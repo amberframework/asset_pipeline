@@ -47,11 +47,14 @@ gates:
   # 0.05 covers the browser's timestamp clamping).
   - metric: transition_duration_error_frames
     max: 1.05
-  # No long frames while controls move; main-thread work per frame stays
-  # inside a quarter of a 60 Hz frame at p95 (the effect gate, 4 ms).
+  # No long frames while controls move; main-thread work per refresh
+  # interval stays at most 4 ms at p95 (the effect gate). No stretch of
+  # main-thread work (tasks less than 1 ms apart) runs longer than one
+  # refresh interval of the display under test, measured from
+  # requestAnimationFrame (refresh_interval_ms).
   - metric: long_animation_frames
     max: 0
-  - metric: main_thread.frames_over_16ms
+  - metric: main_thread.frames_over_refresh
     max: 0
   - metric: main_thread.max_ms
     max: 16

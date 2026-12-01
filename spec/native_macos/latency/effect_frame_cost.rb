@@ -1,14 +1,17 @@
 # The per-frame cost check for effect rows (BUILD_PLAN section 2.5): from each
-# effect row's rows.txt, the main thread's busy time in every display frame
-# of the tap window, compared with the row it is built on (its baseline_row),
-# measured in the same lane run. An effect row passes when it adds at most
-# 4 ms at p95 and no frame over 16 ms of main-thread work beyond the ones its
-# reference row has (none, for the press row).
+# effect row's rows.txt, the main thread's busy time in every refresh
+# interval of the tap window, compared with the row it is built on (its
+# baseline_row), measured in the same lane run. The refresh interval is the
+# display's own, measured from the probe's display link (frame_gate.rb). An
+# effect row passes when it adds at most 4 ms at p95 and has no stretch of
+# main-thread work longer than one measured refresh interval beyond the ones
+# its reference row has (none, for the press row).
 # run_tap_latency_lane.rb adds these as gates.
 #
 # Adapted from the C4 wave's busy-indicator check (asset_pipeline#57), with
 # the reference row taken from each effect row instead of always `press`.
 require "json"
+require_relative "frame_gate"
 
 module EffectFrameCost
   ITER_START = 1
@@ -19,7 +22,6 @@ module EffectFrameCost
   LEAD_NS = 100_000_000
   TAIL_NS = 300_000_000
   ADDED_P95_LIMIT_MS = 4.0
-  FRAME_LIMIT_MS = 16.0
 
   module_function
 
@@ -28,8 +30,10 @@ module EffectFrameCost
     sorted[((sorted.size - 1) * fraction).round]
   end
 
-  # Main-thread busy milliseconds in each display frame of the tap window, or
-  # nil when the row left no tap window.
+  # Main-thread busy milliseconds in each refresh interval of the tap window
+  # (tick to tick of the display link), the measured interval, and the
+  # stretches of main-thread work in the window longer than it; nil when the
+  # row left no tap window or no display ticks.
   def frame_costs(row_dir)
     path = File.join(row_dir, "rows.txt")
     return nil unless File.exist?(path)
@@ -37,6 +41,7 @@ module EffectFrameCost
     times = Hash.new { |hash, kind| hash[kind] = [] }
     rows.select { |_kind, time, _value| time > 0 }.sort_by { |row| row[1] }.each { |kind, time, _value| times[kind] << time }
     return nil if times[MOUSE_DOWN_POSTED].empty? || times[MOUSE_UP_DISPATCHED].empty?
+    interval_ns = FrameGate.refresh_interval_ns(times[VSYNC]) or return nil
     passes = []
     ends = times[ITER_END]
     end_index = 0
@@ -52,13 +57,18 @@ module EffectFrameCost
     busy = ticks.each_cons(2).map do |frame_start, frame_end|
       passes.sum { |pass_start, pass_end| [[pass_end, frame_end].min - [pass_start, frame_start].max, 0].max } / 1_000_000.0
     end.sort
+    stretches = FrameGate.stretches(passes).select { |start, finish| finish >= window_start && start <= window_end }
+    lengths_ms = stretches.map { |start, finish| (finish - start) / 1_000_000.0 }
     { "frames" => busy.size, "p50_ms" => percentile(busy, 0.5).round(3), "p95_ms" => percentile(busy, 0.95).round(3),
-      "max_ms" => (busy.last || 0.0).round(3), "frames_over_16ms" => busy.count { |ms| ms > FRAME_LIMIT_MS } }
+      "max_ms" => (busy.last || 0.0).round(3), "refresh_interval_ms" => (interval_ns / 1_000_000.0).round(3),
+      "frames_over_refresh" => stretches.count { |start, finish| finish - start > interval_ns },
+      "longest_work_ms" => (lengths_ms.max || 0.0).round(3) }
   end
 
   # Gate results, in run_tap_latency_lane.rb's shape, for each effect row:
   # *effect_rows* maps an effect row's name to its reference row's name,
-  # and *run_rows* names the rows this run measured under *out_dir*.
+  # and *run_rows* names the rows this run measured under *out_dir*. Each
+  # result carries the row's measured refresh interval.
   def gate_results(out_dir, effect_rows, run_rows)
     effect_rows.flat_map do |name, reference_name|
       # Only a reference row from this same run counts, never a folder left
@@ -66,18 +76,22 @@ module EffectFrameCost
       reference = run_rows.include?(reference_name) ? frame_costs(File.join(out_dir, reference_name)) : nil
       cost = frame_costs(File.join(out_dir, name))
       if reference.nil? || cost.nil?
-        missing = reference.nil? ? "the run has no #{reference_name} row to compare with" : "the row left no tap window in rows.txt"
+        missing = reference.nil? ? "the run has no #{reference_name} row to compare with" : "the row left no tap window or display ticks in rows.txt"
         next [{ row: name, gate: "effect_added_p95_ms", limit: ADDED_P95_LIMIT_MS, measured: nil, status: "FAIL", reason: missing }]
       end
+      interval = cost["refresh_interval_ms"]
       added = (cost["p95_ms"] - reference["p95_ms"]).round(3)
-      [{ row: name, gate: "effect_added_p95_ms", limit: ADDED_P95_LIMIT_MS, measured: added,
+      [{ row: name, gate: "effect_added_p95_ms", limit: ADDED_P95_LIMIT_MS, measured: added, refresh_interval_ms: interval,
          status: added <= ADDED_P95_LIMIT_MS ? "PASS" : "FAIL",
-         reason: "main-thread time per frame at p95 is #{cost["p95_ms"]} ms against #{reference["p95_ms"]} ms in #{reference_name}" },
-       # No frame over 16 ms beyond the ones the reference row already has
-       # (0 for press; a patch row carries its known AppKit display passes).
-       { row: name, gate: "effect_frames_over_16ms", limit: reference["frames_over_16ms"], measured: cost["frames_over_16ms"],
-         status: cost["frames_over_16ms"] <= reference["frames_over_16ms"] ? "PASS" : "FAIL",
-         reason: "#{cost["frames_over_16ms"]} frames carried more than #{FRAME_LIMIT_MS} ms of main-thread work (largest #{cost["max_ms"]} ms; #{reference["frames_over_16ms"]} in #{reference_name})" }]
+         reason: "main-thread time per #{interval} ms refresh interval at p95 is #{cost["p95_ms"]} ms against #{reference["p95_ms"]} ms in #{reference_name}" },
+       # No stretch of work longer than one refresh interval beyond the ones
+       # the reference row already has (0 for press; a patch row carries its
+       # known AppKit display passes).
+       { row: name, gate: "effect_frames_over_refresh", limit: reference["frames_over_refresh"], measured: cost["frames_over_refresh"],
+         refresh_interval_ms: interval,
+         status: cost["frames_over_refresh"] <= reference["frames_over_refresh"] ? "PASS" : "FAIL",
+         reason: "#{cost["frames_over_refresh"]} stretches of main-thread work ran longer than one measured refresh interval (#{interval} ms; " \
+                 "longest #{cost["longest_work_ms"]} ms; #{reference["frames_over_refresh"]} in #{reference_name})" }]
     end
   end
 end

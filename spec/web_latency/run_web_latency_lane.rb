@@ -154,6 +154,8 @@ class RunWebLatencyLane
 
     width = rows.map { |row| row[0].size }.max
     puts "[web-latency] Chrome for Testing #{version} · #{@out_dir}"
+    # The deadline of the dropped-frame rule, measured on the page.
+    puts "[web-latency] refresh interval of the display under test: #{result["refresh_interval_ms"]} ms (requestAnimationFrame median)"
     rows.each do |name, shown, bound, passed|
       puts format("  %-#{width}s  %-44s  %-14s  %s", name, shown, bound, passed ? "pass" : "GATE CROSSED")
     end

@@ -293,6 +293,19 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 1, analyze(build_rows(1, extra_rows: pass))["dropped_frames"]
   end
 
+  def test_a_frame_is_dropped_only_by_work_longer_than_the_measured_refresh
+    # Ticks every 16 ms: the measured interval is 16 ms. A 15.5 ms pass makes
+    # its refresh even across a tick; 16.5 ms of work in two passes 0.5 ms
+    # apart is one stretch longer than the interval.
+    within = [[ANALYSIS::ITER_START, 1_030 * MS, 0], [ANALYSIS::ITER_END, 1_030 * MS + 15_500_000, 0]]
+    merged = [[ANALYSIS::ITER_START, 1_030 * MS, 0], [ANALYSIS::ITER_END, 1_038 * MS, 0],
+              [ANALYSIS::ITER_START, 1_038 * MS + 500_000, 0], [ANALYSIS::ITER_END, 1_046 * MS + 500_000, 0]]
+    summary = analyze(build_rows(1, extra_rows: within))
+    assert_equal 16.0, summary["refresh_interval_ms"]
+    assert_equal 0, summary["dropped_frames"]
+    assert_equal 1, analyze(build_rows(1, extra_rows: merged))["dropped_frames"]
+  end
+
   def test_a_half_written_row_is_ignored
     summary = analyze(build_rows(4, extra_rows: [[ANALYSIS::GC_START, 0, 0], [ANALYSIS::GC_END, 1_500 * MS, 0]]))
     assert_equal 0, summary["gc_collections"]

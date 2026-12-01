@@ -123,9 +123,10 @@ class EffectRowsTest < Minitest::Test
     assert_equal "rerender", lane.send(:baseline_row_name, "rerender")
   end
 
-  # rows.txt for 30 taps every 300 ms, a display tick every 16 ms, and in
-  # each frame one main-thread pass of *busy_ms*.
-  def write_row(out_dir, name, busy_ms)
+  # rows.txt for 30 taps every 300 ms, a display tick every *tick_ms*, and in
+  # each frame one main-thread pass of *busy_ms* (none when nil), plus *extra_passes*
+  # ([start_ms, finish_ms] after the first tap).
+  def write_row(out_dir, name, busy_ms, tick_ms: 16.0, extra_passes: [])
     row_dir = File.join(out_dir, name)
     FileUtils.mkdir_p(row_dir)
     lines = []
@@ -135,9 +136,12 @@ class EffectRowsTest < Minitest::Test
       lines << "10 #{at} 0" << "13 #{at + 100 * MS} 0"
     end
     window_end = base + 30 * 300 * MS + 400 * MS
-    (base - 200 * MS).step(window_end, 16 * MS).with_index do |tick, index|
-      lines << "3 #{tick} #{index}" << "1 #{tick + MS} 0" << "2 #{tick + MS + (busy_ms * MS).round} 0"
+    tick_ns = (tick_ms * MS).round
+    (base - 200 * MS).step(window_end, tick_ns).with_index do |tick, index|
+      lines << "3 #{tick} #{index}"
+      lines << "1 #{tick + MS} 0" << "2 #{tick + MS + (busy_ms * MS).round} 0" if busy_ms
     end
+    extra_passes.each { |start_ms, finish_ms| lines << "1 #{base + (start_ms * MS).round} 0" << "2 #{base + (finish_ms * MS).round} 0" }
     File.write(File.join(row_dir, "rows.txt"), lines.join("\n") + "\n")
   end
 
@@ -149,7 +153,7 @@ class EffectRowsTest < Minitest::Test
     Dir.mktmpdir do |out_dir|
       write_row(out_dir, "press", 1.0)
       write_row(out_dir, "effect_18_skeleton", 2.0)
-      assert_equal({ "effect_added_p95_ms" => "PASS", "effect_frames_over_16ms" => "PASS" }, frame_statuses(out_dir, ["press", "effect_18_skeleton"]))
+      assert_equal({ "effect_added_p95_ms" => "PASS", "effect_frames_over_refresh" => "PASS" }, frame_statuses(out_dir, ["press", "effect_18_skeleton"]))
     end
   end
 
@@ -161,11 +165,71 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
-  def test_frames_over_16_ms_beyond_the_base_rows_fail
+  def test_work_longer_than_the_refresh_beyond_the_base_rows_fails
     Dir.mktmpdir do |out_dir|
       write_row(out_dir, "press", 1.0)
       write_row(out_dir, "effect_18_skeleton", 20.0)
-      assert_equal "FAIL", frame_statuses(out_dir, ["press", "effect_18_skeleton"])["effect_frames_over_16ms"]
+      assert_equal "FAIL", frame_statuses(out_dir, ["press", "effect_18_skeleton"])["effect_frames_over_refresh"]
+    end
+  end
+
+  # The refresh interval is the display link's, and a stretch of work fails
+  # only when it is longer than one interval.
+  def frame_results(out_dir)
+    EffectFrameCost.gate_results(out_dir, { "effect_18_skeleton" => "press" }, ["press", "effect_18_skeleton"])
+                   .find { |result| result[:gate] == "effect_frames_over_refresh" }
+  end
+
+  def test_a_16_2_ms_stretch_on_a_60_hz_display_makes_its_refresh
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 66.2]])
+      result = frame_results(out_dir)
+      assert_equal 16.667, result[:refresh_interval_ms]
+      assert_equal 0, result[:measured]
+      assert_equal "PASS", result[:status]
+    end
+  end
+
+  def test_a_stretch_longer_than_the_refresh_fails
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 67.0]])
+      result = frame_results(out_dir)
+      assert_equal 1, result[:measured]
+      assert_equal "FAIL", result[:status]
+    end
+  end
+
+  def test_passes_less_than_1_ms_apart_are_one_stretch
+    assert_equal [[0, 18_500_000]], FrameGate.stretches([[0, 9_000_000], [9_500_000, 18_500_000]])
+    assert_equal 2, FrameGate.stretches([[0, 9_000_000], [11_000_000, 20_000_000]]).size
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 59.0], [59.5, 68.5]])
+      result = frame_results(out_dir)
+      assert_equal 1, result[:measured], "two 9 ms passes 0.5 ms apart are one 18.5 ms stretch"
+      assert_equal "FAIL", result[:status]
+    end
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 59.0], [61.0, 70.0]])
+      assert_equal "PASS", frame_results(out_dir)[:status], "2 ms apart they are two stretches"
+    end
+  end
+
+  def test_a_120_hz_display_sets_an_8_33_ms_interval
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 8.333)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 8.333, extra_passes: [[50.0, 60.0]])
+      result = frame_results(out_dir)
+      assert_equal 8.333, result[:refresh_interval_ms]
+      assert_equal "FAIL", result[:status], "10 ms of work misses a 120 Hz refresh"
+    end
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 60.0]])
+      assert_equal "PASS", frame_results(out_dir)[:status], "the same work makes a 60 Hz refresh"
     end
   end
 

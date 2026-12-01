@@ -13,6 +13,7 @@
 # Library use:  TapLatencyAnalysis.new(out_dir, label).summary
 # Standalone:   /usr/bin/ruby tap_latency_analysis.rb OUT_DIR [label]
 require "json"
+require_relative "frame_gate"
 
 class TapLatencyAnalysis
   # Row kinds, shared with tap_latency_probe_helper.m and tap_latency_probe.cr.
@@ -379,27 +380,25 @@ class TapLatencyAnalysis
     end.compact
   end
 
-  # The display link runs on its own thread, so it ticks every refresh. A
-  # frame is dropped when one main-thread pass covers a whole refresh
-  # interval (tick to tick): the app had no chance to draw for that refresh.
+  # The display link runs on its own thread, so it ticks every refresh; the
+  # median gap between its ticks is the display's refresh interval (nil with
+  # fewer than two ticks). A frame is dropped when a stretch of main-thread
+  # work (passes less than 1 ms apart, frame_gate.rb) runs longer than one
+  # refresh interval: each such stretch counts the refreshes it covers tick to
+  # tick, and at least one.
   def dropped_frames
     ticks = times(VSYNC)
-    gaps = ticks.each_cons(2).map { |earlier_tick, later_tick| later_tick - earlier_tick }
-    frame = gaps.empty? ? 16_666_667 : gaps.sort[gaps.size / 2]
-    passes = list_of_stall_passes
-    dropped = passes.sum do |start, finish|
-      inside = ticks.select { |tick| tick >= start && tick <= finish }
-      [inside.size - 1, 0].max
-    end
-    [ms(frame), dropped]
-  end
-
-  # [start, finish] of every main-thread pass over one frame.
-  def list_of_stall_passes
-    times(ITER_START).map do |start|
+    interval = FrameGate.refresh_interval_ns(ticks)
+    return [nil, 0] unless interval
+    passes = times(ITER_START).map do |start|
       finish = first_after(ITER_END, start)
-      [start, finish] if finish && finish - start > STALL_NS
+      [start, finish] if finish
     end.compact
+    dropped = FrameGate.stretches_over(passes, interval).sum do |start, finish|
+      inside = ticks.count { |tick| tick >= start && tick <= finish }
+      [inside - 1, 1].max
+    end
+    [ms(interval), dropped]
   end
 
   def build_summary
@@ -422,7 +421,8 @@ class TapLatencyAnalysis
       # Click numbers (1-based) whose mouse-up started work; a row that clicks
       # twice per cycle must see only odd numbers here.
       "clicks_that_started_work" => taps.map { |tap| tap["tap"] },
-      "frame_interval_ms" => frame_ms,
+      # The display's refresh interval, measured from the display link.
+      "refresh_interval_ms" => frame_ms,
       "input_queue_ms" => self.class.stat(pick.("input_queue_ms")),
       "input_queue_p50_ms" => self.class.stat(pick.("input_queue_ms")).fetch("p50", 0.0),
       # The mean moves with main-thread work that holds a click for part of
