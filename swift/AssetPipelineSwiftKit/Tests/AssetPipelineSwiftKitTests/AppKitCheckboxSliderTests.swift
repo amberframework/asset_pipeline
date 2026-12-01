@@ -1,0 +1,246 @@
+// AppKitCheckboxSliderTests — `UI::Checkbox` and `UI::Slider` mount as
+// plain AppKit controls on macOS (AppKitLeaves/AppKitCheckboxEntry.swift,
+// AppKitLeaves/AppKitSlider.swift), keep the SwiftUI facade for overrides
+// they cannot draw, and behave as the facades did. None of these tests
+// opens a window.
+
+#if os(macOS)
+import AppKit
+import XCTest
+@testable import AssetPipelineSwiftKit
+
+private func isHosting(_ view: NSView) -> Bool {
+    String(describing: type(of: view)).contains("HostingView")
+}
+
+/// Calls `apsk_make_appkit_checkbox` as Crystal does; returns the view and
+/// the state it wrote (nil for the facade), both owned by the caller.
+private func makeCheckbox(_ label: String, isChecked: Bool, overrides: CheckboxOverrides,
+                          token: UInt64 = 0) -> (NSView, AnyObject?) {
+    var state: UnsafeMutableRawPointer? = nil
+    let pointer = label.withCString {
+        apskMakeAppKitCheckbox($0, isChecked ? 1 : 0, Unmanaged.passUnretained(overrides).toOpaque(), token, &state)
+    }
+    let view = Unmanaged<NSView>.fromOpaque(pointer).takeRetainedValue()
+    return (view, state.map { Unmanaged<AnyObject>.fromOpaque($0).takeRetainedValue() })
+}
+
+/// Calls `apsk_make_appkit_slider` as Crystal does.
+private func makeSlider(value: Double, minimum: Double = 0, maximum: Double = 1,
+                        overrides: SliderOverrides, token: UInt64 = 0) -> (NSView, AnyObject?) {
+    var state: UnsafeMutableRawPointer? = nil
+    let pointer = apskMakeAppKitSlider(value, minimum, maximum, Unmanaged.passUnretained(overrides).toOpaque(), token, &state)
+    let view = Unmanaged<NSView>.fromOpaque(pointer).takeRetainedValue()
+    return (view, state.map { Unmanaged<AnyObject>.fromOpaque($0).takeRetainedValue() })
+}
+
+/// Records what a control sends to Crystal through `CallbackBridge`.
+private final class FiredValues {
+    static var list: [(UInt64, Double)] = []
+    static let record: @convention(c) (UInt64, Double) -> Void = { token, value in list.append((token, value)) }
+}
+
+final class AppKitCheckboxSliderTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        FiredValues.list = []
+        APSKRuntime._installTestTrampoline(FiredValues.record)
+    }
+
+    // MARK: - Checkbox
+
+    func testACheckboxIsTheToggleViewWithAnAppKitCheckbox() throws {
+        let (view, state) = makeCheckbox("Option", isChecked: true, overrides: CheckboxOverrides())
+        let toggle = try XCTUnwrap(view as? APSKAppKitToggleView)
+        XCTAssertFalse(isHosting(view))
+        let box = try XCTUnwrap(toggle.control as? NSButton)
+        XCTAssertFalse(box is NSSwitch)
+        // The box carries its own title after it, as SwiftUI's checkbox did.
+        XCTAssertEqual(box.title, "Option")
+        XCTAssertEqual(box.state, .on)
+        XCTAssertNil(toggle.label)
+        XCTAssertNotNil(state as? APSKAppKitToggleState)
+    }
+
+    func testACheckboxIsReadAsACheckboxByItsTitle() throws {
+        let (view, _) = makeCheckbox("Remember me", isChecked: false, overrides: CheckboxOverrides())
+        let box = try XCTUnwrap((view as? APSKAppKitToggleView)?.control)
+        // The control answers VoiceOver through its cell, as every NSControl does.
+        XCTAssertEqual(box.cell?.accessibilityRole(), .checkBox)
+        XCTAssertEqual(box.accessibilityLabel(), "Remember me")
+    }
+
+    func testACheckboxTakesItsAccessibilityLabelAndIdentifier() throws {
+        let overrides = CheckboxOverrides()
+        overrides.apskAccessibilityLabel = "Remember this Mac"
+        overrides.accessibilityIdentifier = "remember-mac"
+        let (view, _) = makeCheckbox("Remember", isChecked: false, overrides: overrides)
+        let box = try XCTUnwrap((view as? APSKAppKitToggleView)?.control)
+        XCTAssertEqual(box.accessibilityLabel(), "Remember this Mac")
+        XCTAssertEqual(box.accessibilityIdentifier(), "remember-mac")
+    }
+
+    func testAClickedCheckboxSendsItsNewValueOnce() throws {
+        let (view, _) = makeCheckbox("Option", isChecked: false, overrides: CheckboxOverrides(), token: 41)
+        let toggle = try XCTUnwrap(view as? APSKAppKitToggleView)
+        let box = try XCTUnwrap(toggle.control as? NSButton)
+        box.performClick(nil)
+        XCTAssertEqual(box.state, .on)
+        XCTAssertEqual(FiredValues.list.map(\.0), [41])
+        XCTAssertEqual(FiredValues.list.map(\.1), [1.0])
+        box.performClick(nil)
+        XCTAssertEqual(FiredValues.list.map(\.1), [1.0, 0.0])
+    }
+
+    func testCrystalSettingTheCheckboxCallsNothingBack() throws {
+        let (view, state) = makeCheckbox("Option", isChecked: false, overrides: CheckboxOverrides(), token: 7)
+        let carrier = try XCTUnwrap(state as? APSKToggleValueCarrier)
+        carrier.apskSetValueProgrammatically(true)
+        XCTAssertEqual(((view as? APSKAppKitToggleView)?.control as? NSButton)?.state, .on)
+        XCTAssertTrue(FiredValues.list.isEmpty)
+    }
+
+    func testAHiddenCheckboxKeepsItsSpaceAndTakesNoClicks() throws {
+        let overrides = CheckboxOverrides()
+        overrides.hidden = 1
+        let (view, _) = makeCheckbox("Option", isChecked: false, overrides: overrides)
+        let toggle = try XCTUnwrap(view as? APSKAppKitToggleView)
+        XCTAssertEqual(toggle.alphaValue, 0)
+        XCTAssertGreaterThan(toggle.intrinsicContentSize.width, 0)
+        XCTAssertTrue(toggle.control.refusesFirstResponder)
+    }
+
+    func testACheckboxIsAsWideAsAStockAppKitCheckbox() throws {
+        let (view, _) = makeCheckbox("Option", isChecked: true, overrides: CheckboxOverrides())
+        let stock = NSButton(checkboxWithTitle: "Option", target: nil, action: nil)
+        XCTAssertEqual(view.intrinsicContentSize, stock.intrinsicContentSize)
+    }
+
+    func testACheckboxWithAnOverrideItCannotDrawKeepsSwiftUI() {
+        for set in [{ (o: CheckboxOverrides) in o.backgroundColor = .red },
+                    { (o: CheckboxOverrides) in o.foregroundColor = .green },
+                    { (o: CheckboxOverrides) in o.paddingTop = 4 },
+                    { (o: CheckboxOverrides) in o.minWidth = 120 }] {
+            let overrides = CheckboxOverrides()
+            set(overrides)
+            let (view, state) = makeCheckbox("Option", isChecked: false, overrides: overrides)
+            XCTAssertTrue(isHosting(view))
+            XCTAssertNil(state)
+        }
+    }
+
+    // MARK: - Slider
+
+    func testASliderIsAnAppKitSliderWithItsValueAndRange() throws {
+        let (view, state) = makeSlider(value: 0.6, overrides: SliderOverrides())
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        XCTAssertFalse(isHosting(view))
+        XCTAssertEqual(slider.minValue, 0)
+        XCTAssertEqual(slider.maxValue, 1)
+        XCTAssertEqual(slider.doubleValue, 0.6, accuracy: 1e-9)
+        XCTAssertTrue(slider.isContinuous)
+        XCTAssertNotNil(state as? APSKAppKitSliderState)
+    }
+
+    func testASliderIsReadAsASlider() throws {
+        let overrides = SliderOverrides()
+        overrides.apskAccessibilityLabel = "Volume"
+        overrides.accessibilityIdentifier = "volume"
+        let (view, _) = makeSlider(value: 0.5, overrides: overrides)
+        XCTAssertEqual((view as? NSControl)?.cell?.accessibilityRole(), .slider)
+        XCTAssertEqual(view.accessibilityLabel(), "Volume")
+        XCTAssertEqual(view.accessibilityIdentifier(), "volume")
+    }
+
+    func testASliderKeepsOneFixedSize() throws {
+        let (plain, _) = makeSlider(value: 0.5, overrides: SliderOverrides())
+        XCTAssertEqual(plain.intrinsicContentSize,
+                       NSSize(width: APSKAppKitSliderMetrics.defaultWidth, height: NSSlider(frame: .zero).intrinsicContentSize.height))
+        let sized = SliderOverrides()
+        sized.minWidth = 360
+        sized.maxWidth = 360
+        let (wide, _) = makeSlider(value: 0.5, overrides: sized)
+        XCTAssertEqual(wide.intrinsicContentSize.width, 360)
+        let slider = try XCTUnwrap(wide as? APSKAppKitSlider)
+        slider.doubleValue = 0.9
+        slider.valueChanged(nil)
+        XCTAssertEqual(wide.intrinsicContentSize.width, 360)
+    }
+
+    func testTheWidthRuleMatchesSwiftUIsFrame() {
+        XCTAssertEqual(APSKAppKitSliderMetrics.width(minWidth: 280, maxWidth: nil), 280)
+        XCTAssertEqual(APSKAppKitSliderMetrics.width(minWidth: 400, maxWidth: 300), 300)
+        XCTAssertEqual(APSKAppKitSliderMetrics.width(minWidth: nil, maxWidth: 150), 150)
+        XCTAssertEqual(APSKAppKitSliderMetrics.width(minWidth: nil, maxWidth: nil), APSKAppKitSliderMetrics.defaultWidth)
+    }
+
+    func testADraggedSliderSendsEachNewValueOnce() throws {
+        let (view, _) = makeSlider(value: 0.2, overrides: SliderOverrides(), token: 9)
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        slider.doubleValue = 0.4
+        slider.valueChanged(nil)
+        slider.valueChanged(nil) // AppKit sends again with the knob still
+        slider.doubleValue = 0.7
+        slider.valueChanged(nil)
+        XCTAssertEqual(FiredValues.list.map(\.0), [9, 9])
+        XCTAssertEqual(FiredValues.list.map(\.1), [0.4, 0.7])
+    }
+
+    func testASteppedSliderSnapsToItsSteps() throws {
+        let overrides = SliderOverrides()
+        overrides.step = 10
+        let (view, _) = makeSlider(value: 50, minimum: 0, maximum: 100, overrides: overrides, token: 3)
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        slider.doubleValue = 63.7
+        slider.valueChanged(nil)
+        XCTAssertEqual(slider.doubleValue, 60)
+        slider.doubleValue = 66
+        slider.valueChanged(nil)
+        XCTAssertEqual(FiredValues.list.map(\.1), [60, 70])
+    }
+
+    func testCrystalSettingTheSliderCallsNothingBack() throws {
+        let (view, state) = makeSlider(value: 0.1, overrides: SliderOverrides(), token: 5)
+        let carrier = try XCTUnwrap(state as? APSKSliderValueCarrier)
+        carrier.apskSetSliderValueProgrammatically(0.8)
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        XCTAssertEqual(slider.doubleValue, 0.8, accuracy: 1e-9)
+        XCTAssertTrue(FiredValues.list.isEmpty)
+        // The person's next move from there reports, its first value too.
+        slider.doubleValue = 0.5
+        slider.valueChanged(nil)
+        XCTAssertEqual(FiredValues.list.map(\.1), [0.5])
+    }
+
+    func testATintedSliderFillsItsTrackWithTheTint() throws {
+        let overrides = SliderOverrides()
+        overrides.foregroundColor = .systemOrange
+        let (view, _) = makeSlider(value: 0.75, overrides: overrides)
+        XCTAssertEqual((view as? APSKAppKitSlider)?.trackFillColor, .systemOrange)
+    }
+
+    func testAHiddenSliderKeepsItsSpaceAndTakesNoClicks() throws {
+        let overrides = SliderOverrides()
+        overrides.hidden = 1
+        let (view, _) = makeSlider(value: 0.5, overrides: overrides)
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        slider.frame = NSRect(origin: .zero, size: slider.intrinsicContentSize)
+        XCTAssertEqual(slider.alphaValue, 0)
+        XCTAssertNil(slider.hitTest(NSPoint(x: slider.bounds.midX, y: slider.bounds.midY)))
+        XCTAssertTrue(slider.refusesFirstResponder)
+    }
+
+    func testASliderWithAnOverrideItCannotDrawKeepsSwiftUI() {
+        for set in [{ (o: SliderOverrides) in o.backgroundColor = .red },
+                    { (o: SliderOverrides) in o.paddingLeading = 4 },
+                    { (o: SliderOverrides) in o.minHeight = 40 }] {
+            let overrides = SliderOverrides()
+            set(overrides)
+            let (view, state) = makeSlider(value: 0.5, overrides: overrides)
+            XCTAssertTrue(isHosting(view))
+            // The facade's storage answers the same setter.
+            XCTAssertNotNil(state as? APSKSliderValueCarrier)
+        }
+    }
+}
+#endif

@@ -1,0 +1,178 @@
+// AppKitSlider — `UI::Slider` as a plain AppKit `NSSlider` on macOS.
+//
+// A SwiftUI `Slider` in an `NSHostingView` cost about 2 ms per row to mount
+// (C1's first_mount A/B, rows 72 against press); an `NSSlider` is built,
+// laid out and drawn by AppKit alone. AppKit draws the knob's pressed,
+// hover and focus looks itself, in the first frame of the press.
+//
+// The slider keeps one fixed size, chosen once: its width is the view's
+// `minimum_width` (capped by `maximum_width`), else `maximum_width`, else
+// `defaultWidth`; its height is AppKit's own for the control size. A value
+// change never measures or lays anything out again.
+//
+// Every change while dragging reaches Crystal's `on_change` once per new
+// value, as the SwiftUI facade's `.onChange` did; a value Crystal sets
+// (`apsk_slider_set_value`) moves the knob without calling back. A `step`
+// snaps the value to the steps from `minimum`, as SwiftUI's stepped
+// slider does.
+//
+// The slider covers a tint (`tint_color`, drawn as the track fill), the
+// width overrides, hidden, opacity and the accessibility identifier and
+// label. Any other override (a background, corner radius, padding,
+// border, shadow or height) keeps the SwiftUI facade.
+
+#if os(macOS)
+import AppKit
+import Foundation
+
+enum APSKAppKitSliderMetrics {
+    /// The width of a slider whose view sets none (the expressive slider's
+    /// default width too).
+    static let defaultWidth: CGFloat = 200
+    /// AppKit's own height for a regular horizontal slider, measured once.
+    static let height: CGFloat = NSSlider(frame: .zero).intrinsicContentSize.height
+
+    /// The width a slider keeps: `minWidth` capped by `maxWidth`, else
+    /// `maxWidth`, else `defaultWidth`.
+    static func width(minWidth: CGFloat?, maxWidth: CGFloat?) -> CGFloat {
+        if let minWidth {
+            guard let maxWidth else { return minWidth }
+            return min(minWidth, maxWidth)
+        }
+        return maxWidth ?? defaultWidth
+    }
+}
+
+/// The `NSSlider` a slider mounts as, with its fixed size, the value it
+/// last reported, and the change it reports to Crystal.
+final class APSKAppKitSlider: NSSlider {
+    let fixedSize: NSSize
+    var actionToken: UInt64 = 0
+    /// 0 for a continuous slider.
+    let step: Double
+    /// The value Crystal set last, or the last value reported to Crystal.
+    private(set) var reportedValue: Double
+
+    init(value: Double, minimum: Double, maximum: Double, step: Double, width: CGFloat) {
+        self.fixedSize = NSSize(width: width, height: APSKAppKitSliderMetrics.height)
+        self.step = step
+        self.reportedValue = value
+        super.init(frame: NSRect(origin: .zero, size: fixedSize))
+        minValue = minimum
+        maxValue = maximum
+        doubleValue = value
+        isContinuous = true
+        target = self
+        action = #selector(valueChanged(_:))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var intrinsicContentSize: NSSize { fixedSize }
+
+    /// *value* on the slider's steps (from `minValue`) and inside its range.
+    func snapped(_ value: Double) -> Double {
+        var result = value
+        if step > 0 {
+            result = minValue + ((value - minValue) / step).rounded() * step
+        }
+        return min(max(result, minValue), maxValue)
+    }
+
+    /// Sets the shown value without calling Crystal (Crystal set it).
+    func setValueProgrammatically(_ newValue: Double) {
+        reportedValue = newValue
+        if doubleValue != newValue { doubleValue = newValue }
+    }
+
+    /// The person moved the knob: report each new value once.
+    @objc func valueChanged(_ sender: Any?) {
+        let newValue = snapped(doubleValue)
+        if newValue != doubleValue { doubleValue = newValue }
+        guard newValue != reportedValue else { return }
+        reportedValue = newValue
+        CallbackBridge.fire(token: actionToken, value: newValue)
+    }
+
+    /// SwiftUI's `.hidden()`: the slider keeps its space, but is not drawn
+    /// and takes no clicks and no keyboard focus.
+    var keepsSpaceWhileHidden = false {
+        didSet {
+            alphaValue = keepsSpaceWhileHidden ? 0 : 1
+            refusesFirstResponder = keepsSpaceWhileHidden
+            setAccessibilityElement(!keepsSpaceWhileHidden)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        keepsSpaceWhileHidden ? nil : super.hitTest(point)
+    }
+}
+
+/// The AppKit slider's reactive state: the value setter Crystal's
+/// `apsk_slider_set_value` calls.
+@objc(APSKAppKitSliderState)
+public final class APSKAppKitSliderState: NSObject, APSKSliderValueCarrier {
+    weak var slider: APSKAppKitSlider?
+
+    public func apskSetSliderValueProgrammatically(_ value: Double) {
+        slider?.setValueProgrammatically(value)
+    }
+}
+
+enum APSKAppKitSliderFactory {
+    static func supports(_ overrides: SliderOverrides) -> Bool {
+        overrides.backgroundColor == nil && overrides.cornerRadius == nil
+            && overrides.paddingTop == nil && overrides.paddingLeading == nil
+            && overrides.paddingBottom == nil && overrides.paddingTrailing == nil
+            && overrides.borderWidth == nil && overrides.borderColor == nil
+            && overrides.shadowRadius == nil && overrides.shadowColor == nil
+            && overrides.shadowOffsetX == nil && overrides.shadowOffsetY == nil
+            && overrides.minHeight == nil && overrides.maxHeight == nil
+    }
+
+    static func make(value: Double, minimum: Double, maximum: Double, overrides: SliderOverrides,
+                     actionToken: UInt64) -> (APSKAppKitSlider, APSKAppKitSliderState) {
+        let width = APSKAppKitSliderMetrics.width(minWidth: overrides.minWidth.map { CGFloat($0.doubleValue) },
+                                                  maxWidth: overrides.maxWidth.map { CGFloat($0.doubleValue) })
+        let step = overrides.step?.doubleValue ?? 0
+        let slider = APSKAppKitSlider(value: value, minimum: minimum, maximum: maximum,
+                                      step: step > 0 ? step : 0, width: width)
+        slider.actionToken = actionToken
+        // The filled part of the track takes the view's tint_color, as the
+        // SwiftUI slider's did.
+        if let tint = overrides.foregroundColor { slider.trackFillColor = tint }
+        if let name = overrides.apskAccessibilityLabel { slider.setAccessibilityLabel(name) }
+        if let identifier = overrides.accessibilityIdentifier { slider.setAccessibilityIdentifier(identifier) }
+        if let opacity = overrides.opacity { slider.alphaValue = CGFloat(opacity.doubleValue) }
+        if let hidden = overrides.hidden, hidden.boolValue { slider.keepsSpaceWhileHidden = true }
+        let state = APSKAppKitSliderState()
+        state.slider = slider
+        return (slider, state)
+    }
+}
+
+/// Builds a `UI::Slider`: an AppKit `NSSlider` when it draws every
+/// override the slider sets, else the SwiftUI facade. Writes a +1 retained
+/// state through `outState` and returns a +1 retained view.
+@_cdecl("apsk_make_appkit_slider")
+public func apskMakeAppKitSlider(
+    _ value: Double,
+    _ minimum: Double,
+    _ maximum: Double,
+    _ overridesPointer: UnsafeMutableRawPointer,
+    _ actionToken: UInt64,
+    _ outState: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
+) -> UnsafeMutableRawPointer {
+    let overrides = Unmanaged<SliderOverrides>.fromOpaque(overridesPointer).takeUnretainedValue()
+    guard APSKAppKitSliderFactory.supports(overrides) else {
+        let hosted = SliderFacade.makeReactiveSlider(value: value, minimum: minimum, maximum: maximum,
+                                                     overrides: overrides, actionToken: actionToken, outState: outState)
+        return Unmanaged.passRetained(hosted).toOpaque()
+    }
+    let (slider, state) = APSKAppKitSliderFactory.make(value: value, minimum: minimum, maximum: maximum,
+                                                       overrides: overrides, actionToken: actionToken)
+    outState?.pointee = Unmanaged.passRetained(state).toOpaque()
+    return Unmanaged.passRetained(slider).toOpaque()
+}
+#endif
