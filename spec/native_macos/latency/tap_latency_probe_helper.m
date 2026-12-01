@@ -680,8 +680,16 @@ static void *click_thread(void *arg) {
   usleep((useconds_t)(g_plan.start_delay_ms * 1000));
   post_warm_up_click();
   uint64_t base = probe_now_ns() + (g_plan.hovers ? (uint64_t)(HOVER_LEAD_MS * 1e6) : 0);
+  uint64_t previous_at = 0;
   for (int i = 0; i < g_plan.count; i++) {
-    uint64_t at = base + (uint64_t)(i * g_plan.interval_ms * 1e6) + (uint64_t)arc4random_uniform(17000000); // jitter so taps do not phase-lock to vsync
+    // A settle row counts each interval from the previous cycle's actual
+    // start, so a wait never carries into the next cycle (when a control's
+    // motion outlasts the interval, as the switch's revert does on macOS 27,
+    // fixed times would push every later wait to the cap). Other rows keep
+    // fixed times.
+    uint64_t scheduled = (g_settles && i > 0) ? previous_at + (uint64_t)(g_plan.interval_ms * 1e6)
+                                              : base + (uint64_t)(i * g_plan.interval_ms * 1e6);
+    uint64_t at = scheduled + (uint64_t)arc4random_uniform(17000000); // jitter so taps do not phase-lock to vsync
     // The cycle starts once the main run loop has settled: at the pointer's
     // arrival on hover rows (the click then follows HOVER_LEAD_MS later, in
     // whatever motion the hover starts, as a person's click would), else at
@@ -694,6 +702,7 @@ static void *click_thread(void *arg) {
       at = settle_before(at);
     }
     while (probe_now_ns() < at) usleep(200);
+    previous_at = at;
     post_mouse(NSEventTypeLeftMouseDown);
     uint64_t up = at + (uint64_t)(g_plan.hold_ms * 1e6);
     while (probe_now_ns() < up) usleep(200);

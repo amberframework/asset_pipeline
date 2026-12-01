@@ -131,7 +131,13 @@ the loop has slept for 25 ms (one and a half frames at 60 Hz, so a loop that
 turns on every refresh never reads as settled). If it had to wait, it then
 waits a fresh random part of a frame, so posts do not lock to the refresh,
 and checks again. The click is stamped after the wait, so the wait is not
-part of the input latency. Each wait is recorded: `settle_wait_ms` per tap in
+part of the input latency. A settle row counts each interval from the
+previous cycle's start, so a wait never carries into the next cycle. On
+macOS 27 the switch keeps the main run loop turning for about 2.3 s after
+its revert (about 1.2 s on macOS 26), longer than the row's 2.5 s cycle
+allows, so there each `toggle_failure` cycle waits about 0.65 s; with fixed
+times the waits piled up to the cap and the input-queue p50 split between
+0.6 and 6 ms again. Each wait is recorded: `settle_wait_ms` per tap in
 `taps.json`, and its p50, p95 and max plus `unsettled_cycles` (a loop still
 turning after 1.5 s, posted anyway) in `summary.json`. Neither is gated.
 
