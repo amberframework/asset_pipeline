@@ -277,7 +277,7 @@ final class APSKWrappingLabelField: NSTextField {
             return measured.free
         }
         let spacing = row.spacing * CGFloat(max(visible.count - 1, 0))
-        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + $1.fittingSize.width }
+        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + fittingWidth(of: $1) }
         let measured = RowFreeWidth(rowWidth: row.bounds.width, viewCount: visible.count, free: free)
         objc_setAssociatedObject(row, &freeWidthKey, measured, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         DispatchQueue.main.async { [weak row] in
@@ -285,6 +285,24 @@ final class APSKWrappingLabelField: NSTextField {
             objc_setAssociatedObject(row, &freeWidthKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
         return free
+    }
+
+    /// The width *control* takes in its row: the constant it pins its width
+    /// to at priority 999 or above (the renderer's pin for a sized view, such
+    /// as a 32-wide image), which wins over its content size; otherwise its
+    /// fitting size. A pinned control skips the layout engine that
+    /// `fittingSize` builds for it, once per row on every change of a label
+    /// in the row. Only a constraint someone added counts: AppKit's own
+    /// content-size constraints (a subclass) also read as equal, priority
+    /// 1000 width pins, but they stand for the hugging and compression
+    /// priorities, so a control with only those is measured.
+    private static func fittingWidth(of control: NSView) -> CGFloat {
+        let widthPin = control.constraints.first { pin in
+            type(of: pin) == NSLayoutConstraint.self
+                && pin.isActive && pin.firstItem === control && pin.secondItem == nil && pin.firstAttribute == .width
+                && pin.relation == .equal && pin.priority.rawValue >= 999
+        }
+        return widthPin?.constant ?? control.fittingSize.width
     }
 
     static let oneLineShareIdentifier = "apsk.one-line-share"

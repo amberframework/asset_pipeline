@@ -420,6 +420,24 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertEqual(control.fittingSizeReads, 1, "one measurement at the new width")
     }
 
+    /// A control that pins its width (the renderer's 999 pin for a sized
+    /// view, such as a 32-wide image) takes that width in the share, with no
+    /// fitting-size measurement.
+    func testAControlWithAPinnedWidthIsNotMeasured() throws {
+        let (label, _) = APSKAppKitLabel.make(text: "A wrapping label with words enough to wrap in its share of the row.", overrides: LabelOverrides())
+        let control = FittingSizeCountingButton(title: "Tap", target: nil, action: nil)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        let pin = control.widthAnchor.constraint(equalToConstant: 32)
+        pin.priority = NSLayoutConstraint.Priority(999)
+        pin.isActive = true
+        let row = row(of: [label, control], width: 300)
+        XCTAssertEqual(control.fittingSizeReads, 0, "the pin is the control's width")
+        XCTAssertGreaterThan(control.intrinsicContentSize.width, 0, "its content-size constraints are no pin")
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        XCTAssertEqual(control.frame.width, 32, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(label.frame.width, floor(300 - row.spacing - 32) - 1)
+    }
+
     func testNewTextIsMeasuredOnceInTheNextLayoutNotWhenSet() throws {
         let (field, state) = APSKAppKitLabel.make(text: "Row 1 · item 7", overrides: LabelOverrides())
         let wrapping = try XCTUnwrap(field as? APSKWrappingLabelField)
