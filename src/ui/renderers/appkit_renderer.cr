@@ -387,38 +387,11 @@
       # Visit: VStack -> NSStackView (vertical, orientation = 1)
       # -----------------------------------------------------------------
       def visit(view : UI::VStack)
-        ptr = alloc_init("NSStackView")
-
-        # NSUserInterfaceLayoutOrientationVertical = 1
-        LibObjCBridge.objc_send_long(ptr, sel("setOrientation:"), 1_i64)
-
-        # Spacing
-        LibObjCBridge.objc_send_1d(ptr, sel("setSpacing:"), view.spacing)
-
-        # NSStackView alignment for vertical orientation uses NSLayoutAttribute.
-        # NSLayoutAttributeLeading=5, NSLayoutAttributeCenterX=9, NSLayoutAttributeTrailing=6
-        # Alignment::Fill -> Leading (5). For a VStack, "fill" means children stretch
-        # to fill the VStack's WIDTH (the cross-axis). NSLayoutAttributeLeading pins
-        # children to the leading edge. The default GravityAreas distribution controls
-        # height (main-axis) so each child keeps its intrinsic height -- which is what
-        # we want for a page VStack (top_bar ~50pt, divider ~1pt, body fills rest).
-        # Do NOT set setDistribution:0 on VStack -- that would distribute HEIGHT
-        # equally among all children, breaking the page layout.
-        alignment_val = case view.alignment
-                        when Alignment::Leading  then 5_i64
-                        when Alignment::Center   then 9_i64
-                        when Alignment::Trailing then 6_i64
-                        when Alignment::Fill     then 5_i64 # Leading edge; GravityAreas keeps intrinsic heights
-                        else                          9_i64
-                        end
-        LibObjCBridge.objc_send_long(ptr, sel("setAlignment:"), alignment_val)
-
-        # Padding via NSStackView.edgeInsets (NSEdgeInsets = 4 doubles, same ABI as CGRect)
-        p = view.padding
-        if p.top > 0 || p.leading > 0 || p.bottom > 0 || p.trailing > 0
-          insets = LibObjCBridge::CGRect.new(x: p.top, y: p.leading, width: p.bottom, height: p.trailing)
-          LibObjCBridge.objc_send_rect_void(ptr, sel("setEdgeInsets:"), insets)
-        end
+        request = @visible_rows_request
+        # The content of a vertical scroll view that mounts only the rows on
+        # screen (VisibleRows) is a frame-laid row list, not a stack.
+        lists_visible_rows = !request.nil? && request.stack.same?(view)
+        ptr = lists_visible_rows ? new_row_list(view) : new_vertical_stack(view)
 
         # Common properties
         apply_common_properties(ptr, view)
@@ -488,11 +461,10 @@
           end
         end
 
-        handle = ObjC.owned(ptr, label: "NSStackView[v]")
+        handle = ObjC.owned(ptr, label: lists_visible_rows ? "NSView[row-list]" : "NSStackView[v]")
         native = NativeView.new(handle)
 
-        request = @visible_rows_request
-        if request && request.stack.same?(view)
+        if request && lists_visible_rows
           # The content of a vertical scroll view: only the rows on screen
           # are mounted (VisibleRows).
           @visible_rows_request = nil
@@ -510,6 +482,53 @@
         # ptr was added as an arranged subview during push_native.
 
         push_native(native)
+      end
+
+      # A vertical NSStackView for *view*: orientation, spacing, alignment
+      # and padding.
+      private def new_vertical_stack(view : UI::VStack) : Void*
+        ptr = alloc_init("NSStackView")
+
+        # NSUserInterfaceLayoutOrientationVertical = 1
+        LibObjCBridge.objc_send_long(ptr, sel("setOrientation:"), 1_i64)
+
+        # Spacing
+        LibObjCBridge.objc_send_1d(ptr, sel("setSpacing:"), view.spacing)
+
+        # NSStackView alignment for vertical orientation uses NSLayoutAttribute.
+        # NSLayoutAttributeLeading=5, NSLayoutAttributeCenterX=9, NSLayoutAttributeTrailing=6
+        # Alignment::Fill -> Leading (5). For a VStack, "fill" means children stretch
+        # to fill the VStack's WIDTH (the cross-axis). NSLayoutAttributeLeading pins
+        # children to the leading edge. The default GravityAreas distribution controls
+        # height (main-axis) so each child keeps its intrinsic height -- which is what
+        # we want for a page VStack (top_bar ~50pt, divider ~1pt, body fills rest).
+        # Do NOT set setDistribution:0 on VStack -- that would distribute HEIGHT
+        # equally among all children, breaking the page layout.
+        alignment_val = case view.alignment
+                        when Alignment::Leading  then 5_i64
+                        when Alignment::Center   then 9_i64
+                        when Alignment::Trailing then 6_i64
+                        when Alignment::Fill     then 5_i64 # Leading edge; GravityAreas keeps intrinsic heights
+                        else                          9_i64
+                        end
+        LibObjCBridge.objc_send_long(ptr, sel("setAlignment:"), alignment_val)
+
+        # Padding via NSStackView.edgeInsets (NSEdgeInsets = 4 doubles, same ABI as CGRect)
+        p = view.padding
+        if p.top > 0 || p.leading > 0 || p.bottom > 0 || p.trailing > 0
+          insets = LibObjCBridge::CGRect.new(x: p.top, y: p.leading, width: p.bottom, height: p.trailing)
+          LibObjCBridge.objc_send_rect_void(ptr, sel("setEdgeInsets:"), insets)
+        end
+        ptr
+      end
+
+      # A row list for the rows of *view*, the content of a vertical scroll
+      # view that mounts only the rows on screen (VisibleRows): placed by
+      # frame in a flipped document view, with the stack's spacing and
+      # padding.
+      private def new_row_list(view : UI::VStack) : Void*
+        list_padding = view.padding
+        LibVisibleRows.ap_row_list_new(view.spacing, list_padding.top, list_padding.leading, list_padding.bottom, list_padding.trailing)
       end
 
       # -----------------------------------------------------------------
@@ -707,7 +726,10 @@
           if content_nv
             native.add_child(content_nv)
             if content_nv.handle.valid?
-              if view.scroll_horizontal && !view.scroll_vertical
+              if content_nv.row_mounter.is_a?(VisibleRows)
+                # A row list: placed by frame, as wide as the clip view.
+                LibVisibleRows.ap_row_list_become_document_view(ptr, content_nv.handle.ptr!)
+              elsif view.scroll_horizontal && !view.scroll_vertical
                 # Sideways only: the content keeps its own width.
                 LibObjCBridge.nsscrollview_set_horizontal_document_view(ptr, content_nv.handle.ptr!)
               else

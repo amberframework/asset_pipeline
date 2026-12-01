@@ -7,6 +7,11 @@ require "../../src/ui"
 # renderer and SwiftKit, in-process, and lay the scroll view out detached
 # from any window.
 {% if flag?(:macos) %}
+  # A view's frame (objc_msgSend returns a CGRect in registers on arm64).
+  lib LibVisibleRowsSpecFrame
+    fun objc_msgSend_frame = objc_msgSend(receiver : Void*, selector : Void*) : UI::AppKit::LibObjCBridge::CGRect
+  end
+
   module VisibleRowsSpec
     alias Bridge = UI::AppKit::LibObjCBridge
 
@@ -57,10 +62,13 @@ require "../../src/ui"
     end
 
     # Scrolls row *index* (mounted or a placeholder) into view, and lays out
-    # again.
+    # again. A placeholder is a slot outside the view tree: the list scrolls
+    # to the slot's frame.
     def self.scroll_to_row(mounted : UI::MountedScreen, index : Int32) : Nil
-      row_pointer = row_stack(mounted).children[index].handle.ptr!
-      Bridge.objc_send_rect_void(row_pointer, sel("scrollRectToVisible:"), Bridge::CGRect.new(x: 0.0, y: 0.0, width: 1.0, height: 1.0))
+      list_pointer = row_stack(mounted).handle.ptr!
+      slot_frame = LibVisibleRowsSpecFrame.objc_msgSend_frame(arranged_views(mounted)[index], sel("frame"))
+      target = Bridge::CGRect.new(x: slot_frame.x, y: slot_frame.y, width: 1.0, height: 1.0)
+      Bridge.objc_send_rect_void(list_pointer, sel("scrollRectToVisible:"), target)
       Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("layoutSubtreeIfNeeded"))
     end
 
@@ -80,11 +88,17 @@ require "../../src/ui"
       row_stack(mounted).children.map { |row| UI::AppKit::LibVisibleRows.ap_view_frame_height(row.handle.ptr!) }
     end
 
-    # The stack's arranged views (the row slots), in order.
+    # The row list's slots, in order.
     def self.arranged_views(mounted : UI::MountedScreen) : Array(Void*)
-      list = Bridge.objc_send(row_stack(mounted).handle.ptr!, sel("arrangedSubviews"))
-      count = Bridge.objc_send(list, sel("count")).address.to_i
-      Array(Void*).new(count) { |index| Bridge.objc_send_long(list, sel("objectAtIndex:"), index.to_i64) }
+      list_pointer = row_stack(mounted).handle.ptr!
+      count = UI::AppKit::LibVisibleRows.ap_row_list_slot_count(list_pointer)
+      Array(Void*).new(count) { |index| UI::AppKit::LibVisibleRows.ap_row_list_slot_at(list_pointer, index) }
+    end
+
+    # The frame of *view* (x, y, width, height).
+    def self.frame(view : Void*) : {Float64, Float64, Float64, Float64}
+      rect = LibVisibleRowsSpecFrame.objc_msgSend_frame(view, sel("frame"))
+      {rect.x, rect.y, rect.width, rect.height}
     end
 
     # The superview of *native* (null when it is out of the view tree).
@@ -213,7 +227,7 @@ require "../../src/ui"
       VisibleRowsSpec.row_heights(mounted).should eq(heights_before)
     end
 
-    it "mounts and takes out rows inside their slots, so the stack keeps its arranged views" do
+    it "mounts and takes out rows in their slots, so the list keeps its slots" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       rows = VisibleRowsSpec.visible_rows(mounted)
@@ -270,7 +284,7 @@ require "../../src/ui"
       list_of_hidden.should_not be_empty
     end
 
-    it "keeps the stack's subviews in the rows' order after reused row views move" do
+    it "keeps the list's subviews in the rows' order, each row at its slot, after reused row views move" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       rows = VisibleRowsSpec.visible_rows(mounted)
@@ -285,12 +299,14 @@ require "../../src/ui"
       list_of_slots = VisibleRowsSpec.arranged_views(mounted)
       list_of_mounted_indexes = (0...120).select { |index| rows.mounted?(index) }
       list_of_mounted_indexes.should_not be_empty
-      # Each mounted row comes right after its own slot.
-      list_of_mounted_indexes.each do |index|
+      # The mounted rows are subviews in the rows' order, each at its own
+      # slot's frame.
+      list_of_positions = list_of_mounted_indexes.map do |index|
         row = VisibleRowsSpec.row_stack(mounted).children[index].handle.ptr!
-        slot_position = list_of_subviews.index(list_of_slots[index]) || raise "slot #{index} is not a subview"
-        list_of_subviews[slot_position + 1]?.should eq(row)
+        VisibleRowsSpec.frame(row).should eq(VisibleRowsSpec.frame(list_of_slots[index]))
+        list_of_subviews.index(row) || raise "row #{index} is not a subview"
       end
+      list_of_positions.should eq(list_of_positions.sort)
     end
 
     it "runs its idle work safely after a patch shortens a scrolled list" do
