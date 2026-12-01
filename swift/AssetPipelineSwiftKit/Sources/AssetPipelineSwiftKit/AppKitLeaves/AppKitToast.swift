@@ -6,8 +6,14 @@
 // optional action button and an X close button drawn from the shipped
 // `close` icon with a 44-point hit area. The toast comes in on
 // `spring-snappy` (opacity plus an 8-point rise) and leaves on `ease-in`
-// over `duration-fast`, then hides and fires its tokens: close (X only),
-// action (action only) and dismiss (every exit). It closes itself after
+// over `duration-fast`, then rests in its stack slot and fires its tokens:
+// close (X only), action (action only) and dismiss (every exit). At rest
+// after an exit the toast stays an arranged subview, clear, its slot
+// collapsed to zero height by a constraint the next display cycle lays out,
+// and its tokens fire on the next main-queue turn: hiding a view in an
+// NSStackView detaches it and forces a layout pass, and work that lands at
+// the end of the exit holds a click queued behind it until the next frame
+// (lane row effect_80_toast_close). It closes itself after
 // `dismiss_after` with one scheduled work item per countdown
 // (`APSKToastCountdown`); the countdown pauses while the pointer is inside
 // (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
@@ -28,6 +34,12 @@ import Foundation
 class APSKFocusReportingButton: NSButton {
     var onFocusChange: ((Bool) -> Void)?
     private(set) var hasKeyboardFocus = false
+    /// The toast left and rests clear in its slot: the button takes no
+    /// keyboard focus until the toast is presented again.
+    var isParked = false
+
+    override var acceptsFirstResponder: Bool { isParked ? false : super.acceptsFirstResponder }
+    override var canBecomeKeyView: Bool { isParked ? false : super.canBecomeKeyView }
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
@@ -136,6 +148,12 @@ final class APSKAppKitToastView: NSView {
     private var isChangingVisibility = false
     /// The last message posted as an accessibility announcement (tests).
     private(set) var lastAnnouncement: String?
+    /// The toast left: it keeps its stack slot (collapsed) and its layer is
+    /// clear, so presenting again re-attaches nothing. It takes no clicks,
+    /// keyboard focus or accessibility focus while parked.
+    private(set) var isParked = false
+    /// Collapses a parked toast's slot. Made on the first exit.
+    private(set) var parkedHeight: NSLayoutConstraint?
     /// Set by tests: replaces the platform Reduce Motion read.
     var reduceMotionOverride: Bool?
     /// Set by tests: replaces the platform VoiceOver read.
@@ -221,7 +239,7 @@ final class APSKAppKitToastView: NSView {
         didSet {
             guard !isChangingVisibility else { return }
             isHiddenByHost = isHidden
-            setVisible(isShown || isPresentPending)
+            setVisible(isShown || isPresentPending || isParked)
         }
     }
 
@@ -229,6 +247,48 @@ final class APSKAppKitToastView: NSView {
         isChangingVisibility = true
         isHidden = !visible || isHiddenByHost
         isChangingVisibility = false
+    }
+
+    /// Parks the toast after its exit: the layer is already clear, its stack
+    /// slot collapses through a constraint with no layout pass now (the stack
+    /// is laid out on the next display cycle), and keyboard focus leaves its
+    /// buttons. Only a stack view's arranged toast collapses: a toast placed
+    /// by frame has no constraints to give its height back when it returns,
+    /// so it keeps its frame, clear.
+    private func park() {
+        isParked = true
+        if let stack = superview as? NSStackView, stack.arrangedSubviews.contains(self) {
+            let collapse = parkedHeight ?? heightAnchor.constraint(equalToConstant: 0)
+            parkedHeight = collapse
+            collapse.isActive = true
+        }
+        actionButton?.isParked = true
+        closeButton?.isParked = true
+        if let window, let responder = window.firstResponder as? NSView, responder.isDescendant(of: self) {
+            window.makeFirstResponder(nil)
+        }
+    }
+
+    /// Gives a parked toast its slot back; `present()` brings its opacity.
+    private func unpark() {
+        guard isParked else { return }
+        isParked = false
+        parkedHeight?.isActive = false
+        actionButton?.isParked = false
+        closeButton?.isParked = false
+    }
+
+    /// A parked toast is clear and has no height: clicks pass through it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isParked ? nil : super.hitTest(point)
+    }
+
+    override func isAccessibilityElement() -> Bool {
+        isParked ? false : super.isAccessibilityElement()
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        isParked ? [] : super.accessibilityChildren()
     }
 
     private var isReduceMotionOn: Bool {
@@ -317,12 +377,14 @@ final class APSKAppKitToastView: NSView {
             // is detached, and attaching it later costs a layout pass), drawn
             // clear until it comes in from the window.
             isPresentPending = true
+            unpark()
             setVisible(true)
             layer?.opacity = 0
             return
         }
         isShown = true
         isLeaving = false
+        unpark()
         setVisible(true)
         announce()
         layer?.removeAllAnimations()
@@ -369,7 +431,7 @@ final class APSKAppKitToastView: NSView {
     @objc func closeClicked() { leave(.close) }
     @objc func actionClicked() { leave(.action) }
 
-    /// Plays the exit motion, hides the toast and fires its tokens.
+    /// Plays the exit motion, parks the toast and fires its tokens.
     func leave(_ reason: APSKToastExit) {
         if isPresentPending {
             isPresentPending = false
@@ -390,15 +452,22 @@ final class APSKAppKitToastView: NSView {
         CATransaction.commit()
     }
 
-    private func finishLeaving(_ reason: APSKToastExit) {
+    /// The end of the exit, kept cheap so a click queued behind it is
+    /// dispatched at once: the toast parks, and its tokens fire on the next
+    /// main-queue turn (close or action first, then dismiss, once each).
+    /// Internal so tests can end the exit at once; a second call is a no-op.
+    func finishLeaving(_ reason: APSKToastExit) {
         guard isLeaving else { return }
         isLeaving = false
         isShown = false
-        setVisible(false)
-        if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
-        if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
-        CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))
-        onExit?(reason)
+        park()
+        let closeToken = closeToken, actionToken = actionToken, dismissToken = dismissToken
+        DispatchQueue.main.async { [weak self] in
+            if reason == .close { CallbackBridge.fire(token: closeToken, value: 0) }
+            if reason == .action { CallbackBridge.fire(token: actionToken, value: 0) }
+            CallbackBridge.fire(token: dismissToken, value: Double(reason.rawValue))
+            self?.onExit?(reason)
+        }
     }
 }
 

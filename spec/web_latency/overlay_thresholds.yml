@@ -68,19 +68,23 @@ gates:
     min: 40
   - metric: input_changed_in_next_frame_percent
     min: 100
-  # While the accordion, menu and toast move: no long frames, and
-  # main-thread work per frame inside the 4 ms effect gate at p95. Only the
-  # frames between each motion's c6a-motion-start and c6a-motion-end marks
-  # count (6 accordion moves, 8 menu opens and closes, 10 toast enters and
-  # exits), with no probe sampling in the page while they run.
+  # While the accordion, menu and toast move: no long frames, main-thread
+  # work per refresh interval inside the 4 ms effect gate at p95, and no
+  # stretch of main-thread work (tasks less than 1 ms apart) longer than one
+  # refresh interval of the display under test, measured from
+  # requestAnimationFrame (refresh_interval_ms). The busiest bin
+  # (main_thread.max_ms) is recorded, not gated: a bin one interval long can
+  # hold up to a whole interval of work and still make its refresh. Only the
+  # bins between each motion's c6a-motion-start and c6a-motion-end marks
+  # count, and only tasks overlapping those windows form stretches (6
+  # accordion moves, 8 menu opens and closes, 10 toast enters and exits),
+  # with no probe sampling in the page while they run.
   - metric: main_thread.frames
     min: 600
   - metric: long_animation_frames
     max: 0
-  - metric: main_thread.frames_over_16ms
+  - metric: main_thread.frames_over_refresh
     max: 0
-  - metric: main_thread.max_ms
-    max: 16
   - metric: main_thread.p95_ms
     max: 4
   - metric: inp_ms

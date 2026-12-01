@@ -2,12 +2,16 @@
 # run_surfaces_pages_lane.rb). Sources: BUILD_PLAN 2.5's web gates and the
 # design guide's timing table and motion tokens.
 gates:
-  # Script, style and layout time per frame while each page appears and
-  # scrolls: at most 4 ms at p95 on the worst page.
+  # Script, style and layout time per refresh interval while each page
+  # appears and scrolls: at most 4 ms at p95 on the worst page.
   - metric: worst_main_thread_p95_ms
     max: 4
-  # No frame of main-thread work over 16 ms, and no long animation frame.
-  - metric: worst_frames_over_16ms
+  # No stretch of main-thread work (tasks less than 1 ms apart) longer than
+  # one refresh interval of the display under test, measured from
+  # requestAnimationFrame (refresh_interval_ms), on any page; each page's
+  # busiest bin (main_thread_max_ms) is recorded, not gated. No long
+  # animation frame.
+  - metric: worst_frames_over_refresh
     max: 0
   - metric: worst_long_animation_frames
     max: 0

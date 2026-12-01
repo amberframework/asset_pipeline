@@ -54,7 +54,7 @@ module WebLatencyProbe
   struct EffectPageResult
     include JSON::Serializable
 
-    getter main_thread : MainThreadCost = MainThreadCost.new(0, -1.0, -1.0, -1)
+    getter main_thread : MainThreadCost = MainThreadCost.unmeasured
     getter long_animation_frames : Int32 = -1
     getter list_of_animation_names : Array(String) = [] of String
     # Largest gap between a loop's duration and its token.
@@ -139,7 +139,7 @@ module WebLatencyProbe
         end
         start_trace
         sleep(EFFECT_TRACE_WINDOW)
-        cost = stop_trace
+        cost = stop_trace(refresh_interval_ms)
         animations = page_animations
         long_frames = evaluate_as(Int32, "__effectLane.loaf")
         errors = animations.select { |animation| animation.expected_ms >= 0 }.map { |animation| (animation.duration_ms - animation.expected_ms).abs }

@@ -182,7 +182,12 @@ final class OverlaysTests: XCTestCase {
         toast.onExit = { exits.append($0); left.fulfill() }
         toast.leave(.close)
         wait(for: [left], timeout: 2)
-        XCTAssertTrue(toast.isHidden)
+        XCTAssertTrue(toast.isParked, "it rests clear in its slot")
+        XCTAssertFalse(toast.isHidden, "a hide would detach it from a stack view")
+        XCTAssertEqual(toast.layer?.opacity, 0)
+        XCTAssertNil(toast.parkedHeight, "a toast placed by frame keeps its frame")
+        toast.superview?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(toast.frame.height, 48)
         XCTAssertEqual(exits, [.close])
         XCTAssertEqual(firedTokens.map(\.0), [11, 13])
         firedTokens = []
@@ -192,6 +197,62 @@ final class OverlaysTests: XCTestCase {
         toast.leave(.action)
         wait(for: [action], timeout: 2)
         XCTAssertEqual(firedTokens.map(\.0), [12, 13])
+    }
+
+    /// The end of the exit stays cheap (lane row effect_80_toast_close): the
+    /// toast keeps its stack slot, the slot collapses on the next layout
+    /// with no layout pass forced now, the tokens fire once each on the next
+    /// main-queue turn, and presenting again restores the toast.
+    func testToastParksInItsStackSlotAndFiresTokensOnTheNextTurn() throws {
+        let toast = APSKAppKitToastView(message: "Saved", actionLabel: "Undo", closeLabel: "Close",
+                                        dismissAfter: 0, pausesOnHover: false,
+                                        closeToken: 11, actionToken: 12, dismissToken: 13)
+        toast.reduceMotionOverride = false
+        toast.voiceOverOverride = false
+        // The lane's path: presented at make time (before it has a window),
+        // then arranged the way the renderer adds children.
+        toast.present()
+        XCTAssertTrue(toast.isPresentPending)
+        let stack = NSStackView()
+        [label("Above"), toast, label("Below")].forEach(stack.addArrangedSubview)
+        stack.orientation = .vertical
+        stack.frame = NSRect(x: 0, y: 0, width: 320, height: 160)
+        let window = mount(stack, height: 160)
+        XCTAssertTrue(toast.isShown, "it came in when mounted")
+        window.layoutIfNeeded()
+        XCTAssertEqual(toast.frame.height, APSKToastMetrics.minHeight)
+
+        toast.leave(.close)
+        toast.finishLeaving(.close)
+        XCTAssertTrue(toast.isParked)
+        XCTAssertFalse(toast.isHidden)
+        XCTAssertTrue(stack.arrangedSubviews.contains(toast), "it stays an arranged subview")
+        XCTAssertTrue(stack.views.contains(toast), "it is not detached")
+        XCTAssertEqual(toast.layer?.opacity, 0)
+        XCTAssertEqual(toast.frame.height, APSKToastMetrics.minHeight, "no layout pass ran at the end of the exit")
+        XCTAssertTrue(firedTokens.isEmpty, "the tokens wait for the next main-queue turn")
+        XCTAssertNil(toast.hitTest(NSPoint(x: 10, y: 10)), "a parked toast takes no clicks")
+        XCTAssertEqual(toast.accessibilityChildren()?.count, 0)
+        XCTAssertFalse(toast.closeButton?.acceptsFirstResponder ?? true)
+
+        let fired = expectation(description: "tokens fired")
+        toast.onExit = { _ in fired.fulfill() }
+        wait(for: [fired], timeout: 2)
+        XCTAssertEqual(firedTokens.map(\.0), [11, 13], "close, then dismiss")
+        // The transaction's own completion still arrives; it fires nothing more.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertEqual(firedTokens.map(\.0), [11, 13], "each token fires once")
+        window.layoutIfNeeded()
+        XCTAssertEqual(toast.frame.height, 0, "the slot is collapsed at rest")
+        XCTAssertTrue(stack.arrangedSubviews.contains(toast))
+
+        toast.present()
+        XCTAssertFalse(toast.isParked)
+        XCTAssertEqual(toast.parkedHeight?.isActive, false)
+        XCTAssertEqual(toast.layer?.opacity, 1)
+        window.layoutIfNeeded()
+        XCTAssertEqual(toast.frame.height, APSKToastMetrics.minHeight, "presenting again restores the slot")
+        XCTAssertNotNil(toast.hitTest(NSPoint(x: toast.frame.midX, y: toast.frame.midY)))
     }
 
     func testToastTimesOutAndPausesWhilePointerInside() {
