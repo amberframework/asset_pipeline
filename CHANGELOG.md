@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **C6c row 62: the expressive slider.** `UI::SliderStyle` (`:automatic`,
+  `:expressive`) and `UI::Slider#style`: the Material 3 Expressive slider,
+  a 16-point track cut by a 4 × 44 handle with 6-point gaps and a stop dot.
+  The handle narrows to 2 points while pressed (`spring-interactive`),
+  follows a drag one to one, snaps onto a step on `spring-snappy`, and after
+  a failed action springs back on `spring-smooth` held to `duration-slow`
+  with the active track in the error color. `UI::Slider` now runs actions
+  (`action_builder:`, `on_outcome:`, `disabled`), once per release, with
+  the native action phases. Swift: `APSKExpressiveSlider` and its view and
+  state, the `apsk_make_expressive_slider` and `apsk_expressive_slider_*`
+  entry points, and `APSKSliderValueCarrier` behind `apsk_slider_set_value`.
+  Web: `--ap-slider-value` on a drawn slider over a real range input (C6c
+  row 62 blocks in `ap-effects.css` and `ap-controls.js`). Catalog page 62,
+  web lane gates, and tap-latency rows `effect_62_expressive_slider` and
+  `effect_62_slider_failure` (the lane takes a per-row `interval_ms:`).
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of

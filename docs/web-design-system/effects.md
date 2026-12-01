@@ -265,6 +265,38 @@ picks the right curve each way.
 - **Linux.** Each entry's `linux_fallback` names its static look and the GTK
   technique (`AdwSplitButton`, a `.linked` box with per-corner radii, and
   GTK CSS on `:active`).
+## The expressive slider (C6c row 62)
+
+`UI::Slider#style = UI::SliderStyle::Expressive` draws the Material 3
+Expressive slider; `:automatic` keeps the platform slider.
+
+```crystal
+volume = UI::Slider.new(0.0, 100.0, 60.0,
+  action_builder: Proc(Float64, UI::Action).new { |level| Audio::SaveVolume.new(level) })
+volume.style = UI::SliderStyle::Expressive
+```
+
+- Look: a 16-point active track to 6 points before the handle (radius 8
+  outside, 2 inside), a 4 × 44 handle, a 6-point gap, the inactive track
+  with a 4-point stop dot near its far end.
+- Press: the handle narrows to 2 points on `spring-interactive`; release
+  widens it on `ease-out` over `duration-fast`.
+- Drag: the handle and both tracks follow the pointer one to one.
+- Release onto a step and keyboard steps: `spring-snappy`.
+- The action runs once, on release. After `ActionOutcome::Failure` the
+  slider springs back to the value from before the drag on `spring-smooth`,
+  held to `duration-slow` (420 ms), the active track takes the error color
+  and the message shows underneath.
+- Reduce Motion: macOS cross-fades to each end state over 100 ms; the web
+  tokens collapse each spring to a 100 ms move.
+- macOS: `APSKExpressiveSlider` (CAShapeLayer tracks, a handle layer named
+  `apsk.expressive-slider.handle`), mounted by the AppKit renderer. iOS and
+  Android keep the system slider. Web: a `[data-ap-slider-style="expressive"]`
+  wrapper placed from `--ap-slider-value`, with the range input over it at
+  opacity 0; `ap-controls.js` copies the value on `input` and when the
+  lifecycle writes a value back.
+- Linux: a custom GtkSnapshot widget; the static form is `GtkScale`.
+
 ## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
 
 Two effects, one design token, one view. Catalog pages:
