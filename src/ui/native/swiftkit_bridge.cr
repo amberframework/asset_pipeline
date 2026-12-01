@@ -377,6 +377,12 @@ end
     fun apsk_make_appkit_split_button(label : UInt8*, item_labels : UInt8**, item_count : Int32, item_tokens : UInt64*,
                                       item_symbols : UInt8**, item_destructive : Int32*,
                                       primary_token : UInt64, accessibility_label : UInt8*) : Void*
+    # The text field (AppKitLeaves/AppKitTextField.swift): a plain
+    # NSTextField, or NSSecureTextField when *is_secure* is 1. Each edit fires
+    # *action_token* (0 for none) with the new text; *content_kind* is a
+    # `UI::TextContentType` value.
+    fun apsk_make_appkit_text_field(placeholder : UInt8*, text : UInt8*, is_secure : Int32, is_disabled : Int32,
+                                    action_token : UInt64, accessibility_label : UInt8*, content_kind : Int32) : Void*
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
     # One copy of a marquee's *items* (separated by U+001F) as one view,
