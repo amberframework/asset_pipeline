@@ -252,6 +252,23 @@ final class EffectStateHooksTests: XCTestCase {
                        snappy.settleDuration, accuracy: 0.002)
     }
 
+    func testTheRememberedSettleTimeIsTheComputedOne() {
+        APSKEffectStateAudit.settleSecondsMemo = [:]
+        let forms: [(Double, Double, Double)] = [
+            (1, AssetPipelineMotion.springSmooth.stiffness, AssetPipelineMotion.springSmooth.damping),
+            (1, AssetPipelineMotion.springSnappy.stiffness, AssetPipelineMotion.springSnappy.damping),
+            (1, 1754.6, 72.1), (2, 300, 20), (1, 100, 20),
+        ]
+        for (mass, stiffness, damping) in forms {
+            let computed = APSKEffectStateAudit.computeSpringSettleSeconds(mass: mass, stiffness: stiffness, damping: damping)
+            let first = APSKEffectStateAudit.springSettleSeconds(mass: mass, stiffness: stiffness, damping: damping)
+            let again = APSKEffectStateAudit.springSettleSeconds(mass: mass, stiffness: stiffness, damping: damping)
+            XCTAssertEqual(first, computed, "the memo stores exactly the computed value")
+            XCTAssertEqual(again, computed, "a remembered value is the computed value")
+        }
+        XCTAssertEqual(APSKEffectStateAudit.settleSecondsMemo.count, forms.count, "one entry per spring")
+    }
+
     func testALoopIsNotAMotionWithAnEnd() {
         let loop = CABasicAnimation(keyPath: "opacity")
         loop.duration = 1.2

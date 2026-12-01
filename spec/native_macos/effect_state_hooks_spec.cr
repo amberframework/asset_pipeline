@@ -119,6 +119,40 @@ require "./latency/effect_row_registry"
       listing["target"].should eq("added_view")
       listing["used_in_lists"].should eq(true)
       row.added_view.should be_a(UI::Label)
+      listing["taps_added_view"].should eq(false)
+    end
+
+    it "makes an added view the tapped control, clicked at two points in turn" do
+      row = TapLatencyProbe::EffectRow.new(17, "connected_buttons", :added_view, :state, :press, false, false,
+        view_builder: -> { UI::Label.new("segments").as(UI::View) }, taps_added_view: true, click_fractions: {0.17, 0.83})
+      row.taps_added_view?.should be_true
+      row.click_fractions.should eq({0.17, 0.83})
+      JSON.parse(row.to_listing.to_json)["taps_added_view"].should eq(true)
+      expect_raises(ArgumentError, /click fractions/) do
+        TapLatencyProbe::EffectRow.new(17, "connected_buttons", :added_view, :state, :press, false, false,
+          view_builder: -> { UI::Label.new("segments").as(UI::View) }, taps_added_view: true, click_fractions: {0.17, 1.5})
+      end
+      expect_raises(ArgumentError, /only an added view/) do
+        TapLatencyProbe::EffectRow.new(16, "split_button", :button, :state, :press, false, false, taps_added_view: true)
+      end
+    end
+
+    it "reports a tapped added view's callback to the probe's tap handler" do
+      taps = 0
+      TapLatencyProbe::EffectRows.on_tap { taps += 1 }
+      TapLatencyProbe::EffectRows.record_tap
+      TapLatencyProbe::EffectRows.record_tap
+      taps.should eq(2)
+    end
+
+    it "gives every toggle a switch style, reading no effect states on the tapped switch" do
+      row = TapLatencyProbe::EffectRow.new(47, "expressive_switch_revert", :toggle, :state, :revert, false, false,
+        toggle_style: UI::ToggleStyle::Expressive)
+      toggle = UI::Toggle.new("Sync", false)
+      row.apply_effect(toggle)
+      toggle.style.should eq(UI::ToggleStyle::Expressive)
+      row.on_tapped_control?.should be_false
+      row.base_row_name.should eq("toggle_failure")
     end
 
     it "runs an added view on the press or patch scenario only" do

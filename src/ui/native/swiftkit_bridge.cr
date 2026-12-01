@@ -375,6 +375,13 @@ end
     # The text a rendered AppKit stepper shows (specs), or -1 for a SwiftUI
     # stepper.
     fun apsk_appkit_stepper_shown_text(view : Void*, buffer : UInt8*, capacity : Int32) : Int32
+    # The connected (style 1) and gliding (style 2) segmented controls
+    # (AppKitLeaves/AppKitSegmentedControl.swift). *segments* is a C array
+    # of UTF-8 strings; the change fires *action_token* with the new index.
+    fun apsk_make_appkit_segmented_control(segments : UInt8**, count : Int32, selected : Int32, style : Int32, action_token : UInt64, accessibility_label : UInt8*) : Void*
+    # The split button (AppKitLeaves/AppKitSplitButton.swift): one token per
+    # menu item (0 for none) and one for the primary half.
+    fun apsk_make_appkit_split_button(label : UInt8*, item_labels : UInt8**, item_count : Int32, item_tokens : UInt64*, primary_token : UInt64, accessibility_label : UInt8*) : Void*
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
     # One copy of a marquee's *items* (separated by U+001F) as one view,

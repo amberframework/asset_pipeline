@@ -10,6 +10,11 @@ module UI
     property segments : Array(String) = [] of String
     property selected_index : Int32 = 0
     property on_change : Proc(Int32, Nil)? = nil
+    # How the control draws its selection: the platform's own control
+    # (`Automatic`), the connected button group (`Connected`), or a gliding
+    # pill indicator (`Gliding`). Every style keeps the same selection
+    # behavior and the same `on_change`.
+    property style : SegmentedControlStyle = SegmentedControlStyle::Automatic
 
     def initialize(@segments : Array(String) = [] of String, @selected_index : Int32 = 0)
     end
