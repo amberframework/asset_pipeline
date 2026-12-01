@@ -93,6 +93,18 @@ module ScrollLayoutPagesProbe
     getter result : EvaluateResult = EvaluateResult.from_json(%({}))
   end
 
+  # The reply to `Page.addScriptToEvaluateOnNewDocument`.
+  struct ScriptAnswer
+    include JSON::Serializable
+
+    struct Result
+      include JSON::Serializable
+      getter identifier : String = ""
+    end
+
+    getter result : Result = Result.from_json(%({}))
+  end
+
   # What one page measured.
   class PageResult
     include JSON::Serializable
@@ -248,6 +260,15 @@ module ScrollLayoutPagesProbe
   # scroll to finish, so the position read next is where it rests.
   SETTLE = "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise((r) => setTimeout(r, 700));"
 
+  # Reports scroll timelines unsupported to the page's scripts, so the
+  # runtime's scroll fallback runs.
+  FALLBACK_SCRIPT = <<-JS
+  (() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...args) => (args.join(":").includes("animation-timeline") ? false : supports(...args));
+  })();
+  JS
+
   CHECKS_SCRIPT = <<-JS
     (async () => {
       const checks = {};
@@ -360,7 +381,26 @@ module ScrollLayoutPagesProbe
       result.longest_work_ms = cost.longest_work_ms
       result.long_animation_frames = evaluate_as(Int32, "__loaf.filter((start) => start >= __traceStart).length")
       result.checks_by_name = checks
+      measure_scroll_fallback(result) if page == "25-collapsing-header"
       result
+    end
+
+    # The collapsing header where a browser has no scroll timelines: the
+    # page loads with `animation-timeline` reported unsupported (so
+    # ap-controls.js takes its fallback) and the timeline animations
+    # switched off, and the same checks must pass from the progress the
+    # runtime writes.
+    private def measure_scroll_fallback(result : PageResult) : Nil
+      raw = @devtools.call("Page.addScriptToEvaluateOnNewDocument", {source: FALLBACK_SCRIPT}.to_json)
+      identifier = ScriptAnswer.from_json(raw.to_json).result.identifier
+      begin
+        open_page("25-collapsing-header")
+        evaluate(%(document.head.insertAdjacentHTML("beforeend", "<style>[data-ap-collapsing-header]::before, [data-ap-header-title] { animation: none !important; }</style>"); true))
+        sleep(300.milliseconds)
+        checks.each { |name, passed| result.checks_by_name["fallback: #{name}"] = passed }
+      ensure
+        @devtools.call("Page.removeScriptToEvaluateOnNewDocument", {identifier: identifier}.to_json)
+      end
     end
 
     private def checks : Hash(String, Bool)
