@@ -239,10 +239,23 @@ require "../../src/ui"
       end
     end
 
-    it "removes a row in place and keeps the scroll view
+    it "lets a mounted row that grows make its slot taller" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      height_before = VisibleRowsSpec.row_heights(mounted)[0]
+      taller = VisibleRowsSpec.build(120, 200.0)
+      list = taller.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      tall_row = UI::VStack.new(spacing: 4.0)
+      3.times { |line| tall_row << UI::Label.new("Line #{line}") }
+      list.children[0] = tall_row
 
+      mounted.update(taller)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
 
- and its mounted rows" do
+      VisibleRowsSpec.row_heights(mounted)[0].should be > height_before
+    end
+
+    it "removes a row in place and keeps the scroll view and its mounted rows" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       scroll_before = VisibleRowsSpec.scroll_view(mounted)
       first_row = VisibleRowsSpec.row_stack(mounted).children[0]

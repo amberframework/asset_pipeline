@@ -14,9 +14,8 @@
     @[Link(framework: "AppKit")]
     lib LibVisibleRows
       fun ap_row_slot_new(height : Float64) : Void*
-      fun ap_row_slot_put_row(slot : Void*, row : Void*, width : Float64) : Float64
+      fun ap_row_slot_put_row(slot : Void*, row : Void*) : Void
       fun ap_row_slot_take_row(slot : Void*) : Void
-      fun ap_view_frame_width(view : Void*) : Float64
       fun ap_view_frame_height(view : Void*) : Float64
       fun ap_view_fitting_height(view : Void*) : Float64
       fun ap_scroll_view_visible_height(scroll_view : Void*) : Float64
@@ -35,14 +34,14 @@
     # the screen.
     #
     # Every row has a slot, a plain view that is the stack's arranged view
-    # for as long as the row is in the list, with a required height: the
-    # row's measured height once it was mounted, else the first row's. A
-    # mounted row's view sits in its slot, pinned to its edges; a row not
-    # mounted leaves its slot empty (a placeholder). Mounting a row or taking
-    # it out changes only what its slot holds, so the stack's arranged views
-    # never change on a scroll and the layout pass that follows lays out that
-    # slot alone: the other rows keep their frames, and their controls (whose
-    # macOS 26 glass rendering recomputes on any geometry change) do no work.
+    # for as long as the row is in the list. A mounted row's view sits in its
+    # slot, pinned to its four edges, so the row's own height decides the
+    # slot's; an empty slot (a row not mounted) keeps the height its row last
+    # had, or the first row's. Mounting a row or taking it out changes only
+    # what its slot holds, so the stack's arranged views never change on a
+    # scroll and the layout pass that follows lays out that slot alone: the
+    # other rows keep their frames, and their controls (whose macOS 26 glass
+    # rendering recomputes on any geometry change) do no work.
     #
     # The first mount measures the first row and mounts as many rows as fit
     # the scroll view's height plus `MARGIN`. Each time the visible rect
@@ -142,12 +141,12 @@
           slot = new_slot(@row_height)
           if filled_height <= viewport_height + MARGIN
             native = @renderer.render_subtree(row_view)
-            height = LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, 0.0)
+            # One measured row stands for the height of every row not yet
+            # mounted (an empty slot's height).
+            note_row_height(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!)) if index == 0
+            LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
             append(slot, native)
             @list_of_mounted[index] = true
-            # One measured row stands for the height of every row not yet
-            # mounted.
-            note_row_height(height) if index == 0
             filled_height += @row_height + spacing
           else
             append(slot, slot)
@@ -195,7 +194,7 @@
       # and retires the old view).
       def put_mounted_row(index : Int32, native : NativeView) : Nil
         slot = @list_of_slots[index]
-        LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, LibVisibleRows.ap_view_frame_width(slot.handle.ptr!))
+        LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
       end
 
       # Puts the slots in the order of *list_of_natives* (the stack's new
@@ -210,7 +209,7 @@
             slot
           elsif list_of_mounted[index]
             slot = new_slot(@row_height)
-            LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, slot_width)
+            LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
             slot
           else
             native
@@ -254,6 +253,14 @@
           @idle_work = Pointer(Void).null
           LibVisibleRows.ap_idle_work_stop(idle_work)
         end
+        # The slots holding a mounted row are not the stack's children, so
+        # the stack's teardown does not release them.
+        list_of_held_slots = [] of NativeView
+        @list_of_slots.each_with_index do |slot, index|
+          child = @stack.children[index]?
+          list_of_held_slots << slot unless child && child.same?(slot)
+        end
+        UI::MainQueue.post { list_of_held_slots.each(&.teardown!) } unless list_of_held_slots.empty?
         list_of_spares = @list_of_spare_rows
         @list_of_spare_rows = [] of {View, NativeView, Time::Instant}
         UI::MainQueue.post { list_of_spares.each { |(_, spare, _)| spare.teardown! } } unless list_of_spares.empty?
@@ -317,7 +324,8 @@
       end
 
       # Takes out one row outside the kept range when a wanted row waits and
-      # no spare row view is left for it (so the mount reuses that view),
+      # no rested spare row view is left (the view rests `SPARE_REST_MS`,
+      # then a later mount reuses it),
       # else mounts the nearest wanted row not yet mounted, else takes out
       # one row outside the kept range. False when there was nothing to do.
       private def do_one_idle_step : Bool
@@ -391,13 +399,6 @@
         NativeView.new(ObjC.owned(LibVisibleRows.ap_row_slot_new(height), label: "NSView[row-slot]"))
       end
 
-      # The width rows are measured at: the stack's, through its first slot
-      # (0 before the first layout).
-      private def slot_width : Float64
-        first_slot = @list_of_slots.first?
-        first_slot ? LibVisibleRows.ap_view_frame_width(first_slot.handle.ptr!) : 0.0
-      end
-
       private def note_row_height(height : Float64) : Nil
         @row_height = Math.max(height, 1.0)
         @row_height_measured = true
@@ -410,8 +411,8 @@
         row_view = @list_of_views[index]? || return
         slot = @list_of_slots[index]
         native = reuse_spare_row(row_view) || @renderer.render_subtree(row_view)
-        height = LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, LibVisibleRows.ap_view_frame_width(slot.handle.ptr!))
-        note_row_height(height) unless @row_height_measured
+        note_row_height(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!)) unless @row_height_measured
+        LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!)
         replace_child(index, native)
         @list_of_mounted[index] = true
       end

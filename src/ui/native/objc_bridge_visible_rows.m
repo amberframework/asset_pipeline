@@ -14,75 +14,60 @@
 // macOS only; the UIKit renderer mounts every row for now.
 
 #include "objc_bridge_internal.h"
+#import <objc/runtime.h>
 
 #if TARGET_OS_OSX
 
 // A row slot: the stack's arranged view for one row, for as long as the row
 // is in the list. It holds the row's view while the row is mounted and is
-// empty (a placeholder) while it is not. Its height is a required constraint
-// that changes only when a mounted row measures another height, so putting
-// a row in or taking it out lays out that slot alone, never the whole stack
-// (the other rows keep their frames, and their controls see no geometry
-// change).
-static NSString *const kAPRowSlotHeight = @"ap.row-slot.height";
+// empty (a placeholder) while it is not. A mounted row is pinned to all four
+// edges, so its own height decides the slot's; an empty slot keeps the
+// height its row last had through a required height constraint. Putting a
+// row of the same height in or taking it out changes no frame outside the
+// slot, so the layout pass that follows lays out that slot alone: the other
+// rows keep their frames, and their controls see no geometry change.
+// The slot keeps its height constraint as an associated object: a
+// deactivated constraint is in no view's `constraints`.
+static char kAPRowSlotHeightKey;
 
 void *ap_row_slot_new(double height) {
     NSView *slot = [[NSView alloc] initWithFrame:NSZeroRect];
     slot.translatesAutoresizingMaskIntoConstraints = NO;
     NSLayoutConstraint *pin = [slot.heightAnchor constraintEqualToConstant:height];
-    pin.identifier = kAPRowSlotHeight;
     pin.active = YES;
+    objc_setAssociatedObject(slot, &kAPRowSlotHeightKey, pin, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return slot;
 }
 
 static NSLayoutConstraint *ap_row_slot_height(NSView *slot) {
-    for (NSLayoutConstraint *constraint in slot.constraints) {
-        if ([constraint.identifier isEqualToString:kAPRowSlotHeight]) return constraint;
-    }
-    return nil;
+    return objc_getAssociatedObject(slot, &kAPRowSlotHeightKey);
 }
 
-// Puts *row* in *slot* (taking out whatever it held), pinned to its edges,
-// and sets the slot's height to the row's fitting height at *width*
-// (the slot's width; 0 measures the row unconstrained). Returns that
-// height.
-double ap_row_slot_put_row(void *slot_view, void *row_view, double width) {
+// Puts *row* in *slot* (taking out whatever it held), pinned to its four
+// edges; while it is there the row's height is the slot's.
+void ap_row_slot_put_row(void *slot_view, void *row_view) {
     NSView *slot = (NSView *)slot_view;
     NSView *row = (NSView *)row_view;
     for (NSView *held in [NSArray arrayWithArray:slot.subviews]) [held removeFromSuperview];
     row.translatesAutoresizingMaskIntoConstraints = NO;
-    NSLayoutConstraint *measuring_width = nil;
-    if (width > 0) {
-        measuring_width = [row.widthAnchor constraintEqualToConstant:width];
-        measuring_width.active = YES;
-    }
-    double height = ceil(row.fittingSize.height);
-    if (measuring_width) measuring_width.active = NO;
     [slot addSubview:row];
-    NSLayoutConstraint *bottom = [row.bottomAnchor constraintEqualToAnchor:slot.bottomAnchor];
-    // The slot's height decides; a row whose content asks for a little
-    // more or less gives way instead of making the layout ambiguous.
-    bottom.priority = NSLayoutPriorityRequired - 1;
     [NSLayoutConstraint activateConstraints:@[
         [row.leadingAnchor constraintEqualToAnchor:slot.leadingAnchor],
         [row.trailingAnchor constraintEqualToAnchor:slot.trailingAnchor],
         [row.topAnchor constraintEqualToAnchor:slot.topAnchor],
-        bottom,
+        [row.bottomAnchor constraintEqualToAnchor:slot.bottomAnchor],
     ]];
-    NSLayoutConstraint *slot_height = ap_row_slot_height(slot);
-    if (height > 0 && slot_height && fabs(slot_height.constant - height) > 0.5) slot_height.constant = height;
-    return height;
+    ap_row_slot_height(slot).active = NO;
 }
 
-// Takes the row out of *slot*; the slot keeps its height.
+// Takes the row out of *slot*; the empty slot keeps the height it has now
+// (the row's, once laid out).
 void ap_row_slot_take_row(void *slot_view) {
     NSView *slot = (NSView *)slot_view;
+    NSLayoutConstraint *height = ap_row_slot_height(slot);
+    if (slot.frame.size.height > 0) height.constant = slot.frame.size.height;
+    height.active = YES;
     for (NSView *held in [NSArray arrayWithArray:slot.subviews]) [held removeFromSuperview];
-}
-
-// The width of *view* after its last layout (0 before the first one).
-double ap_view_frame_width(void *view) {
-    return ((NSView *)view).frame.size.width;
 }
 
 // The height of *view* after its last layout (0 before the first one).
