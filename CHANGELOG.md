@@ -12,6 +12,22 @@
   Catalog page 79, tap-latency rows `effect_79_transformations` and
   `effect_79_transformations_failure`, and the web lane's
   `effects.79-transformations` gates.
+- **C6c row 11: floating label field.** `UI::TextFieldStyle` (`Automatic`,
+  `FloatingLabel`) and `TextField#style`, plus `TextField#error_message`
+  and `TextField#disabled?`. The floating label field is an inset box whose
+  label floats up and scales to 75 % on focus while a 2-point accent
+  underline grows from the center; focus in on `ease-out` over
+  `duration-fast`, focus out on `ease-standard` over `duration-instant`,
+  error colors on `ease-out` over `duration-fast`, and the 100 ms cross-fade
+  under Reduce Motion. Web: `UI::Web::Renderer` writes an `<input>` with a
+  one-space placeholder and its `<label for>`, and the C6c row 11 block of
+  `public/css/ap-effects.css` animates `translate` and `scale`. macOS:
+  `APSKFloatingLabelField` (AppKitLeaves), with timings passed from
+  Crystal and the C entry points `apsk_floating_label_field_drive_focus`,
+  `_set_error`, `_state` and `_timing`; a mounted screen shows a new error
+  message in place. Catalog page 11, the web lane's
+  `effects.11-floating-label-field.*` gates and the tap-latency row
+  `effect_11_floating_label_field`.
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of

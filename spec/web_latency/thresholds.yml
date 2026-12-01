@@ -249,4 +249,16 @@ gates:
   - metric: effects.79-transformations.reduced_motion_loops_stopped
     equals: true
   - metric: effects.79-transformations.checks
+  # C6c row 11: floating label field
+  - metric: effects.11-floating-label-field.main_thread.p95_ms
+    max: 4
+  - metric: effects.11-floating-label-field.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.11-floating-label-field.long_animation_frames
+    max: 0
+  - metric: effects.11-floating-label-field.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.11-floating-label-field.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.11-floating-label-field.checks
     all_true: true

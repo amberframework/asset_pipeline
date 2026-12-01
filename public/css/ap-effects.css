@@ -709,3 +709,159 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
     transition: opacity var(--ap-motion-duration-reduced-motion) linear;
   }
 }
+ * C6c row 11: floating label field
+ *
+ * `UI::TextField` with `style: FloatingLabel`: an inset field with a soft
+ * tonal fill, rounded top corners and a 1px bottom rule. The label rests
+ * inside the field at body size; on focus it floats up and scales to 75 %
+ * while a 2px accent underline grows out from the center. The label stays
+ * up while the field holds text (`:not(:placeholder-shown)`; the input's
+ * placeholder is one space). Focus in runs on `ease-out` over
+ * `duration-fast`, focus out on `ease-standard` over `duration-instant`;
+ * colors change on `ease-out` over `duration-fast`. The label moves by
+ * `translate` and `scale` and the underline by `scale`, which the
+ * compositor runs; only the colors repaint.
+ * ====================================================================== */
+
+[data-ap-text-field-style="floating-label"] {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+  vertical-align: top;
+}
+[data-ap-text-field-style="floating-label"] > [data-ap-field-box] {
+  position: relative;
+  height: 56px;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--ap-color-text-primary) 6%, transparent);
+  box-shadow: inset 0 -1px 0 var(--ap-color-text-secondary);
+  line-height: 1.25;
+}
+[data-ap-field-box] > input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 24px 16px 6px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+}
+[data-ap-field-box] > label {
+  position: absolute;
+  top: 18px;
+  left: 16px;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ap-color-text-secondary);
+  pointer-events: none;
+  transform-origin: left top;
+  transition:
+    translate var(--ap-motion-duration-instant) var(--ap-motion-ease-standard),
+    scale var(--ap-motion-duration-instant) var(--ap-motion-ease-standard),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* The underline: 2px, grown from the center. */
+[data-ap-field-box]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--ap-color-brand-primary);
+  scale: 0 1;
+  transform-origin: center;
+  pointer-events: none;
+  transition:
+    scale var(--ap-motion-duration-instant) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Floated: on focus, and while the field holds text. */
+[data-ap-field-box]:focus-within > label,
+[data-ap-field-box]:has(> input:not(:placeholder-shown)) > label {
+  translate: 0 -11px;
+  scale: 0.75;
+}
+[data-ap-field-box]:focus-within > label {
+  color: var(--ap-color-brand-primary);
+  transition:
+    translate var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-field-box]:focus-within::after {
+  scale: 1 1;
+  transition:
+    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Error (the input's aria-invalid, from the renderer or ap-controls.js):
+   the underline and the label take the error color; the text is never
+   touched. */
+[data-ap-field-box]:has(> input[aria-invalid="true"]) > label {
+  color: var(--ap-color-danger);
+}
+[data-ap-field-box]:has(> input[aria-invalid="true"])::after {
+  scale: 1 1;
+  background: var(--ap-color-danger);
+  transition:
+    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* The message line under the field keeps its height when empty, so an
+   error never moves the layout. */
+[data-ap-text-field-style="floating-label"] > .ap-control-message {
+  display: block;
+  min-height: 1lh;
+  margin: 0;
+  padding: 0 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-color-danger);
+}
+[data-ap-text-field-style="floating-label"] > .ap-control-message[hidden] {
+  visibility: hidden;
+}
+[data-ap-text-field-style="floating-label"]:has(input:disabled) {
+  opacity: 0.5;
+}
+
+/* Reduce Motion: the label and the underline reach their places through the
+   100 ms cross-fade (opacity) instead of the slide and the scale. Each
+   label state names its own fade, so a change of state restarts it. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-field-box] > label,
+  [data-ap-field-box]:focus-within > label {
+    transition: color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+    animation: ap-floating-label-rest var(--ap-motion-duration-reduced-motion) linear;
+  }
+  [data-ap-field-box]:focus-within > label,
+  [data-ap-field-box]:has(> input:not(:placeholder-shown)) > label {
+    animation-name: ap-floating-label-up;
+  }
+  [data-ap-field-box]::after,
+  [data-ap-field-box]:focus-within::after,
+  [data-ap-field-box]:has(> input[aria-invalid="true"])::after {
+    scale: 1 1;
+    opacity: 0;
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) linear,
+      background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+  }
+  [data-ap-field-box]:focus-within::after,
+  [data-ap-field-box]:has(> input[aria-invalid="true"])::after {
+    opacity: 1;
+  }
+}
+@keyframes ap-floating-label-rest {
+  from { opacity: 0; }
+}
+@keyframes ap-floating-label-up {
+  from { opacity: 0; }
+}

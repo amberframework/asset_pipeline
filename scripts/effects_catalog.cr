@@ -13,6 +13,8 @@ require "../src/ui"
 require "./effects_catalog/control_shapes"
 # C6c row 79: transformations
 require "./effects_catalog/transformations"
+# C6c row 11: floating label field
+require "./effects_catalog/floating_label_field"
 
 module EffectsCatalog
   OUTPUT_DIRECTORY = File.expand_path("../docs/web-design-system/catalog/effects", __DIR__)
@@ -218,7 +220,11 @@ module EffectsCatalog
         effect: UI::Effects::FlowingGradient.new,
         web_only: "None.",
         modern_replacement: nil),
-    ] + list_of_control_shape_entries + list_of_transformation_entries).sort_by(&.slug)
+    ] + list_of_control_shape_entries +
+      # C6c row 79: transformations
+      list_of_transformation_entries +
+      # C6c row 11: floating label field
+      list_of_floating_label_field_entries).sort_by(&.slug)
   end
 
   STYLE = <<-CSS
