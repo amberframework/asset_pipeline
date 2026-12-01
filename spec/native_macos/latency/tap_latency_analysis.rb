@@ -64,6 +64,12 @@ class TapLatencyAnalysis
   # before it are the probe's start-up (window, first layout), which the
   # mount gates of phase 3 measure, not a tap.
   STALL_WINDOW_LEAD_NS = 100_000_000
+  # A long pass is a process pause when, inside it, the display link's ticks
+  # stopped for more than PAUSE_MIN_FRAMES refresh intervals, the rest of the
+  # pass (when the ticks ran) is at most STALL_NS, and the app did under
+  # PAUSE_APP_WORK_NS of its own work in it.
+  PAUSE_MIN_FRAMES = 2
+  PAUSE_APP_WORK_NS = 1_000_000
   # APSKEffectState raw values (SwiftKit Effects/APSKEffect.swift).
   STATE_PRESSED = 2
   STATE_BUSY = 6
@@ -108,14 +114,26 @@ class TapLatencyAnalysis
     @list_of_taps ||= build_taps
   end
 
+  # Main-thread stalls: passes over 16 ms in which the app's main thread ran
+  # while the rest of the process kept going.
   def list_of_stalls
-    @list_of_stalls ||= build_stalls
+    @list_of_stalls ||= list_of_long_passes.reject { |pass| pass["process_pause"] }
+  end
+
+  # Process pauses: passes over 16 ms in which the display link's own thread
+  # stopped too and the app did no work of its own (see build_long_passes).
+  def list_of_process_pauses
+    @list_of_process_pauses ||= list_of_long_passes.select { |pass| pass["process_pause"] }
+  end
+
+  def list_of_long_passes
+    @list_of_long_passes ||= build_long_passes
   end
 
   def write_files
     File.write(File.join(out_dir, "summary.json"), JSON.pretty_generate(summary))
     File.write(File.join(out_dir, "taps.json"), JSON.pretty_generate(list_of_taps))
-    File.write(File.join(out_dir, "stalls.json"), JSON.pretty_generate(list_of_stalls))
+    File.write(File.join(out_dir, "stalls.json"), JSON.pretty_generate(list_of_long_passes))
   end
 
   def self.ms(ns)
@@ -358,10 +376,20 @@ class TapLatencyAnalysis
     @effect_motion_ms.map { |motion| tokens.map { |token| (motion - token).abs }.min }.max.round(2)
   end
 
-  # A stall is a main run-loop pass over 16 ms, split by overlap into
+  # A long pass is a main run-loop pass over 16 ms, split by overlap into
   # collection, render (the asset_pipeline rebuild), synchronous action work,
-  # and other (AppKit/SwiftUI layout and commit).
-  def build_stalls
+  # and other (AppKit/SwiftUI layout and commit). It is a process pause, not
+  # a main-thread stall, when the display link's own thread stopped inside it
+  # for more than two refresh intervals (the longest tick gap, clipped to the
+  # pass), the rest of the pass is no longer than a stall's floor (16 ms), and
+  # the app did no work in it (under 1 ms of collection, render or action):
+  # the process, or the display it draws to, stopped, as when the Mac
+  # launches a burst of processes (lane-investigation-2026-11-30,
+  # toggle_failure-fix/pr68-stall).
+  def build_long_passes
+    ticks = times(VSYNC)
+    gaps = ticks.each_cons(2).map { |earlier, later| later - earlier }
+    frame = gaps.empty? ? 16_666_667 : gaps.sort[gaps.size / 2]
     first_click = times(MOUSE_DOWN_POSTED).first
     window_start = first_click ? first_click - STALL_WINDOW_LEAD_NS : 0
     times(ITER_START).select { |start| start >= window_start }.map do |start|
@@ -375,8 +403,12 @@ class TapLatencyAnalysis
       sync_work = [action - render - collection, 0].max
       render_only = [render - collection, 0].max
       other = [duration - collection - render_only - sync_work, 0].max
+      # The longest stretch of the pass with no tick, clipped to the pass;
+      # with no tick before or after the pass, its ends count as ticking.
+      tick_gap = ticks.each_cons(2).map { |earlier, later| [[later, finish].min - [earlier, start].max, 0].max }.max || 0
+      paused = tick_gap > PAUSE_MIN_FRAMES * frame && duration - tick_gap <= STALL_NS && collection + render + action < PAUSE_APP_WORK_NS
       { "ms" => ms(duration), "gc_ms" => ms(collection), "render_ms" => ms(render_only),
-        "sync_work_ms" => ms(sync_work), "other_ms" => ms(other) }
+        "sync_work_ms" => ms(sync_work), "other_ms" => ms(other), "tick_gap_ms" => ms(tick_gap), "process_pause" => paused }
     end.compact
   end
 
@@ -477,6 +509,8 @@ class TapLatencyAnalysis
       "stall_p95_ms" => p95.(stalls.map { |stall| stall["ms"] }),
       "longest_stall_ms" => stalls.map { |stall| stall["ms"] }.max || 0.0,
       "stall_cause_totals_ms" => %w[gc_ms render_ms sync_work_ms other_ms].to_h { |key| [key, stalls.sum { |stall| stall[key] }.round(1)] },
+      "process_pause_count" => list_of_process_pauses.size,
+      "process_pause_ms" => list_of_process_pauses.map { |pause| pause["ms"] },
       # Action rows (an `action:` off the main thread). Zero taps with work
       # means the row has no action, and these read as passing.
       "work_starts" => works.size,

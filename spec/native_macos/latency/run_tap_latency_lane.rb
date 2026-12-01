@@ -71,6 +71,7 @@ class RunTapLatencyLane
     "input_queue_p50_ms" => "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
     "input_queue_mean_ms" => "click wait before AppKit dispatches it, mean (ms, vs baseline)",
     "stall_count" => "main-thread stalls over 16 ms",
+    "process_pause_count" => "process pauses over 16 ms (main thread and display link both stopped)",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
     "collection_pause_p95_ms" => "collection pause, p95 (ms)",
     "busy_within_120ms_percent" => "busy look committed within 120 ms of touch-up (% of taps)",
@@ -282,7 +283,7 @@ end
       taps = summary["taps"].to_i
       return false if taps < 2
       (result[:measured] + 100.0 / taps).round(1) >= allowed
-    elsif gate.end_with?("_missing_taps") || gate == "stall_count"
+    elsif gate.end_with?("_missing_taps") || gate == "stall_count" || gate == "process_pause_count"
       result[:measured] - 1 <= allowed
     elsif (samples = summary.dig("gate_samples", gate))
       return false if samples.empty?
@@ -470,6 +471,8 @@ end
       taps = summary["taps"]
       stall = summary["stall_ms"]
       stall_text = stall.empty? ? "0" : "#{summary["stall_count"]}; #{triple(stall)}"
+      pauses = summary.fetch("process_pause_count", 0)
+      stall_text += " (+#{pauses} process pause#{pauses == 1 ? "" : "s"}: #{summary["process_pause_ms"].join(", ")} ms)" if pauses > 0
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
       cells = [
