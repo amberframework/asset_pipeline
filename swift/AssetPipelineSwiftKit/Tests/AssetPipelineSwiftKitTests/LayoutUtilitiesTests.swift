@@ -354,6 +354,42 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertEqual(media.frame.height, 18, accuracy: 0.5)
     }
 
+    #if canImport(AppKit) && !canImport(UIKit)
+    /// A view with a ratio and no size pin keeps the multiplier, and in a
+    /// horizontal row it takes its own share without squeezing its
+    /// neighbors: the label, button and switch keep their natural widths
+    /// (a pinned dimension with the multiplier once collapsed the row, its
+    /// label to 4 points and its controls to 0).
+    func testUnpinnedAspectRatioInARowKeepsItsNeighborsAtTheirNaturalWidths() {
+        let image = NSImageView()
+        image.image = NSImage(size: NSSize(width: 64, height: 36))
+        let box = NSStackView(views: [NSTextField(labelWithString: "Box")])
+        for media in [image, box] as [NSView] {
+            let label = NSTextField(labelWithString: "Row 1 · item 7")
+            let button = NSButton(title: "Edit 1", target: nil, action: nil)
+            let toggle = NSSwitch()
+            let row = NSStackView(views: [label, button, toggle, media])
+            row.orientation = .horizontal
+            row.spacing = 8
+            let ratio = APSKLayout.setAspectRatio(16.0 / 9.0, on: media)
+            XCTAssertEqual(ratio?.secondAttribute, .height, "an unpinned view lost the multiplier")
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 200))
+            container.addSubview(row)
+            row.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                row.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                row.topAnchor.constraint(equalTo: container.topAnchor),
+            ])
+            container.layoutSubtreeIfNeeded()
+            for neighbor in [label, button, toggle] as [NSView] {
+                XCTAssertEqual(neighbor.frame.width, neighbor.fittingSize.width, accuracy: 0.5, "\(type(of: neighbor)) next to \(type(of: media))")
+            }
+            XCTAssertGreaterThan(media.frame.height, 0)
+            XCTAssertEqual(media.frame.width / media.frame.height, 16.0 / 9.0, accuracy: 0.05, "\(type(of: media))")
+        }
+    }
+    #endif
+
     /// With only the height pinned, the ratio pins the width; setting the
     /// ratio again replaces that pin instead of adding a second one.
     func testAspectRatioSetsTheWidthForAPinnedHeight() {
