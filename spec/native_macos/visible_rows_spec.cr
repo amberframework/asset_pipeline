@@ -80,6 +80,13 @@ require "../../src/ui"
       row_stack(mounted).children.map { |row| UI::AppKit::LibVisibleRows.ap_view_frame_height(row.handle.ptr!) }
     end
 
+    # The stack's arranged views (the row slots), in order.
+    def self.arranged_views(mounted : UI::MountedScreen) : Array(Void*)
+      list = Bridge.objc_send(row_stack(mounted).handle.ptr!, sel("arrangedSubviews"))
+      count = Bridge.objc_send(list, sel("count")).address.to_i
+      Array(Void*).new(count) { |index| Bridge.objc_send_long(list, sel("objectAtIndex:"), index.to_i64) }
+    end
+
     # The text an AppKit label shows.
     def self.label_text(native : UI::NativeView) : String
       string = Bridge.objc_send(native.handle.ptr!, sel("stringValue"))
@@ -190,7 +197,25 @@ require "../../src/ui"
       VisibleRowsSpec.row_heights(mounted).should eq(heights_before)
     end
 
+    it "mounts and takes out rows inside their slots, so the stack keeps its arranged views" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      slots_before = VisibleRowsSpec.arranged_views(mounted)
+
+      VisibleRowsSpec.scroll_to_row(mounted, 80)
+      rows.show_rows_in_view
+      VisibleRowsSpec.finish_idle_work(rows)
+
+      rows.mounted?(80).should be_true
+      rows.mounted?(0).should be_false
+      VisibleRowsSpec.arranged_views(mounted).should eq(slots_before)
+      row = VisibleRowsSpec.row_stack(mounted).children[80]
+      VisibleRowsSpec.label_text(row.children[0]).should eq("Row 80 tap 0")
+    end
+
     it "removes a row in place and keeps the scroll view
+
  and its mounted rows" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       scroll_before = VisibleRowsSpec.scroll_view(mounted)

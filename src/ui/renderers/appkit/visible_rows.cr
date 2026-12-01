@@ -13,7 +13,10 @@
     # objc_bridge_visible_rows.m (in libasset_pipeline_bridge.a).
     @[Link(framework: "AppKit")]
     lib LibVisibleRows
-      fun ap_row_placeholder_new(height : Float64) : Void*
+      fun ap_row_slot_new(height : Float64) : Void*
+      fun ap_row_slot_put_row(slot : Void*, row : Void*, width : Float64) : Float64
+      fun ap_row_slot_take_row(slot : Void*) : Void
+      fun ap_view_frame_width(view : Void*) : Float64
       fun ap_view_frame_height(view : Void*) : Float64
       fun ap_view_fitting_height(view : Void*) : Float64
       fun ap_scroll_view_visible_height(scroll_view : Void*) : Float64
@@ -31,23 +34,35 @@
     # The rows of one scrolling `UI::VStack`, mounted while they are near
     # the screen.
     #
+    # Every row has a slot, a plain view that is the stack's arranged view
+    # for as long as the row is in the list, with a required height: the
+    # row's measured height once it was mounted, else the first row's. A
+    # mounted row's view sits in its slot, pinned to its edges; a row not
+    # mounted leaves its slot empty (a placeholder). Mounting a row or taking
+    # it out changes only what its slot holds, so the stack's arranged views
+    # never change on a scroll and the layout pass that follows lays out that
+    # slot alone: the other rows keep their frames, and their controls (whose
+    # macOS 26 glass rendering recomputes on any geometry change) do no work.
+    #
     # The first mount measures the first row and mounts as many rows as fit
-    # the scroll view's height plus `MARGIN`; the rest start as placeholders
-    # of the first row's height. Each time the visible rect moves, any row
-    # that meets it (plus `MARGIN`) and is not mounted yet is mounted at
-    # once. The rows within `AHEAD_SCREENS` of a screen beyond that, on the
-    # side the list last scrolled toward, are mounted ahead of the scroll
-    # when the main run loop next goes idle, a few rows per idle turn
-    # (`IDLE_BUDGET_MS`), nearest first, so a scroll reaches rows that are
-    # already mounted. Rows more than `KEPT_SCREENS` of a screen of rows
-    # beyond those are replaced, also in idle time, by a placeholder of their
-    # last height (a row holding the keyboard focus stays), so a tap patches
-    # few more rows than the screen shows. A placeholder keeps its row's
-    # height, so a swap leaves the other rows where they were.
-    # The stack's `NativeView` children stay one per row, so
-    # `UI::MountedScreen` patches the mounted rows in place (inserting,
-    # removing and moving rows by key) and hands this mounter the newest
-    # views of the others.
+    # the scroll view's height plus `MARGIN`. Each time the visible rect
+    # moves, any row that meets it (plus `MARGIN`) and is not mounted yet is
+    # mounted at once. The rows within `AHEAD_SCREENS` of a screen beyond
+    # that, on the side the list last scrolled toward, are mounted ahead of
+    # the scroll when the main run loop next goes idle, a few rows per idle
+    # turn (`IDLE_BUDGET_MS`), nearest first, so a scroll reaches rows that
+    # are already mounted. Rows more than `KEPT_SCREENS` of a screen of rows
+    # beyond those are taken out, also in idle time (a row holding the
+    # keyboard focus stays), so a tap patches few more rows than the screen
+    # shows.
+    #
+    # The stack's `NativeView` children stay one per row, in order (the
+    # mounted row's view, or the empty slot), so `UI::MountedScreen`
+    # patches the mounted rows in place and hands this mounter the newest
+    # views of the others; it asks the mounter to put a row mounted again
+    # (`put_mounted_row`) and to arrange the slots after a keyed patch
+    # (`arrange_rows`). Row identity and the accessibility order follow the
+    # slots' order, which is the rows' order.
     #
     # Main thread only.
     class VisibleRows < UI::RowMounter
@@ -73,6 +88,9 @@
       getter list_of_views : Array(View)
 
       @list_of_mounted : Array(Bool)
+      # The stack's arranged view for each row: it holds the row's view
+      # while the row is mounted, and is the stack's child itself while not.
+      @list_of_slots = [] of NativeView
       @observers : Void* = Pointer(Void).null
       @idle_work : Void* = Pointer(Void).null
       # The measured height of the first row, the estimate for rows not yet
@@ -107,16 +125,18 @@
         viewport_height = LibVisibleRows.ap_scroll_view_visible_height(@scroll_ptr)
         filled_height = 0.0
         list_of_views.each_with_index do |row_view, index|
+          slot = new_slot(@row_height)
           if filled_height <= viewport_height + MARGIN
             native = @renderer.render_subtree(row_view)
-            append(native)
+            height = LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, 0.0)
+            append(slot, native)
             @list_of_mounted[index] = true
             # One measured row stands for the height of every row not yet
             # mounted.
-            measure_row_height(native) if index == 0
+            note_row_height(height) if index == 0
             filled_height += @row_height + spacing
           else
-            append(placeholder(@row_height))
+            append(slot, slot)
           end
         end
         # The registry holds the mounter weakly, so a screen dropped
@@ -153,7 +173,54 @@
       end
 
       def placeholder_for_new_row : NativeView
-        placeholder(@row_height)
+        new_slot(@row_height)
+      end
+
+      # Puts *native*, the newly mounted view of the mounted row at *index*,
+      # in that row's slot (`UI::MountedScreen` replaces the stack's child
+      # and retires the old view).
+      def put_mounted_row(index : Int32, native : NativeView) : Nil
+        slot = @list_of_slots[index]
+        LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, LibVisibleRows.ap_view_frame_width(slot.handle.ptr!))
+      end
+
+      # Puts the slots in the order of *list_of_natives* (the stack's new
+      # children after a keyed patch: a mounted row where *list_of_mounted*
+      # says so, else a slot) and takes out the slots of *list_of_removed*.
+      # A kept row keeps its slot; a row mounted by the patch gets a new one.
+      def arrange_rows(list_of_natives : Array(NativeView), list_of_mounted : Array(Bool), list_of_removed : Array(NativeView)) : Nil
+        slot_by_child = {} of NativeView => NativeView
+        @stack.children.each_with_index { |child, index| slot_by_child[child] = @list_of_slots[index] }
+        list_of_new_slots = list_of_natives.map_with_index do |native, index|
+          if slot = slot_by_child[native]?
+            slot
+          elsif list_of_mounted[index]
+            slot = new_slot(@row_height)
+            LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, slot_width)
+            slot
+          else
+            native
+          end
+        end
+        list_of_arranged = @list_of_slots.select { |slot| list_of_new_slots.any?(&.same?(slot)) }
+        @list_of_slots.each do |slot|
+          next if list_of_arranged.any?(&.same?(slot))
+          @renderer.remove_arranged_child(@stack, slot)
+          # A slot that held a removed row is the mounter's own to release;
+          # a removed placeholder is a stack child the patch retires.
+          UI::MainQueue.post { slot.teardown! } unless list_of_removed.any?(&.same?(slot))
+        end
+        list_of_new_slots.each_with_index do |slot, index|
+          current = list_of_arranged[index]?
+          next if current && current.same?(slot)
+          if moved_from = list_of_arranged.index(&.same?(slot))
+            list_of_arranged.delete_at(moved_from)
+            @renderer.remove_arranged_child(@stack, slot)
+          end
+          @renderer.insert_arranged_child(@stack, slot, index)
+          list_of_arranged.insert(index, slot)
+        end
+        @list_of_slots = list_of_new_slots
       end
 
       # The number of rows mounted now.
@@ -284,48 +351,62 @@
       end
 
       private def holds_focus?(index : Int32) : Bool
-        LibVisibleRows.ap_view_holds_first_responder(@stack.children[index].handle.ptr!) == 1
+        LibVisibleRows.ap_view_holds_first_responder(@list_of_slots[index].handle.ptr!) == 1
       end
 
-      private def append(native : NativeView) : Nil
-        @renderer.insert_arranged_child(@stack, native, @stack.children.size)
-        @stack.add_child(native)
+      # Adds *slot* as the stack's last arranged view and *child* (the
+      # mounted row in it, or the slot itself) as its last child.
+      private def append(slot : NativeView, child : NativeView) : Nil
+        @renderer.insert_arranged_child(@stack, slot, @list_of_slots.size)
+        @list_of_slots << slot
+        @stack.add_child(child)
       end
 
-      private def placeholder(height : Float64) : NativeView
-        NativeView.new(ObjC.owned(LibVisibleRows.ap_row_placeholder_new(height), label: "NSView[row-placeholder]"))
+      private def new_slot(height : Float64) : NativeView
+        NativeView.new(ObjC.owned(LibVisibleRows.ap_row_slot_new(height), label: "NSView[row-slot]"))
       end
 
-      private def measure_row_height(native : NativeView) : Nil
-        @row_height = Math.max(LibVisibleRows.ap_view_fitting_height(native.handle.ptr!), 1.0)
+      # The width rows are measured at: the stack's, through its first slot
+      # (0 before the first layout).
+      private def slot_width : Float64
+        first_slot = @list_of_slots.first?
+        first_slot ? LibVisibleRows.ap_view_frame_width(first_slot.handle.ptr!) : 0.0
+      end
+
+      private def note_row_height(height : Float64) : Nil
+        @row_height = Math.max(height, 1.0)
         @row_height_measured = true
       end
 
+      # Renders row *index* into its slot: the slot takes the row's height,
+      # and since the stack's arranged views do not change, only that slot
+      # is laid out again.
       private def mount_row(index : Int32) : Nil
         row_view = @list_of_views[index]? || return
+        slot = @list_of_slots[index]
         native = @renderer.render_subtree(row_view)
-        measure_row_height(native) unless @row_height_measured
-        swap(index, native)
+        height = LibVisibleRows.ap_row_slot_put_row(slot.handle.ptr!, native.handle.ptr!, LibVisibleRows.ap_view_frame_width(slot.handle.ptr!))
+        note_row_height(height) unless @row_height_measured
+        replace_child(index, native)
         @list_of_mounted[index] = true
       end
 
+      # Takes row *index* out of its slot, which keeps the row's height; the
+      # row's view is released by a later `UI::MainQueue` drain (a row's own
+      # control may still be on the stack).
       private def unmount_row(index : Int32) : Nil
-        mounted = @stack.children[index]
-        swap(index, placeholder(LibVisibleRows.ap_view_frame_height(mounted.handle.ptr!)))
+        slot = @list_of_slots[index]
+        previous = @stack.children[index]
+        LibVisibleRows.ap_row_slot_take_row(slot.handle.ptr!)
+        replace_child(index, slot)
         @list_of_mounted[index] = false
+        UI::MainQueue.post { previous.teardown! }
       end
 
-      # Puts *native* in place of the stack's child at *index*; the old one
-      # is released by a later `UI::MainQueue` drain (a row's own control
-      # may still be on the stack).
-      private def swap(index : Int32, native : NativeView) : Nil
+      private def replace_child(index : Int32, child : NativeView) : Nil
         list_of_children = @stack.children.dup
-        previous = list_of_children[index]
-        @renderer.remove_arranged_child(@stack, previous)
-        @renderer.insert_arranged_child(@stack, native, index)
-        list_of_children[index] = native
+        list_of_children[index] = child
         @stack.replace_children(list_of_children)
-        UI::MainQueue.post { previous.teardown! }
       end
     end
   end

@@ -279,7 +279,12 @@
         end
         previous_by_key.each_value { |previous_index| list_of_removed << container.children[previous_index] }
 
-        arrange_children(container, list_of_natives, list_of_removed, summary)
+        list_of_removed.each do |removed|
+          retire(removed)
+          summary.count_removed_view
+        end
+        row_mounter.arrange_rows(list_of_natives, list_of_mounted, list_of_removed)
+        container.replace_children(list_of_natives)
         row_mounter.update_rows(list_of_views, list_of_mounted)
         true
       end
@@ -319,10 +324,9 @@
           previous_native = list_of_natives[index]
           native = patch_or_mount(list_of_previous[index], previous_native, view, summary)
           next if native.same?(previous_native)
-          @renderer.remove_arranged_child(container, previous_native)
+          row_mounter.put_mounted_row(index, native)
           retire(previous_native)
           summary.count_removed_view
-          @renderer.insert_arranged_child(container, native, index)
           list_of_natives[index] = native
         end
         container.replace_children(list_of_natives)
