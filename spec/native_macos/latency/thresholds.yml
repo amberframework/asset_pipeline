@@ -349,17 +349,19 @@ rows:
     # of that motion, and the input-queue gates split between runs (p50 0.35
     # to 12.7 ms, mostly under 1.6 ms or above 4.5 ms). README, "The revert
     # after a failed action".
-    # The error color shows 28 to 35 ms after the work at p95, and the knob slides
-    # back over 264 ms or more. The knob leaves its place 117 ms after the work at
-    # p95: AppKit's switch motion starts slowly, so it moves too little to read
-    # in the first passes; the error color is the first visible change. A held
-    # NSSwitch draws its pressed knob as glass, which the probe's layer read does
-    # not see, so the pressed gates read the flip (66 to 72 ms) and are reported.
-    # The action starts 17 to 18 ms after touch-up at p95 but 2 to 3 ms after AppKit
-    # dispatches the mouse-up: the mouse-up waits about 14 ms in NSSwitch's own
-    # tracking loop (SwiftUI inside it on macOS 26) before it is dispatched,
-    # before any of our code runs. The 1 or 2 stalls (19 to 23 ms) are
-    # the switch's display pass after the flip, as in the rerender rows.
+    # Ranges are the 5 runs at ba276303, with main's earlier record in
+    # parentheses. The error color shows 18 to 28 ms (35) after the work at p95,
+    # and the knob slides back over 264 ms or more. The knob leaves its place
+    # 117 ms after the work at p95: AppKit's switch motion starts slowly, so it
+    # moves too little to read in the first passes; the error color is the first
+    # visible change. A held NSSwitch draws its pressed knob as glass, which the
+    # probe's layer read does not see, so the pressed gates read the flip (65 to
+    # 72 ms; 66) and are reported. The action starts 15 to 18 ms (17.2) after
+    # touch-up at p95 but 1.2 to 2.1 ms (2.8) after AppKit dispatches the
+    # mouse-up: the mouse-up waits about 14 ms in NSSwitch's own tracking loop
+    # (SwiftUI inside it on macOS 26) before it is dispatched, before any of our
+    # code runs. The 0 or 1 stalls of 16 to 19 ms (2, 22.6 ms p95) are the
+    # switch's display pass after the flip, as in the rerender rows.
     known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, revert_visible_p95_ms]
   double_tap:
     description: "A second tap 400 ms into each 1 s action"
