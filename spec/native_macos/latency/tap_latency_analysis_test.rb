@@ -286,6 +286,35 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 1, analyze(build_rows(4, extra_rows: during))["stall_count"]
   end
 
+  # A pass over 16 ms in which the display link's own thread also stopped,
+  # with no app work in it, is a process pause, not a main-thread stall.
+  def test_a_pass_the_display_link_also_missed_is_a_process_pause
+    pause = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0]]
+    rows = build_rows(1, extra_rows: pause).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_150 * MS && time < 1_230 * MS }
+    rows += [[ANALYSIS::VSYNC, 1_232 * MS, 0]]
+    summary = analyze(rows)
+    assert_equal 0, summary["stall_count"]
+    assert_equal 1, summary["process_pause_count"]
+    assert_equal [80.0], summary["process_pause_ms"]
+  end
+
+  def test_a_long_pass_with_the_display_link_ticking_stays_a_stall
+    pass = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0]]
+    ticks = (0..6).map { |tick| [ANALYSIS::VSYNC, 1_150 * MS + tick * 16 * MS, 0] }
+    summary = analyze(build_rows(1, extra_rows: pass + ticks))
+    assert_equal 1, summary["stall_count"]
+    assert_equal 0, summary["process_pause_count"]
+  end
+
+  def test_a_pass_with_app_work_stays_a_stall_even_when_the_display_link_missed_it
+    pass = [[ANALYSIS::ITER_START, 1_150 * MS, 0], [ANALYSIS::ITER_END, 1_230 * MS, 0],
+            [ANALYSIS::GC_START, 1_160 * MS, 0], [ANALYSIS::GC_END, 1_170 * MS, 0]]
+    rows = build_rows(1, extra_rows: pass).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_150 * MS && time < 1_230 * MS }
+    summary = analyze(rows + [[ANALYSIS::VSYNC, 1_232 * MS, 0]])
+    assert_equal 1, summary["stall_count"]
+    assert_equal 0, summary["process_pause_count"]
+  end
+
   def test_a_frame_is_dropped_when_one_pass_covers_a_whole_refresh
     # Ticks every 16 ms from the click post; a pass from 20 to 60 ms covers
     # the refresh intervals 32-48 (ticks 32, 48 inside: one whole interval).
@@ -310,7 +339,7 @@ class TapLatencyGateTest < Minitest::Test
   def summary(overrides = {})
     { "taps" => 10, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
       "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
-      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
+      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "collection_pause_p95_ms" => 0.0 }.merge(overrides)
   end
 
   def row(known_failures = [])
@@ -326,6 +355,12 @@ class TapLatencyGateTest < Minitest::Test
 
   def test_a_clean_row_passes
     assert_equal ["PASS"], statuses(lane(BASELINE), summary).values.uniq
+  end
+
+  def test_one_process_pause_passes_and_two_fail
+    status = ->(count) { statuses(lane(BASELINE), summary("process_pause_count" => count))["process_pause_count"] }
+    assert_equal "PASS", status.(1)
+    assert_equal "FAIL", status.(2)
   end
 
   def test_a_dropped_tap_fails
@@ -475,7 +510,7 @@ class TapLatencyPardonTest < Minitest::Test
   def summary(overrides = {})
     { "taps" => 100, "pressed_within_16ms_percent" => 100.0, "pressed_p95_ms" => 5.0, "action_start_p95_ms" => 3.0,
       "pressed_missing_taps" => 0, "pressed_from_dispatch_p95_ms" => 4.0, "action_start_from_dispatch_p95_ms" => 1.0,
-      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "collection_pause_p95_ms" => 0.0,
+      "input_queue_p50_ms" => 8.0, "input_queue_mean_ms" => 8.0, "stall_count" => 0, "stall_p95_ms" => 0.0, "process_pause_count" => 0, "collection_pause_p95_ms" => 0.0,
       "gate_samples" => { "stall_p95_ms" => [] } }.merge(overrides)
   end
 

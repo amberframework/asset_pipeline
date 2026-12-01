@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The tap-latency lane counts process pauses apart from main-thread
+  stalls.** A pass over 16 ms in which the display link's own thread also
+  stopped, with no app work in it, is the Mac pausing the whole process (a
+  burst of process launches, at #68's refused pardon). `stall_count` and
+  `stall_p95_ms` now count main-thread stalls only, and
+  `process_pause_count` is gated at 1 per row (42 of 3002 recorded row runs
+  had one, one had four).
+
 - **The tap-latency lane's far-apart rows wait for the main run loop to
   settle, `toggle_failure` taps every 2.5 s, and a switch's press is read
   from its knob.** On macOS 26, AppKit's update cycle holds a queued click
