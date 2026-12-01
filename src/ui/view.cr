@@ -74,6 +74,9 @@ module UI
     # and a still larger one while pressed. Drawn with layers on macOS; the
     # SwiftUI facade and iOS keep the system switch.
     Expressive
+    # The platform's own switch control: AppKit's `NSSwitch` on macOS, where
+    # `Switch` mounts the layer-drawn switch. Elsewhere it is `Switch`.
+    System
   end
 
   # Style for segmented controls.

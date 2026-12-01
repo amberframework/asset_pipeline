@@ -2,12 +2,19 @@
 
 ## Unreleased
 
+- **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
+  `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
+  its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
+  `NSSwitch` is SwiftUI-hosted and lays itself out again on every scroll step,
+  which stalled scrolling lists of toggles. The new `ToggleStyle::System` mounts
+  AppKit's `NSSwitch`; on the web and in the SwiftUI fallback it is `Switch`.
+
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
   `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
   `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
-  `ToggleStyle::Expressive` (row 47), while `NSSwitch` stays the default.
+  `ToggleStyle::Expressive` (row 47); the default switch is drawn (see above).
   Every press has its own press-in curve (`spring-interactive`, started in
   the mouse-down's frame) and release curve (`spring-snappy`, colors on
   `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,

@@ -41,7 +41,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
 | `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
-| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
+| `toggle_failure` | the probe control is a `UI::Toggle` (the drawn switch, `APSKDrawnSwitch`, clicked on the switch; style `system` mounts AppKit's `NSSwitch`) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 | `quick` | the button's `action:` ends 90 ms after touch-up, 10 ms into busy, so busy holds for `hold-busy-min` (300 ms); the button carries the lane's seam probe effect (draws nothing), so the probe sees each state it receives; 30 taps every 700 ms |
 | `press_120` | `press` on the 120-row screen; `reference_only`: it runs only when an effect used in lists is built on it |

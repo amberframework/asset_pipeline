@@ -294,10 +294,12 @@ static int knob_look_changed(KnobLook now, KnobLook rest) {
 
 // The knob's middle, as the revert watch reads it.
 static double knob_center(void) {
-  // The expressive switch draws its thumb with Core Animation, which a
-  // render of the view's layers shows at its end point at once: read where
-  // the thumb's presentation layer is instead, in pixels from the leading edge.
-  CALayer *thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-switch.thumb");
+  // The drawn switches (the default drawn switch and the expressive one)
+  // move their knob with Core Animation, which a render of the view's layers
+  // shows at its end point at once: read where the knob's presentation layer
+  // is instead, in pixels from the leading edge.
+  CALayer *thumb = named_sublayer([g_revert_switch layer], @"apsk.drawn-switch.knob")
+                       ?: named_sublayer([g_revert_switch layer], @"apsk.expressive-switch.thumb");
   if (thumb) {
     CALayer *shown = [thumb presentationLayer] ?: thumb;
     CALayer *host = [[g_revert_switch layer] presentationLayer] ?: [g_revert_switch layer];
@@ -498,8 +500,10 @@ static int g_watches_result = 0; // 1 = a row watches the result label
 
 static NSView *first_switch(NSView *view) {
   if ([view isKindOfClass:[NSSwitch class]]) return view;
-  // The expressive switch style draws its own switch (an NSControl).
-  if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSwitch"]) return view;
+  // The default (drawn) and expressive switch styles draw their own switch
+  // (an NSControl each).
+  NSString *name = NSStringFromClass([view class]);
+  if ([name hasSuffix:@"APSKDrawnSwitch"] || [name hasSuffix:@"APSKExpressiveSwitch"]) return view;
   for (NSView *subview in [view subviews]) {
     NSView *found = first_switch(subview);
     if (found) return found;

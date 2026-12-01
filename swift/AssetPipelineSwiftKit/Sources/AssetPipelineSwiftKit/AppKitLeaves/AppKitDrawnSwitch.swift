@@ -296,10 +296,13 @@ final class APSKDrawnSwitch: NSControl {
             (NSWindow.didBecomeMainNotification, window), (NSWindow.didResignMainNotification, window),
             (NSWindow.didBecomeKeyNotification, window), (NSWindow.didResignKeyNotification, window),
             (NSApplication.didBecomeActiveNotification, NSApplication.shared), (NSApplication.didResignActiveNotification, NSApplication.shared),
+            // The person picked another accent color: the color cache has no
+            // input for it, so the colors are set again.
+            (NSColor.systemColorsDidChangeNotification, nil),
         ]
         windowObservers = names.map { name, object in
-            NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
-                self?.applyColors()
+            NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] note in
+                self?.applyColors(force: note.name == NSColor.systemColorsDidChangeNotification)
             }
         }
         applyColors()

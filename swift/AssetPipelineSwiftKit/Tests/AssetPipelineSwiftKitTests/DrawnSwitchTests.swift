@@ -232,5 +232,190 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertEqual(APSKDrawnSwitch.knobAlpha(isDark: false, macOS26: true), 1)
         XCTAssertEqual(APSKDrawnSwitch.knobAlpha(isDark: true, macOS26: false), 1)
     }
+
+    func testRightToLeftMirrorsTheKnob() {
+        let control = makeSwitch(isOn: false)
+        control.userInterfaceLayoutDirection = .rightToLeft
+        control.needsLayout = true
+        control.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.knobLayer.position, CGPoint(x: 36, y: 12), "off sits at the leading (right) end")
+        control.setSwitchState(true, motion: .none, reducesMotion: false)
+        XCTAssertEqual(control.knobLayer.position, CGPoint(x: 18, y: 12))
+    }
+
+    func testAResizedSwitchPlacesItsLayersAgain() {
+        let control = makeSwitch(isOn: false)
+        control.setFrameSize(NSSize(width: 74, height: 34))
+        control.needsLayout = true
+        control.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.trackLayer.frame, CGRect(x: 10, y: 5, width: 54, height: 24), "the track stays centered")
+        XCTAssertEqual(control.knobLayer.position, CGPoint(x: 28, y: 17))
+    }
+
+    func testAnAppearanceChangeRecolorsThroughTheColorCache() {
+        let control = makeSwitch(isOn: false)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 0.098])
+        control.appearance = NSAppearance(named: .darkAqua)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [1, 1, 1, 0.098], "set by the appearance change alone")
+        control.appearance = NSAppearance(named: .aqua)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 0.098])
+    }
+
+    func testTheWindowLosingItsActiveLookRecolorsTheOnTrack() throws {
+        let control = makeSwitch(isOn: true)
+        let host = try XCTUnwrap(control.window)
+        let active = srgb(control.trackLayer.backgroundColor)
+        // The test host's window is neither key nor main, so the on track
+        // already shows the inactive look; a key-window change keeps it.
+        XCTAssertEqual(control.showsActiveLook, NSApplication.shared.isActive && (host.isMainWindow || host.isKeyWindow))
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: host)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), active)
+        if !control.showsActiveLook {
+            XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 0.14], "inactive on: the fill and 4.7 % more")
+        }
+    }
+
+    func testAnAccentColorChangeRecolorsAMountedSwitch() {
+        let control = makeSwitch(isOn: true)
+        control.tintColor = .systemGreen
+        let green = srgb(control.trackLayer.backgroundColor)
+        control.trackLayer.backgroundColor = NSColor.black.cgColor // what an old accent would leave
+        NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), green, "the colors are set again")
+    }
+
+    func testLeavingTheWindowStopsFollowingIt() throws {
+        let control = makeSwitch(isOn: true)
+        let host = try XCTUnwrap(control.window)
+        control.removeFromSuperview()
+        control.trackLayer.backgroundColor = NSColor.black.cgColor
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: host)
+        XCTAssertEqual(srgb(control.trackLayer.backgroundColor), [0, 0, 0, 1], "a removed switch no longer observes its old window")
+    }
+
+    func testDisablingAPressedSwitchEndsThePressWithoutAFlip() {
+        let recorder = DrawnActionRecorder()
+        let control = makeSwitch(isOn: false, recorder: recorder)
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: NSPoint(x: 27, y: 12), in: control))
+        XCTAssertTrue(control.isPressedDown)
+        control.isEnabled = false
+        XCTAssertFalse(control.isPressedDown)
+        XCTAssertFalse(control.isShownOn)
+        XCTAssertEqual(recorder.count, 0)
+        XCTAssertEqual(control.lensRimLayer.opacity, 0)
+    }
+
+    func testFocusFollowsFullKeyboardAccessAndTheRefusal() {
+        let control = makeSwitch(isOn: false)
+        XCTAssertEqual(control.acceptsFirstResponder, NSApplication.shared.isFullKeyboardAccessEnabled)
+        control.refusesFirstResponder = true
+        XCTAssertFalse(control.acceptsFirstResponder)
+        control.refusesFirstResponder = false
+        control.isEnabled = false
+        XCTAssertFalse(control.acceptsFirstResponder, "a disabled switch takes no focus")
+    }
+
+    func testPressLayersStayUnmadeUntilAPress() {
+        let control = makeSwitch(isOn: false)
+        control.setSwitchState(true, motion: .revert, reducesMotion: false)
+        control.setSwitchState(false, motion: .flip, reducesMotion: true)
+        control.isEnabled = false
+        control.isEnabled = true
+        control.appearance = NSAppearance(named: .darkAqua)
+        control.setFrameSize(NSSize(width: 60, height: 30))
+        control.layoutSubtreeIfNeeded()
+        XCTAssertFalse(control.hasPressLayers)
+    }
+}
+private func pumpDrawnRunloop(_ seconds: TimeInterval) {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+    }
+}
+
+private final class DrawnStateRecordingEffect: APSKEffect {
+    var receivedStates: [APSKEffectState] = []
+    func attach(to layer: CALayer) {}
+    func detach() {}
+    func apply(state: APSKEffectState) { receivedStates.append(state) }
+}
+
+/// `UI::Toggle`'s default switch (the drawn one) inside the AppKit toggle:
+/// the action-phase behaviors the system style's tests cover.
+final class DrawnToggleTests: XCTestCase {
+    private func makeToggle(isOn: Bool) throws -> (APSKAppKitToggleView, APSKAppKitToggleState, APSKDrawnSwitch) {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: isOn, overrides: ToggleOverrides(), actionToken: 0)
+        let control = try XCTUnwrap(view.control as? APSKDrawnSwitch)
+        view.reducesMotion = { false }
+        return (view, state, control)
+    }
+
+    func testAFlipWhileBusyIsPutBack() throws {
+        let (view, state, control) = try makeToggle(isOn: false)
+        state.actionPhase.runsActions = true
+        control.flipAndSendAction()
+        XCTAssertEqual(state.actionPhase.phase, .pending)
+        XCTAssertTrue(control.isShownOn)
+        control.flipAndSendAction()
+        XCTAssertTrue(control.isShownOn, "a flip while pending is put back")
+        _ = view
+    }
+
+    func testFailedActionSlidesTheSwitchBack() throws {
+        let (view, state, control) = try makeToggle(isOn: false)
+        state.actionPhase.runsActions = true
+        control.flipAndSendAction()
+        state.actionPhase.finish(.failure, message: "Could not save")
+        control.knobLayer.removeAllAnimations()
+        state.apskSetValueProgrammatically(false) // Crystal puts the old value back
+        XCTAssertFalse(control.isShownOn)
+        XCTAssertEqual(control.knobLayer.position, CGPoint(x: 18, y: 12))
+        let slide = control.knobLayer.animation(forKey: "position") as? CABasicAnimation
+        XCTAssertNotNil(slide, "the knob slides back instead of jumping")
+        XCTAssertEqual(slide?.duration ?? 0, AssetPipelineMotion.durationSlow, accuracy: 0.001, "a revert takes the slow, smooth spring")
+        XCTAssertTrue(try XCTUnwrap(view.switchWell).showsError)
+    }
+
+    func testFailedActionCrossFadesWithReduceMotion() throws {
+        let (view, state, control) = try makeToggle(isOn: true)
+        view.reducesMotion = { true }
+        state.actionPhase.runsActions = true
+        state.actionPhase.finish(.failure, message: "Could not save")
+        state.apskSetValueProgrammatically(false)
+        XCTAssertFalse(control.isShownOn)
+        XCTAssertNil(control.knobLayer.animation(forKey: "position"))
+        let fade = control.contentLayer.animation(forKey: kCATransition) as? CATransition
+        XCTAssertEqual(fade?.type, .fade, "no cross-fade on the switch")
+        XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.001)
+        control.contentLayer.removeAllAnimations()
+        state.apskSetValueProgrammatically(true)
+        XCTAssertTrue(control.isShownOn)
+        XCTAssertNil(control.contentLayer.animation(forKey: kCATransition), "a later set faded as a revert")
+    }
+
+    func testAFailureInsideTheBusyFloorSlidesBackWithTheError() throws {
+        let (view, state, control) = try makeToggle(isOn: false)
+        let effect = DrawnStateRecordingEffect()
+        view.wantsLayer = true
+        let layer = try XCTUnwrap(view.layer)
+        APSKEffectHost.attach(effect, named: "recording", to: layer)
+        state.actionPhase.effectStates.add(layer)
+        state.actionPhase.runsActions = true
+        control.flipAndSendAction()
+        let start = Date()
+        while state.actionPhase.phase != .busy && Date().timeIntervalSince(start) < 1 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+        }
+        pumpDrawnRunloop(0.05)
+        state.actionPhase.finish(.failure, message: "Could not save")
+        state.apskSetValueProgrammatically(false)
+        XCTAssertEqual(state.actionPhase.phase, .busy)
+        XCTAssertTrue(control.isShownOn, "the switch holds its value while busy is on screen")
+        pumpDrawnRunloop(0.6)
+        XCTAssertEqual(state.actionPhase.phase, .error)
+        XCTAssertFalse(control.isShownOn)
+        XCTAssertEqual(effect.receivedStates, [.pending, .busy, .error, .revert, .error])
+    }
 }
 #endif

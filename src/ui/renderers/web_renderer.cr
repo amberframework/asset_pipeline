@@ -397,7 +397,7 @@ module UI
         if view.is_on
           input.set_attribute("checked", "checked")
         end
-        if view.style == UI::ToggleStyle::Switch
+        if view.style.switch? || view.style.system?
           input.add_style("appearance: none; width: 42px; height: 24px; border-radius: 12px; background: var(--ap-color-border-default); position: relative; cursor: pointer; transition: background var(--ap-motion-duration-fast) var(--ap-motion-ease-standard)")
         end
         if tint = view.tint_color
