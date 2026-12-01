@@ -683,11 +683,11 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
   transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
 }
 @keyframes ap-shape-transformation-pop {
-  from { scale: 0.92; }
-  to { scale: 1; }
+  from { transform: scale(0.92); }
+  to { transform: scale(1); }
 }
 @keyframes ap-shape-transformation-spin {
-  to { rotate: 1turn; }
+  to { transform: rotate(1turn); }
 }
 
 /* Reduce Motion (design guide 1.6): each shape change is the 100 ms

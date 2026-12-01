@@ -265,6 +265,69 @@ picks the right curve each way.
 - **Linux.** Each entry's `linux_fallback` names its static look and the GTK
   technique (`AdwSplitButton`, a `.linked` box with per-corner radii, and
   GTK CSS on `:active`).
+<!-- C6c row 79: transformations -->
+## Transformations: label to busy pill to check (catalog item 79, C6c)
+
+`UI::Effects::ShapeTransformation` turns a button with an action into a round
+busy pill while the action runs, pops it into a check on success (or gives it
+the error color and mark on a failure), and opens it back to the full button
+at rest. The control keeps its size in every state: the view's frame never
+animates; only the layer's mask, corner radius and contents move.
+
+```crystal
+UI::Button.new("Save") { save_document }.with_effect(UI::Effects::ShapeTransformation.new)
+UI::Button.new("Pay").with_effect(UI::Effects::ShapeTransformation.new(pill_diameter: 36.0, pops_on_success: false))
+```
+
+| Option | Default | Range | Meaning |
+|---|---|---|---|
+| `pill_diameter` | nil | 16 to 96 points | the circle's diameter; nil makes it as tall as the button (web: its 44-point minimum height) |
+| `rest_corner_radius` | 8.0 | 0 to 48 points | the full button's corner radius at rest |
+| `pops_on_success` | true | | the 0.92 to 1 pop when the check shows |
+| `motion` | `UI::Motion.default` | | the tokens the native timing reads |
+
+- **Timing.** Busy keeps the timing table's 80 ms `delay-busy` and
+  300 ms `hold-busy-min` (the action phases enforce them). Rest to busy: the
+  shape closes on `spring-snappy` while the label cross-fades to the spinner
+  over `duration-fast` on `ease-standard`. Busy to success: the success color
+  over `duration-fast` on `ease-out`, the check draws in and the circle pops
+  on `spring-snappy`, inside the 240 ms success window. Busy to error: the
+  error color and mark over `duration-fast`; the message under the button is
+  the button's own error message. Back to rest after `hold-success` (or on the
+  next press after an error): the shape opens on `spring-snappy` and the
+  label comes back over `duration-base` on `ease-standard`.
+- **Reduce Motion.** macOS: the full and pill looks swap through the 100 ms
+  cross-fade, with no spring and no pop. Web: every change takes the 100 ms
+  fade and the pop is off. The spinner keeps turning.
+- **macOS and iOS.** `APSKShapeTransformation`: a mask `CAShapeLayer` on the
+  button's layer whose path morphs between `APSKShapeMorph`'s full rounded
+  rectangle (3 points past the surface for the focus ring) and a centered
+  circle on a `CASpringAnimation`; a band in the mask keeps the error line
+  under the button visible. The AppKit button hands its surface over
+  (`APSKEffectSurfaceHost`), so the effect paints the accent fill under the
+  title; the control's own spinner sits inside the circle; a cap layer in the
+  success or error color pops on `transform.scale` and draws its check with
+  `strokeEnd`. Read-backs for specs and the lane:
+  `apsk_effect_shape_transformation_shape`, `_mask_width`, `_glyph` and
+  `_timing` (the token values Crystal passed).
+- **Web.** `data-ap-effect="shape-transformation"`, `--ap-morph-half`,
+  `--ap-morph-radius` and `data-ap-morph-pop`. The C6c row 79 block of
+  `public/css/ap-effects.css` closes the button's `clip-path` from
+  `inset(-6px round ...)` to `inset(0 calc(50% - half) round half)` for the
+  `data-ap-state` values busy, success and error that `ap-controls.js`
+  writes; the label fades with `color`, the spinner, check and error mark
+  are the `::after` pseudo-element, and the pop is a `transform` keyframe.
+  The button's own box keeps its width.
+- **Where it runs.** `runs_on :render_server`. Natively the morph, pop and
+  fades are Core Animation animations; the main thread works only on the
+  state change. On the web the clip-path takes one paint pass per frame on
+  the main thread while it moves; the web lane measures it on the catalog
+  page (`effects.79-transformations.*`). Tap-latency rows:
+  `effect_79_transformations` (slow action, success) and
+  `effect_79_transformations_failure` (slow action, failure).
+- **Catalog.** `docs/web-design-system/catalog/effects/79-transformations.html`
+  (entry in `scripts/effects_catalog/transformations.cr`).
+
 ## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
 
 Two effects, one design token, one view. Catalog pages:

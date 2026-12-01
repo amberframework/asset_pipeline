@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Transformations (catalog item 79, wave C6c).** `UI::Effects::ShapeTransformation`
+  turns a button into a round busy pill, pops it into a check on success or
+  gives it the error color and mark on failure, and opens it back at rest,
+  while the view's frame holds. Swift: `APSKShapeTransformation` (a mask
+  path morph on `APSKShapeMorph`, a cap layer that pops, and read-backs of
+  the shape, mask width, glyph and token timings). Web: the C6c row 79 block
+  of `public/css/ap-effects.css` (a `clip-path` close on `spring-snappy`).
+  Catalog page 79, tap-latency rows `effect_79_transformations` and
+  `effect_79_transformations_failure`, and the web lane's
+  `effects.79-transformations` gates.
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of

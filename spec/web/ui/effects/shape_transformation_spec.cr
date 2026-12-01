@@ -121,7 +121,7 @@ describe "ap-effects.css row 79 (transformations)" do
     check.should contain("opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
     pop = ShapeTransformationWebSpec.rule(%(#{ShapeTransformationWebSpec::SELECTOR}[data-ap-morph-pop="pop"][data-ap-state="success"]))
     pop.should contain("animation: ap-shape-transformation-pop var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy)")
-    ShapeTransformationWebSpec.section.should contain("from { scale: 0.92; }")
+    ShapeTransformationWebSpec.section.should contain("from { transform: scale(0.92); }")
   end
 
   it "takes the error color with the error mark" do
