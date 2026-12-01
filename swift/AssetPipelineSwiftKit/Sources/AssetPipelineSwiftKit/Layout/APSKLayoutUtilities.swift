@@ -282,9 +282,15 @@ public final class APSKAsyncImageLoad: NSObject {
     private var startedPriority: Float?
     /// Whether the task was started on the main thread (task queue only).
     private var startedOnMainThread: Bool?
-    /// Set when a newer load replaced this one (task queue only); a load
-    /// replaced before its task was made never makes it.
+    /// Set when a newer load replaced this one after its start was handed to
+    /// the task queue (task queue only).
     fileprivate private(set) var isCanceled = false
+    /// Whether the load's start still waits in the batch of the main-queue
+    /// turn that asked for it (main thread only).
+    fileprivate var waitsForHandOff = false
+    /// Set when a newer load replaced this one while its start still waited
+    /// for the hand-off (main thread only); its task is never made.
+    fileprivate var isReplacedBeforeHandOff = false
     /// Set on the main queue once the load's result was applied or dropped.
     public private(set) var isFinished = false
 
@@ -323,13 +329,22 @@ public final class APSKAsyncImageLoad: NSObject {
         isFinished = true
     }
 
-    /// Cancels the task, or marks the load so its task is never made when
-    /// the load is still waiting for its turn to start.
+    /// Cancels the load (main thread only). A load whose start still waits
+    /// for this turn's hand-off is dropped from it and never makes its task;
+    /// otherwise the task is canceled on the task queue, in the same
+    /// hand-off as this turn's starts.
     fileprivate func cancel() {
-        APSKAsyncImageLoader.taskQueue.async {
-            self.isCanceled = true
-            self.task?.cancel()
+        if waitsForHandOff {
+            isReplacedBeforeHandOff = true
+            return
         }
+        APSKAsyncImageLoader.afterThisTurn(.cancel(self))
+    }
+
+    /// Cancels the task (task queue only).
+    fileprivate func cancelTask() {
+        isCanceled = true
+        task?.cancel()
     }
 }
 
@@ -343,20 +358,22 @@ public enum APSKAsyncImageLoader {
 
     /// Starts loading *url* into *imageView* and returns the load. Main
     /// thread only. The task is made and started on `taskQueue` once this
-    /// main-queue turn ends (`startAfterThisTurn`), the image is
-    /// decoded on the session's queue and set on the main queue, so neither
-    /// the request nor the decode runs on the main thread. Only the view's
-    /// latest load sets its image: a load that a newer one replaced is
-    /// canceled and its result dropped. A failed load (a transport error, an
-    /// HTTP status outside 200 to 299, or a body that is not an image)
-    /// empties the view, as a view mounted for that URL would be.
+    /// main-queue turn ends (`afterThisTurn`), the image is decoded on the
+    /// session's queue and set on the main queue with the other images that
+    /// landed by then (`land`), so neither the request nor the decode runs
+    /// on the main thread. Only the view's latest load sets its image: a
+    /// load that a newer one replaced is canceled and its result dropped. A
+    /// failed load (a transport error, an HTTP status outside 200 to 299, or
+    /// a body that is not an image) empties the view, as a view mounted for
+    /// that URL would be.
     @discardableResult
     public static func load(_ url: URL, into imageView: APSKPlatformView, priority: Float) -> APSKAsyncImageLoad {
         let load = startLoad(into: imageView)
         let clampedPriority = min(max(priority, 0), 1)
-        startAfterThisTurn { [weak imageView] in
+        load.waitsForHandOff = true
+        afterThisTurn(.start(load) { [weak imageView] in
             if load.isCanceled {
-                DispatchQueue.main.async { load.markFinished() }
+                land { load.markFinished() }
                 return
             }
             let task = URLSession.shared.dataTask(with: url) { data, response, _ in
@@ -365,34 +382,88 @@ public enum APSKAsyncImageLoader {
                 let succeeded = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
                 if succeeded, let data { image = decodedImage(from: data) }
                 let shown = image
-                DispatchQueue.main.async {
+                land {
                     defer { load.markFinished() }
                     guard let imageView, isCurrentLoad(load, of: imageView) else { return }
                     setImage(shown, on: imageView)
                 }
             }
             load.start(task, priority: clampedPriority)
-        }
+        })
         return load
     }
 
-    /// The task starts of the loads asked for in this main-queue turn (main
-    /// thread only).
-    private static var pendingStarts: [() -> Void] = []
+    /// Work for `taskQueue` that a main-queue turn asked for.
+    enum TurnWork {
+        /// Make and start a load's task.
+        case start(APSKAsyncImageLoad, () -> Void)
+        /// Cancel a load whose start was handed off in an earlier turn.
+        case cancel(APSKAsyncImageLoad)
+    }
 
-    /// Runs *start* on `taskQueue` once the main-queue turn that asked for it
-    /// ends, with every other load that turn asked for. A screen asks for its
-    /// images while it mounts; started at once, the session set-up, the task
-    /// creation and the decodes of local files ran beside the mount and slowed
-    /// it (row 28's first mount, 104 to 120 ms on an M4 mini). Each image is
-    /// set on the main queue after the mount anyway.
-    private static func startAfterThisTurn(_ start: @escaping () -> Void) {
-        pendingStarts.append(start)
-        guard pendingStarts.count == 1 else { return }
+    /// The work asked for in this main-queue turn, in order (main thread only).
+    private static var workThisTurn: [TurnWork] = []
+
+    /// Hands *work* to `taskQueue` once the main-queue turn that asked for it
+    /// ends, in one block with all the other work that turn asked for. A
+    /// screen asks for its images while it mounts; started at once, the
+    /// session set-up, the task creation and the decodes of local files ran
+    /// beside the mount and slowed it (row 28's first mount, 104 to 120 ms on
+    /// an M4 mini). A patch that swaps every row's image cancels and starts
+    /// 40 loads in one tap: one block per turn wakes the task queue once,
+    /// not once per load. Each image is set on the main queue after the turn
+    /// anyway.
+    static func afterThisTurn(_ work: TurnWork) {
+        workThisTurn.append(work)
+        guard workThisTurn.count == 1 else { return }
+        DispatchQueue.main.async(execute: handOffThisTurnsWork)
+    }
+
+    /// Hands this turn's work to `taskQueue` (main thread only). A load
+    /// replaced before its hand-off is finished here, without a task.
+    private static func handOffThisTurnsWork() {
+        let work = workThisTurn
+        workThisTurn = []
+        var blocks: [() -> Void] = []
+        blocks.reserveCapacity(work.count)
+        for item in work {
+            switch item {
+            case let .start(load, start):
+                load.waitsForHandOff = false
+                if load.isReplacedBeforeHandOff {
+                    load.markFinished()
+                } else {
+                    blocks.append(start)
+                }
+            case let .cancel(load):
+                blocks.append { load.cancelTask() }
+            }
+        }
+        guard !blocks.isEmpty else { return }
+        taskQueue.async { blocks.forEach { $0() } }
+    }
+
+    /// Guards `landings`.
+    private static let landingLock = NSLock()
+    /// The results that landed since the last main-queue block that applies
+    /// them (`landingLock` only).
+    private static var landings: [() -> Void] = []
+
+    /// Runs *landing* on the main queue, in one block with every other
+    /// result that lands before that block runs, so a tap that swaps 40
+    /// images sets them in one main-queue block, not 40 (any queue).
+    static func land(_ landing: @escaping () -> Void) {
+        landingLock.lock()
+        landings.append(landing)
+        let schedules = landings.count == 1
+        landingLock.unlock()
+        guard schedules else { return }
         DispatchQueue.main.async {
-            let starts = pendingStarts
-            pendingStarts = []
-            taskQueue.async { starts.forEach { $0() } }
+            landingLock.lock()
+            let ready = landings
+            landings = []
+            landingLock.unlock()
+            ready.forEach { $0() }
         }
     }
 

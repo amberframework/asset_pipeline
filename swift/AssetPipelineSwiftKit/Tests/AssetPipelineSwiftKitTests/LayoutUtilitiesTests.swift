@@ -439,6 +439,45 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertEqual(imageView.image?.size.width, 2)
     }
 
+    /// Results that land before the main queue gets to them are set in one
+    /// main-queue block, in the order they landed: a tap that swaps every
+    /// row's image sets them together, not one block per image.
+    func testAsyncImageLandingsRunInOneMainQueueBlock() {
+        var order: [String] = []
+        let landed = expectation(description: "the landings and the later block ran")
+        DispatchQueue.global(qos: .userInitiated).sync {
+            for index in 0..<3 {
+                APSKAsyncImageLoader.land {
+                    if index == 0 { DispatchQueue.main.async { order.append("later block") } }
+                    order.append("landing \(index)")
+                    if index == 2 { DispatchQueue.main.async { landed.fulfill() } }
+                }
+            }
+        }
+        wait(for: [landed], timeout: 5)
+        XCTAssertEqual(order, ["landing 0", "landing 1", "landing 2", "later block"])
+    }
+
+    /// Every load a turn asks for lands, and a load replaced in a later
+    /// turn (its cancel handed off with that turn's starts) never shows.
+    func testAsyncImageLoadsOfOneTurnAllLandAndALaterTurnReplacesThem() throws {
+        let first = try Self.temporaryFile(Self.onePixelPNG, extension: "png")
+        let second = try Self.temporaryFile(Self.twoByOnePNG, extension: "png")
+        defer {
+            try? FileManager.default.removeItem(at: first)
+            try? FileManager.default.removeItem(at: second)
+        }
+        let views = (0..<5).map { _ in Self.makeImageView() }
+        let earlier = views.map { APSKAsyncImageLoader.load(first, into: $0, priority: URLSessionTask.highPriority) }
+        let handedOff = expectation(description: "the first turn's starts were handed off")
+        DispatchQueue.main.async { handedOff.fulfill() }
+        wait(for: [handedOff], timeout: 5)
+        let latest = views.map { APSKAsyncImageLoader.load(second, into: $0, priority: URLSessionTask.highPriority) }
+        (earlier + latest).forEach(waitUntilFinished)
+        XCTAssertEqual(views.map { $0.image?.size.width }, Array(repeating: 2, count: 5))
+        XCTAssertTrue(earlier.allSatisfy { $0.taskPriority == URLSessionTask.highPriority }, "an earlier load lost its task before the hand-off")
+    }
+
     /// Waits until the result of *load* was applied or dropped on the main queue.
     private func waitUntilFinished(_ load: APSKAsyncImageLoad) {
         let finished = expectation(description: "the load finished on the main queue")
