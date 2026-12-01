@@ -65,13 +65,13 @@ module UI
         alpha = from.alpha + (toward.alpha - from.alpha) * weight
         Color.oklch(lightness, chroma, hue, alpha)
       end
-      
+
       private def oklab_of(color : Color) : Tuple(Float64, Float64, Float64)
         lightness, chroma, hue = oklch_of(color)
         radians = hue * Math::PI / 180.0
         {lightness, chroma * Math.cos(radians), chroma * Math.sin(radians)}
       end
-      
+
       private def oklch_of(color : Color) : Tuple(Float64, Float64, Float64)
         lightness = color.l
         chroma = color.c
