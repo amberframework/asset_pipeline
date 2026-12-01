@@ -15,6 +15,8 @@ require "./effects_catalog/control_shapes"
 require "./effects_catalog/transformations"
 # C6c row 11: floating label field
 require "./effects_catalog/floating_label_field"
+# C6c row 62: expressive slider
+require "./effects_catalog/expressive_slider"
 
 module EffectsCatalog
   OUTPUT_DIRECTORY = File.expand_path("../docs/web-design-system/catalog/effects", __DIR__)
@@ -224,7 +226,9 @@ module EffectsCatalog
       # C6c row 79: transformations
       list_of_transformation_entries +
       # C6c row 11: floating label field
-      list_of_floating_label_field_entries).sort_by(&.slug)
+      list_of_floating_label_field_entries +
+      # C6c row 62: expressive slider
+      list_of_expressive_slider_entries).sort_by(&.slug)
   end
 
   STYLE = <<-CSS

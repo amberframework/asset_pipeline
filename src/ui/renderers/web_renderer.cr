@@ -505,6 +505,11 @@ module UI
       end
 
       def visit(view : UI::Slider)
+        # C6c row 62: the expressive slider (renderers/web/expressive_slider.cr).
+        if view.style.expressive?
+          visit_expressive_slider(view)
+          return
+        end
         el = Components::Elements::Div.new
         el.add_style("display: flex; align-items: center; gap: 8px")
 
@@ -3173,6 +3178,8 @@ end
 
 require "./web/busy_indicators"
 require "./web/control_shapes"
+# C6c row 62: expressive slider
+require "./web/expressive_slider"
 require "./web/overlays"
 require "./web/surfaces"
 # C6c row 11: floating label field

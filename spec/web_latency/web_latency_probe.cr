@@ -416,6 +416,8 @@ module WebLatencyProbe
       measure_transformation_page
       # C6c row 11: floating label field
       measure_floating_label_field_page
+      # C6c row 62: expressive slider
+      measure_expressive_slider_page
       @result
     end
 
@@ -1032,5 +1034,7 @@ require "./control_shape_pages_probe"
 require "./transformation_page_probe"
 # C6c row 11: floating label field
 require "./floating_label_field_page_probe"
+# C6c row 62: expressive slider
+require "./expressive_slider_page_probe"
 
 WebLatencyProbe.main(ARGV)

@@ -865,3 +865,174 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 @keyframes ap-floating-label-up {
   from { opacity: 0; }
 }
+
+/* C6c row 62: expressive slider ==========================================
+ * The Material 3 Expressive slider (style: UI::SliderStyle::Expressive): a
+ * 16px active track from the start to 6px before the handle (radius 8 on its
+ * outer end, 2 on its inner end), a 4 x 44 handle with radius 2, a 6px gap,
+ * and the inactive track after it (radius 2 inner, 8 outer) with a 4px stop
+ * dot near its far end. All three are placed from one custom property,
+ * `--ap-slider-value` (a percentage), which ap-controls.js copies from the
+ * range input laid over them at opacity 0.
+ *
+ * - Press: the handle narrows to 2px on spring-interactive (declared on
+ *   `:active`, so it starts in the pointer-down's frame); release widens it
+ *   on ease-out over duration-fast.
+ * - Drag: while the input is held, the handle and tracks have no transition
+ *   on their place, so they follow the pointer one to one. A stepped slider
+ *   keeps spring-snappy while held, so each step it lands on snaps.
+ * - Keyboard steps and release onto a step: spring-snappy.
+ * - Error (the runtime put the old value back after a failed action): the
+ *   handle and tracks spring back on spring-smooth over duration-slow, the
+ *   active track takes the error color, and the message shows underneath.
+ * - Reduce Motion: the tokens collapse every spring to the 100 ms move.
+ * The tracks' and handle's left and width take one layout and paint pass
+ * per frame on the main thread while they move; the web lane measures it.
+ * ====================================================================== */
+
+[data-ap-slider-style="expressive"] {
+  --ap-slider-place-transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    right var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 240px;
+  height: 44px;
+  color: var(--ap-color-brand-primary);
+}
+/* The tracks and the handle sit on a rail inset by half the handle's width,
+   so 0 % and 100 % keep the handle inside the control, as the range input's
+   own 4px thumb does; percentages below are of the rail. */
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] {
+  position: absolute;
+  inset: 0 2px;
+  pointer-events: none;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > * {
+  position: absolute;
+  pointer-events: none;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track] {
+  top: 14px;
+  height: 16px;
+  transition: var(--ap-slider-place-transition), background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="active"] {
+  left: -2px;
+  width: max(0px, calc(var(--ap-slider-value) - 6px));
+  border-radius: 8px 2px 2px 8px;
+  background: currentColor;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="inactive"] {
+  left: calc(var(--ap-slider-value) + 8px);
+  right: -2px;
+  border-radius: 2px 8px 8px 2px;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+}
+/* The stop dot, 8px from the far end. */
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="inactive"]::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  top: 0;
+  left: var(--ap-slider-value);
+  width: 4px;
+  height: 44px;
+  border-radius: 2px;
+  background: currentColor;
+  translate: -50% 0;
+  transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* The real input: on top, invisible, with a 4px thumb so its value maps to
+   the same rail as the handle. */
+[data-ap-slider-style="expressive"] > input[type="range"] {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+[data-ap-slider-style="expressive"] > input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 4px;
+  height: 44px;
+}
+[data-ap-slider-style="expressive"] > input[type="range"]::-moz-range-thumb {
+  width: 4px;
+  height: 44px;
+  border: 0;
+}
+/* Press: the handle narrows to 2px. */
+[data-ap-slider-style="expressive"]:has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  width: 2px;
+  transition:
+    width var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Drag: one to one, no curve on the place (a continuous slider). */
+[data-ap-slider-style="expressive"]:not([data-ap-slider-stepped]):has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-track] {
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* A stepped slider snaps onto each step it lands on, even while held. */
+[data-ap-slider-style="expressive"][data-ap-slider-stepped]:has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Focus: a ring around the handle. */
+[data-ap-slider-style="expressive"]:has(> input:focus-visible) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+/* Disabled: half opacity. */
+[data-ap-slider-style="expressive"]:has(> input:disabled) {
+  opacity: 0.5;
+}
+[data-ap-slider-style="expressive"] > input:disabled {
+  cursor: default;
+}
+/* Error: the runtime has put the old value back; the handle and tracks
+   spring back on spring-smooth, held to duration-slow, and the active track
+   takes the error color until the next change. */
+[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-track] {
+  transition:
+    left var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    right var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    width var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  transition:
+    left var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    width var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-track="active"] {
+  background: var(--ap-color-danger);
+}
+/* The runtime's message goes under the slider. */
+[data-ap-slider-style="expressive"] > .ap-control-message {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin: 2px 0 0;
+  white-space: nowrap;
+  color: var(--ap-color-danger);
+  font-size: 0.8125rem;
+}

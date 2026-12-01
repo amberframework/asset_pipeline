@@ -72,6 +72,40 @@ TapLatencyProbe::EffectRows.add_view 11, "floating_label_field", motion: :state,
   field.as(UI::View)
 end
 
+# C6c row 62: expressive slider. The slider is added to every row and is the
+# control the probe taps, at a quarter and three quarters of its width in
+# turn, so every click moves it (press narrow, one-to-one jump, release);
+# its on_change reports the tap. The revert row adds a slider whose save
+# fails 600 ms after each release; each tap commits a new value on the first
+# row's slider as a release would, so it springs back on spring-smooth with
+# the error color every time. Its taps come every 1200 ms, after the failure
+# and the 420 ms revert have finished, so the running action never refuses
+# a commit.
+module TapLatencyProbe
+  # The slider_failure row's save: it fails after 600 ms on a ui-work
+  # thread. It sets no probe marks, so the press row's analysis reads only
+  # the tap.
+  class SliderSaveFails < UI::Action
+    def perform : UI::ActionOutcome
+      sleep(600.milliseconds)
+      UI::ActionOutcome::Failure.new("Could not save the volume")
+    end
+  end
+end
+
+TapLatencyProbe::EffectRows.add_view 62, "expressive_slider", motion: :state, taps: true, click_at: {0.25, 0.75} do
+  slider = UI::Slider.new(0.0, 100.0, 60.0) { |_| TapLatencyProbe::EffectRows.record_tap }
+  slider.style = UI::SliderStyle::Expressive
+  slider.as(UI::View)
+end
+TapLatencyProbe::EffectRows.add_view 62, "slider_failure", motion: :state, interval_ms: 1200,
+  drive: ->(view : Void*, tap_number : Int32) { UI::Native::LibSwiftKitExpressiveSlider.apsk_expressive_slider_commit(view, tap_number.odd? ? 30.0 : 80.0) } do
+  slider = UI::Slider.new(0.0, 100.0, 60.0,
+    action_builder: Proc(Float64, UI::Action).new { |_level| TapLatencyProbe::SliderSaveFails.new.as(UI::Action) })
+  slider.style = UI::SliderStyle::Expressive
+  slider.as(UI::View)
+end
+
 # Wave C6a: the disclosure, overlay and toast rows. Each added view mounts
 # beside the probe's controls so its first frame and per-frame cost are
 # measured with the rest of the screen. Rows 48 and 80 also act on the first
