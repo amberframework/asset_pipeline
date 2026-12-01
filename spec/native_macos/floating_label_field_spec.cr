@@ -48,6 +48,21 @@ require "../../src/ui"
       FloatingLabelFieldSpec.state(native)[0..2].should eq([0.0, 0.0, 0.0])
     end
 
+    it "declares what the field holds to AppKit, so the AutoFill heuristic is skipped for a declared kind" do
+      {
+        UI::KeyboardType::Default      => 0,
+        UI::KeyboardType::EmailAddress => 1,
+        UI::KeyboardType::URL          => 2,
+        UI::KeyboardType::PhonePad     => 3,
+        UI::KeyboardType::NumberPad    => 0,
+      }.each do |keyboard_type, kind|
+        field = FloatingLabelFieldSpec.floating_field("Email")
+        field.keyboard_type = keyboard_type
+        native = UI::AppKit::Renderer.new.render(field)
+        UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(kind)
+      end
+    end
+
     it "passes the motion tokens' timings to the native field" do
       native = UI::AppKit::Renderer.new.render(FloatingLabelFieldSpec.floating_field("Email"))
       values = Array(Float64).new(UI::Native::LibSwiftKitFloatingLabelField::TIMING_VALUE_COUNT, -1.0)

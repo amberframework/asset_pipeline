@@ -24,7 +24,8 @@
       # valid.
       fun apsk_make_appkit_floating_label_field(label : UInt8*, text : UInt8*, error_message : UInt8*,
                                                 is_secure : Int32, is_disabled : Int32, action_token : UInt64,
-                                                timings : Float64*, accessibility_label : UInt8*) : Void*
+                                                timings : Float64*, accessibility_label : UInt8*,
+                                                content_kind : Int32) : Void*
       # Moves the focus into the field (*focused* 1) or out of it (0), as the
       # person would.
       fun apsk_floating_label_field_drive_focus(view : Void*, focused : Int32) : Int32
@@ -37,6 +38,9 @@
       # Reads back the timings the field was made with into *out*
       # (TIMING_VALUE_COUNT numbers). Returns 0 for another kind of view.
       fun apsk_floating_label_field_timing(view : Void*, out : Float64*) : Int32
+      # The content kind the field declares to AppKit (see
+      # `floating_label_content_kind`), or -1 for another kind of view.
+      fun apsk_floating_label_field_content_kind(view : Void*) : Int32
     end
   end
 
@@ -53,13 +57,32 @@
       ptr = UI::Native::LibSwiftKitFloatingLabelField.apsk_make_appkit_floating_label_field(
         view.placeholder.to_unsafe, view.text.to_unsafe, error_pointer,
         view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0, action_token,
-        timings.to_unsafe, name.to_unsafe,
+        timings.to_unsafe, name.to_unsafe, floating_label_content_kind(view),
       )
       handle = ObjC.owned(ptr, label: "NSView[FloatingLabelField]")
       native = NativeView.new(handle)
       native.attach_control_binding(control_binding)
       apply_common_properties(ptr, view)
       push_native(native)
+    end
+
+    # What the field holds, as the Swift field's `APSKTextContentKind` raw
+    # value: AppKit reads it as the text field's content type. A field that
+    # declares none is left to AppKit's AutoFill heuristic, which builds a
+    # new suggestion window on every focus-in (about 8 ms of main-thread work
+    # each time on macOS 27); a declared kind skips it. A secure field is
+    # always a password, whatever this returns.
+    private def floating_label_content_kind(view : UI::TextField) : Int32
+      keyboard_type = view.keyboard_type
+      if keyboard_type.email_address?
+        1
+      elsif keyboard_type.url?
+        2
+      elsif keyboard_type.phone_pad?
+        3
+      else
+        0
+      end
     end
 
     # The timing array the Swift field reads, from the motion tokens: focus

@@ -286,7 +286,7 @@ final class FloatingLabelFieldTests: XCTestCase {
     func testTheCEntryPointsDriveAndReadTheField() throws {
         let values = APSKFloatingLabelTiming.tokens.values
         let pointer = values.withUnsafeBufferPointer { buffer in
-            apskMakeAppKitFloatingLabelField("Email", "", nil, 0, 0, 0, buffer.baseAddress, "Email address")
+            apskMakeAppKitFloatingLabelField("Email", "", nil, 0, 0, 0, buffer.baseAddress, "Email address", 1)
         }
         let field = Unmanaged<APSKFloatingLabelField>.fromOpaque(pointer).takeRetainedValue()
         let window = host(field)

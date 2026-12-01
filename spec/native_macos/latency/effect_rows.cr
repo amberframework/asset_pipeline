@@ -64,11 +64,15 @@ TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI:
 # C6c row 11: floating label field. The field is added to every row; each
 # tap moves the focus into the first row's field on odd taps and out of it
 # on even ones, so every tap runs the label float and the underline growth
-# (or their return) on the row's gates.
+# (or their return) on the row's gates. The field is an email field and
+# says so (keyboard_type), as an app's email field would: a field that
+# declares no kind leaves AppKit's AutoFill heuristic to build a new
+# suggestion window on every focus-in (C6c-evidence/row11-ab-m4-mini-02).
 TapLatencyProbe::EffectRows.add_view 11, "floating_label_field", motion: :state,
   drive: ->(view : Void*, tap_number : Int32) { UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(view, tap_number.odd? ? 1 : 0) } do
   field = UI::TextField.new("Email")
   field.style = UI::TextFieldStyle::FloatingLabel
+  field.keyboard_type = UI::KeyboardType::EmailAddress
   field.as(UI::View)
 end
 
