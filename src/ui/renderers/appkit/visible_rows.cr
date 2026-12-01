@@ -35,13 +35,15 @@
     # the scroll view's height plus `MARGIN`; the rest start as placeholders
     # of the first row's height. Each time the visible rect moves, any row
     # that meets it (plus `MARGIN`) and is not mounted yet is mounted at
-    # once. The rows within `AHEAD_SCREENS` of a screen beyond that are
-    # mounted ahead of the scroll when the main run loop next goes idle, a
-    # few rows per idle turn (`IDLE_BUDGET_MS`), nearest first, so a scroll
-    # reaches rows that are already mounted. Rows more than one screen of
-    # rows beyond that are replaced, also in idle time, by a placeholder of
-    # their last height (a row holding the keyboard focus stays). A placeholder
-    # keeps its row's height, so a swap leaves the other rows where they were.
+    # once. The rows within `AHEAD_SCREENS` of a screen beyond that, on the
+    # side the list last scrolled toward, are mounted ahead of the scroll
+    # when the main run loop next goes idle, a few rows per idle turn
+    # (`IDLE_BUDGET_MS`), nearest first, so a scroll reaches rows that are
+    # already mounted. Rows more than `KEPT_SCREENS` of a screen of rows
+    # beyond those are replaced, also in idle time, by a placeholder of their
+    # last height (a row holding the keyboard focus stays), so a tap patches
+    # few more rows than the screen shows. A placeholder keeps its row's
+    # height, so a swap leaves the other rows where they were.
     # The stack's `NativeView` children stay one per row, so
     # `UI::MountedScreen` patches the mounted rows in place (inserting,
     # removing and moving rows by key) and hands this mounter the newest
@@ -56,6 +58,11 @@
       # How far beyond the visible rect, in screens (the scroll view's
       # visible height), rows are mounted ahead of the scroll in idle time.
       AHEAD_SCREENS = 0.5
+
+      # How many screens of rows beyond the rows wanted mounted stay mounted
+      # before the idle work takes them out, so a small scroll back and forth
+      # does not mount and take out the same rows.
+      KEPT_SCREENS = 0.25
 
       # Main-thread time one idle turn may spend mounting and taking out
       # rows before it leaves the rest for the next idle turn (it always
@@ -88,6 +95,9 @@
       # the idle work mounts outward from.
       @first_in_view = 0
       @last_in_view = -1
+      # Whether the list last scrolled toward its end (down): the rows ahead
+      # are mounted on that side.
+      @scrolls_toward_end = true
 
       # Mounts *list_of_views* into *stack* (an empty vertical
       # `NSStackView`), the rows that fit the scroll view's height first.
@@ -203,15 +213,23 @@
       end
 
       # Notes the rows to mount ahead of the visible rows *first* to *last*
-      # (*ahead_first* to *ahead_last*) and the rows to keep around them.
+      # (on the side the list scrolls toward, up to *ahead_first* or
+      # *ahead_last*) and the rows to keep around them.
       private def note_rows_wanted(first : Int32, last : Int32, ahead_first : Int32, ahead_last : Int32) : Nil
-        kept_row_count = last - first + 1
-        wanted_first = Math.min(ahead_first < 0 ? first : ahead_first, first)
-        wanted_last = Math.max(ahead_last, last)
+        if first > @first_in_view
+          @scrolls_toward_end = true
+        elsif first < @first_in_view
+          @scrolls_toward_end = false
+        end
         @first_in_view = first
         @last_in_view = last
-        @wanted_rows = wanted_first..wanted_last
-        @kept_rows = Math.max(wanted_first - kept_row_count, 0)..(wanted_last + kept_row_count)
+        @wanted_rows = if @scrolls_toward_end
+                         first..Math.max(ahead_last, last)
+                       else
+                         Math.min(ahead_first < 0 ? first : ahead_first, first)..last
+                       end
+        kept_row_count = Math.max(((last - first + 1) * KEPT_SCREENS).ceil.to_i, 2)
+        @kept_rows = Math.max(@wanted_rows.begin - kept_row_count, 0)..(@wanted_rows.end + kept_row_count)
       end
 
       # Mounts the nearest wanted row not yet mounted, else takes out one row
