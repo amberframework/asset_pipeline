@@ -97,12 +97,12 @@ public enum APSKEffectStateAudit {
         let stiffness: Double
         let damping: Double
     }
-    
+
     /// Settle times already worked out, per spring. The effects use a handful of
     /// spring tokens, so the memo stays small; it keeps the 20,000-step walk out
     /// of every press the lane measures.
     static var settleSecondsMemo: [SpringForm: Double] = [:]
-    
+
     /// The time a spring's step response takes to stay within 0.1 % of its
     /// target (Core Animation's own `settlingDuration` uses a looser rule).
     /// Worked out once per spring and remembered.
@@ -113,7 +113,7 @@ public enum APSKEffectStateAudit {
         settleSecondsMemo[form] = seconds
         return seconds
     }
-    
+
     /// `springSettleSeconds` without the memo: walks the step response in
     /// 0.5 ms steps for up to 10 s.
     static func computeSpringSettleSeconds(mass: Double, stiffness: Double, damping: Double) -> Double {
