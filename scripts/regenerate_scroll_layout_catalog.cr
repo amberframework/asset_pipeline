@@ -3,7 +3,7 @@
 #
 #   crystal-alpha run scripts/regenerate_scroll_layout_catalog.cr
 #
-# spec/web/ui/layout/scroll_layout_catalog_spec.cr fails when a committed
+# spec/web/ui/layout/scroll_layout_web_spec.cr fails when a committed
 # page differs from what this script writes.
 
 require "../src/ui"

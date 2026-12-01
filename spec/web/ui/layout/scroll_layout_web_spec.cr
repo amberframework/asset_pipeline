@@ -104,7 +104,7 @@ describe UI::DesignTokens::WebGenerator::LayoutRules do
   end
 
   it "makes each child of a snapping content stack a snap point" do
-    css.should contain(%([data-ap-snap-align="start"] > * > * { scroll-snap-align: start; }))
+    css.should contain(%([data-ap-snap-align="start"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: start; }))
   end
 
   it "cycles hues with mod()" do

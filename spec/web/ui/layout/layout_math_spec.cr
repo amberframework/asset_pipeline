@@ -75,6 +75,10 @@ describe UI::CollapsingHeader do
     header.title_size_at(0.5).should eq(27.0)
   end
 
+  it "rejects a title size of 0" do
+    expect_raises(ArgumentError) { UI::CollapsingHeader.new("Inbox", collapsed_title_size: 0.0) }
+  end
+
   it "rejects a compact height that is not smaller than the expanded one" do
     expect_raises(ArgumentError) { UI::CollapsingHeader.new("Inbox", expanded_height: 64.0, collapsed_height: 64.0) }
   end

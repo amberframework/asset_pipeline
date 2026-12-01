@@ -490,9 +490,9 @@
 .ap-gap-fluid-lg { gap: var(--ap-space-fluid-lg); }
 .ap-p-fluid-xl { padding: var(--ap-space-fluid-xl); }
 .ap-gap-fluid-xl { gap: var(--ap-space-fluid-xl); }
-[data-ap-snap-align="start"] > * > * { scroll-snap-align: start; }
-[data-ap-snap-align="center"] > * > * { scroll-snap-align: center; }
-[data-ap-snap-align="end"] > * > * { scroll-snap-align: end; }
+[data-ap-snap-align="start"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: start; }
+[data-ap-snap-align="center"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: center; }
+[data-ap-snap-align="end"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: end; }
 [data-ap-packing="masonry"] { display: grid; grid-template-columns: repeat(var(--ap-masonry-columns), minmax(0, 1fr)); grid-template-rows: masonry; align-items: start; }
 @supports not (grid-template-rows: masonry) {
   [data-ap-packing="masonry"] { display: block; columns: var(--ap-masonry-columns); column-gap: var(--ap-masonry-column-gap); }
@@ -574,7 +574,13 @@ body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-s
 <dt>Linux</dt><dd>AdwCarousel for paged (mandatory) snapping; custom snapping animates the GtkAdjustment to the nearest point at the end of a scroll. Until a GTK renderer exists: free scrolling.</dd>
 </dl>
 <h2 class="gates-pending">Gate numbers</h2>
-<p class="gates-pending">Web: the scroll layout web lane has not been recorded yet.</p>
+<table class="gates"><caption>Web: scroll layout web lane, Chrome for Testing 158.0.8127.36 (headless), MacBook Pro, branch work after b1e265f3</caption>
+<tr><th>Gate</th><th>Measured</th><th>Limit</th><th>Result</th></tr>
+<tr><td>main-thread time per refresh interval, p95 (ms)</td><td>0.441</td><td>&lt;= 4</td><td>pass</td></tr>
+<tr><td>work stretches longer than one refresh interval</td><td>0</td><td>0</td><td>pass</td></tr>
+<tr><td>long animation frames</td><td>0</td><td>0</td><td>pass</td></tr>
+<tr><td>layout checks</td><td>2 of 2</td><td>all</td><td>pass</td></tr>
+</table>
 <p class="gates-pending">macOS: the <code>effect_39_scroll_snap</code> lane row has not been recorded yet.</p>
 </div>
 </div>

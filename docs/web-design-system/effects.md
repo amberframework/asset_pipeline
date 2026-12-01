@@ -249,6 +249,7 @@ draw on a layer. The math each platform shares lives in `src/ui/layout/`.
 | 54 CSS math | `--ap-space-fluid-sm` to `-xl` (`Tokens#fluid_spacing`), `.ap-p-fluid-*`, `.ap-gap-fluid-*`, `.ap-cycle-hue` with `--i` | `round()` and `mod()`, with unrounded and plain-hue fallbacks | `UI::LayoutMath` and `FluidStep#points` at layout time | the same math in code |
 | 69 scroll padding | `UI::ScrollView#scroll_padding` | `scroll-padding`, inline sides logical | the padding moves the snap target; the layout does not move | margins on carousel pages (documented) |
 
+- Masonry's multi-column fallback reads top to bottom in each column (cards 1, 2, 3 down the first column); `grid-template-rows: masonry`, `display: grid-lanes` and the native layout place cards row first into the shortest column.
 - The collapse distance is the height the header loses (88 pt by default),
   so the content moves one to one with the scroll. The title shrinks by a
   scale transform; the text is laid out once.

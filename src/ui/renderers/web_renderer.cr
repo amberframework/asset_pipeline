@@ -344,7 +344,7 @@ module UI
 
       def visit(view : UI::ScrollView)
         el = Components::Elements::Div.new
-      
+
         # Overflow based on scroll axes
         case {view.scroll_horizontal, view.scroll_vertical}
         when {true, true}
@@ -357,9 +357,9 @@ module UI
           el.add_style("overflow: hidden")
         end
         apply_scroll_layout_styles(el, view)
-      
+
         apply_common_styles(el, view)
-      
+
         header = view.collapsing_header
         content = view.content
         if header

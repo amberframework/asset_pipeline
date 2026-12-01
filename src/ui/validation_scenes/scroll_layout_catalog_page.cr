@@ -60,6 +60,7 @@ module UI
       record Entry,
         file_name : String,
         section_id : String,
+        # The tap-latency lane row, or "" when the row has none.
         lane_row : String,
         title : String,
         summary : String,
@@ -102,7 +103,7 @@ module UI
           "AdwCarousel for paged (mandatory) snapping; custom snapping animates the GtkAdjustment to the nearest point at the end of a scroll. Until a GTK renderer exists: free scrolling.",
           ""),
         Entry.new(
-          "54-css-math.html", "effect-54-css-math", "effect_54_css_math",
+          "54-css-math.html", "effect-54-css-math", "",
           "Palette cycle and snapped fluid padding",
           "CSS `mod()` cycles twelve tiles through six hues and `round()` snaps fluid padding to 2 px. The fluid steps are tokens (`--ap-space-fluid-sm` to `-xl`, `UI::DesignTokens::Tokens#fluid_spacing`); `UI::LayoutMath` does the same math in Crystal.",
           "Static: no motion.",
@@ -203,7 +204,9 @@ module UI
           else
             io << %(<p class="gates-pending">Web: the scroll layout web lane has not been recorded yet.</p>\n)
           end
-          if list_of_rows.empty?
+          if entry.lane_row.empty?
+            io << %(<p class="gates-pending">macOS: layout-time math with no motion and no per-frame work, so this row has no tap-latency lane row.</p>\n)
+          elsif list_of_rows.empty?
             io << %(<p class="gates-pending">macOS: the <code>#{entry.lane_row}</code> lane row has not been recorded yet.</p>\n)
           end
           list_of_rows.each { |row| gate_table(io, "macOS: #{row.source}", row.list_of_gates) }

@@ -30,6 +30,7 @@ module UI
     def initialize(@title : String, @expanded_height : Float64 = 152.0, @collapsed_height : Float64 = 64.0,
                    @expanded_title_size : Float64 = 32.0, @collapsed_title_size : Float64 = 22.0)
       raise ArgumentError.new("collapsed_height must be less than expanded_height") unless @collapsed_height < @expanded_height
+      raise ArgumentError.new("title sizes must be greater than 0") unless @expanded_title_size > 0.0 && @collapsed_title_size > 0.0
     end
 
     # Scrolled points over which the header goes from expanded to compact:

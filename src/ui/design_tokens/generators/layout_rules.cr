@@ -46,10 +46,11 @@ module UI
           end
         end
 
-        # Each child of a snapping scroll view's content stack is a snap point.
+        # Each child of a snapping scroll view's content stack is a snap point;
+        # a collapsing header's title is not.
         private def emit_snap_rules(io : IO) : Nil
           {"start", "center", "end"}.each do |align|
-            io << %([data-ap-snap-align="#{align}"] > * > * { scroll-snap-align: #{align}; }\n)
+            io << %([data-ap-snap-align="#{align}"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: #{align}; }\n)
           end
         end
 

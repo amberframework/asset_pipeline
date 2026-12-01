@@ -118,6 +118,10 @@ module ScrollLayoutPagesProbe
     property frames_over_refresh : Int32 = -1
     property longest_work_ms : Float64 = -1.0
     property long_animation_frames : Int32 = -1
+    # The collapsing header page only: the same scroll traced with the
+    # runtime's scroll fallback driving the header (-1 elsewhere).
+    property fallback_main_thread_p95_ms : Float64 = -1.0
+    property fallback_frames_over_refresh : Int32 = -1
     property checks_by_name : Hash(String, Bool) = {} of String => Bool
 
     def initialize
@@ -397,6 +401,13 @@ module ScrollLayoutPagesProbe
         open_page("25-collapsing-header")
         evaluate(%(document.head.insertAdjacentHTML("beforeend", "<style>[data-ap-collapsing-header]::before, [data-ap-header-title] { animation: none !important; }</style>"); true))
         sleep(300.milliseconds)
+        # The fallback's own per-frame cost: the runtime's scroll listener
+        # writes the progress on the main thread while the page scrolls.
+        start_trace
+        evaluate_promise(SCROLL_SCRIPT)
+        cost = stop_trace(refresh_interval_ms)
+        result.fallback_main_thread_p95_ms = cost.p95_ms
+        result.fallback_frames_over_refresh = cost.frames_over_refresh
         checks.each { |name, passed| result.checks_by_name["fallback: #{name}"] = passed }
       ensure
         @devtools.call("Page.removeScriptToEvaluateOnNewDocument", {identifier: identifier}.to_json)
@@ -472,8 +483,8 @@ module ScrollLayoutPagesProbe
 
     private def summarize : Nil
       pages = @result.pages_by_name.values
-      @result.worst_main_thread_p95_ms = pages.max_of(&.main_thread_p95_ms)
-      @result.worst_frames_over_refresh = pages.max_of(&.frames_over_refresh)
+      @result.worst_main_thread_p95_ms = pages.max_of { |page| {page.main_thread_p95_ms, page.fallback_main_thread_p95_ms}.max }
+      @result.worst_frames_over_refresh = pages.max_of { |page| {page.frames_over_refresh, page.fallback_frames_over_refresh}.max }
       @result.worst_long_animation_frames = pages.max_of(&.long_animation_frames)
       @result.pages_by_name.each do |page, result|
         result.checks_by_name.each { |name, passed| @result.checks_by_name["#{page}: #{name}"] = passed }

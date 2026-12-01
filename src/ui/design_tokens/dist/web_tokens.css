@@ -447,9 +447,9 @@
 .ap-gap-fluid-lg { gap: var(--ap-space-fluid-lg); }
 .ap-p-fluid-xl { padding: var(--ap-space-fluid-xl); }
 .ap-gap-fluid-xl { gap: var(--ap-space-fluid-xl); }
-[data-ap-snap-align="start"] > * > * { scroll-snap-align: start; }
-[data-ap-snap-align="center"] > * > * { scroll-snap-align: center; }
-[data-ap-snap-align="end"] > * > * { scroll-snap-align: end; }
+[data-ap-snap-align="start"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: start; }
+[data-ap-snap-align="center"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: center; }
+[data-ap-snap-align="end"] > :not([data-ap-collapsing-header]) > * { scroll-snap-align: end; }
 [data-ap-packing="masonry"] { display: grid; grid-template-columns: repeat(var(--ap-masonry-columns), minmax(0, 1fr)); grid-template-rows: masonry; align-items: start; }
 @supports not (grid-template-rows: masonry) {
   [data-ap-packing="masonry"] { display: block; columns: var(--ap-masonry-columns); column-gap: var(--ap-masonry-column-gap); }
