@@ -407,6 +407,18 @@ volume.style = UI::SliderStyle::Expressive
   opacity 0; `ap-controls.js` copies the value on `input` and when the
   lifecycle writes a value back.
 - Linux: a custom GtkSnapshot widget; the static form is `GtkScale`.
+- Actions run on the expressive style only: a slider given an
+  `action_builder` is drawn expressive, and `SliderStyle::Automatic` on it
+  raises `ArgumentError`. A screen patch keeps the mounted slider and its
+  running action, as it does for the toggle.
+- Open gap: the native tap-latency lane does not time the slider's revert.
+  `effect_62_slider_failure_screen_cost` measures what a failing, reverting
+  slider costs the screen (the press row's gates); the revert gates
+  (`revert_visible`, `revert_settled`, `revert_motion_min`,
+  `revert_missing_taps`) still watch only the switch of `toggle_failure`.
+  The revert's window is proved in the Swift tests (`ExpressiveSliderTests`:
+  the whole `spring-smooth` spring played inside 420 ms, still moving at
+  300 ms, within 0.1 % at the end).
 
 ## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
 

@@ -36,13 +36,18 @@
   a failed action springs back on `spring-smooth` held to `duration-slow`
   with the active track in the error color. `UI::Slider` now runs actions
   (`action_builder:`, `on_outcome:`, `disabled`), once per release, with
-  the native action phases. Swift: `APSKExpressiveSlider` and its view and
+  the native action phases. Actions run on the expressive style: a slider
+  given an `action_builder` is drawn expressive, and setting
+  `SliderStyle::Automatic` on it raises `ArgumentError`. A `UI::MountedScreen`
+  patch keeps an expressive slider (and its running action) in place. Swift: `APSKExpressiveSlider` and its view and
   state, the `apsk_make_expressive_slider` and `apsk_expressive_slider_*`
   entry points, and `APSKSliderValueCarrier` behind `apsk_slider_set_value`.
   Web: `--ap-slider-value` on a drawn slider over a real range input (C6c
   row 62 blocks in `ap-effects.css` and `ap-controls.js`). Catalog page 62,
   web lane gates, and tap-latency rows `effect_62_expressive_slider` and
-  `effect_62_slider_failure` (the lane takes a per-row `interval_ms:`).
+  `effect_62_slider_failure_screen_cost` (the screen's cost while a slider's
+  action fails and reverts; the lane takes a per-row `interval_ms:`). The
+  slider revert's own timing is not yet a lane gate (see effects.md).
 - **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
   `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of

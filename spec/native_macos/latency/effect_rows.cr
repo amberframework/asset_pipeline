@@ -75,14 +75,20 @@ end
 # C6c row 62: expressive slider. The slider is added to every row and is the
 # control the probe taps, at a quarter and three quarters of its width in
 # turn, so every click moves it (press narrow, one-to-one jump, release);
-# its on_change reports the tap. The revert row adds a slider whose save
-# fails 600 ms after each release; each tap commits a new value on the first
-# row's slider as a release would, so it springs back on spring-smooth with
-# the error color every time. Its taps come every 1200 ms, after the failure
-# and the 420 ms revert have finished, so the running action never refuses
-# a commit.
+# its on_change reports the tap. The second row measures what a failing
+# slider costs the screen: each row adds a slider whose save fails 600 ms
+# after each release, and each tap commits a new value on the first row's
+# slider as a release would, so it fails and springs back while the probe
+# measures the press row's gates (main-thread time, frames, the tapped
+# button's latency). Its taps come every 1200 ms, after the failure and
+# the 420 ms revert, so the running action never refuses a commit. It
+# does not time the revert itself: the revert gates (revert_visible,
+# revert_settled, revert_motion_min, revert_missing_taps) watch the
+# tapped switch of toggle_failure only. The slider revert's timings are
+# proved by ExpressiveSliderTests (a 420 ms window that settles within
+# 0.1 %), and the lane gap is listed in docs/web-design-system/effects.md.
 module TapLatencyProbe
-  # The slider_failure row's save: it fails after 600 ms on a ui-work
+  # The slider_failure_screen_cost row's save: it fails after 600 ms on a ui-work
   # thread. It sets no probe marks, so the press row's analysis reads only
   # the tap.
   class SliderSaveFails < UI::Action
@@ -98,7 +104,7 @@ TapLatencyProbe::EffectRows.add_view 62, "expressive_slider", motion: :state, ta
   slider.style = UI::SliderStyle::Expressive
   slider.as(UI::View)
 end
-TapLatencyProbe::EffectRows.add_view 62, "slider_failure", motion: :state, interval_ms: 1200,
+TapLatencyProbe::EffectRows.add_view 62, "slider_failure_screen_cost", motion: :state, interval_ms: 1200,
   drive: ->(view : Void*, tap_number : Int32) { UI::Native::LibSwiftKitExpressiveSlider.apsk_expressive_slider_commit(view, tap_number.odd? ? 30.0 : 80.0) } do
   slider = UI::Slider.new(0.0, 100.0, 60.0,
     action_builder: Proc(Float64, UI::Action).new { |_level| TapLatencyProbe::SliderSaveFails.new.as(UI::Action) })
