@@ -60,6 +60,10 @@ public struct APSKExpressiveSliderMotion: Equatable {
     public var revertWindowSeconds: Double
     /// The Reduce Motion cross-fade (`duration-reduced-motion`).
     public var reducedMotionSeconds: Double
+    /// The release widening and the error color's curve (`ease-out`).
+    public var easeOut: APSKMotionCurve = AssetPipelineMotion.easeOut
+    /// The disabled fade's curve (`ease-standard`).
+    public var easeStandard: APSKMotionCurve = AssetPipelineMotion.easeStandard
 
     /// The Swift copy of the motion tokens, for a slider made without
     /// Crystal (tests and previews).
@@ -198,7 +202,7 @@ final class APSKExpressiveSlider: NSControl {
                 fade.fromValue = from
                 fade.toValue = opacity
                 fade.duration = motion.releaseSeconds
-                fade.timingFunction = AssetPipelineMotion.easeStandard.timingFunction
+                fade.timingFunction = motion.easeStandard.timingFunction
                 contentLayer.add(fade, forKey: "opacity")
             }
         }
@@ -331,7 +335,7 @@ final class APSKExpressiveSlider: NSControl {
         fade.fromValue = from
         fade.toValue = activeTrack.fillColor
         fade.duration = motion.releaseSeconds
-        fade.timingFunction = AssetPipelineMotion.easeOut.timingFunction
+        fade.timingFunction = motion.easeOut.timingFunction
         activeTrack.add(fade, forKey: "fillColor")
     }
 
@@ -412,7 +416,7 @@ final class APSKExpressiveSlider: NSControl {
             widen.fromValue = NSValue(rect: fromBounds)
             widen.toValue = NSValue(rect: handleBounds)
             widen.duration = motion.releaseSeconds
-            widen.timingFunction = AssetPipelineMotion.easeOut.timingFunction
+            widen.timingFunction = motion.easeOut.timingFunction
             handleLayer.add(widen, forKey: "bounds")
         }
 
@@ -827,16 +831,20 @@ public func apskMakeExpressiveSlider(
     _ snapResponse: Double, _ snapDampingFraction: Double,
     _ revertResponse: Double, _ revertDampingFraction: Double,
     _ releaseSeconds: Double, _ revertWindowSeconds: Double, _ reducedMotionSeconds: Double,
+    _ easeOutX1: Double, _ easeOutY1: Double, _ easeOutX2: Double, _ easeOutY2: Double,
+    _ easeStandardX1: Double, _ easeStandardY1: Double, _ easeStandardX2: Double, _ easeStandardY2: Double,
     _ outState: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
 ) -> UnsafeMutableRawPointer {
     let label = cLabel.map { String(cString: $0) } ?? ""
     let name = cName.map { String(cString: $0) } ?? label
-    let motion = APSKExpressiveSliderMotion(
+    var motion = APSKExpressiveSliderMotion(
         pressIn: APSKSliderSpring(response: pressInResponse, dampingFraction: pressInDampingFraction),
         snap: APSKSliderSpring(response: snapResponse, dampingFraction: snapDampingFraction),
         revert: APSKSliderSpring(response: revertResponse, dampingFraction: revertDampingFraction),
         releaseSeconds: releaseSeconds, revertWindowSeconds: revertWindowSeconds,
         reducedMotionSeconds: reducedMotionSeconds)
+    motion.easeOut = APSKMotionCurve(x1: easeOutX1, y1: easeOutY1, x2: easeOutX2, y2: easeOutY2)
+    motion.easeStandard = APSKMotionCurve(x1: easeStandardX1, y1: easeStandardY1, x2: easeStandardX2, y2: easeStandardY2)
     let (view, state) = APSKExpressiveSliderFactory.make(value: value, minimum: minimum, maximum: maximum, step: step,
                                                         label: label, name: name.isEmpty ? label : name,
                                                         isDisabled: isDisabled != 0, actionToken: actionToken, motion: motion)
