@@ -308,6 +308,24 @@ require "../../src/ui"
       rows.mounted?(0).should be_true
     end
 
+    it "scrolls a patched list to its end and back, a row at a time, reusing row views" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      list_of_targets = (0...120).step(3).to_a
+      list_of_targets += list_of_targets.reverse
+      list_of_targets.each_with_index do |target, tap|
+        mounted.update(VisibleRowsSpec.build(120, 200.0, tap: tap))
+        VisibleRowsSpec.scroll_to_row(mounted, target)
+        rows.show_rows_in_view
+        VisibleRowsSpec.finish_idle_work(rows)
+      end
+
+      rows.mounted?(0).should be_true
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec.label_text(row.children[0]).should eq("Row 0 tap #{list_of_targets.size - 1}")
+    end
+
     it "lets a mounted row that grows make its slot taller" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
