@@ -69,8 +69,9 @@
 #                                      action) overlaps one, and what is left
 #                                      after it fits in 16 ms (any overlap
 #                                      when no pressed look showed; a mouse-up
-#                                      posted before a paused press showed is
-#                                      caught too). The pressed and
+#                                      posted before a paused press showed,
+#                                      its action within 32 ms of the pressed
+#                                      look, is caught too). The pressed and
 #                                      input-queue gates, or the action-start
 #                                      gates, leave them out
 #                                      (pressed_missing_taps still counts every

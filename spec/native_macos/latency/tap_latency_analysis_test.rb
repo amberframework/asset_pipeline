@@ -424,6 +424,20 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 1, summary["taps_in_process_pause"]
     assert_equal 2, summary["press_taps"]
     assert_equal 2, summary["gate_samples"]["action_start_p95_ms"].size
+    # The same tap with its action 60 ms after the pressed look: the wait is
+    # the app's, so the tap is back in the action-start gates.
+    late = rows.reject { |kind, time, _| [ANALYSIS::ACTION_START, ANALYSIS::ACTION_END].include?(kind) && time >= 1_403 * MS && time < 1_405 * MS }
+    summary = analyze(late + [[ANALYSIS::ACTION_START, 1_470 * MS, 1], [ANALYSIS::ACTION_END, 1_471 * MS, 2]])
+    assert_equal 1, summary["taps_in_process_pause"]
+    assert_equal 3, summary["gate_samples"]["action_start_p95_ms"].size
+  end
+
+  def test_a_pause_that_starts_at_the_pressed_look_leaves_the_tap_in
+    pause = [[ANALYSIS::ITER_START, 1_005 * MS, 0], [ANALYSIS::ITER_END, 1_085 * MS, 0]]
+    rows = build_rows(2, extra_rows: pause).reject { |kind, time, _| kind == ANALYSIS::VSYNC && time > 1_005 * MS && time < 1_085 * MS }
+    summary = analyze(rows)
+    assert_equal 1, summary["process_pause_count"]
+    assert_equal 0, summary["taps_in_process_pause"]
   end
 
   def test_a_mouse_up_in_a_pause_leaves_the_action_start_gates

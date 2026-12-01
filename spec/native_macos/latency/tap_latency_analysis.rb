@@ -314,9 +314,11 @@ class TapLatencyAnalysis
       press_in_pause = press_overlap > 0 && (press_pixels.nil? || press_pixels - down_posted - press_overlap <= FRAME_BUDGET_MS * 1_000_000)
       action_overlap = pause_overlap_ns(up_posted, action[0])
       # A mouse-up posted before a paused press showed also waits behind that
-      # press's delayed pass.
+      # press's delayed pass, when its action starts within two frames (32 ms)
+      # of the pressed look.
       action_in_pause = (action_overlap > 0 && action[0] - up_posted - action_overlap <= FRAME_BUDGET_MS * 1_000_000) ||
-                        (press_in_pause && press_pixels && up_posted < press_pixels)
+                        (press_in_pause && press_pixels && up_posted < press_pixels &&
+                         action[0] - press_pixels <= 2 * FRAME_BUDGET_MS * 1_000_000)
       tap.merge(
         "in_process_pause" => press_in_pause,
         "action_in_process_pause" => action_in_pause,
