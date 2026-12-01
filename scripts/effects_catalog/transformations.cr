@@ -18,7 +18,7 @@ module EffectsCatalog
     button.id = element_id
     query = message.empty? ? "" : "&message=#{URI.encode_www_form(message)}"
     action = "../actions/#{outcome}?delay=#{TRANSFORMATION_DELAY_MS}#{query}"
-    render(button.with_effect(UI::Effects::ShapeTransformation.new)).sub("<button ", %(<button data-ap-control="button" data-ap-action="#{action}" ))
+    render(button.with_effect(UI::Effects::ShapeTransformation.new)).sub("<button ", %(<button data-ap-control="button" data-ap-action="#{HTML.escape(action)}" ))
   end
 
   # The phase strip and the two controls that pick the next run's outcome:
