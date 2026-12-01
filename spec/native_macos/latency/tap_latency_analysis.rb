@@ -48,6 +48,9 @@ class TapLatencyAnalysis
   DRIVEN = 29
   GC_START = 30
   GC_END = 35
+  # Before each cycle's first event: how long the click thread waited for the
+  # main run loop to settle (microseconds; negative when it never settled).
+  SETTLE = 40
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
@@ -95,6 +98,9 @@ class TapLatencyAnalysis
     @effect_states = rows.select { |kind, _, _| kind == EFFECT_STATE }.map { |_, time, value| [time, value] }
     @effect_motion_ms = rows.select { |kind, _, _| kind == EFFECT_MOTION }.map { |_, _, value| (value / 1000.0).round(2) }
     @driven_taps = rows.count { |kind, _, value| kind == DRIVEN && value == 1 }
+    @settle_marks = rows.select { |kind, _, _| kind == SETTLE }.map { |_, time, value| [time, value] }.sort
+    # A press mark's value is negative when a switch's knob read saw it.
+    @press_seen_by_knob = rows.select { |kind, _, value| kind == PRESS_PIXELS && value < 0 }.map { |_, time, _| time }.to_h { |time| [time, true] }
   end
 
   def summary
@@ -212,7 +218,8 @@ class TapLatencyAnalysis
   # action runs while its own mouse-up is handled, so it starts between that
   # mouse-up's dispatch and the next one; a tap with no action there never
   # reached the handler. Its pressed pixels appear between its mouse-down and
-  # mouse-up dispatch (the helper stops watching at mouse-up).
+  # mouse-up dispatch (the helper stops watching at mouse-up), or, on a switch,
+  # before the next mouse-down (the knob watch runs past mouse-up).
   def build_taps
     downs_posted = times(MOUSE_DOWN_POSTED)
     downs_dispatched = times(MOUSE_DOWN_DISPATCHED)
@@ -229,9 +236,21 @@ class TapLatencyAnalysis
       action = tap_handlers.find { |start, _| start >= up_dispatched && (next_up_dispatched.nil? || start < next_up_dispatched) }
       tap = { "tap" => index + 1, "reached_handler" => !action.nil?,
               "input_queue_ms" => ms(down_dispatched - down_posted), "mouseup_queue_ms" => ms(up_dispatched - up_posted) }
+      # The settle wait before this click, when it started a cycle (a second
+      # click in the same cycle has none): it is not part of the input latency.
+      previous_down_posted = index.zero? ? 0 : downs_posted[index - 1]
+      settle = @settle_marks.reverse.find { |time, _| time <= down_posted && time > previous_down_posted }
+      if settle
+        tap["settle_wait_ms"] = ((settle[1] < 0 ? -settle[1] - 1 : settle[1]) / 1000.0).round(2)
+        tap["settled"] = settle[1] >= 0
+      end
       next tap unless action
       press_commit = first_after(ITER_END, down_dispatched)
-      press_pixels = times(PRESS_PIXELS).find { |time| time >= down_dispatched && time <= up_dispatched }
+      # A switch's press watch runs past mouse-up until its knob changes, so
+      # its mark can come before the next mouse-down; other rows stop at
+      # mouse-up.
+      next_down_dispatched_for_press = downs_dispatched[index + 1]
+      press_pixels = times(PRESS_PIXELS).find { |time| time >= down_dispatched && (next_down_dispatched_for_press.nil? || time < next_down_dispatched_for_press) }
       press_pixels_vsync = press_pixels && first_after(VSYNC, press_pixels)
       render_after = first_after(RENDER_END, action[0])
       next_down = downs_posted[index + 1]
@@ -264,6 +283,10 @@ class TapLatencyAnalysis
         "result_after_work_ms" => result && ms(result - work[1]),
         "press_commit_from_dispatch_ms" => press_commit && ms(press_commit - down_dispatched),
         "press_pixels_from_dispatch_ms" => press_pixels && ms(press_pixels - down_dispatched),
+        # Recorded, not gated: which read saw the press, and whether it came
+        # after the click's mouse-up (a switch's watch runs past it).
+        "press_seen_by" => press_pixels && (@press_seen_by_knob[press_pixels] ? "knob" : "luma"),
+        "press_after_mouse_up" => press_pixels && press_pixels > up_dispatched,
         "press_pixels_from_post_ms" => press_pixels && ms(press_pixels - down_posted),
         "press_pixels_glass_from_post_ms" => press_pixels_vsync && ms(press_pixels_vsync - down_posted),
         "action_start_after_up_ms" => ms(action[0] - up_posted),
@@ -409,6 +432,10 @@ class TapLatencyAnalysis
       # The mean moves with main-thread work that holds a click for part of
       # each frame, which the p50 can miss.
       "input_queue_mean_ms" => self.class.mean(pick.("input_queue_ms")),
+      # Recorded, not gated: how long each cycle waited for the main run loop
+      # to settle before its first event, and the cycles that never settled.
+      "settle_wait_ms" => self.class.stat(list_of_taps.map { |tap| tap["settle_wait_ms"] }),
+      "unsettled_cycles" => list_of_taps.count { |tap| tap["settled"] == false },
       "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
       "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
       "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),

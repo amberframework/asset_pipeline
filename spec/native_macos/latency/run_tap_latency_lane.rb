@@ -43,6 +43,9 @@ class RunTapLatencyLane
   # a loop runs 30 s of motion with taps through it.
   EFFECT_ROW_TAPS = { "static" => 40, "state" => 100, "loop" => 100 }.freeze
   EFFECT_ROW_INTERVAL_MS = 300
+  # The longest a cycle waits for the main run loop to settle before its first
+  # event (SETTLE_CAP_MS in tap_latency_probe_helper.m).
+  SETTLE_CAP_S = 1.5
 
   GATE_LABELS = {
     "effect_added_p95_ms" => "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
@@ -365,6 +368,7 @@ end
       "PROBE_OUT" => row_out_dir,
       "PROBE_EFFECT_ROW" => probe.fetch("effect_row", "").to_s,
       "PROBE_HOVER" => probe.fetch("hover", false) ? "1" : "0",
+      "PROBE_SETTLE" => probe.fetch("settle", false) ? "1" : "0",
     }
   end
 
@@ -391,7 +395,10 @@ end
     FileUtils.rm_rf(row_out_dir) # never analyze a previous run's rows.txt
     FileUtils.mkdir_p(row_out_dir)
     env = probe_environment(row, row_out_dir)
-    budget = env["PROBE_TAPS"].to_i * env["PROBE_INTERVAL_MS"].to_f / 1000 + 45
+    # On a settle row each cycle may also wait up to the probe's settle cap
+    # (SETTLE_CAP_MS in the helper) for the main run loop to settle.
+    settle_s = env["PROBE_SETTLE"] == "1" ? SETTLE_CAP_S : 0
+    budget = env["PROBE_TAPS"].to_i * (env["PROBE_INTERVAL_MS"].to_f / 1000 + settle_s) + 45
     started = Time.now
     pid = Process.spawn(env, @probe_path, out: File.join(row_out_dir, "stdout.txt"), err: File.join(row_out_dir, "stderr.txt"))
     status = wait_for(pid, started + budget)

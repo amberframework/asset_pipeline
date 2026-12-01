@@ -79,6 +79,22 @@
   UIKit every copy after the first is now hidden from assistive technology.
 - **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
   UIKit, Android and the web already did.
+- **The tap-latency lane's far-apart rows wait for the main run loop to
+  settle, `toggle_failure` taps every 2.5 s, and a switch's press is read
+  from its knob.** On macOS 26, AppKit's update cycle holds a queued click
+  until the next frame while a display update is pending, and an `NSSwitch`
+  keeps one pending for about 1.2 s after each state change (about 2.3 s
+  after its revert on macOS 27). At 2 s apart the row's clicks landed on the
+  edge of that motion, and its input-queue gates split between runs on
+  identical code (p50 0.35 to 12.7 ms); at 2.5 s they were 0.32 to 0.42 ms
+  in 6 of 6 runs. On the rows that tap seconds apart (`settle: true`), the
+  probe now starts each cycle, one interval after the previous one, once the
+  main run loop has slept 25 ms, keeps that wait out of the input latency,
+  and records it (`settle_wait_ms`, `unsettled_cycles`). The rows that tap
+  every few hundred milliseconds keep the fixed clock, and a second click
+  meant to land in motion does not wait. On macOS 27 a held switch's knob
+  fades while the toggle's mean luma barely moves, so the probe also reads
+  the knob for a switch's pressed look. No limit or baseline changed.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover
