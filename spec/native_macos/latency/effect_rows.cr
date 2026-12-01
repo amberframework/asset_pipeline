@@ -104,6 +104,19 @@ TapLatencyProbe::EffectRows.add_view 62, "expressive_slider", motion: :state, ta
   slider.style = UI::SliderStyle::Expressive
   slider.as(UI::View)
 end
+# C6c row 62: the slider's revert, on the toggle_failure gates. The failing
+# expressive slider is the tapped control in place of the switch: each tap
+# clicks its middle (from 60 to 50), the save fails after 600 ms, and the
+# helper's revert watch reads the handle's presentation layer
+# (`apsk.expressive-slider.handle`) and the error color in the slider view,
+# as it reads the expressive switch's thumb: the error visible, the revert's
+# first move and settling, its minimum motion and the missing taps.
+TapLatencyProbe::EffectRows.add_reverting_view 62, "slider_failure" do
+  slider = UI::Slider.new(0.0, 100.0, 60.0,
+    action_builder: Proc(Float64, UI::Action).new { |_level| TapLatencyProbe::SaveAfterDelay.new(true, 600).as(UI::Action) },
+    on_outcome: ->(outcome : UI::ActionOutcome) { TapLatencyProbe.show_outcome(outcome) })
+  slider.as(UI::View)
+end
 TapLatencyProbe::EffectRows.add_view 62, "slider_failure_screen_cost", motion: :state, interval_ms: 1200,
   drive: ->(view : Void*, tap_number : Int32) { UI::Native::LibSwiftKitExpressiveSlider.apsk_expressive_slider_commit(view, tap_number.odd? ? 30.0 : 80.0) } do
   slider = UI::Slider.new(0.0, 100.0, 60.0,
