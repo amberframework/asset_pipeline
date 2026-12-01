@@ -587,7 +587,7 @@ class TapLatencyPardonTest < Minitest::Test
   class LaneWithRerun < RunTapLatencyLane
     attr_accessor :rerun_summary, :reruns, :rerun_frame_results
 
-    def rerun_frame_cost_results(_name, _row, _rerun_dir)
+    def rerun_frame_cost_results(_name, _row, _rerun_dir, _first_pass_rows)
       @rerun_frame_results || []
     end
 
@@ -723,7 +723,9 @@ class TapLatencyPardonTest < Minitest::Test
   end
 
   def test_a_re_run_without_frame_results_does_not_pardon_the_frame_gate
-    assert_equal "FAIL", judge_frames(1, nil).first[:status]
+    result, = judge_frames(1, nil)
+    assert_equal "FAIL", result[:status]
+    assert_match(/not pardoned: the re-run did not measure effect_frames_over_refresh/, result[:reason])
   end
 
   def test_a_gate_without_samples_is_not_re_run

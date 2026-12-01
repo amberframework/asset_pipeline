@@ -259,7 +259,7 @@ end
       puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
       rerun_dir = File.join(@out_dir, "rerun")
       summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
-      again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir)).to_h { |result| [result[:gate], result] } : {}
+      again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
       if summary
         FileUtils.mkdir_p(rerun_dir)
         File.write(File.join(rerun_dir, "#{name}_summary.json"), JSON.pretty_generate(summary))
@@ -277,7 +277,10 @@ end
           result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"
           list_of_pardoned << result
         else
-          result[:reason] = "#{result[:reason]}; not pardoned: #{broken || !second ? failure : "crossed again in the re-run (#{format_value(second[:measured])})"}"
+          why = if broken || !second then failure || "the re-run did not measure #{result[:gate]}"
+                else "crossed again in the re-run (#{format_value(second[:measured])})"
+                end
+          result[:reason] = "#{result[:reason]}; not pardoned: #{why}"
         end
       end
     end
@@ -285,12 +288,16 @@ end
   end
 
   # The frame-cost gates (effect_frame_cost.rb) of an effect row's re-run,
-  # against the reference row of the lane's first pass, which is not re-run;
-  # none for a row that is not an effect row.
-  def rerun_frame_cost_results(name, row, rerun_dir)
+  # against the reference row of the lane's first pass (*first_pass_rows*
+  # names the rows it measured), which is not re-run; none for a row that is
+  # not an effect row. A gate the re-run could not measure is left out, so it
+  # is not pardoned and is not reported as newly crossed.
+  def rerun_frame_cost_results(name, row, rerun_dir, first_pass_rows)
     return [] unless row["effect"]
     reference_name = row.fetch("baseline_row")
-    EffectFrameCost.gate_results(rerun_dir, { name => reference_name }, [name, reference_name], reference_dir: @out_dir)
+    run_rows = [name] + (first_pass_rows.include?(reference_name) ? [reference_name] : [])
+    EffectFrameCost.gate_results(rerun_dir, { name => reference_name }, run_rows, reference_dir: @out_dir)
+                   .reject { |result| result[:measured].nil? }
   end
 
   # True when the gate would hold with one event taken out: one late tap in a
