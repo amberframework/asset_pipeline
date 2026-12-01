@@ -149,10 +149,18 @@ final class APSKAppKitButtonView: NSView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
+        setAccessibilityElement(false)
+        look.onPartsMade = { [weak self] in self?.addPhaseParts() }
+        if look.hasParts { addPhaseParts() }
+        look.onChange = { [weak self] in self?.showPhase() }
+    }
+
+    /// The spinner, check mark and progress bar over the button, and the
+    /// error line under it, added when the look makes them.
+    private func addPhaseParts() {
         for overlay in [look.spinner, look.checkMark, look.progressBar] as [NSView] { button.addSubview(overlay) }
         addSubview(look.errorLine)
-        setAccessibilityElement(false)
-        look.onChange = { [weak self] in self?.showPhase() }
+        needsLayout = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -161,8 +169,8 @@ final class APSKAppKitButtonView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let size = button.intrinsicContentSize
+        guard look.hasParts, !look.errorLine.isHidden else { return size }
         let error = look.errorLine.intrinsicContentSize
-        guard !look.errorLine.isHidden else { return size }
         return NSSize(width: max(size.width, error.width), height: size.height + 4 + error.height)
     }
 
@@ -172,6 +180,7 @@ final class APSKAppKitButtonView: NSView {
         super.layout()
         let size = button.intrinsicContentSize
         button.frame = NSRect(x: 0, y: 0, width: bounds.width, height: size.height)
+        guard look.hasParts else { return }
         let spinnerSize: CGFloat = 16
         look.spinner.frame = NSRect(x: (bounds.width - spinnerSize) / 2, y: (size.height - spinnerSize) / 2,
                                     width: spinnerSize, height: spinnerSize)

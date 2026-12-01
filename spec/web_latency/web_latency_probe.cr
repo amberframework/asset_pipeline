@@ -18,6 +18,7 @@
 require "http/server"
 require "option_parser"
 require "../../scripts/cdp_probes/devtools"
+require "./web_frame_gate"
 
 module WebLatencyProbe
   REPO_ROOT    = File.expand_path("../..", __DIR__)
@@ -34,14 +35,7 @@ module WebLatencyProbe
 
   # The only folders the server reads, so the page can load its tokens and
   # module but nothing else in the repo.
-  LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/", "/public/js/", "/src/ui/design_tokens/dist/"]
-
-  # The dropped-frame rule: main-thread tasks less than this far apart are
-  # one stretch of work, since a gap that short leaves no time to produce a
-  # frame. A stretch longer than one refresh interval drops a frame.
-  STRETCH_GAP_MICROSECONDS = 1_000.0
-  # The requestAnimationFrame gaps whose median is the refresh interval.
-  REFRESH_SAMPLES = 120
+  LIST_OF_SERVED_PREFIXES = ["/docs/web-design-system/catalog/", "/public/js/", "/public/css/", "/src/ui/design_tokens/dist/"]
 
   CONTENT_TYPES = {".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8"}
 
@@ -199,21 +193,8 @@ module WebLatencyProbe
   end
 
   # The main thread's cost per refresh interval over a traced window, and
-  # its stretches of work longer than one refresh interval.
-  struct MainThreadCost
-    include JSON::Serializable
-
-    getter frames : Int32 = 0
-    getter p95_ms : Float64 = -1.0
-    getter max_ms : Float64 = -1.0
-    getter refresh_interval_ms : Float64 = -1.0
-    getter frames_over_refresh : Int32 = 0
-    getter longest_work_ms : Float64 = -1.0
-
-    def initialize(@frames : Int32, @p95_ms : Float64, @max_ms : Float64, @refresh_interval_ms : Float64,
-                   @frames_over_refresh : Int32, @longest_work_ms : Float64)
-    end
-  end
+  # its stretches of work longer than one refresh interval (web_frame_gate.cr).
+  alias MainThreadCost = WebFrameGate::MainThreadCost
 
   # How far the lifecycle timers ran from their tokens.
   struct MotionErrors
@@ -255,7 +236,7 @@ module WebLatencyProbe
     property busy_hold_samples : Int32 = 0
     property motion_duration_error_ms : MotionErrors = MotionErrors.new(-1.0, -1.0)
     property controls_with_undropped_taps : Int32 = -1
-    property main_thread : MainThreadCost = MainThreadCost.new(0, -1.0, -1.0, -1.0, -1, -1.0)
+    property main_thread : MainThreadCost = MainThreadCost.unmeasured
     property long_animation_frames : Int32 = -1
     property states : Hash(String, Bool) = {} of String => Bool
     property effect_registry : Hash(String, Bool) = {} of String => Bool
@@ -429,6 +410,7 @@ module WebLatencyProbe
       @result.reduced_motion_tokens = motion_tokens
       measure_reduced_motion_lifecycle
       check_input_gate_on_unstyled_page
+      measure_effect_pages
       @result
     end
 
@@ -702,23 +684,10 @@ module WebLatencyProbe
     end
 
     # The refresh interval of the display under test: the median gap between
-    # REFRESH_SAMPLES requestAnimationFrame callbacks, never assumed. 16.67 ms
-    # at 60 Hz, 8.33 ms at 120 Hz.
+    # WebFrameGate::REFRESH_SAMPLES requestAnimationFrame callbacks, never
+    # assumed. 16.67 ms at 60 Hz, 8.33 ms at 120 Hz.
     private def measure_refresh_interval : Float64
-      interval = evaluate_as(Float64, <<-JS)
-        new Promise((resolve) => {
-          const stamps = [];
-          const step = (time) => {
-            stamps.push(time);
-            if (stamps.length <= #{REFRESH_SAMPLES}) { requestAnimationFrame(step); return; }
-            const gaps = stamps.slice(1).map((t, i) => t - stamps[i]).sort((a, b) => a - b);
-            resolve(gaps[Math.floor(gaps.length / 2)]);
-          };
-          requestAnimationFrame(step);
-        })
-        JS
-      raise "requestAnimationFrame gave no refresh interval" unless interval > 0
-      interval.round(3)
+      WebFrameGate.checked_refresh_interval(evaluate_as(Float64, WebFrameGate::REFRESH_INTERVAL_SCRIPT))
     end
 
     # The refresh interval measure_input_first_paint took; every later
@@ -828,45 +797,12 @@ module WebLatencyProbe
       raise "the trace has no renderer main thread" unless main
       tasks = events.select { |event| event.pid == main.pid && event.tid == main.tid && event.phase == "X" && event.event_name == "RunTask" }
       raise "the trace has no main-thread tasks" if tasks.empty?
-      first = tasks.min_of(&.timestamp_us)
-      last = tasks.max_of { |task| task.timestamp_us + task.duration_us }
-      bin_microseconds = interval_ms * 1000.0
-      bins = Array.new(((last - first) / bin_microseconds).ceil.to_i + 1, 0.0)
-      tasks.each do |task|
-        start = task.timestamp_us
-        finish = task.timestamp_us + task.duration_us
-        index = ((start - first) / bin_microseconds).to_i
-        while start < finish && index < bins.size
-          bin_end = first + (index + 1) * bin_microseconds
-          slice = Math.min(finish, bin_end) - start
-          bins[index] += slice
-          start = bin_end
-          index += 1
-        end
-      end
-      sorted = bins.map { |microseconds| microseconds / 1000.0 }.sort!
-      p95 = sorted[((sorted.size - 1) * 0.95).round.to_i]
-      list_of_stretch_lengths_ms = work_stretch_lengths_ms(tasks)
-      MainThreadCost.new(sorted.size, p95.round(3), sorted.last.round(3), interval_ms,
-        list_of_stretch_lengths_ms.count { |ms| ms > interval_ms }, (list_of_stretch_lengths_ms.max? || 0.0).round(3))
-    end
-
-    # The lengths, in milliseconds, of the stretches of work in *tasks*:
-    # tasks less than STRETCH_GAP_MICROSECONDS apart (or nested) are one
-    # stretch.
-    private def work_stretch_lengths_ms(tasks : Array(TraceEvent)) : Array(Float64)
-      list_of_stretches = [] of {Float64, Float64}
-      tasks.sort_by(&.timestamp_us).each do |task|
-        start = task.timestamp_us
-        finish = start + task.duration_us
-        last = list_of_stretches.last?
-        if last && start - last[1] < STRETCH_GAP_MICROSECONDS
-          list_of_stretches[-1] = {last[0], Math.max(last[1], finish)}
-        else
-          list_of_stretches << {start, finish}
-        end
-      end
-      list_of_stretches.map { |stretch| (stretch[1] - stretch[0]) / 1000.0 }
+      list_of_spans = tasks.map { |task| {task.timestamp_us, task.timestamp_us + task.duration_us} }
+      first = list_of_spans.min_of(&.[0])
+      last = list_of_spans.max_of(&.[1])
+      # One empty bin past the last task, as the lane has always counted.
+      list_of_bin_ms = WebFrameGate.work_per_interval_ms(list_of_spans, first, last, interval_ms, trailing_bins: 1)
+      MainThreadCost.from_work(list_of_bin_ms, WebFrameGate.work_stretch_lengths_ms(list_of_spans), interval_ms)
     end
 
     private def state_of(selector : String) : String
@@ -1084,5 +1020,7 @@ module WebLatencyProbe
     end
   end
 end
+
+require "./effect_pages_probe"
 
 WebLatencyProbe.main(ARGV)

@@ -89,6 +89,11 @@ public enum AssetPipelineMotion {
     public static let holdSuccess: TimeInterval = 1.000
     public static let staggerStep: TimeInterval = 0.030
     public static let durationReducedMotion: TimeInterval = 0.100
+    public static let loopSpin: TimeInterval = 1.000
+    public static let loopShimmer: TimeInterval = 1.200
+    public static let loopPulse: TimeInterval = 1.800
+    public static let loopFlow: TimeInterval = 2.000
+    public static let marqueePace: TimeInterval = 2.500
 
     /// CSS `cubic-bezier(0.25, 0.1, 0.25, 1)`.
     public static let easeStandard = APSKMotionCurve(x1: 0.25, y1: 0.1, x2: 0.25, y2: 1)

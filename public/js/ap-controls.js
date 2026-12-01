@@ -49,6 +49,11 @@ const MOTION_TOKENS = Object.freeze({
   durationSlow: "--ap-motion-duration-slow",
   durationReducedMotion: "--ap-motion-duration-reduced-motion",
   staggerStep: "--ap-motion-stagger-step",
+  loopSpin: "--ap-motion-loop-spin",
+  loopShimmer: "--ap-motion-loop-shimmer",
+  loopPulse: "--ap-motion-loop-pulse",
+  loopFlow: "--ap-motion-loop-flow",
+  marqueePace: "--ap-motion-marquee-pace",
   springSmoothDuration: "--ap-motion-spring-smooth-duration",
   springSnappyDuration: "--ap-motion-spring-snappy-duration",
   springInteractiveDuration: "--ap-motion-spring-interactive-duration",
@@ -758,10 +763,117 @@ function createDebugChecker() {
 const debugChecker = document.documentElement.hasAttribute(`${AP_PREFIX}debug`) ? createDebugChecker() : null;
 
 // ---------------------------------------------------------------------------
+// Core effects that need a little script (BUILD_PLAN C4)
+// ---------------------------------------------------------------------------
+//
+// ap-effects.css draws every core effect. Three need script, and none of it
+// runs per frame: it runs when the element appears, when its children
+// change, or when it is resized.
+
+const MARQUEE_PACE_POINTS = 100;
+const childIndexObservers = new WeakMap();
+const marqueeObservers = new WeakMap();
+
+function indexChildren(el) {
+  Array.from(el.children).forEach((child, index) => child.style.setProperty("--ap-stagger-index", String(index)));
+}
+
+// staggered-entrance: each child's index, for browsers without
+// `sibling-index()`; CSS multiplies it by the stagger-step token.
+registerEffect("staggered-entrance", {
+  attach(el) {
+    indexChildren(el);
+    const observer = new MutationObserver(() => indexChildren(el));
+    observer.observe(el, { childList: true });
+    childIndexObservers.set(el, observer);
+  },
+  detach(el) {
+    childIndexObservers.get(el)?.disconnect();
+    childIndexObservers.delete(el);
+  },
+});
+
+// marquee-scroll: the strip moves 100 points per `marquee-pace`, so its
+// loop lasts one copy's width (half the strip) at that pace.
+registerEffect("marquee-scroll", {
+  attach(el) {
+    const setDuration = () => {
+      const copyWidth = el.scrollWidth / 2;
+      const pace = tokenDelay(motionTokens.marqueePace);
+      if (copyWidth > 0 && pace > 0) el.style.setProperty("--ap-marquee-duration", `${Math.round((copyWidth / MARQUEE_PACE_POINTS) * pace)}ms`);
+    };
+    setDuration();
+    if (typeof ResizeObserver === "function") {
+      const observer = new ResizeObserver(setDuration);
+      observer.observe(el);
+      marqueeObservers.set(el, observer);
+    }
+  },
+  detach(el) {
+    marqueeObservers.get(el)?.disconnect();
+    marqueeObservers.delete(el);
+  },
+});
+
+// dot-ring: an element the renderer did not fill gets its dots here.
+registerEffect("dot-ring", {
+  attach(el) {
+    if (el.querySelector(":scope > .ap-dot-ring__dot")) return;
+    const count = Number.parseInt(getComputedStyle(el).getPropertyValue("--ap-dot-count"), 10) || 8;
+    if (!el.style.getPropertyValue("--ap-ring-size")) el.style.setProperty("--ap-ring-size", `${el.clientWidth}px`);
+    for (let index = 0; index < count; index += 1) {
+      const dot = document.createElement("span");
+      dot.className = "ap-dot-ring__dot";
+      dot.dataset.apGenerated = "";
+      // A spinner carries meaning, so each dot keeps turning under Reduce
+      // Motion (design guide 1.6); the base layer's mark covers only the
+      // element it is on, never its contents.
+      dot.dataset.apReducedMotion = "continue";
+      dot.style.setProperty("--ap-dot-index", String(index));
+      el.append(dot);
+    }
+  },
+  detach(el) {
+    for (const dot of el.querySelectorAll(":scope > .ap-dot-ring__dot[data-ap-generated]")) dot.remove();
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Avatar photos
+// ---------------------------------------------------------------------------
+
+// A UI::Avatar photo fades in over duration-fast once it has loaded, not
+// when its element appears. Until it loads it carries
+// data-ap-avatar-waiting, which the token CSS keeps transparent, so the
+// initials show; a photo already loaded is left as it is.
+const AVATAR_PHOTO = "img[data-ap-avatar-photo]";
+const AVATAR_WAITING = `${AP_PREFIX}avatar-waiting`;
+
+function watchAvatarPhoto(img) {
+  if (img.hasAttribute(AVATAR_WAITING) || (img.complete && img.naturalWidth > 0)) return;
+  img.setAttribute(AVATAR_WAITING, "");
+  const loaded = () => img.removeAttribute(AVATAR_WAITING);
+  img.addEventListener("load", loaded, { once: true });
+  img.addEventListener("error", loaded, { once: true });
+}
+
+function avatarPhotosIn(node) {
+  if (!(node instanceof Element)) return [];
+  const photos = Array.from(node.querySelectorAll(AVATAR_PHOTO));
+  if (node.matches(AVATAR_PHOTO)) photos.unshift(node);
+  return photos;
+}
+
+new MutationObserver((mutations) => {
+  for (const mutation of mutations) for (const node of mutation.addedNodes) avatarPhotosIn(node).forEach(watchAvatarPhoto);
+}).observe(document.documentElement, { subtree: true, childList: true });
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 
 for (const el of document.querySelectorAll(`[${EFFECT_ATTRIBUTE}]`)) syncEffects(el);
+for (const img of document.querySelectorAll(AVATAR_PHOTO)) watchAvatarPhoto(img);
 
 const api = Object.freeze({
   registerEffect,

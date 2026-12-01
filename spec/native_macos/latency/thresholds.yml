@@ -140,6 +140,12 @@
 #                                      whose pixels changed; rows whose effect
 #                                      changes on hover (probe_flag: hover)
 #   hover_missing_taps                 taps whose hover look never appeared
+#   undriven_taps                      taps that did not act on the added view
+#                                      the row drives (`drive:`): the probe
+#                                      marks each tap whose entry point
+#                                      changed the view, so a row that finds
+#                                      the wrong view or changes nothing
+#                                      crosses (probe_flag: drives_added_view)
 #   busy_min_hold_ms                   the shortest time busy stayed on screen:
 #                                      the pass that sent busy to the tapped
 #                                      control's effects to the pass that sent
@@ -241,6 +247,7 @@ gates:
   revert_missing_taps: { at_most: 0, rows: [toggle_failure] }
   hover_first_change_p95_ms: { at_most: 16.0, probe_flag: hover }
   hover_missing_taps: { at_most: 0, probe_flag: hover }
+  undriven_taps: { at_most: 0, probe_flag: drives_added_view }
   busy_min_hold_ms: { at_least: 300.0, rows: [quick] }
   motion_duration_error_ms: { at_most: 16.7, when_measured: true }
   effect_state_missing_taps: { at_most: 0, probe_flag: watches_effect_states }

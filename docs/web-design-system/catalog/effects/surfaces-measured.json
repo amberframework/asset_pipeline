@@ -1,0 +1,980 @@
+{
+  "commit": "bb7e3887",
+  "runner": "m4-mini-01",
+  "lane_result": "FAIL (1 of 385 gates crossed; 2 single-event misses pardoned after a re-run)",
+  "excerpt": "surfaces-lane-bb7e3887.md",
+  "list_of_crossed_gates": [
+    {
+      "row": "toggle_failure",
+      "gate": "input_queue_mean_ms",
+      "detail": "measured 6.0, slower than the baseline 1.7 (allowed <= 3.7)"
+    }
+  ],
+  "plain_row": {
+    "row": "press",
+    "list_of_gates": [
+      {
+        "gate": "first_mount_ms",
+        "value": "82.1",
+        "limit": "<= 50.0",
+        "baseline": "81.2",
+        "allowed": "<= 102",
+        "status": "known_failure"
+      }
+    ]
+  },
+  "rows": {
+    "effect_08_frosted_material": {
+      "list_of_gates": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "4.7",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "1.8",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.1",
+          "limit": "<= 7.7",
+          "baseline": "4.7",
+          "allowed": "<= 7.7",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.6",
+          "limit": "<= 4.3",
+          "baseline": "1.3",
+          "allowed": "<= 4.3",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 5.6",
+          "baseline": "1.6",
+          "allowed": "<= 5.6",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.5",
+          "limit": "<= 3.5",
+          "baseline": "1.5",
+          "allowed": "<= 3.5",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "first_mount_ms",
+          "value": "96.6",
+          "limit": "<= 50.0",
+          "baseline": "81.2",
+          "allowed": "<= 102",
+          "status": "known_failure"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-0.7",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ],
+      "list_of_gates_120": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "4.8",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "2.4",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.1",
+          "limit": "<= 6.5",
+          "baseline": "3.5",
+          "allowed": "<= 6.5",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.6",
+          "limit": "<= 3.8",
+          "baseline": "0.8",
+          "allowed": "<= 3.8",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 5.2",
+          "baseline": "1.2",
+          "allowed": "<= 5.2",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.5",
+          "limit": "<= 3.2",
+          "baseline": "1.2",
+          "allowed": "<= 3.2",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-0.3",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ]
+    },
+    "effect_14_squircle_corners": {
+      "list_of_gates": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "4.6",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "1.6",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.1",
+          "limit": "<= 7.7",
+          "baseline": "4.7",
+          "allowed": "<= 7.7",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.6",
+          "limit": "<= 4.3",
+          "baseline": "1.3",
+          "allowed": "<= 4.3",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 5.6",
+          "baseline": "1.6",
+          "allowed": "<= 5.6",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 3.5",
+          "baseline": "1.5",
+          "allowed": "<= 3.5",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "first_mount_ms",
+          "value": "85.4",
+          "limit": "<= 50.0",
+          "baseline": "81.2",
+          "allowed": "<= 102",
+          "status": "known_failure"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-0.8",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ],
+      "list_of_gates_120": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "4.6",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "1.7",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.1",
+          "limit": "<= 6.5",
+          "baseline": "3.5",
+          "allowed": "<= 6.5",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.7",
+          "limit": "<= 3.8",
+          "baseline": "0.8",
+          "allowed": "<= 3.8",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 5.2",
+          "baseline": "1.2",
+          "allowed": "<= 5.2",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.5",
+          "limit": "<= 3.2",
+          "baseline": "1.2",
+          "allowed": "<= 3.2",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-0.4",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ]
+    },
+    "effect_43_background_patterns": {
+      "list_of_gates": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "4.6",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "1.6",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.0",
+          "limit": "<= 7.7",
+          "baseline": "4.7",
+          "allowed": "<= 7.7",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.6",
+          "limit": "<= 4.3",
+          "baseline": "1.3",
+          "allowed": "<= 4.3",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.3",
+          "limit": "<= 5.6",
+          "baseline": "1.6",
+          "allowed": "<= 5.6",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 3.5",
+          "baseline": "1.5",
+          "allowed": "<= 3.5",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "first_mount_ms",
+          "value": "94.6",
+          "limit": "<= 50.0",
+          "baseline": "81.2",
+          "allowed": "<= 102",
+          "status": "known_failure"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-1.0",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ],
+      "list_of_gates_120": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "5.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "1.8",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.3",
+          "limit": "<= 6.5",
+          "baseline": "3.5",
+          "allowed": "<= 6.5",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.7",
+          "limit": "<= 3.8",
+          "baseline": "0.8",
+          "allowed": "<= 3.8",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 5.2",
+          "baseline": "1.2",
+          "allowed": "<= 5.2",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.5",
+          "limit": "<= 3.2",
+          "baseline": "1.2",
+          "allowed": "<= 3.2",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-0.3",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ]
+    },
+    "effect_45_face_crop_avatar": {
+      "list_of_gates": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "4.6",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "1.2",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.0",
+          "limit": "<= 7.7",
+          "baseline": "4.7",
+          "allowed": "<= 7.7",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.6",
+          "limit": "<= 4.3",
+          "baseline": "1.3",
+          "allowed": "<= 4.3",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 5.6",
+          "baseline": "1.6",
+          "allowed": "<= 5.6",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 3.5",
+          "baseline": "1.5",
+          "allowed": "<= 3.5",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "first_mount_ms",
+          "value": "97.5",
+          "limit": "<= 50.0",
+          "baseline": "81.2",
+          "allowed": "<= 102",
+          "status": "known_failure"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-0.8",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ],
+      "list_of_gates_120": [
+        {
+          "gate": "taps that reached the handler",
+          "value": "40",
+          "limit": ">= 40",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed within 16 ms of the click (% of taps)",
+          "value": "100",
+          "limit": ">= 100",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look committed after the click, p95 (ms)",
+          "value": "4.8",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "action start after mouse-up, p95 (ms)",
+          "value": "2.2",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "taps whose pressed look never appeared",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "pressed look after AppKit dispatched the click, p95 (ms, vs baseline)",
+          "value": "4.0",
+          "limit": "<= 6.5",
+          "baseline": "3.5",
+          "allowed": "<= 6.5",
+          "status": "pass"
+        },
+        {
+          "gate": "action start after AppKit dispatched mouse-up, p95 (ms, vs baseline)",
+          "value": "0.7",
+          "limit": "<= 3.8",
+          "baseline": "0.8",
+          "allowed": "<= 3.8",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, p50 (ms, vs baseline)",
+          "value": "0.4",
+          "limit": "<= 5.2",
+          "baseline": "1.2",
+          "allowed": "<= 5.2",
+          "status": "pass"
+        },
+        {
+          "gate": "click wait before AppKit dispatches it, mean (ms, vs baseline)",
+          "value": "0.5",
+          "limit": "<= 3.2",
+          "baseline": "1.2",
+          "allowed": "<= 3.2",
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stalls over 16 ms",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread stall length, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "collection pause, p95 (ms)",
+          "value": "0.0",
+          "limit": "<= 16.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
+          "value": "-0.2",
+          "limit": "<= 4.0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        },
+        {
+          "gate": "frames with more than 16 ms of main-thread work",
+          "value": "0",
+          "limit": "<= 0",
+          "baseline": null,
+          "allowed": null,
+          "status": "pass"
+        }
+      ]
+    }
+  }
+}

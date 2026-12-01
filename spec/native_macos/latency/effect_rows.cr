@@ -11,3 +11,106 @@
 # the tapped one, so the row measures the state hooks themselves (hover,
 # pressed, focus, disabled and the action phases reach an effect).
 TapLatencyProbe::EffectRows.add_effect 0, "state_probe", on: :button, motion: :state, hover: true { TapLatencyProbe::StateProbeEffect.new }
+
+# BUILD_PLAN C4, busy indicators: each a view of its own in every row of the
+# press screen, moving all the time. The skeleton and the status dot sit in
+# list rows, so they also run on the 120-row screen. The staggered entrance
+# plays once at mount, so it has no row; the web lane measures it.
+TapLatencyProbe::EffectRows.add_view 5, "marquee", motion: :loop { UI::Marquee.new(["Nimbus", "Hexlab", "Quartz"], width: 120.0) }
+TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
+TapLatencyProbe::EffectRows.add_view 30, "status_dot", motion: :loop, lists: true { UI::StatusDot.new("Live", tone: :live) }
+TapLatencyProbe::EffectRows.add_view 49, "dot_ring", motion: :loop { UI::DotRingLoader.new(diameter: 16.0) }
+TapLatencyProbe::EffectRows.add_view 66, "thinking_bar", motion: :loop { UI::ThinkingBar.new(width: 80.0, height: 4.0) }
+
+# Wave C6a: the disclosure, overlay and toast rows. Each added view mounts
+# beside the probe's controls so its first frame and per-frame cost are
+# measured with the rest of the screen. Rows 48 and 80 also act on the first
+# row's view on every tap, as the person would: 48 clicks a header (the
+# other section each time, so every tap opens one and closes one), and 80
+# closes the toast with its X on odd taps and presents it again on even
+# ones; each row gates the main-thread time that action adds.
+TapLatencyProbe::EffectRows.add_view 48, "accordion", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) { LibSwiftKitOverlays.apsk_accordion_click_header(view, tap_number % 2) } do
+  accordion = UI::Accordion.new(group_name: "probe-accordion", open_index: 0)
+  accordion.add_section("Shipping") { |section| section.content << UI::Label.new("Ships in two days.") }
+  accordion.add_section("Returns") { |section| section.content << UI::Label.new("Free returns for 30 days.") }
+  accordion.as(UI::View)
+end
+TapLatencyProbe::EffectRows.add_view 80, "toast_close", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) {
+    if tap_number.odd?
+      LibSwiftKitOverlays.apsk_toast_leave(view, 0)
+    else
+      LibSwiftKitOverlays.apsk_toast_present(view)
+    end
+  } do
+  toast = UI::Snackbar.new("Draft saved")
+  toast.action_label = "Undo"
+  toast.is_presented = true
+  toast.dismiss_after = nil
+  toast.as(UI::View)
+end
+TapLatencyProbe::EffectRows.add_view 4, "anchored_tooltip", motion: :static do
+  tooltip = UI::Tooltip.new("Copies the link")
+  tooltip.content = UI::Button.new("Copy")
+  tooltip.as(UI::View)
+end
+TapLatencyProbe::EffectRows.add_view 19, "share_button", motion: :static do
+  UI::ShareButton.new("https://example.com/report", label: "Share").as(UI::View)
+end
+# The pointer is drawn by the window server, so a cursor change paints no
+# window pixels; the row measures taps on controls that carry the effect,
+# and the hover pointer itself is proven by spec/native_macos/overlays_spec.cr.
+TapLatencyProbe::EffectRows.add_effect 15, "state_cursor", on: :button, motion: :state do
+  UI::Effects::StateCursor.new(UI::Effects::StateCursor::Cursor::PointingHand)
+end
+
+# Surfaces (BUILD_PLAN C5). Each is drawn once and moves with no control
+# state: a frosted panel (rows 08 and 61, one material layer), a squircle
+# tile (rows 14 and 57, the corner shape token), a pattern canvas (row 43)
+# and an avatar whose photo is decoded and cropped by Apple Vision on a
+# ui-work worker (row 45). All four run on the 120-row screen too, where a
+# list would carry them.
+TapLatencyProbe::EffectRows.add_view 8, "frosted_material", motion: :static, lists: true { TapLatencyProbe::SurfaceRowViews.frosted_panel }
+TapLatencyProbe::EffectRows.add_view 14, "squircle_corners", motion: :static, lists: true { TapLatencyProbe::SurfaceRowViews.squircle_tile }
+TapLatencyProbe::EffectRows.add_view 43, "background_patterns", motion: :static, lists: true { TapLatencyProbe::SurfaceRowViews.pattern_canvas }
+TapLatencyProbe::EffectRows.add_view 45, "face_crop_avatar", motion: :static, lists: true { TapLatencyProbe::SurfaceRowViews.avatar }
+
+module TapLatencyProbe
+  # The small views the surfaces rows add to every row of the probe screen.
+  module SurfaceRowViews
+    PORTRAIT = File.expand_path("../../fixtures/images/avatar_portrait.jpg", __DIR__)
+
+    def self.frosted_panel : UI::View
+      panel = UI::ZStack.new
+      panel.minimum_width = 64.0
+      panel.maximum_width = 64.0
+      panel.minimum_height = 24.0
+      panel.corner_radius = 8.0
+      panel.with_effect(UI::Effects::FrostedMaterial.new(thickness: :thin))
+    end
+
+    def self.squircle_tile : UI::View
+      tile = UI::ZStack.new
+      tile.minimum_width = 24.0
+      tile.maximum_width = 24.0
+      tile.minimum_height = 24.0
+      tile.corner_radius = 7.0
+      tile.corner_shape = UI::CornerShape::Squircle
+      tile.background = UI::Color.new(r: 0.36, g: 0.42, b: 0.95, a: 1.0)
+      tile
+    end
+
+    def self.pattern_canvas : UI::View
+      canvas = UI::ZStack.new
+      canvas.minimum_width = 48.0
+      canvas.maximum_width = 48.0
+      canvas.minimum_height = 24.0
+      canvas.with_effect(UI::Effects::BackgroundPattern.new(:dots))
+    end
+
+    def self.avatar : UI::View
+      UI::Avatar.new(PORTRAIT, diameter: 24.0, initials: "MR")
+    end
+  end
+end

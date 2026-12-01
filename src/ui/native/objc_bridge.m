@@ -706,6 +706,27 @@ void uiscrollview_pin_content(void *scroll_view, void *content_view) {
 #endif
 }
 
+// A scroll view that scrolls only sideways: the content keeps its own width
+// (so a strip wider than the viewport scrolls, or slides under a marquee
+// effect) and is at least the viewport's height, so taller content keeps its
+// height too.
+void uiscrollview_pin_horizontal_content(void *scroll_view, void *content_view) {
+#if !TARGET_OS_OSX
+    UIScrollView *sv = (UIScrollView *)scroll_view;
+    UIView *cv = (UIView *)content_view;
+    cv.translatesAutoresizingMaskIntoConstraints = NO;
+    UILayoutGuide *content = sv.contentLayoutGuide;
+    UILayoutGuide *frame = sv.frameLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [cv.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [cv.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [cv.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [cv.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [cv.heightAnchor constraintGreaterThanOrEqualToAnchor:frame.heightAnchor],
+    ]];
+#endif
+}
+
 // Phase 6.11 — swipe-reveal row factory for iOS.
 //
 // Builds a UIScrollView-based swipe row whose visible area equals the
@@ -835,6 +856,66 @@ void nsscrollview_set_document_view(void *scroll_view, void *doc_view) {
             [dv.topAnchor constraintEqualToAnchor:clip.topAnchor],
         ]];
     }
+#endif
+}
+
+// The macOS side of a sideways-only scroll view: the document view keeps its
+// own width and is at least the clip view's height.
+void nsscrollview_set_horizontal_document_view(void *scroll_view, void *doc_view) {
+#if TARGET_OS_OSX
+    NSScrollView *sv = (NSScrollView *)scroll_view;
+    NSView *dv = (NSView *)doc_view;
+    dv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.documentView = dv;
+    NSView *clip = sv.contentView;
+    if (clip) {
+        [NSLayoutConstraint activateConstraints:@[
+            [dv.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
+            [dv.topAnchor constraintEqualToAnchor:clip.topAnchor],
+            [dv.heightAnchor constraintGreaterThanOrEqualToAnchor:clip.heightAnchor],
+        ]];
+    }
+#endif
+}
+
+// A marquee's window (macOS and iOS): puts *strip* inside *window* at the
+// strip's own width, which is wider than the window, pinned to the window's
+// leading edge and centered vertically. Nothing ties the strip's trailing
+// edge, so the window never squeezes it; the window clips it, and the
+// marquee scroll slides it by one copy.
+void objc_embed_marquee_strip(void *window, void *strip) {
+    BridgeView *w = (BridgeView *)window;
+    BridgeView *s = (BridgeView *)strip;
+    s.translatesAutoresizingMaskIntoConstraints = NO;
+    // The window keeps its own size: a stack that has room to spare grows
+    // a view that hugs its content less, never the marquee.
+#if TARGET_OS_OSX
+    [w setContentHuggingPriority:999 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [w setContentHuggingPriority:999 forOrientation:NSLayoutConstraintOrientationVertical];
+#else
+    [w setContentHuggingPriority:999 forAxis:UILayoutConstraintAxisHorizontal];
+    [w setContentHuggingPriority:999 forAxis:UILayoutConstraintAxisVertical];
+#endif
+    [w addSubview:s];
+    [NSLayoutConstraint activateConstraints:@[
+        [s.leadingAnchor constraintEqualToAnchor:w.leadingAnchor],
+        [s.centerYAnchor constraintEqualToAnchor:w.centerYAnchor],
+    ]];
+}
+
+// The width a view takes at its intrinsic or compressed fitting size,
+// measured before it is in a window: a marquee renderer reads one copy's
+// width with it to count the copies that cover the marquee's window.
+double objc_fitting_width(void *view) {
+#if TARGET_OS_OSX
+    // A view with its own width (a marquee copy) answers without a layout
+    // pass. A fitting pass on an APSKMarqueeCopyView left its layer with no
+    // contents once it was in the strip.
+    NSView *v = (NSView *)view;
+    CGFloat intrinsic = v.intrinsicContentSize.width;
+    return intrinsic != NSViewNoIntrinsicMetric ? intrinsic : v.fittingSize.width;
+#else
+    return [(UIView *)view systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].width;
 #endif
 }
 

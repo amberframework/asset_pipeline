@@ -9,6 +9,89 @@
   `settle: true` unless its effect loops: a loop never lets the main run
   loop settle, so its row clicks through it on the fixed clock.
 
+- **Disclosure, overlays and toasts (wave C6a).** New `UI::Accordion` (one
+  section open at a time), `UI::ShareButton` and the
+  `UI::Effects::StateCursor` effect; `UI::Snackbar` gains an X close button,
+  `dismiss_after` (paused on hover and focus) and an exit motion;
+  `Popover#trigger_label` renders a trigger that opens it. On the web,
+  tooltips, menus and popovers are anchored with CSS anchor positioning and
+  stay inside the window (`ap-overlays.js` places them where anchor
+  positioning is missing). Native AppKit and UIKit views for each. The
+  overlay pages' web gate `main_thread.frames_over_refresh` (max 0) counts
+  stretches of main-thread work longer than one measured refresh interval
+  inside the motions; `main_thread.max_ms` is recorded, not gated.
+  **Breaking for web pages:** the Sheet, Popover, Snackbar, MenuButton,
+  Tooltip and DisclosureGroup web visits no longer write inline styles; they
+  emit classes styled by `public/css/ap-overlays.css` and behavior from
+  `public/js/ap-overlays.js`. Link both on any page that renders them (see
+  `docs/web-design-system/README.md`).
+- **Reduce Motion: owners of a reduced-motion form keep a 100 ms change.**
+  The utility CSS base layer's kill switch (`0.01ms !important` under
+  `prefers-reduced-motion: reduce`) still stops every other element. Controls
+  (`data-ap-control`) and what is inside them, effect elements
+  (`data-ap-effect`) and drawing icons (`data-ap-icon-draw`) now run each
+  transition and animation once, in `--ap-motion-duration-reduced-motion`
+  (100 ms), instead of 0.01 ms. A busy control's own spinner and elements
+  marked `data-ap-reduced-motion="continue"` (not their contents) keep turning; `UI::Effect::WebHost`
+  writes that mark when every effect on a view is `ReducedMotionForm::Continue`.
+- **Busy indicators (BUILD_PLAN C4).** Five views, `UI::Skeleton` (with
+  `UI::Skeleton.text_block`), `UI::StatusDot`, `UI::ThinkingBar`,
+  `UI::DotRingLoader` and `UI::Marquee`, and six effects:
+  `UI::Effects::SweepingShimmer`, `FlowingGradient`, `PulseRing`, `DotRing`,
+  `StaggeredEntrance` and `MarqueeScroll`. Every one runs on the render
+  server (Core Animation natively; `transform` and `opacity` only on the
+  web, in the new `public/css/ap-effects.css`). The three loops take
+  `trigger: :while_busy`, which runs them only while their control is busy
+  and at least `hold-busy-min`. Reduce Motion stops every loop except the
+  dot ring spinner, and turns the staggered entrance into one cross-fade.
+  New motion tokens: `loop-spin`, `loop-shimmer`, `loop-pulse`, `loop-flow`
+  and `marquee-pace`. `UI::Effect::WebAttributes` takes `data-ap-*` option
+  attributes (`UI::Effect::DataAttribute`), and `UI::Effect::WebHost.apply_effect`
+  writes one effect on one element. Swift: `APSKBusyLoop` (the shared loop
+  with its Reduce Motion stop and busy hold), and `LoopingGradient.swift`,
+  `PulseRing.swift`, `Stagger.swift` and `Marquee.swift` in `Effects/`;
+  `APSKEffectLayerFollower.onResize`. The effect catalog pages
+  (`docs/web-design-system/catalog/effects/`), the native
+  `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
+  lane's `effects.*` gates (per page: 4 ms p95 per refresh interval, and
+  `main_thread.frames_over_refresh` max 0, stretches of main-thread work
+  longer than one measured refresh interval; `main_thread.max_ms` is
+  recorded, not gated). On the web, effects that cannot all show on one
+  element (two on one pseudo-element, or a pulse ring with a shimmer or flow
+  that clips it) raise `UI::Effect::ConflictingWebEffectsError`
+  (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
+  `#draws_past_host?`, `WebHost.check_pseudo_elements`). `PulseRing` takes
+  `color:` for a view with no fill of its own. See
+  `docs/web-design-system/effects.md`.
+- **Fixed: a sideways-only `UI::ScrollView` squeezed its content to the
+  viewport width** on AppKit and UIKit, so it never scrolled. Its content now
+  keeps its own width and is at least the viewport's height (`UI::ColumnView`,
+  and the marquee strip on renderers with no marquee view of their own).
+- **`UI::Marquee` mounts as a plain clipping view on AppKit and UIKit.** Its
+  window is a view of the marquee's width and height that clips, holding the
+  strip at its own width, in place of a sideways scroll view, so a swipe no
+  longer scrolls it. On AppKit each copy is one view (`APSKMarqueeCopyView`)
+  that draws its whole bounds into its layer, so text the slide brings in
+  from outside the window is always drawn; its items are isolated (U+2068 to
+  U+2069) on the strip's writing direction, so right-to-left items keep their
+  order, and its joins are widened to `item_spacing`. A strip mounts 4 native
+  views in place of 13, and 40 strips mount in about a quarter of the time.
+- **`UI::Marquee` shows text across the whole loop at any window width.**
+  A strip of two copies slid by one copy left the window past the strip's
+  end late in each loop whenever one copy and its gap (one period) was
+  narrower than the window. AppKit and UIKit now measure the first copy at
+  mount and hold `UI::Marquee#copy_count_to_cover` copies, enough that the
+  window slid by one period still ends inside the strip;
+  `UI::Effects::MarqueeScroll` takes `copy_count:` and slides by the strip's
+  width over that count (`APSKMarqueeScroll(pace:copyCount:)`), still 100
+  points per `marquee-pace`. **The web output changes:** each of the two
+  copies repeats the items `UI::Marquee#item_rounds_per_copy` times, until
+  their gaps alone cover the marquee's `width`, so `translateX(-50%)` stays
+  exact without measuring text; every repeat after the first round is
+  `aria-hidden`. The fallback strip repeats its items the same way. On
+  UIKit every copy after the first is now hidden from assistive technology.
+- **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
+  UIKit, Android and the web already did.
 - **A dropped frame is work longer than one measured refresh interval.** The
   macOS tap-latency lane and the web latency lane used to count frames whose
   bin held more than a fixed 16 ms of main-thread work. A bin can hold up to
@@ -69,6 +152,27 @@
   (`TapLatencyProbe::EffectRows`, also from another shard's own probe), with
   a per-frame cost gate (at most 4 ms added at p95), hover, busy-floor and
   motion-against-token gates, and the `quick` and `press_120` rows.
+
+- **Surfaces: frosted material, squircle corners, background patterns and a
+  face-aware avatar** (BUILD_PLAN C5, survey rows 08, 61, 14, 57, 43, 45).
+  `UI::Effects::FrostedMaterial` is one material layer: `backdrop-filter`
+  blur, saturation and brightness on the web (new
+  `--ap-material-brightness-<step>` tokens), `NSVisualEffectView` /
+  `UIVisualEffectView` natively, with Liquid Glass on 26; `GlassBackground`
+  now renders through it on the web. `UI::CornerShape` is a design token
+  (`Tokens#corner_shape`, default squircle, overridable by a `Brand`) and a
+  per-view `corner_shape`: `corner-shape: squircle` on the web with the plain
+  radius as the fallback, `cornerCurve = .continuous` and continuous SwiftUI
+  rounded rectangles natively. `UI::Effects::BackgroundPattern` tiles a
+  grid, dots, stripes or a checkerboard (CSS gradients and `.ap-bg-*`
+  utilities; one `CGPattern` layer natively). `UI::Avatar` crops a photo to
+  the largest face with Apple Vision on a `ui-work` worker, once per photo
+  and cached; the web uses a crop found ahead of time
+  (`AssetPipeline::Images::FaceCropManifest`, `scripts/find_face_crops.cr`).
+  Each Linux fallback is documented in `docs/web-design-system/effects.md`.
+  New web lane: `make test-latency-web-surfaces` (frame gate
+  `worst_frames_over_refresh`, max 0: stretches of main-thread work longer
+  than one measured refresh interval).
 - **asset_pipeline ships its own icon set** (60 icons, replacing emoji
   icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
   a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`

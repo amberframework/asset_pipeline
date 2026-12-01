@@ -27,7 +27,7 @@ public class SurfaceFacade: NSObject {
             body = AnyView(
                 body
                     .background(.regularMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: APSKCornerShape.style))
             )
         case "circle":
             body = AnyView(
