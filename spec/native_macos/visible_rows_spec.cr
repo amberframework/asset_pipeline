@@ -614,6 +614,31 @@ require "../../src/ui"
       VisibleRowsSpec.frame(label.handle.ptr!).should eq(label_before)
     end
 
+    it "measures rows whose labels a patch widened in the list's layout pass, not in the patch" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      list_pointer = VisibleRowsSpec.row_stack(mounted).handle.ptr!
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      row_before = VisibleRowsSpec.frame(row.handle.ptr!)
+
+      # "tap 0" -> "tap 10": every changed label is a digit wider.
+      mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 10))
+      VisibleRowsSpec.drain_main_queue
+
+      VisibleRowsSpec.frame(row.handle.ptr!).should eq(row_before)
+      VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should_not eq(0)
+
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec.label_text(row.children[0]).should eq("Row 0 tap 10")
+      row_after = VisibleRowsSpec.frame(row.handle.ptr!)
+      row_after[2].should be > row_before[2]
+      row_after[3].should eq(row_before[3])
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      (toggle_frame[0] + toggle_frame[2]).should be_close(row_after[2], 0.5)
+      VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
+    end
+
     it "mounts a label a keyed patch adds to a row line as a drawn label" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
@@ -680,7 +705,8 @@ require "../../src/ui"
 
       mounted.update(build.call("Following everyone"))
       VisibleRowsSpec.drain_main_queue
-      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      # The list measures a patched row line in its layout pass.
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
 
       VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
       row.children[2].should be(button)
@@ -743,6 +769,8 @@ require "../../src/ui"
       # A short name leaves the detail room for one line: the row gets shorter.
       mounted.update(build.call("Al"))
       VisibleRowsSpec.drain_main_queue
+      # The list measures a patched row line in its layout pass.
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
       one_line_height = VisibleRowsSpec.frame(row.handle.ptr!)[3]
       one_line_height.should be < wrapped_height
@@ -750,6 +778,7 @@ require "../../src/ui"
       # A one-line name that grows makes the detail wrap: the row grows back.
       mounted.update(build.call(long_name))
       VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       VisibleRowsSpec.frame(row.handle.ptr!)[3].should eq(wrapped_height)
     end
 

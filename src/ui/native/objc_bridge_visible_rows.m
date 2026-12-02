@@ -87,6 +87,9 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     NSMapTable<NSView *, NSValue *> *_measuredSizeByRow;
     // Rows a patch changed, measured again in idle time (not in the tap).
     NSMutableArray<NSView *> *_rowsToMeasure;
+    // Row lines whose fit may have changed (a patched label), measured in
+    // arithmetic in the list's next layout pass, once each.
+    NSMutableArray<NSView *> *_rowLinesToMeasure;
     NSEdgeInsets _padding;
     CGFloat _spacing;
     // 0 leading (and fill), 1 center, 2 trailing: where a row narrower than
@@ -109,6 +112,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         _naturalWidthBySlot = [[NSMapTable strongToStrongObjectsMapTable] retain];
         _measuredSizeByRow = [[NSMapTable strongToStrongObjectsMapTable] retain];
         _rowsToMeasure = [[NSMutableArray alloc] init];
+        _rowLinesToMeasure = [[NSMutableArray alloc] init];
         _padding = padding;
         _spacing = spacing;
         _alignment = alignment;
@@ -124,6 +128,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [_naturalWidthBySlot release];
     [_measuredSizeByRow release];
     [_rowsToMeasure release];
+    [_rowLinesToMeasure release];
     [super dealloc];
 }
 
@@ -304,6 +309,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (void)forgetRow:(NSView *)row {
     [_measuredSizeByRow removeObjectForKey:row];
     [_rowsToMeasure removeObjectIdenticalTo:row];
+    [_rowLinesToMeasure removeObjectIdenticalTo:row];
 }
 
 // Asks for *row* to be measured again in idle time.
@@ -386,10 +392,10 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         NSView *row = [_rowBySlot objectForKey:slot];
         if (!row || row.hidden) continue;
         if (!ap_view_tree_asks_for_layout(row)) continue;
-        // A row line measures in arithmetic: at once, so the row is placed
-        // in this frame; any other row waits for idle time.
+        // A row line measures in arithmetic in this frame's layout pass;
+        // any other row waits for idle time.
         if ([row respondsToSelector:@selector(apRowHeightForWidth:)]) {
-            [self measureRow:row inSlot:slot laidOutFirst:NO];
+            [self measureRowLineInLayout:row];
         } else {
             [self measureLater:row];
         }
@@ -407,12 +413,32 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     }
 }
 
-// A row line in the list changed what it needs (new text of another width,
-// a wrap): it is measured again at once and the rows are placed.
+// A row line in the list may need another size (a patched label's new
+// text): it is measured again in the list's next layout pass, once however
+// many of its labels changed, as AppKit sizes an NSTextField with new text in
+// the layout pass rather than when the text is set.
 - (void)apRowFitChanged:(NSView *)row {
     NSView *slot = [_slotByRow objectForKey:row];
     if (!slot || row.hidden) return;
-    [self measureRow:row inSlot:slot laidOutFirst:NO];
+    [self measureRowLineInLayout:row];
+}
+
+- (void)measureRowLineInLayout:(NSView *)row {
+    if ([_rowLinesToMeasure indexOfObjectIdenticalTo:row] == NSNotFound) [_rowLinesToMeasure addObject:row];
+    self.needsLayout = YES;
+}
+
+// Measures the row lines waiting for this layout pass (each places its
+// children again), then places the rows; the row lines lay out after it.
+- (void)layout {
+    [super layout];
+    if (_rowLinesToMeasure.count == 0) return;
+    NSArray<NSView *> *rows = [[_rowLinesToMeasure copy] autorelease];
+    [_rowLinesToMeasure removeAllObjects];
+    for (NSView *row in rows) {
+        NSView *slot = [_slotByRow objectForKey:row];
+        if (slot && !row.hidden) [self measureRow:row inSlot:slot laidOutFirst:NO];
+    }
     [self placeRows];
 }
 

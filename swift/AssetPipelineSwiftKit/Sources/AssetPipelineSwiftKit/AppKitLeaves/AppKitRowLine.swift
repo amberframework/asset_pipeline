@@ -66,31 +66,29 @@ public final class APSKDrawnLabel: NSView {
         text
     }
 
-    /// Sets new text. A text that keeps the label's size in its slot (the
-    /// same one-line width, or a fixed slot it still fits at the same
-    /// height) is only drawn again; one that changes it asks the row to
-    /// place its children again.
+    /// Sets new text. In a row at its children's own width (no spacer) the
+    /// text is typeset and the row measured in the list's next layout pass,
+    /// as an `NSTextField` defers its size to the layout pass, so a patch
+    /// that changes many labels only records their texts. In a row as wide
+    /// as the list, a text that keeps the label's size in its slot (the same
+    /// one-line width, or a fixed slot it still fits at the same height) is
+    /// only drawn again; one that changes it asks the row to place its
+    /// children again.
     func setText(_ newText: String) {
         guard newText != text else { return }
-        let width = bounds.width
-        let oneLineBefore = cachedOneLineWidth
-        let heightBefore = width > 0 ? height(forWidth: width) : nil
-        text = newText
-        cachedLine = nil
-        cachedOneLineWidth = nil
-        cachedHeight = nil
-        needsDisplay = true
-        guard let row = superview as? APSKRowLineView else { return }
-        let keepsOneLineWidth = oneLineBefore == oneLineWidth
-        // A row at its children's own width (no spacer) is measured again
-        // for any new one-line width: the label's height in its current
-        // slot (a wrap at the old width) would only be thrown away.
-        if !keepsOneLineWidth && !row.spansList {
+        let row = superview as? APSKRowLineView
+        if let row, !row.spansList {
+            replaceText(with: newText)
             row.childFitChanged()
             return
         }
+        let width = bounds.width
+        let oneLineBefore = cachedOneLineWidth
+        let heightBefore = width > 0 ? height(forWidth: width) : nil
+        replaceText(with: newText)
+        guard let row else { return }
         let keepsHeight = heightBefore != nil && height(forWidth: width) == heightBefore
-        if keepsHeight && keepsOneLineWidth { return }
+        if keepsHeight && oneLineBefore == oneLineWidth { return }
         // In a row as wide as the list (it holds a spacer) that keeps its
         // height, only the children move (the other labels' shares may
         // change, so the row's height is checked, not this label's);
@@ -100,6 +98,16 @@ public final class APSKDrawnLabel: NSView {
         } else {
             row.childFitChanged()
         }
+    }
+
+    /// Holds *newText*, drops what was typeset for the old one and asks
+    /// for a redraw.
+    private func replaceText(with newText: String) {
+        text = newText
+        cachedLine = nil
+        cachedOneLineWidth = nil
+        cachedHeight = nil
+        needsDisplay = true
     }
 
     private var attributes: [NSAttributedString.Key: Any] {
@@ -262,12 +270,14 @@ public final class APSKRowLineView: NSView {
         childFitChanged()
     }
 
-    /// A child's size changed: the children are placed again at the next
-    /// layout, and the list measures this row again.
+    /// A child's size may have changed: the children are placed again at
+    /// the next layout, and the list measures this row again in its next
+    /// layout pass.
     @objc public func childFitChanged() {
         childrenNeedPlacement = true
         needsLayout = true
-        // The list (APRowListView) measures the row again and places it.
+        // The list (APRowListView) measures the row again and places it in
+        // its layout pass.
         let fitChanged = Selector(("apRowFitChanged:"))
         if let list = superview, list.responds(to: fitChanged) { list.perform(fitChanged, with: self) }
     }
