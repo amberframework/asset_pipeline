@@ -573,7 +573,7 @@ final class APSKDrawnSwitch: NSControl {
     /// layer of the switch answers no action for any key. No explicit
     /// CATransaction: begun outside the run loop's implicit transaction (a
     /// patch of a mounted screen), its commit went to the render server once
-    /// per switch, about 0.3 ms each (rerender row, apply p95 1.2 -> 13 ms).
+    /// per switch (the rerender row's apply time, tap-latency lane).
     private func withoutActions(_ body: () -> Void) {
         body()
     }

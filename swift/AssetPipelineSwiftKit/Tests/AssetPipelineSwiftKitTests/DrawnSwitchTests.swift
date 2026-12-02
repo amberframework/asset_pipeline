@@ -367,8 +367,12 @@ final class DrawnSwitchTests: XCTestCase {
         let layers = [control.contentLayer, control.trackLayer, control.knobShadowLayer, control.knobLayer,
                       control.pressFillLayer, control.lensRimLayer, control.lensTrackLayer]
         for layer in layers {
-            for key in ["opacity", "backgroundColor", "bounds", "position", "cornerRadius", "shadowPath", "transform"] {
-                XCTAssertNil(layer.action(forKey: key), "\(layer.name ?? "layer") has an implicit \(key) action")
+            // A layer never committed to a render context has no default
+            // action, so ask the layer's delegate: it must end the search.
+            for key in ["opacity", "backgroundColor", "bounds", "position", "cornerRadius", "shadowPath", "transform",
+                        "onOrderIn", "onOrderOut", "sublayers", "borderColor", "shadowColor", "contents"] {
+                XCTAssertTrue(layer.delegate?.action?(for: layer, forKey: key) is NSNull,
+                              "\(layer.name ?? "layer") would take an implicit \(key) action")
             }
         }
     }
