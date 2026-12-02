@@ -630,17 +630,47 @@
           visit_floating_label_field(view)
           return
         end
+        if text_field_needs_swiftui_facade?(view)
+          visit_hosted_text_field(view)
+          return
+        end
         control_binding = UI::Native::ActionWiring.text_binding(view)
         action_token = control_binding ? control_binding.token : 0_u64
-        name = view.accessibility_label || ""
+        accessibility_name = view.accessibility_label || ""
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_text_field(
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
-          action_token, name.to_unsafe, view.resolved_text_content_type.value,
+          action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
         apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      # Whether a text field asks for padding, a border or a shadow, which
+      # the plain AppKit field does not draw; such a field keeps the SwiftUI
+      # facade, whose modifiers draw them.
+      def text_field_needs_swiftui_facade?(view : UI::TextField) : Bool
+        padding = view.padding
+        has_padding = padding.top != 0.0 || padding.leading != 0.0 || padding.bottom != 0.0 || padding.trailing != 0.0
+        has_border = view.border_width != 0.0
+        has_shadow = view.shadow_radius != 0.0 || view.shadow_offset_x != 0.0 || view.shadow_offset_y != 0.0
+        has_padding || has_border || has_shadow
+      end
+
+      # The SwiftUI `TextField` in an `NSHostingView`, for a field whose
+      # overrides only the facade draws (`text_field_needs_swiftui_facade?`).
+      private def visit_hosted_text_field(view : UI::TextField) : Nil
+        overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
+        sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
+        UI::Native::Populator.populate_text_field(overrides_ptr.address.to_s(16), view, sender)
+        control_binding = UI::Native::ActionWiring.text_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
+        ptr = LibSwiftKitBridge.apsk_make_text_field(view.placeholder.to_unsafe, view.text.to_unsafe, overrides_ptr, action_token)
+        handle = ObjC.owned(ptr, label: "NSHostingView[TextField]")
+        native = NativeView.new(handle)
+        native.attach_control_binding(control_binding)
         push_native(native)
       end
 

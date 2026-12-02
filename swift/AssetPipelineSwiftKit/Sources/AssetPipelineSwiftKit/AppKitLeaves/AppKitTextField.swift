@@ -27,7 +27,8 @@ enum APSKAppKitTextFieldTheme {
     }
 
     static func fieldWillEndEditing(_ notification: Notification) {
-        guard let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView else { return }
+        // The editor that ends is the notification's object.
+        guard let editor = notification.object as? NSTextView else { return }
         TextEntryFocusWatcher.restore(editor)
     }
 }

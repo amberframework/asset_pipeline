@@ -72,6 +72,20 @@ require "../../src/ui"
       end
     end
 
+    it "keeps the SwiftUI field for padding, a border or a shadow, which the AppKit field does not draw" do
+      padded = UI::TextField.new("Email")
+      padded.padding = UI::EdgeInsets.new(top: 4.0, leading: 8.0, bottom: 4.0, trailing: 8.0)
+      bordered = UI::TextField.new("Email")
+      bordered.border_width = 1.0
+      shadowed = UI::TextField.new("Email")
+      shadowed.shadow_radius = 3.0
+      [padded, bordered, shadowed].each do |field|
+        native = UI::AppKit::Renderer.new.render(field)
+        LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!).should eq(0)
+        native.handle.label.should eq("NSHostingView[TextField]")
+      end
+    end
+
     it "reads back an email keyboard as an email address" do
       field = UI::TextField.new("Email")
       field.keyboard_type = UI::KeyboardType::EmailAddress

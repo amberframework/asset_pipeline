@@ -51,5 +51,31 @@ final class AppKitTextFieldTests: XCTestCase {
         field.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertEqual(reported, ["s", "se"])
     }
+
+    /// With a brand tint, each field themes the shared field editor while it
+    /// edits and gives it back with the theme caret and the editor's own
+    /// selection colors when editing ends (plain and secure).
+    func testTheFieldEditorTakesTheThemeWhileAFieldEditsAndGetsItsColorsBack() throws {
+        APSKRuntime.setBrandTint(red: 0.9, green: 0.2, blue: 0.1, alpha: 1)
+        defer { APSKRuntime.clearBrandTint() }
+        for secure in [false, true] {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 120), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let field = make(secure: secure)
+            field.frame = NSRect(x: 10, y: 10, width: 200, height: 22)
+            window.contentView?.addSubview(field)
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            XCTAssertEqual(editor.insertionPointColor, APSKThemeMountColors.current.caret, "themed caret (secure: \(secure))")
+            XCTAssertNotNil(editor.selectedTextAttributes[.backgroundColor])
+            let themedBackground = editor.selectedTextAttributes[.backgroundColor] as? NSColor
+            XCTAssertEqual(themedBackground, APSKThemeMountColors.current.selectionBackground)
+            XCTAssertTrue(window.makeFirstResponder(nil))
+            XCTAssertNotEqual(editor.selectedTextAttributes[.backgroundColor] as? NSColor, themedBackground,
+                              "the editor gets its own selection colors back (secure: \(secure))")
+            window.close()
+        }
+    }
 }
 #endif
