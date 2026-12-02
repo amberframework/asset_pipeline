@@ -283,6 +283,45 @@ main thread almost fully busy, and when the Mac carried other load the row
 fell behind on every tap (multi-second waits); 200 ms was worse. At 350 ms each
 press still lands behind the previous rebuild, and the queue stays bounded.
 
+### Frame-held clicks
+
+On macOS 26 AppKit's update cycle (`NSApplicationUpdateCycleEnabled`, on for
+apps built on the macOS 26 SDK) can hold a click that is already in the
+app's event queue until the next frame. It does so when an update already
+ran earlier in the click's frame: the click reaches AppKit's queue about
+0.1 ms after the post, the main thread goes back to sleep, and AppKit
+dispatches the click 0.5 to 1 ms after the next vsync, 8 to 16.7 ms later.
+The runner's priority and launch context do not change it (late-click A/B,
+2026-12-02: Standard and Interactive launchd agents, 50 late clicks, all
+held this way). A person's click in the same frame waits the same.
+
+Seth's ruling (2026-12-02, pick C): every click stays measured; the hold is
+reported apart and fails nothing; any delay the app adds on top of it still
+fails. The helper marks each mouse-down when its `postEvent` returns (kind
+42, in AppKit's queue). A click is frame-held when all four hold, each
+limit set from the measured distributions (6,900 instrumented clicks on both
+minis, and 12 lane runs per mini):
+
+| Condition | Limit | Measured |
+|---|---|---|
+| In AppKit's queue soon after the post | at most 1 ms | p99 0.21 ms over all clicks; held clicks at most 0.31 ms |
+| The main thread slept while the click waited: its passes from the queueing to the next vsync | at most 1 ms in all, and the dispatching pass starts after that vsync | held clicks at most 0.07 ms (instrumented), 0.78 ms (lane runs, timed from the post); a main thread busy with the app's own work ran 1 to 15 ms |
+| An update earlier in the click's frame: a main-thread pass started after the frame's vsync and before the post | at most 3 ms after that vsync | held clicks 0.001 to 2.3 ms; 4.6 ms and later only with a busy main thread |
+| Dispatched at the next frame: after the first vsync after the queueing | at most 1.5 ms | held clicks 0.53 to 0.98 ms |
+
+A frame-held click stays in every press gate. `pressed_within_16ms_percent`,
+`pressed_p95_ms` and the input-queue gates take it less its hold (dispatch
+less queueing): the time before AppKit's queue plus the time from dispatch to
+the pressed look. `pressed_from_dispatch_p95_ms` is unchanged. Every other
+click, every limit and every baseline is unchanged. `taps.json` keeps each
+click's whole wait and marks `frame_held` with `frame_hold_ms`; the summary
+counts `frame_held_taps`, gives `frame_hold_ms` (p50 / p95 / max) and lists
+`frame_held_clicks`, and the lane prints a "frame-held clicks" table after
+the measurements table (per row: the count, the holds, and each click's hold
+and pressed look after dispatch). A click held twice, dispatched off a
+vsync, or waiting on a busy main thread is not frame-held and keeps its
+whole wait. A probe built before kind 42 classifies no click.
+
 ## The revert after a failed action
 
 The `toggle_failure` row times what the person sees when a toggle's action

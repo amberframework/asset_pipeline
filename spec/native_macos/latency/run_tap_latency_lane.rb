@@ -344,6 +344,8 @@ end
     puts
     puts measurements_table(rows, summaries)
     puts
+    puts frame_held_table(rows, summaries)
+    puts
     # The deadline of the dropped-frame rule: measured from the display link
     # in every row, never assumed (frame_gate.rb).
     list_of_intervals = summaries.values.map { |summary| summary["refresh_interval_ms"] }.compact
@@ -512,6 +514,8 @@ end
       press_taps = summary.fetch("press_taps", taps)
       in_pause = taps - press_taps
       press_note = in_pause > 0 ? " (+#{in_pause} in a pause)" : ""
+      held = summary.fetch("frame_held_taps", 0)
+      press_note += " (#{held} frame-held)" if held > 0
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
       cells = [
@@ -525,7 +529,29 @@ end
     end
     lines.join("\n")
   end
-  
+
+  # Frame-held clicks (tap_latency_analysis.rb, README "Frame-held clicks"):
+  # reported here, never gated. The press gates above measure each of these
+  # clicks less its hold, so any delay the app adds still fails them.
+  def frame_held_table(rows, summaries)
+    held_rows = rows.keys.select { |name| summaries.dig(name, "frame_held_taps").to_i > 0 }
+    total = held_rows.sum { |name| summaries[name]["frame_held_taps"] }
+    title = "frame-held clicks (macOS's update cycle held the click in AppKit's queue for the next frame; reported, not gated): " \
+            "#{total} in #{held_rows.size} row#{held_rows.size == 1 ? "" : "s"}"
+    return title if held_rows.empty?
+    header = ["Row", "Frame-held clicks", "Hold in AppKit's queue (ms; p50 / p95 / max)", "Each click: tap (hold, pressed look after dispatch, ms)"]
+    lines = [title, "", "| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
+    held_rows.each do |name|
+      summary = summaries[name]
+      clicks = summary["frame_held_clicks"].map do |click|
+        "#{click["tap"]} (#{format_value(click["hold_ms"])}, #{format_value(click["pressed_from_dispatch_ms"])})"
+      end
+      lines << "| #{name} | #{summary["frame_held_taps"]} of #{summary.fetch("press_taps", summary["taps"])} | " \
+               "#{triple(summary["frame_hold_ms"])} | #{clicks.join(", ")} |"
+    end
+    lines.join("\n")
+  end
+
   # The gates that apply to a row: every gate, less the ones whose `rows:`
   # list leaves it out (the action gates apply to the action rows only); an
   # effect row takes the gates of the row it is built on. A gate with

@@ -57,6 +57,36 @@ class TapLatencyAnalysis
   # after, in microseconds. Its place may already be the outcome's, so a
   # missing revert on that tap is a measurement fault. Recorded, not gated.
   REVERT_LATE_READ = 41
+  # A mouse-down is in AppKit's event queue: the helper's main-queue block
+  # returned from postEvent (mouse-downs only).
+  MOUSE_DOWN_QUEUED = 42
+
+  # A frame-held click (README "Frame-held clicks"): macOS's update cycle
+  # held a click already in AppKit's queue until the next frame. All four
+  # must hold, with each limit set from the measured distributions:
+  # - in AppKit's queue at most FRAME_HELD_QUEUED_MS after the post
+  #   (measured: p99 0.21 ms over 6,900 clicks, held clicks at most 0.31);
+  # - the main thread slept while the click waited: its passes from the
+  #   queueing to the next vsync add up to at most FRAME_HELD_BUSY_MS
+  #   (held clicks: at most 0.07 ms in the instrumented runs, 0.78 ms in lane
+  #   runs, which time the post instead of the queueing; a main thread busy
+  #   with the app's own work ran 1 to 15 ms), and the pass that dispatched
+  #   it started after that vsync;
+  # - a main-thread pass (the frame's update) started earlier in the click's
+  #   frame, at most FRAME_HELD_UPDATE_MS after the frame's vsync and before
+  #   the post (held clicks: 0.001 to 2.3 ms; the next values, 4.6 ms and
+  #   later, came only with a busy main thread);
+  # - AppKit dispatched it at most FRAME_HELD_DISPATCH_MS after the first
+  #   vsync after the queueing (held clicks: 0.53 to 0.98 ms).
+  # The press gates then measure the click less the hold (Seth's pick C,
+  # 2026-12-02): every millisecond outside AppKit's queue still counts.
+  FRAME_HELD_QUEUED_MS = 1.0
+  FRAME_HELD_BUSY_MS = 1.0
+  FRAME_HELD_UPDATE_MS = 3.0
+  FRAME_HELD_DISPATCH_MS = 1.5
+  # The measures timed from the click post: for a frame-held click the press
+  # gates take them less the hold.
+  LIST_OF_KEYS_FROM_POST = %w[input_queue_ms press_pixels_from_post_ms press_pixels_glass_from_post_ms].freeze
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
@@ -198,6 +228,50 @@ class TapLatencyAnalysis
     end.compact
   end
 
+  def last_at_or_before(kind, time)
+    list = times(kind)
+    index = list.bsearch_index { |candidate| candidate > time }
+    return list.last if index.nil?
+    index.zero? ? nil : list[index - 1]
+  end
+
+  # The main run loop's passes, [start, end], in time order.
+  def main_passes
+    @main_passes ||= spans(ITER_START, ITER_END)
+  end
+
+  # How long the main thread spent in passes inside [from, to], ns.
+  def main_busy_ns(from, to)
+    first = main_passes.bsearch_index { |_, finish| finish > from } or return 0
+    main_passes[first..-1].take_while { |start, _| start < to }
+                          .sum { |start, finish| [[finish, to].min - [start, from].max, 0].max }
+  end
+
+  # A frame-held click's hold in AppKit's queue (dispatch less queueing), in
+  # ns; nil when the click does not meet every condition of the rule above
+  # FRAME_HELD_QUEUED_MS.
+  def frame_hold_ns(posted, queued, dispatched)
+    return nil unless queued && queued >= posted && queued - posted <= FRAME_HELD_QUEUED_MS * 1e6
+    next_vsync = times(VSYNC).bsearch { |tick| tick > queued } or return nil
+    after_vsync = dispatched - next_vsync
+    return nil unless after_vsync >= 0 && after_vsync <= FRAME_HELD_DISPATCH_MS * 1e6
+    frame_vsync = last_at_or_before(VSYNC, posted) or return nil
+    update = first_after(ITER_START, frame_vsync)
+    return nil unless update && update < posted && update - frame_vsync <= FRAME_HELD_UPDATE_MS * 1e6
+    dispatch_pass = last_at_or_before(ITER_START, dispatched)
+    return nil unless dispatch_pass && dispatch_pass >= next_vsync
+    return nil if main_busy_ns(queued, next_vsync) > FRAME_HELD_BUSY_MS * 1e6
+    dispatched - queued
+  end
+
+  # The value the press gates take: a frame-held click's measures from the
+  # post less its hold, every other value as measured.
+  def gated_value(tap, key)
+    value = tap[key]
+    return value unless value && tap["frame_held"] && LIST_OF_KEYS_FROM_POST.include?(key)
+    (value - tap["frame_hold_ms"]).round(2)
+  end
+
   def collections
     @collections ||= times(GC_START).map do |start|
       finish = first_after(GC_END, start)
@@ -263,6 +337,10 @@ class TapLatencyAnalysis
     ups_dispatched = times(MOUSE_UP_DISPATCHED)
     counts = [downs_posted, downs_dispatched, ups_posted, ups_dispatched].map(&:size)
     return [] unless counts.uniq.size == 1
+    # Each mouse-down's queueing mark; a probe without the mark (or a run
+    # that lost one) classifies no click as frame-held.
+    downs_queued = times(MOUSE_DOWN_QUEUED)
+    downs_queued = [] unless downs_queued.size == downs_posted.size
     downs_posted.each_index.map do |index|
       down_posted = downs_posted[index]
       down_dispatched = downs_dispatched[index]
@@ -272,6 +350,9 @@ class TapLatencyAnalysis
       action = tap_handlers.find { |start, _| start >= up_dispatched && (next_up_dispatched.nil? || start < next_up_dispatched) }
       tap = { "tap" => index + 1, "reached_handler" => !action.nil?,
               "input_queue_ms" => ms(down_dispatched - down_posted), "mouseup_queue_ms" => ms(up_dispatched - up_posted) }
+      hold = frame_hold_ns(down_posted, downs_queued[index], down_dispatched)
+      tap["frame_held"] = !hold.nil?
+      tap["frame_hold_ms"] = ms(hold) if hold
       # The settle wait before this click, when it started a cycle (a second
       # click in the same cycle has none): it is not part of the input latency.
       previous_down_posted = index.zero? ? 0 : downs_posted[index - 1]
@@ -485,11 +566,14 @@ class TapLatencyAnalysis
     # press waited out a process pause, and the action-start gates one whose
     # mouse-up did; taps_in_process_pause counts the taps either way.
     press_taps = taps.reject { |tap| tap["in_process_pause"] }
-    press_pick = ->(key) { press_taps.map { |tap| tap[key] } }
+    # A frame-held click stays in the press gates, measured less its hold in
+    # AppKit's queue (gated_value); frame_held_clicks reports the holds.
+    press_pick = ->(key) { press_taps.map { |tap| gated_value(tap, key) } }
+    frame_held = press_taps.select { |tap| tap["frame_held"] }
     action_taps = taps.reject { |tap| tap["action_in_process_pause"] }
     action_pick = ->(key) { action_taps.map { |tap| tap[key] } }
     p95 = ->(values) { self.class.stat(values).fetch("p95", 0.0) }
-    within_budget = ->(key) { press_taps.count { |tap| (tap[key] || Float::INFINITY) <= FRAME_BUDGET_MS } }
+    within_budget = ->(key) { press_taps.count { |tap| (gated_value(tap, key) || Float::INFINITY) <= FRAME_BUDGET_MS } }
     # The contract: the pressed look is committed (the target button's pixels
     # changed at the end of a main-thread pass) within 16 ms of the click being
     # posted. A tap whose pressed look never appeared fails it.
@@ -513,6 +597,15 @@ class TapLatencyAnalysis
       # Recorded, not gated: how long each cycle waited for the main run loop
       # to settle before its first event, and the cycles that never settled.
       "settle_wait_ms" => self.class.stat(list_of_taps.map { |tap| tap["settle_wait_ms"] }),
+      # Reported, not gated: the press-gate clicks macOS's update cycle held
+      # in AppKit's queue for the next frame, each with its hold, its whole
+      # wait before dispatch and its pressed look after dispatch.
+      "frame_held_taps" => frame_held.size,
+      "frame_hold_ms" => self.class.stat(frame_held.map { |tap| tap["frame_hold_ms"] }),
+      "frame_held_clicks" => frame_held.map do |tap|
+        { "tap" => tap["tap"], "hold_ms" => tap["frame_hold_ms"], "input_queue_ms" => tap["input_queue_ms"],
+          "pressed_from_dispatch_ms" => tap["press_pixels_from_dispatch_ms"] }
+      end,
       "unsettled_cycles" => list_of_taps.count { |tap| tap["settled"] == false },
       "press_commit_from_dispatch_ms" => self.class.stat(press_pick.("press_commit_from_dispatch_ms")),
       "press_pixels_from_dispatch_ms" => self.class.stat(press_pick.("press_pixels_from_dispatch_ms")),
