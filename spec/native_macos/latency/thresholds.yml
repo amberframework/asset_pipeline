@@ -279,7 +279,8 @@ rows:
     # them, nor the lane, cannot fail on this row while it is broken on main).
     # press_120 takes this list too.
     sources: [src/ui/views/button.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift,
-              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift]
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift]
     # Phase 3 with AppKit buttons and switches: the 40-row first mount is 81 ms
     # (record of 2026-11-29 on m4-mini-01, worst of three; 121 ms with hosted
     # controls). Goal 50 ms.
@@ -441,12 +442,16 @@ effect_rows:
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitShapeControls.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
   effect_55_gliding_indicator:
     sources:
       - src/ui/views/segmented_control.cr
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitShapeControls.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/GlidingIndicator.swift
   effect_62_slider_failure_screen_cost:
     sources:
@@ -461,6 +466,8 @@ effect_rows:
     sources:
       - src/ui/effects/shape_transformation.cr
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeTransformation.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift
       - src/ui/views/button.cr
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift

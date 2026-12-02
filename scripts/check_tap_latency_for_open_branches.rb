@@ -114,11 +114,13 @@
 #     commit's thresholds.yml (under rows:, or under effect_rows: for an
 #     effect row; a _120 row without its own list uses its base row's), or
 #     the lane and probe code (LIST_OF_LANE_AND_PROBE_PATHS), which changes
-#     every row. A row that declares no sources is changed by every diff.
-#   * makes it worse: a gate the row crossed in this run (pardoned or not)
-#     measured beyond the worst value of that gate in the investigation's
-#     recorded runs, leaving out the pull request's own runs. A gate with no
-#     recorded value counts as worse.
+#     every row. A row that declares no sources, a pull request based on
+#     another branch than main, and a diff GitHub cannot list in full change
+#     every row.
+#   * makes it worse: a gate the row crossed in this run (pardoned or not,
+#     first run and re-run) measured beyond the worst value of that gate in
+#     the investigation's runs of main. A gate with no value from main, and
+#     a re-run that lost a tap, hung or measured nothing, count as worse.
 # Otherwise the row is reported under "broken on main (tracked, not failing
 # this PR)", its note gets a section, and the status is green if nothing
 # else fails. Runs of main keep the rules above, so the investigation sees
@@ -128,8 +130,9 @@
 # byte offset in its note where the open investigation starts, and the gate
 # values of its pardoned runs (from the lane logs when it opens, then from
 # main's runs while it is open). An investigation is open while it has an
-# entry there and its note has no "cleared" heading after that offset, so
-# clearing stays what it was: append a cleared section to the note.
+# entry there, its note has no "cleared" heading after that offset, and the
+# row is still in the pardon history, so either clearing step ends it. An
+# unreadable record tracks no row and is left for a person to fix.
 #   /usr/bin/ruby check_tap_latency_for_open_branches.rb --backfill-investigation ROW [--work DIR]
 # records the entry for a note opened before this state existed, from the
 # runs its note and the pardon history list as pardoned.
@@ -370,7 +373,9 @@ class CheckTapLatencyForOpenBranches
   # changes every row, so no row is tracked as broken on main for it.
   LIST_OF_LANE_AND_PROBE_PATHS = %w[spec/native_macos/latency/ Makefile scripts/build_native_bridge.rb
                                     scripts/check_tap_latency_for_open_branches.rb .github/workflows/tap-latency-macos.yml
-                                    shard.yml shard.lock].freeze
+                                    shard.yml shard.lock swift/AssetPipelineSwiftKit/Package.swift
+                                    swift/AssetPipelineSwiftKit/Package.resolved].freeze
+  GITHUB_FILES_LIST_LIMIT = 3000
   THRESHOLDS_PATH = "spec/native_macos/latency/thresholds.yml"
   # Gates the lane checks with at_least outside thresholds.yml's gates:.
   LIST_OF_LANE_HIGHER_IS_BETTER_GATES = %w[taps_analyzed runs_completed].freeze
@@ -984,7 +989,7 @@ class CheckTapLatencyForOpenBranches
   def list_of_candidates
     list_of_pulls = github_get_all("repos/#{@repo}/pulls?state=open&per_page=100")
       .select { |pull| (pull.dig("head", "repo", "full_name") || "") == @repo } # fork branches are never run
-    candidates = in_lane_order(list_of_pulls).map { |pull| { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i } }
+    candidates = in_lane_order(list_of_pulls).map { |pull| { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i, base_ref: pull.dig("base", "ref") } }
     candidates << { sha: github_get("repos/#{@repo}/commits/main").fetch("sha"), pull_number: nil }
   end
 
@@ -1132,6 +1137,15 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
+  # The changed paths as a diff against main, or nil (unknown, so every row
+  # counts as changed): a pull request stacked on another branch is compared
+  # with that branch, and GitHub lists at most 3000 files of a pull request.
+  def paths_against_main(candidate, list_of_paths)
+    return nil if list_of_paths.nil? || list_of_paths.size >= GITHUB_FILES_LIST_LIMIT
+    return nil if candidate[:pull_number] && candidate[:base_ref] && candidate[:base_ref] != "main"
+    list_of_paths
+  end
+
   # A changed file's path, and its old path when it was renamed: moving a
   # file away changes what used it too.
   def paths_of(file)
@@ -1235,7 +1249,7 @@ class CheckTapLatencyForOpenBranches
       LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
     end
     state, verdict, list_of_tracked = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s,
-                                                          edits_its_gates: !gate_files.empty?, list_of_changed_paths: list_of_paths,
+                                                          edits_its_gates: !gate_files.empty?, list_of_changed_paths: paths_against_main(candidate, list_of_paths),
                                                           lane_rules: read_lane_rules(File.join(@checkout_dir, THRESHOLDS_PATH)))
     note = gate_files.empty? ? "" : GATE_FILES_NOTE
     post_status(sha, state, verdict, note)
@@ -1438,6 +1452,8 @@ class CheckTapLatencyForOpenBranches
     list_of_pardoned_rows = output.lines.map { |line| line[/\Apardoned: (\S+) \//, 1] }.compact.uniq & list_of_rows
     list_of_rows &= list_of_pardoned_rows if edits_its_gates
     history = read_pardon_history
+    # A row taken out of the pardon history was cleared: its investigation closes.
+    list_of_cleared_rows = list_of_rows_run.reject { |row| history.key?(row) }
     recorded_at = Time.now.utc.iso8601
     list_of_rows_over_limit = []
     list_of_rows.each do |row|
@@ -1452,6 +1468,7 @@ class CheckTapLatencyForOpenBranches
     list_of_tracked = []
     list_of_worsened = []
     with_investigations do |investigations|
+      list_of_cleared_rows.each { |row| investigations.delete(row) }
       list_of_open_rows = list_of_rows_run.select { |row| investigation_open?(row, investigations) }
       if pull_number
         # Only a row that would fail the commit today is judged.
@@ -1596,18 +1613,26 @@ class CheckTapLatencyForOpenBranches
       elsif (match = line.match(/\Agate crossed: (\S+) \/ (\S+): measured (.*?)(?:,|\z)/))
         next unless match[1] == row
         values = [number_or_nil(match[3].strip)]
-        rerun = line[/crossed again in the re-run \(([^)]*)\)/, 1]
-        values << number_or_nil(rerun) if rerun
+        reason = line.chomp[/not pardoned: (.*)\z/, 1]
+        if reason
+          rerun = reason.strip[/\Acrossed again in the re-run \(([^)]*)\)\z/, 1]
+          # A re-run that lost a tap, hung or measured nothing proves nothing.
+          values << (rerun ? number_or_nil(rerun) : nil)
+        end
         list << { gate: match[2], values: values, higher_is_better: higher_is_better?(match[2], lane_rules, line) }
+      elsif (match = line.match(/\Are-run of (\S+) crossed (\S+) \((.*)\), which held in the first run/))
+        next unless match[1] == row
+        list << { gate: match[2], values: [number_or_nil(match[3])], higher_is_better: higher_is_better?(match[2], lane_rules) }
       end
     end
     list
   end
 
-  # The worst value of each gate in the investigation's runs, leaving out the
-  # judged pull request's own runs.
-  def worst_values(investigation, pull_number, list_of_crossings)
-    runs = investigation.fetch("runs", []).reject { |run| !pull_number.nil? && run["pull"] == pull_number }
+  # The worst value of each gate in the investigation's runs of main: a row is
+  # broken on main only as far as main's own runs show it. A gate with no
+  # value from main gets none, so it counts as worse.
+  def worst_values(investigation, list_of_crossings)
+    runs = investigation.fetch("runs", []).select { |run| run["pull"].nil? }
     list_of_crossings.each_with_object({}) do |crossing, worst|
       values = runs.flat_map { |run| Array(run.fetch("values", {})[crossing[:gate]]) }.compact
       next if values.empty?
@@ -1622,7 +1647,7 @@ class CheckTapLatencyForOpenBranches
 
   def judge_row_broken_on_main(row, investigation, pull_number, output, lane_rules)
     crossings = list_of_crossings(output, row, lane_rules)
-    worst = worst_values(investigation, pull_number, crossings)
+    worst = worst_values(investigation, crossings)
     # A row the run lists as crossed with no line to judge cannot be shown no worse.
     worse = crossings.empty? ? [{ gate: "(no measured crossing)", values: [nil], higher_is_better: false }] :
                                crossings.select { |crossing| worse_than?(crossing, worst[crossing[:gate]]) }
@@ -1637,7 +1662,7 @@ class CheckTapLatencyForOpenBranches
   def crossing_text(crossing, worst)
     measured = crossing[:values].map { |value| format_number(value) }.join(", then ")
     recorded = worst[crossing[:gate]]
-    "#{crossing[:gate]} #{measured} (worst on record #{recorded.nil? ? "none" : format_number(recorded)})"
+    "#{crossing[:gate]} #{measured} (worst on main #{recorded.nil? ? "none recorded" : format_number(recorded)})"
   end
 
   def investigation_note_path(row)
@@ -1656,17 +1681,18 @@ class CheckTapLatencyForOpenBranches
   def with_investigations
     File.open(File.join(@state_dir, "investigations.lock"), File::RDWR | File::CREAT) do |lock|
       lock.flock(File::LOCK_EX)
-      investigations = if File.exist?(investigations_path)
-                         begin
-                           JSON.parse(File.read(investigations_path))
-                         rescue JSON::ParserError => error
-                           raise CheckRefused, "#{investigations_path} is not valid JSON (#{error.message})"
-                         end
-                       else
-                         {}
+      investigations = begin
+                         File.exist?(investigations_path) ? JSON.parse(File.read(investigations_path)) : {}
+                       rescue JSON::ParserError
+                         nil
                        end
-      raise CheckRefused, "#{investigations_path} is not an object" unless investigations.is_a?(Hash)
-      result = yield investigations
+      unless investigations.is_a?(Hash)
+        # Unreadable: no row counts as broken on main (every row fails as it
+        # did before), and the file is left for a person to fix.
+        log("#{investigations_path} is unreadable; no row is tracked as broken on main until it is fixed")
+        return yield({}, false)
+      end
+      result = yield investigations, true
       temporary = "#{investigations_path}.tmp"
       File.write(temporary, JSON.pretty_generate(investigations) + "\n")
       File.rename(temporary, investigations_path)
@@ -1760,27 +1786,30 @@ class CheckTapLatencyForOpenBranches
   # its last cleared heading.
   def backfill_investigation(row)
     path = investigation_note_path(row)
-    raise CheckRefused, "no investigation note at #{path}" unless File.file?(path)
-    text = File.binread(path)
-    offset = 0
-    position = 0
-    text.each_line do |line|
-      position += line.bytesize
-      offset = position if cleared_heading?(line.dup.force_encoding("UTF-8").scrub(""))
-    end
-    section = text.byteslice(offset..-1).to_s.force_encoding("UTF-8").scrub("")
-    raise CheckRefused, "#{path} has no refused pardon after its last cleared heading" unless section.match?(/^## .* refused a pardon at \h{40}$/)
-    listed = section.scan(/^- (\S+) (\h{40}) \(pull (\d+|nil)\): pardoned$/).map do |at, sha, pull|
-      { "sha" => sha, "pull" => pull == "nil" ? nil : pull.to_i, "at" => at }
-    end
-    recent = read_pardon_history.fetch(row, []).select { |entry| entry["pardoned"] }.map do |entry|
-      { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"] }
-    end
-    runs = (listed + recent).uniq { |run| run["sha"] }.map { |run| run.merge("values" => run_values(row, run["sha"], nil, "")) }
-    with_investigations do |investigations|
+    raise CheckRefused, "#{row} has no runs in #{pardon_history_path}; it was cleared" unless read_pardon_history.key?(row)
+    with_investigations do |investigations, writable|
+      raise CheckRefused, "#{investigations_path} is unreadable" unless writable
+      raise CheckRefused, "#{row} already has an open record in #{investigations_path}" if investigation_open?(row, investigations)
+      raise CheckRefused, "no investigation note at #{path}" unless File.file?(path)
+      text = File.binread(path)
+      offset = 0
+      position = 0
+      text.each_line do |line|
+        position += line.bytesize
+        offset = position if cleared_heading?(line.dup.force_encoding("UTF-8").scrub(""))
+      end
+      section = text.byteslice(offset..-1).to_s.force_encoding("UTF-8").scrub("")
+      raise CheckRefused, "#{path} has no refused pardon after its last cleared heading" unless section.match?(/^## .* refused a pardon at \h{40}$/)
+      listed = section.scan(/^- (\S+) (\h{40}) \(pull (\d+|nil)\): pardoned$/).map do |at, sha, pull|
+        { "sha" => sha, "pull" => pull == "nil" ? nil : pull.to_i, "at" => at }
+      end
+      recent = read_pardon_history.fetch(row, []).select { |entry| entry["pardoned"] }.map do |entry|
+        { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"] }
+      end
+      runs = (listed + recent).uniq { |run| run["sha"] }.map { |run| run.merge("values" => run_values(row, run["sha"], nil, "")) }
       investigations[row] = { "note_offset" => offset, "opened_at" => Time.now.utc.iso8601, "opened_sha" => nil, "runs" => runs, "backfilled" => true }
+      puts JSON.pretty_generate(row => runs)
     end
-    puts JSON.pretty_generate(row => runs)
     0
   end
 
@@ -1796,7 +1825,7 @@ class CheckTapLatencyForOpenBranches
                     judged[:crossings].map { |crossing| crossing_text(crossing, judged[:worst]) }.join("; ")
                 end
                 "\n\n**Broken on main (tracked, not failing this PR)**\n\nThis pull request does not change these rows' sources, " \
-                "and no gate measured worse than the worst run their open investigation records. Each stays assigned to its own fix.\n\n" +
+                "and no gate measured worse than the worst run of main their open investigation records. Each stays assigned to its own fix.\n\n" +
                   lines.join("\n")
               end
     body = "**#{@context}** on #{@host_label} at #{sha[0, 12]}: #{verdict}#{pardon_line}#{notice}#{tracked}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"

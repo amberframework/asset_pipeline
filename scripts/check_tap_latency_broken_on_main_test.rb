@@ -92,7 +92,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     open_on_main
     state, verdict, = judge(84, [pardon_line(ROW, 97.0)])
     assert_equal "failure", state
-    assert_includes verdict, "worse than on main: #{ROW} #{GATE} 97 (worst on record 98)"
+    assert_includes verdict, "worse than on main: #{ROW} #{GATE} 97 (worst on main 98)"
     assert_includes note, "worse at #{format("%040x", @count)} (pull 84); the pull request fails"
   end
 
@@ -147,12 +147,76 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_equal "failure", state
   end
 
-  def test_the_pull_request_s_own_runs_never_set_the_worst
+  def test_only_main_s_runs_set_the_worst
     judge(84, [pardon_line(ROW, 90.0)])
     judge(nil, [pardon_line(ROW, 99.0)])
-    judge(nil, [pardon_line(ROW, 99.0)]) # opens; the window holds #84's 90
-    assert_equal "failure", judge(84, [pardon_line(ROW, 95.0)]).first
-    assert_equal "success", judge(63, [pardon_line(ROW, 95.0)]).first
+    judge(nil, [pardon_line(ROW, 98.0)]) # opens; the window holds #84's 90
+    assert_equal "failure", judge(63, [pardon_line(ROW, 95.0)]).first
+    assert_equal "success", judge(63, [pardon_line(ROW, 98.0)]).first
+  end
+
+  def test_a_row_main_never_broke_is_not_tracked
+    judge(81, [pardon_line(ROW, 99.0)])
+    judge(84, [pardon_line(ROW, 99.0)])
+    assert_equal "failure", judge(86, [pardon_line(ROW, 99.0)]).first # opens on pull requests only
+    judge(nil, []) # main runs clean
+    state, verdict, = judge(90, [pardon_line(ROW, 99.0)])
+    assert_equal "failure", state
+    assert_includes verdict, "(worst on main none recorded)"
+  end
+
+  def test_a_re_run_that_proves_nothing_counts_as_worse
+    open_on_main
+    crossed = "gate crossed: #{ROW} / #{GATE}: measured 99.0, gate is >= 100.0; not pardoned: the re-run crossed taps_analyzed\n"
+    assert_equal "failure", judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
+    hung = "gate crossed: #{ROW} / #{GATE}: measured 99.0, gate is >= 100.0; not pardoned: the re-run did not measure #{GATE}\n"
+    assert_equal "failure", judge(84, [hung], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
+  end
+
+  def test_a_gate_the_re_run_crossed_is_judged
+    open_on_main
+    lines = [pardon_line(ROW, 99.0), "re-run of #{ROW} crossed stall_count (1), which held in the first run\n"]
+    assert_equal "failure", judge(84, lines).first
+  end
+
+  def test_the_direction_comes_from_the_crossed_line
+    judge(nil, [pardon_line(ROW, 20.0, "stall_p95_ms")])
+    judge(nil, [pardon_line(ROW, 22.0, "stall_p95_ms")])
+    judge(nil, [pardon_line(ROW, 21.0, "stall_p95_ms")])
+    failing = "tap-latency lane: FAIL (1 of 10 gates crossed)"
+    within = "gate crossed: #{ROW} / stall_p95_ms: measured 21.0, gate is <= 16.0; not pardoned: crossed again in the re-run (22.0)\n"
+    beyond = "gate crossed: #{ROW} / stall_p95_ms: measured 21.0, gate is <= 16.0; not pardoned: crossed again in the re-run (23.0)\n"
+    assert_equal "success", judge(84, [within], verdict: failing, state: "failure").first
+    assert_equal "failure", judge(84, [beyond], verdict: failing, state: "failure").first
+  end
+
+  def test_taking_the_row_out_of_the_pardon_history_closes_the_investigation
+    open_on_main
+    path = File.join(@work, "state", "pardon_history.json")
+    File.write(path, JSON.generate(JSON.parse(File.read(path)).reject { |row, _| row == ROW }))
+    judge(84, [])
+    refute investigations.key?(ROW)
+    # Tracking starts again only when a third pardon in the new window reopens it.
+    assert_equal "success", judge(84, [pardon_line(ROW, 99.0)]).first
+    assert_equal "success", judge(84, [pardon_line(ROW, 99.0)]).first
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+  end
+
+  def test_an_unreadable_record_tracks_nothing_and_leaves_main_s_result
+    open_on_main
+    path = File.join(@work, "state", "investigations.json")
+    File.write(path, "{not json")
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+    assert_equal "success", judge(nil, []).first
+    assert_equal "{not json", File.read(path)
+  end
+
+  def test_a_stacked_or_oversized_pull_request_changes_every_row
+    paths = ["src/ui/views/accordion.cr"]
+    assert_equal paths, @poster.send(:paths_against_main, { pull_number: 88, base_ref: "main" }, paths)
+    assert_nil @poster.send(:paths_against_main, { pull_number: 88, base_ref: "native/autofill-neutral-content-type" }, paths)
+    assert_nil @poster.send(:paths_against_main, { pull_number: 88, base_ref: "main" }, Array.new(3000) { |index| "src/ui/f#{index}.cr" })
+    assert_nil @poster.send(:paths_against_main, { pull_number: 88, base_ref: "main" }, nil)
   end
 
   def test_a_cleared_note_ends_the_tracking
@@ -198,7 +262,9 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
 
       ## Finding 2026-12-02T11:35Z (merge lead): not cleared (no fix)
     NOTE
+    File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate(ROW => [{ "sha" => shas[2], "pull" => 63, "at" => "2026-12-02T11:32:00Z", "pardoned" => true }]))
     out, = capture_io { assert_equal 0, @poster.send(:backfill_investigation, ROW) }
+    assert_raises(CheckTapLatencyForOpenBranches::CheckRefused) { capture_io { @poster.send(:backfill_investigation, ROW) } }
     assert_includes out, shas[1]
     runs = investigations.fetch(ROW).fetch("runs")
     assert_equal shas, runs.map { |run| run["sha"] }
@@ -209,6 +275,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
   end
 
   def test_backfill_refuses_a_cleared_note
+    File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate(ROW => []))
     File.write(File.join(@work, "investigations", "#{ROW}.md"), "## 2026-12-01T19:40:35Z: #{ROW} refused a pardon at #{"f" * 40}\n\n## 2026-12-01T21:51Z: cleared (fixed)\n")
     assert_raises(CheckTapLatencyForOpenBranches::CheckRefused) { @poster.send(:backfill_investigation, ROW) }
   end
