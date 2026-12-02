@@ -520,4 +520,27 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
   def test_renamed_files_count_by_their_old_path_too
     assert_equal ["a.cr", "b.cr"], @poster.send(:paths_of, { "filename" => "a.cr", "previous_filename" => "b.cr" })
   end
+  # A pardon line the crossing parser cannot read ("pardoned: ROW / GATE: 99.0 once").
+  def unreadable_pardon_line(row)
+    "pardoned: #{row} / #{GATE}: 99.0 once\n"
+  end
+
+  def test_a_row_not_broken_on_main_whose_crossing_cannot_be_read_still_fails
+    judge(81, [pardon_line(ROW, 99.0)])
+    judge(84, [pardon_line(ROW, 99.0)])
+    assert_equal "failure", judge(86, [pardon_line(ROW, 99.0)]).first # opens on pull requests only
+    state, verdict, tracked = judge(90, [unreadable_pardon_line(ROW)])
+    assert_equal "failure", state
+    assert_empty tracked
+    assert_includes verdict, "#{ROW} pardoned in 4 of its last 4 runs"
+    assert_includes verdict, "not broken on main: #{ROW} (main itself pardoned at most 0 in 10 of its runs; 3 needed)"
+  end
+
+  def test_a_row_broken_on_main_whose_crossing_cannot_be_read_still_fails
+    open_on_main
+    state, verdict, tracked = judge(84, [unreadable_pardon_line(ROW)])
+    assert_equal "failure", state
+    assert_empty tracked
+    assert_includes verdict, "#{ROW} pardoned in 4 of its last 4 runs"
+  end
 end

@@ -1485,7 +1485,11 @@ class CheckTapLatencyForOpenBranches
         list_of_failing_rows.uniq.each do |row|
           next if changes_row?(row, list_of_changed_paths, lane_rules)
           judged = judge_row_broken_on_main(row, investigations[row], pull_number, output, lane_rules)
-          (judged[:worse].empty? ? list_of_tracked : list_of_worsened) << judged
+          # Tracked only when main itself broke the row (no :main_pardons) and
+          # no crossing is worse. A row not broken on main fails even when its
+          # crossing lines cannot be read.
+          tracked = !judged.key?(:main_pardons) && judged[:worse].empty?
+          (tracked ? list_of_tracked : list_of_worsened) << judged
         end
       else
         # Main's runs, pardoned or clean, are the investigation's evidence
