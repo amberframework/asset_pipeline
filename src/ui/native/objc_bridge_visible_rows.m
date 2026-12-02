@@ -77,6 +77,22 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (void)childFitChanged;
 @end
 
+// The row line class typesets its labels' new texts together, spread over
+// the cores, before the list asks each row about its size.
+@interface NSObject (APRowLineTypesetting)
++ (void)apTypesetNewTextsInRows:(NSArray<NSView *> *)rows;
+@end
+
+static Class ap_row_line_class(void) {
+    static Class rowLineClass = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class found = NSClassFromString(@"APSKRowLineView");
+        if ([found respondsToSelector:@selector(apTypesetNewTextsInRows:)]) rowLineClass = found;
+    });
+    return rowLineClass;
+}
+
 @interface APRowListView : NSView {
     NSMutableArray<NSView *> *_slots;
     // slot -> pinned row, and row -> slot (strong both ways while pinned).
@@ -445,6 +461,9 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     if (_rowLinesToMeasure.count == 0) return;
     NSArray<NSView *> *rows = [[_rowLinesToMeasure copy] autorelease];
     [_rowLinesToMeasure removeAllObjects];
+    // The labels' new texts are typeset at once (each row's check below
+    // reads their widths, and drawing reuses the same lines).
+    [ap_row_line_class() apTypesetNewTextsInRows:rows];
     for (NSView *row in rows) {
         NSView *slot = [_slotByRow objectForKey:row];
         if (!slot) continue;

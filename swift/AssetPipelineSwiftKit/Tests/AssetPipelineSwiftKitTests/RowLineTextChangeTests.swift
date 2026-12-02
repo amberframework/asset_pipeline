@@ -192,6 +192,44 @@ final class RowLineTextChangeTests: XCTestCase {
         XCTAssertEqual(label.accessibilityValue() as? String, first)
     }
 
+    /// The default flag is the KVO-kept cache, and the cache matches the
+    /// workspace (reads system state only; no window).
+    func testTheAssistiveAppFlagMatchesTheWorkspace() {
+        let workspace = NSWorkspace.shared
+        XCTAssertEqual(APSKAssistiveApps.shared.isListening,
+                       workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled)
+        XCTAssertEqual(APSKDrawnLabel.assistiveAppIsListening(), APSKAssistiveApps.shared.isListening)
+    }
+
+    /// Labels typeset together (spread over the cores) get the same lines a
+    /// label typesets alone, each once, and drawing reuses them.
+    func testLabelsTypesetTogetherMatchOneAtATime() {
+        let texts = (0..<8).map { "Row \($0) · item \($0 * 7 + 3)" }
+        let together = texts.map { text -> APSKDrawnLabel in
+            let label = APSKAppKitLabel.makeDrawn(overrides: LabelOverrides())
+            label.setText(text)
+            return label
+        }
+        XCTAssertTrue(together.allSatisfy(\.needsTypesetting))
+        APSKDrawnLabel.typesetTogether(together)
+        for (label, text) in zip(together, texts) {
+            XCTAssertFalse(label.needsTypesetting)
+            XCTAssertEqual(label.typesetCount, 1)
+            let alone = APSKAppKitLabel.makeDrawn(overrides: LabelOverrides())
+            alone.setText(text)
+            XCTAssertEqual(label.oneLineWidth, alone.oneLineWidth)
+            XCTAssertEqual(label.typesetCount, 1)
+        }
+        // Below the minimum the labels wait to be typeset when first asked.
+        let few = (0..<(APSKDrawnLabel.concurrentTypesettingMinimum - 1)).map { index -> APSKDrawnLabel in
+            let label = APSKAppKitLabel.makeDrawn(overrides: LabelOverrides())
+            label.setText("Row \(index)")
+            return label
+        }
+        APSKDrawnLabel.typesetTogether(few)
+        XCTAssertTrue(few.allSatisfy(\.needsTypesetting))
+    }
+
     func testSizesFollowTheTextSize() {
         mountRow(text: "Row 3 · item 21")
         let regularWidth = label.oneLineWidth

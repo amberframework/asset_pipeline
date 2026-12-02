@@ -158,14 +158,59 @@ public final class APSKDrawnLabel: NSView {
     /// The text on one line, typeset once per text.
     private var line: CTLine {
         if let cachedLine { return cachedLine }
-        typesetCount += 1
-        // Drawn in the context's fill color, the label color resolved for the
-        // appearance at draw time.
-        let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
-        let plain = NSAttributedString(string: text, attributes: [.font: font, fromContext: true])
-        let made = CTLineCreateWithAttributedString(plain)
-        cachedLine = made
+        let made = Self.typeset(text, with: lineAttributes)
+        adopt(made)
         return made
+    }
+
+    /// The attributes a line is typeset with, made once per label: the font,
+    /// drawn in the context's fill color (the label color resolved for the
+    /// appearance at draw time).
+    private lazy var lineAttributes: CFDictionary = {
+        let fromContext = kCTForegroundColorFromContextAttributeName as String
+        return [kCTFontAttributeName as String: font, fromContext: true] as NSDictionary as CFDictionary
+    }()
+
+    /// *text* typeset on one line. Pure CoreText, so any thread may call it.
+    private static func typeset(_ text: String, with attributes: CFDictionary) -> CTLine {
+        let attributed = CFAttributedStringCreate(nil, text as CFString, attributes)!
+        return CTLineCreateWithAttributedString(attributed)
+    }
+
+    private func adopt(_ line: CTLine) {
+        typesetCount += 1
+        cachedLine = line
+    }
+
+    /// Whether the label holds a text not typeset yet.
+    var needsTypesetting: Bool {
+        cachedLine == nil && !text.isEmpty
+    }
+
+    /// From this many labels on, `typesetTogether` spreads the work over
+    /// the cores; fewer are typeset on the main thread when first asked.
+    static let concurrentTypesettingMinimum = 4
+
+    /// Typesets *labels*' new texts at once, spread over the cores (a tap
+    /// that changes a count in 25 rows typesets 25 lines, about 1.2 ms on
+    /// one core of an M4). CoreText typesetting is thread-safe; each worker
+    /// reads only its own text and the label's attribute dictionary, made
+    /// on the main thread first, and writes only its own slot. The lines
+    /// are adopted on the main thread. Main thread only.
+    static func typesetTogether(_ labels: [APSKDrawnLabel]) {
+        let waiting = labels.filter(\.needsTypesetting)
+        guard waiting.count >= concurrentTypesettingMinimum else { return }
+        let inputs = waiting.map { (text: $0.text, attributes: $0.lineAttributes) }
+        var lines = [CTLine?](repeating: nil, count: inputs.count)
+        lines.withUnsafeMutableBufferPointer { slots in
+            guard let first = slots.baseAddress else { return }
+            DispatchQueue.concurrentPerform(iterations: inputs.count) { index in
+                (first + index).pointee = typeset(inputs[index].text, with: inputs[index].attributes)
+            }
+        }
+        for (label, line) in zip(waiting, lines) {
+            if let line { label.adopt(line) }
+        }
     }
 
     /// The width the text takes on one line, insets included.
@@ -246,9 +291,12 @@ final class APSKAssistiveApps {
     private(set) var isListening: Bool
     private var observations: [NSKeyValueObservation] = []
 
+    /// Registers first and takes the starting value from `.initial` (on the
+    /// main thread it arrives inside `observe`), so a change between a first
+    /// read and the registration cannot be missed.
     private init() {
+        isListening = false
         let workspace = NSWorkspace.shared
-        isListening = workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled
         let refresh: (NSWorkspace) -> Void = { [weak self] workspace in
             let listening = workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled
             if Thread.isMainThread {
@@ -258,8 +306,8 @@ final class APSKAssistiveApps {
             }
         }
         observations = [
-            workspace.observe(\.isVoiceOverEnabled) { workspace, _ in refresh(workspace) },
-            workspace.observe(\.isSwitchControlEnabled) { workspace, _ in refresh(workspace) },
+            workspace.observe(\.isVoiceOverEnabled, options: [.initial]) { workspace, _ in refresh(workspace) },
+            workspace.observe(\.isSwitchControlEnabled, options: [.initial]) { workspace, _ in refresh(workspace) },
         ]
     }
 }
@@ -398,6 +446,17 @@ public final class APSKRowLineView: NSView {
                 constraint.firstItem === child && constraint.secondItem == nil
                     && constraint.firstAttribute == .width && constraint.relation == .equal && constraint.isActive
             }
+    }
+
+    /// Typesets the new texts of every label in *rows* at once, before the
+    /// list asks each row whether its size may have changed (the list's
+    /// layout pass, APRowListView in the bridge).
+    @objc(apTypesetNewTextsInRows:) public static func typesetNewTexts(inRows rows: [NSView]) {
+        var labels: [APSKDrawnLabel] = []
+        for case let row as APSKRowLineView in rows {
+            labels.append(contentsOf: row.labelsWithNewText)
+        }
+        APSKDrawnLabel.typesetTogether(labels)
     }
 
     /// Whether the row is as wide as the list (it holds a spacer).
