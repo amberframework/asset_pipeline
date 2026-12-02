@@ -2388,8 +2388,11 @@
       # P2 Wave 3 Visit methods
       # -----------------------------------------------------------------
 
+      # `APSKAsyncImageView` is an `NSImageView` whose intrinsic size changes
+      # only when the image's size does, so a patch that swaps the image of a
+      # view the design sized touches only its contents.
       def visit(view : UI::AsyncImage)
-        ptr = alloc_init("NSImageView")
+        ptr = alloc_init("APSKAsyncImageView")
         apply_common_properties(ptr, view)
         unless view.url.empty?
           LibObjCBridge.objc_send_long(ptr, sel("setImageScaling:"), async_image_scaling(view.content_mode))

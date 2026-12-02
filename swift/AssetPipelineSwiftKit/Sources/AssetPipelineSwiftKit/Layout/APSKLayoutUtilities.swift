@@ -262,6 +262,32 @@ public final class APSKOverlayStackView: NSView {
         return self
     }
 }
+
+/// The image view a `UI::AsyncImage` mounts as on macOS. A new image of the
+/// same size touches only the view's contents: `NSImageView` invalidates its
+/// intrinsic size on every new image, which sends the window through a
+/// constraint pass even though the size it reports did not change (row 28
+/// swaps the image of 40 rows on each tap). The intrinsic size here is the
+/// image's size, so it is invalidated only when that size changes.
+@objc(APSKAsyncImageView)
+public final class APSKAsyncImageView: NSImageView {
+    /// True while a new image of the old image's size is being set.
+    private var keepsIntrinsicSize = false
+
+    public override var image: NSImage? {
+        get { super.image }
+        set {
+            keepsIntrinsicSize = newValue?.size == super.image?.size
+            defer { keepsIntrinsicSize = false }
+            super.image = newValue
+        }
+    }
+
+    public override func invalidateIntrinsicContentSize() {
+        guard !keepsIntrinsicSize else { return }
+        super.invalidateIntrinsicContentSize()
+    }
+}
 #endif
 
 #if canImport(UIKit)

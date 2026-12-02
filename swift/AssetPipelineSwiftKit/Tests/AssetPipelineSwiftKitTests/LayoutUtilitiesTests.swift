@@ -475,6 +475,31 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertEqual(imageView.image?.size.width, 2)
     }
 
+    #if canImport(AppKit) && !canImport(UIKit)
+    /// A new image of the same size changes only the view's contents: no
+    /// constraint pass for the window. A new size still reaches Auto
+    /// Layout, as `NSImageView` would report it.
+    func testAsyncImageViewKeepsItsIntrinsicSizeForAnImageOfTheSameSize() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let imageView = APSKAsyncImageView()
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(imageView)
+        imageView.image = NSImage(size: NSSize(width: 64, height: 36))
+        container.layoutSubtreeIfNeeded()
+        XCTAssertFalse(imageView.needsUpdateConstraints)
+
+        imageView.image = NSImage(size: NSSize(width: 64, height: 36))
+        XCTAssertFalse(imageView.needsUpdateConstraints, "a same-size image asked for a constraint pass")
+        XCTAssertEqual(imageView.intrinsicContentSize, NSSize(width: 64, height: 36))
+
+        imageView.image = NSImage(size: NSSize(width: 32, height: 18))
+        XCTAssertTrue(imageView.needsUpdateConstraints, "a new size never reached Auto Layout")
+        container.layoutSubtreeIfNeeded()
+        XCTAssertEqual(imageView.intrinsicContentSize, NSSize(width: 32, height: 18))
+        XCTAssertEqual(imageView.frame.size, NSSize(width: 32, height: 18))
+    }
+    #endif
+
     /// Results that land before the main queue gets to them are set in one
     /// main-queue block, in the order they landed: a tap that swaps every
     /// row's image sets them together, not one block per image.
@@ -531,7 +556,7 @@ final class LayoutUtilitiesTests: XCTestCase {
     #if canImport(UIKit)
     static func makeImageView() -> UIImageView { UIImageView() }
     #else
-    static func makeImageView() -> NSImageView { NSImageView() }
+    static func makeImageView() -> NSImageView { APSKAsyncImageView() }
     #endif
 
     static func temporaryFile(_ data: Data, extension pathExtension: String) throws -> URL {
