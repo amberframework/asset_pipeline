@@ -22,6 +22,11 @@ private final class RecordingListView: NSView {
     }
 }
 
+/// A workspace that reports VoiceOver as on (the assistive-app cache spec).
+private final class VoiceOverOnWorkspace: NSWorkspace {
+    @objc override dynamic var isVoiceOverEnabled: Bool { true }
+}
+
 final class RowLineTextChangeTests: XCTestCase {
     private var list: RecordingListView!
     private var row: APSKRowLineView!
@@ -104,7 +109,7 @@ final class RowLineTextChangeTests: XCTestCase {
         mountRow(text: first)
         let before = label.typesetCount
         label.setText(second)
-        // Setting text typesets nothing (the patch stays short).
+        // Setting text adopts no line on the main thread (the patch stays short).
         XCTAssertEqual(label.typesetCount, before)
         XCTAssertFalse(row.apRowSizeMayHaveChanged())
         XCTAssertEqual(label.typesetCount, before + 1)
@@ -205,6 +210,9 @@ final class RowLineTextChangeTests: XCTestCase {
     /// The default flag is the KVO-kept cache, and the cache matches the
     /// workspace (reads system state only; no window).
     func testTheAssistiveAppFlagMatchesTheWorkspace() {
+        // The cache starts from the workspace it observes (KVO .initial):
+        // a workspace that reports VoiceOver on is listening at once.
+        XCTAssertTrue(APSKAssistiveApps(observing: VoiceOverOnWorkspace()).isListening)
         let workspace = NSWorkspace.shared
         XCTAssertEqual(APSKAssistiveApps.shared.isListening,
                        workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled)
@@ -243,7 +251,7 @@ final class RowLineTextChangeTests: XCTestCase {
     /// A text set in a list row starts typesetting off the main thread; the
     /// row's check adopts that line (typeset once, the same width as a line
     /// typeset on the main thread).
-    func testRowLabelTypesetsItsNewTextOffTheMainThread() {
+    func testRowLabelTypesetsItsNewTextOffTheMainThread() throws {
         mountRow(text: "Row 3 · item 21")
         let before = label.typesetCount
         label.setText("Row 3 · item 2")
@@ -251,7 +259,9 @@ final class RowLineTextChangeTests: XCTestCase {
         let deadline = Date().addingTimeInterval(2)
         while label.needsTypesetting && Date() < deadline { usleep(1_000) }
         XCTAssertFalse(label.needsTypesetting, "the background line finished")
+        let finished = try XCTUnwrap(label.finishedLineInProgress)
         XCTAssertFalse(row.apRowSizeMayHaveChanged())
+        XCTAssertTrue(label.adoptedLine === finished, "the check adopts the background line")
         XCTAssertEqual(label.typesetCount, before + 1)
         let alone = APSKAppKitLabel.makeDrawn(overrides: LabelOverrides())
         alone.setText("Row 3 · item 2")
