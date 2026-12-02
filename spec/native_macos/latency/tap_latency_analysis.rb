@@ -62,7 +62,7 @@ class TapLatencyAnalysis
   MOUSE_DOWN_QUEUED = 47
 
   # A frame-held click (README "Frame-held clicks"): macOS's update cycle
-  # held a click already in AppKit's queue until the next frame. All four
+  # held a click already in AppKit's queue until the next frame. All
   # must hold, with each limit set from the measured distributions:
   # - in AppKit's queue at most FRAME_HELD_QUEUED_MS after the post
   #   (measured: p99 0.21 ms over 6,900 clicks, held clicks at most 0.31);
@@ -76,13 +76,21 @@ class TapLatencyAnalysis
   #   frame, at most FRAME_HELD_UPDATE_MS after the frame's vsync and before
   #   the post (held clicks: 0.001 to 2.3 ms; the next values, 4.6 ms and
   #   later, came only with a busy main thread);
+  #   That pass is AppKit's, not the app's: it runs at most
+  #   FRAME_HELD_UPDATE_PASS_MS (held clicks: p95 0.22 ms, at most 2.0 ms),
+  #   and no render, build, action or collection of the app overlaps the
+  #   stretch from its start to the dispatch (none did in 82 held clicks), so
+  #   app work that makes AppKit hold the click keeps the whole wait;
   # - AppKit dispatched it at most FRAME_HELD_DISPATCH_MS after the first
-  #   vsync after the queueing (held clicks: 0.53 to 0.98 ms).
+  #   vsync after the queueing (held clicks: 0.53 to 0.98 ms), and that
+  #   vsync is the frame's next one: no more than 1.5 refresh intervals after
+  #   the frame's vsync, so a missed tick or a pause is never a frame hold.
   # The press gates then measure the click less the hold (Seth's pick C,
   # 2026-12-02): every millisecond outside AppKit's queue still counts.
   FRAME_HELD_QUEUED_MS = 1.0
   FRAME_HELD_BUSY_MS = 1.0
   FRAME_HELD_UPDATE_MS = 3.0
+  FRAME_HELD_UPDATE_PASS_MS = 3.0
   FRAME_HELD_DISPATCH_MS = 1.5
   # The measures timed from the click post: for a frame-held click the press
   # gates take them less the hold.
@@ -247,6 +255,14 @@ class TapLatencyAnalysis
                           .sum { |start, finish| [[finish, to].min - [start, from].max, 0].max }
   end
 
+  # Whether any render, build, action or collection of the app overlaps
+  # [from, to].
+  def app_work_overlaps?(from, to)
+    [renders, spans(BUILD_START, BUILD_END), actions, works, collections].any? do |list|
+      list.any? { |start, finish| start < to && finish > from }
+    end
+  end
+
   # A frame-held click's hold in AppKit's queue (dispatch less queueing), in
   # ns; nil when the click does not meet every condition of the rule above
   # FRAME_HELD_QUEUED_MS.
@@ -256,8 +272,13 @@ class TapLatencyAnalysis
     after_vsync = dispatched - next_vsync
     return nil unless after_vsync >= 0 && after_vsync <= FRAME_HELD_DISPATCH_MS * 1e6
     frame_vsync = last_at_or_before(VSYNC, posted) or return nil
+    interval = FrameGate.refresh_interval_ns(times(VSYNC)) or return nil
+    return nil if next_vsync - frame_vsync > 1.5 * interval
     update = first_after(ITER_START, frame_vsync)
     return nil unless update && update < posted && update - frame_vsync <= FRAME_HELD_UPDATE_MS * 1e6
+    update_end = first_after(ITER_END, update)
+    return nil unless update_end && update_end - update <= FRAME_HELD_UPDATE_PASS_MS * 1e6
+    return nil if app_work_overlaps?(update, dispatched)
     dispatch_pass = last_at_or_before(ITER_START, dispatched)
     return nil unless dispatch_pass && dispatch_pass >= next_vsync
     return nil if main_busy_ns(queued, next_vsync) > FRAME_HELD_BUSY_MS * 1e6

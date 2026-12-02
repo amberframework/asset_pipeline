@@ -585,15 +585,16 @@ class FrameHeldClickTest < Minitest::Test
   #   34.6 pressed look (17.6 ms after the post, 2 ms after dispatch).
   # Keyword arguments move one piece to make each case the rule leaves out.
   def held_rows(post_ms: 17.0, queued_ms: nil, block_pass_end_ms: nil, update_pass: [16.05, 16.2], dispatch_pass_ms: 32.5,
-                dispatch_ms: 32.6, pixels_after_dispatch_ms: 2.0, queued_marks: true)
+                dispatch_ms: 32.6, pixels_after_dispatch_ms: 2.0, queued_marks: true, drop_ticks: [], extra_rows: [])
     queued_ms ||= post_ms + 0.1
     block_pass_end_ms ||= post_ms + 0.15
     rows = []
     3.times do |index|
       base = 1_000 * MS + index * 300 * MS
-      (0..18).each { |tick| rows << [ANALYSIS::VSYNC, base + tick * 16 * MS, 0] }
+      (0..18).each { |tick| rows << [ANALYSIS::VSYNC, base + tick * 16 * MS, 0] unless index == 1 && drop_ticks.include?(tick) }
       at = ->(ms) { base + (ms * MS).round }
       if index == 1
+        extra_rows.each { |kind, ms| rows << [kind, at.(ms), 0] }
         rows << [ANALYSIS::ITER_START, at.(update_pass[0]), 0] << [ANALYSIS::ITER_END, at.(update_pass[1]), 0] if update_pass
         rows << [ANALYSIS::MOUSE_DOWN_POSTED, at.(post_ms), 0]
         rows << [ANALYSIS::ITER_START, at.(post_ms + 0.03), 0] << [ANALYSIS::ITER_END, at.(block_pass_end_ms), 0]
@@ -687,6 +688,44 @@ class FrameHeldClickTest < Minitest::Test
     # Posted at 20.5; the only earlier pass started 3.5 ms after the frame's
     # tick, past the 3 ms limit (held clicks measured 0.001 to 2.3 ms).
     assert_not_frame_held(held_rows(post_ms: 20.5, update_pass: [19.5, 19.6], pixels_after_dispatch_ms: 4.0), 16.1)
+  end
+
+  def test_app_work_in_the_update_pass_is_not_frame_held
+    # The pass before the post rendered (the app's own change): AppKit held
+    # the click behind the app's work, so the app keeps the whole wait.
+    assert_not_frame_held(held_rows(extra_rows: [[ANALYSIS::RENDER_START, 16.06], [ANALYSIS::RENDER_END, 16.15]]))
+  end
+
+  def test_a_long_update_pass_is_not_frame_held
+    # The pass before the post ran 3.5 ms (AppKit's own: at most 2 ms), past
+    # the 3 ms limit; posted at 20.5 so the click lands after it.
+    assert_not_frame_held(held_rows(post_ms: 20.5, update_pass: [16.05, 19.55], pixels_after_dispatch_ms: 4.0), 16.1)
+  end
+
+  def test_a_hold_over_a_missed_tick_is_not_frame_held
+    # No tick at 32: the next one is two refresh intervals after the frame's,
+    # so the wait is not one frame hold.
+    assert_not_frame_held(held_rows(drop_ticks: [2], dispatch_pass_ms: 48.5, dispatch_ms: 48.6), 33.6)
+  end
+
+  # A click at each limit is frame-held: queued 1 ms after the post, 1 ms of
+  # main-thread passes before the vsync, the update pass 3 ms after the
+  # frame's tick, dispatch 1.5 ms after the next tick.
+  def test_a_click_at_each_limit_is_frame_held
+    cases = { "queued" => held_rows(queued_ms: 18.0, block_pass_end_ms: 18.05),
+              "busy" => held_rows(block_pass_end_ms: 18.1),
+              "update" => held_rows(post_ms: 19.5, update_pass: [19.0, 19.1]),
+              "dispatch" => held_rows(dispatch_pass_ms: 33.4, dispatch_ms: 33.5) }
+    cases.each { |name, rows| assert_equal 1, analyze(rows)["frame_held_taps"], name }
+  end
+
+  # 0.2 ms past each limit, the click keeps its whole wait.
+  def test_a_click_just_past_each_limit_is_not_frame_held
+    cases = { "queued" => held_rows(queued_ms: 18.2, block_pass_end_ms: 18.25),
+              "busy" => held_rows(block_pass_end_ms: 18.3),
+              "update" => held_rows(post_ms: 19.5, update_pass: [19.2, 19.3]),
+              "dispatch" => held_rows(dispatch_pass_ms: 33.6, dispatch_ms: 33.7) }
+    cases.each { |name, rows| assert_equal 0, analyze(rows)["frame_held_taps"], name }
   end
 
   def test_a_probe_without_the_queueing_mark_classifies_no_click
