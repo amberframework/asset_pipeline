@@ -454,6 +454,45 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     File.chmod(0o600, path) if path && File.exist?(path)
   end
 
+  # Three refusal headings a day apart, each listing one pardon of main:
+  # main's runs between the listings are unknown, so they are not joined.
+  def test_backfill_keeps_separate_listings_apart
+    shas = Array.new(4) { next_sha }
+    note = shas.first(3).each_with_index.map do |sha, index|
+      File.write(File.join(@work, "logs", "#{sha}.lane.log"), output([pardon_line(ROW, 97.0)]))
+      "## 2026-11-2#{index}T10:00:00Z: #{ROW} refused a pardon at #{sha}\n\n- 2026-11-2#{index}T09:00:00Z #{sha} (pull nil): pardoned\n" \
+        "- 2026-11-2#{index}T09:30:00Z #{"e" * 39}#{index} (pull nil): clean\n\n"
+    end.join
+    File.write(File.join(@work, "investigations", "#{ROW}.md"), note)
+    File.write(File.join(@work, "state", "pardon_history.json"),
+               JSON.generate(ROW => [{ "sha" => shas[3], "pull" => 84, "at" => "2026-11-30T10:00:00Z", "pardoned" => true }]))
+    capture_io { @poster.send(:backfill_investigation, ROW) }
+    runs = investigations.fetch(ROW).fetch("runs")
+    assert_equal [1, 1, 2, 2, 3, 3], runs.reject { |run| run["segment"].nil? }.map { |run| run["segment"] }.sort
+    assert_equal 3, runs.count { |run| run["pull"].nil? && run["pardoned"] == false }, "main's clean runs are kept"
+    assert_equal 1, @poster.send(:most_main_pardons_in_a_window, investigations.fetch(ROW))
+    crossed = "gate crossed: #{ROW} / #{GATE}: measured 97.0, gate is >= 100.0; not pardoned: crossed again in the re-run (97.0)\n"
+    assert_equal "failure", judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
+  end
+
+  def test_backfill_joins_listings_that_share_a_run
+    a, b, c = Array.new(3) { next_sha }
+    listing = ->(heading_sha, list) { "## 2026-11-20T10:00:00Z: #{ROW} refused a pardon at #{heading_sha}\n\n" + list.map { |sha, outcome| "- 2026-11-20T0#{[a, b, c].index(sha)}:00:00Z #{sha} (pull nil): #{outcome}\n" }.join + "\n" }
+    File.write(File.join(@work, "investigations", "#{ROW}.md"), listing.call(b, [[a, "pardoned"], [b, "pardoned"]]) + listing.call(c, [[b, "pardoned"], [c, "pardoned"]]))
+    File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate(ROW => [{ "sha" => c, "pull" => nil, "at" => "2026-11-20T02:00:00Z", "pardoned" => true }]))
+    capture_io { @poster.send(:backfill_investigation, ROW) }
+    assert_equal [nil, nil, nil], investigations.fetch(ROW).fetch("runs").map { |run| run["segment"] }
+    assert_equal 3, @poster.send(:most_main_pardons_in_a_window, investigations.fetch(ROW))
+  end
+
+  def test_a_record_of_the_wrong_shape_tracks_nothing_and_leaves_main_s_result
+    open_on_main
+    path = File.join(@work, "state", "investigations.json")
+    File.write(path, JSON.generate(ROW => "not a record"))
+    assert_equal "success", judge(nil, []).first
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+  end
+
   def test_renamed_files_count_by_their_old_path_too
     assert_equal ["a.cr", "b.cr"], @poster.send(:paths_of, { "filename" => "a.cr", "previous_filename" => "b.cr" })
   end

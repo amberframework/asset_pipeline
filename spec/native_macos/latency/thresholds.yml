@@ -275,10 +275,9 @@ rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
-    # The files this row's screen mounts: its buttons, switches and labels
-    # (CI poster: a pull request that touches none of them, nor the lane,
-    # cannot fail on this row while it is broken on main).
-    # press_120 takes this list too.
+    # The files this row's screen mounts: its buttons, switches and labels.
+    # The CI poster uses them only while the row is broken on main; press_120
+    # takes this list too.
     sources: [src/ui/views/button.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift,
               swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift,
               swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift,
@@ -484,8 +483,8 @@ effect_rows:
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToast.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overlays/APSKOverlayRules.swift
 
-# The probe screen's own controls (its buttons, switches and labels), which
-# every row mounts and every row's press gates time: a pull request that
+# The probe screen's own views (its buttons, switches, labels, stacks and
+# scroll view), which every row mounts and every row's press gates time: a pull request that
 # touches one of them changes every row (CI poster, rows broken on main).
 probe_screen_sources:
   - src/ui/views/button.cr
@@ -501,3 +500,6 @@ probe_screen_sources:
   - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift
   - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift
   - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift
+  - src/ui/views/vstack.cr
+  - src/ui/views/hstack.cr
+  - src/ui/views/scroll_view.cr

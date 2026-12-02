@@ -497,7 +497,9 @@ lane gives such a gate one re-run of its row before it fails:
     `thresholds.yml` (under `rows:`, or under `effect_rows:` for an effect
     row; a `_120` row without its own list takes its base row's), one of
     `probe_screen_sources:` (the probe screen's own controls), or the lane
-    and probe code, which changes every row. A row without `sources:`,
+    and probe code, which changes every row. The shared AppKit renderer
+    and bridge are in no row's list: a change there is caught when it makes
+    a row worse, not as a change to the row. A row without `sources:`,
     a pull request based on another branch than main, and a diff GitHub
     cannot list in full change every row.
   - It makes the row worse when a gate the row crossed measures beyond the

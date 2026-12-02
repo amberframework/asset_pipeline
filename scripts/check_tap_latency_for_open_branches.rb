@@ -132,9 +132,11 @@
 # every miss. Every limit and baseline stays the same.
 #
 # The investigations' state is WORK/state/investigations.json: per row, the
-# byte offset in its note where the open investigation starts, and the gate
-# values of its pardoned runs (from the lane logs when it opens, then from
-# main's runs while it is open). An investigation is open while it has an
+# byte offset in its note where the open investigation starts, and its runs:
+# every pardoned run of the opening window with its gate values (from the
+# lane logs), and every run of main, pardoned or clean, from then on. A
+# backfilled record keeps note listings that do not join the live window in
+# segments of their own. An investigation is open while it has an
 # entry there, its note has no "cleared" heading after that offset, and the
 # row is still in the pardon history, so either clearing step ends it. An
 # unreadable record tracks no row and is left for a person to fix.
@@ -1712,7 +1714,7 @@ class CheckTapLatencyForOpenBranches
                        rescue JSON::ParserError, SystemCallError
                          nil
                        end
-      unless investigations.is_a?(Hash)
+      unless investigations.is_a?(Hash) && investigations.values.all? { |entry| entry.is_a?(Hash) && entry.fetch("runs", []).is_a?(Array) && entry["runs"].to_a.all? { |run| run.is_a?(Hash) } }
         # Unreadable: no row counts as broken on main (every row fails as it
         # did before), and the file is left for a person to fix.
         log("#{investigations_path} is unreadable; no row is tracked as broken on main until it is fixed")
@@ -1784,11 +1786,16 @@ class CheckTapLatencyForOpenBranches
   end
 
   # The most pardons main itself had in any PARDON_WINDOW_RUNS of its own
-  # consecutive runs in the record.
+  # consecutive runs in the record. Runs are consecutive only within one
+  # segment: the poster records every run of main from the opening window
+  # on (segment nil), and a backfill keeps each stretch of an older note
+  # listing that does not join the live one apart, since main's runs
+  # between two listings are unknown.
   def most_main_pardons_in_a_window(investigation)
-    flags = list_of_main_runs(investigation).map { |run| run["pardoned"] != false }
-    return 0 if flags.empty?
-    (0..[flags.size - PARDON_WINDOW_RUNS, 0].max).map { |start| flags[start, PARDON_WINDOW_RUNS].count(true) }.max
+    list_of_main_runs(investigation).group_by { |run| run["segment"] }.values.map do |runs|
+      flags = runs.map { |run| run["pardoned"] != false }
+      (0..[flags.size - PARDON_WINDOW_RUNS, 0].max).map { |start| flags[start, PARDON_WINDOW_RUNS].count(true) }.max
+    end.max || 0
   end
 
   # Main itself broke the row: PARDON_LIMIT pardons within PARDON_WINDOW_RUNS
@@ -1867,18 +1874,48 @@ class CheckTapLatencyForOpenBranches
       end
       section = text.byteslice(offset..-1).to_s.force_encoding("UTF-8").scrub("")
       raise CheckRefused, "#{path} has no refused pardon after its last cleared heading" unless section.match?(/^## .* refused a pardon at \h{40}$/)
-      listed = section.scan(/^- (\S+) (\h{40}) \(pull (\d+|nil)\): (pardoned|clean)$/).map do |at, sha, pull, outcome|
-        { "sha" => sha, "pull" => pull == "nil" ? nil : pull.to_i, "at" => at, "pardoned" => outcome == "pardoned" }
+      # Each refused-pardon heading lists the row's window at that moment: one
+      # stretch of consecutive runs. The pardon history is the live stretch.
+      list_of_listings = section.split(/^## .* refused a pardon at \h{40}$/).drop(1).map do |block|
+        block.scan(/^- (\S+) (\h{40}) \(pull (\d+|nil)\): (pardoned|clean)$/).map do |at, sha, pull, outcome|
+          { "sha" => sha, "pull" => pull == "nil" ? nil : pull.to_i, "at" => at, "pardoned" => outcome == "pardoned" }
+        end
       end
-      recent = read_pardon_history.fetch(row, []).map do |entry|
+      live = read_pardon_history.fetch(row, []).map do |entry|
         { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "pardoned" => entry["pardoned"] ? true : false }
       end
-      runs = (listed + recent).select { |run| run["pardoned"] || run["pull"].nil? }.uniq { |run| run["sha"] }.sort_by { |run| run["at"].to_s }
-      runs = runs.map { |run| run.merge("values" => run["pardoned"] ? run_values(row, run["sha"], nil, "") : {}) }
+      runs = stretches_of(list_of_listings, live).flat_map do |segment, stretch|
+        stretch.select { |run| run["pardoned"] || run["pull"].nil? }.map do |run|
+          run.merge("segment" => segment, "values" => run["pardoned"] ? run_values(row, run["sha"], nil, "") : {})
+        end
+      end
       investigations[row] = { "note_offset" => offset, "opened_at" => Time.now.utc.iso8601, "opened_sha" => nil, "runs" => runs, "backfilled" => true }
       puts JSON.pretty_generate(row => runs)
     end
     0
+  end
+
+  # Joins listings that share a run into one stretch, and returns each
+  # stretch with its segment: nil for the one joined to the live listing,
+  # 1, 2, ... for the others. Each stretch is deduplicated and oldest first.
+  def stretches_of(list_of_listings, live)
+    list_of_groups = []
+    ([live] + list_of_listings).each_with_index do |listing, index|
+      shas = listing.map { |run| run["sha"] }
+      joined = list_of_groups.select { |group| !(group[:shas] & shas).empty? }
+      merged = { live: index.zero? || joined.any? { |group| group[:live] }, shas: shas, runs: listing.dup }
+      joined.each do |group|
+        merged[:shas] |= group[:shas]
+        merged[:runs] += group[:runs]
+        list_of_groups.delete(group)
+      end
+      list_of_groups << merged
+    end
+    count = 0
+    list_of_groups.map do |group|
+      segment = group[:live] ? nil : (count += 1)
+      [segment, group[:runs].uniq { |run| run["sha"] }.sort_by { |run| run["at"].to_s }]
+    end
   end
 
   def comment_tables(pull_number, sha, verdict, tables, gate_files, list_of_tracked = [])
