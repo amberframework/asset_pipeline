@@ -230,6 +230,25 @@ final class RowLineTextChangeTests: XCTestCase {
         XCTAssertTrue(few.allSatisfy(\.needsTypesetting))
     }
 
+    /// A text set in a list row starts typesetting off the main thread; the
+    /// row's check adopts that line (typeset once, the same width as a line
+    /// typeset on the main thread).
+    func testRowLabelTypesetsItsNewTextOffTheMainThread() {
+        mountRow(text: "Row 3 · item 21")
+        let before = label.typesetCount
+        label.setText("Row 3 · item 2")
+        XCTAssertTrue(label.hasALineInProgress)
+        let deadline = Date().addingTimeInterval(2)
+        while label.needsTypesetting && Date() < deadline { usleep(1_000) }
+        XCTAssertFalse(label.needsTypesetting, "the background line finished")
+        XCTAssertFalse(row.apRowSizeMayHaveChanged())
+        XCTAssertEqual(label.typesetCount, before + 1)
+        let alone = APSKAppKitLabel.makeDrawn(overrides: LabelOverrides())
+        alone.setText("Row 3 · item 2")
+        XCTAssertEqual(label.oneLineWidth, alone.oneLineWidth)
+        XCTAssertFalse(alone.hasALineInProgress, "a label outside a row typesets when asked")
+    }
+
     func testSizesFollowTheTextSize() {
         mountRow(text: "Row 3 · item 21")
         let regularWidth = label.oneLineWidth

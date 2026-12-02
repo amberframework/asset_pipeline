@@ -36,6 +36,10 @@ public final class APSKDrawnLabel: NSView {
 
     /// The text typeset on one line, made once per text.
     private var cachedLine: CTLine?
+    /// The line being typeset off the main thread for the current text
+    /// (a text set in a list row line), adopted when the line is first
+    /// asked for if it is ready.
+    private var lineInProgress: APSKLineInProgress?
     private var cachedOneLineWidth: CGFloat?
     /// The height measured for a width, cached per text.
     private var cachedHeight: (width: CGFloat, height: CGFloat)?
@@ -89,6 +93,7 @@ public final class APSKDrawnLabel: NSView {
         let row = superview as? APSKRowLineView
         if let row, !row.spansList {
             replaceText(with: newText)
+            startTypesetting()
             row.labelTextChanged(self)
             return
         }
@@ -115,6 +120,7 @@ public final class APSKDrawnLabel: NSView {
     private func replaceText(with newText: String) {
         text = newText
         cachedLine = nil
+        lineInProgress = nil
         cachedOneLineWidth = nil
         cachedHeight = nil
         needsDisplay = true
@@ -158,10 +164,30 @@ public final class APSKDrawnLabel: NSView {
     /// The text on one line, typeset once per text.
     private var line: CTLine {
         if let cachedLine { return cachedLine }
+        if let ready = lineInProgress?.finishedLine {
+            adopt(ready)
+            return ready
+        }
         let made = Self.typeset(text, with: lineAttributes)
         adopt(made)
         return made
     }
+
+    /// Typesets the current text on a background queue while the rest of
+    /// the patch runs: a tap that changes 25 row labels has their lines
+    /// ready by the list's layout pass instead of typesetting them there
+    /// (about 1 ms of the main thread on the minis). A line not ready by
+    /// then is typeset on the main thread as before. Main thread only.
+    private func startTypesetting() {
+        guard !text.isEmpty else { return }
+        let inProgress = APSKLineInProgress(text: text, attributes: lineAttributes)
+        lineInProgress = inProgress
+        Self.typesettingQueue.async { inProgress.finish(with: Self.typeset(inProgress.text, with: inProgress.attributes)) }
+    }
+
+    /// Where row labels' new texts are typeset off the main thread.
+    private static let typesettingQueue = DispatchQueue(
+        label: "asset_pipeline.drawn-label-typesetting", qos: .userInteractive, attributes: .concurrent)
 
     /// The attributes a line is typeset with, made once per label: the font,
     /// drawn in the context's fill color (the label color resolved for the
@@ -182,9 +208,10 @@ public final class APSKDrawnLabel: NSView {
         cachedLine = line
     }
 
-    /// Whether the label holds a text not typeset yet.
+    /// Whether the label holds a text not typeset yet (a line finished off
+    /// the main thread counts as typeset).
     var needsTypesetting: Bool {
-        cachedLine == nil && !text.isEmpty
+        cachedLine == nil && !text.isEmpty && lineInProgress?.finishedLine == nil
     }
 
     /// From this many labels on, `typesetTogether` spreads the work over
@@ -211,6 +238,12 @@ public final class APSKDrawnLabel: NSView {
         for (label, line) in zip(waiting, lines) {
             if let line { label.adopt(line) }
         }
+    }
+
+    /// Whether a line for the current text was started off the main
+    /// thread (specs).
+    var hasALineInProgress: Bool {
+        lineInProgress != nil
     }
 
     /// The width the text takes on one line, insets included.
@@ -282,6 +315,34 @@ public final class APSKDrawnLabel: NSView {
     public override func isAccessibilityElement() -> Bool { true }
     public override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
     public override func accessibilityValue() -> Any? { text }
+}
+
+/// One text being typeset on a background queue for a drawn label. The
+/// worker writes the line once; the main thread reads it. Both go through
+/// the lock, and nothing else in it changes after `init`.
+final class APSKLineInProgress: @unchecked Sendable {
+    let text: String
+    let attributes: CFDictionary
+    private let lock = NSLock()
+    private var line: CTLine?
+
+    init(text: String, attributes: CFDictionary) {
+        self.text = text
+        self.attributes = attributes
+    }
+
+    func finish(with made: CTLine) {
+        lock.lock()
+        line = made
+        lock.unlock()
+    }
+
+    /// The line, once the worker finished it.
+    var finishedLine: CTLine? {
+        lock.lock()
+        defer { lock.unlock() }
+        return line
+    }
 }
 
 /// Whether VoiceOver or Switch Control is on, kept current by key-value
