@@ -616,7 +616,7 @@ require "../../src/ui"
       VisibleRowsSpec.frame(label.handle.ptr!).should eq(label_before)
     end
 
-    it "measures rows whose labels a patch widened in the list's layout pass, not in the patch" do
+    it "measures rows whose labels a patch widened once, at the end of the patch, and places their children in layout" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       list_pointer = VisibleRowsSpec.row_stack(mounted).handle.ptr!
@@ -625,10 +625,10 @@ require "../../src/ui"
       row_before = VisibleRowsSpec.frame(row.handle.ptr!)
 
       # "tap 0" -> "tap 10": every changed label is a digit wider. The
-      # patch only records the texts; the rows wait for the layout pass.
+      # patch measures and places the rows; their children wait for layout.
       mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 10))
 
-      VisibleRowsSpec.frame(row.handle.ptr!).should eq(row_before)
+      VisibleRowsSpec.frame(row.handle.ptr!)[2].should be > row_before[2]
       VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should_not eq(0)
       # The list, the scroll view's document view, is not marked.
       VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
