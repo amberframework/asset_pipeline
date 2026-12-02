@@ -298,7 +298,7 @@ held this way). A person's click in the same frame waits the same.
 Seth's ruling (2026-12-02, pick C): every click stays measured; the hold is
 reported apart and fails nothing; any delay the app adds on top of it still
 fails. The helper marks each mouse-down when its `postEvent` returns (kind
-42, in AppKit's queue). A click is frame-held when all four hold, each
+47, in AppKit's queue). A click is frame-held when all four hold, each
 limit set from the measured distributions (6,900 instrumented clicks on both
 minis, and 12 lane runs per mini):
 
@@ -320,7 +320,7 @@ counts `frame_held_taps`, gives `frame_hold_ms` (p50 / p95 / max) and lists
 the measurements table (per row: the count, the holds, and each click's hold
 and pressed look after dispatch). A click held twice, dispatched off a
 vsync, or waiting on a busy main thread is not frame-held and keeps its
-whole wait. A probe built before kind 42 classifies no click.
+whole wait. A probe built before kind 47 classifies no click.
 
 ## The revert after a failed action
 

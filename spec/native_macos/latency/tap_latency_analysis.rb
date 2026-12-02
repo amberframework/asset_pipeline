@@ -59,7 +59,7 @@ class TapLatencyAnalysis
   REVERT_LATE_READ = 41
   # A mouse-down is in AppKit's event queue: the helper's main-queue block
   # returned from postEvent (mouse-downs only).
-  MOUSE_DOWN_QUEUED = 42
+  MOUSE_DOWN_QUEUED = 47
 
   # A frame-held click (README "Frame-held clicks"): macOS's update cycle
   # held a click already in AppKit's queue until the next frame. All four

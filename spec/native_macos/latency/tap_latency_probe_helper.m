@@ -67,7 +67,7 @@ enum {
   // 20..39 reserved for Crystal marks
   K_SETTLE = 40,       // v = the settle wait in microseconds; negative (-wait - 1) when it hit SETTLE_CAP_MS
   K_REVERT_LATE_READ = 41, // v = how long after this tap's work end the knob's place was read, microseconds
-  K_MD_QUEUED = 42,    // a mouse-down is in AppKit's event queue (its postEvent returned)
+  K_MD_QUEUED = 47,    // a mouse-down is in AppKit's event queue (its postEvent returned)
 };
 
 #define CAP (1 << 20)
