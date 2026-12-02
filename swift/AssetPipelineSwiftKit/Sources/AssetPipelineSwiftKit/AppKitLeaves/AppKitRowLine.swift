@@ -120,8 +120,8 @@ public final class APSKDrawnLabel: NSView {
         needsDisplay = true
         // VoiceOver hears the new value, as it does for an NSTextField
         // label. Only while an assistive app listens: a tap changes 25
-        // labels, and 25 posts cost about 0.3 ms of the patch. A label not
-        // yet in a window has no one to tell.
+        // labels, and 25 posts cost about 0.3 ms of the patch (m4-mini-02,
+        // rerender row). A label not yet in a window has no one to tell.
         if window != nil, Self.assistiveAppIsListening() {
             valueChangePostCount += 1
             NSAccessibility.post(element: self, notification: .valueChanged)
@@ -133,10 +133,10 @@ public final class APSKDrawnLabel: NSView {
 
     /// Whether VoiceOver or Switch Control is on (they read label values
     /// as they change; other clients ask for the value when they need it).
-    /// Specs replace it.
-    static var assistiveAppIsListening: () -> Bool = {
-        NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled
-    }
+    /// Read from a flag key-value observation keeps current, not from
+    /// NSWorkspace on every label (25 reads a tap cost about 0.6 ms of the
+    /// patch on m4-mini-02). Specs replace it.
+    static var assistiveAppIsListening: () -> Bool = { APSKAssistiveApps.shared.isListening }
 
     private var attributes: [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
@@ -237,6 +237,31 @@ public final class APSKDrawnLabel: NSView {
     public override func isAccessibilityElement() -> Bool { true }
     public override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
     public override func accessibilityValue() -> Any? { text }
+}
+
+/// Whether VoiceOver or Switch Control is on, kept current by key-value
+/// observation of NSWorkspace (main thread only, like the labels that read it).
+final class APSKAssistiveApps {
+    static let shared = APSKAssistiveApps()
+    private(set) var isListening: Bool
+    private var observations: [NSKeyValueObservation] = []
+
+    private init() {
+        let workspace = NSWorkspace.shared
+        isListening = workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled
+        let refresh: (NSWorkspace) -> Void = { [weak self] workspace in
+            let listening = workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled
+            if Thread.isMainThread {
+                self?.isListening = listening
+            } else {
+                DispatchQueue.main.async { self?.isListening = listening }
+            }
+        }
+        observations = [
+            workspace.observe(\.isVoiceOverEnabled) { workspace, _ in refresh(workspace) },
+            workspace.observe(\.isSwitchControlEnabled) { workspace, _ in refresh(workspace) },
+        ]
+    }
 }
 
 /// The drawn label's reactive state: `apsk_label_set_text` sets its text.
