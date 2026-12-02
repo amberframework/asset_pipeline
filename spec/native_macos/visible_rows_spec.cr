@@ -574,6 +574,33 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
     end
 
+    it "lays out a list row holding a view whose design fixes its size as a row line, at that size" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      tile = UI::ZStack.new
+      tile.minimum_width = 32.0
+      tile.maximum_width = 32.0
+      tile.minimum_height = 18.0
+      list.children[0].as(UI::HStack) << tile
+      # Only a minimum width: the view may grow, so the row stays a stack.
+      growing = UI::ZStack.new
+      growing.minimum_width = 32.0
+      growing.minimum_height = 18.0
+      list.children[1].as(UI::HStack) << growing
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      tile_frame = VisibleRowsSpec.frame(row.children[3].handle.ptr!)
+      tile_frame[2].should eq(32.0)
+      tile_frame[3].should eq(18.0)
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      tile_frame[0].should be_close(toggle_frame[0] + toggle_frame[2] + 8.0, 0.5)
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq("NSStackView[h]")
+    end
+
     it "gives a spacer in a row line the width the row has left, so the row spans the list" do
       screen = VisibleRowsSpec.build(40, 200.0)
       list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
