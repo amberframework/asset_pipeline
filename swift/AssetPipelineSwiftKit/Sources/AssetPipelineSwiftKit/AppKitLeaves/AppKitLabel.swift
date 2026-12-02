@@ -174,10 +174,10 @@ final class APSKWrappingLabelField: NSTextField {
         guard apskDigitRollOwnsText, !textNeedsMeasuring, !textChangedSinceLayout else { return false }
         let current = measuredOneLine()
         guard bounds.width >= current.width - 0.5 else { return false }
-        // Digits swapped for digits in the roll's equal-width digits keep
-        // the text's width by construction, so only other changes are
-        // typeset to check (the lane's row 9: typesetting was a third of
-        // a rolled label's patch).
+        // Digits swapped for digits in the roll's equal-width digits (one
+        // advance for all ten, checked when the roll attached) keep the
+        // text's width, so only other changes are typeset to check (the
+        // lane's row 9: typesetting was a third of a rolled label's patch).
         if !(apskDigitRollMeasuresEqualWidthDigits && Self.changesOnlyDigits(from: stringValue, to: text)) {
             guard let measuringCell else { return false }
             inPlaceMeasurements += 1

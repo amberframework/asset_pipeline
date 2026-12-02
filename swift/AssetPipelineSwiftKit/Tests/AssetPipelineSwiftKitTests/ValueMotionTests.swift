@@ -291,6 +291,9 @@ final class ValueMotionTests: XCTestCase {
         state.apskSetText("Row 4 · item 3a")
         XCTAssertEqual(roll.text, "Row 4 · item 3a")
         XCTAssertEqual(label.inPlaceMeasurements, 1)
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        XCTAssertEqual(label.intrinsicContentSize.width, ceil(label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: 10_000, height: 10_000)).width - label.alignmentRectInsets.left - label.alignmentRectInsets.right), accuracy: 0.5, "the size the label reports is its text's")
         // Text that grows takes the ordinary path: the label is measured
         // again and laid out at its new size.
         state.apskSetText("Row 3 · item 100")

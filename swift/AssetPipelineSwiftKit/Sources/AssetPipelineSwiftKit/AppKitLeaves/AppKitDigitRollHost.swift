@@ -29,6 +29,10 @@ final class APSKDigitRollFieldHosting {
     /// the equal-width font the roll set (a font the app sets later stays).
     var savedFont: NSFont?
     var tabularFont: NSFont?
+    /// Whether every ASCII digit has one advance in `tabularFont`, read
+    /// when the font goes in: a font with no equal-width digits keeps
+    /// proportional ones even with the feature asked for.
+    var digitsShareOneAdvance = false
     var observations: [NSKeyValueObservation] = []
     /// The last style handed to the roll, and what it was built from. The
     /// roll asks for the style on every text change; a label in a list
@@ -155,10 +159,12 @@ extension NSTextField: APSKDigitRollTextHost {
 
     /// Whether the roll draws this field's text and the field measures it in
     /// the roll's equal-width digits (`digitRollShowsOwnText(false)` put that
-    /// font in), so text that changes digit for digit keeps its width.
+    /// font in, and its ten digits share one advance), so text that changes
+    /// digit for digit keeps its typeset width; kerning beside a digit can
+    /// move it by a fraction of a point, which the roll does not draw.
     var apskDigitRollMeasuresEqualWidthDigits: Bool {
         guard let hosting = objc_getAssociatedObject(self, &digitRollHostingKey) as? APSKDigitRollFieldHosting,
-              hosting.savedTextColor != nil, let tabular = hosting.tabularFont else { return false }
+              hosting.savedTextColor != nil, hosting.digitsShareOneAdvance, let tabular = hosting.tabularFont else { return false }
         return font == tabular
     }
 
@@ -170,6 +176,7 @@ extension NSTextField: APSKDigitRollTextHost {
             if let saved = hosting.savedFont, let tabular = hosting.tabularFont, font == tabular { font = saved }
             hosting.savedFont = nil
             hosting.tabularFont = nil
+            hosting.digitsShareOneAdvance = false
         } else if hosting.savedTextColor == nil {
             hosting.savedTextColor = textColor ?? .labelColor
             textColor = .clear
@@ -177,6 +184,8 @@ extension NSTextField: APSKDigitRollTextHost {
                 let tabular = APSKDigitRollLayer.tabularDigits(current as CTFont) as NSFont
                 hosting.savedFont = current
                 hosting.tabularFont = tabular
+                let advances = "0123456789".map { APSKDigitRollLayer.outline(of: $0, font: tabular as CTFont).advance }
+                hosting.digitsShareOneAdvance = (advances.max() ?? 0) - (advances.min() ?? 0) < 0.01
                 font = tabular
             }
         }
