@@ -49,6 +49,43 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     assert_equal "run-a", @quiet.owner_run
   end
 
+  def unpausable_quiet
+    TapLatencyQuietMac.new(@state, log: ->(_line) {}, current_user: "agentc",
+                                   list_of_unpausable_runners: %w[premium-1],
+                                   send_signal: lambda { |signal, user, pids|
+                                     @signals << [signal, user, pids]
+                                     true
+                                   })
+  end
+
+  def test_an_unpausable_runners_job_is_never_paused
+    assert_equal 1, unpausable_quiet.pause("run-a", rows)
+    assert_equal [["STOP", "agentc", [200]]], @signals
+  end
+
+  def test_other_runners_jobs_are_still_paused_beside_an_unpausable_one
+    other = [
+      Row.new(400, 1, 400, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin/Runner.Listener run"),
+      Row.new(401, 400, 400, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin/Runner.Worker spawnclient 1 2"),
+      Row.new(402, 401, 402, "ci", "S", "/bin/bash -e step.sh"),
+    ]
+    unpausable_quiet.pause("run-a", rows + other)
+    assert_equal [["STOP", "ci", [402]], ["STOP", "agentc", [200]]], @signals
+  end
+
+  def test_a_running_unpausable_job_is_named_and_an_idle_runner_is_not
+    assert_equal %w[premium-1], unpausable_quiet.list_of_running_unpausable_runners(rows)
+    idle = rows.reject { |row| row.command.include?("Runner.Worker") }
+    assert_equal [], unpausable_quiet.list_of_running_unpausable_runners(idle)
+    assert_equal [], @quiet.list_of_running_unpausable_runners(rows)
+  end
+
+  def test_the_poster_reads_unpausable_runners_from_work
+    File.write(File.join(@work, "unpausable_runners"), "# soaks\nAgentC-Consulting-amber_game_kit_premium-1\n\n premium-1 # also\n")
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    assert_equal %w[AgentC-Consulting-amber_game_kit_premium-1 premium-1], poster.send(:read_unpausable_runners)
+  end
+
   def test_the_record_is_written_before_any_signal
     quiet = TapLatencyQuietMac.new(@state, log: ->(_line) {}, current_user: "agentc",
                                            send_signal: lambda { |_signal, _user, _pids|
