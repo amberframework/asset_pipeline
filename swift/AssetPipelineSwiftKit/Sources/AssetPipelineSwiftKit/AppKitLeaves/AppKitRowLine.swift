@@ -117,9 +117,11 @@ public final class APSKDrawnLabel: NSView {
         cachedOneLineWidth = nil
         cachedHeight = nil
         needsDisplay = true
-        // VoiceOver reads the new value, as it does for an NSTextField
-        // label; a label not yet in a window has no one to tell.
-        if window != nil {
+        // VoiceOver hears the new value, as it does for an NSTextField
+        // label. Only while an assistive app listens: a tap changes 25
+        // labels, and 25 posts cost about 0.3 ms of the patch. A label not
+        // yet in a window has no one to tell.
+        if window != nil, Self.assistiveAppIsListening() {
             valueChangePostCount += 1
             NSAccessibility.post(element: self, notification: .valueChanged)
         }
@@ -127,6 +129,13 @@ public final class APSKDrawnLabel: NSView {
 
     /// How many value changes the label announced (specs).
     private(set) var valueChangePostCount = 0
+
+    /// Whether VoiceOver or Switch Control is on (they read label values
+    /// as they change; other clients ask for the value when they need it).
+    /// Specs replace it.
+    static var assistiveAppIsListening: () -> Bool = {
+        NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled
+    }
 
     private var attributes: [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()

@@ -162,6 +162,9 @@ final class RowLineTextChangeTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView?.addSubview(list)
         defer { withExtendedLifetime(window) { list.removeFromSuperview() } }
+        let listening = APSKDrawnLabel.assistiveAppIsListening
+        defer { APSKDrawnLabel.assistiveAppIsListening = listening }
+        APSKDrawnLabel.assistiveAppIsListening = { true }
         let posts = label.valueChangePostCount
         XCTAssertTrue(label.isAccessibilityElement())
         XCTAssertEqual(label.accessibilityRole(), .staticText)
@@ -169,6 +172,11 @@ final class RowLineTextChangeTests: XCTestCase {
         label.setText(second)
         XCTAssertEqual(label.accessibilityValue() as? String, second)
         XCTAssertEqual(label.valueChangePostCount, posts + 1)
+        // With no assistive app listening the patch posts nothing.
+        APSKDrawnLabel.assistiveAppIsListening = { false }
+        label.setText(first)
+        XCTAssertEqual(label.valueChangePostCount, posts + 1)
+        XCTAssertEqual(label.accessibilityValue() as? String, first)
     }
 
     func testSizesFollowTheTextSize() {
