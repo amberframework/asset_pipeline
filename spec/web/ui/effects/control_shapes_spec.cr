@@ -113,6 +113,20 @@ describe UI::Effects::LitButton do
     pressed.should_not contain("box-shadow var(")
     pressed.should contain("translate var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive)")
   end
+
+  it "flips the gradient at once on press and fades it back over duration-fast on release" do
+    css = File.read(File.join(__DIR__, "../../../../public/css/ap-effects.css"))
+    css.should contain(%(@property --ap-lit-stop-top {\n  syntax: "<color>";))
+    css.should contain(%(@property --ap-lit-stop-bottom {\n  syntax: "<color>";))
+    rest = ControlShapesWebSpec.rule(%(button[data-ap-effect~="lit-button"],\n[data-ap-effect~="lit-button"]))
+    rest.should contain("background: linear-gradient(var(--ap-lit-stop-top), var(--ap-lit-stop-bottom))")
+    rest.should contain("--ap-lit-stop-top var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    rest.should contain("--ap-lit-stop-bottom var(--ap-motion-duration-fast) var(--ap-motion-ease-out)")
+    pressed = ControlShapesWebSpec.rule(%(button[data-ap-effect~="lit-button"]:active:not(:disabled),\n[data-ap-effect~="lit-button"]:active:not(:disabled)))
+    pressed.should contain("--ap-lit-stop-top: var(--ap-lit-fill)")
+    pressed.should contain("--ap-lit-stop-bottom: var(--ap-lit-top)")
+    pressed.should_not contain("--ap-lit-stop-top var(")
+  end
 end
 
 describe "UI::SegmentedControl styles" do
