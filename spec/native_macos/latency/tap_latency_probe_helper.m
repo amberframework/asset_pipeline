@@ -74,6 +74,8 @@ enum {
   K_SCROLL_IN_FLIGHT = 44, // v = frames the previous tap's scroll still had to run (it stops here)
   K_SCROLL_END = 45,       // v = where the list was after the scroll's last frame
   K_SCROLL_RETARGET = 46,  // v = the walk's target, which was where the list already was
+  K_MD_QUEUED = 47,    // a mouse-down is in AppKit's event queue (its postEvent returned)
+  K_MU_QUEUED = 48,    // the same for a mouse-up
 };
 
 #define CAP (1 << 20)
@@ -684,6 +686,9 @@ static void post_mouse(NSEventType type) {
                                 windowNumber:window_number context:nil
                                  eventNumber:0 clickCount:1 pressure:(type == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
     [NSApp postEvent:e atStart:NO];
+    // The click is in AppKit's event queue: what follows until its dispatch
+    // is AppKit's (frame-held clicks, tap_latency_analysis.rb).
+    probe_mark(type == NSEventTypeLeftMouseDown ? K_MD_QUEUED : K_MU_QUEUED, 0);
   });
 }
 

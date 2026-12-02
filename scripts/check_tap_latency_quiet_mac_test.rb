@@ -49,6 +49,87 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     assert_equal "run-a", @quiet.owner_run
   end
 
+  def unpausable_quiet
+    TapLatencyQuietMac.new(@state, log: ->(_line) {}, current_user: "agentc",
+                                   list_of_unpausable_runners: %w[premium-1],
+                                   send_signal: lambda { |signal, user, pids|
+                                     @signals << [signal, user, pids]
+                                     true
+                                   })
+  end
+
+  def test_an_unpausable_runners_job_is_never_paused
+    assert_equal 1, unpausable_quiet.pause("run-a", rows)
+    assert_equal [["STOP", "agentc", [200]]], @signals
+  end
+
+  def test_other_runners_jobs_are_still_paused_beside_an_unpausable_one
+    other = [
+      Row.new(400, 1, 400, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin/Runner.Listener run"),
+      Row.new(401, 400, 400, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin/Runner.Worker spawnclient 1 2"),
+      Row.new(402, 401, 402, "ci", "S", "/bin/bash -e step.sh"),
+    ]
+    unpausable_quiet.pause("run-a", rows + other)
+    assert_equal [["STOP", "ci", [402]], ["STOP", "agentc", [200]]], @signals
+  end
+
+  def test_a_running_unpausable_job_is_named_and_an_idle_runner_is_not
+    assert_equal %w[premium-1], unpausable_quiet.list_of_running_unpausable_runners(rows)
+    idle = rows.reject { |row| row.command.include?("Runner.Worker") }
+    assert_equal [], unpausable_quiet.list_of_running_unpausable_runners(idle)
+    assert_equal [], @quiet.list_of_running_unpausable_runners(rows)
+  end
+
+  def test_the_poster_reads_unpausable_runners_from_work
+    File.write(File.join(@work, "unpausable_runners"), "# soaks\nAgentC-Consulting-amber_game_kit_premium-1\n\n premium-1 # also\n")
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    assert_equal %w[AgentC-Consulting-amber_game_kit_premium-1 premium-1], poster.send(:read_unpausable_runners)
+  end
+
+  def test_resume_continues_a_stopped_unpausable_job_when_the_record_is_unreadable
+    File.write(@state, "{not json")
+    unpausable_quiet.resume(rows(stat: "T"))
+    assert_equal [["CONT", "agentc", [200]], ["CONT", "ci", [103, 102]]], @signals
+    refute File.exist?(@state)
+  end
+
+  def test_the_runner_name_comes_from_the_real_folder_name
+    command = "/Users/ci/actions-runner/AgentC-Consulting-amber_game_kit_premium-1/bin/Runner.Worker spawnclient 162 165"
+    assert_equal "AgentC-Consulting-amber_game_kit_premium-1", @quiet.runner_name(command)
+  end
+
+  def test_a_non_ascii_or_unreadable_list_never_stops_the_poster
+    list_path = File.join(@work, "unpausable_runners")
+    File.binwrite(list_path, "# soaks \xE2\x80\x94 never paused\npremium-1\n\xFF\n".b)
+    previous = Encoding.default_external
+    Encoding.default_external = Encoding::US_ASCII
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    assert_equal %w[premium-1], poster.send(:read_unpausable_runners)
+    File.chmod(0o000, list_path)
+    assert_equal [], CheckTapLatencyForOpenBranches.new(["--work", @work]).send(:read_unpausable_runners)
+  ensure
+    File.chmod(0o600, list_path) if list_path && File.exist?(list_path)
+    Encoding.default_external = previous if previous
+  end
+
+  def test_a_running_unpausable_job_keeps_check_and_report_from_claiming
+    File.write(File.join(@work, "unpausable_runners"), "premium-1\n")
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    quiet = poster.instance_variable_get(:@quiet)
+    list_of_rows = rows
+    quiet.define_singleton_method(:list_of_running_unpausable_runners) { |_rows = nil| TapLatencyQuietMac.instance_method(:list_of_running_unpausable_runners).bind(self).call(list_of_rows) }
+    poster.define_singleton_method(:already_reported?) { |_sha| false }
+    poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/views/button.cr"] }
+    poster.define_singleton_method(:touches_native_ui?) { |_paths| true }
+    poster.define_singleton_method(:start_run) { |_label| raise "a lane was started" }
+    poster.define_singleton_method(:claim) { |_sha| raise "a claim was posted" }
+    poster.define_singleton_method(:post_status) { |*_args| raise "a status was posted" }
+    poster.send(:check_and_report, sha: "a" * 40, pull_number: 1)
+    log_text = File.read(File.join(@work, "logs", "status_check.log"))
+    assert_includes log_text, "waiting: a job of premium-1"
+    refute_includes log_text, "check failed"
+  end
+
   def test_the_record_is_written_before_any_signal
     quiet = TapLatencyQuietMac.new(@state, log: ->(_line) {}, current_user: "agentc",
                                            send_signal: lambda { |_signal, _user, _pids|

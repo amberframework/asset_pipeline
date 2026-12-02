@@ -367,6 +367,47 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertTrue(field.isFocused, "the field still takes the focus after the warm-up")
     }
 
+    func testEnteringAWindowAsksForTheAutoFillLibraryOnceWithoutFocus() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let countBefore = APSKFloatingLabelField.autoFillSupportWarmUpCount
+        let openBefore = APSKFloatingLabelField.openLibrary
+        var listOfOpenedPaths: [String] = []
+        APSKFloatingLabelField.openLibrary = { path in listOfOpenedPaths.append(path); return true }
+        APSKFloatingLabelField.autoFillSupportWarmUpCount = 0
+        defer {
+            APSKFloatingLabelField.openLibrary = openBefore
+            APSKFloatingLabelField.autoFillSupportWarmUpCount = max(countBefore, 1)
+        }
+        let field = makeField()
+        let window = host(field)
+        defer { window.close() }
+        let responderBefore = window.firstResponder
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(listOfOpenedPaths, [APSKFloatingLabelField.autoFillSupportPath],
+                       "this field's chain asked for the AutoFill library, once")
+        XCTAssertTrue(window.firstResponder === responderBefore, "loading it takes no focus")
+        XCTAssertFalse(field.isFocused)
+        let second = makeField()
+        second.frame = NSRect(x: 20, y: 120, width: 240, height: APSKFloatingLabelField.totalHeight)
+        window.contentView?.addSubview(second)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertFalse(field.prepareAutoFillSupport(), "once per process")
+        XCTAssertEqual(listOfOpenedPaths.count, 1, "a second field asks for nothing")
+        XCTAssertTrue(window.makeFirstResponder(field.textField))
+        XCTAssertTrue(field.isFocused, "the field still takes the focus after the warm-up")
+    }
+
+    func testTheAutoFillLibraryPathOpens() throws {
+        // The library lives in the system's shared cache, so its path has no
+        // file on disk to check; a system without it skips.
+        guard dlopen(APSKFloatingLabelField.autoFillSupportPath, RTLD_LAZY | RTLD_LOCAL) != nil else {
+            throw XCTSkip("this system has no AutoFill library at that path")
+        }
+        XCTAssertTrue(APSKFloatingLabelField.openLibrary(APSKFloatingLabelField.autoFillSupportPath),
+                      "the step's loader opens the real library")
+        XCTAssertNotNil(dlopen(APSKFloatingLabelField.autoFillSupportPath, RTLD_LAZY | RTLD_NOLOAD))
+    }
+
     func testOneFieldEditorServesEveryFieldInTheWindow() {
         let first = makeField()
         let window = host(first)
