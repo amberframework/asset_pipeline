@@ -41,6 +41,14 @@ class EffectRowsTest < Minitest::Test
     assert_equal "effect_18_skeleton", row.dig("probe", "effect_row")
   end
 
+  # C6c row 62: a row that spaces its taps (the failing slider waits out
+  # its action and revert between taps).
+  def test_a_row_with_its_own_tap_interval_keeps_it
+    row = rows_of(lane([listing("row_name" => "effect_62_slider_failure_screen_cost", "motion" => "state", "tap_interval_ms" => 1200)])).fetch("effect_62_slider_failure_screen_cost")
+    assert_equal 1200, row.dig("probe", "interval_ms")
+    assert_equal 100, row.dig("probe", "taps")
+  end
+
   def test_a_static_effect_runs_40_taps
     row = rows_of(lane([listing("row_name" => "effect_35_line_clamp", "motion" => "static")])).fetch("effect_35_line_clamp")
     assert_equal 40, row.dig("probe", "taps")

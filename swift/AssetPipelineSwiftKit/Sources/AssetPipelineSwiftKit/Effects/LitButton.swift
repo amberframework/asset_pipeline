@@ -413,3 +413,31 @@ public func apskEffectLitButtonIsPressed(_ layerPointer: UnsafeMutableRawPointer
     guard let effect = APSKEffectHost.effect(named: APSKLitButton.effectName, on: layer) as? APSKLitButton else { return -1 }
     return effect.isPressed ? 1 : 0
 }
+
+/// How many numbers `apsk_effect_lit_button_timing` writes.
+let apskLitButtonTimingValueCount: Int32 = 10
+
+/// Reads back the timings the lit button on the layer was attached with, in
+/// the order the attach call takes them: press-in response and damping
+/// fraction, release response and damping fraction, the release fade in
+/// seconds and its curve's x1, y1, x2, y2, then the Reduce Motion fade in
+/// seconds. Returns the count written (10), or 0 when none is attached.
+/// Main thread only; specs use it to check what Crystal passed.
+@_cdecl("apsk_effect_lit_button_timing")
+public func apskEffectLitButtonTiming(_ layerPointer: UnsafeMutableRawPointer,
+                                      _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    let layer = APSKEffectHost.layer(from: layerPointer)
+    guard let effect = APSKEffectHost.effect(named: APSKLitButton.effectName, on: layer) as? APSKLitButton else { return 0 }
+    let timing = effect.timing
+    var first: [Float] = [0, 0]
+    var second: [Float] = [0, 0]
+    timing.releaseFadeCurve.getControlPoint(at: 1, values: &first)
+    timing.releaseFadeCurve.getControlPoint(at: 2, values: &second)
+    let values = [timing.pressInResponse, timing.pressInDampingFraction,
+                  timing.releaseResponse, timing.releaseDampingFraction,
+                  timing.releaseFadeSeconds,
+                  Double(first[0]), Double(first[1]), Double(second[0]), Double(second[1]),
+                  timing.reducedMotionSeconds]
+    for (index, value) in values.enumerated() { out[index] = value }
+    return apskLitButtonTimingValueCount
+}

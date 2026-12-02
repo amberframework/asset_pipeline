@@ -373,7 +373,8 @@ final class SegmentedAndSplitTests: XCTestCase {
         var tokens: [UInt64] = [11, 0]
         let raw = pointers.withUnsafeMutableBufferPointer { names in
             tokens.withUnsafeMutableBufferPointer { values in
-                apskMakeAppKitSplitButton("Run", UnsafePointer(names.baseAddress), 2, UnsafePointer(values.baseAddress), 5, nil)
+                apskMakeAppKitSplitButton("Run", UnsafePointer(names.baseAddress), 2, UnsafePointer(values.baseAddress),
+                                          nil, nil, 5, nil)
             }
         }
         let button = Unmanaged<APSKAppKitSplitButton>.fromOpaque(raw).takeRetainedValue()
@@ -384,6 +385,34 @@ final class SegmentedAndSplitTests: XCTestCase {
         button.itemChosen(button.itemMenu.items[1])
         XCTAssertEqual(firedActions.map(\.0), [5, 11], "token 0 fires nothing")
         XCTAssertEqual(firedActions.map(\.1), [0, 0])
+        XCTAssertTrue(button.itemMenu.items.allSatisfy { $0.image == nil }, "NULL symbols draw no image")
+    }
+
+    func testSplitMenuShowsItemSymbolsAndDrawsDestructiveItemsInRed() {
+        let names: [UnsafeMutablePointer<CChar>] = ["Duplicate", "Delete", "Rename"].map { (text: String) in strdup(text)! }
+        let symbolNames: [UnsafeMutablePointer<CChar>] = ["plus.square.on.square", "trash", ""].map { (text: String) in strdup(text)! }
+        defer { (names + symbolNames).forEach { free($0) } }
+        var titlePointers: [UnsafePointer<CChar>?] = names.map { UnsafePointer<CChar>($0) }
+        var symbolPointers: [UnsafePointer<CChar>?] = symbolNames.map { UnsafePointer<CChar>($0) }
+        var destructive: [Int32] = [0, 1, 0]
+        let raw = titlePointers.withUnsafeMutableBufferPointer { titles in
+            symbolPointers.withUnsafeMutableBufferPointer { symbols in
+                destructive.withUnsafeMutableBufferPointer { flags in
+                    apskMakeAppKitSplitButton("Edit", UnsafePointer(titles.baseAddress), 3, nil,
+                                              UnsafePointer(symbols.baseAddress), UnsafePointer(flags.baseAddress), 0, nil)
+                }
+            }
+        }
+        let button = Unmanaged<APSKAppKitSplitButton>.fromOpaque(raw).takeRetainedValue()
+        let items = button.itemMenu.items
+        XCTAssertEqual(items.map(\.title), ["Duplicate", "Delete", "Rename"])
+        XCTAssertNotNil(items[0].image, "an item's SF Symbol shows in the menu")
+        XCTAssertNotNil(items[1].image)
+        XCTAssertNil(items[2].image, "an empty symbol name is no symbol")
+        XCTAssertNil(items[0].attributedTitle, "a plain item keeps the menu's own title")
+        let red = items[1].attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        XCTAssertEqual(red, NSColor.systemRed, "a destructive item reads in the system red")
+        XCTAssertEqual(button.itemIsDestructive, [false, true, false])
     }
 }
 #endif

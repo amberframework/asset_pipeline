@@ -61,6 +61,74 @@ end
 # with the error mark. Every toggle on the screen takes the style.
 TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI::ToggleStyle::Expressive, scenario: :revert
 
+# C6c row 11: floating label field. The field is added to every row; each
+# tap moves the focus into the first row's field on odd taps and out of it
+# on even ones, so every tap runs the label float and the underline growth
+# (or their return) on the row's gates. The field is an email field and
+# says so (keyboard_type), as an app's email field would: a field that
+# declares no kind leaves AppKit's AutoFill heuristic to build a new
+# suggestion window on every focus-in (C6c-evidence/row11-ab-m4-mini-02).
+TapLatencyProbe::EffectRows.add_view 11, "floating_label_field", motion: :state,
+  drive: ->(view : Void*, tap_number : Int32) { UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_drive_focus(view, tap_number.odd? ? 1 : 0) } do
+  field = UI::TextField.new("Email")
+  field.style = UI::TextFieldStyle::FloatingLabel
+  field.keyboard_type = UI::KeyboardType::EmailAddress
+  field.as(UI::View)
+end
+
+# C6c row 62: expressive slider. The slider is added to every row and is the
+# control the probe taps, at a quarter and three quarters of its width in
+# turn, so every click moves it (press narrow, one-to-one jump, release);
+# its on_change reports the tap. The second row measures what a failing
+# slider costs the screen: each row adds a slider whose save fails 600 ms
+# after each release, and each tap commits a new value on the first row's
+# slider as a release would, so it fails and springs back while the probe
+# measures the press row's gates (main-thread time, frames, the tapped
+# button's latency). Its taps come every 1200 ms, after the failure and
+# the 420 ms revert, so the running action never refuses a commit. It
+# does not time the revert itself: the revert gates (revert_visible,
+# revert_settled, revert_motion_min, revert_missing_taps) watch the
+# tapped switch of toggle_failure only. The slider revert's timings are
+# proved by ExpressiveSliderTests (a 420 ms window that settles within
+# 0.1 %), and the lane gap is listed in docs/web-design-system/effects.md.
+module TapLatencyProbe
+  # The slider_failure_screen_cost row's save: it fails after 600 ms on a ui-work
+  # thread. It sets no probe marks, so the press row's analysis reads only
+  # the tap.
+  class SliderSaveFails < UI::Action
+    def perform : UI::ActionOutcome
+      sleep(600.milliseconds)
+      UI::ActionOutcome::Failure.new("Could not save the volume")
+    end
+  end
+end
+
+TapLatencyProbe::EffectRows.add_view 62, "expressive_slider", motion: :state, taps: true, click_at: {0.25, 0.75} do
+  slider = UI::Slider.new(0.0, 100.0, 60.0) { |_| TapLatencyProbe::EffectRows.record_tap }
+  slider.style = UI::SliderStyle::Expressive
+  slider.as(UI::View)
+end
+# C6c row 62: the slider's revert, on the toggle_failure gates. The failing
+# expressive slider is the tapped control in place of the switch: each tap
+# clicks its middle (from 60 to 50), the save fails after 600 ms, and the
+# helper's revert watch reads the handle's presentation layer
+# (`apsk.expressive-slider.handle`) and the error color in the slider view,
+# as it reads the expressive switch's thumb: the error visible, the revert's
+# first move and settling, its minimum motion and the missing taps.
+TapLatencyProbe::EffectRows.add_reverting_view 62, "slider_failure" do
+  slider = UI::Slider.new(0.0, 100.0, 60.0,
+    action_builder: Proc(Float64, UI::Action).new { |_level| TapLatencyProbe::SaveAfterDelay.new(true, 600).as(UI::Action) },
+    on_outcome: ->(outcome : UI::ActionOutcome) { TapLatencyProbe.show_outcome(outcome) })
+  slider.as(UI::View)
+end
+TapLatencyProbe::EffectRows.add_view 62, "slider_failure_screen_cost", motion: :state, interval_ms: 1200,
+  drive: ->(view : Void*, tap_number : Int32) { UI::Native::LibSwiftKitExpressiveSlider.apsk_expressive_slider_commit(view, tap_number.odd? ? 30.0 : 80.0) } do
+  slider = UI::Slider.new(0.0, 100.0, 60.0,
+    action_builder: Proc(Float64, UI::Action).new { |_level| TapLatencyProbe::SliderSaveFails.new.as(UI::Action) })
+  slider.style = UI::SliderStyle::Expressive
+  slider.as(UI::View)
+end
+
 # Wave C6a: the disclosure, overlay and toast rows. Each added view mounts
 # beside the probe's controls so its first frame and per-frame cost are
 # measured with the rest of the screen. Rows 48 and 80 also act on the first
@@ -219,3 +287,11 @@ module TapLatencyProbe
     end
   end
 end
+
+# C6c row 79: transformations (catalog item, approved with gate). The effect
+# goes on every row's button and on the tapped one: the slow action closes
+# the button to the busy pill on spring-snappy, then pops it into the check
+# (busy row) or takes the error color and mark (failure row), and opens it
+# back at rest, while the view's frame holds.
+TapLatencyProbe::EffectRows.add_effect 79, "transformations", on: :button, motion: :state, scenario: :busy, busy_closes_shape: true { UI::Effects::ShapeTransformation.new }
+TapLatencyProbe::EffectRows.add_effect 79, "transformations_failure", on: :button, motion: :state, scenario: :failure, busy_closes_shape: true { UI::Effects::ShapeTransformation.new }
