@@ -196,6 +196,269 @@ effect; each effect also works on its own, on any view.
 - **Linux.** Each effect's `linux_fallback` names its static look and the
   GTK technique for when a GTK renderer exists.
 
+## Control shape and indicator motion (BUILD_PLAN C6b)
+
+Two effects for any button, a new view, and two new styles on existing views.
+Every press uses two curves: the press-in on `spring-interactive`, which
+starts in the frame of the mouse-down, and the release on `spring-snappy`
+for shape and size, with colors fading back on `ease-out` over
+`duration-fast`. On the web the press-in transition is declared on
+`:active` and the release is the element's own transition, so the browser
+picks the right curve each way.
+
+| API | Survey row | Web element | macOS |
+|---|---|---|---|
+| `UI::Effects::PressSqueeze.new(scale: 0.97)` | 56 | `data-ap-effect="press-squeeze"`, `--ap-squeeze-scale` | `APSKPressSqueeze`: the control's `sublayerTransform` scales around its center |
+| `UI::Effects::LitButton.new(color: nil, corner_radius: 10.0)` | 36 | `data-ap-effect="lit-button"`, `--ap-lit-color`, `--ap-lit-radius` | `APSKLitButton`: gradient fill, top highlight, bottom shade, contact shadow and glow layers; the button gives up its bezel through `APSKEffectSurfaceHost` |
+| `UI::SplitButton.new(label) { ... }` with `add_item` | 16 | a pill of two `<button>`s and a `popover` menu placed by CSS anchor positioning | `APSKAppKitSplitButton`: a layer-drawn pill, the arrow half opens an `NSMenu` |
+| `SegmentedControl#style = :connected` | 17 | radio inputs in labels, `data-ap-segmented-style="connected"` | `APSKAppKitSegmentedControl`: the selected segment's corners morph to a full pill (`APSKShapeMorph`) |
+| `SegmentedControl#style = :gliding` | 55 | as above, plus one `data-ap-segment-indicator` pill | `APSKAppKitSegmentedControl` with `APSKGlidingIndicator`: one pill layer glides to the new segment |
+| `Toggle#style = :expressive` | 47 | `input role="switch" data-ap-toggle-style="expressive"` | `APSKExpressiveSwitch`: the thumb grows on press, slides on flip, and a check mark draws in; `NSSwitch` stays the default style |
+
+- **Timing.** Press-in: `spring-interactive`. Release, flip, segment
+  change and glide: `spring-snappy`. The expressive switch's revert after a
+  failed action: `spring-smooth`, held to `duration-slow` so the person sees
+  it go back. Colors: `ease-out` over `duration-fast`.
+- **First frame.** Natively the pressed look is set inside the mouse-down's
+  own Core Animation transaction: colors change at once with actions off,
+  and the scale or sink starts its spring in the same commit. The lit
+  button's light flips with no animation. On the web, `:active` styles
+  apply on the frame of the press. The web lane checks it on each page
+  (part of `effects.<page>.checks`); Swift tests check the native looks.
+- **Reduce Motion.** No springs and no overshoot. The squeeze becomes a dim
+  to 0.85 opacity and the lit button keeps its light flip with no sink, on
+  both platforms. On macOS the morph, the glide and the switch thumb jump to
+  their end state and the change cross-fades over `duration-reduced-motion`
+  (100 ms). On the web the motion tokens collapse to a 100 ms ease, so the
+  corners, the indicator and the thumb still travel, in 100 ms.
+- **Where it runs.** Both effects are `runs_on :render_server`. On macOS
+  every control animates Core Animation layer properties, and the main
+  thread only starts each animation. On the web no script runs per frame:
+  the squeeze and the sink are `scale` and `translate` on the compositor,
+  while the corner radii, the shadows and colors, the switch thumb's `left`,
+  `width` and `height`, and the gliding indicator's anchored insets take
+  one style, layout and paint pass per frame on the main thread. The web
+  lane measures that on each catalog page (six gates per page, plus the
+  page checks that the morph shows mid-flight). The tap-latency lane has a
+  row for each control (`effect_56_press_squeeze`, `effect_36_lit_button`,
+  `effect_16_split_button`, `effect_17_connected_buttons`,
+  `effect_47_expressive_switch`, `effect_55_gliding_indicator`), and each
+  row presses or selects its control on every tap. A seventh row,
+  `effect_47_expressive_switch_revert`, runs `toggle_failure` with the
+  expressive switch: the helper reads its thumb's place from the thumb
+  layer's presentation layer (named `apsk.expressive-switch.thumb`), since
+  a render of the layers shows a Core Animation slide at its end at once.
+- **Accessibility.** The split button's arrow half carries
+  `menu_accessibility_label` ("More options for <label>"); the drawn segmented
+  controls are radio groups on the web and expose each segment as a radio
+  button natively; the expressive switch keeps the switch role.
+- **What the drawn controls do not have yet.** The layer-drawn segmented
+  control and split button do not receive the F2b effect states, disabled
+  or busy looks, or patch updates; the split button's primary half has no
+  action phases. Use the default styles where those are needed.
+- **Catalog.** Pages 16, 17, 36, 47, 55 and 56 in
+  `docs/web-design-system/catalog/effects/` (entries in
+  `scripts/effects_catalog/control_shapes.cr`), and the native scene
+  `UI::ValidationScenes::ControlShapesScene`, captured at rest, pressed,
+  moving and settled, light and dark, with and without Reduce Motion, by
+  `scripts/effects_capture/capture_control_shapes.cr`.
+- **Linux.** Each entry's `linux_fallback` names its static look and the GTK
+  technique (`AdwSplitButton`, a `.linked` box with per-corner radii, and
+  GTK CSS on `:active`).
+<!-- C6c row 79: transformations -->
+## Transformations: label to busy pill to check (catalog item 79, C6c)
+
+`UI::Effects::ShapeTransformation` turns a button with an action into a round
+busy pill while the action runs, pops it into a check on success (or gives it
+the error color and mark on a failure), and opens it back to the full button
+at rest. The control keeps its size in every state: the view's frame never
+animates; only the layer's mask, corner radius and contents move.
+
+```crystal
+UI::Button.new("Save") { save_document }.with_effect(UI::Effects::ShapeTransformation.new)
+UI::Button.new("Pay").with_effect(UI::Effects::ShapeTransformation.new(pill_diameter: 36.0, pops_on_success: false))
+```
+
+| Option | Default | Range | Meaning |
+|---|---|---|---|
+| `pill_diameter` | nil | 16 to 96 points | the circle's diameter; nil makes it as tall as the button (web: its 44-point minimum height) |
+| `rest_corner_radius` | 8.0 | 0 to 48 points | the full button's corner radius at rest |
+| `pops_on_success` | true | | the 0.92 to 1 pop when the check shows |
+| `motion` | `UI::Motion.default` | | the tokens the native timing reads |
+| `tokens` | `UI::DesignTokens::Tokens.default` | | the palettes the native success and error colors come from |
+
+- **Timing.** Busy keeps the timing table's 80 ms `delay-busy` and
+  300 ms `hold-busy-min` (the action phases enforce them). Rest to busy: the
+  shape closes on `spring-snappy` while the label cross-fades to the spinner
+  over `duration-fast` on `ease-standard`. Busy to success: the success color
+  over `duration-fast` on `ease-out` and the circle pops on `spring-snappy`,
+  inside the 240 ms success window, while the check draws itself in on
+  `spring-smooth` (the timing table's curve for the check): a `strokeEnd`
+  draw natively, a fill sweeping a stroked-check mask on the web. Busy to
+  error: the error color and mark over `duration-fast`; the message under the
+  button is the button's own error message. Success to rest (after
+  `hold-success`): the shape opens on `spring-snappy` and the label comes back
+  over `duration-base` on `ease-standard`. Error to rest (on the next press):
+  the shape, label and fill come back over `duration-fast` on
+  `ease-standard`, inside the table's 200 ms maximum; on the web
+  `ap-controls.js` keeps the last outcome in `data-ap-outcome` so the CSS can
+  pick that timing.
+- **Colors.** The success and error colors are the design tokens' `success`
+  and `danger` roles: Crystal passes the light and dark values natively (the
+  effect's `tokens:` argument, `UI::DesignTokens::Tokens.default` by default)
+  and the effect picks the one for the app's appearance; the web reads
+  `--ap-color-success` and `--ap-color-danger`.
+- **Pressed look.** When the AppKit button hands its surface over, the
+  effect draws the press too: the fill darkens 18 % in the frame of the
+  press, with no motion, and fades back over `duration-fast` on `ease-out`.
+- **How the macOS lane reads it.** The tap-latency helper renders the view's
+  layer tree with `renderInContext`, which draws the mask, so a busy pill
+  leaves the window background around the circle. Its busy read (label ink
+  under 40 % of rest) cannot see a busy look that closes the control's
+  shape, so the helper also reads busy when the drawn surface (pixels that
+  differ from the window background) falls under 60 % of its rest amount.
+  That read is opt-in per row: only the transformation rows switch it on
+  (`busy_closes_shape: true` in the effect row registry, which calls
+  `probe_watch_busy_coverage`), so every other row reads busy from the
+  label ink alone, exactly as before.
+- **First paint.** The web lane records busy first paint (from pointer-up)
+  and success or error first paint (from the action response) on page 79 and
+  gates them at 120 ms and 50 ms.
+- **Reduce Motion.** macOS: the full and pill looks swap through the 100 ms
+  cross-fade, with no spring and no pop. Web: every change takes the 100 ms
+  fade and the pop is off. The spinner keeps turning.
+- **macOS and iOS.** `APSKShapeTransformation`: a mask `CAShapeLayer` on the
+  button's layer whose path morphs between `APSKShapeMorph`'s full rounded
+  rectangle (3 points past the surface for the focus ring) and a centered
+  circle on a `CASpringAnimation`; a band in the mask keeps the error line
+  under the button visible. The AppKit button hands its surface over
+  (`APSKEffectSurfaceHost`), so the effect paints the accent fill under the
+  title; the control's own spinner sits inside the circle; a cap layer in the
+  success or error color pops on `transform.scale` and draws its check with
+  `strokeEnd`. Read-backs for specs and the lane:
+  `apsk_effect_shape_transformation_shape`, `_mask_width`, `_glyph` and
+  `_timing` (the token values Crystal passed).
+- **Web.** `data-ap-effect="shape-transformation"`, `--ap-morph-half`,
+  `--ap-morph-radius` and `data-ap-morph-pop`. The C6c row 79 block of
+  `public/css/ap-effects.css` closes the button's `clip-path` from
+  `inset(-6px round ...)` to `inset(0 calc(50% - half) round half)` for the
+  `data-ap-state` values busy, success and error that `ap-controls.js`
+  writes; the label fades with `color`, the spinner, check and error mark
+  are the `::after` pseudo-element, and the pop is a `transform` keyframe.
+  The button's own box keeps its width.
+- **Where it runs.** `runs_on :render_server`. Natively the morph, pop and
+  fades are Core Animation animations; the main thread works only on the
+  state change. On the web the clip-path takes one paint pass per frame on
+  the main thread while it moves; the web lane measures it on the catalog
+  page (`effects.79-transformations.*`). Tap-latency rows:
+  `effect_79_transformations` (slow action, success) and
+  `effect_79_transformations_failure` (slow action, failure).
+- **Catalog.** `docs/web-design-system/catalog/effects/79-transformations.html`
+  (entry in `scripts/effects_catalog/transformations.cr`).
+## C6c row 11: floating label field
+
+`UI::TextField#style = UI::TextFieldStyle::FloatingLabel` draws the field
+as an inset box with a soft tonal fill, rounded top corners and a 1-point
+bottom rule. The placeholder is the label: it rests inside the box at body
+size, and on focus it floats up and scales to 75 % while a 2-point accent
+underline grows out from the center. The label stays up while the field
+holds text. `TextFieldStyle::Automatic` stays the default.
+
+```crystal
+field = UI::TextField.new("Email")
+field.style = UI::TextFieldStyle::FloatingLabel
+field.keyboard_type = UI::KeyboardType::EmailAddress # on macOS, the AppKit content type
+field.error_message = "Enter a full email address" # nil while the text is valid
+field.disabled = false
+```
+
+| State | Web | macOS |
+|---|---|---|
+| Rest | `<label for>` at `top: 18px`, underline `scale: 0 1` | label `CATextLayer` with an identity transform, underline `transform.scale.x` 0 |
+| Focus in | `:focus-within`: label `translate: 0 -11px; scale: 0.75` in the accent color, underline `scale: 1 1`; `ease-out` over `duration-fast` | `APSKFloatingLabelField`: the text field's `becomeFirstResponder` adds `CABasicAnimation`s on the label's `transform` and the underline's `transform.scale.x`, `ease-out` over `duration-fast` |
+| Filled, unfocused | `:has(> input:not(:placeholder-shown))` keeps the label up (the input's placeholder is one space) | the label stays floated while `stringValue` is not empty |
+| Focus out | the resting rule's timing, `ease-standard` over `duration-instant`, for the move and the label color | `textDidEndEditing`: the same keys and the label color, `ease-standard` over `duration-instant` |
+| Error | `aria-invalid="true"` on the input (from `error_message` or from ap-controls.js through `data-ap-error-for`): label and underline in `--ap-color-danger`, message under the box as `aria-describedby` | label, underline and message line in the error color on `ease-out` over `duration-fast`; the message is the text field's accessibility help and is announced once |
+| Disabled | `disabled` on the input, the wrapper at `opacity: 0.5`, cross-faded on `ease-standard` over `duration-fast` | the text field disabled, the whole field at 0.5 opacity, cross-faded on `ease-standard` over `duration-fast` in a window |
+
+- **Timing from Crystal.** The AppKit renderer passes the curves and
+  durations from `UI::Motion.for(design_tokens)` into the Swift field (21
+  numbers); `apsk_floating_label_field_timing` reads them back.
+- **Reduce Motion.** No slide and no scale. Web: the label's two states name
+  two 100 ms opacity keyframes, so each change of state fades the label in
+  at its new place, and the underline fades over the cross-fade instead of
+  scaling. macOS: the end state, revealed by the 100 ms cross-fade on the
+  field's content layer.
+- **Where it runs.** On the web the label's `translate` and `scale` and the
+  underline's `scale` run on the compositor; only the colors repaint, for
+  150 ms. On macOS the main thread only handles the focus change and adds
+  the animations. The web lane measures `effects.11-floating-label-field.*`
+  and the tap-latency row `effect_11_floating_label_field` moves the focus
+  into the first row's field on odd taps and out on even ones
+  (`apsk_floating_label_field_drive_focus`).
+- **What the field holds.** On macOS the field gives AppKit a content type
+  from `keyboard_type`: `EmailAddress`, `URL` and `PhonePad` declare an
+  email address, a URL and a telephone number, and a secure field is a
+  password (`apsk_floating_label_field_content_kind` reads it back). A field
+  that declares nothing is left to AppKit's AutoFill heuristic, which on
+  macOS 27 builds a new suggestion window on every focus-in (about 8 ms more
+  main-thread work each time), so set `keyboard_type` on fields that hold
+  one of these kinds.
+- **Patches.** A mounted screen shows a new `error_message` in place
+  (`apsk_floating_label_field_set_error`), keeping the field and what was
+  typed.
+- **Not yet.** iOS and the SwiftUI facade keep the system text field; the
+  floating field does not join the AppKit renderer's tab order between
+  text fields.
+- **Catalog.** `docs/web-design-system/catalog/effects/11-floating-label-field.html`
+  (entry in `scripts/effects_catalog/floating_label_field.cr`).
+
+## The expressive slider (C6c row 62)
+
+`UI::Slider#style = UI::SliderStyle::Expressive` draws the Material 3
+Expressive slider; `:automatic` keeps the platform slider.
+
+```crystal
+volume = UI::Slider.new(0.0, 100.0, 60.0,
+  action_builder: Proc(Float64, UI::Action).new { |level| Audio::SaveVolume.new(level) })
+volume.style = UI::SliderStyle::Expressive
+```
+
+- Look: a 16-point active track to 6 points before the handle (radius 8
+  outside, 2 inside), a 4 × 44 handle, a 6-point gap, the inactive track
+  with a 4-point stop dot near its far end.
+- Press: the handle narrows to 2 points on `spring-interactive`; release
+  widens it on `ease-out` over `duration-fast`.
+- Drag: the handle and both tracks follow the pointer one to one.
+- Release onto a step and keyboard steps: `spring-snappy`.
+- The action runs once, on release. After `ActionOutcome::Failure` the
+  slider springs back to the value from before the drag on `spring-smooth`,
+  held to `duration-slow` (420 ms), the active track takes the error color
+  and the message shows underneath.
+- Reduce Motion: macOS cross-fades to each end state over 100 ms; the web
+  tokens collapse each spring to a 100 ms move.
+- macOS: `APSKExpressiveSlider` (CAShapeLayer tracks, a handle layer named
+  `apsk.expressive-slider.handle`), mounted by the AppKit renderer. iOS and
+  Android keep the system slider. Web: a `[data-ap-slider-style="expressive"]`
+  wrapper placed from `--ap-slider-value`, with the range input over it at
+  opacity 0; `ap-controls.js` copies the value on `input` and when the
+  lifecycle writes a value back.
+- Linux: a custom GtkSnapshot widget; the static form is `GtkScale`.
+- Actions run on the expressive style only: a slider given an
+  `action_builder` is drawn expressive, and `SliderStyle::Automatic` on it
+  raises `ArgumentError`. A screen patch keeps the mounted slider and its
+  running action, as it does for the toggle.
+- The native tap-latency lane times the slider's revert:
+  `effect_62_slider_failure` taps a failing expressive slider in place of
+  the switch of `toggle_failure` (`EffectRows.add_reverting_view`) and runs
+  that row's revert gates on it (`revert_visible`, `revert_settled`,
+  `revert_motion_min`, `revert_missing_taps`); the helper's revert watch
+  reads the handle's presentation layer (`apsk.expressive-slider.handle`).
+  `effect_62_slider_failure_screen_cost` measures what a failing, reverting
+  slider costs the screen (the press row's gates). The revert's window is proved in the Swift tests (`ExpressiveSliderTests`:
+  the whole `spring-smooth` spring played inside 420 ms, still moving at
+  300 ms, within 0.1 % at the end).
+
 ## Surfaces: material, corner shape, patterns, avatar (BUILD_PLAN C5)
 
 Two effects, one design token, one view. Catalog pages:

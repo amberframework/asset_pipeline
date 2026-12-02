@@ -41,6 +41,14 @@ class EffectRowsTest < Minitest::Test
     assert_equal "effect_18_skeleton", row.dig("probe", "effect_row")
   end
 
+  # C6c row 62: a row that spaces its taps (the failing slider waits out
+  # its action and revert between taps).
+  def test_a_row_with_its_own_tap_interval_keeps_it
+    row = rows_of(lane([listing("row_name" => "effect_62_slider_failure_screen_cost", "motion" => "state", "tap_interval_ms" => 1200)])).fetch("effect_62_slider_failure_screen_cost")
+    assert_equal 1200, row.dig("probe", "interval_ms")
+    assert_equal 100, row.dig("probe", "taps")
+  end
+
   def test_a_static_effect_runs_40_taps
     row = rows_of(lane([listing("row_name" => "effect_35_line_clamp", "motion" => "static")])).fetch("effect_35_line_clamp")
     assert_equal 40, row.dig("probe", "taps")
@@ -377,6 +385,43 @@ class EffectRowsTest < Minitest::Test
       results = EffectFrameCost.gate_results(out_dir, { "effect_18_skeleton" => "press" }, ["effect_18_skeleton"])
       assert_equal ["FAIL"], results.map { |result| result[:status] }
       assert_match(/no press row/, results.first[:reason])
+    end
+  end
+
+  # A re-run's effect row (OUT/rerun) is compared with the first pass's
+  # reference row, which the lane does not re-run.
+  def test_a_re_run_is_measured_against_the_reference_row_of_the_first_pass
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 67.0]])
+      rerun_dir = File.join(out_dir, "rerun")
+      write_row(rerun_dir, "effect_18_skeleton", nil, tick_ms: 16.667)
+      lane = RunTapLatencyLane.allocate
+      lane.instance_variable_set(:@out_dir, out_dir)
+      row = { "effect" => { "number" => 18 }, "baseline_row" => "press" }
+      first_pass = ["press", "effect_18_skeleton"]
+      results = lane.send(:rerun_frame_cost_results, "effect_18_skeleton", row, rerun_dir, first_pass).to_h { |result| [result[:gate], result] }
+      assert_equal 0, results["effect_frames_over_refresh"][:measured]
+      assert_equal "PASS", results["effect_frames_over_refresh"][:status]
+      assert_equal "PASS", results["effect_added_p95_ms"][:status]
+      assert_empty lane.send(:rerun_frame_cost_results, "press", { "baseline_row" => "press" }, rerun_dir, first_pass)
+    end
+  end
+
+  # A re-run that left no rows.txt, or a first pass without the reference
+  # row, measures nothing, so the lane has no re-run value to pardon with.
+  def test_a_re_run_with_nothing_to_measure_gives_no_frame_results
+    Dir.mktmpdir do |out_dir|
+      write_row(out_dir, "press", nil, tick_ms: 16.667)
+      write_row(out_dir, "effect_18_skeleton", nil, tick_ms: 16.667, extra_passes: [[50.0, 67.0]])
+      rerun_dir = File.join(out_dir, "rerun")
+      FileUtils.mkdir_p(File.join(rerun_dir, "effect_18_skeleton"))
+      lane = RunTapLatencyLane.allocate
+      lane.instance_variable_set(:@out_dir, out_dir)
+      row = { "effect" => { "number" => 18 }, "baseline_row" => "press" }
+      assert_empty lane.send(:rerun_frame_cost_results, "effect_18_skeleton", row, rerun_dir, ["press", "effect_18_skeleton"])
+      write_row(rerun_dir, "effect_18_skeleton", nil, tick_ms: 16.667)
+      assert_empty lane.send(:rerun_frame_cost_results, "effect_18_skeleton", row, rerun_dir, ["effect_18_skeleton"])
     end
   end
 

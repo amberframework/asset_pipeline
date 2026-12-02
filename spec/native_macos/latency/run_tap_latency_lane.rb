@@ -15,8 +15,9 @@
 #                          when a probe does not finish (hosts whose timing is not
 #                          steady enough to gate)
 #
-# A crossed gate that one event explains (one late or missing tap, one stall,
-# or a p95, p50 or mean that holds without its worst value) re-runs its row
+# A crossed gate that one event explains (one late or missing tap, one stall
+# or one stretch of work longer than a refresh interval, or a p95, p50 or
+# mean that holds without its worst value) re-runs its row
 # once, and the gate fails only if it is crossed again. Every limit stays
 # the same. Each pardon is printed as a `pardoned:` line and counted in the
 # verdict; the CI poster keeps them per row across runs and refuses a row's
@@ -37,6 +38,10 @@ class RunTapLatencyLane
   # Gates no single slow event explains: a tap that never reached its
   # handler, a run that hung, a second tap that started a second action.
   LIST_OF_GATES_NEVER_PARDONED = %w[taps_analyzed runs_completed extra_actions_started].freeze
+  # Gates that count events, so one event is one more than the limit.
+  # effect_frames_over_refresh counts the same long passes stall_count does,
+  # by the measured refresh interval (effect_frame_cost.rb).
+  LIST_OF_COUNT_GATES = %w[stall_count process_pause_count taps_in_process_pause effect_frames_over_refresh].freeze
 
   # Effect rows (BUILD_PLAN 2.5): how many taps each kind of motion runs on
   # the press screen, every 300 ms. Static effects only prove no regression;
@@ -74,6 +79,7 @@ class RunTapLatencyLane
     "input_queue_mean_ms" => "click wait before AppKit dispatches it, mean (ms, vs baseline)",
     "stall_count" => "main-thread stalls over 16 ms",
     "process_pause_count" => "process pauses over 16 ms (main thread and display link both stopped)",
+    "taps_in_process_pause" => "taps whose press fell in a process pause (left out of the press gates)",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
     "collection_pause_p95_ms" => "collection pause, p95 (ms)",
     "busy_within_120ms_percent" => "busy look committed within 120 ms of touch-up (% of taps)",
@@ -220,7 +226,9 @@ end
       "watches_effect_states" => listing.fetch("on_tapped_control"),
       "drives_added_view" => listing.fetch("drives_added_view", false))
     if listing.fetch("scenario") == "press"
-      probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => EFFECT_ROW_INTERVAL_MS)
+      # C6c row 62: a row may space its taps further apart (tap_interval_ms).
+      interval_ms = listing.fetch("tap_interval_ms", nil) || EFFECT_ROW_INTERVAL_MS
+      probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => interval_ms)
     end
     # A loop effect keeps the main run loop turning for as long as it shows,
     # so its clicks land in that motion by design and its cycles start on
@@ -254,7 +262,7 @@ end
       puts "re-running #{name}: #{list_of_crossed.map { |result| result[:gate] }.join(", ")} crossed by one event"
       rerun_dir = File.join(@out_dir, "rerun")
       summary, failure = run_repeated_row(name, rows.fetch(name), rerun_dir)
-      again = summary ? evaluate_gates({ name => rows.fetch(name) }, { name => summary }).to_h { |result| [result[:gate], result] } : {}
+      again = summary ? (evaluate_gates({ name => rows.fetch(name) }, { name => summary }) + rerun_frame_cost_results(name, rows.fetch(name), rerun_dir, summaries.keys)).to_h { |result| [result[:gate], result] } : {}
       if summary
         FileUtils.mkdir_p(rerun_dir)
         File.write(File.join(rerun_dir, "#{name}_summary.json"), JSON.pretty_generate(summary))
@@ -272,26 +280,44 @@ end
           result[:reason] = "#{format_value(result[:measured])} in the first run, one event over; #{format_value(second[:measured])} in the re-run"
           list_of_pardoned << result
         else
-          result[:reason] = "#{result[:reason]}; not pardoned: #{broken || !second ? failure : "crossed again in the re-run (#{format_value(second[:measured])})"}"
+          why = if broken || !second then failure || "the re-run did not measure #{result[:gate]}"
+                else "crossed again in the re-run (#{format_value(second[:measured])})"
+                end
+          result[:reason] = "#{result[:reason]}; not pardoned: #{why}"
         end
       end
     end
     list_of_pardoned
   end
 
+  # The frame-cost gates (effect_frame_cost.rb) of an effect row's re-run,
+  # against the reference row of the lane's first pass (*first_pass_rows*
+  # names the rows it measured), which is not re-run; none for a row that is
+  # not an effect row. A gate the re-run could not measure is left out, so it
+  # is not pardoned and is not reported as newly crossed.
+  def rerun_frame_cost_results(name, row, rerun_dir, first_pass_rows)
+    return [] unless row["effect"]
+    reference_name = row.fetch("baseline_row")
+    run_rows = [name] + (first_pass_rows.include?(reference_name) ? [reference_name] : [])
+    EffectFrameCost.gate_results(rerun_dir, { name => reference_name }, run_rows, reference_dir: @out_dir)
+                   .reject { |result| result[:measured].nil? }
+  end
+
   # True when the gate would hold with one event taken out: one late tap in a
-  # share, one missing tap or one stall in a count, or the worst value of a
-  # p95, p50 or mean. Known failures compare with their band.
+  # share, one missing tap, one stall or one stretch of work longer than a
+  # refresh interval in a count, or the worst value of a p95, p50 or mean.
+  # Known failures compare with their band.
   def single_event_miss?(result, summary)
     gate = result[:gate]
     return false if LIST_OF_GATES_NEVER_PARDONED.include?(gate)
     allowed = result[:ceiling] || result[:limit]
     return false if allowed.nil? || result[:measured].nil?
     if gate.end_with?("_percent")
-      taps = summary["taps"].to_i
+      # The press share leaves out taps that waited out a process pause.
+      taps = (gate.start_with?("pressed_") ? summary.fetch("press_taps", summary["taps"]) : summary["taps"]).to_i
       return false if taps < 2
       (result[:measured] + 100.0 / taps).round(1) >= allowed
-    elsif gate.end_with?("_missing_taps") || gate == "stall_count" || gate == "process_pause_count"
+    elsif gate.end_with?("_missing_taps") || LIST_OF_COUNT_GATES.include?(gate)
       result[:measured] - 1 <= allowed
     elsif (samples = summary.dig("gate_samples", gate))
       return false if samples.empty?
@@ -317,6 +343,8 @@ end
     end
     puts
     puts measurements_table(rows, summaries)
+    puts
+    puts frame_held_table(rows, summaries)
     puts
     # The deadline of the dropped-frame rule: measured from the display link
     # in every row, never assumed (frame_gate.rb).
@@ -481,11 +509,18 @@ end
       stall_text = stall.empty? ? "0" : "#{summary["stall_count"]}; #{triple(stall)}"
       pauses = summary.fetch("process_pause_count", 0)
       stall_text += " (+#{pauses} process pause#{pauses == 1 ? "" : "s"}: #{summary["process_pause_ms"].join(", ")} ms)" if pauses > 0
+      paused_taps = summary.fetch("taps_in_process_pause", 0)
+      stall_text += " (#{paused_taps} tap#{paused_taps == 1 ? "" : "s"} in a pause)" if paused_taps > 0
+      press_taps = summary.fetch("press_taps", taps)
+      in_pause = taps - press_taps
+      press_note = in_pause > 0 ? " (+#{in_pause} in a pause)" : ""
+      held = summary.fetch("frame_held_taps", 0)
+      press_note += " (#{held} frame-held)" if held > 0
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
       cells = [
         "#{name}: #{row["description"]} (#{taps})", triple(summary["input_queue_ms"]), triple(summary["press_pixels_from_post_ms"]),
-        "#{summary["pressed_within_16ms_taps"]} of #{taps}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{taps}",
+        "#{summary["pressed_within_16ms_taps"]} of #{press_taps}#{press_note}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{press_taps}#{press_note}",
         summary["pressed_missing_taps"], triple(summary["press_pixels_from_dispatch_ms"]), triple(summary["action_start_after_up_ms"]),
         format_value(summary["action_start_from_dispatch_p95_ms"]) + " (p95)", triple(summary["first_change_after_up_ms"]),
         triple(summary["final_view_after_up_ms"]), stall_text, gc_text, format_value(summary["refresh_interval_ms"]), format_value(summary["dropped_frames"]),
@@ -494,7 +529,31 @@ end
     end
     lines.join("\n")
   end
-  
+
+  # Frame-held clicks (tap_latency_analysis.rb, README "Frame-held clicks"):
+  # reported here, never gated. The press gates above measure each of these
+  # clicks less its hold, so any delay the app adds still fails them.
+  def frame_held_table(rows, summaries)
+    held_rows = rows.keys.select { |name| summaries.dig(name, "frame_held_taps").to_i + summaries.dig(name, "frame_held_mouse_ups").to_i > 0 }
+    total = held_rows.sum { |name| summaries[name]["frame_held_taps"].to_i }
+    ups = held_rows.sum { |name| summaries[name]["frame_held_mouse_ups"].to_i }
+    title = "frame-held clicks (macOS's update cycle held the click in AppKit's queue for the next frame; reported, not gated): " \
+            "#{total} mouse-down#{total == 1 ? "" : "s"} and #{ups} mouse-up#{ups == 1 ? "" : "s"} in #{held_rows.size} row#{held_rows.size == 1 ? "" : "s"}"
+    return title if held_rows.empty?
+    header = ["Row", "Frame-held mouse-downs", "Hold in AppKit's queue (ms; p50 / p95 / max)", "Each mouse-down: tap (hold, pressed look after dispatch, ms)",
+              "Frame-held mouse-ups", "Mouse-up hold (ms; p50 / p95 / max)"]
+    lines = [title, "", "| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
+    held_rows.each do |name|
+      summary = summaries[name]
+      clicks = summary.fetch("frame_held_clicks", []).map do |click|
+        "#{click["tap"]} (#{format_value(click["hold_ms"])}, #{format_value(click["pressed_from_dispatch_ms"])})"
+      end
+      lines << "| #{name} | #{summary["frame_held_taps"]} of #{summary.fetch("press_taps", summary["taps"])} | " \
+               "#{triple(summary["frame_hold_ms"])} | #{clicks.join(", ")} | #{summary["frame_held_mouse_ups"].to_i} | #{triple(summary["mouseup_frame_hold_ms"])} |"
+    end
+    lines.join("\n")
+  end
+
   # The gates that apply to a row: every gate, less the ones whose `rows:`
   # list leaves it out (the action gates apply to the action rows only); an
   # effect row takes the gates of the row it is built on. A gate with

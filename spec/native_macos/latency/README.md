@@ -241,6 +241,30 @@ row runs recorded on m4-mini-01 since #48 (2026-11-29 to 12-01), 31 had one
 pause and one had four. `stalls.json` lists every long pass with its
 `tick_gap_ms` and `process_pause`.
 
+A tap whose press lands in a pause waits it out, so its pressed look comes
+late with no app work to blame (at #76, tap 77 of `effect_00_state_probe`:
+dispatched after 2.75 ms, pressed look 87 ms after the click, inside an 86.7
+ms pause; every other tap under 7 ms). The analysis keeps such a tap apart.
+Its press window runs from the click post to the pressed look (past mouse-up
+for a switch), or to the mouse-up's dispatch when no pressed look showed.
+When the window overlaps a process pause and what is left of it after the
+pause fits in 16 ms (any overlap, when no pressed look showed), the tap is
+marked `in_process_pause` in `taps.json` and left out of
+`pressed_within_16ms_percent`, `pressed_p95_ms`,
+`pressed_from_dispatch_p95_ms` and the input-queue gates; a press slower
+than the pause explains stays in and fails them. `pressed_missing_taps`
+still counts every tap. In the same way the action window, from the mouse-up
+post to the action start, marks `action_in_process_pause` and leaves the tap
+out of `action_start_p95_ms` and `action_start_from_dispatch_p95_ms`, as
+does a mouse-up posted before a paused press showed whose action starts
+within 32 ms of the pressed look (it waits behind that press's pass).
+`taps_in_process_pause` counts the taps either mark caught, gated at 1 per
+row as the pauses are, and `press_taps` the taps the press share divides by
+(the one-event re-run uses it too). Of the 3580 row runs kept on m4-mini-01
+(surveyed 2026-12-01), 21 had one such tap and one had three (`press` at
+aea0dc06). The effect rows' frame gate leaves pause passes out of its
+stretches too (`effect_frame_cost.rb`).
+
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
 the label gives about 380 such pixels on the reference mini; the spinner that
@@ -259,6 +283,59 @@ main thread almost fully busy, and when the Mac carried other load the row
 fell behind on every tap (multi-second waits); 200 ms was worse. At 350 ms each
 press still lands behind the previous rebuild, and the queue stays bounded.
 
+### Frame-held clicks
+
+On macOS 26 AppKit's update cycle (`NSApplicationUpdateCycleEnabled`, on for
+apps built on the macOS 26 SDK) can hold a click that is already in the
+app's event queue until the next frame. It does so when an update already
+ran earlier in the click's frame: the click reaches AppKit's queue about
+0.1 ms after the post, the main thread goes back to sleep, and AppKit
+dispatches the click 0.5 to 1 ms after the next vsync, 8 to 16.7 ms later.
+The runner's priority and launch context do not change it (late-click A/B,
+2026-12-02: Standard and Interactive launchd agents, 50 late clicks, all
+held this way). A person's click in the same frame waits the same.
+
+Seth's ruling (2026-12-02, pick C): every click stays measured; the hold is
+reported apart and fails nothing; any delay the app adds on top of it still
+fails. The helper marks each mouse-down and mouse-up when its `postEvent`
+returns (kinds 47 and 48, in AppKit's queue). A mouse-down or mouse-up is
+frame-held when all of these hold, each
+limit set from the measured distributions (6,900 instrumented clicks on both
+minis, and 12 lane runs per mini):
+
+| Condition | Limit | Measured |
+|---|---|---|
+| In AppKit's queue soon after the post | at most 1 ms | p99 0.21 ms over all clicks; held clicks at most 0.31 ms |
+| The main thread slept while the click waited: its passes from the queueing to the next vsync | at most 1 ms in all, and the dispatching pass starts after that vsync | held clicks at most 0.07 ms (instrumented), 0.78 ms (lane runs, timed from the post); a main thread busy with the app's own work ran 1 to 15 ms |
+| An update earlier in the click's frame: a main-thread pass started after the frame's vsync and before the post | at most 3 ms after that vsync | held clicks 0.001 to 2.3 ms; 4.6 ms and later only with a busy main thread |
+| Dispatched at the next frame: after the first vsync after the queueing | at most 1.5 ms | held clicks 0.53 to 0.98 ms |
+| The update pass is AppKit's: its length (and that of any pass still running at the frame's vsync), and no render, build, action, worker perform or collection of the app from the frame's vsync to the dispatch | at most 3 ms, and none | held clicks p95 0.22 ms, at most 2.0 ms; passes across the vsync at most 0.07 ms; none of the 82 held clicks overlapped app work |
+| One frame: the next vsync follows the frame's within 1.5 refresh intervals | no missed tick | a missed tick or a pause is not a frame hold |
+
+A frame-held click stays in every press gate. `pressed_within_16ms_percent`,
+`pressed_p95_ms` and the input-queue gates take it less its hold (dispatch
+less queueing): the time before AppKit's queue plus the time from dispatch to
+the pressed look. `pressed_from_dispatch_p95_ms` is unchanged. Every other
+click, every limit and every baseline is unchanged. `taps.json` keeps each
+click's whole wait and marks `frame_held` with `frame_hold_ms`; the summary
+counts `frame_held_taps`, gives `frame_hold_ms` (p50 / p95 / max) and lists
+`frame_held_clicks`, and the lane prints a "frame-held clicks" table after
+the measurements table (per row: the count, the holds, and each click's hold
+and pressed look after dispatch). A click held twice, dispatched off a
+vsync, or waiting on a busy main thread is not frame-held and keeps its
+whole wait. A probe built before kind 47 classifies no click.
+
+A mouse-up is held the same way, and the same rule classifies it (in the
+A/B runs 275 mouse-ups waited 8 ms or more, each dispatched within 1.5 ms
+after the next vsync). For a frame-held mouse-up, the measures from the
+mouse-up post (`action_start_p95_ms`, the busy look, the view on glass and
+the first and final change) are taken less its hold, and
+`action_start_from_dispatch_p95_ms` is unchanged. `taps.json` marks
+`mouseup_frame_held` with `mouseup_frame_hold_ms`; the summary counts
+`frame_held_mouse_ups` and gives `mouseup_frame_hold_ms`, and the lane's
+table lists both per row. A probe built before kind 48 classifies no
+mouse-up.
+
 ## The revert after a failed action
 
 The `toggle_failure` row times what the person sees when a toggle's action
@@ -276,6 +353,15 @@ work, at the end of every main-thread pass, for one second:
   pass that moves it again marks a step; the last step is the slide
   settling. A knob that never moves is a missing revert, whatever else
   changed on the switch.
+- the read's timing: the 450 ms read runs on a strict main-queue timer
+  with 1 ms leeway, so the host cannot coalesce it onto the work end, and
+  the watch starts from the first work end after this tap's mouse-up, so a
+  late read still watches its own tap. A read that runs after the work has
+  ended writes a late-read mark (kind 41, the delay in microseconds); the
+  tap records it as `revert_late_read_ms` and the summary counts
+  `revert_late_read_taps`. Its place may already be the outcome's, so a
+  missing revert on such a tap is a measurement fault to look at, not a
+  verdict on the app. Recorded, not gated.
 
 Times run to the display refresh after the marking pass, as the other
 on-glass columns do. AppKit's switch slides with SwiftUI's animation on the
@@ -318,7 +404,8 @@ Three kinds of gate, in `thresholds.yml`:
   `pressed_p95_ms <= 16` (over the presses that showed),
   `action_start_p95_ms <= 16` (mouse-up posted to the Crystal action),
   `pressed_missing_taps <= 0`, `stall_count <= 0`, `stall_p95_ms <= 16`,
-  `process_pause_count <= 1` and `collection_pause_p95_ms <= 16`.
+  `process_pause_count <= 1`, `taps_in_process_pause <= 1` and
+  `collection_pause_p95_ms <= 16`.
 - **Regression gates.** `pressed_from_dispatch_p95_ms` and
   `action_start_from_dispatch_p95_ms`: the same two times measured from
   AppKit's dispatch instead of the click post, so they carry no idle wait and
@@ -381,6 +468,11 @@ lane gives such a gate one re-run of its row before it fails:
   of a p95, p50 or mean (the analysis keeps the values behind each gate in
   the summary's `gate_samples`). A tap that never reached its handler, a run
   that hung and a second tap that started work are never pardoned.
+- An effect row's `effect_frames_over_refresh` counts the same long passes
+  by the measured refresh interval, so one stretch over its reference row's
+  count is one event too. Its re-run is measured against the reference row
+  of the first pass, which is not re-run. `effect_added_p95_ms` keeps no
+  samples and is never re-run.
 - The row runs again into `OUT/rerun/<row>`. A gate the re-run does not
   cross is `PARDONED`; a gate it crosses again fails, so a real slowdown
   still turns the lane red. Every limit stays the same.
@@ -407,6 +499,10 @@ needed:
 TapLatencyProbe::EffectRows.add_effect 51, "drawn_check", on: :toggle, motion: :state, scenario: :revert { UI::Effects::StrokeDraw.new }
 # an effect that is a view of its own, added to every row
 TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
+# a drawn control: added to every row and tapped itself, first and last segment in turn
+TapLatencyProbe::EffectRows.add_view 17, "connected_buttons", motion: :state, taps: true, click_at: {0.17, 0.83} { connected_segments }
+# a switch style on every toggle, in the failing-switch scenario
+TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI::ToggleStyle::Expressive, scenario: :revert
 ```
 
 | Choice | Values | What it does to the row |
@@ -416,6 +512,9 @@ TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true 
 | `motion:` | `:static`, `:state`, `:loop` | on the press screen, 40 taps (static: proves no regression) or 100 taps every 300 ms (a loop runs 30 s of motion with taps through it) |
 | `scenario:` (`add_view`: `:press` or `:patch`; with `:patch` a view can follow `TapLatencyProbe.tap_count`, so each tap changes it) | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
 | `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
+| `taps:` (`add_view`) | `true` | the added view takes the place of the probe's button, so every tap presses it (a drawn control's press, selection or flip); the pressed gate reads its pixels |
+| `click_at:` (`add_view`) | two fractions of the width, default `{0.5, 0.5}` | where odd and even taps land on the tapped view: a segmented control alternates two segments so every tap selects; a toggle is clicked on its switch |
+| `add_switch_style` | a `UI::ToggleStyle` | every toggle takes the style, the tapped one included; with `:revert`, the failing switch of `toggle_failure` (its error mark and knob slide back are read from the drawn switch); no effect states are read |
 | `drive:` | a `Proc(Void*, Int32, Nil)` (`add_view` only) | each tap also acts on the first row's mounted added view, as the person would (row 48 clicks an accordion header, row 80 closes and presents the toast): the proc gets the native view and the tap number inside the tap's main-thread turn, so the frame-cost gates measure what the action adds |
 | `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps`. Hover is measured on the tapped control, so a hover effect registers `on: :button` (`:toggle` with `:revert`); an effect meant for a card goes on the button for its row |
 | `over_tapped_control:` | `true` (`add_view` only) | the view lies over the tapped button in a `UI::ZStack` instead of joining each row, so every click must pass through it to reach the button (a pass-through overlay); not with `lists:` |
@@ -518,6 +617,13 @@ under `build/latency-macos/runs/<stamp>/`.
   starts. Until then it runs no lane on a commit without its own copy of
   that file (m4-mini-01 takes those); it still posts the statuses that need
   no lane (native UI unchanged, no lane at the commit, a carried result).
+- **Queue order.** Each pass takes the open pull requests labeled
+  `lane-priority` first, then the rest, highest number first in each group,
+  then the head of main. The label orders the queue only: every commit runs
+  the same lane and gates. After each lane the pass reads the list again, so
+  a head replaced while a lane runs is skipped and the pull request is taken
+  at its new head, and a label added during a lane counts for the next pick.
+  If that read fails, the pass keeps its previous list.
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos
@@ -608,6 +714,14 @@ under `build/latency-macos/runs/<stamp>/`.
     also resumes any record at its start.
   - Runners are found by their processes, so moving a runner to another
     Mac needs no change.
+  - **Runners whose jobs measure wall-clock time** (a 60-minute soak, a
+    timing run) are listed, one folder name under `actions-runner/` per
+    line, in `~/build/tap-latency-ci/unpausable_runners` (`#` starts a
+    comment). Their jobs are never paused, and while one of their jobs
+    runs, the host starts no lane: it logs `waiting:` once per pass and
+    leaves the commit to the other host or a later pass. On m4-mini-01 the
+    file lists `AgentC-Consulting-amber_game_kit_premium-1`, whose soaks
+    a pause turned from 60 minutes into 3 hours (2026-12-02).
   - The poster signals `ci` processes through `sudo -n -u ci /bin/kill`;
     the narrowest sudoers rule is `agentc ALL=(ci) NOPASSWD: /bin/kill`.
   - Every gate and limit is unchanged. Each lane log ends with a

@@ -291,9 +291,11 @@ public func apskSliderSetValue(
     _ stateHandle: UnsafeMutableRawPointer,
     _ value: Double
 ) {
-    let state = Unmanaged<DoubleStorage>.fromOpaque(stateHandle)
-        .takeUnretainedValue()
-    apskMainAsync { state.setProgrammatically(value) }
+    // The SwiftUI slider's storage or, on macOS, the expressive slider's
+    // state (C6c row 62, AppKitLeaves/AppKitExpressiveSlider.swift).
+    let object = Unmanaged<AnyObject>.fromOpaque(stateHandle).takeUnretainedValue()
+    guard let carrier = object as? APSKSliderValueCarrier else { return }
+    apskMainAsync { carrier.apskSetSliderValueProgrammatically(value) }
 }
 
 @_cdecl("apsk_sheet_set_presented")

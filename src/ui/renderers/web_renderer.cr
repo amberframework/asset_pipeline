@@ -110,6 +110,7 @@ module UI
       # subsequent calls don't leak the previous request's state.
       def render(view : UI::View, *, render_context : UI::RenderContext = UI::RenderContext.empty) : String
         @render_context = render_context
+        @generated_id_count = 0
         view.accept(self)
         output
       ensure
@@ -337,25 +338,39 @@ module UI
       end
 
       def visit(view : UI::TextField)
-        el = Components::Elements::Input.new
-
-        # Input type based on secure_entry
-        if view.secure_entry
-          el.set_attribute("type", "password")
-        else
-          el.set_attribute("type", "text")
+        # C6c row 11: floating label field
+        if view.style.floating_label?
+          visit_floating_label_field(view)
+          return
         end
+        el = Components::Elements::Input.new
+        write_text_input_attributes(el, view)
+
+        # Placeholder
+        unless view.placeholder.empty?
+          el.set_attribute("placeholder", view.placeholder)
+        end
+
+        # Font and text color
+        apply_font_styles(el, view.font)
+        el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}") # secret-scan-gate:allow
+
+        apply_common_styles(el, view)
+        enforce_touch_target(el)
+        push_element(el)
+      end
+
+      # The attributes every text input carries, whatever its style: the type
+      # (password for secure entry), the form name, the value, the input mode
+      # from the keyboard type, and `disabled`.
+      private def write_text_input_attributes(el : Components::Elements::Input, view : UI::TextField) : Nil
+        el.set_attribute("type", view.secure_entry ? "password" : "text") # secret-scan-gate:allow
 
         # Name attribute — required for browser form POST submission
         # when this field is inside a `<form>`. Emitted whenever the
         # author set a name; never auto-derived from placeholder.
         if (n = view.name) && !n.empty?
           el.set_attribute("name", n)
-        end
-
-        # Placeholder
-        unless view.placeholder.empty?
-          el.set_attribute("placeholder", view.placeholder)
         end
 
         # Current value
@@ -375,13 +390,7 @@ module UI
           el.set_attribute("inputmode", "url")
         end
 
-        # Font and text color
-        apply_font_styles(el, view.font)
-        el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}")
-
-        apply_common_styles(el, view)
-        enforce_touch_target(el)
-        push_element(el)
+        el.set_attribute("disabled", "disabled") if view.disabled?
       end
 
       def visit(view : UI::ScrollView)
@@ -428,6 +437,10 @@ module UI
       end
 
       def visit(view : UI::Toggle)
+        if view.style.expressive?
+          visit_expressive_toggle(view)
+          return
+        end
         # Render as a label with a checkbox input styled as a switch
         el = Components::Elements::Div.new
         el.add_style("display: flex; align-items: center; gap: 8px")
@@ -538,6 +551,11 @@ module UI
       end
 
       def visit(view : UI::Slider)
+        # C6c row 62: the expressive slider (renderers/web/expressive_slider.cr).
+        if view.style.expressive?
+          visit_expressive_slider(view)
+          return
+        end
         el = Components::Elements::Div.new
         el.add_style("display: flex; align-items: center; gap: 8px")
 
@@ -971,6 +989,10 @@ module UI
       end
 
       def visit(view : UI::SegmentedControl)
+        unless view.style.automatic?
+          visit_drawn_segmented_control(view)
+          return
+        end
         el = Components::Elements::Div.new
         el.add_style("display: inline-flex; border: 1px solid var(--ap-color-brand-primary); border-radius: var(--ap-radius-control); overflow: hidden")
 
@@ -3223,5 +3245,10 @@ JS
 end
 
 require "./web/busy_indicators"
+require "./web/control_shapes"
+# C6c row 62: expressive slider
+require "./web/expressive_slider"
 require "./web/overlays"
 require "./web/surfaces"
+# C6c row 11: floating label field
+require "./web/floating_label_field"

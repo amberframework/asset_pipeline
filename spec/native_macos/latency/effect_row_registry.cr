@@ -125,19 +125,41 @@ module TapLatencyProbe
     # over_tapped_control: true`): the tapped button sits in a `UI::ZStack`
     # under the view, so every click must pass through it to reach the button.
     getter? over_tapped_control : Bool = false
+    # True for an added view the probe taps itself (a drawn control): it
+    # takes the place of the probe's button, so every tap presses it.
+    getter? taps_added_view : Bool
+    # Where the taps land across the tapped control, as fractions of its
+    # width: odd taps at the first, even taps at the second (a segmented
+    # control alternates between two segments, so every tap selects).
+    getter click_fractions : Tuple(Float64, Float64)
+    # A switch style the row gives every toggle, the tapped one included
+    # (`add_switch_style`).
+    getter toggle_style : UI::ToggleStyle?
+    # C6c row 79: true for an effect whose busy look closes the control's
+    # shape (the transformation's round pill). The lane then also reads busy
+    # when the drawn surface shrinks under 60 % of rest
+    # (`probe_watch_busy_coverage`); every other row reads busy from the
+    # label ink alone.
+    getter? busy_closes_shape : Bool
 
     def initialize(@number : Int32, @slug : String, @target : Target, @motion : Motion, @scenario : Scenario,
                    @used_in_lists : Bool, @reacts_to_hover : Bool,
                    @effect_builder : Proc(UI::Effect)? = nil, @view_builder : Proc(UI::View)? = nil,
+                   @taps_added_view : Bool = false, @click_fractions : Tuple(Float64, Float64) = {0.5, 0.5},
+                   @toggle_style : UI::ToggleStyle? = nil,
                    @over_tapped_control : Bool = false,
-                   @view_driver : Proc(Void*, Int32, Int32)? = nil)
+                   @view_driver : Proc(Void*, Int32, Int32)? = nil,
+                   @tap_interval_ms : Int32? = nil, @busy_closes_shape : Bool = false,
+                   @reverting_view_builder : Proc(UI::View)? = nil)
       unless NUMBER_RANGE.includes?(@number)
         raise ArgumentError.new("effect row number must be in #{NUMBER_RANGE}, got #{@number}")
       end
       unless SLUG_PATTERN.matches?(@slug)
         raise ArgumentError.new("effect row slug must be snake_case, for example \"rotating_glow_border\", got #{@slug.inspect}")
       end
-      if @scenario.revert? && !@target.toggle?
+      # C6c row 62: a reverting view (`add_reverting_view`) is the tapped
+      # control of the revert scenario in place of the switch.
+      if @scenario.revert? && !@target.toggle? && @reverting_view_builder.nil?
         raise ArgumentError.new("#{row_name}: the revert scenario taps a switch, so the effect goes on: :toggle")
       end
       if @reacts_to_hover && !on_tapped_control?
@@ -146,7 +168,7 @@ module TapLatencyProbe
       if @over_tapped_control && !@target.added_view?
         raise ArgumentError.new("#{row_name}: only a view of its own (add_view) can lie over the tapped control")
       end
-      if @target.added_view? && !(@scenario.press? || @scenario.patch?)
+      if @target.added_view? && @reverting_view_builder.nil? && !(@scenario.press? || @scenario.patch?)
         raise ArgumentError.new("#{row_name}: a view of its own runs on the press or patch screen only")
       end
       if @over_tapped_control && !@scenario.press?
@@ -155,6 +177,14 @@ module TapLatencyProbe
       if @over_tapped_control && @used_in_lists
         raise ArgumentError.new("#{row_name}: a view over the tapped control is not added to list rows, so it takes no 120-row run")
       end
+      if @over_tapped_control && @taps_added_view
+        raise ArgumentError.new("#{row_name}: a view over the tapped control lets the taps through, so it cannot be the tapped control")
+      unless @click_fractions.all? { |fraction| (0.0..1.0).includes?(fraction) }
+        raise ArgumentError.new("#{row_name}: click fractions are fractions of the control's width, from 0.0 to 1.0, got #{@click_fractions}")
+      end
+      if @taps_added_view && @view_builder.nil?
+        raise ArgumentError.new("#{row_name}: only an added view can be the tapped control")
+      end
       if @used_in_lists && !(@scenario.press? || @scenario.patch?)
         raise ArgumentError.new("#{row_name}: the 120-row screen exists for the press and patch scenarios only")
       end
@@ -162,8 +192,12 @@ module TapLatencyProbe
 
     # True when the probe's own tapped control carries the effect: a button,
     # or the switch in the revert scenario. The lane then reads the states
-    # its effects receive.
+    # its effects receive. A switch style carries no effect, so its row
+    # reads none.
     def on_tapped_control? : Bool
+      # C6c row 62: a reverting view carries no effect.
+      return false if @reverting_view_builder
+      return false if toggle_style && @effect_builder.nil?
       scenario.revert? ? target.toggle? : target.button?
     end
 
@@ -179,6 +213,9 @@ module TapLatencyProbe
     # Adds the effect to *view* when this row's effect goes on views of that
     # kind; adds nothing otherwise.
     def apply_effect(view : UI::View) : Nil
+      if (style = toggle_style) && view.is_a?(UI::Toggle)
+        view.style = style
+      end
       builder = @effect_builder
       return unless builder
       matches = case view
@@ -193,6 +230,21 @@ module TapLatencyProbe
     # The view this row adds to each row of the screen, or nil.
     def added_view : UI::View?
       if builder = @view_builder
+        builder.call
+      end
+    end
+
+    # C6c row 62: true when the row taps a view of its own in place of the
+    # failing switch (`add_reverting_view`); the helper then watches that
+    # view as the reverting control.
+    def reverts_a_view_of_its_own? : Bool
+      !@reverting_view_builder.nil?
+    end
+
+    # C6c row 62: the control the revert scenario taps in place of the
+    # failing switch (`add_reverting_view`), or nil.
+    def reverting_view : UI::View?
+      if builder = @reverting_view_builder
         builder.call
       end
     end
@@ -218,10 +270,16 @@ module TapLatencyProbe
       status.drove?
     end
 
+    # C6c row 62: a row whose taps must come further apart than the lane's
+    # 300 ms (each tap starts an action that fails and reverts), or nil for
+    # the lane's own interval.
+    getter tap_interval_ms : Int32?
+
     # What the lane runner reads for this row.
     def to_listing : Listing
       Listing.new(row_name, slug, target.to_s.underscore, motion.to_s.underscore, PROBE_SCENARIOS[scenario],
-        base_row_name, used_in_lists?, reacts_to_hover?, on_tapped_control?, drives_added_view?)
+        base_row_name, used_in_lists?, reacts_to_hover?, on_tapped_control?, taps_added_view?, drives_added_view?,
+        tap_interval_ms)
     end
 
     # One row as `PROBE_LIST_EFFECT_ROWS=1` prints it.
@@ -237,10 +295,13 @@ module TapLatencyProbe
       getter used_in_lists : Bool
       getter reacts_to_hover : Bool
       getter on_tapped_control : Bool
+      getter taps_added_view : Bool
       getter drives_added_view : Bool
+      # C6c row 62: the row's own tap interval, or nil.
+      getter tap_interval_ms : Int32?
 
       def initialize(@row_name, @slug, @target, @motion, @scenario, @base_row_name, @used_in_lists, @reacts_to_hover,
-                     @on_tapped_control, @drives_added_view)
+                     @on_tapped_control, @taps_added_view, @drives_added_view, @tap_interval_ms = nil)
       end
     end
   end
@@ -250,33 +311,75 @@ module TapLatencyProbe
   # reads the list after that.
   module EffectRows
     @@list_of_rows = [] of EffectRow
+    @@tap_handler : Proc(Nil)? = nil
+
+    # The probe's tap handler, which a tapped added view's own callback
+    # reaches through `record_tap` (the lane counts a tap when it runs).
+    def self.on_tap(&handler : -> Nil) : Nil
+      @@tap_handler = handler
+    end
+
+    # Called from a tapped added view's callback (its selection, flip or
+    # action): runs the probe's tap handler, when the probe set one.
+    def self.record_tap : Nil
+      if handler = @@tap_handler
+        handler.call
+      end
+    end
 
     # Registers an effect that goes on a control: every row's *on* control,
     # and the probe's own tapped control when it is of that kind.
     def self.add_effect(number : Int32, slug : String, *, on target : EffectRow::Target, motion : EffectRow::Motion,
                         scenario : EffectRow::Scenario = :press, lists : Bool = false, hover : Bool = false,
-                        &builder : -> UI::Effect) : EffectRow
+                        busy_closes_shape : Bool = false, &builder : -> UI::Effect) : EffectRow
       if target.added_view?
         raise ArgumentError.new("add_effect puts an effect on a control; use add_view for a view of its own")
       end
-      register(EffectRow.new(number, slug, target, motion, scenario, lists, hover, effect_builder: builder))
+      register(EffectRow.new(number, slug, target, motion, scenario, lists, hover, effect_builder: builder,
+        busy_closes_shape: busy_closes_shape))
     end
 
     # Registers an effect that is a view of its own, added to every row of
     # the press screen. With `scenario: :patch`, every tap patches every row,
     # so a view whose content follows `TapLatencyProbe.tap_count` changes on
-    # each tap. With *over_tapped_control*, the view is laid over the button
-    # the probe taps instead (a `UI::ZStack`), for a view that must let clicks
-    # through to the control beneath it. With *drive*, each tap also acts on
-    # the first row's mounted view: *drive* gets the native view and the tap
-    # number and returns the status of the entry point it calls
-    # (`EffectRow::DriveStatus`).
+    # each tap. With `taps: true` the view is also the control the probe
+    # taps, at *click_at* (fractions of its width, odd and even taps). With
+    # *over_tapped_control*, the view is laid over the button the probe taps
+    # instead (a `UI::ZStack`), for a view that must let clicks through to
+    # the control beneath it. With *drive*, each tap also acts on the first
+    # row's mounted view: *drive* gets the native view and the tap number and
+    # returns the status of the entry point it calls
+    # (`EffectRow::DriveStatus`). *interval_ms* (C6c row 62) spaces the taps
+    # further apart than the lane's 300 ms, for a drive that starts an action
+    # each tap must wait out.
     def self.add_view(number : Int32, slug : String, *, motion : EffectRow::Motion,
                       scenario : EffectRow::Scenario = :press, lists : Bool = false,
+                      taps : Bool = false, click_at : Tuple(Float64, Float64) = {0.5, 0.5},
                       over_tapped_control : Bool = false,
-                      drive : Proc(Void*, Int32, Int32)? = nil, &builder : -> UI::View) : EffectRow
+                      drive : Proc(Void*, Int32, Int32)? = nil, interval_ms : Int32? = nil,
+                      &builder : -> UI::View) : EffectRow
       register(EffectRow.new(number, slug, :added_view, motion, scenario, lists, false, view_builder: builder,
-        over_tapped_control: over_tapped_control, view_driver: drive))
+        taps_added_view: taps, click_fractions: click_at, over_tapped_control: over_tapped_control,
+        view_driver: drive, tap_interval_ms: interval_ms))
+    end
+
+    # Registers a switch style: every toggle of the screen takes *style*,
+    # the tapped one included, in *scenario* (`:revert` runs the failing
+    # switch of `toggle_failure`).
+    def self.add_switch_style(number : Int32, slug : String, style : UI::ToggleStyle, *,
+                              scenario : EffectRow::Scenario = :revert) : EffectRow
+      register(EffectRow.new(number, slug, :toggle, :state, scenario, false, false, toggle_style: style))
+    end
+
+    # C6c row 62: registers a value control whose action fails, tapped in
+    # place of the failing switch of `toggle_failure`, so the row runs that
+    # row's revert gates on it (the error mark, the revert's first move, its
+    # settling, its minimum motion, the missing taps). The view's action
+    # must fail and mark its work (`TapLatencyProbe::SaveAfterDelay`), and
+    # the probe's helper must find it as it finds a switch.
+    def self.add_reverting_view(number : Int32, slug : String, &builder : -> UI::View) : EffectRow
+      register(EffectRow.new(number, slug, :added_view, :state, :revert, false, false,
+        reverting_view_builder: builder))
     end
 
     def self.list_of_rows : Array(EffectRow)

@@ -366,6 +366,21 @@ end
     fun apsk_make_appkit_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
     fun apsk_make_appkit_button(label : UInt8*, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     fun apsk_make_appkit_toggle(label : UInt8*, is_on : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # `UI::Checkbox`: the toggle view of the checkbox style (AppKitLeaves/AppKitCheckboxEntry.swift).
+    fun apsk_make_appkit_checkbox(label : UInt8*, is_checked : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # `UI::Slider`: an `NSSlider` (AppKitLeaves/AppKitSlider.swift); its state answers `apsk_slider_set_value`.
+    fun apsk_make_appkit_slider(value : Float64, minimum : Float64, maximum : Float64, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # The connected (style 1) and gliding (style 2) segmented controls
+    # (AppKitLeaves/AppKitSegmentedControl.swift). *segments* is a C array
+    # of UTF-8 strings; the change fires *action_token* with the new index.
+    fun apsk_make_appkit_segmented_control(segments : UInt8**, count : Int32, selected : Int32, style : Int32, action_token : UInt64, accessibility_label : UInt8*) : Void*
+    # The split button (AppKitLeaves/AppKitSplitButton.swift): one token per
+    # menu item (0 for none) and one for the primary half.
+    # *item_symbols* holds each item's SF Symbol name (NULL or "" for none);
+    # *item_destructive* is 1 for each destructive item. Either may be NULL.
+    fun apsk_make_appkit_split_button(label : UInt8*, item_labels : UInt8**, item_count : Int32, item_tokens : UInt64*,
+                                      item_symbols : UInt8**, item_destructive : Int32*,
+                                      primary_token : UInt64, accessibility_label : UInt8*) : Void*
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
     # One copy of a marquee's *items* (separated by U+001F) as one view,

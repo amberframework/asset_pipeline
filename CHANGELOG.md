@@ -2,6 +2,96 @@
 
 ## Unreleased
 
+- **The tap-latency lane leaves a tap that waited out a process pause out of
+  the press and action-start gates.** A tap whose press window (click post
+  to the pressed look, past mouse-up for a switch, or to the mouse-up's
+  dispatch when none showed) overlaps a process pause, with what is left
+  after the pause within 16 ms (any overlap when no pressed look showed), is
+  marked `in_process_pause` and left out of `pressed_within_16ms_percent`,
+  `pressed_p95_ms`, `pressed_from_dispatch_p95_ms`, `input_queue_p50_ms` and
+  `input_queue_mean_ms`; one whose action window (mouse-up post to the
+  action) does so, or that was posted before a paused press showed (its
+  action within 32 ms of the pressed look), is left out of
+  `action_start_p95_ms` and `action_start_from_dispatch_p95_ms`. The new
+  `taps_in_process_pause` counts them, at most 1 per row, re-run as one
+  event like the pauses. `pressed_missing_taps` still counts every tap, and
+  `press_taps` gives the press share's denominator.
+
+- **Transformations (catalog item 79, wave C6c).** `UI::Effects::ShapeTransformation`
+  turns a button into a round busy pill, pops it into a check on success or
+  gives it the error color and mark on failure, and opens it back at rest,
+  while the view's frame holds. Swift: `APSKShapeTransformation` (a mask
+  path morph on `APSKShapeMorph`, a cap layer that pops, and read-backs of
+  the shape, mask width, glyph and token timings). Web: the C6c row 79 block
+  of `public/css/ap-effects.css` (a `clip-path` close on `spring-snappy`).
+  Catalog page 79, tap-latency rows `effect_79_transformations` and
+  `effect_79_transformations_failure`, and the web lane's
+  `effects.79-transformations` gates.
+- **C6c row 11: floating label field.** `UI::TextFieldStyle` (`Automatic`,
+  `FloatingLabel`) and `TextField#style`, plus `TextField#error_message`
+  and `TextField#disabled?`. The floating label field is an inset box whose
+  label floats up and scales to 75 % on focus while a 2-point accent
+  underline grows from the center; focus in on `ease-out` over
+  `duration-fast`, focus out on `ease-standard` over `duration-instant`,
+  error colors on `ease-out` over `duration-fast`, and the 100 ms cross-fade
+  under Reduce Motion. Web: `UI::Web::Renderer` writes an `<input>` with a
+  one-space placeholder and its `<label for>`, and the C6c row 11 block of
+  `public/css/ap-effects.css` animates `translate` and `scale`. macOS:
+  `APSKFloatingLabelField` (AppKitLeaves), with timings passed from
+  Crystal and the C entry points `apsk_floating_label_field_drive_focus`,
+  `_set_error`, `_state` and `_timing`; a mounted screen shows a new error
+  message in place. Catalog page 11, the web lane's
+  `effects.11-floating-label-field.*` gates and the tap-latency row
+  `effect_11_floating_label_field`.
+- **C6c row 62: the expressive slider.** `UI::SliderStyle` (`:automatic`,
+  `:expressive`) and `UI::Slider#style`: the Material 3 Expressive slider,
+  a 16-point track cut by a 4 × 44 handle with 6-point gaps and a stop dot.
+  The handle narrows to 2 points while pressed (`spring-interactive`),
+  follows a drag one to one, snaps onto a step on `spring-snappy`, and after
+  a failed action springs back on `spring-smooth` held to `duration-slow`
+  with the active track in the error color. `UI::Slider` now runs actions
+  (`action_builder:`, `on_outcome:`, `disabled`), once per release, with
+  the native action phases. Actions run on the expressive style: a slider
+  given an `action_builder` is drawn expressive, and setting
+  `SliderStyle::Automatic` on it raises `ArgumentError`. A `UI::MountedScreen`
+  patch keeps an expressive slider (and its running action) in place. Swift: `APSKExpressiveSlider` and its view and
+  state, the `apsk_make_expressive_slider` and `apsk_expressive_slider_*`
+  entry points, and `APSKSliderValueCarrier` behind `apsk_slider_set_value`.
+  Web: `--ap-slider-value` on a drawn slider over a real range input (C6c
+  row 62 blocks in `ap-effects.css` and `ap-controls.js`). Catalog page 62,
+  web lane gates, and tap-latency rows `effect_62_expressive_slider`,
+  `effect_62_slider_failure` (the slider's revert on the `toggle_failure`
+  revert gates, through `EffectRows.add_reverting_view`; the helper reads
+  the slider's handle layer) and `effect_62_slider_failure_screen_cost`
+  (the screen's cost while a slider's action fails and reverts; the lane
+  takes a per-row `interval_ms:`).
+- **Collections start right after a control is activated (macOS).**
+  `UI::CollectionAfterRelease` starts the garbage collection an app is about
+  to need on a background thread 4 ms after a control activation, when the
+  allocation since the last collection reaches 60 % of the trigger and no
+  mouse button is held. The collector still stops every thread, but the stop
+  lands while the main thread sleeps between inputs, not inside the next
+  press. It adds collections (32 to 47 per run in the tap-latency gc row).
+  Turn it off with `UI::CollectionAfterRelease.enabled = false`.
+
+- **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
+  `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
+  (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
+  `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
+  `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
+  `ToggleStyle::Expressive` (row 47), while `NSSwitch` stays the default.
+  Every press has its own press-in curve (`spring-interactive`, started in
+  the mouse-down's frame) and release curve (`spring-snappy`, colors on
+  `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,
+  `APSKLitButton`, `APSKEffectSurfaceHost` (an AppKit button gives up its
+  bezel to an effect that draws its surface), `APSKShapeMorph`,
+  `APSKGlidingIndicator`, `APSKExpressiveSwitch`,
+  `APSKAppKitSegmentedControl` and `APSKAppKitSplitButton`. Web: the C6b
+  section of `public/css/ap-effects.css` and `UI::Web::Renderer`'s drawn
+  segmented control, split button (a `popover` placed by CSS anchor
+  positioning) and expressive switch. Six catalog pages, the native
+  `UI::ValidationScenes::ControlShapesScene` with its capture tool, six
+  tap-latency rows and the web lane's `effects.*` gates for each page.
 - **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
   and loop effects click through their loop.** A settle row whose main run
   loop still turns after the 1.5 s cap now fails, instead of posting the

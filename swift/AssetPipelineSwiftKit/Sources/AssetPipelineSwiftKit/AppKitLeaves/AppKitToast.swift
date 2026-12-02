@@ -14,7 +14,14 @@
 // before it came in), and its tokens fire on the next main-queue turn:
 // hiding a view in an NSStackView detaches it and forces a layout pass,
 // and work that lands at the end of the exit holds a click queued behind
-// it until the next frame (lane row effect_80_toast_close). It closes
+// it until the next frame (lane row effect_80_toast_close). The exit ends
+// on a main-queue turn of its own when the motion ends (Core Animation's
+// completion can arrive 60 to 75 ms later, about when the next click
+// does), and the slot collapses on a turn with no click or key press in
+// the last frame (one the app dispatched or one waiting in its queue,
+// posted ones included), so the layout the collapse causes (the
+// whole list below the toast moves) shares no run-loop turn with a press
+// (unless presses keep coming for 0.5 s, when it collapses anyway). It closes
 // itself after `dismiss_after` with one scheduled work item per countdown
 // (`APSKToastCountdown`); the countdown pauses while the pointer is inside
 // (one `NSTrackingArea` made at mount) or keyboard focus is inside, and
@@ -125,6 +132,58 @@ final class APSKToastCloseButton: APSKFocusReportingButton {
     }
 }
 
+/// The app's own record of clicks and key presses (the down events), on
+/// the monotonic clock, whether the hardware sent them or the app posted
+/// them to itself (`NSApp.postEvent`, which `CGEventSource` never counts):
+/// when the app last dispatched one (one local event monitor for the app,
+/// made when the first toast comes in), and whether one waits in the app's
+/// event queue now. Presses that nested tracking loops take (menus, control
+/// tracking, window drags) never reach the monitor. Main thread only.
+enum APSKAppPressClock {
+    private static var monitor: Any?
+    private static var lastPressUptime: TimeInterval?
+    /// A run-loop mode no source, timer or observer is added to: the peek
+    /// below runs the main run loop in it, so nothing but AppKit's own event
+    /// fetch can run there (no Core Animation commit, no display cycle, no
+    /// main-queue block).
+    private static let peekMode = RunLoop.Mode("APSKAppPressClockPeek")
+    private static let pressEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+
+    static var isWatching: Bool { monitor != nil }
+
+    static func startWatching() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: pressEvents) { event in
+            notePress(at: ProcessInfo.processInfo.systemUptime)
+            return event
+        }
+    }
+
+    /// Records a press dispatched at `uptime`. Internal for tests.
+    static func notePress(at uptime: TimeInterval) {
+        lastPressUptime = uptime
+    }
+
+    /// Seconds from the last press this app dispatched to `now` (never
+    /// below 0); infinite before the first.
+    static func secondsSinceLastPress(now: TimeInterval) -> TimeInterval {
+        guard let lastPressUptime else { return .infinity }
+        return max(now - lastPressUptime, 0)
+    }
+
+    /// Whether a click or key press waits in the app's event queue now,
+    /// left there (a non-blocking look, with no dequeue). It sees a press
+    /// posted before this call; one posted later in the same turn it cannot.
+    static func isPressWaiting() -> Bool {
+        NSApp.nextEvent(matching: pressEvents, until: .distantPast, inMode: peekMode, dequeue: false) != nil
+    }
+
+    /// Forgets the last press. Internal for tests.
+    static func reset() {
+        lastPressUptime = nil
+    }
+}
+
 /// The toast view.
 final class APSKAppKitToastView: NSView {
     let messageField: NSTextField
@@ -149,9 +208,10 @@ final class APSKAppKitToastView: NSView {
     private var isChangingVisibility = false
     /// The last message posted as an accessibility announcement (tests).
     private(set) var lastAnnouncement: String?
-    /// The toast left: it keeps its stack slot (collapsed) and its layer is
-    /// clear, so presenting again re-attaches nothing. It takes no clicks,
-    /// keyboard focus or accessibility focus while parked.
+    /// The toast left: it keeps its stack slot, collapsed once a quiet turn
+    /// comes (`isSlotCollapsed`), and its layer is clear, so presenting again
+    /// re-attaches nothing. It takes no clicks, keyboard focus or
+    /// accessibility focus while parked.
     private(set) var isParked = false
     /// Collapse a parked toast's slot to zero. Along the stack's orientation
     /// (height in a vertical stack, width in a horizontal one) the collapse
@@ -168,6 +228,46 @@ final class APSKAppKitToastView: NSView {
     /// The stack the toast parked in, so unparking recomputes its spacing
     /// even if the toast left it meanwhile.
     private weak var parkedStack: NSStackView?
+    /// The parked toast's slot is collapsed (it waits for a quiet turn after
+    /// the park; `APSKToastStackSpacing` takes the spacing out only then).
+    private(set) var isSlotCollapsed = false
+    /// The collapse waiting for a turn with no recent press, and the clock
+    /// time after which it runs anyway.
+    private var pendingCollapse: DispatchWorkItem?
+    private var collapseDeadline: TimeInterval = 0
+    /// The end of the exit, scheduled for the end of the exit motion.
+    private var pendingExitEnd: DispatchWorkItem?
+    /// Counts exits, so the end of an earlier exit (its transaction's
+    /// completion) never ends a later one.
+    private var exitNumber: UInt64 = 0
+    /// How long a collapse waits for a quiet turn before it runs anyway.
+    static let collapseWaitLimit: TimeInterval = 0.5
+    /// One frame: a press this recent may still wait in the event queue, so
+    /// a collapse now could share its run-loop turn.
+    static let quietInputAge: TimeInterval = 1.0 / 60
+    /// A wait shorter than this runs now: it is below the main queue's
+    /// timer precision, and a clock sum can leave a rounding step of a
+    /// frame that would otherwise re-arm without end on a clock that stands
+    /// still.
+    static let shortestWait: TimeInterval = 0.001
+    /// Set by tests: replaces the seconds since the last click or key press
+    /// (`lastInputAge()`, both sources).
+    var lastInputAgeOverride: (() -> TimeInterval)?
+    /// Whether a click or key press waits in the app's event queue now;
+    /// tests replace it.
+    var pressWaiting: () -> Bool = { APSKAppPressClock.isPressWaiting() }
+    /// Seconds since the last click or key press in this login session;
+    /// tests replace it to read the app's own presses alone.
+    var sessionPressAge: () -> TimeInterval = {
+        let presses: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        return presses.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
+    }
+    /// The monotonic clock and the main-queue scheduler the exit end and the
+    /// collapse use; tests pass their own (as `APSKToastCountdown` takes).
+    var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var schedule: (TimeInterval, DispatchWorkItem) -> Void = { delay, item in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
     /// Set by tests: replaces the platform Reduce Motion read.
     var reduceMotionOverride: Bool?
     /// Set by tests: replaces the platform VoiceOver read.
@@ -263,25 +363,70 @@ final class APSKAppKitToastView: NSView {
         isChangingVisibility = false
     }
 
-    /// Parks the toast after its exit: the layer is already clear, its stack
-    /// slot collapses through a constraint and its spacing through the
-    /// stack's custom spacing (`APSKToastStackSpacing`, one per stack, so
-    /// any number of parked toasts compose), with no layout pass now (the
-    /// stack is laid out on the next display cycle), and keyboard focus
-    /// leaves its buttons. Only a stack view's arranged toast collapses: a toast placed
-    /// by frame has no constraints to give its size back when it returns,
-    /// so it keeps its frame, clear. Internal so window-free tests can park
-    /// a toast without its exit.
+    /// Parks the toast after its exit: the layer is already clear, and from
+    /// now on it takes no clicks, keyboard focus or accessibility focus
+    /// (keyboard focus leaves its buttons). Its stack slot collapses through
+    /// a constraint and its spacing through the stack's custom spacing
+    /// (`APSKToastStackSpacing`, one per stack, so any number of parked
+    /// toasts compose), with no layout pass now (the stack is laid out on
+    /// the next display cycle). The collapse moves every view after the
+    /// toast, so it runs on a turn with no click or key press in the last
+    /// frame (`collapseSlotOnAQuietTurn`). Only a stack view's arranged
+    /// toast collapses: a toast placed by frame has no constraints to give
+    /// its size back when it returns, so it keeps its frame, clear.
+    /// Internal so window-free tests can park a toast without its exit.
     func park() {
         isParked = true
-        if let stack = superview as? NSStackView, stack.arrangedSubviews.contains(self) {
-            collapseSlot(in: stack)
-        }
         actionButton?.isParked = true
         closeButton?.isParked = true
         if let window, let responder = window.firstResponder as? NSView, responder.isDescendant(of: self) {
             window.makeFirstResponder(nil)
         }
+        collapseDeadline = clock() + Self.collapseWaitLimit
+        collapseSlotOnAQuietTurn()
+    }
+
+    /// Collapses the slot now when no click or key press came in the last
+    /// frame (or the toast is in no window, so no click can wait on it, or
+    /// `collapseDeadline` passed). Otherwise it waits once, until the last
+    /// press is a frame old: a newer press arms it again, so it wakes per
+    /// press, not per frame.
+    private func collapseSlotOnAQuietTurn() {
+        pendingCollapse?.cancel()
+        pendingCollapse = nil
+        guard isParked, !isSlotCollapsed,
+              let stack = superview as? NSStackView, stack.arrangedSubviews.contains(self) else { return }
+        let age = window == nil ? .infinity : lastInputAge()
+        let wait = min(Self.quietInputAge - age, collapseDeadline - clock())
+        guard wait >= Self.shortestWait else {
+            collapseSlot(in: stack)
+            return
+        }
+        let retry = DispatchWorkItem { [weak self] in self?.collapseSlotOnAQuietTurn() }
+        pendingCollapse = retry
+        schedule(wait, retry)
+    }
+
+    /// Seconds since the last click or key press (the down events: an up
+    /// comes right after its down). A press waiting in the app's event queue
+    /// now (`pressWaiting`, posted ones included) is 0 s old. Otherwise the
+    /// newer of the last press this app dispatched (`APSKAppPressClock`,
+    /// posted ones included) and the last one in this login session
+    /// (`CGEventSource`: hardware presses only).
+    private func lastInputAge() -> TimeInterval {
+        if let lastInputAgeOverride { return lastInputAgeOverride() }
+        if pressWaiting() { return 0 }
+        return min(APSKAppPressClock.secondsSinceLastPress(now: clock()), sessionPressAge())
+    }
+
+    /// A parked toast arranged in a stack again while its collapse waited
+    /// (or after the wait was dropped) collapses there at once: the host is
+    /// laying the stack out already, and a clear slot there would show.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        guard isParked && !isSlotCollapsed else { return }
+        collapseDeadline = clock()
+        collapseSlotOnAQuietTurn()
     }
 
     /// Gives a parked toast its slot and spacing back; `present()` brings its
@@ -289,6 +434,12 @@ final class APSKAppKitToastView: NSView {
     func unpark() {
         guard isParked else { return }
         isParked = false
+        pendingCollapse?.cancel()
+        pendingCollapse = nil
+        actionButton?.isParked = false
+        closeButton?.isParked = false
+        guard isSlotCollapsed else { return }
+        isSlotCollapsed = false
         parkedSize?.height.isActive = false
         parkedSize?.width.isActive = false
         NSLayoutConstraint.activate(parkedPins)
@@ -297,8 +448,6 @@ final class APSKAppKitToastView: NSView {
             parkedStack = nil
             APSKToastStackSpacing.update(stack)
         }
-        actionButton?.isParked = false
-        closeButton?.isParked = false
     }
 
     /// Takes the parked toast's slot out of its stack as a hidden (detached)
@@ -321,11 +470,12 @@ final class APSKAppKitToastView: NSView {
         NSLayoutConstraint.deactivate(parkedPins)
         size.height.isActive = true
         size.width.isActive = true
+        isSlotCollapsed = true
         parkedStack = stack
         APSKToastStackSpacing.update(stack)
     }
 
-    /// A parked toast is clear and has no height: clicks pass through it.
+    /// A parked toast is clear (and its slot collapses): clicks pass through it.
     override func hitTest(_ point: NSPoint) -> NSView? {
         isParked ? nil : super.hitTest(point)
     }
@@ -419,7 +569,16 @@ final class APSKAppKitToastView: NSView {
     /// waits until the toast is in a window first.
     func present() {
         guard !isShown || isLeaving else { return }
+        if isLeaving {
+            // The exit is over: neither its scheduled end nor its
+            // transaction's completion ends it now.
+            pendingExitEnd?.cancel()
+            pendingExitEnd = nil
+            exitNumber &+= 1
+        }
         guard window != nil else {
+            isShown = false
+            isLeaving = false
             // Takes its place in the layout now (a hidden view in a stack view
             // is detached, and attaching it later costs a layout pass), drawn
             // clear until it comes in from the window.
@@ -431,6 +590,7 @@ final class APSKAppKitToastView: NSView {
         }
         isShown = true
         isLeaving = false
+        APSKAppPressClock.startWatching()
         unpark()
         setVisible(true)
         announce()
@@ -489,14 +649,33 @@ final class APSKAppKitToastView: NSView {
         countdown?.cancel()
         let motion = APSKOverlayMotion.toastExit(reduceMotion: isReduceMotionOn)
         lastMotion = motion
+        exitNumber &+= 1
+        let exit = exitNumber
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self] in self?.finishLeaving(reason) }
+        // A fallback: the scheduled end below normally comes first.
+        CATransaction.setCompletionBlock { [weak self] in self?.endExit(exit, reason) }
         if let layer {
             layer.opacity = 0
-            layer.add(motion.animation(keyPath: "opacity", from: 1, to: 0), forKey: "apsk.toast.opacity")
+            // The fade starts now, not when an enclosing transaction (the
+            // click's) commits, so it ends with the scheduled end below.
+            let fade = motion.animation(keyPath: "opacity", from: 1, to: 0)
+            fade.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+            layer.add(fade, forKey: "apsk.toast.opacity")
         }
         CATransaction.commit()
+        // The exit ends on a main-queue turn of its own when the motion ends,
+        // not on Core Animation's completion, which can arrive 60 to 75 ms
+        // later, about when the next click does.
+        let end = DispatchWorkItem { [weak self] in self?.endExit(exit, reason) }
+        pendingExitEnd = end
+        schedule(motion.duration, end)
+    }
+
+    /// Ends exit number `exit` if it is still the toast's current exit.
+    private func endExit(_ exit: UInt64, _ reason: APSKToastExit) {
+        guard exit == exitNumber else { return }
+        finishLeaving(reason)
     }
 
     /// The end of the exit, kept cheap so a click queued behind it is
@@ -507,6 +686,8 @@ final class APSKAppKitToastView: NSView {
         guard isLeaving else { return }
         isLeaving = false
         isShown = false
+        pendingExitEnd?.cancel()
+        pendingExitEnd = nil
         park()
         let closeToken = closeToken, actionToken = actionToken, dismissToken = dismissToken
         DispatchQueue.main.async { [weak self] in
@@ -522,10 +703,11 @@ final class APSKAppKitToastView: NSView {
 /// stack (an associated object) while any toast in it is parked. A stack
 /// puts its spacing after each visible arranged view that has a visible
 /// view after it, and a hidden view is detached and takes none. A parked
-/// toast is laid out like that hidden view: the spacing after it is 0,
-/// and so is the spacing after the last live view when only parked toasts
-/// and hidden views follow it. Every park and unpark recomputes the whole
-/// stack, so parked toasts in any number and order compose. Each view's
+/// toast whose slot collapsed is laid out like that hidden view: the
+/// spacing after it is 0, and so is the spacing after the last live view
+/// when only parked toasts and hidden views follow it. Every park and
+/// unpark recomputes the whole stack, so parked toasts in any number and
+/// order compose. Each view's
 /// own custom spacing is recorded the first time it is zeroed and goes
 /// back when it no longer needs to be; with nothing left to give back, the
 /// stack drops this object. Setting a custom spacing forces no layout pass.
@@ -557,7 +739,7 @@ final class APSKToastStackSpacing {
 
     private func apply(to stack: NSStackView) {
         let views = stack.arrangedSubviews
-        let parked = views.map { ($0 as? APSKAppKitToastView)?.isParked ?? false }
+        let parked = views.map { ($0 as? APSKAppKitToastView)?.isSlotCollapsed ?? false }
         let gone = views.indices.map { parked[$0] || (stack.detachesHiddenViews && views[$0].isHidden) }
         var wanted = Set<ObjectIdentifier>()
         for index in views.indices where parked[index] {

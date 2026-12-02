@@ -52,6 +52,56 @@ class TapLatencyAnalysis
   # Before each cycle's first event: how long the click thread waited for the
   # main run loop to settle (microseconds; negative when it never settled).
   SETTLE = 40
+  # The toggle_failure row: the knob's place (read 450 ms after mouse-up)
+  # was read only after this tap's work had ended; the value is how long
+  # after, in microseconds. Its place may already be the outcome's, so a
+  # missing revert on that tap is a measurement fault. Recorded, not gated.
+  REVERT_LATE_READ = 41
+  # A mouse-down is in AppKit's event queue: the helper's main-queue block
+  # returned from postEvent (mouse-downs only).
+  MOUSE_DOWN_QUEUED = 47
+  # The same for a mouse-up.
+  MOUSE_UP_QUEUED = 48
+
+  # A frame-held click (README "Frame-held clicks"): macOS's update cycle
+  # held a click already in AppKit's queue until the next frame. All
+  # must hold, with each limit set from the measured distributions:
+  # - in AppKit's queue at most FRAME_HELD_QUEUED_MS after the post
+  #   (measured: p99 0.21 ms over 6,900 clicks, held clicks at most 0.31);
+  # - the main thread slept while the click waited: its passes from the
+  #   queueing to the next vsync add up to at most FRAME_HELD_BUSY_MS
+  #   (held clicks: at most 0.07 ms in the instrumented runs, 0.78 ms in lane
+  #   runs, which time the post instead of the queueing; a main thread busy
+  #   with the app's own work ran 1 to 15 ms), and the pass that dispatched
+  #   it started after that vsync;
+  # - a main-thread pass (the frame's update) started earlier in the click's
+  #   frame, at most FRAME_HELD_UPDATE_MS after the frame's vsync and before
+  #   the post (held clicks: 0.001 to 2.3 ms; the next values, 4.6 ms and
+  #   later, came only with a busy main thread);
+  #   That pass is AppKit's, not the app's: it runs at most
+  #   FRAME_HELD_UPDATE_PASS_MS (held clicks: p95 0.22 ms, at most 2.0 ms),
+  #   as does any pass still running at the frame's vsync, and no render,
+  #   build, action, worker perform or collection of the app overlaps the
+  #   stretch from that vsync to the dispatch (none did in 82 held clicks), so
+  #   app work that makes AppKit hold the click keeps the whole wait;
+  # - AppKit dispatched it at most FRAME_HELD_DISPATCH_MS after the first
+  #   vsync after the queueing (held clicks: 0.53 to 0.98 ms), and that
+  #   vsync is the frame's next one: no more than 1.5 refresh intervals after
+  #   the frame's vsync, so a missed tick or a pause is never a frame hold.
+  # The press gates then measure the click less the hold (Seth's pick C,
+  # 2026-12-02): every millisecond outside AppKit's queue still counts.
+  FRAME_HELD_QUEUED_MS = 1.0
+  FRAME_HELD_BUSY_MS = 1.0
+  FRAME_HELD_UPDATE_MS = 3.0
+  FRAME_HELD_UPDATE_PASS_MS = 3.0
+  FRAME_HELD_DISPATCH_MS = 1.5
+  # The measures timed from the click post: for a frame-held click the press
+  # gates take them less the hold.
+  LIST_OF_KEYS_FROM_POST = %w[input_queue_ms press_pixels_from_post_ms press_pixels_glass_from_post_ms].freeze
+  # The measures timed from the mouse-up post: for a frame-held mouse-up the
+  # gates take them less its hold.
+  LIST_OF_KEYS_FROM_UP_POST = %w[mouseup_queue_ms action_start_after_up_ms busy_after_up_ms first_change_after_up_ms
+                                 final_view_after_up_ms view_change_after_up_ms view_on_glass_after_up_ms].freeze
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
@@ -106,6 +156,7 @@ class TapLatencyAnalysis
     @effect_motion_ms = rows.select { |kind, _, _| kind == EFFECT_MOTION }.map { |_, _, value| (value / 1000.0).round(2) }
     @driven_taps = rows.count { |kind, _, value| kind == DRIVEN && value == 1 }
     @settle_marks = rows.select { |kind, _, _| kind == SETTLE }.map { |_, time, value| [time, value] }.sort
+    @revert_late_reads = rows.select { |kind, _, _| kind == REVERT_LATE_READ }.map { |_, time, value| [time, value] }.sort
     # A press mark's value is negative when a switch's knob read saw it.
     @press_seen_by_knob = rows.select { |kind, _, value| kind == PRESS_PIXELS && value < 0 }.map { |_, time, _| time }.to_h { |time| [time, true] }
   end
@@ -134,6 +185,11 @@ class TapLatencyAnalysis
   # effect_frame_cost.rb leaves these passes out of its work stretches.
   def list_of_process_pause_starts_ns
     list_of_process_pauses.map { |pause| pause["start_ns"] }
+  end
+
+  # Nanoseconds of process pauses inside [from, to].
+  def pause_overlap_ns(from, to)
+    list_of_process_pauses.sum { |pause| [[pause["finish_ns"], to].min - [pause["start_ns"], from].max, 0].max }
   end
 
   def list_of_long_passes
@@ -185,6 +241,78 @@ class TapLatencyAnalysis
       finish = first_after(end_kind, start)
       [start, finish] if finish
     end.compact
+  end
+
+  def last_at_or_before(kind, time)
+    list = times(kind)
+    index = list.bsearch_index { |candidate| candidate > time }
+    return list.last if index.nil?
+    index.zero? ? nil : list[index - 1]
+  end
+
+  # The main run loop's passes, [start, end], in time order.
+  def main_passes
+    @main_passes ||= spans(ITER_START, ITER_END)
+  end
+
+  # How long the main thread spent in passes inside [from, to], ns.
+  def main_busy_ns(from, to)
+    first = main_passes.bsearch_index { |_, finish| finish > from } or return 0
+    main_passes[first..-1].take_while { |start, _| start < to }
+                          .sum { |start, finish| [[finish, to].min - [start, from].max, 0].max }
+  end
+
+  def vsync_interval_ns
+    return @vsync_interval_ns if defined?(@vsync_interval_ns)
+    @vsync_interval_ns = FrameGate.refresh_interval_ns(times(VSYNC))
+  end
+
+  # Whether any render, build, action, worker perform or collection of the
+  # app overlaps
+  # [from, to].
+  def app_work_overlaps?(from, to)
+    @builds ||= spans(BUILD_START, BUILD_END)
+    [renders, @builds, actions, works, collections].any? do |list|
+      list.any? { |start, finish| start < to && finish > from }
+    end
+  end
+
+  # A frame-held click's hold in AppKit's queue (dispatch less queueing), in
+  # ns; nil when the click does not meet every condition of the rule above
+  # FRAME_HELD_QUEUED_MS.
+  def frame_hold_ns(posted, queued, dispatched)
+    return nil unless queued && queued >= posted && queued - posted <= FRAME_HELD_QUEUED_MS * 1e6
+    next_vsync = times(VSYNC).bsearch { |tick| tick > queued } or return nil
+    after_vsync = dispatched - next_vsync
+    return nil unless after_vsync >= 0 && after_vsync <= FRAME_HELD_DISPATCH_MS * 1e6
+    frame_vsync = last_at_or_before(VSYNC, posted) or return nil
+    interval = vsync_interval_ns or return nil
+    return nil if next_vsync - frame_vsync > 1.5 * interval
+    update = first_after(ITER_START, frame_vsync)
+    return nil unless update && update < posted && update - frame_vsync <= FRAME_HELD_UPDATE_MS * 1e6
+    update_end = first_after(ITER_END, update)
+    return nil unless update_end && update_end - update <= FRAME_HELD_UPDATE_PASS_MS * 1e6
+    # App work anywhere from the frame's vsync to the dispatch, or a pass
+    # running at that vsync longer than an update pass may, made the frame's
+    # update the app's.
+    return nil if app_work_overlaps?(frame_vsync, dispatched)
+    straddling = last_at_or_before(ITER_START, frame_vsync)
+    straddling_end = straddling && (first_after(ITER_END, straddling) || Float::INFINITY)
+    return nil if straddling_end && straddling_end > frame_vsync && straddling_end - straddling > FRAME_HELD_UPDATE_PASS_MS * 1e6
+    dispatch_pass = last_at_or_before(ITER_START, dispatched)
+    return nil unless dispatch_pass && dispatch_pass >= next_vsync
+    return nil if main_busy_ns(queued, next_vsync) > FRAME_HELD_BUSY_MS * 1e6
+    dispatched - queued
+  end
+
+  # The value the press gates take: a frame-held click's measures from the
+  # post less its hold, every other value as measured.
+  def gated_value(tap, key)
+    value = tap[key]
+    return value unless value
+    return (value - tap["frame_hold_ms"]).round(2) if tap["frame_held"] && LIST_OF_KEYS_FROM_POST.include?(key)
+    return (value - tap["mouseup_frame_hold_ms"]).round(2) if tap["mouseup_frame_held"] && LIST_OF_KEYS_FROM_UP_POST.include?(key)
+    value
   end
 
   def collections
@@ -252,6 +380,12 @@ class TapLatencyAnalysis
     ups_dispatched = times(MOUSE_UP_DISPATCHED)
     counts = [downs_posted, downs_dispatched, ups_posted, ups_dispatched].map(&:size)
     return [] unless counts.uniq.size == 1
+    # Each mouse-down's queueing mark; a probe without the mark (or a run
+    # that lost one) classifies no click as frame-held.
+    downs_queued = times(MOUSE_DOWN_QUEUED)
+    downs_queued = [] unless downs_queued.size == downs_posted.size
+    ups_queued = times(MOUSE_UP_QUEUED)
+    ups_queued = [] unless ups_queued.size == ups_posted.size
     downs_posted.each_index.map do |index|
       down_posted = downs_posted[index]
       down_dispatched = downs_dispatched[index]
@@ -261,6 +395,12 @@ class TapLatencyAnalysis
       action = tap_handlers.find { |start, _| start >= up_dispatched && (next_up_dispatched.nil? || start < next_up_dispatched) }
       tap = { "tap" => index + 1, "reached_handler" => !action.nil?,
               "input_queue_ms" => ms(down_dispatched - down_posted), "mouseup_queue_ms" => ms(up_dispatched - up_posted) }
+      hold = frame_hold_ns(down_posted, downs_queued[index], down_dispatched)
+      tap["frame_held"] = !hold.nil?
+      tap["frame_hold_ms"] = ms(hold) if hold
+      up_hold = frame_hold_ns(up_posted, ups_queued[index], up_dispatched)
+      tap["mouseup_frame_held"] = !up_hold.nil?
+      tap["mouseup_frame_hold_ms"] = ms(up_hold) if up_hold
       # The settle wait before this click, when it started a cycle (a second
       # click in the same cycle has none): it is not part of the input latency.
       previous_down_posted = index.zero? ? 0 : downs_posted[index - 1]
@@ -297,12 +437,32 @@ class TapLatencyAnalysis
       revert_first, revert_last = revert_after(work, downs_posted[index + 1])
       error_mark = work && times(ERROR_MARK).find { |time| time >= work[1] && (downs_posted[index + 1].nil? || time < downs_posted[index + 1]) }
       on_glass = ->(time) { time && first_after(VSYNC, time) }
+      late_read = work && @revert_late_reads.find { |time, _| time >= up_dispatched && (downs_posted[index + 1].nil? || time < downs_posted[index + 1]) }
       error_glass, revert_first_glass, revert_last_glass = [error_mark, revert_first, revert_last].map(&on_glass)
+      # The press window runs from the click post to the pressed look (past
+      # mouse-up for a switch), or to the mouse-up's dispatch when no pressed
+      # look showed; the action window from the mouse-up post to the action
+      # start. A window that overlaps a process pause waited out the Mac, not
+      # the app, when what is left of it after the pause fits in one frame
+      # (16 ms): app work in the rest still fails the gates. A press window
+      # with no pressed look counts on any overlap.
+      press_overlap = pause_overlap_ns(down_posted, press_pixels || up_dispatched)
+      press_in_pause = press_overlap > 0 && (press_pixels.nil? || press_pixels - down_posted - press_overlap <= FRAME_BUDGET_MS * 1_000_000)
+      action_overlap = pause_overlap_ns(up_posted, action[0])
+      # A mouse-up posted before a paused press showed also waits behind that
+      # press's delayed pass, when its action starts within two frames (32 ms)
+      # of the pressed look.
+      action_in_pause = (action_overlap > 0 && action[0] - up_posted - action_overlap <= FRAME_BUDGET_MS * 1_000_000) ||
+                        (press_in_pause && press_pixels && up_posted < press_pixels &&
+                         action[0] - press_pixels <= 2 * FRAME_BUDGET_MS * 1_000_000)
       tap.merge(
+        "in_process_pause" => press_in_pause,
+        "action_in_process_pause" => action_in_pause,
         "error_visible_after_work_ms" => error_glass && ms(error_glass - work[1]),
         "revert_visible_after_work_ms" => revert_first_glass && ms(revert_first_glass - work[1]),
         "revert_settled_after_work_ms" => revert_last_glass && ms(revert_last_glass - work[1]),
         "revert_motion_ms" => revert_first && ms(revert_last - revert_first),
+        "revert_late_read_ms" => late_read && (late_read[1] / 1000.0).round(2),
         "busy_after_up_ms" => busy && ms(busy - up_posted),
         "busy_after_up_dispatch_ms" => busy && ms(busy - up_dispatched),
         "result_after_work_ms" => result && ms(result - work[1]),
@@ -449,14 +609,25 @@ class TapLatencyAnalysis
     taps = list_of_taps.select { |tap| tap["reached_handler"] }
     stalls = list_of_stalls
     frame_ms, dropped = dropped_frames
-    pick = ->(key) { taps.map { |tap| tap[key] } }
+    pick = ->(key) { taps.map { |tap| gated_value(tap, key) } }
+    # The press gates (pressed look and input queue) leave out a tap whose
+    # press waited out a process pause, and the action-start gates one whose
+    # mouse-up did; taps_in_process_pause counts the taps either way.
+    press_taps = taps.reject { |tap| tap["in_process_pause"] }
+    # A frame-held click stays in the press gates, measured less its hold in
+    # AppKit's queue (gated_value); frame_held_clicks reports the holds.
+    press_pick = ->(key) { press_taps.map { |tap| gated_value(tap, key) } }
+    frame_held = press_taps.select { |tap| tap["frame_held"] }
+    action_taps = taps.reject { |tap| tap["action_in_process_pause"] }
+    action_pick = ->(key) { action_taps.map { |tap| gated_value(tap, key) } }
+    up_held = action_taps.select { |tap| tap["mouseup_frame_held"] }
     p95 = ->(values) { self.class.stat(values).fetch("p95", 0.0) }
-    within_budget = ->(key) { taps.count { |tap| (tap[key] || Float::INFINITY) <= FRAME_BUDGET_MS } }
+    within_budget = ->(key) { press_taps.count { |tap| (gated_value(tap, key) || Float::INFINITY) <= FRAME_BUDGET_MS } }
     # The contract: the pressed look is committed (the target button's pixels
     # changed at the end of a main-thread pass) within 16 ms of the click being
     # posted. A tap whose pressed look never appeared fails it.
     pressed_within = within_budget.("press_pixels_from_post_ms")
-    within = ->(key, budget) { taps.count { |tap| (tap[key] || Float::INFINITY) <= budget } }
+    within = ->(key, budget) { taps.count { |tap| (gated_value(tap, key) || Float::INFINITY) <= budget } }
     percent = ->(count) { taps.empty? ? 0.0 : (100.0 * count / taps.size).round(1) }
     {
       "label" => label,
@@ -467,30 +638,45 @@ class TapLatencyAnalysis
       "clicks_that_started_work" => taps.map { |tap| tap["tap"] },
       # The display's refresh interval, measured from the display link.
       "refresh_interval_ms" => frame_ms,
-      "input_queue_ms" => self.class.stat(pick.("input_queue_ms")),
-      "input_queue_p50_ms" => self.class.stat(pick.("input_queue_ms")).fetch("p50", 0.0),
+      "input_queue_ms" => self.class.stat(press_pick.("input_queue_ms")),
+      "input_queue_p50_ms" => self.class.stat(press_pick.("input_queue_ms")).fetch("p50", 0.0),
       # The mean moves with main-thread work that holds a click for part of
       # each frame, which the p50 can miss.
-      "input_queue_mean_ms" => self.class.mean(pick.("input_queue_ms")),
+      "input_queue_mean_ms" => self.class.mean(press_pick.("input_queue_ms")),
       # Recorded, not gated: how long each cycle waited for the main run loop
       # to settle before its first event, and the cycles that never settled.
       "settle_wait_ms" => self.class.stat(list_of_taps.map { |tap| tap["settle_wait_ms"] }),
+      # Reported, not gated: the press-gate clicks macOS's update cycle held
+      # in AppKit's queue for the next frame, each with its hold, its whole
+      # wait before dispatch and its pressed look after dispatch.
+      "frame_held_taps" => frame_held.size,
+      "frame_hold_ms" => self.class.stat(frame_held.map { |tap| tap["frame_hold_ms"] }),
+      "frame_held_mouse_ups" => up_held.size,
+      "mouseup_frame_hold_ms" => self.class.stat(up_held.map { |tap| tap["mouseup_frame_hold_ms"] }),
+      "frame_held_clicks" => frame_held.map do |tap|
+        { "tap" => tap["tap"], "hold_ms" => tap["frame_hold_ms"], "input_queue_ms" => tap["input_queue_ms"],
+          "pressed_from_dispatch_ms" => tap["press_pixels_from_dispatch_ms"] }
+      end,
       "unsettled_cycles" => list_of_taps.count { |tap| tap["settled"] == false },
-      "press_commit_from_dispatch_ms" => self.class.stat(pick.("press_commit_from_dispatch_ms")),
-      "press_pixels_from_dispatch_ms" => self.class.stat(pick.("press_pixels_from_dispatch_ms")),
-      "press_pixels_from_post_ms" => self.class.stat(pick.("press_pixels_from_post_ms")),
-      "press_pixels_glass_from_post_ms" => self.class.stat(pick.("press_pixels_glass_from_post_ms")),
+      "press_commit_from_dispatch_ms" => self.class.stat(press_pick.("press_commit_from_dispatch_ms")),
+      "press_pixels_from_dispatch_ms" => self.class.stat(press_pick.("press_pixels_from_dispatch_ms")),
+      "press_pixels_from_post_ms" => self.class.stat(press_pick.("press_pixels_from_post_ms")),
+      "press_pixels_glass_from_post_ms" => self.class.stat(press_pick.("press_pixels_glass_from_post_ms")),
       "pressed_within_16ms_taps" => pressed_within,
-      "pressed_within_16ms_percent" => taps.empty? ? 0.0 : (100.0 * pressed_within / taps.size).round(1),
+      "pressed_within_16ms_percent" => press_taps.empty? ? 0.0 : (100.0 * pressed_within / press_taps.size).round(1),
+      "taps_in_process_pause" => taps.count { |tap| tap["in_process_pause"] || tap["action_in_process_pause"] },
+      # The taps the press gates count (the lane's one-event check for the
+      # press share divides by this).
+      "press_taps" => press_taps.size,
       "pressed_on_glass_within_16ms_taps" => within_budget.("press_pixels_glass_from_post_ms"),
       "pressed_missing_taps" => taps.count { |tap| tap["press_pixels_from_post_ms"].nil? },
       # p95 over the presses that showed; a press that never showed is counted
       # by pressed_missing_taps instead.
-      "pressed_p95_ms" => p95.(pick.("press_pixels_from_post_ms")),
-      "pressed_from_dispatch_p95_ms" => p95.(pick.("press_pixels_from_dispatch_ms")),
-      "action_start_after_up_ms" => self.class.stat(pick.("action_start_after_up_ms")),
-      "action_start_p95_ms" => p95.(pick.("action_start_after_up_ms")),
-      "action_start_from_dispatch_p95_ms" => p95.(pick.("action_start_after_up_dispatch_ms")),
+      "pressed_p95_ms" => p95.(press_pick.("press_pixels_from_post_ms")),
+      "pressed_from_dispatch_p95_ms" => p95.(press_pick.("press_pixels_from_dispatch_ms")),
+      "action_start_after_up_ms" => self.class.stat(action_pick.("action_start_after_up_ms")),
+      "action_start_p95_ms" => p95.(action_pick.("action_start_after_up_ms")),
+      "action_start_from_dispatch_p95_ms" => p95.(action_pick.("action_start_after_up_dispatch_ms")),
       "action_ms" => self.class.stat(pick.("action_ms")),
       "first_change_after_up_ms" => self.class.stat(pick.("first_change_after_up_ms")),
       "final_view_after_up_ms" => self.class.stat(pick.("final_view_after_up_ms")),
@@ -549,6 +735,9 @@ class TapLatencyAnalysis
       # the floor.
       "revert_motion_min_ms" => pick.("revert_motion_ms").compact.min || 0.0,
       "revert_missing_taps" => taps.count { |tap| tap["revert_visible_after_work_ms"].nil? },
+      # Recorded, not gated: taps whose knob place was read after the work
+      # ended (the helper's timer ran late), so their revert read is suspect.
+      "revert_late_read_taps" => taps.count { |tap| tap["revert_late_read_ms"] },
       # Effect rows: hover, the busy floor, motion against the tokens.
       "hover_taps" => hover_changes.size,
       "hover_first_change_ms" => self.class.stat(hover_changes),
@@ -572,12 +761,12 @@ class TapLatencyAnalysis
       # miss one event explains (the gate holds without that event) from a
       # slower row.
       "gate_samples" => {
-        "pressed_p95_ms" => pick.("press_pixels_from_post_ms").compact,
-        "pressed_from_dispatch_p95_ms" => pick.("press_pixels_from_dispatch_ms").compact,
-        "action_start_p95_ms" => pick.("action_start_after_up_ms").compact,
-        "action_start_from_dispatch_p95_ms" => pick.("action_start_after_up_dispatch_ms").compact,
-        "input_queue_p50_ms" => pick.("input_queue_ms").compact,
-        "input_queue_mean_ms" => pick.("input_queue_ms").compact,
+        "pressed_p95_ms" => press_pick.("press_pixels_from_post_ms").compact,
+        "pressed_from_dispatch_p95_ms" => press_pick.("press_pixels_from_dispatch_ms").compact,
+        "action_start_p95_ms" => action_pick.("action_start_after_up_ms").compact,
+        "action_start_from_dispatch_p95_ms" => action_pick.("action_start_after_up_dispatch_ms").compact,
+        "input_queue_p50_ms" => press_pick.("input_queue_ms").compact,
+        "input_queue_mean_ms" => press_pick.("input_queue_ms").compact,
         "apply_p95_ms" => tap_renders.map { |start, finish| ms(finish - start) },
         "view_on_glass_p95_ms" => pick.("view_on_glass_after_up_ms").compact,
         "stall_p95_ms" => stalls.map { |stall| stall["ms"] },

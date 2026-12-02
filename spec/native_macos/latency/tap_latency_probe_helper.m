@@ -25,7 +25,9 @@
 //   * in the toggle_failure row, after the action's work ended: the first
 //     pass whose switch shows the error mark (red pixels in its well), the
 //     first pass whose knob moved from where it sat before the outcome, and
-//     every later pass that moved it (the last is the motion settling),
+//     every later pass that moved it (the last is the motion settling);
+//     and a late-read mark when the knob's place, read 450 ms after
+//     mouse-up, was read only after the work had already ended,
 //   * marks written by Crystal (action start/end, rerender start/end, GC),
 //   * on rows that set PROBE_SETTLE, before each cycle's first event, how
 //     long the click thread waited for the main run loop to settle (see
@@ -64,6 +66,9 @@ enum {
   K_REVERT_FIRST = 18, K_REVERT_CHANGE = 19,
   // 20..39 reserved for Crystal marks
   K_SETTLE = 40,       // v = the settle wait in microseconds; negative (-wait - 1) when it hit SETTLE_CAP_MS
+  K_REVERT_LATE_READ = 41, // v = how long after this tap's work end the knob's place was read, microseconds
+  K_MD_QUEUED = 47,    // a mouse-down is in AppKit's event queue (its postEvent returned)
+  K_MU_QUEUED = 48,    // the same for a mouse-up
 };
 
 #define CAP (1 << 20)
@@ -100,6 +105,10 @@ static NSWindow *g_win;
 static NSView *g_target;          // the view the clicks land on
 static NSView *g_result_target;   // the label an action's outcome changes (action rows)
 static NSPoint g_click_pt;        // window coordinates
+static NSRect g_click_rect;       // the clicked view, window coordinates
+static double g_click_fractions[2] = {0.5, 0.5}; // across its width: odd, even taps
+static long g_clicks_posted = 0;  // mouse-downs posted (the background thread only)
+static NSPoint g_down_pt;         // where the last mouse-down landed
 static int g_pixel_watch = 0;     // 1 = watching for the pressed pixels
 static double g_rest_luma = -1;
 
@@ -118,7 +127,8 @@ typedef struct { int valid; double cell[FP_CELLS]; } Fingerprint;
 #define ERROR_RED_PIXELS 20   // pixels whose red leads green and blue by 60
 static int g_watch_revert = 0;
 static NSView *g_revert_switch = nil, *g_revert_well = nil;
-static uint64_t g_revert_stored_at = 0; // when the knob's place was read
+static uint64_t g_revert_mouse_up_at = 0; // this tap's mouse-up: a work end after it is this tap's
+static dispatch_source_t g_revert_read_timer = nil; // this tap's one-shot read of the knob's place
 static double g_knob_before = -1, g_knob_last = -1;
 static long g_red_before = 0;   // red pixels before the outcome (a red accent)
 static int g_knob_moved = 0, g_error_seen = 0, g_revert_done = 1;
@@ -130,6 +140,20 @@ static int g_hover_watch = 0;     // watching from the pointer's arrival for the
 static double g_hover_rest_luma = -1;
 static long g_rest_ink = 0;
 #define BUSY_INK_FRACTION 0.4
+// C6c row 79: the drawn surface at rest (pixels that differ from the window
+// background), the most seen at any mouse-down. A control whose busy look
+// closes its shape (the transformation's round pill) shows busy as this
+// falling under BUSY_COVERAGE_FRACTION; a bezel that keeps its shape never
+// does, so the other rows read busy from the label ink alone.
+static long g_rest_coverage = 0;
+// Off unless the row turns it on (probe_watch_busy_coverage): only rows whose
+// effect closes the control's shape for busy read it; every other row reads
+// busy from the label ink alone.
+static int g_busy_coverage = 0;
+void probe_watch_busy_coverage(int on) { g_busy_coverage = on; }
+#define BUSY_COVERAGE_FRACTION 0.6
+#define COVERAGE_CONTRAST 12
+static int g_background_luma = -1;
 #define INK_CONTRAST 48
 
 // The pixels of a view as its layer tree draws them right now (premultiplied
@@ -168,6 +192,8 @@ static ViewPixels view_pixels(NSView *v) {
   CGContextSetFillColorWithColor(context, background);
   CGContextFillRect(context, CGRectMake(0, 0, px.width, px.height));
   CGColorRelease(background);
+  // C6c row 79: the background's luma, read before the view draws over it.
+  g_background_luma = (int)(0.299 * buffer[0] + 0.587 * buffer[1] + 0.114 * buffer[2]);
   CGContextScaleCTM(context, scale, scale);
   [layer renderInContext:context];
   CGContextRelease(context);
@@ -235,11 +261,37 @@ static long label_ink(NSView *v) {
   return ink;
 }
 
+// C6c row 79: the pixels the view draws (luma more than COVERAGE_CONTRAST
+// from the window background under it), every second pixel each way.
+static long view_coverage(NSView *v) {
+  if (!v) return 0;
+  ViewPixels px = view_pixels(v);
+  if (!px.data || g_background_luma < 0) return 0;
+  unsigned char *d = px.data;
+  long covered = 0;
+  for (NSInteger y = 0; y < px.height; y += 2)
+    for (NSInteger x = 0; x < px.width; x += 2) {
+      unsigned char *p = d + y * px.bytes_per_row + x * 4;
+      if (abs((int)(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) - g_background_luma) > COVERAGE_CONTRAST) covered++;
+    }
+  return covered;
+}
+
 static double fingerprint_distance(Fingerprint a, Fingerprint b) {
   if (!a.valid || !b.valid) return 0;
   double largest = 0;
   for (int i = 0; i < FP_CELLS; i++) { double d = fabs(a.cell[i] - b.cell[i]); if (d > largest) largest = d; }
   return largest;
+}
+
+// A layer named *name* in the tree under *layer*, or nil.
+static CALayer *named_sublayer(CALayer *layer, NSString *name) {
+  if ([[layer name] isEqualToString:name]) return layer;
+  for (CALayer *sublayer in [layer sublayers]) {
+    CALayer *found = named_sublayer(sublayer, name);
+    if (found) return found;
+  }
+  return nil;
 }
 
 // The knob, read along the switch's middle row: the brightest luma there, and
@@ -280,6 +332,19 @@ static int knob_look_changed(KnobLook now, KnobLook rest) {
 
 // The knob's middle, as the revert watch reads it.
 static double knob_center(void) {
+  // The expressive switch draws its thumb with Core Animation, which a
+  // render of the view's layers shows at its end point at once: read where
+  // the thumb's presentation layer is instead, in pixels from the leading edge.
+  CALayer *thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-switch.thumb");
+  // C6c row 62: the expressive slider's handle, read the same way.
+  if (!thumb) thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-slider.handle");
+  if (thumb) {
+    CALayer *shown = [thumb presentationLayer] ?: thumb;
+    CALayer *host = [[g_revert_switch layer] presentationLayer] ?: [g_revert_switch layer];
+    CGPoint center = [host convertPoint:[shown position] fromLayer:[shown superlayer]];
+    CGFloat scale = [[g_revert_switch window] backingScaleFactor];
+    return center.x * (scale > 0 ? scale : 1);
+  }
   return knob_look().center;
 }
 
@@ -304,7 +369,7 @@ static long error_red_pixels(void) {
 static void watch_revert(void) {
   if (g_revert_done) return;
   uint64_t ended = atomic_load(&g_work_ended_at);
-  if (ended <= g_revert_stored_at) return; // this tap's work is still running
+  if (ended <= g_revert_mouse_up_at) return; // this tap's work is still running
   if (probe_now_ns() - ended > REVERT_WATCH_NS) { g_revert_done = 1; return; }
   if (!g_error_seen) {
     long red = error_red_pixels();
@@ -393,6 +458,10 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       long ink = label_ink(g_target);
       if (g_rest_ink > 0 && ink < (long)(g_rest_ink * BUSY_INK_FRACTION)) {
         probe_mark(K_BUSY_PIXELS, ink); g_busy_watch = 0;
+      } else if (g_busy_coverage && g_rest_coverage > 0) {
+        // C6c row 79: a busy look that closes the control's shape.
+        long covered = view_coverage(g_target);
+        if (covered < (long)(g_rest_coverage * BUSY_COVERAGE_FRACTION)) { probe_mark(K_BUSY_PIXELS, covered); g_busy_watch = 0; }
       }
     }
     if (g_capturing) {
@@ -471,13 +540,32 @@ void probe_lay_out_window(int marks_first_mount) {
 // each control is backed (SwiftUI hosting view or AppKit control).
 static int g_watches_result = 0; // 1 = a row watches the result label
 
+// C6c row 62: off unless the row turns it on (probe_watch_revert_slider):
+// only a row whose reverting control is the expressive slider treats the
+// slider as its switch; every other row, the slider rows included, finds
+// only switches, as before.
+static int g_revert_slider = 0;
+void probe_watch_revert_slider(int on) { g_revert_slider = on; }
+
 static NSView *first_switch(NSView *view) {
   if ([view isKindOfClass:[NSSwitch class]]) return view;
+  // The expressive switch style draws its own switch (an NSControl).
+  if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSwitch"]) return view;
+  // C6c row 62: the expressive slider (its handle is the knob the revert
+  // watch reads; its well, the slider view, shows the error color).
+  if (g_revert_slider && [NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSlider"]) return view;
   for (NSView *subview in [view subviews]) {
     NSView *found = first_switch(subview);
     if (found) return found;
   }
   return nil;
+}
+
+// Where taps land across the tapped control: odd taps at *first*, even at
+// *second*, as fractions of its width (0.5 and 0.5 by default, its center).
+void probe_set_click_fractions(double first, double second) {
+  g_click_fractions[0] = first;
+  g_click_fractions[1] = second;
 }
 
 void probe_set_targets(void *target, void *result_target) {
@@ -492,6 +580,7 @@ void probe_set_targets(void *target, void *result_target) {
   NSView *click_view = toggle_switch ? toggle_switch : v;
   NSRect r = [click_view convertRect:[click_view bounds] toView:nil];
   g_click_pt = NSMakePoint(NSMidX(r), NSMidY(r));
+  g_click_rect = r;
   fprintf(stderr, "[probe] target %s frame=(%.0f,%.0f %.0fx%.0f)\n",
           [NSStringFromClass([v class]) UTF8String], r.origin.x, r.origin.y, r.size.width, r.size.height);
   g_result_target = result_target ? (__bridge NSView *)result_target : nil;
@@ -573,7 +662,12 @@ void probe_watch_result(void) {
 // when it is busy, which is the wait a real click sees.
 static void post_mouse(NSEventType type) {
   probe_mark(type == NSEventTypeLeftMouseDown ? K_MD_POST : K_MU_POST, 0);
-  NSPoint point = g_click_pt;
+  if (type == NSEventTypeLeftMouseDown) {
+    double fraction = g_click_fractions[g_clicks_posted % 2];
+    g_down_pt = NSMakePoint(NSMinX(g_click_rect) + NSWidth(g_click_rect) * fraction, NSMidY(g_click_rect));
+    g_clicks_posted++;
+  }
+  NSPoint point = g_down_pt;
   NSInteger window_number = [g_win windowNumber];
   dispatch_async(dispatch_get_main_queue(), ^{
     NSEvent *e = [NSEvent mouseEventWithType:type location:point modifierFlags:0
@@ -581,6 +675,9 @@ static void post_mouse(NSEventType type) {
                                 windowNumber:window_number context:nil
                                  eventNumber:0 clickCount:1 pressure:(type == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
     [NSApp postEvent:e atStart:NO];
+    // The click is in AppKit's event queue: what follows until its dispatch
+    // is AppKit's (frame-held clicks, tap_latency_analysis.rb).
+    probe_mark(type == NSEventTypeLeftMouseDown ? K_MD_QUEUED : K_MU_QUEUED, 0);
   });
 }
 
@@ -786,7 +883,10 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
         if (g_revert_switch) g_knob_rest = knob_look();
         // The label's ink at rest: the most seen at any mouse-down, since a
         // tap can land while the control still shows the last check mark.
-        if (g_watch_busy) { long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0; }
+        if (g_watch_busy) {
+          long ink = label_ink(g_target); if (ink > g_rest_ink) g_rest_ink = ink; g_busy_watch = 0;
+          if (g_busy_coverage) { long covered = view_coverage(g_target); if (covered > g_rest_coverage) g_rest_coverage = covered; }
+        }
       } else {
         // A switch keeps the watch past mouse-up until its knob changes: its
         // held look can start after an 80 ms click (macOS 27), and the flip
@@ -798,14 +898,31 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
           // The knob's place before the outcome, 450 ms after mouse-up: the
           // flip's own slide (about 290 ms) has ended, and the row's work
           // (600 ms) is still running. The read runs on the main queue,
-          // inside a pass, once a tap.
+          // inside a pass, once a tap. It runs on a strict timer with 1 ms
+          // leeway (the pattern APSKActionPhaseState.arm uses): a plain
+          // dispatch_after was coalesced about 150 ms late on m4-mini-02,
+          // onto the work end. The watch is gated on this tap's mouse-up,
+          // not on the read's own clock, so a late read still watches this
+          // tap; a read that runs after the work ended writes
+          // K_REVERT_LATE_READ, since its place may already be the outcome's.
           g_revert_done = 1; g_knob_moved = 0; g_error_seen = 0; g_knob_before = -1;
-          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+          g_revert_mouse_up_at = probe_now_ns();
+          if (g_revert_read_timer) dispatch_source_cancel(g_revert_read_timer);
+          dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_main_queue());
+          dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), DISPATCH_TIME_FOREVER, 1 * NSEC_PER_MSEC);
+          dispatch_source_set_event_handler(timer, ^{
+            dispatch_source_cancel(timer);
+            if (g_revert_read_timer == timer) g_revert_read_timer = nil;
+            // The work end is loaded before the read time, so a work end
+            // stamped in between cannot make the delay negative.
+            uint64_t ended = atomic_load(&g_work_ended_at), read_at = probe_now_ns();
             g_knob_before = knob_center();
             g_red_before = error_red_pixels();
-            g_revert_stored_at = probe_now_ns();
+            if (ended > g_revert_mouse_up_at) probe_mark(K_REVERT_LATE_READ, (int64_t)((read_at - ended) / 1000));
             g_revert_done = 0;
           });
+          g_revert_read_timer = timer;
+          dispatch_resume(timer);
         }
       }
     }
