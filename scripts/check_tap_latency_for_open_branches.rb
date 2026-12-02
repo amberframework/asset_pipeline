@@ -72,8 +72,10 @@
 # A quiet Mac: while a lane runs (from the moment cluster-pool grants it),
 # the poster pauses the GitHub Actions jobs of the runner user and the
 # aerial wallpaper, and resumes them when the lane ends, fails or is killed
-# (TapLatencyQuietMac below). Each run's folders sit in WORK/lanes.noindex,
-# which Spotlight skips, so the build's files are not indexed during the
+# (TapLatencyQuietMac below). Runners listed in WORK/unpausable_runners
+# (one per line) run jobs that measure wall-clock time, such as soaks: their
+# jobs are never paused, and while one runs this host starts no lane. Each
+# run's folders sit in WORK/lanes.noindex, which Spotlight skips, so the build's files are not indexed during the
 # measurement. --resume-paused-processes is the guardian a lane run starts:
 # it waits for the pass lock and resumes the pause, or past its deadline
 # resumes its own run's pause anyway.
@@ -152,11 +154,34 @@ class TapLatencyQuietMac
 
   # send_signal is called with (signal, user, list_of_pids) and returns true
   # when the signal reached every pid still running.
-  def initialize(state_path, log:, send_signal: nil, current_user: nil)
+  # list_of_unpausable_runners names runners (the folder under
+  # actions-runner/) whose jobs measure wall-clock time, such as a
+  # 60-minute soak: their jobs are never paused, and a lane waits while
+  # one runs (list_of_running_unpausable_runners).
+  def initialize(state_path, log:, send_signal: nil, current_user: nil, list_of_unpausable_runners: [])
     @state_path = state_path
     @log = log
     @send_signal = send_signal || method(:signal_processes)
     @current_user = current_user || Etc.getpwuid(Process.uid).name
+    @list_of_unpausable_runners = list_of_unpausable_runners
+  end
+
+  # The never-paused runners that have a job running now.
+  def list_of_running_unpausable_runners(list_of_rows = nil)
+    return [] if @list_of_unpausable_runners.empty?
+    list_of_rows ||= self.class.list_processes
+    list_of_rows.select { |row| runner_user?(row.user) && row.command.match?(RUNNER_WORKER_PATTERN) }
+                .map { |worker| runner_name(worker.command) }
+                .select { |name| @list_of_unpausable_runners.include?(name) }
+                .uniq
+  end
+
+  # The runner's folder name, from .../actions-runner/<name>/bin/Runner.Worker.
+  # A folder name with a space in it is never matched, so list only names
+  # without spaces.
+  def runner_name(command)
+    match = command.match(%r{/([^/\s]+)/bin/Runner\.Worker(\s|\z)})
+    match ? match[1] : nil
   end
 
   def paused?
@@ -176,7 +201,7 @@ class TapLatencyQuietMac
     state["owner_run"] = owner_run
     state["owner_pid"] = Process.pid
     stopped = state["list_of_stopped"].map { |entry| entry["pid"] }
-    list_of_new = list_of_targets(list_of_rows).reject { |target| stopped.include?(target["pid"]) }
+    list_of_new = list_of_targets(list_of_rows, skip_unpausable: true).reject { |target| stopped.include?(target["pid"]) }
     return 0 if paused? && list_of_new.empty? && !fresh_owner
     state["list_of_stopped"].concat(list_of_new)
     write_state(state)
@@ -232,12 +257,15 @@ class TapLatencyQuietMac
 
   private
 
-  def list_of_targets(list_of_rows)
+  # skip_unpausable leaves out the jobs of the never-paused runners; only
+  # pause asks for that, so resume still continues any stopped job.
+  def list_of_targets(list_of_rows, skip_unpausable: false)
     children = Hash.new { |hash, key| hash[key] = [] }
     list_of_rows.each { |row| children[row.ppid] << row }
     targets = []
     # Breadth first from each Worker, so a parent is stopped before its children.
     queue = list_of_rows.select { |row| runner_user?(row.user) && row.command.match?(RUNNER_WORKER_PATTERN) }
+                        .reject { |worker| skip_unpausable && @list_of_unpausable_runners.include?(runner_name(worker.command)) }
                         .flat_map { |worker| children[worker.pid] }
     until queue.empty?
       row = queue.shift
@@ -394,7 +422,8 @@ class CheckTapLatencyForOpenBranches
     @profiles_dir = File.join(@work_dir, "profiles")
     @state_dir = File.join(@work_dir, "state")
     @investigations_dir = File.join(@work_dir, "investigations")
-    @quiet = TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log))
+    @quiet = TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log),
+                                                                               list_of_unpausable_runners: read_unpausable_runners)
     @quiet_mutex = Mutex.new
     @count_of_lane_runs = 0
   end
@@ -432,6 +461,31 @@ class CheckTapLatencyForOpenBranches
   def read_host_label
     path = File.join(@work_dir, "host_label")
     File.file?(path) ? File.read(path).lines.first.to_s.strip : DEFAULT_BASELINE_HOST
+  end
+
+  # WORK/unpausable_runners lists, one per line, the runners whose jobs
+  # measure wall-clock time (# starts a comment). Their jobs are never
+  # paused, and while one runs this host leaves lanes to the other host or a
+  # later pass.
+  def read_unpausable_runners
+    path = File.join(@work_dir, "unpausable_runners")
+    return [] unless File.file?(path)
+    text = File.read(path, encoding: "UTF-8").scrub("")
+    text.lines.map { |line| line.sub(/#.*/, "").strip }.reject(&:empty?)
+  rescue StandardError => error
+    # A broken list never stops a pass or a guardian: every job stays pausable.
+    log("unpausable_runners unreadable (#{error.class}: #{error.message}); no runner is exempt") rescue nil
+    []
+  end
+
+  # Names the never-paused runners with a job running now, logged once per
+  # pass, or returns nil when the Mac is free for a lane.
+  def lane_waits_for_unpausable_job
+    running = @quiet.list_of_running_unpausable_runners
+    return nil if running.empty?
+    log("waiting: a job of #{running.join(", ")} is running and is never paused; lanes wait") unless @logged_unpausable_wait
+    @logged_unpausable_wait = true
+    running
   end
 
   # The guardian of one lane run. Once it holds the pass lock, the pass that
@@ -1111,6 +1165,7 @@ class CheckTapLatencyForOpenBranches
       post_status(sha, "success", "Native UI unchanged; the lane is not needed")
       return
     end
+    return if lane_waits_for_unpausable_job
     start_run(sha[0, 12])
     prepare_checkout(sha)
     unless File.exist?(File.join(@checkout_dir, "spec/native_macos/latency/thresholds.yml"))
@@ -1122,6 +1177,8 @@ class CheckTapLatencyForOpenBranches
       log("#{sha}: no #{host_baseline_path} this host can use; left to #{DEFAULT_BASELINE_HOST}")
       return
     end
+    # A listed job may have started during the checkout.
+    return if lane_waits_for_unpausable_job
     return unless claim(sha)
     claimed = true
     post_status(sha, "pending", "Running make test-latency-macos")

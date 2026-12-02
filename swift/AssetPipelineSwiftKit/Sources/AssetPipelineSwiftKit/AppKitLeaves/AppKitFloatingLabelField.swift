@@ -471,12 +471,14 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// 90 ms (the tap-latency lane, row 11). With the editor built, the first
     /// focus still ran AppKit's editing path and made the caret for the first
     /// time in the process (17-19 ms passes in the lane against 16). So after
-    /// the field enters a window it queues three preparations, outside any
+    /// the field enters a window it queues four preparations, outside any
     /// input event: the window's field editor (`prepareFieldEditor`), one
-    /// editing session in it (`prepareFirstEditingSession`) and the process's
-    /// first caret (`prepareInsertionIndicator`). `APSKFirstFocusWarmUp`
-    /// runs them for every field in the process, one costly step per
-    /// main-queue turn, so no turn grows long however many fields mount.
+    /// editing session in it (`prepareFirstEditingSession`), the process's
+    /// first caret (`prepareInsertionIndicator`) and the AutoFill library
+    /// AppKit loads on the first focus (`prepareAutoFillSupport`).
+    /// `APSKFirstFocusWarmUp` runs them for every field in the process, one
+    /// costly step per main-queue turn, so no turn grows long however many
+    /// fields mount.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window != nil else { return }
@@ -484,6 +486,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
             { [weak self] in self?.prepareFieldEditor() ?? false },
             { [weak self] in self?.prepareFirstEditingSession() ?? false },
             { [weak self] in self?.prepareInsertionIndicator() ?? false },
+            { [weak self] in self?.prepareAutoFillSupport() ?? false },
         ])
     }
 
@@ -581,6 +584,43 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         indicator.displayMode = .automatic
         holder.removeFromSuperview()
         return true
+    }
+
+    /// The library AppKit's AutoFill controller loads the first time a text
+    /// field in the process takes the focus, declared content type or not.
+    static let autoFillSupportPath =
+        "/System/Library/PrivateFrameworks/SafariPlatformSupport.framework/SafariPlatformSupport"
+
+    /// How many times this process tried to load the AutoFill library ahead
+    /// of the first focus: 0, then 1 (a failed load counts and is not retried).
+    static var autoFillSupportWarmUpCount = 0
+
+    /// Opens the library at a path and returns whether it is loaded. Tests
+    /// replace it to see which path the step asks for, and how often.
+    static var openLibrary: (String) -> Bool = { path in
+        dlopen(path, RTLD_LAZY | RTLD_LOCAL) != nil
+    }
+
+    /// With the editing path and the caret warm, the first focus on macOS
+    /// 27 still loaded one library: a main-queue block of AppKit's AutoFill
+    /// controller, which runs in the click's own pass, loads
+    /// SafariPlatformSupport the first time (`dlopen` under
+    /// `-[NSAutoFillHeuristicController _showPasswordAutoFillIfNecessaryForView:withCompletionHandler:]`;
+    /// the only image the first focus loaded, m4-mini-02, macOS 27.2.1).
+    /// That made the first focus's pass about 2.4 ms longer. AppKit on macOS
+    /// 26.5 loads the same library on the first focus too (Time Profiler,
+    /// m4-mini-01, PR #92's evidence), so the step is not gated by version.
+    /// The field loads that library once per process, outside any input
+    /// event, and keeps it loaded, as AppKit does after the first focus;
+    /// AppKit's own load then finds it in place. Loading runs the library's
+    /// load-time setup and registers its classes, which AppKit's first focus
+    /// would do anyway; the field calls nothing in it. Returns whether the
+    /// library is loaded (false where the system has no such library).
+    @discardableResult
+    func prepareAutoFillSupport() -> Bool {
+        guard Self.autoFillSupportWarmUpCount == 0, !isFocused, window != nil else { return false }
+        Self.autoFillSupportWarmUpCount += 1
+        return Self.openLibrary(Self.autoFillSupportPath)
     }
 
     // MARK: - Focus, text and error
