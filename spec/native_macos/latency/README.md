@@ -485,6 +485,28 @@ lane gives such a gate one re-run of its row before it fails:
   opens an investigation note in `~/build/tap-latency-ci/investigations/<row>.md`.
   Once the cause is fixed, remove the row from the history file so its
   window starts again. Tests: `/usr/bin/ruby scripts/check_tap_latency_pardon_history_test.rb`.
+- A row with an open investigation on a host is broken on main and assigned
+  to its own fix (Seth's ruling of 2026-12-02). On a pull request it fails
+  the commit (a refused pardon or a crossed gate) only when the pull request
+  changes it or makes it worse. It changes the row when its diff touches one
+  of the row's `sources:` in `thresholds.yml` (under `rows:`, or under
+  `effect_rows:` for an effect row; a `_120` row without its own list takes
+  its base row's) or the lane and probe code, which changes every row; a row
+  without `sources:` is changed by every pull request. It makes the row worse
+  when a gate the row crossed measures beyond the worst value of that gate
+  in the investigation's recorded runs, leaving out the pull request's own
+  runs; a gate with no recorded value counts as worse. Otherwise the comment
+  lists the row under "Broken on main (tracked, not failing this PR)", the
+  note gets a section, and the status is green if nothing else fails. Runs
+  of main are judged as before, so the investigation sees every miss.
+- The poster keeps each investigation's state in
+  `~/build/tap-latency-ci/state/investigations.json`: where it starts in the
+  note and the gate values of its pardoned runs (from the lane logs when it
+  opens, then from main's runs). It is open until a heading that says
+  "cleared" is appended to the note. A note opened before this state existed
+  is recorded with `/usr/bin/ruby check_tap_latency_for_open_branches.rb
+  --backfill-investigation ROW`. Tests:
+  `/usr/bin/ruby scripts/check_tap_latency_broken_on_main_test.rb`.
 
 ## Effect rows
 

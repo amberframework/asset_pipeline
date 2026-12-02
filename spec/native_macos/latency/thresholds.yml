@@ -275,6 +275,11 @@ rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
+    # The files this row measures (CI poster: a pull request that touches none of
+    # them, nor the lane, cannot fail on this row while it is broken on main).
+    # press_120 takes this list too.
+    sources: [src/ui/views/button.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift]
     # Phase 3 with AppKit buttons and switches: the 40-row first mount is 81 ms
     # (record of 2026-11-29 on m4-mini-01, worst of three; 121 ms with hosted
     # controls). Goal 50 ms.
@@ -415,4 +420,53 @@ rows:
 # its baseline row, for example:
 #   effect_23_holographic_ticket:
 #     known_failures: [stall_count]
-effect_rows: {}
+#
+# `sources:` lists the files an effect row measures: the view and its AppKit
+# leaf, never the shared renderer or bridge. The CI poster uses them only for
+# a row with an open investigation on its host (broken on main): a pull
+# request that touches none of them, nor the lane and probe code, and does
+# not measure worse than the investigation records, is not failed by that
+# row. A row without the list counts as touched by every pull request.
+effect_rows:
+  effect_11_floating_label_field:
+    sources:
+      - src/ui/views/text_field.cr
+      - src/ui/renderers/appkit/floating_label_field.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitFloatingLabelField.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/TextFieldFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/TextFieldOverrides.swift
+  effect_17_connected_buttons:
+    sources:
+      - src/ui/views/segmented_control.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+  effect_55_gliding_indicator:
+    sources:
+      - src/ui/views/segmented_control.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/GlidingIndicator.swift
+  effect_62_slider_failure_screen_cost:
+    sources:
+      - src/ui/views/slider.cr
+      - src/ui/renderers/appkit/expressive_slider.cr
+      - src/ui/native/expressive_slider_bridge.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitExpressiveSlider.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSlider.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SliderFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SliderOverrides.swift
+  effect_79_transformations_failure:
+    sources:
+      - src/ui/effects/shape_transformation.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeTransformation.swift
+      - src/ui/views/button.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift
+  effect_80_toast_close:
+    sources:
+      - src/ui/views/snackbar.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToast.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overlays/APSKOverlayRules.swift
