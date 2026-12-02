@@ -955,10 +955,10 @@ void probe_run_app(void) { [NSApp run]; }
 // --- Visible-rows scroll drive ----------------------------------------------
 // The visible-rows row's tap: moves the scroll view enclosing *view* (the
 // probe screen's own list) one *step* of a walk to the end of its content
-// and back (0, 1, ..., n, n-1, ..., 0), in 8 timed steps on successive
-// display frames (about 133 ms, ease out), so visible-row mounting runs on
-// each frame of the scroll and the scroll ends well before the next click
-// (taps are 300 ms apart). Lane code only: the library holds no timer.
+// and back (0, 1, ..., n, n-1, ..., 0), in 8 steps on successive display
+// frames (about 133 ms, ease out), so visible-row mounting runs on each
+// frame of the scroll and the scroll ends well before the next click (taps
+// are 300 ms apart). Lane code only: the library holds no display link.
 // A tap whose walk target is where the list already is (the 40-row poster
 // runs met this on the tap after a turnaround) scrolls one step on from
 // there instead (down the list, or up from its end), so every tap scrolls.
@@ -969,7 +969,6 @@ void probe_run_app(void) { [NSApp run]; }
 // move, and 0 when *view* is not inside a scroll view (`EffectRow::DriveStatus`).
 
 static const int kProbeScrollSteps = 8;          // 8 frames, about 133 ms at 60 Hz
-static const NSTimeInterval kProbeScrollStepSeconds = 1.0 / 60.0;
 
 // The offset of the visible rect from the top of the document view.
 static double probe_scroll_offset_from_top(NSScrollView *scroll) {
@@ -987,18 +986,50 @@ static void probe_scroll_to_offset_from_top(NSScrollView *scroll, double offset)
     [scroll reflectScrolledClipView:clip];
 }
 
-static NSTimer *g_scroll_timer = nil;   // the running scroll, main thread only
-static int g_scroll_frames_left = 0;
+// Steps the running scroll on the window's display frames, on the main run
+// loop in its common modes: an NSTimer in the default mode fired only 1-3 of
+// its 8 steps in 300 ms on m4-mini-01's poster runs (marks 44), so the list
+// barely moved there.
+@interface ProbeScrollStepper : NSObject
+@property (nonatomic, weak) NSScrollView *scroll;
+@property (nonatomic) double start;
+@property (nonatomic) double target;
+@property (nonatomic) int frame;
+@property (nonatomic, strong) id link;
+- (void)step:(id)link;
+- (void)stop;
+@end
+
+static ProbeScrollStepper *g_scroll_stepper = nil;   // the running scroll, main thread only
+
+@implementation ProbeScrollStepper
+- (void)step:(id)link {
+    NSScrollView *scroll = self.scroll;
+    if (scroll == nil) { [self stop]; return; }
+    self.frame += 1;
+    double t = (double)self.frame / kProbeScrollSteps;
+    double eased = 1.0 - (1.0 - t) * (1.0 - t);   // ease out
+    probe_scroll_to_offset_from_top(scroll, self.start + (self.target - self.start) * eased);
+    if (self.frame >= kProbeScrollSteps) {
+        probe_mark(K_SCROLL_END, (int64_t)llround(probe_scroll_offset_from_top(scroll) * 1000.0));
+        [self stop];
+    }
+}
+- (void)stop {
+    [self.link invalidate];
+    self.link = nil;
+    if (g_scroll_stepper == self) g_scroll_stepper = nil;
+}
+@end
 
 static int64_t thousandths(double offset) { return (int64_t)llround(offset * 1000.0); }
 
 int32_t probe_scroll_list_step(void *view, int32_t tap_number, double step) {
     NSScrollView *scroll = ((__bridge NSView *)view).enclosingScrollView;
     if (scroll == nil || scroll.documentView == nil || step <= 0) return 0;
-    if (g_scroll_timer != nil) {
-        probe_mark(K_SCROLL_IN_FLIGHT, g_scroll_frames_left);
-        [g_scroll_timer invalidate];
-        g_scroll_timer = nil;
+    if (g_scroll_stepper != nil) {
+        probe_mark(K_SCROLL_IN_FLIGHT, kProbeScrollSteps - g_scroll_stepper.frame);
+        [g_scroll_stepper stop];
     }
     double range = MAX(NSHeight(scroll.documentView.frame) - NSHeight(scroll.contentView.bounds), 0);
     int steps_each_way = MAX((int)(range / step), 1);
@@ -1014,19 +1045,12 @@ int32_t probe_scroll_list_step(void *view, int32_t tap_number, double step) {
         if (fabs(target - start) < 0.5) return -1;
     }
     probe_mark(K_SCROLL_TARGET, thousandths(target));
-    __block int frame = 0;
-    g_scroll_frames_left = kProbeScrollSteps;
-    g_scroll_timer = [NSTimer scheduledTimerWithTimeInterval:kProbeScrollStepSeconds repeats:YES block:^(NSTimer *timer) {
-        frame += 1;
-        g_scroll_frames_left = kProbeScrollSteps - frame;
-        double t = (double)frame / kProbeScrollSteps;
-        double eased = 1.0 - (1.0 - t) * (1.0 - t);   // ease out
-        probe_scroll_to_offset_from_top(scroll, start + (target - start) * eased);
-        if (frame >= kProbeScrollSteps) {
-            probe_mark(K_SCROLL_END, thousandths(probe_scroll_offset_from_top(scroll)));
-            [timer invalidate];
-            if (g_scroll_timer == timer) g_scroll_timer = nil;
-        }
-    }];
+    ProbeScrollStepper *stepper = [ProbeScrollStepper new];
+    stepper.scroll = scroll;
+    stepper.start = start;
+    stepper.target = target;
+    stepper.link = [scroll.window displayLinkWithTarget:stepper selector:@selector(step:)];
+    [stepper.link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    g_scroll_stepper = stepper;
     return 1;
 }
