@@ -253,6 +253,8 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
 
       ## 2026-12-01T21:51:51Z: cleared (lane-blockers implementer)
 
+      ## 2026-12-02T09:00:05Z: #{ROW} refused a pardon at #{shas[0]}
+
       ## 2026-12-02T11:32:00Z: #{ROW} refused a pardon at #{shas[2]}
 
       - 2026-12-02T09:00:00Z #{shas[0]} (pull nil): pardoned
@@ -262,7 +264,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
 
       ## Finding 2026-12-02T11:35Z (merge lead): not cleared (no fix)
     NOTE
-    File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate(ROW => [{ "sha" => shas[2], "pull" => 63, "at" => "2026-12-02T11:32:00Z", "pardoned" => true }]))
+    File.write(File.join(@work, "state", "pardon_history.json"), JSON.generate(ROW => shas.map { |sha| { "sha" => sha, "pull" => 63, "at" => "2026-12-02T11:32:00Z", "pardoned" => true } }))
     out, = capture_io { assert_equal 0, @poster.send(:backfill_investigation, ROW) }
     assert_raises(CheckTapLatencyForOpenBranches::CheckRefused) { capture_io { @poster.send(:backfill_investigation, ROW) } }
     assert_includes out, shas[1]
@@ -270,8 +272,9 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_equal shas, runs.map { |run| run["sha"] }
     assert_equal [[99.0], [98.0], [99.0]], runs.map { |run| run["values"][GATE] }
     assert_equal [nil, 86, 63], runs.map { |run| run["pull"] }
+    assert_equal [true, false, true], runs.map { |run| run["refused"] }
     # Open, and a pull request within the record is tracked.
-    assert_equal "success", judge(84, [pardon_line(ROW, 98.0)]).first
+    assert_equal "success", judge(84, [pardon_line(ROW, 99.0)]).first
   end
 
   def test_backfill_refuses_a_cleared_note
@@ -289,6 +292,103 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     rules.fetch("sources").each_value do |list|
       list.each { |path| assert File.exist?(File.expand_path("../#{path}", __dir__)), "#{path} does not exist" }
     end
+  end
+
+  def test_a_row_only_pull_requests_broke_is_not_tracked_after_main_pardoned_it_once
+    judge(nil, [pardon_line(ROW, 98.0)])
+    judge(84, [pardon_line(ROW, 99.0)])
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first # #84 opens it
+    state, verdict, tracked = judge(84, [pardon_line(ROW, 99.0)])
+    assert_equal "failure", state
+    assert_empty tracked
+    assert_includes verdict, "main has not refused a pardon on this row"
+    crossed = "gate crossed: #{ROW} / #{GATE}: measured 98.0, gate is >= 100.0; not pardoned: crossed again in the re-run (98.0)\n"
+    assert_equal "failure", judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
+    # Once main's own pardon is refused, the row is broken on main.
+    judge(nil, [pardon_line(ROW, 98.0)])
+    assert_equal "success", judge(63, [pardon_line(ROW, 99.0)]).first
+  end
+
+  def test_the_green_flip_needs_every_gate_the_lane_counted
+    open_on_main
+    crossed = "gate crossed: #{ROW} / #{GATE}: measured 99.0, gate is >= 100.0; not pardoned: crossed again in the re-run (99.0)\n"
+    assert_equal "failure", judge(84, [crossed], verdict: "tap-latency lane: FAIL (2 of 10 gates crossed)", state: "failure").first
+  end
+
+  def test_a_note_shorter_than_its_record_ends_the_tracking
+    open_on_main
+    path = File.join(@work, "investigations", "#{ROW}.md")
+    File.write(path, "## 2026-12-02T20:00Z: rewritten\n")
+    judge(nil, []) # moves the window on
+    record = investigations
+    record[ROW]["note_offset"] = 10_000
+    File.write(File.join(@work, "state", "investigations.json"), JSON.generate(record))
+    refute @poster.send(:investigation_open?, ROW, record)
+  end
+
+  def test_only_a_heading_that_says_cleared_clears
+    assert @poster.send(:cleared_heading?, "## 2026-12-01T21:51:51Z: cleared (lane-blockers implementer)\n")
+    assert @poster.send(:cleared_heading?, "## Cleared 2026-12-02 (tap-latency merge lead, round 6): fixed by #94\n")
+    refute @poster.send(:cleared_heading?, "## Finding 2026-12-02T11:00Z (merge lead): 3a0e006b (#63), not cleared (no fix)\n")
+    refute @poster.send(:cleared_heading?, "## 2026-12-02T03:25Z: merge lead finding (not yet cleared; no fix)\n")
+    refute @poster.send(:cleared_heading?, "- cleared by nobody\n")
+  end
+
+  def test_a_record_the_poster_cannot_read_leaves_main_s_result
+    open_on_main
+    path = File.join(@work, "state", "investigations.json")
+    File.chmod(0o000, path)
+    assert_equal "success", judge(nil, []).first
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+  ensure
+    File.chmod(0o600, path) if path && File.exist?(path)
+  end
+
+  def test_malformed_thresholds_declare_no_sources
+    path = File.join(@work, "thresholds.yml")
+    File.write(path, "rows: [unclosed\n")
+    assert_equal({}, @poster.send(:read_lane_rules, path))
+    assert @poster.send(:changes_row?, ROW, ["src/ui/views/accordion.cr"], {})
+  end
+
+  def test_the_comment_lists_tracked_rows_apart
+    open_on_main
+    _state, verdict, tracked = judge(84, [pardon_line(ROW, 99.0)])
+    posted = nil
+    @poster.define_singleton_method(:github_post) { |_path, body| posted = body["body"] }
+    @poster.send(:comment_tables, 84, "a" * 40, verdict, "| table |\n", [], tracked)
+    assert_includes posted, "**Broken on main (tracked, not failing this PR)**"
+    assert_includes posted, "`#{ROW}`: investigation `investigations/#{ROW}.md` on m4-mini-01; #{GATE} 99 (worst on main 98)"
+  end
+
+  # check_and_report hands the diff and the commit's sources to the judgment
+  # and the tracked rows to the comment.
+  def test_check_and_report_wires_the_diff_sources_and_comment
+    poster = @poster
+    checkout = File.join(@work, "checkout")
+    FileUtils.mkdir_p(File.join(checkout, "spec/native_macos/latency"))
+    File.write(File.join(checkout, "spec/native_macos/latency/thresholds.yml"), "rows:\n  press:\n    sources: [src/ui/views/button.cr]\n")
+    seen = {}
+    poster.define_singleton_method(:already_reported?) { |_sha| false }
+    poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/views/accordion.cr"] }
+    poster.define_singleton_method(:start_run) { |label| @run_id = label; @checkout_dir = checkout }
+    poster.define_singleton_method(:finish_run) { @run_id = nil }
+    poster.define_singleton_method(:prepare_checkout) { |_sha| nil }
+    poster.define_singleton_method(:resolve_baseline) { |_paths| [nil, "baseline.json"] }
+    poster.define_singleton_method(:claim) { |_sha| true }
+    poster.define_singleton_method(:post_status) { |_sha, state, description, _note = ""| seen[:status] = [state, description] }
+    poster.define_singleton_method(:run_lane) { |_sha| ["success", "tap-latency lane: PASS", "", "rows run: press\n"] }
+    poster.define_singleton_method(:apply_pardon_history) do |_sha, _pull, state, verdict, _output, **options|
+      seen[:options] = options
+      [state, verdict, [{ row: "press", crossings: [], worst: {} }]]
+    end
+    poster.define_singleton_method(:comment_tables) { |*arguments| seen[:tracked] = arguments.last }
+    poster.send(:check_and_report, { sha: "b" * 40, pull_number: 84, base_ref: "main" })
+    assert_equal ["src/ui/views/accordion.cr"], seen[:options][:list_of_changed_paths]
+    assert_equal({ "press" => ["src/ui/views/button.cr"] }, seen[:options][:lane_rules]["sources"])
+    assert_equal ["press"], seen[:tracked].map { |judged| judged[:row] }
+    poster.send(:check_and_report, { sha: "c" * 40, pull_number: 88, base_ref: "native/autofill-neutral-content-type" })
+    assert_nil seen[:options][:list_of_changed_paths]
   end
 
   def test_renamed_files_count_by_their_old_path_too

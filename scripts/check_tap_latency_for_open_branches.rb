@@ -107,9 +107,10 @@
 # history records each run's commit.
 #
 # Rows broken on main (Seth's ruling of 2026-12-02, pick A): a row with an
-# open investigation on this host is broken on main and assigned to its own
-# fix. On a pull request, such a row can fail the commit (a refused pardon
-# or a crossed gate) only when the pull request changes it or makes it worse:
+# open investigation on this host in which main itself had a pardon refused
+# (its third in ten runs) is broken on main and assigned to its own fix.
+# On a pull request, such a row can fail the commit (a refused pardon or a
+# crossed gate) only when the pull request changes it or makes it worse:
 #   * changes it: the diff touches one of the row's `sources:` in the
 #     commit's thresholds.yml (under rows:, or under effect_rows: for an
 #     effect row; a _120 row without its own list uses its base row's), or
@@ -128,7 +129,7 @@
 #
 # The investigations' state is WORK/state/investigations.json: per row, the
 # byte offset in its note where the open investigation starts, and the gate
-# values of its pardoned runs (from the lane logs when it opens, then from
+# values of its pardoned runs (each marked when its pardon was refused) (from the lane logs when it opens, then from
 # main's runs while it is open). An investigation is open while it has an
 # entry there, its note has no "cleared" heading after that offset, and the
 # row is still in the pardon history, so either clearing step ends it. An
@@ -1480,8 +1481,9 @@ class CheckTapLatencyForOpenBranches
         end
       else
         # Main's pardons are the investigation's evidence while it is open.
+        list_of_refused_rows = list_of_rows_over_limit.map(&:first)
         (list_of_open_rows & list_of_pardoned_rows).each do |row|
-          add_investigation_run(investigations[row], row, sha, nil, recorded_at, output)
+          add_investigation_run(investigations[row], row, sha, nil, recorded_at, output, refused: list_of_refused_rows.include?(row))
         end
       end
       list_of_tracked_rows = list_of_tracked.map { |judged| judged[:row] }
@@ -1493,9 +1495,12 @@ class CheckTapLatencyForOpenBranches
       list_of_worsened.each { |judged| note_worsened_run(judged, sha, pull_number) }
     end
     list_of_tracked_rows = list_of_tracked.map { |judged| judged[:row] }
+    crossed_count = nil
     if state == "failure" && verdict.start_with?("tap-latency lane: FAIL") && !list_of_lane_crossed_rows.empty? &&
        (list_of_lane_crossed_rows - list_of_tracked_rows).empty?
       crossed_count = output.lines.count { |line| line.start_with?("gate crossed:") }
+    end
+    if crossed_count && verdict[/\Atap-latency lane: FAIL \((\d+) of /, 1].to_i == crossed_count
       state = "success"
       verdict = "tap-latency lane: PASS for this pull request (its #{crossed_count} crossed #{crossed_count == 1 ? "gate is" : "gates are"} " \
                 "on rows broken on main)"
@@ -1647,6 +1652,10 @@ class CheckTapLatencyForOpenBranches
 
   def judge_row_broken_on_main(row, investigation, pull_number, output, lane_rules)
     crossings = list_of_crossings(output, row, lane_rules)
+    unless broken_on_main?(investigation)
+      return { row: row, crossings: crossings, worst: {}, not_broken_on_main: true,
+               worse: [{ gate: "(main has not refused a pardon on this row)", values: [nil], higher_is_better: false }] }
+    end
     worst = worst_values(investigation, crossings)
     # A row the run lists as crossed with no line to judge cannot be shown no worse.
     worse = crossings.empty? ? [{ gate: "(no measured crossing)", values: [nil], higher_is_better: false }] :
@@ -1679,11 +1688,17 @@ class CheckTapLatencyForOpenBranches
   # Reads investigations.json under its own lock (a backfill may run beside a
   # pass), yields it, and writes it back.
   def with_investigations
-    File.open(File.join(@state_dir, "investigations.lock"), File::RDWR | File::CREAT) do |lock|
-      lock.flock(File::LOCK_EX)
+    lock = begin
+             File.open(File.join(@state_dir, "investigations.lock"), File::RDWR | File::CREAT)
+           rescue SystemCallError => error
+             log("#{investigations_path}: the lock cannot be opened (#{error.class}); no row is tracked as broken on main")
+             return yield({}, false)
+           end
+    lock.flock(File::LOCK_EX)
+    begin
       investigations = begin
                          File.exist?(investigations_path) ? JSON.parse(File.read(investigations_path)) : {}
-                       rescue JSON::ParserError
+                       rescue JSON::ParserError, SystemCallError
                          nil
                        end
       unless investigations.is_a?(Hash)
@@ -1694,16 +1709,22 @@ class CheckTapLatencyForOpenBranches
       end
       result = yield investigations, true
       temporary = "#{investigations_path}.tmp"
-      File.write(temporary, JSON.pretty_generate(investigations) + "\n")
+      File.open(temporary, "w") do |file|
+        file.write(JSON.pretty_generate(investigations) + "\n")
+        file.flush
+        file.fsync
+      end
       File.rename(temporary, investigations_path)
       result
+    ensure
+      lock.close
     end
   end
 
-  # A heading that clears the investigation ("## ...: cleared (...)",
-  # "## Cleared ..."), not one that says it is not cleared.
+  # A heading that clears the investigation: "## <time>: cleared (...)" or
+  # "## Cleared ...". "not cleared" or "not yet cleared" never match.
   def cleared_heading?(line)
-    line.start_with?("## ") && line.match?(/\bcleared\b/i) && !line.match?(/\bnot cleared\b/i)
+    line.match?(/\A## (?:.*?:\s+)?cleared\b/i)
   end
 
   # Open while the row has an entry and its note has no cleared heading after
@@ -1713,7 +1734,10 @@ class CheckTapLatencyForOpenBranches
     return false unless investigation.is_a?(Hash)
     path = investigation_note_path(row)
     return false unless File.file?(path)
-    section = File.binread(path).byteslice(investigation["note_offset"].to_i..-1).to_s
+    text = File.binread(path)
+    # A note shorter than the offset was rewritten: the record no longer matches it.
+    return false if investigation["note_offset"].to_i > text.bytesize
+    section = text.byteslice(investigation["note_offset"].to_i..-1).to_s
     section.force_encoding("UTF-8").scrub("").each_line.none? { |line| cleared_heading?(line) }
   end
 
@@ -1728,10 +1752,18 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
-  def add_investigation_run(investigation, row, sha, pull_number, recorded_at, output)
+  def add_investigation_run(investigation, row, sha, pull_number, recorded_at, output, refused: false)
     runs = (investigation["runs"] ||= [])
     return if runs.any? { |run| run["sha"] == sha }
-    runs << { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "values" => run_values(row, sha, sha, output) }
+    runs << { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "values" => run_values(row, sha, sha, output), "refused" => refused }
+  end
+
+  # Main itself broke the row: a run of main had its pardon refused (three
+  # pardons in ten runs) while the investigation was open or as it opened.
+  # Pull requests' pardons, and main's pardons within the allowance, never
+  # make a row broken on main.
+  def broken_on_main?(investigation)
+    investigation.fetch("runs", []).any? { |run| run["pull"].nil? && run["refused"] == true }
   end
 
   # A new investigation records its offset in the note and the values of the
@@ -1742,7 +1774,8 @@ class CheckTapLatencyForOpenBranches
     offset = File.exist?(path) ? File.size(path) : 0
     if investigations && !investigation_open?(row, investigations)
       runs = entries.select { |entry| entry["pardoned"] }.map do |entry|
-        { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "values" => run_values(row, entry["sha"], sha, output) }
+        { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "values" => run_values(row, entry["sha"], sha, output),
+          "refused" => entry["sha"] == sha }
       end
       investigations[row] = { "note_offset" => offset, "opened_at" => Time.now.utc.iso8601, "opened_sha" => sha, "runs" => runs }
     end
@@ -1806,7 +1839,10 @@ class CheckTapLatencyForOpenBranches
       recent = read_pardon_history.fetch(row, []).select { |entry| entry["pardoned"] }.map do |entry|
         { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"] }
       end
-      runs = (listed + recent).uniq { |run| run["sha"] }.map { |run| run.merge("values" => run_values(row, run["sha"], nil, "")) }
+      list_of_refused_shas = section.scan(/^## .* refused a pardon at (\h{40})$/).flatten
+      runs = (listed + recent).uniq { |run| run["sha"] }.map do |run|
+        run.merge("values" => run_values(row, run["sha"], nil, ""), "refused" => list_of_refused_shas.include?(run["sha"]))
+      end
       investigations[row] = { "note_offset" => offset, "opened_at" => Time.now.utc.iso8601, "opened_sha" => nil, "runs" => runs, "backfilled" => true }
       puts JSON.pretty_generate(row => runs)
     end

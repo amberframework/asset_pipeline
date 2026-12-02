@@ -486,8 +486,10 @@ lane gives such a gate one re-run of its row before it fails:
   Once the cause is fixed, append a section whose heading says "cleared"
   to the note and remove the row from the history file, so its window
   starts again. Tests: `/usr/bin/ruby scripts/check_tap_latency_pardon_history_test.rb`.
-- A row with an open investigation on a host is broken on main and assigned
-  to its own fix (Seth's ruling of 2026-12-02). On a pull request it fails
+- A row with an open investigation on a host, in which a run of main had
+  its own pardon refused, is broken on main and assigned to its own fix
+  (Seth's ruling of 2026-12-02). Pull requests' pardons never make a row
+  broken on main. On a pull request it fails
   the commit (a refused pardon or a crossed gate) only when the pull request
   changes it or makes it worse:
   - It changes the row when its diff touches one of the row's `sources:` in
@@ -508,7 +510,7 @@ lane gives such a gate one re-run of its row before it fails:
   `~/build/tap-latency-ci/state/investigations.json`: where it starts in the
   note and the gate values of its pardoned runs (from the lane logs when it
   opens, then from main's runs). It is open until a heading that says
-  "cleared" follows that point in the note, or the row is removed from the
+  "cleared" (`## <time>: cleared ...` or `## Cleared ...`) follows that point in the note, or the row is removed from the
   pardon history. While the record cannot be read, no row is tracked (every
   row fails as before) and the file is left for a person to fix. A note
   opened before the record existed is recorded with
