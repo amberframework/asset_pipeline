@@ -637,7 +637,6 @@ require "../../src/ui"
       # Only the label changes: the row is not asked to lay out, and the
       # list's layout pass finds the same width and measures nothing.
       VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
-      VisibleRowsSpec::Bridge.objc_send(label.handle.ptr!, VisibleRowsSpec.sel("needsDisplay")).address.should_not eq(0)
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
 

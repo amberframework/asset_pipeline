@@ -359,9 +359,15 @@ public final class APSKRowLineView: NSView {
 
     /// A spacer: a plain view with no size of its own, which takes the
     /// width the row has left (as an NSStackView spacer does).
+    /// An empty plain view pinned to a width (a design-sized ZStack) is a
+    /// child of that size, not a spacer.
     private func isSpacer(_ child: NSView) -> Bool {
         type(of: child) == NSView.self && child.subviews.isEmpty
             && child.intrinsicContentSize.width == NSView.noIntrinsicMetric
+            && !child.constraints.contains { constraint in
+                constraint.firstItem === child && constraint.secondItem == nil
+                    && constraint.firstAttribute == .width && constraint.relation == .equal && constraint.isActive
+            }
     }
 
     /// Whether the row is as wide as the list (it holds a spacer).
