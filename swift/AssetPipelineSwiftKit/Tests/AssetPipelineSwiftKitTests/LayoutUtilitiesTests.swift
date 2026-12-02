@@ -480,22 +480,30 @@ final class LayoutUtilitiesTests: XCTestCase {
     /// constraint pass for the window. A new size still reaches Auto
     /// Layout, as `NSImageView` would report it.
     func testAsyncImageViewKeepsItsIntrinsicSizeForAnImageOfTheSameSize() {
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        // A window that is never ordered in: its views take part in Auto
+        // Layout passes, and nothing shows on screen.
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 200, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: true)
         let imageView = APSKAsyncImageView()
         imageView.translatesAutoresizingMaskIntoConstraints = false
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
         container.addSubview(imageView)
+        NSLayoutConstraint.activate([
+            imageView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            imageView.topAnchor.constraint(equalTo: container.topAnchor),
+        ])
+        window.contentView = container
         imageView.image = NSImage(size: NSSize(width: 64, height: 36))
-        container.layoutSubtreeIfNeeded()
-        XCTAssertFalse(imageView.needsUpdateConstraints)
+        window.layoutIfNeeded()
+        XCTAssertFalse(imageView.needsUpdateConstraints, "the first pass left constraints to update")
+        XCTAssertEqual(imageView.frame.size, NSSize(width: 64, height: 36))
 
         imageView.image = NSImage(size: NSSize(width: 64, height: 36))
         XCTAssertFalse(imageView.needsUpdateConstraints, "a same-size image asked for a constraint pass")
-        XCTAssertEqual(imageView.intrinsicContentSize, NSSize(width: 64, height: 36))
 
         imageView.image = NSImage(size: NSSize(width: 32, height: 18))
         XCTAssertTrue(imageView.needsUpdateConstraints, "a new size never reached Auto Layout")
-        container.layoutSubtreeIfNeeded()
-        XCTAssertEqual(imageView.intrinsicContentSize, NSSize(width: 32, height: 18))
+        window.layoutIfNeeded()
         XCTAssertEqual(imageView.frame.size, NSSize(width: 32, height: 18))
     }
     #endif
