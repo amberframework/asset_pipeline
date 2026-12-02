@@ -163,7 +163,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     judge(nil, []) # main runs clean
     state, verdict, = judge(90, [pardon_line(ROW, 99.0)])
     assert_equal "failure", state
-    assert_includes verdict, "not broken on main: #{ROW} (main pardoned 0 of 3)"
+    assert_includes verdict, "not broken on main: #{ROW} (main itself pardoned at most 0 in 10 of its runs; 3 needed)"
   end
 
   def test_a_re_run_that_proves_nothing_counts_as_worse
@@ -276,7 +276,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     # Open, but main pardoned it once only: not broken on main yet.
     state, verdict, = judge(84, [pardon_line(ROW, 99.0)])
     assert_equal "failure", state
-    assert_includes verdict, "main pardoned 1 of 3"
+    assert_includes verdict, "main itself pardoned at most 1 in 10 of its runs"
     # Two more pardons of main on record make it broken on main.
     judge(nil, [pardon_line(ROW, 99.0)])
     judge(nil, [pardon_line(ROW, 99.0)])
@@ -307,7 +307,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     state, verdict, tracked = judge(84, [pardon_line(ROW, 99.0)])
     assert_equal "failure", state
     assert_empty tracked
-    assert_includes verdict, "not broken on main: #{ROW} (main pardoned 1 of 3)"
+    assert_includes verdict, "not broken on main: #{ROW} (main itself pardoned at most 1 in 10 of its runs; 3 needed)"
     refute_includes note, "worse at"
     crossed = "gate crossed: #{ROW} / #{GATE}: measured 98.0, gate is >= 100.0; not pardoned: crossed again in the re-run (98.0)\n"
     assert_equal "failure", judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
@@ -408,6 +408,50 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_equal ["press"], seen[:tracked].map { |judged| judged[:row] }
     poster.send(:check_and_report, { sha: "c" * 40, pull_number: 88, base_ref: "native/autofill-neutral-content-type" })
     assert_nil seen[:options][:list_of_changed_paths]
+  end
+
+  def test_main_s_pardons_spread_wider_than_its_window_do_not_make_it_broken_on_main
+    judge(84, [pardon_line(ROW, 97.0)])
+    judge(84, [pardon_line(ROW, 97.0)])
+    assert_equal "failure", judge(84, [pardon_line(ROW, 97.0)]).first # #84 opens it
+    3.times do
+      judge(nil, [pardon_line(ROW, 96.0)])
+      10.times { judge(nil, []) }
+    end
+    crossed = "gate crossed: #{ROW} / #{GATE}: measured 97.0, gate is >= 100.0; not pardoned: crossed again in the re-run (97.0)\n"
+    state, verdict, = judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure")
+    assert_equal "failure", state
+    assert_includes verdict, "main itself pardoned at most 1 in 10 of its runs"
+    # Three of main's pardons within ten of its runs make it broken on main.
+    3.times { judge(nil, [pardon_line(ROW, 96.0)]) }
+    assert_equal "success", judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
+  end
+
+  def test_the_probe_screen_s_controls_change_every_row
+    rules = @poster.send(:read_lane_rules, File.expand_path("../spec/native_macos/latency/thresholds.yml", __dir__))
+    assert_includes rules.fetch("screen_sources"), "src/ui/views/toggle.cr"
+    assert @poster.send(:changes_row?, ROW, ["src/ui/views/toggle.cr"], rules)
+    refute @poster.send(:changes_row?, ROW, ["src/ui/views/accordion.cr"], rules)
+    rules.fetch("screen_sources").each { |path| assert File.exist?(File.expand_path("../#{path}", __dir__)), "#{path} does not exist" }
+  end
+
+  def test_an_unreadable_note_ends_the_tracking_without_an_error
+    open_on_main
+    path = File.join(@work, "investigations", "#{ROW}.md")
+    File.chmod(0o200, path) # write-only: the poster can append but not read it
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+  ensure
+    File.chmod(0o600, path) if path && File.exist?(path)
+  end
+
+  def test_an_unreadable_lane_log_gives_no_values
+    sha = "d" * 40
+    path = File.join(@work, "logs", "#{sha}.lane.log")
+    File.write(path, pardon_line(ROW, 99.0))
+    File.chmod(0o000, path)
+    assert_equal({}, @poster.send(:run_values, ROW, sha, "e" * 40, ""))
+  ensure
+    File.chmod(0o600, path) if path && File.exist?(path)
   end
 
   def test_renamed_files_count_by_their_old_path_too
