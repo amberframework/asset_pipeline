@@ -33,6 +33,13 @@ describe "UI::View#native_inputs_match?" do
     UI::Label.new("a").native_inputs_match?(UI::Label.new("b"), except: {"text"}).should be_true
   end
 
+  it "still differs on an input that is not skipped when a skipped one differs too" do
+    first = UI::Button.new("Save") { }
+    second = UI::Button.new("Send") { }
+    first.native_inputs_match?(second, except: {"on_tap"}).should be_false
+    first.native_inputs_match?(second, except: {"on_tap", "label"}).should be_true
+  end
+
   it "compares blocks by identity, so a freshly built block never matches" do
     shared_block = ->(_is_on : Bool) { }
     first = UI::Toggle.new("Wi-Fi", true)

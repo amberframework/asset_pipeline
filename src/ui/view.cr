@@ -356,9 +356,7 @@ module UI
       return false unless same_kind && other.class == self.class
       {% for ivar in @type.instance_vars %}
         {% unless ivar.annotation(::UI::RuntimeState) %}
-          unless list_of_skipped_inputs.includes?({{ivar.name.stringify}})
-            return false unless ViewInputs.same?(@{{ivar.id}}, same_kind.@{{ivar.id}})
-          end
+          return false unless ViewInputs.same_unless_skipped?(@{{ivar.id}}, same_kind.@{{ivar.id}}, {{ivar.name.stringify}}, list_of_skipped_inputs)
         {% end %}
       {% end %}
       {% end %}
@@ -416,6 +414,19 @@ module UI
 
     def self.same?(value, other) : Bool
       value == other
+    end
+
+    # Whether the input *name* matches or is skipped. A child view or an
+    # array is compared only when it is not skipped (a container's children
+    # are patched on their own). A plain value is compared first: equal
+    # values, nearly every input of a patched row, need no look at the
+    # skip list (a tap compares about 60 inputs on each of 27 buttons).
+    def self.same_unless_skipped?(value : View | Array, other, name : String, list_of_skipped_inputs : Tuple) : Bool
+      list_of_skipped_inputs.includes?(name) || same?(value, other)
+    end
+
+    def self.same_unless_skipped?(value, other, name : String, list_of_skipped_inputs : Tuple) : Bool
+      same?(value, other) || list_of_skipped_inputs.includes?(name)
     end
 
     def self.adopt_native_state(value : View, previous : View) : Nil
