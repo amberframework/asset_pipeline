@@ -279,6 +279,23 @@ class TapLatencyAnalysisTest < Minitest::Test
     assert_equal 320.0, analyze(rows)["revert_settled_after_work_ms"]["max"]
   end
 
+  def test_a_late_knob_read_is_recorded_on_its_own_tap_and_counted
+    rows = build_revert_rows(3, never_moves: [1])
+    # Tap 2's read ran 2.3 ms after its work end (the helper's timer was
+    # late): the mark lands after the work end, before the next click.
+    work_end = rows.select { |kind, _, _| kind == ANALYSIS::WORK_END }.map { |_, time, _| time }.sort[1]
+    rows << [ANALYSIS::REVERT_LATE_READ, work_end + 2_300_000, 2_300]
+    summary = Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "rows.txt"), rows.map { |row| row.join(" ") }.join("\n") + "\n")
+      analysis = ANALYSIS.new(dir, "test")
+      assert_equal [nil, 2.3, nil], analysis.list_of_taps.map { |tap| tap["revert_late_read_ms"] }
+      analysis.summary
+    end
+    assert_equal 1, summary["revert_late_read_taps"]
+    assert_equal 1, summary["revert_missing_taps"]
+    assert_equal 0, analyze(build_revert_rows(3))["revert_late_read_taps"]
+  end
+
   def test_start_up_passes_before_the_first_click_are_not_stalls
     start_up = [[ANALYSIS::ITER_START, 100 * MS, 0], [ANALYSIS::ITER_END, 140 * MS, 0]]
     during = [[ANALYSIS::ITER_START, 1_050 * MS, 0], [ANALYSIS::ITER_END, 1_080 * MS, 0]]
