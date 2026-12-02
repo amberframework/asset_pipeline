@@ -62,7 +62,11 @@
       BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome"}
       ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome"}
       TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome"}
-      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change"}
+      # C6c row 62: an expressive slider keeps its native control (and a
+      # running action) across a patch.
+      SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome"}
+      # C6c row 11: a floating label field shows a new error message in place.
+      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message"}
       STACK_CHILDREN             = {"children"}
       SCROLL_CONTENT             = {"content"}
 
@@ -205,6 +209,9 @@
           patch_toggle(previous, native, view, summary)
         elsif view.is_a?(UI::TextField) && previous.is_a?(UI::TextField)
           patch_text_field(previous, native, view)
+        elsif view.is_a?(UI::Slider) && previous.is_a?(UI::Slider) && view.style.expressive? && previous.style.expressive?
+          # C6c row 62: expressive slider
+          patch_slider(previous, native, view, summary)
         else
           keep_if_unchanged(previous, view)
         end
@@ -481,6 +488,33 @@
         true
       end
 
+      # C6c row 62: the expressive slider, patched as the toggle is. While
+      # the previous view's action runs the native slider keeps the
+      # person's release (busy, then the outcome and any revert); otherwise
+      # the screen's value wins when it differs from the value shown.
+      private def patch_slider(previous : UI::Slider, native : NativeView, view : UI::Slider, summary : PatchSummary) : Bool
+        return false unless view.native_inputs_match?(previous, except: SLIDER_PATCHED_INPUTS)
+        return false unless previous.swiftkit_state_handle
+        binding = native.control_binding
+        if binding.is_a?(Native::SliderReleaseBinding)
+          return false unless binding.rebind(view)
+        else
+          return false if Native::SliderReleaseBinding.answers_releases?(view)
+        end
+        return keep_state(previous, view) if previous.running_an_action?
+        shown_value = previous.value
+        if binding.is_a?(Native::SliderReleaseBinding)
+          reported_value = binding.last_reported_value
+          shown_value = reported_value unless reported_value.nil?
+        end
+        return keep_state(previous, view) if view.value == shown_value
+        view.adopt_native_state_from(previous)
+        view.value = view.value
+        binding.forget_reported_value if binding.is_a?(Native::SliderReleaseBinding)
+        summary.count_patched_view
+        true
+      end
+
       # A text field has no text setter. It is kept while the screen's text
       # is the text it shows (the person's last keystroke, or else the text
       # it was mounted with), and mounted again with the screen's text
@@ -499,7 +533,25 @@
         else
           return false unless view.on_change.nil? && view.name.nil? && view.text == previous.text
         end
+        # C6c row 11: floating label field
+        return false unless show_text_field_error(previous, native, view)
         keep_state(previous, view)
+      end
+
+      # C6c row 11: a floating label field animates a new error message in
+      # place (AppKit); any other text field is mounted again when its
+      # message changes.
+      private def show_text_field_error(previous : UI::TextField, native : NativeView, view : UI::TextField) : Bool
+        message = view.error_message
+        return true if message == previous.error_message
+        {% if flag?(:macos) %}
+          if view.style.floating_label?
+            message_pointer = message ? message.to_unsafe : Pointer(UInt8).null
+            UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_set_error(native.handle.ptr!, message_pointer)
+            return true
+          end
+        {% end %}
+        false
       end
 
       # The text the screen wants in *view*: for a named field, the current
