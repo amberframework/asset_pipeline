@@ -445,6 +445,19 @@ rows:
 # on m4-mini-01, waits longer: 65-75 % of presses within 16 ms, pressed p95
 # 19.4-21.0 ms, click wait mean 8.6-10.0 ms (visible-rows-evidence
 # session8-apply/native-poster-setting-m4-mini-01).
+#
+# Seth's pick, 2026-12-02 (option A): on these two rows only,
+# pressed_from_dispatch_p95_ms is held the same way at today's measured
+# level on each mini. A click that lands in a scroll frame shows its press
+# when that frame's work ends (mostly Core Animation's commit redrawing the
+# newly shown rows); bringing that work under the press budget is the next
+# scroll speed task.
+#
+# A held gate fails only when it is worse than both its own limit (or, for
+# a regression gate, its base row's band) and the held value, so a held
+# value inside the limit (m4-mini-02's press gates) leaves the gate as it
+# was; such a run reports NOW PASSES for the gate, which stays listed for
+# the mini that needs it.
 effect_rows:
   effect_00_visible_rows_scroll:
     known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
@@ -452,6 +465,7 @@ effect_rows:
       pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
       pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
       input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_from_dispatch_p95_ms: { relative: 0.0, absolute: 0.0 }
       stall_count: { relative: 0.0, absolute: 0 }
       stall_p95_ms: { relative: 0.0, absolute: 0.0 }
       effect_frames_over_refresh: { relative: 0.0, absolute: 0 }
@@ -461,6 +475,7 @@ effect_rows:
       pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
       pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
       input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_from_dispatch_p95_ms: { relative: 0.0, absolute: 0.0 }
       stall_count: { relative: 0.0, absolute: 0 }
       stall_p95_ms: { relative: 0.0, absolute: 0.0 }
       effect_frames_over_refresh: { relative: 0.0, absolute: 0 }

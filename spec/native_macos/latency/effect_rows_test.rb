@@ -343,7 +343,7 @@ class EffectRowsTest < Minitest::Test
       held = lane.instance_variable_get(:@thresholds).fetch("effect_rows").fetch(name)
       assert_equal %w[effect_added_p95_ms stall_count stall_p95_ms effect_frames_over_refresh pressed_within_16ms_percent pressed_p95_ms].sort,
                    held.fetch("known_failures").sort
-      assert_equal %w[effect_frames_over_refresh input_queue_mean_ms pressed_p95_ms pressed_within_16ms_percent stall_count stall_p95_ms],
+      assert_equal %w[effect_frames_over_refresh input_queue_mean_ms pressed_from_dispatch_p95_ms pressed_p95_ms pressed_within_16ms_percent stall_count stall_p95_ms],
                    held.fetch("known_failure_tolerance").keys.sort
       held.fetch("known_failure_tolerance").each_value do |tolerance|
         assert_equal 0, tolerance.fetch("absolute")
