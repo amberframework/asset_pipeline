@@ -120,7 +120,7 @@ final class APSKDrawnSwitch: NSControl {
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         focusRingType = .exterior
-        for layer in [contentLayer, trackLayer, knobShadowLayer, knobLayer] { APSKEffectLayers.disableImplicitAnimations(on: layer) }
+        for layer in [contentLayer, trackLayer, knobShadowLayer, knobLayer] { Self.takeNoImplicitActions(layer) }
         trackLayer.cornerCurve = .circular
         knobShadowLayer.shadowOpacity = 1
         knobShadowLayer.shadowRadius = 12
@@ -144,7 +144,7 @@ final class APSKDrawnSwitch: NSControl {
     private func pressLayers() -> PressLayers {
         if let madePressLayers { return madePressLayers }
         let made = PressLayers()
-        for layer in [made.fill, made.rim, made.track] { APSKEffectLayers.disableImplicitAnimations(on: layer) }
+        for layer in [made.fill, made.rim, made.track] { Self.takeNoImplicitActions(layer) }
         made.fill.opacity = 0
         made.rim.borderWidth = 1
         made.rim.opacity = 0
@@ -569,11 +569,26 @@ final class APSKDrawnSwitch: NSControl {
         layer.add(fade, forKey: keyPath)
     }
 
+    /// Runs *body*, whose layer changes start no implicit animation: every
+    /// layer of the switch answers no action for any key. No explicit
+    /// CATransaction: begun outside the run loop's implicit transaction (a
+    /// patch of a mounted screen), its commit went to the render server once
+    /// per switch, about 0.3 ms each (rerender row, apply p95 1.2 -> 13 ms).
     private func withoutActions(_ body: () -> Void) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         body()
-        CATransaction.commit()
+    }
+
+    /// Answers no action for any key, so a layer change shows at once and
+    /// only the explicit animations this switch adds move.
+    private final class NoImplicitActions: NSObject, CALayerDelegate {
+        func action(for layer: CALayer, forKey event: String) -> CAAction? { NSNull() }
+    }
+
+    private static let noImplicitActions = NoImplicitActions()
+
+    private static func takeNoImplicitActions(_ layer: CALayer) {
+        APSKEffectLayers.disableImplicitAnimations(on: layer)
+        layer.delegate = noImplicitActions
     }
 
     // MARK: - The person's input

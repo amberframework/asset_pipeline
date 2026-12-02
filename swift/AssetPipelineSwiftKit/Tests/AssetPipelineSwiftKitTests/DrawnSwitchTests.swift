@@ -357,6 +357,22 @@ final class DrawnSwitchTests: XCTestCase {
         XCTAssertEqual(control.lensTrackLayer.position.x, 36 + (27 - 36) * 0.7, accuracy: 0.001, "and moves with the knob")
     }
 
+    func testEveryLayerChangeShowsAtOnceWithoutATransactionOfItsOwn() {
+        // A patch of a mounted screen sets every switch outside the run
+        // loop's implicit transaction; an explicit begin/commit there went
+        // to the render server once per switch. The layers instead answer no
+        // implicit action for any key.
+        let control = makeSwitch(isOn: false)
+        control.mouseDown(with: drawnMouse(.leftMouseDown, at: NSPoint(x: 27, y: 12), in: control))
+        let layers = [control.contentLayer, control.trackLayer, control.knobShadowLayer, control.knobLayer,
+                      control.pressFillLayer, control.lensRimLayer, control.lensTrackLayer]
+        for layer in layers {
+            for key in ["opacity", "backgroundColor", "bounds", "position", "cornerRadius", "shadowPath", "transform"] {
+                XCTAssertNil(layer.action(forKey: key), "\(layer.name ?? "layer") has an implicit \(key) action")
+            }
+        }
+    }
+
     func testPressLayersAreMadeAtTheFirstPress() {
         let control = makeSwitch(isOn: false)
         XCTAssertFalse(control.hasPressLayers, "a resting switch holds the track and knob layers only")
