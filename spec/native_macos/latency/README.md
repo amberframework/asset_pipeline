@@ -660,6 +660,14 @@ under `build/latency-macos/runs/<stamp>/`.
     also resumes any record at its start.
   - Runners are found by their processes, so moving a runner to another
     Mac needs no change.
+  - **Runners whose jobs measure wall-clock time** (a 60-minute soak, a
+    timing run) are listed, one folder name under `actions-runner/` per
+    line, in `~/build/tap-latency-ci/unpausable_runners` (`#` starts a
+    comment). Their jobs are never paused, and while one of their jobs
+    runs, the host starts no lane: it logs `waiting:` once per pass and
+    leaves the commit to the other host or a later pass. On m4-mini-01 the
+    file lists `AgentC-Consulting-amber_game_kit_premium-1`, whose soaks
+    a pause turned from 60 minutes into 3 hours (2026-12-02).
   - The poster signals `ci` processes through `sudo -n -u ci /bin/kill`;
     the narrowest sudoers rule is `agentc ALL=(ci) NOPASSWD: /bin/kill`.
   - Every gate and limit is unchanged. Each lane log ends with a
