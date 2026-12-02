@@ -60,6 +60,8 @@ class TapLatencyAnalysis
   # A mouse-down is in AppKit's event queue: the helper's main-queue block
   # returned from postEvent (mouse-downs only).
   MOUSE_DOWN_QUEUED = 47
+  # The same for a mouse-up.
+  MOUSE_UP_QUEUED = 48
 
   # A frame-held click (README "Frame-held clicks"): macOS's update cycle
   # held a click already in AppKit's queue until the next frame. All
@@ -96,6 +98,10 @@ class TapLatencyAnalysis
   # The measures timed from the click post: for a frame-held click the press
   # gates take them less the hold.
   LIST_OF_KEYS_FROM_POST = %w[input_queue_ms press_pixels_from_post_ms press_pixels_glass_from_post_ms].freeze
+  # The measures timed from the mouse-up post: for a frame-held mouse-up the
+  # gates take them less its hold.
+  LIST_OF_KEYS_FROM_UP_POST = %w[mouseup_queue_ms action_start_after_up_ms busy_after_up_ms first_change_after_up_ms
+                                 final_view_after_up_ms view_change_after_up_ms view_on_glass_after_up_ms].freeze
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
@@ -303,8 +309,10 @@ class TapLatencyAnalysis
   # post less its hold, every other value as measured.
   def gated_value(tap, key)
     value = tap[key]
-    return value unless value && tap["frame_held"] && LIST_OF_KEYS_FROM_POST.include?(key)
-    (value - tap["frame_hold_ms"]).round(2)
+    return value unless value
+    return (value - tap["frame_hold_ms"]).round(2) if tap["frame_held"] && LIST_OF_KEYS_FROM_POST.include?(key)
+    return (value - tap["mouseup_frame_hold_ms"]).round(2) if tap["mouseup_frame_held"] && LIST_OF_KEYS_FROM_UP_POST.include?(key)
+    value
   end
 
   def collections
@@ -376,6 +384,8 @@ class TapLatencyAnalysis
     # that lost one) classifies no click as frame-held.
     downs_queued = times(MOUSE_DOWN_QUEUED)
     downs_queued = [] unless downs_queued.size == downs_posted.size
+    ups_queued = times(MOUSE_UP_QUEUED)
+    ups_queued = [] unless ups_queued.size == ups_posted.size
     downs_posted.each_index.map do |index|
       down_posted = downs_posted[index]
       down_dispatched = downs_dispatched[index]
@@ -388,6 +398,9 @@ class TapLatencyAnalysis
       hold = frame_hold_ns(down_posted, downs_queued[index], down_dispatched)
       tap["frame_held"] = !hold.nil?
       tap["frame_hold_ms"] = ms(hold) if hold
+      up_hold = frame_hold_ns(up_posted, ups_queued[index], up_dispatched)
+      tap["mouseup_frame_held"] = !up_hold.nil?
+      tap["mouseup_frame_hold_ms"] = ms(up_hold) if up_hold
       # The settle wait before this click, when it started a cycle (a second
       # click in the same cycle has none): it is not part of the input latency.
       previous_down_posted = index.zero? ? 0 : downs_posted[index - 1]
@@ -596,7 +609,7 @@ class TapLatencyAnalysis
     taps = list_of_taps.select { |tap| tap["reached_handler"] }
     stalls = list_of_stalls
     frame_ms, dropped = dropped_frames
-    pick = ->(key) { taps.map { |tap| tap[key] } }
+    pick = ->(key) { taps.map { |tap| gated_value(tap, key) } }
     # The press gates (pressed look and input queue) leave out a tap whose
     # press waited out a process pause, and the action-start gates one whose
     # mouse-up did; taps_in_process_pause counts the taps either way.
@@ -606,14 +619,15 @@ class TapLatencyAnalysis
     press_pick = ->(key) { press_taps.map { |tap| gated_value(tap, key) } }
     frame_held = press_taps.select { |tap| tap["frame_held"] }
     action_taps = taps.reject { |tap| tap["action_in_process_pause"] }
-    action_pick = ->(key) { action_taps.map { |tap| tap[key] } }
+    action_pick = ->(key) { action_taps.map { |tap| gated_value(tap, key) } }
+    up_held = action_taps.select { |tap| tap["mouseup_frame_held"] }
     p95 = ->(values) { self.class.stat(values).fetch("p95", 0.0) }
     within_budget = ->(key) { press_taps.count { |tap| (gated_value(tap, key) || Float::INFINITY) <= FRAME_BUDGET_MS } }
     # The contract: the pressed look is committed (the target button's pixels
     # changed at the end of a main-thread pass) within 16 ms of the click being
     # posted. A tap whose pressed look never appeared fails it.
     pressed_within = within_budget.("press_pixels_from_post_ms")
-    within = ->(key, budget) { taps.count { |tap| (tap[key] || Float::INFINITY) <= budget } }
+    within = ->(key, budget) { taps.count { |tap| (gated_value(tap, key) || Float::INFINITY) <= budget } }
     percent = ->(count) { taps.empty? ? 0.0 : (100.0 * count / taps.size).round(1) }
     {
       "label" => label,
@@ -637,6 +651,8 @@ class TapLatencyAnalysis
       # wait before dispatch and its pressed look after dispatch.
       "frame_held_taps" => frame_held.size,
       "frame_hold_ms" => self.class.stat(frame_held.map { |tap| tap["frame_hold_ms"] }),
+      "frame_held_mouse_ups" => up_held.size,
+      "mouseup_frame_hold_ms" => self.class.stat(up_held.map { |tap| tap["mouseup_frame_hold_ms"] }),
       "frame_held_clicks" => frame_held.map do |tap|
         { "tap" => tap["tap"], "hold_ms" => tap["frame_hold_ms"], "input_queue_ms" => tap["input_queue_ms"],
           "pressed_from_dispatch_ms" => tap["press_pixels_from_dispatch_ms"] }

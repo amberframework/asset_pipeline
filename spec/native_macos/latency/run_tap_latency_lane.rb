@@ -534,20 +534,22 @@ end
   # reported here, never gated. The press gates above measure each of these
   # clicks less its hold, so any delay the app adds still fails them.
   def frame_held_table(rows, summaries)
-    held_rows = rows.keys.select { |name| summaries.dig(name, "frame_held_taps").to_i > 0 }
-    total = held_rows.sum { |name| summaries[name]["frame_held_taps"] }
+    held_rows = rows.keys.select { |name| summaries.dig(name, "frame_held_taps").to_i + summaries.dig(name, "frame_held_mouse_ups").to_i > 0 }
+    total = held_rows.sum { |name| summaries[name]["frame_held_taps"].to_i }
+    ups = held_rows.sum { |name| summaries[name]["frame_held_mouse_ups"].to_i }
     title = "frame-held clicks (macOS's update cycle held the click in AppKit's queue for the next frame; reported, not gated): " \
-            "#{total} in #{held_rows.size} row#{held_rows.size == 1 ? "" : "s"}"
+            "#{total} mouse-down#{total == 1 ? "" : "s"} and #{ups} mouse-up#{ups == 1 ? "" : "s"} in #{held_rows.size} row#{held_rows.size == 1 ? "" : "s"}"
     return title if held_rows.empty?
-    header = ["Row", "Frame-held clicks", "Hold in AppKit's queue (ms; p50 / p95 / max)", "Each click: tap (hold, pressed look after dispatch, ms)"]
+    header = ["Row", "Frame-held mouse-downs", "Hold in AppKit's queue (ms; p50 / p95 / max)", "Each mouse-down: tap (hold, pressed look after dispatch, ms)",
+              "Frame-held mouse-ups", "Mouse-up hold (ms; p50 / p95 / max)"]
     lines = [title, "", "| #{header.join(" | ")} |", "|#{header.map { "---" }.join("|")}|"]
     held_rows.each do |name|
       summary = summaries[name]
-      clicks = summary["frame_held_clicks"].map do |click|
+      clicks = summary.fetch("frame_held_clicks", []).map do |click|
         "#{click["tap"]} (#{format_value(click["hold_ms"])}, #{format_value(click["pressed_from_dispatch_ms"])})"
       end
       lines << "| #{name} | #{summary["frame_held_taps"]} of #{summary.fetch("press_taps", summary["taps"])} | " \
-               "#{triple(summary["frame_hold_ms"])} | #{clicks.join(", ")} |"
+               "#{triple(summary["frame_hold_ms"])} | #{clicks.join(", ")} | #{summary["frame_held_mouse_ups"].to_i} | #{triple(summary["mouseup_frame_hold_ms"])} |"
     end
     lines.join("\n")
   end

@@ -585,7 +585,8 @@ class FrameHeldClickTest < Minitest::Test
   #   34.6 pressed look (17.6 ms after the post, 2 ms after dispatch).
   # Keyword arguments move one piece to make each case the rule leaves out.
   def held_rows(post_ms: 17.0, queued_ms: nil, block_pass_end_ms: nil, update_pass: [16.05, 16.2], dispatch_pass_ms: 32.5,
-                dispatch_ms: 32.6, pixels_after_dispatch_ms: 2.0, queued_marks: true, drop_ticks: [], extra_rows: [])
+                dispatch_ms: 32.6, pixels_after_dispatch_ms: 2.0, queued_marks: true, drop_ticks: [], extra_rows: [],
+                up_held: false, action_after_up_dispatch_ms: 0.4)
     queued_ms ||= post_ms + 0.1
     block_pass_end_ms ||= post_ms + 0.15
     rows = []
@@ -609,9 +610,22 @@ class FrameHeldClickTest < Minitest::Test
         rows << [ANALYSIS::MOUSE_DOWN_DISPATCHED, at.(50.2), 0] << [ANALYSIS::ITER_END, at.(51.2), 0]
         rows << [ANALYSIS::PRESS_PIXELS, at.(52.2), 0]
       end
-      rows << [ANALYSIS::MOUSE_UP_POSTED, at.(120), 0] << [ANALYSIS::MOUSE_UP_DISPATCHED, at.(120.2), 0]
-      rows << [ANALYSIS::ITER_START, at.(120.1), 0] << [ANALYSIS::ITER_END, at.(122.5), 0]
-      rows << [ANALYSIS::ACTION_START, at.(121), index] << [ANALYSIS::ACTION_END, at.(122), index + 1]
+      if index == 1 && up_held
+        # The mouse-up held the same way: the frame's update at 112.05, posted at
+        # 113 and queued at 113.1, dispatched at 128.6 after the tick at 128;
+        # the action starts `action_after_up_dispatch_ms` after dispatch.
+        rows << [ANALYSIS::ITER_START, at.(112.05), 0] << [ANALYSIS::ITER_END, at.(112.2), 0]
+        rows << [ANALYSIS::MOUSE_UP_POSTED, at.(113), 0] << [ANALYSIS::ITER_START, at.(113.03), 0] << [ANALYSIS::ITER_END, at.(113.15), 0]
+        rows << [ANALYSIS::MOUSE_UP_QUEUED, at.(113.1), 0] if queued_marks
+        rows << [ANALYSIS::ITER_START, at.(128.5), 0] << [ANALYSIS::MOUSE_UP_DISPATCHED, at.(128.6), 0]
+        start = 128.6 + action_after_up_dispatch_ms
+        rows << [ANALYSIS::ACTION_START, at.(start), index] << [ANALYSIS::ACTION_END, at.(start + 1), index + 1] << [ANALYSIS::ITER_END, at.(start + 1.5), 0]
+      else
+        rows << [ANALYSIS::MOUSE_UP_POSTED, at.(120), 0] << [ANALYSIS::MOUSE_UP_DISPATCHED, at.(120.2), 0]
+        rows << [ANALYSIS::MOUSE_UP_QUEUED, at.(120.1), 0] if queued_marks
+        rows << [ANALYSIS::ITER_START, at.(120.1), 0] << [ANALYSIS::ITER_END, at.(122.5), 0]
+        rows << [ANALYSIS::ACTION_START, at.(121), index] << [ANALYSIS::ACTION_END, at.(122), index + 1]
+      end
     end
     rows
   end
@@ -757,6 +771,29 @@ class FrameHeldClickTest < Minitest::Test
     assert_not_frame_held(rows - [first_queued])
   end
 
+  # A mouse-up the update cycle held: the action gates take it less its hold.
+  def test_a_frame_held_mouse_up_is_measured_from_dispatch
+    summary = analyze(held_rows(up_held: true))
+    assert_equal 1, summary["frame_held_mouse_ups"]
+    assert_equal({ "n" => 1, "p50" => 15.5, "p95" => 15.5, "max" => 15.5 }, summary["mouseup_frame_hold_ms"])
+    assert_equal [0.5, 1.0, 1.0], summary["gate_samples"]["action_start_p95_ms"].sort
+  end
+
+  # App delay after a held mouse-up still fails: the action starts 16 ms
+  # after dispatch, 16.1 ms against the 16 ms gate.
+  def test_a_slow_action_after_a_held_mouse_up_still_fails
+    summary = analyze(held_rows(up_held: true, action_after_up_dispatch_ms: 16.0))
+    assert_equal 1, summary["frame_held_mouse_ups"]
+    assert_equal 16.1, summary["action_start_p95_ms"]
+  end
+
+  def test_a_held_mouse_up_without_its_queueing_mark_keeps_its_whole_wait
+    rows = held_rows(up_held: true).reject { |kind, _, _| kind == ANALYSIS::MOUSE_UP_QUEUED }
+    summary = analyze(rows)
+    assert_equal 0, summary["frame_held_mouse_ups"]
+    assert_equal 16.0, summary["action_start_p95_ms"]
+  end
+
   def test_a_probe_without_the_queueing_mark_classifies_no_click
     assert_not_frame_held(held_rows(queued_marks: false))
   end
@@ -774,16 +811,17 @@ class FrameHeldTableTest < Minitest::Test
       "press" => { "taps" => 100, "press_taps" => 100, "frame_held_taps" => 0, "frame_held_clicks" => [], "frame_hold_ms" => {} },
       "effect_17_connected_buttons" => { "taps" => 100, "press_taps" => 99, "frame_held_taps" => 2, "frame_hold_ms" => { "n" => 2, "p50" => 9.1, "p95" => 15.5, "max" => 15.5 },
                                          "frame_held_clicks" => [{ "tap" => 12, "hold_ms" => 15.5, "input_queue_ms" => 15.6, "pressed_from_dispatch_ms" => 2.0 },
-                                                                 { "tap" => 40, "hold_ms" => 9.1, "input_queue_ms" => 9.2, "pressed_from_dispatch_ms" => 1.4 }] },
+                                                                 { "tap" => 40, "hold_ms" => 9.1, "input_queue_ms" => 9.2, "pressed_from_dispatch_ms" => 1.4 }],
+                                         "frame_held_mouse_ups" => 1, "mouseup_frame_hold_ms" => { "n" => 1, "p50" => 12.0, "p95" => 12.0, "max" => 12.0 } },
     }
     text = table(summaries)
-    assert_includes text, "reported, not gated): 2 in 1 row"
-    assert_includes text, "| effect_17_connected_buttons | 2 of 99 | 9.1 / 15.5 / 15.5 | 12 (15.5, 2.0), 40 (9.1, 1.4) |"
+    assert_includes text, "reported, not gated): 2 mouse-downs and 1 mouse-up in 1 row"
+    assert_includes text, "| effect_17_connected_buttons | 2 of 99 | 9.1 / 15.5 / 15.5 | 12 (15.5, 2.0), 40 (9.1, 1.4) | 1 | 12.0 / 12.0 / 12.0 |"
     refute_includes text, "| press |"
   end
 
   def test_a_lane_with_no_frame_held_click_says_so
-    assert_equal "frame-held clicks (macOS's update cycle held the click in AppKit's queue for the next frame; reported, not gated): 0 in 0 rows",
+    assert_equal "frame-held clicks (macOS's update cycle held the click in AppKit's queue for the next frame; reported, not gated): 0 mouse-downs and 0 mouse-ups in 0 rows",
                  table("press" => { "frame_held_taps" => 0 })
   end
 end
