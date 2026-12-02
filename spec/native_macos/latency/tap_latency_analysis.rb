@@ -52,6 +52,11 @@ class TapLatencyAnalysis
   # Before each cycle's first event: how long the click thread waited for the
   # main run loop to settle (microseconds; negative when it never settled).
   SETTLE = 40
+  # The toggle_failure row: the knob's place (read 450 ms after mouse-up)
+  # was read only after this tap's work had ended; the value is how long
+  # after, in microseconds. Its place may already be the outcome's, so a
+  # missing revert on that tap is a measurement fault. Recorded, not gated.
+  REVERT_LATE_READ = 41
 
   STALL_NS = 16_000_000
   FRAME_BUDGET_MS = 16.0
@@ -106,6 +111,7 @@ class TapLatencyAnalysis
     @effect_motion_ms = rows.select { |kind, _, _| kind == EFFECT_MOTION }.map { |_, _, value| (value / 1000.0).round(2) }
     @driven_taps = rows.count { |kind, _, value| kind == DRIVEN && value == 1 }
     @settle_marks = rows.select { |kind, _, _| kind == SETTLE }.map { |_, time, value| [time, value] }.sort
+    @revert_late_reads = rows.select { |kind, _, _| kind == REVERT_LATE_READ }.map { |_, time, value| [time, value] }.sort
     # A press mark's value is negative when a switch's knob read saw it.
     @press_seen_by_knob = rows.select { |kind, _, value| kind == PRESS_PIXELS && value < 0 }.map { |_, time, _| time }.to_h { |time| [time, true] }
   end
@@ -297,12 +303,14 @@ class TapLatencyAnalysis
       revert_first, revert_last = revert_after(work, downs_posted[index + 1])
       error_mark = work && times(ERROR_MARK).find { |time| time >= work[1] && (downs_posted[index + 1].nil? || time < downs_posted[index + 1]) }
       on_glass = ->(time) { time && first_after(VSYNC, time) }
+      late_read = work && @revert_late_reads.find { |time, _| time >= up_dispatched && (downs_posted[index + 1].nil? || time < downs_posted[index + 1]) }
       error_glass, revert_first_glass, revert_last_glass = [error_mark, revert_first, revert_last].map(&on_glass)
       tap.merge(
         "error_visible_after_work_ms" => error_glass && ms(error_glass - work[1]),
         "revert_visible_after_work_ms" => revert_first_glass && ms(revert_first_glass - work[1]),
         "revert_settled_after_work_ms" => revert_last_glass && ms(revert_last_glass - work[1]),
         "revert_motion_ms" => revert_first && ms(revert_last - revert_first),
+        "revert_late_read_ms" => late_read && (late_read[1] / 1000.0).round(2),
         "busy_after_up_ms" => busy && ms(busy - up_posted),
         "busy_after_up_dispatch_ms" => busy && ms(busy - up_dispatched),
         "result_after_work_ms" => result && ms(result - work[1]),
@@ -549,6 +557,9 @@ class TapLatencyAnalysis
       # the floor.
       "revert_motion_min_ms" => pick.("revert_motion_ms").compact.min || 0.0,
       "revert_missing_taps" => taps.count { |tap| tap["revert_visible_after_work_ms"].nil? },
+      # Recorded, not gated: taps whose knob place was read after the work
+      # ended (the helper's timer ran late), so their revert read is suspect.
+      "revert_late_read_taps" => taps.count { |tap| tap["revert_late_read_ms"] },
       # Effect rows: hover, the busy floor, motion against the tokens.
       "hover_taps" => hover_changes.size,
       "hover_first_change_ms" => self.class.stat(hover_changes),
