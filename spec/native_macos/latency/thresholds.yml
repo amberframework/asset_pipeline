@@ -435,16 +435,32 @@ rows:
 # fails. A hand-written AppKit list of labels and buttons stalls on the same
 # 120-row scroll (26-28 stalls on m4-mini-01). Every other row keeps
 # stall_count and stretches at 0 and stall_p95_ms at 16 ms.
+#
+# Seth's floor rule ("whatever a Mac app already does, we have to at least
+# match"), 2026-12-02: on these two rows only, the press gates
+# (pressed_within_16ms_percent, pressed_p95_ms) and the click wait
+# (input_queue_mean_ms) are held at today's level on each mini with no
+# slack. During the scroll AppKit dispatches a click on the next frame tick.
+# A hand-written AppKit list on the same scroll drive, run the poster's way
+# on m4-mini-01, waits longer: 65-75 % of presses within 16 ms, pressed p95
+# 19.4-21.0 ms, click wait mean 8.6-10.0 ms (visible-rows-evidence
+# session8-apply/native-poster-setting-m4-mini-01).
 effect_rows:
   effect_00_visible_rows_scroll:
-    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh]
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
     known_failure_tolerance:
+      pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
+      pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
+      input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
       stall_count: { relative: 0.0, absolute: 0 }
       stall_p95_ms: { relative: 0.0, absolute: 0.0 }
       effect_frames_over_refresh: { relative: 0.0, absolute: 0 }
   effect_00_visible_rows_scroll_120:
-    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh]
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
     known_failure_tolerance:
+      pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
+      pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
+      input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
       stall_count: { relative: 0.0, absolute: 0 }
       stall_p95_ms: { relative: 0.0, absolute: 0.0 }
       effect_frames_over_refresh: { relative: 0.0, absolute: 0 }

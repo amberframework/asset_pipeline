@@ -336,20 +336,24 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
-  def test_the_visible_rows_rows_hold_stalls_and_stretches_with_no_slack
+  def test_the_visible_rows_rows_hold_stalls_stretches_and_presses_with_no_slack
     lane = RunTapLatencyLane.allocate
     lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
     %w[effect_00_visible_rows_scroll effect_00_visible_rows_scroll_120].each do |name|
       held = lane.instance_variable_get(:@thresholds).fetch("effect_rows").fetch(name)
-      assert_equal %w[effect_added_p95_ms stall_count stall_p95_ms effect_frames_over_refresh].sort, held.fetch("known_failures").sort
-      assert_equal %w[effect_frames_over_refresh stall_count stall_p95_ms], held.fetch("known_failure_tolerance").keys.sort
+      assert_equal %w[effect_added_p95_ms stall_count stall_p95_ms effect_frames_over_refresh pressed_within_16ms_percent pressed_p95_ms].sort,
+                   held.fetch("known_failures").sort
+      assert_equal %w[effect_frames_over_refresh input_queue_mean_ms pressed_p95_ms pressed_within_16ms_percent stall_count stall_p95_ms],
+                   held.fetch("known_failure_tolerance").keys.sort
       held.fetch("known_failure_tolerance").each_value do |tolerance|
         assert_equal 0, tolerance.fetch("absolute")
         assert_equal 0, tolerance.fetch("relative")
       end
       %w[baseline.json baseline.m4-mini-02.json].each do |file|
         values = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, file))).fetch("rows").fetch(name)
-        held.fetch("known_failures").each { |gate| refute_nil values[gate], "#{file} holds no #{gate} for #{name}" }
+        (held.fetch("known_failures") + held.fetch("known_failure_tolerance").keys).uniq.each do |gate|
+          refute_nil values[gate], "#{file} holds no #{gate} for #{name}"
+        end
       end
     end
   end

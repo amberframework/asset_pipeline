@@ -659,7 +659,8 @@ end
         measured = rule["when_measured"] ? summary[metric] : summary.fetch(metric)
         next nil if measured.nil?
         if rule["regression"]
-          next evaluate_regression(name, metric, measured, tolerances.fetch(metric), known_failures)
+          next evaluate_regression(name, metric, measured, tolerances.fetch(metric), known_failures,
+                                   row.fetch("known_failure_tolerance", {})[metric])
         end
         higher_is_better = rule.key?("at_least")
         limit = higher_is_better ? rule["at_least"] : rule["at_most"]
@@ -675,7 +676,9 @@ end
             result.merge(status: "FAIL", reason: "known failure has no baseline value in baseline.json")
           elsif passes
             result.merge(status: "NOW PASSES", baseline: baseline_value)
-          elsif rule["report_while_known"]
+          elsif rule["report_while_known"] && !row.fetch("known_failure_tolerance", {}).key?(metric)
+            # A row that holds the gate with its own tolerance fails when
+            # it gets worse; otherwise a report-while-known gate only reports.
             result.merge(status: "KNOWN FAIL", baseline: baseline_value, reason: "reported while known")
           else
             tolerance = row.fetch("known_failure_tolerance", {})[metric] || tolerances.fetch(metric)
@@ -693,12 +696,17 @@ end
     end
   end
   
-  def evaluate_regression(name, metric, measured, tolerance, known_failures)
+  # A row that holds a regression gate with its own tolerance (thresholds.yml
+  # `effect_rows:` known_failure_tolerance, Seth's floor rule) is compared
+  # with its own value in the host's baseline file and that tolerance, not
+  # with its base row's.
+  def evaluate_regression(name, metric, measured, tolerance, known_failures, held_tolerance = nil)
     result = { row: name, gate: metric, measured: measured, higher_is_better: false, regression: true }
     if known_failures.include?(metric)
       return result.merge(status: "FAIL", reason: "a regression gate cannot be a known failure (thresholds.yml)")
     end
-    baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
+    tolerance = held_tolerance if held_tolerance
+    baseline_value = baseline.dig("rows", held_tolerance ? name : baseline_row_name(name), metric)
     return result.merge(status: "FAIL", reason: "regression gate has no baseline value in baseline.json") if baseline_value.nil?
     slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
     ceiling = baseline_value + slack

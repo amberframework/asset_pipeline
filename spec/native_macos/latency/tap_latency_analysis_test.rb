@@ -608,6 +608,41 @@ class TapLatencyGateTest < Minitest::Test
     assert_equal "KNOWN FAIL", status.(5, row(["stall_count"]))
   end
 
+  def test_a_row_may_hold_a_press_gate_with_no_slack
+    # Baseline 60 % within 16 ms and pressed p95 20 ms: shared, these gates
+    # only report while known; held with the row's own tolerance, any drop
+    # in the share or rise in the p95 fails.
+    zero = { "relative" => 0.0, "absolute" => 0.0 }
+    known = %w[pressed_within_16ms_percent pressed_p95_ms]
+    held = row(known).merge("known_failure_tolerance" => known.to_h { |gate| [gate, zero] })
+    status = lambda do |gate, measured, gated_row|
+      lane(BASELINE).send(:evaluate_gates, { "r" => gated_row }, { "r" => summary(gate => measured) })
+        .find { |result| result[:gate] == gate }[:status]
+    end
+    assert_equal "KNOWN FAIL", status.("pressed_within_16ms_percent", 60.0, held)
+    assert_equal "FAIL", status.("pressed_within_16ms_percent", 59.0, held)
+    assert_equal "KNOWN FAIL", status.("pressed_within_16ms_percent", 10.0, row(known))
+    assert_equal "KNOWN FAIL", status.("pressed_p95_ms", 20.0, held)
+    assert_equal "FAIL", status.("pressed_p95_ms", 20.1, held)
+    assert_equal "KNOWN FAIL", status.("pressed_p95_ms", 40.0, row(known))
+  end
+
+  def test_a_row_may_hold_a_regression_gate_at_its_own_value
+    # The row's base row waits 8 ms (band 2 ms); the row itself is held at
+    # 11 ms with no slack.
+    baseline = { "base" => BASELINE.fetch("r"), "r" => BASELINE.fetch("r").merge("input_queue_mean_ms" => 11.0) }
+    gated = lane(baseline)
+    gated.instance_variable_get(:@thresholds).fetch("rows")["r"] = { "baseline_row" => "base" }
+    held = row.merge("known_failure_tolerance" => { "input_queue_mean_ms" => { "relative" => 0.0, "absolute" => 0.0 } })
+    status = lambda do |measured, gated_row|
+      gated.send(:evaluate_gates, { "r" => gated_row }, { "r" => summary("input_queue_mean_ms" => measured) })
+        .find { |result| result[:gate] == "input_queue_mean_ms" }[:status]
+    end
+    assert_equal "PASS", status.(11.0, held)
+    assert_equal "FAIL", status.(11.1, held)
+    assert_equal "FAIL", status.(11.0, row), "unheld, the row is compared with its base row"
+  end
+
   def test_one_tap_in_a_process_pause_passes_and_two_fail
     status = ->(count) { statuses(lane(BASELINE), summary("taps_in_process_pause" => count))["taps_in_process_pause"] }
     assert_equal "PASS", status.(1)
