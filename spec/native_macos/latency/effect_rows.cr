@@ -30,13 +30,20 @@ TapLatencyProbe::EffectRows.add_view 66, "thinking_bar", motion: :loop { UI::Thi
 # must pass through it (on macOS the ZStack skips it in its hit test). Rows
 # 07, 20, 35 and 38 change only the web, so they have no row here.
 TapLatencyProbe::EffectRows.add_view 13, "aspect_ratio", motion: :static { UI::Rectangle.new(32.0, 18.0).aspect_ratio(16, 9) }
+
 # The image row patches every row on each tap and swaps between two local
 # images, so each tap loads and sets 40 images inside the measured window.
 # A file:// load ignores the priority; the row measures the call path
 # (`apsk_layout_load_async_image`) and the decode, set and layout that follow.
+# The two URLs are made once, as an app keeps its image URLs, so the build
+# measures the views and not path expansion (40 rows a tap).
+module TapLatencyProbe
+  HERO_IMAGE_URLS = {"file://#{File.expand_path("fixtures/hero_image.png", __DIR__)}",
+                     "file://#{File.expand_path("fixtures/hero_image_alt.png", __DIR__)}"}
+end
+
 TapLatencyProbe::EffectRows.add_view 28, "image_load_priority", motion: :static, scenario: :patch, lists: true do
-  fixture = TapLatencyProbe.tap_count.even? ? "hero_image.png" : "hero_image_alt.png"
-  image = UI::AsyncImage.new("file://#{File.expand_path("fixtures/#{fixture}", __DIR__)}")
+  image = UI::AsyncImage.new(TapLatencyProbe::HERO_IMAGE_URLS[TapLatencyProbe.tap_count.even? ? 0 : 1])
   image.load_priority = UI::LoadPriority::High
   image.minimum_width = 32.0
   image.maximum_width = 32.0

@@ -501,9 +501,13 @@ public enum APSKAsyncImageLoader {
     }
 
     /// Cancels the view's running load and marks a new one as its latest;
-    /// returns the new load.
+    /// returns the new load. A load that already finished has nothing to
+    /// cancel, so it costs the task queue nothing (a patch that swaps every
+    /// row's image would otherwise queue 40 empty cancels).
     static func startLoad(into imageView: APSKPlatformView) -> APSKAsyncImageLoad {
-        (objc_getAssociatedObject(imageView, &currentLoadKey) as? APSKAsyncImageLoad)?.cancel()
+        if let running = objc_getAssociatedObject(imageView, &currentLoadKey) as? APSKAsyncImageLoad, !running.isFinished {
+            running.cancel()
+        }
         let load = APSKAsyncImageLoad()
         objc_setAssociatedObject(imageView, &currentLoadKey, load, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return load
