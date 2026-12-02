@@ -12,10 +12,10 @@
 // A read-only label in a row line is an `APSKDrawnLabel`: a fixed-size view
 // that draws its text itself. It typesets a text once (a cached `CTLine`)
 // and keeps one backing store (`.onSetNeedsDisplay`); it has no constraint
-// (R1). A new text is recorded and marked for display: in a row at its
-// children's own width the row is measured again in the list's next layout
-// pass, where the text is typeset; in a row as wide as the list, only a text
-// whose size in its slot changes asks the row to place its children again.
+// (R1). A new text that keeps its size in its slot is only marked for
+// display; one that changes it asks the list to measure the row again (at the
+// end of a patch, or in the row's layout outside one) or, in a row as wide as
+// the list, the row to place its children again.
 // `NSTextField` stays for every other label.
 
 #if os(macOS)
@@ -67,20 +67,22 @@ public final class APSKDrawnLabel: NSView {
         text
     }
 
-    /// Sets new text. In a row at its children's own width (no spacer) the
-    /// text is typeset and the row measured in the list's next layout pass,
-    /// as an `NSTextField` defers its size to the layout pass, so a patch
-    /// that changes many labels only records their texts. In a row as wide
-    /// as the list, a text that keeps the label's size in its slot (the same
-    /// one-line width, or a fixed slot it still fits at the same height) is
-    /// only drawn again; one that changes it asks the row to place its
-    /// children again.
+    /// Sets new text. A text that keeps the label's size in its slot is
+    /// only drawn again: nothing is laid out. In a row at its children's own
+    /// width (no spacer) that is the same one-line width, still on one line;
+    /// any other text asks the list to measure the row again (at the end of
+    /// a patch), without working out a wrapped height first. In a row as
+    /// wide as the list, a text that keeps the same one-line width, or a
+    /// fixed slot it still fits at the same height, is only drawn again; one
+    /// that changes it asks the row to place its children again.
     func setText(_ newText: String) {
         guard newText != text else { return }
         let row = superview as? APSKRowLineView
         if let row, !row.spansList {
+            let oneLineBefore = cachedOneLineWidth
             replaceText(with: newText)
-            row.childFitChanged()
+            let keepsItsSlot = oneLineBefore == oneLineWidth && oneLineWidth <= bounds.width + 0.5
+            if !keepsItsSlot { row.childFitChanged() }
             return
         }
         let width = bounds.width
