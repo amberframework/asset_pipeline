@@ -67,6 +67,13 @@ enum {
   // 20..39 reserved for Crystal marks
   K_SETTLE = 40,       // v = the settle wait in microseconds; negative (-wait - 1) when it hit SETTLE_CAP_MS
   K_REVERT_LATE_READ = 41, // v = how long after this tap's work end the knob's place was read, microseconds
+  // The visible-rows scroll drive (probe_scroll_list_step), offsets from the
+  // top of the list in thousandths of a point:
+  K_SCROLL_START = 42,     // v = where the list was when the tap drove it
+  K_SCROLL_TARGET = 43,    // v = where this tap's scroll ends
+  K_SCROLL_IN_FLIGHT = 44, // v = frames the previous tap's scroll still had to run (it stops here)
+  K_SCROLL_END = 45,       // v = where the list was after the scroll's last frame
+  K_SCROLL_RETARGET = 46,  // v = the walk's target, which was where the list already was
 };
 
 #define CAP (1 << 20)
@@ -952,8 +959,14 @@ void probe_run_app(void) { [NSApp run]; }
 // display frames (about 133 ms, ease out), so visible-row mounting runs on
 // each frame of the scroll and the scroll ends well before the next click
 // (taps are 300 ms apart). Lane code only: the library holds no timer.
-// Returns 1 (drove) when the tap's target is a move, -1 when it is not, and
-// 0 when *view* is not inside a scroll view (`EffectRow::DriveStatus`).
+// A tap whose walk target is where the list already is (the 40-row poster
+// runs met this on the tap after a turnaround) scrolls one step on from
+// there instead (down the list, or up from its end), so every tap scrolls.
+// A scroll still running from the previous tap stops where it is first, so
+// two never move the list at once. Each drive marks its start and target,
+// and either case above.
+// Returns 1 (drove) when the tap scrolls, -1 when the list has nowhere to
+// move, and 0 when *view* is not inside a scroll view (`EffectRow::DriveStatus`).
 
 static const int kProbeScrollSteps = 8;          // 8 frames, about 133 ms at 60 Hz
 static const NSTimeInterval kProbeScrollStepSeconds = 1.0 / 60.0;
@@ -974,9 +987,19 @@ static void probe_scroll_to_offset_from_top(NSScrollView *scroll, double offset)
     [scroll reflectScrolledClipView:clip];
 }
 
+static NSTimer *g_scroll_timer = nil;   // the running scroll, main thread only
+static int g_scroll_frames_left = 0;
+
+static int64_t thousandths(double offset) { return (int64_t)llround(offset * 1000.0); }
+
 int32_t probe_scroll_list_step(void *view, int32_t tap_number, double step) {
     NSScrollView *scroll = ((__bridge NSView *)view).enclosingScrollView;
     if (scroll == nil || scroll.documentView == nil || step <= 0) return 0;
+    if (g_scroll_timer != nil) {
+        probe_mark(K_SCROLL_IN_FLIGHT, g_scroll_frames_left);
+        [g_scroll_timer invalidate];
+        g_scroll_timer = nil;
+    }
     double range = MAX(NSHeight(scroll.documentView.frame) - NSHeight(scroll.contentView.bounds), 0);
     int steps_each_way = MAX((int)(range / step), 1);
     int period = steps_each_way * 2;
@@ -984,14 +1007,26 @@ int32_t probe_scroll_list_step(void *view, int32_t tap_number, double step) {
     int walk = phase <= period / 2 ? phase : period - phase;
     double target = MIN(walk * step, range);
     double start = probe_scroll_offset_from_top(scroll);
-    if (fabs(target - start) < 0.5) return -1;
+    probe_mark(K_SCROLL_START, thousandths(start));
+    if (fabs(target - start) < 0.5) {
+        probe_mark(K_SCROLL_RETARGET, thousandths(target));
+        target = start + step <= range + 0.5 ? MIN(start + step, range) : MAX(start - step, 0);
+        if (fabs(target - start) < 0.5) return -1;
+    }
+    probe_mark(K_SCROLL_TARGET, thousandths(target));
     __block int frame = 0;
-    [NSTimer scheduledTimerWithTimeInterval:kProbeScrollStepSeconds repeats:YES block:^(NSTimer *timer) {
+    g_scroll_frames_left = kProbeScrollSteps;
+    g_scroll_timer = [NSTimer scheduledTimerWithTimeInterval:kProbeScrollStepSeconds repeats:YES block:^(NSTimer *timer) {
         frame += 1;
+        g_scroll_frames_left = kProbeScrollSteps - frame;
         double t = (double)frame / kProbeScrollSteps;
         double eased = 1.0 - (1.0 - t) * (1.0 - t);   // ease out
         probe_scroll_to_offset_from_top(scroll, start + (target - start) * eased);
-        if (frame >= kProbeScrollSteps) [timer invalidate];
+        if (frame >= kProbeScrollSteps) {
+            probe_mark(K_SCROLL_END, thousandths(probe_scroll_offset_from_top(scroll)));
+            [timer invalidate];
+            if (g_scroll_timer == timer) g_scroll_timer = nil;
+        }
     }];
     return 1;
 }
