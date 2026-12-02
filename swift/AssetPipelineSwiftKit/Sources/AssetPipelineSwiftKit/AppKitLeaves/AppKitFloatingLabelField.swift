@@ -242,14 +242,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         contentLayer.addSublayer(labelLayer)
         layer?.addSublayer(contentLayer)
 
-        textField.isBordered = false
-        textField.isBezeled = false
-        textField.drawsBackground = false
-        textField.focusRingType = .none
-        textField.font = NSFont.systemFont(ofSize: Self.bodyFontSize)
-        textField.usesSingleLineMode = true
-        textField.cell?.isScrollable = true
-        textField.cell?.wraps = false
+        Self.setUpEditingLook(of: textField)
         textField.delegate = self
         textField.setAccessibilityLabel(label)
         // A secure field holds a password; any other field holds what
@@ -271,6 +264,20 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The text field's own look: borderless, no background or focus ring,
+    /// one scrolling line of body text. The editing warm-up's stand-in
+    /// (`prepareFirstEditingSession`) takes the same look.
+    static func setUpEditingLook(of textField: NSTextField) {
+        textField.isBordered = false
+        textField.isBezeled = false
+        textField.drawsBackground = false
+        textField.focusRingType = .none
+        textField.font = NSFont.systemFont(ofSize: bodyFontSize)
+        textField.usesSingleLineMode = true
+        textField.cell?.isScrollable = true
+        textField.cell?.wraps = false
+    }
 
     static var totalHeight: CGFloat { boxHeight + messageGap + messageHeight }
 
@@ -492,15 +499,23 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// 90 ms (the tap-latency lane, row 11). So the field prepares the field
     /// editor itself on the main-queue turn after it enters a window, after
     /// the mount and outside any input event; the first focus then finds it
-    /// ready and only starts the layer animations. The turn after that, it
-    /// makes the process's first caret (`prepareInsertionIndicator`).
+    /// ready. The field that built the editor then runs one editing session
+    /// in it (`prepareFirstEditingSession`), and the process's first caret
+    /// is made (`prepareInsertionIndicator`), each on a turn of its own so
+    /// no turn grows long. The first focus then only starts the layer
+    /// animations.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window != nil else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.prepareFieldEditor()
-            // The caret, on a turn of its own, so neither turn grows long.
-            DispatchQueue.main.async { [weak self] in self?.prepareInsertionIndicator() }
+            guard let self, self.prepareFieldEditor() else {
+                self?.prepareInsertionIndicator()
+                return
+            }
+            DispatchQueue.main.async { [weak self] in
+                self?.prepareFirstEditingSession()
+                DispatchQueue.main.async { [weak self] in self?.prepareInsertionIndicator() }
+            }
         }
     }
 
@@ -525,6 +540,38 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         }
         editor.string = ""
         _ = editor.inputContext
+        return true
+    }
+
+    /// With the editor built, the first focus still ran AppKit's editing
+    /// path for the first time: the cell setting the editor up for a
+    /// control, the clip view that holds the editor, and Objective-C method
+    /// lookups on every class on that path (Time Profiler, m4-mini-01,
+    /// macOS 26.5: `lookUpImpOrForward` and `_NSEditTextCellWithOptions`
+    /// made up about half of the first focus's action). So the field runs
+    /// one editing session in the window's field editor on a hidden
+    /// stand-in with the text field's look: the stand-in's cell selects
+    /// into the editor and ends editing, and the stand-in leaves the view.
+    /// The window's first responder never changes, so no focus or
+    /// accessibility focus notification is sent, and the field's own text
+    /// field is not touched. Returns whether it ran one.
+    @discardableResult
+    func prepareFirstEditingSession() -> Bool {
+        guard let window, !isFocused, let editor = window.fieldEditor(false, for: textField) as? NSTextView,
+              window.firstResponder !== editor else { return false }
+        let standIn = NSTextField(string: "")
+        Self.setUpEditingLook(of: standIn)
+        standIn.contentType = textField.contentType
+        standIn.frame = textField.frame
+        standIn.isHidden = true
+        addSubview(standIn)
+        defer { standIn.removeFromSuperview() }
+        guard let cell = standIn.cell else { return false }
+        cell.select(withFrame: standIn.bounds, in: standIn, editor: editor, delegate: nil, start: 0, length: 0)
+        if let layoutManager = editor.layoutManager, let container = editor.textContainer {
+            layoutManager.ensureLayout(for: container)
+        }
+        cell.endEditing(editor)
         return true
     }
 

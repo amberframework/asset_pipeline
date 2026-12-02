@@ -271,6 +271,26 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertFalse(field.prepareFieldEditor(), "a focused field (or a window with an editor) prepares nothing")
     }
 
+    func testTheFirstEditingSessionRunsOnAStandInWithoutFocusOrLeftoverViews() {
+        let field = makeField(text: "kept")
+        let window = host(field)
+        defer { window.close() }
+        XCTAssertTrue(field.prepareFieldEditor())
+        let responderBefore = window.firstResponder
+        let subviewsBefore = field.subviews.count
+        XCTAssertTrue(field.prepareFirstEditingSession())
+        let editor = window.fieldEditor(false, for: field.textField)
+        XCTAssertTrue(window.firstResponder === responderBefore, "the session takes no focus")
+        XCTAssertNil(editor?.superview, "the editor leaves the stand-in when the session ends")
+        XCTAssertEqual(field.subviews.count, subviewsBefore, "the stand-in does not stay")
+        XCTAssertEqual(field.text, "kept", "the field's own text is not touched")
+        XCTAssertFalse(field.isFocused)
+        XCTAssertTrue(window.makeFirstResponder(field.textField))
+        XCTAssertTrue(window.firstResponder === editor, "the first focus uses the warmed editor")
+        XCTAssertEqual(field.text, "kept")
+        XCTAssertFalse(field.prepareFirstEditingSession(), "a focused field runs no session")
+    }
+
     func testEnteringAWindowMakesTheProcessCaretOnceWithoutFocusOrLeftoverViews() throws {
         guard #available(macOS 14.0, *) else { throw XCTSkip("NSTextInsertionIndicator arrived in macOS 14") }
         let field = makeField()
