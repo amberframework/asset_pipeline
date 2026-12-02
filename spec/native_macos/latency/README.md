@@ -381,6 +381,11 @@ lane gives such a gate one re-run of its row before it fails:
   of a p95, p50 or mean (the analysis keeps the values behind each gate in
   the summary's `gate_samples`). A tap that never reached its handler, a run
   that hung and a second tap that started work are never pardoned.
+- An effect row's `effect_frames_over_refresh` counts the same long passes
+  by the measured refresh interval, so one stretch over its reference row's
+  count is one event too. Its re-run is measured against the reference row
+  of the first pass, which is not re-run. `effect_added_p95_ms` keeps no
+  samples and is never re-run.
 - The row runs again into `OUT/rerun/<row>`. A gate the re-run does not
   cross is `PARDONED`; a gate it crosses again fails, so a real slowdown
   still turns the lane red. Every limit stays the same.
@@ -524,6 +529,13 @@ under `build/latency-macos/runs/<stamp>/`.
   starts. Until then it runs no lane on a commit without its own copy of
   that file (m4-mini-01 takes those); it still posts the statuses that need
   no lane (native UI unchanged, no lane at the commit, a carried result).
+- **Queue order.** Each pass takes the open pull requests labeled
+  `lane-priority` first, then the rest, highest number first in each group,
+  then the head of main. The label orders the queue only: every commit runs
+  the same lane and gates. After each lane the pass reads the list again, so
+  a head replaced while a lane runs is skipped and the pull request is taken
+  at its new head, and a label added during a lane counts for the next pick.
+  If that read fails, the pass keeps its previous list.
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos

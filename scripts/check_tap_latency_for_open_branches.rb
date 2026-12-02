@@ -88,7 +88,11 @@
 # at that commit, then success or failure with the lane's verdict line (error
 # when the check itself broke; success with a note for a commit that predates
 # the lane). On a pull request it also comments the two
-# tables. Logs and run folders stay in WORK for 14 days.
+# tables. Logs and run folders stay in WORK for 14 days. It takes pull
+# requests labeled lane-priority first, then the rest, highest number first.
+# After each lane it reads the list again, so a branch pushed while a lane
+# ran is taken at its new head and a label added meanwhile counts for the
+# next pick.
 #
 # Pardons: the lane re-runs a row once when one event explains a crossed
 # gate, and prints `pardoned:` when the re-run holds. This script keeps, per
@@ -322,6 +326,8 @@ class CheckTapLatencyForOpenBranches
   HOST_LABEL_PATTERN = /\A[a-z0-9][a-z0-9-]{0,31}\z/
   CLAIM_TEXT = "claimed; starting the lane"
   CLAIM_SETTLE_SECONDS = 20
+  # A pull request with this label is taken before the others in each pass.
+  PRIORITY_LABEL = "lane-priority"
   # Kept at the end of a cut description.
   GATE_FILES_NOTE = " (this branch edits its own gate files)"
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
@@ -390,6 +396,7 @@ class CheckTapLatencyForOpenBranches
     @investigations_dir = File.join(@work_dir, "investigations")
     @quiet = TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log))
     @quiet_mutex = Mutex.new
+    @count_of_lane_runs = 0
   end
 
   def perform
@@ -411,7 +418,7 @@ class CheckTapLatencyForOpenBranches
       end
       @token = read_token
       remove_old_output
-      list_of_candidates.each { |candidate| check_and_report(candidate) }
+      check_each_candidate
     end
     0
   rescue StandardError => error
@@ -878,12 +885,48 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
-  # Open same-repository pull requests, then the head of main.
+  # Open same-repository pull requests, then the head of main. Pull requests
+  # labeled PRIORITY_LABEL come first, then the rest; within each group the
+  # highest number comes first.
   def list_of_candidates
-    candidates = github_get_all("repos/#{@repo}/pulls?state=open&per_page=100")
+    list_of_pulls = github_get_all("repos/#{@repo}/pulls?state=open&per_page=100")
       .select { |pull| (pull.dig("head", "repo", "full_name") || "") == @repo } # fork branches are never run
-      .map { |pull| { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i } }
+    candidates = in_lane_order(list_of_pulls).map { |pull| { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i } }
     candidates << { sha: github_get("repos/#{@repo}/commits/main").fetch("sha"), pull_number: nil }
+  end
+
+  # Checks each candidate once per pass, in lane order. A lane takes many
+  # minutes, so after each one the list is read again: a branch pushed while
+  # the lane ran is taken at its new head, and a label added meanwhile counts
+  # for the next pick. A candidate that needs no lane leaves the list as it
+  # was. A read that fails after a lane keeps the previous list, so one
+  # GitHub error does not end the pass.
+  def check_each_candidate
+    list_of_checked_shas = []
+    list_of_current_candidates = list_of_candidates
+    while (candidate = list_of_current_candidates.find { |current| !list_of_checked_shas.include?(current[:sha]) })
+      list_of_checked_shas << candidate[:sha]
+      count_before = @count_of_lane_runs
+      check_and_report(candidate)
+      list_of_current_candidates = list_after_a_lane(list_of_current_candidates) if @count_of_lane_runs > count_before
+    end
+  end
+
+  def list_after_a_lane(list_of_previous_candidates)
+    list_of_candidates
+  rescue StandardError => error
+    log("reading the list again failed (#{error.class}: #{error.message}); keeping the previous list")
+    list_of_previous_candidates
+  end
+
+  # The order the pass takes pull requests in. The label only orders the
+  # queue; every commit still runs the same lane and gates.
+  def in_lane_order(list_of_pulls)
+    list_of_pulls.sort_by { |pull| [priority_labeled?(pull) ? 0 : 1, -pull["number"].to_i] }
+  end
+
+  def priority_labeled?(pull)
+    (pull["labels"] || []).any? { |label| label["name"] == PRIORITY_LABEL }
   end
 
   # A commit is done once it has this status, unless the only report is a
@@ -1083,6 +1126,7 @@ class CheckTapLatencyForOpenBranches
     claimed = true
     post_status(sha, "pending", "Running make test-latency-macos")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect}) against #{baseline_source}")
+    @count_of_lane_runs += 1
     state, verdict, tables, output = run_lane(sha)
     tables = "baseline: #{baseline_source}\n#{tables}"
     gate_files = (list_of_paths || []).select do |changed|

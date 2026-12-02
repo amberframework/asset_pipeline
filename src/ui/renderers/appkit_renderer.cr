@@ -1550,8 +1550,13 @@
         list_of_items = view.list_of_items
         labels_buffer = Pointer(UInt8*).malloc({list_of_items.size, 1}.max.to_u64)
         tokens_buffer = Pointer(UInt64).malloc({list_of_items.size, 1}.max.to_u64)
+        symbols_buffer = Pointer(UInt8*).malloc({list_of_items.size, 1}.max.to_u64)
+        destructive_buffer = Pointer(Int32).malloc({list_of_items.size, 1}.max.to_u64)
         list_of_items.each_with_index do |item, index|
           labels_buffer[index] = item.label.to_unsafe
+          symbol_name = item.icon
+          symbols_buffer[index] = symbol_name ? symbol_name.to_unsafe : Pointer(UInt8).null
+          destructive_buffer[index] = item.is_destructive ? 1 : 0
           token = 0_u64
           if item_action = item.action
             token = UI::CallbackRegistry.register_action(&item_action)
@@ -1563,6 +1568,7 @@
         name = view.accessibility_label || ""
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_split_button(
           split_label.to_unsafe, labels_buffer, list_of_items.size.to_i32, tokens_buffer,
+          symbols_buffer, destructive_buffer,
           primary_token, name.to_unsafe,
         )
         handle = ObjC.owned(ptr, label: "NSView[SplitButton]")

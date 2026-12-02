@@ -27,6 +27,10 @@ final class APSKAppKitSplitButton: NSView, NSMenuDelegate {
 
     let title: String
     let itemTitles: [String]
+    /// Each item's SF Symbol name, nil for none (parallel to `itemTitles`).
+    let itemSymbols: [String?]
+    /// Whether each item is destructive (parallel to `itemTitles`).
+    let itemIsDestructive: [Bool]
     let primaryFrame: CGRect
     let menuFrame: CGRect
     let primaryShape = APSKShapeControlLayers.shapeLayer()
@@ -67,9 +71,12 @@ final class APSKAppKitSplitButton: NSView, NSMenuDelegate {
     let primaryElement = APSKLayerAccessibilityElement()
     let menuElement = APSKLayerAccessibilityElement()
 
-    init(title: String, items: [String], accessibilityName: String?) {
+    init(title: String, items: [String], symbols: [String?] = [], destructive: [Bool] = [],
+         accessibilityName: String?) {
         self.title = title
         self.itemTitles = items
+        self.itemSymbols = items.indices.map { symbols.indices.contains($0) ? symbols[$0] : nil }
+        self.itemIsDestructive = items.indices.map { destructive.indices.contains($0) && destructive[$0] }
         let height = APSKShapeControlMetrics.height
         let primaryWidth = APSKShapeControlMetrics.textWidth(title) + 2 * APSKShapeControlMetrics.textPadding
         primaryFrame = CGRect(x: 0, y: 0, width: primaryWidth, height: height)
@@ -104,6 +111,20 @@ final class APSKAppKitSplitButton: NSView, NSMenuDelegate {
             let item = NSMenuItem(title: itemTitle, action: #selector(itemChosen(_:)), keyEquivalent: "")
             item.target = self
             item.tag = index
+            let destructive = itemIsDestructive[index]
+            if let symbolName = itemSymbols[index],
+               let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
+                item.image = destructive
+                    ? symbol.withSymbolConfiguration(NSImage.SymbolConfiguration(hierarchicalColor: .systemRed)) ?? symbol
+                    : symbol
+            }
+            // A destructive item reads in the system red, as SwiftUI draws a
+            // destructive menu item (MenuButton).
+            if destructive {
+                item.attributedTitle = NSAttributedString(
+                    string: itemTitle,
+                    attributes: [.foregroundColor: NSColor.systemRed, .font: NSFont.menuFont(ofSize: 0)])
+            }
             itemMenu.addItem(item)
         }
     }
@@ -368,13 +389,23 @@ public func apskMakeAppKitSplitButton(
     _ cLabel: UnsafePointer<CChar>?,
     _ cItemLabels: UnsafePointer<UnsafePointer<CChar>?>?, _ itemCount: Int32,
     _ itemTokens: UnsafePointer<UInt64>?,
+    _ cItemSymbols: UnsafePointer<UnsafePointer<CChar>?>?,
+    _ itemDestructive: UnsafePointer<Int32>?,
     _ primaryToken: UInt64,
     _ cAccessibilityLabel: UnsafePointer<CChar>?
 ) -> UnsafeMutableRawPointer {
     let items = APSKCStrings.array(cItemLabels, count: itemCount)
     let tokens: [UInt64] = itemTokens.map { pointer in (0..<items.count).map { pointer[$0] } }
         ?? Array(repeating: 0, count: items.count)
+    // A NULL or empty symbol name is no symbol.
+    let symbols: [String?] = (0..<items.count).map { index in
+        guard let name = cItemSymbols?[index] else { return nil }
+        let symbolName = String(cString: name)
+        return symbolName.isEmpty ? nil : symbolName
+    }
+    let destructive: [Bool] = (0..<items.count).map { index in (itemDestructive?[index] ?? 0) != 0 }
     let button = APSKAppKitSplitButton(title: APSKCStrings.string(cLabel) ?? "", items: items,
+                                       symbols: symbols, destructive: destructive,
                                        accessibilityName: APSKCStrings.string(cAccessibilityLabel))
     button.onPrimary = { CallbackBridge.fire(token: primaryToken, value: 0) }
     button.onItem = { index in

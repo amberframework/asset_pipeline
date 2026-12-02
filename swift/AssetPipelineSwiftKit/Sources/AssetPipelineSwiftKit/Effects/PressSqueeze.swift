@@ -154,3 +154,24 @@ public func apskEffectPressSqueezeScale(_ layerPointer: UnsafeMutableRawPointer)
     }
     return Double(effect.currentScale)
 }
+
+/// How many numbers `apsk_effect_press_squeeze_timing` writes.
+let apskPressSqueezeTimingValueCount: Int32 = 6
+
+/// Reads back what the press squeeze on the layer was attached with, in the
+/// order the attach call takes it: the scale, press-in response and damping
+/// fraction, release response and damping fraction, then the Reduce Motion
+/// fade in seconds. Returns the count written (6), or 0 when none is
+/// attached. Main thread only; specs use it to check what Crystal passed.
+@_cdecl("apsk_effect_press_squeeze_timing")
+public func apskEffectPressSqueezeTiming(_ layerPointer: UnsafeMutableRawPointer,
+                                         _ out: UnsafeMutablePointer<Double>) -> Int32 {
+    let layer = APSKEffectHost.layer(from: layerPointer)
+    guard let effect = APSKEffectHost.effect(named: APSKPressSqueeze.effectName, on: layer) as? APSKPressSqueeze else {
+        return 0
+    }
+    let values = [Double(effect.scale), effect.pressIn.response, effect.pressIn.dampingFraction,
+                  effect.release.response, effect.release.dampingFraction, effect.reducedMotionSeconds]
+    for (index, value) in values.enumerated() { out[index] = value }
+    return apskPressSqueezeTimingValueCount
+}
