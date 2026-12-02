@@ -1479,7 +1479,9 @@ class CheckTapLatencyForOpenBranches
     with_investigations do |investigations|
       list_of_cleared_rows.each { |row| investigations.delete(row) }
       list_of_open_rows = list_of_rows_run.select { |row| investigation_open?(row, investigations) }
-      if pull_number
+      if pull_number && unreadable_lane_line?(output, list_of_rows_run)
+        log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE; no row is tracked for this run")
+      elsif pull_number
         # Only a row that would fail the commit today is judged.
         list_of_failing_rows = (list_of_rows_over_limit.map(&:first) + list_of_lane_crossed_rows) & list_of_open_rows
         list_of_failing_rows.uniq.each do |row|
@@ -1672,6 +1674,17 @@ class CheckTapLatencyForOpenBranches
   def worse_than?(crossing, worst)
     return true if worst.nil?
     crossing[:values].any? { |value| value.nil? || (crossing[:higher_is_better] ? value < worst : value > worst) }
+  end
+
+  # True when a line that starts like a pardon or a crossed gate does not name
+  # a row the run ran in the lane's "ROW / GATE" form. Such a line belongs to
+  # no row, so no row can be shown no worse: the run tracks nothing.
+  def unreadable_lane_line?(output, list_of_rows_run)
+    output.lines.any? do |line|
+      next false unless line.match?(/\A\s*(?:pardoned|gate crossed|re-run of)/i)
+      named = line[/\A(?:pardoned: |gate crossed: )(\S+) \/ \S+: /, 1] || line[/\Are-run of (\S+) crossed \S+ \(/, 1]
+      named.nil? || !list_of_rows_run.include?(named)
+    end
   end
 
   def judge_row_broken_on_main(row, investigation, pull_number, output, lane_rules)

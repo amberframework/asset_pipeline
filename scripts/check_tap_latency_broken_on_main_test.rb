@@ -559,4 +559,32 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_empty tracked
     assert verdict.start_with?("tap-latency lane: FAIL (1 of 10 gates crossed)"), verdict
   end
+  def test_a_crossed_line_that_names_no_row_in_the_lane_s_form_tracks_nothing
+    open_on_main
+    ["gate crossed: #{ROW}: measured 98.0, gate is >= 100.0\n",
+     "gate crossed: press/stall_count: measured 1, gate is <= 0\n",
+     "gate crossed:press / stall_count: measured 1, gate is <= 0\n",
+     "gate crossed: press\t/ stall_count: measured 1, gate is <= 0\n"].each do |odd|
+      crossed = "gate crossed: #{ROW} / #{GATE}: measured 98.0, gate is >= 100.0; not pardoned: crossed again in the re-run (99.0)\n"
+      state, verdict, tracked = judge(84, [crossed, odd], verdict: "tap-latency lane: FAIL (2 of 10 gates crossed)", state: "failure")
+      assert_equal "failure", state, odd
+      assert_empty tracked, odd
+      assert verdict.start_with?("tap-latency lane: FAIL (2 of 10 gates crossed)"), verdict
+    end
+  end
+
+  def test_a_pardon_line_for_a_row_the_run_did_not_run_tracks_nothing
+    open_on_main
+    state, _verdict, tracked = judge(84, [pardon_line(ROW, 99.0), pardon_line("effect_99_other", 1.0)])
+    assert_equal "failure", state
+    assert_empty tracked
+  end
+
+  def test_an_unreadable_re_run_line_for_the_row_counts_as_worse
+    open_on_main
+    odd = "re-run of #{ROW} crossed stall_count with 3 stalls\n"
+    state, _verdict, tracked = judge(84, [pardon_line(ROW, 99.0), odd])
+    assert_equal "failure", state
+    assert_empty tracked
+  end
 end
