@@ -107,8 +107,9 @@
 # history records each run's commit.
 #
 # Rows broken on main (Seth's ruling of 2026-12-02, pick A): a row with an
-# open investigation on this host in which main itself had a pardon refused
-# (its third in ten runs) is broken on main and assigned to its own fix.
+# open investigation on this host whose record holds PARDON_LIMIT (3)
+# pardoned runs of main itself is broken on main and assigned to its own
+# fix; pull requests' pardons never count toward it.
 # On a pull request, such a row can fail the commit (a refused pardon or a
 # crossed gate) only when the pull request changes it or makes it worse:
 #   * changes it: the diff touches one of the row's `sources:` in the
@@ -129,7 +130,7 @@
 #
 # The investigations' state is WORK/state/investigations.json: per row, the
 # byte offset in its note where the open investigation starts, and the gate
-# values of its pardoned runs (each marked when its pardon was refused) (from the lane logs when it opens, then from
+# values of its pardoned runs (from the lane logs when it opens, then from
 # main's runs while it is open). An investigation is open while it has an
 # entry there, its note has no "cleared" heading after that offset, and the
 # row is still in the pardon history, so either clearing step ends it. An
@@ -1481,9 +1482,8 @@ class CheckTapLatencyForOpenBranches
         end
       else
         # Main's pardons are the investigation's evidence while it is open.
-        list_of_refused_rows = list_of_rows_over_limit.map(&:first)
         (list_of_open_rows & list_of_pardoned_rows).each do |row|
-          add_investigation_run(investigations[row], row, sha, nil, recorded_at, output, refused: list_of_refused_rows.include?(row))
+          add_investigation_run(investigations[row], row, sha, nil, recorded_at, output)
         end
       end
       list_of_tracked_rows = list_of_tracked.map { |judged| judged[:row] }
@@ -1492,7 +1492,7 @@ class CheckTapLatencyForOpenBranches
         open_investigation(row, history[row], sha, pull_number: pull_number, output: output, investigations: investigations)
       end
       list_of_tracked.each { |judged| note_tracked_run(judged, sha, pull_number) }
-      list_of_worsened.each { |judged| note_worsened_run(judged, sha, pull_number) }
+      list_of_worsened.each { |judged| note_worsened_run(judged, sha, pull_number) unless judged[:main_pardons] }
     end
     list_of_tracked_rows = list_of_tracked.map { |judged| judged[:row] }
     crossed_count = nil
@@ -1512,8 +1512,14 @@ class CheckTapLatencyForOpenBranches
       verdict = state == "failure" ? "#{verdict}; #{refused}" : "tap-latency lane: FAIL (#{refused})"
       state = "failure"
     end
-    unless list_of_worsened.empty?
-      worse_text = list_of_worsened.map { |judged| "#{judged[:row]} #{crossing_text(judged[:worse].first, judged[:worst])}" }.join("; ")
+    list_of_unproven, list_of_worse = list_of_worsened.partition { |judged| judged[:main_pardons] }
+    unless list_of_unproven.empty?
+      unproven_text = list_of_unproven.map { |judged| "#{judged[:row]} (main pardoned #{judged[:main_pardons]} of #{PARDON_LIMIT})" }.join("; ")
+      log("#{sha}: open investigation, not broken on main: #{unproven_text}")
+      verdict = "#{verdict}; not broken on main: #{unproven_text}"
+    end
+    unless list_of_worse.empty?
+      worse_text = list_of_worse.map { |judged| "#{judged[:row]} #{crossing_text(judged[:worse].first, judged[:worst])}" }.join("; ")
       log("#{sha}: worse than on main: #{worse_text}")
       verdict = "#{verdict}; worse than on main: #{worse_text}"
     end
@@ -1653,8 +1659,7 @@ class CheckTapLatencyForOpenBranches
   def judge_row_broken_on_main(row, investigation, pull_number, output, lane_rules)
     crossings = list_of_crossings(output, row, lane_rules)
     unless broken_on_main?(investigation)
-      return { row: row, crossings: crossings, worst: {}, not_broken_on_main: true,
-               worse: [{ gate: "(main has not refused a pardon on this row)", values: [nil], higher_is_better: false }] }
+      return { row: row, crossings: crossings, worst: {}, worse: crossings, main_pardons: count_of_main_pardons(investigation) }
     end
     worst = worst_values(investigation, crossings)
     # A row the run lists as crossed with no line to judge cannot be shown no worse.
@@ -1734,7 +1739,11 @@ class CheckTapLatencyForOpenBranches
     return false unless investigation.is_a?(Hash)
     path = investigation_note_path(row)
     return false unless File.file?(path)
-    text = File.binread(path)
+    text = begin
+             File.binread(path)
+           rescue SystemCallError
+             return false
+           end
     # A note shorter than the offset was rewritten: the record no longer matches it.
     return false if investigation["note_offset"].to_i > text.bytesize
     section = text.byteslice(investigation["note_offset"].to_i..-1).to_s
@@ -1748,22 +1757,30 @@ class CheckTapLatencyForOpenBranches
       pardoned_values(output, row)
     else
       log_path = File.join(@log_dir, "#{sha}.lane.log")
-      File.file?(log_path) ? pardoned_values(File.read(log_path, encoding: "UTF-8").scrub(""), row) : {}
+      begin
+        File.file?(log_path) ? pardoned_values(File.read(log_path, encoding: "UTF-8").scrub(""), row) : {}
+      rescue SystemCallError
+        {}
+      end
     end
   end
 
-  def add_investigation_run(investigation, row, sha, pull_number, recorded_at, output, refused: false)
+  def add_investigation_run(investigation, row, sha, pull_number, recorded_at, output)
     runs = (investigation["runs"] ||= [])
     return if runs.any? { |run| run["sha"] == sha }
-    runs << { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "values" => run_values(row, sha, sha, output), "refused" => refused }
+    runs << { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "values" => run_values(row, sha, sha, output) }
   end
 
-  # Main itself broke the row: a run of main had its pardon refused (three
-  # pardons in ten runs) while the investigation was open or as it opened.
-  # Pull requests' pardons, and main's pardons within the allowance, never
-  # make a row broken on main.
+  # How many of the record's pardoned runs are main's own.
+  def count_of_main_pardons(investigation)
+    investigation.fetch("runs", []).count { |run| run["pull"].nil? }
+  end
+
+  # Main itself broke the row: the investigation records PARDON_LIMIT
+  # pardoned runs of main, the count at which a row's pardon is refused.
+  # Pull requests' pardons never count toward it.
   def broken_on_main?(investigation)
-    investigation.fetch("runs", []).any? { |run| run["pull"].nil? && run["refused"] == true }
+    count_of_main_pardons(investigation) >= PARDON_LIMIT
   end
 
   # A new investigation records its offset in the note and the values of the
@@ -1774,8 +1791,7 @@ class CheckTapLatencyForOpenBranches
     offset = File.exist?(path) ? File.size(path) : 0
     if investigations && !investigation_open?(row, investigations)
       runs = entries.select { |entry| entry["pardoned"] }.map do |entry|
-        { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "values" => run_values(row, entry["sha"], sha, output),
-          "refused" => entry["sha"] == sha }
+        { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "values" => run_values(row, entry["sha"], sha, output) }
       end
       investigations[row] = { "note_offset" => offset, "opened_at" => Time.now.utc.iso8601, "opened_sha" => sha, "runs" => runs }
     end
@@ -1839,10 +1855,7 @@ class CheckTapLatencyForOpenBranches
       recent = read_pardon_history.fetch(row, []).select { |entry| entry["pardoned"] }.map do |entry|
         { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"] }
       end
-      list_of_refused_shas = section.scan(/^## .* refused a pardon at (\h{40})$/).flatten
-      runs = (listed + recent).uniq { |run| run["sha"] }.map do |run|
-        run.merge("values" => run_values(row, run["sha"], nil, ""), "refused" => list_of_refused_shas.include?(run["sha"]))
-      end
+      runs = (listed + recent).uniq { |run| run["sha"] }.map { |run| run.merge("values" => run_values(row, run["sha"], nil, "")) }
       investigations[row] = { "note_offset" => offset, "opened_at" => Time.now.utc.iso8601, "opened_sha" => nil, "runs" => runs, "backfilled" => true }
       puts JSON.pretty_generate(row => runs)
     end

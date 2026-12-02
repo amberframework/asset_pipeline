@@ -151,6 +151,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     judge(84, [pardon_line(ROW, 90.0)])
     judge(nil, [pardon_line(ROW, 99.0)])
     judge(nil, [pardon_line(ROW, 98.0)]) # opens; the window holds #84's 90
+    judge(nil, [pardon_line(ROW, 99.0)]) # main's third pardon on record
     assert_equal "failure", judge(63, [pardon_line(ROW, 95.0)]).first
     assert_equal "success", judge(63, [pardon_line(ROW, 98.0)]).first
   end
@@ -162,7 +163,7 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     judge(nil, []) # main runs clean
     state, verdict, = judge(90, [pardon_line(ROW, 99.0)])
     assert_equal "failure", state
-    assert_includes verdict, "(worst on main none recorded)"
+    assert_includes verdict, "not broken on main: #{ROW} (main pardoned 0 of 3)"
   end
 
   def test_a_re_run_that_proves_nothing_counts_as_worse
@@ -272,8 +273,13 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_equal shas, runs.map { |run| run["sha"] }
     assert_equal [[99.0], [98.0], [99.0]], runs.map { |run| run["values"][GATE] }
     assert_equal [nil, 86, 63], runs.map { |run| run["pull"] }
-    assert_equal [true, false, true], runs.map { |run| run["refused"] }
-    # Open, and a pull request within the record is tracked.
+    # Open, but main pardoned it once only: not broken on main yet.
+    state, verdict, = judge(84, [pardon_line(ROW, 99.0)])
+    assert_equal "failure", state
+    assert_includes verdict, "main pardoned 1 of 3"
+    # Two more pardons of main on record make it broken on main.
+    judge(nil, [pardon_line(ROW, 99.0)])
+    judge(nil, [pardon_line(ROW, 99.0)])
     assert_equal "success", judge(84, [pardon_line(ROW, 99.0)]).first
   end
 
@@ -301,12 +307,25 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     state, verdict, tracked = judge(84, [pardon_line(ROW, 99.0)])
     assert_equal "failure", state
     assert_empty tracked
-    assert_includes verdict, "main has not refused a pardon on this row"
+    assert_includes verdict, "not broken on main: #{ROW} (main pardoned 1 of 3)"
+    refute_includes note, "worse at"
     crossed = "gate crossed: #{ROW} / #{GATE}: measured 98.0, gate is >= 100.0; not pardoned: crossed again in the re-run (98.0)\n"
     assert_equal "failure", judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
-    # Once main's own pardon is refused, the row is broken on main.
+    # Main's second pardon, refused because #84's fill the window, still is not enough.
+    judge(nil, [pardon_line(ROW, 98.0)])
+    assert_equal "failure", judge(63, [pardon_line(ROW, 99.0)]).first
+    # A third pardon of main itself makes it broken on main.
     judge(nil, [pardon_line(ROW, 98.0)])
     assert_equal "success", judge(63, [pardon_line(ROW, 99.0)]).first
+  end
+
+  def test_pull_request_pardons_then_one_main_pardon_do_not_make_it_broken_on_main
+    judge(84, [pardon_line(ROW, 99.0)])
+    judge(84, [pardon_line(ROW, 99.0)])
+    assert_equal "failure", judge(nil, [pardon_line(ROW, 98.0)]).first # main's pardon is refused and opens it
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+    crossed = "gate crossed: #{ROW} / #{GATE}: measured 98.0, gate is >= 100.0; not pardoned: crossed again in the re-run (98.0)\n"
+    assert_equal "failure", judge(84, [crossed], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure").first
   end
 
   def test_the_green_flip_needs_every_gate_the_lane_counted

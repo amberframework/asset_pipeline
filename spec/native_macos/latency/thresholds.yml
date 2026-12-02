@@ -275,12 +275,16 @@ rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
-    # The files this row measures (CI poster: a pull request that touches none of
-    # them, nor the lane, cannot fail on this row while it is broken on main).
+    # The files this row's screen mounts: its buttons, switches and labels
+    # (CI poster: a pull request that touches none of them, nor the lane,
+    # cannot fail on this row while it is broken on main).
     # press_120 takes this list too.
     sources: [src/ui/views/button.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift,
               swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift,
-              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift]
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift,
+              src/ui/views/toggle.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToggle.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ToggleFacade.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ToggleOverrides.swift, src/ui/views/label.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift]
     # Phase 3 with AppKit buttons and switches: the 40-row first mount is 81 ms
     # (record of 2026-11-29 on m4-mini-01, worst of three; 121 ms with hosted
     # controls). Goal 50 ms.
