@@ -492,11 +492,16 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// 90 ms (the tap-latency lane, row 11). So the field prepares the field
     /// editor itself on the main-queue turn after it enters a window, after
     /// the mount and outside any input event; the first focus then finds it
-    /// ready and only starts the layer animations.
+    /// ready and only starts the layer animations. The turn after that, it
+    /// makes the process's first caret (`prepareInsertionIndicator`).
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window != nil else { return }
-        DispatchQueue.main.async { [weak self] in self?.prepareFieldEditor() }
+        DispatchQueue.main.async { [weak self] in
+            self?.prepareFieldEditor()
+            // The caret, on a turn of its own, so neither turn grows long.
+            DispatchQueue.main.async { [weak self] in self?.prepareInsertionIndicator() }
+        }
     }
 
     /// Whether the window already holds a field editor; one per window
@@ -520,6 +525,34 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         }
         editor.string = ""
         _ = editor.inputContext
+        return true
+    }
+
+    /// Whether this process has made its first text insertion indicator.
+    private(set) static var hasPreparedInsertionIndicator = false
+
+    /// On macOS 14 and later the first focus in a process also makes the
+    /// first `NSTextInsertionIndicator` (the caret view): it loads the
+    /// class, reads the caret's accessibility preference (a non-blinking
+    /// caret) and resolves its system colors. With the field editor ready,
+    /// that was the largest one-time part of the first focus (Time Profiler
+    /// on m4-mini-01, macOS 26.5: about 4 of the 8 to 14 ms the first
+    /// focus took in a window of plain controls). So the field makes one
+    /// caret, hidden and never shown, on a main-queue turn after it enters
+    /// a window, and lets it go; the focus then makes the editor's own caret
+    /// from warm state. Once per process. Returns whether it made one.
+    @discardableResult
+    func prepareInsertionIndicator() -> Bool {
+        guard #available(macOS 14.0, *) else { return false }
+        guard !Self.hasPreparedInsertionIndicator, !isFocused, window != nil else { return false }
+        Self.hasPreparedInsertionIndicator = true
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 2, height: 20))
+        holder.isHidden = true
+        addSubview(holder)
+        let indicator = NSTextInsertionIndicator(frame: holder.bounds)
+        holder.addSubview(indicator)
+        indicator.displayMode = .automatic
+        holder.removeFromSuperview()
         return true
     }
 

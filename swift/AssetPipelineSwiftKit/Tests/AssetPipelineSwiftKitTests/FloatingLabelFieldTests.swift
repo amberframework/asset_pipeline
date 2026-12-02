@@ -271,6 +271,27 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertFalse(field.prepareFieldEditor(), "a focused field (or a window with an editor) prepares nothing")
     }
 
+    func testEnteringAWindowMakesTheProcessCaretOnceWithoutFocusOrLeftoverViews() throws {
+        guard #available(macOS 14.0, *) else { throw XCTSkip("NSTextInsertionIndicator arrived in macOS 14") }
+        let field = makeField()
+        let subviewsBefore = field.subviews.count
+        let window = host(field)
+        defer { window.close() }
+        let responderBefore = window.firstResponder
+        // The caret is made on the turn after the field editor's turn.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(APSKFloatingLabelField.hasPreparedInsertionIndicator, "the process's first caret is made")
+        XCTAssertTrue(window.firstResponder === responderBefore, "preparing takes no focus")
+        XCTAssertFalse(field.isFocused)
+        XCTAssertEqual(field.subviews.count, subviewsBefore, "the caret's holder does not stay in the field")
+        let second = makeField()
+        second.frame = NSRect(x: 20, y: 120, width: 240, height: APSKFloatingLabelField.totalHeight)
+        window.contentView?.addSubview(second)
+        XCTAssertFalse(second.prepareInsertionIndicator(), "once per process")
+        XCTAssertTrue(window.makeFirstResponder(field.textField))
+        XCTAssertTrue(field.isFocused, "the field still takes the focus after the warm-up")
+    }
+
     func testOneFieldEditorServesEveryFieldInTheWindow() {
         let first = makeField()
         let window = host(first)
