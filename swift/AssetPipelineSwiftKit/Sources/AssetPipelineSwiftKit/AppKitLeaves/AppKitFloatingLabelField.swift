@@ -505,10 +505,12 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// 90 ms (the tap-latency lane, row 11). With the editor built, the first
     /// focus still ran AppKit's editing path and made the caret for the first
     /// time in the process (17-19 ms passes in the lane against 16). So after
-    /// the field enters a window it queues three preparations, outside any
+    /// the field enters a window it queues four preparations, outside any
     /// input event: the window's field editor (`prepareFieldEditor`), one
-    /// editing session in it (`prepareFirstEditingSession`) and the process's
-    /// first caret (`prepareInsertionIndicator`). `APSKFirstFocusWarmUp`
+    /// editing session in it (`prepareFirstEditingSession`), the process's
+    /// first caret (`prepareInsertionIndicator`) and the AutoFill library
+    /// AppKit loads on the first focus (`prepareAutoFillSupport`).
+    /// `APSKFirstFocusWarmUp`
     /// runs them for every field in the process, one costly step per
     /// main-queue turn, so no turn grows long however many fields mount.
     override func viewDidMoveToWindow() {
@@ -518,6 +520,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
             { [weak self] in self?.prepareFieldEditor() ?? false },
             { [weak self] in self?.prepareFirstEditingSession() ?? false },
             { [weak self] in self?.prepareInsertionIndicator() ?? false },
+            { [weak self] in self?.prepareAutoFillSupport() ?? false },
         ])
     }
 
@@ -615,6 +618,33 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         indicator.displayMode = .automatic
         holder.removeFromSuperview()
         return true
+    }
+
+    /// The library AppKit's AutoFill controller loads the first time a text
+    /// field in the process takes the focus, declared content type or not.
+    static let autoFillSupportPath =
+        "/System/Library/PrivateFrameworks/SafariPlatformSupport.framework/SafariPlatformSupport"
+
+    /// How many times this process loaded the AutoFill library ahead of the
+    /// first focus: 0, then 1.
+    static var autoFillSupportWarmUpCount = 0
+
+    /// With the editing path and the caret warm, the first focus on macOS
+    /// 27 still loaded one library: a main-queue block of AppKit's AutoFill
+    /// controller, which runs in the click's own pass, loads
+    /// SafariPlatformSupport the first time (`dlopen` under
+    /// `-[NSAutoFillHeuristicController _showPasswordAutoFillIfNecessaryForView:withCompletionHandler:]`;
+    /// the only image the first focus loaded, m4-mini-02, macOS 27.2.1).
+    /// That made the first focus's pass about 2.4 ms longer. So the field
+    /// loads that library once per process, outside any input event, and
+    /// keeps it loaded, as AppKit does after the first focus; AppKit's own
+    /// load then finds it in place. Nothing in it is called. Returns whether
+    /// it loaded the library (false where the system has no such file).
+    @discardableResult
+    func prepareAutoFillSupport() -> Bool {
+        guard Self.autoFillSupportWarmUpCount == 0, !isFocused, window != nil else { return false }
+        Self.autoFillSupportWarmUpCount += 1
+        return dlopen(Self.autoFillSupportPath, RTLD_LAZY | RTLD_LOCAL) != nil
     }
 
     // MARK: - Focus, text and error

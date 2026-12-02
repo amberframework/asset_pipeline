@@ -367,6 +367,27 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertTrue(field.isFocused, "the field still takes the focus after the warm-up")
     }
 
+    func testEnteringAWindowLoadsTheAutoFillLibraryOnceWithoutFocus() {
+        // The library lives in the system's shared cache (macOS 26 and 27,
+        // the package's floor), so the path has no file on disk to check.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        APSKFloatingLabelField.autoFillSupportWarmUpCount = 0
+        let field = makeField()
+        let window = host(field)
+        defer { window.close() }
+        let responderBefore = window.firstResponder
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(APSKFloatingLabelField.autoFillSupportWarmUpCount, 1, "this field's chain loaded it")
+        XCTAssertNotNil(dlopen(APSKFloatingLabelField.autoFillSupportPath, RTLD_LAZY | RTLD_NOLOAD),
+                        "the library is loaded before the first focus")
+        XCTAssertTrue(window.firstResponder === responderBefore, "loading it takes no focus")
+        XCTAssertFalse(field.isFocused)
+        XCTAssertFalse(field.prepareAutoFillSupport(), "once per process")
+        XCTAssertEqual(APSKFloatingLabelField.autoFillSupportWarmUpCount, 1)
+        XCTAssertTrue(window.makeFirstResponder(field.textField))
+        XCTAssertTrue(field.isFocused, "the field still takes the focus after the warm-up")
+    }
+
     func testOneFieldEditorServesEveryFieldInTheWindow() {
         let first = makeField()
         let window = host(first)
