@@ -179,6 +179,7 @@ module TapLatencyProbe
       end
       if @over_tapped_control && @taps_added_view
         raise ArgumentError.new("#{row_name}: a view over the tapped control lets the taps through, so it cannot be the tapped control")
+      end
       unless @click_fractions.all? { |fraction| (0.0..1.0).includes?(fraction) }
         raise ArgumentError.new("#{row_name}: click fractions are fractions of the control's width, from 0.0 to 1.0, got #{@click_fractions}")
       end
