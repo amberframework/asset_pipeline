@@ -641,6 +641,12 @@ class TapLatencyGateTest < Minitest::Test
     assert_equal "PASS", status.(11.0, held)
     assert_equal "FAIL", status.(11.1, held)
     assert_equal "FAIL", status.(11.0, row), "unheld, the row is compared with its base row"
+    # A held value under the base row's band leaves the band in force.
+    gated.instance_variable_get(:@baseline).fetch("rows")["r"] = BASELINE.fetch("r").merge("input_queue_mean_ms" => 1.0)
+    assert_equal "PASS", status.(10.0, held)
+    assert_equal "FAIL", status.(10.1, held)
+    gated.instance_variable_get(:@baseline).fetch("rows").delete("r")
+    assert_equal "FAIL", status.(1.0, held), "a held gate needs the row's own value"
   end
 
   def test_one_tap_in_a_process_pause_passes_and_two_fail

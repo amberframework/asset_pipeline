@@ -697,19 +697,26 @@ end
   end
   
   # A row that holds a regression gate with its own tolerance (thresholds.yml
-  # `effect_rows:` known_failure_tolerance, Seth's floor rule) is compared
-  # with its own value in the host's baseline file and that tolerance, not
-  # with its base row's.
+  # `effect_rows:` known_failure_tolerance, Seth's floor rule) may also reach
+  # its own value in the host's baseline file plus that tolerance: the gate
+  # fails only past both that and the base row's band.
   def evaluate_regression(name, metric, measured, tolerance, known_failures, held_tolerance = nil)
     result = { row: name, gate: metric, measured: measured, higher_is_better: false, regression: true }
     if known_failures.include?(metric)
       return result.merge(status: "FAIL", reason: "a regression gate cannot be a known failure (thresholds.yml)")
     end
-    tolerance = held_tolerance if held_tolerance
-    baseline_value = baseline.dig("rows", held_tolerance ? name : baseline_row_name(name), metric)
+    baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
     return result.merge(status: "FAIL", reason: "regression gate has no baseline value in baseline.json") if baseline_value.nil?
-    slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
-    ceiling = baseline_value + slack
+    ceiling = baseline_value + [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
+    if held_tolerance
+      held_value = baseline.dig("rows", name, metric)
+      return result.merge(status: "FAIL", reason: "held regression gate has no value of its own in baseline.json") if held_value.nil?
+      held_ceiling = held_value + [held_value.abs * held_tolerance.fetch("relative"), held_tolerance.fetch("absolute")].max
+      if held_ceiling > ceiling
+        baseline_value = held_value
+        ceiling = held_ceiling
+      end
+    end
     result.merge(status: measured <= ceiling ? "PASS" : "FAIL", baseline: baseline_value, ceiling: ceiling, limit: ceiling,
                  reason: "slower than the baseline #{format_value(baseline_value)} (allowed <= #{format_value(ceiling.round(2))})")
   end
