@@ -69,6 +69,8 @@ enum {
   // 20..39 reserved for Crystal marks
   K_SETTLE = 40,       // v = the settle wait in microseconds; negative (-wait - 1) when it hit SETTLE_CAP_MS
   K_REVERT_LATE_READ = 41, // v = how long after this tap's work end the knob's place was read, microseconds
+  K_MD_QUEUED = 47,    // a mouse-down is in AppKit's event queue (its postEvent returned)
+  K_MU_QUEUED = 48,    // the same for a mouse-up
 };
 
 #define CAP (1 << 20)
@@ -808,6 +810,9 @@ static void post_mouse(NSEventType type) {
                                 windowNumber:window_number context:nil
                                  eventNumber:0 clickCount:1 pressure:(type == NSEventTypeLeftMouseDown ? 1.0 : 0.0)];
     [NSApp postEvent:e atStart:NO];
+    // The click is in AppKit's event queue: what follows until its dispatch
+    // is AppKit's (frame-held clicks, tap_latency_analysis.rb).
+    probe_mark(type == NSEventTypeLeftMouseDown ? K_MD_QUEUED : K_MU_QUEUED, 0);
   });
 }
 
