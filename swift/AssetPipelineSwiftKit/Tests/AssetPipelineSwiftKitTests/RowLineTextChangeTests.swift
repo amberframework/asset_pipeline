@@ -72,6 +72,16 @@ final class RowLineTextChangeTests: XCTestCase {
         let labelFrame = label.frame
         let controlFrame = control.frame
         let rowFrame = row.frame
+        // AppKit tracks a view's display request only inside a window: a
+        // window that is never shown.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
+                              styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(list)
+        defer { withExtendedLifetime(window) { list.removeFromSuperview() } }
+        label.needsDisplay = false
+        row.needsLayout = false
+        list.rowsAskingForMeasure.removeAll()
 
         label.setText(second)
 
