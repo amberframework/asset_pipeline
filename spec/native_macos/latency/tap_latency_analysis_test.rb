@@ -697,9 +697,9 @@ class FrameHeldClickTest < Minitest::Test
   end
 
   def test_a_long_update_pass_is_not_frame_held
-    # The pass before the post ran 3.5 ms (AppKit's own: at most 2 ms), past
+    # The pass before the post ran 3.2 ms (AppKit's own: at most 2 ms), past
     # the 3 ms limit; posted at 20.5 so the click lands after it.
-    assert_not_frame_held(held_rows(post_ms: 20.5, update_pass: [16.05, 19.55], pixels_after_dispatch_ms: 4.0), 16.1)
+    assert_not_frame_held(held_rows(post_ms: 20.5, update_pass: [16.05, 19.25], pixels_after_dispatch_ms: 4.0), 16.1)
   end
 
   def test_a_hold_over_a_missed_tick_is_not_frame_held
@@ -726,6 +726,35 @@ class FrameHeldClickTest < Minitest::Test
               "update" => held_rows(post_ms: 19.5, update_pass: [19.2, 19.3]),
               "dispatch" => held_rows(dispatch_pass_ms: 33.6, dispatch_ms: 33.7) }
     cases.each { |name, rows| assert_equal 0, analyze(rows)["frame_held_taps"], name }
+  end
+
+  def test_app_work_running_into_the_frame_is_not_frame_held
+    # A render started in a pass before the frame's tick and ran past it:
+    # the frame's update was the app's.
+    assert_not_frame_held(held_rows(update_pass: [16.6, 16.7], extra_rows: [[ANALYSIS::ITER_START, 14.0], [ANALYSIS::RENDER_START, 14.1],
+                                                                             [ANALYSIS::RENDER_END, 16.4], [ANALYSIS::ITER_END, 16.5]]))
+  end
+
+  def test_a_long_pass_running_at_the_frames_tick_is_not_frame_held
+    # A 4.5 ms pass (no marked app work) still running at the tick.
+    assert_not_frame_held(held_rows(update_pass: [16.6, 16.7], extra_rows: [[ANALYSIS::ITER_START, 12.0], [ANALYSIS::ITER_END, 16.5]]))
+  end
+
+  def test_a_short_pass_across_the_frames_tick_keeps_the_click_frame_held
+    # AppKit's own 0.07 ms pass across the tick (seen on held clicks).
+    rows = held_rows(update_pass: [16.6, 16.7], extra_rows: [[ANALYSIS::ITER_START, 15.98], [ANALYSIS::ITER_END, 16.05]])
+    assert_equal 1, analyze(rows)["frame_held_taps"]
+  end
+
+  def test_a_collection_while_the_click_waits_is_not_frame_held
+    # A 0.5 ms collection after the post, inside the 1 ms busy limit.
+    assert_not_frame_held(held_rows(extra_rows: [[ANALYSIS::ITER_START, 24.9], [ANALYSIS::GC_START, 25.0], [ANALYSIS::GC_END, 25.5], [ANALYSIS::ITER_END, 25.6]]))
+  end
+
+  def test_a_run_missing_one_queueing_mark_classifies_no_click
+    rows = held_rows
+    first_queued = rows.select { |kind, _, _| kind == ANALYSIS::MOUSE_DOWN_QUEUED }.min_by { |_, time, _| time }
+    assert_not_frame_held(rows - [first_queued])
   end
 
   def test_a_probe_without_the_queueing_mark_classifies_no_click

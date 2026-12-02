@@ -308,7 +308,7 @@ minis, and 12 lane runs per mini):
 | The main thread slept while the click waited: its passes from the queueing to the next vsync | at most 1 ms in all, and the dispatching pass starts after that vsync | held clicks at most 0.07 ms (instrumented), 0.78 ms (lane runs, timed from the post); a main thread busy with the app's own work ran 1 to 15 ms |
 | An update earlier in the click's frame: a main-thread pass started after the frame's vsync and before the post | at most 3 ms after that vsync | held clicks 0.001 to 2.3 ms; 4.6 ms and later only with a busy main thread |
 | Dispatched at the next frame: after the first vsync after the queueing | at most 1.5 ms | held clicks 0.53 to 0.98 ms |
-| The update pass is AppKit's: its length, and no render, build, action or collection of the app from its start to the dispatch | at most 3 ms, and none | held clicks p95 0.22 ms, at most 2.0 ms; none of the 82 held clicks overlapped app work |
+| The update pass is AppKit's: its length (and that of any pass still running at the frame's vsync), and no render, build, action, worker perform or collection of the app from the frame's vsync to the dispatch | at most 3 ms, and none | held clicks p95 0.22 ms, at most 2.0 ms; passes across the vsync at most 0.07 ms; none of the 82 held clicks overlapped app work |
 | One frame: the next vsync follows the frame's within 1.5 refresh intervals | no missed tick | a missed tick or a pause is not a frame hold |
 
 A frame-held click stays in every press gate. `pressed_within_16ms_percent`,
