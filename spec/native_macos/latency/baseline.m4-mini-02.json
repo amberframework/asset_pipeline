@@ -295,10 +295,16 @@
       "motion_duration_error_ms": null
     },
     "effect_00_visible_rows_scroll": {
-      "effect_added_p95_ms": 5.5
+      "effect_added_p95_ms": 5.5,
+      "stall_count": 1,
+      "stall_p95_ms": 20.0,
+      "effect_frames_over_refresh": 3
     },
     "effect_00_visible_rows_scroll_120": {
-      "effect_added_p95_ms": 8.2
+      "effect_added_p95_ms": 8.2,
+      "stall_count": 2,
+      "stall_p95_ms": 18.9,
+      "effect_frames_over_refresh": 14
     }
   },
   "rows_recorded_at": {
@@ -315,12 +321,14 @@
     "effect_00_visible_rows_scroll": {
       "recorded_on": "2026-12-01T22:50:00Z",
       "source": "m4-mini-02 (macOS 27.2.1) lane runs with the drawn switch at a3bdbcce, 111ab492, ec893897, 7dd5a3e7 (2026-12-01): 40-row 5.1-5.5 ms, 120-row 7.5-8.2 ms; the worst of each",
-      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target"
+      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target",
+      "held_2026_12_02": "stall_count, stall_p95_ms, effect_frames_over_refresh: the worst of the m4-mini-02 (macOS 27.2.1) lane runs with the drawn switch at a3bdbcce, 111ab492, ec893897, 7dd5a3e7, 1ae637a5 (re-runs included), 2026-12-01. Seth pick 2026-12-02 (option A): held as known failures with no slack; any rise fails."
     },
     "effect_00_visible_rows_scroll_120": {
       "recorded_on": "2026-12-01T22:50:00Z",
       "source": "m4-mini-02 (macOS 27.2.1) lane runs with the drawn switch at a3bdbcce, 111ab492, ec893897, 7dd5a3e7 (2026-12-01): 40-row 5.1-5.5 ms, 120-row 7.5-8.2 ms; the worst of each",
-      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target"
+      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target",
+      "held_2026_12_02": "stall_count, stall_p95_ms, effect_frames_over_refresh: the worst of the m4-mini-02 (macOS 27.2.1) lane runs with the drawn switch at a3bdbcce, 111ab492, ec893897, 7dd5a3e7, 1ae637a5 (re-runs included), 2026-12-01. Seth pick 2026-12-02 (option A): held as known failures with no slack; any rise fails."
     }
   }
 }

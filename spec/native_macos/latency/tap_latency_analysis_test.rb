@@ -441,6 +441,15 @@ class TapLatencyGateTest < Minitest::Test
     assert_equal ["PASS"], statuses(lane(BASELINE), summary).values.uniq
   end
 
+  def test_a_row_may_hold_a_known_stall_count_with_no_slack
+    # Baseline 3 stalls; the shared band would allow 5, the row's own allows 3.
+    tight = row(["stall_count"]).merge("known_failure_tolerance" => { "stall_count" => { "relative" => 0.0, "absolute" => 0 } })
+    status = ->(count, r) { lane(BASELINE).send(:evaluate_gates, { "r" => r }, { "r" => summary("stall_count" => count) }).find { |e| e[:gate] == "stall_count" }[:status] }
+    assert_equal "KNOWN FAIL", status.(3, tight)
+    assert_equal "FAIL", status.(4, tight)
+    assert_equal "KNOWN FAIL", status.(5, row(["stall_count"]))
+  end
+
   def test_one_process_pause_passes_and_two_fail
     status = ->(count) { statuses(lane(BASELINE), summary("process_pause_count" => count))["process_pause_count"] }
     assert_equal "PASS", status.(1)

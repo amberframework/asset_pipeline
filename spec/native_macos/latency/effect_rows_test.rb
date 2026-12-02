@@ -243,15 +243,21 @@ class EffectRowsTest < Minitest::Test
   end
 
   # Seth's pick 2026-12-01 (option A): a row may hold effect_added_p95_ms as
-  # a known failure at its own baseline; stretches stay strict.
-  def banded(added_ms, over_refresh: 0, known: ["effect_added_p95_ms"], baseline: 5.5)
+  # a known failure at its own baseline. His pick 2026-12-02 (option A): the
+  # visible-rows rows also hold stretches over a refresh, with no slack.
+  TOLERANCES = { "effect_added_p95_ms" => { "relative" => 0.0, "absolute" => 0.5 } }.freeze
+  NO_SLACK = { "effect_00_visible_rows_scroll" => { "effect_frames_over_refresh" => { "relative" => 0.0, "absolute" => 0 } } }.freeze
+
+  def banded(added_ms, over_refresh: 0, known: ["effect_added_p95_ms"], baseline: 5.5, held_over_refresh: nil, row_tolerances: NO_SLACK)
     results = [{ row: "effect_00_visible_rows_scroll", gate: "effect_added_p95_ms", limit: 4.0, measured: added_ms,
                  status: added_ms <= 4.0 ? "PASS" : "FAIL", reason: "r" },
                { row: "effect_00_visible_rows_scroll", gate: "effect_frames_over_refresh", limit: 0, measured: over_refresh,
                  status: over_refresh <= 0 ? "PASS" : "FAIL", reason: "r" }]
-    baseline_rows = baseline ? { "effect_00_visible_rows_scroll" => { "effect_added_p95_ms" => baseline } } : {}
-    EffectFrameCost.band_known_failures(results, { "effect_00_visible_rows_scroll" => known + ["effect_frames_over_refresh"] },
-                                        baseline_rows, { "relative" => 0.0, "absolute" => 0.5 }).to_h { |result| [result[:gate], result[:status]] }
+    values = {}
+    values["effect_added_p95_ms"] = baseline if baseline
+    values["effect_frames_over_refresh"] = held_over_refresh if held_over_refresh
+    EffectFrameCost.band_known_failures(results, { "effect_00_visible_rows_scroll" => known }, { "effect_00_visible_rows_scroll" => values },
+                                        TOLERANCES, row_tolerances).to_h { |result| [result[:gate], result[:status]] }
   end
 
   def test_a_known_frame_cost_at_its_baseline_stays_green
@@ -274,8 +280,35 @@ class EffectRowsTest < Minitest::Test
     assert_equal "FAIL", banded(5.0, known: [])["effect_added_p95_ms"]
   end
 
-  def test_stretches_over_a_refresh_stay_strict_even_when_listed
-    assert_equal "FAIL", banded(5.0, over_refresh: 1)["effect_frames_over_refresh"]
+  def test_stretches_over_a_refresh_stay_strict_on_a_row_that_does_not_list_them
+    assert_equal "FAIL", banded(5.0, over_refresh: 1, held_over_refresh: 3)["effect_frames_over_refresh"]
+  end
+
+  def test_held_stretches_stay_green_up_to_the_held_count_and_fail_past_it
+    known = ["effect_added_p95_ms", "effect_frames_over_refresh"]
+    assert_equal "KNOWN FAIL", banded(5.0, over_refresh: 3, known: known, held_over_refresh: 3)["effect_frames_over_refresh"]
+    assert_equal "FAIL", banded(5.0, over_refresh: 4, known: known, held_over_refresh: 3)["effect_frames_over_refresh"]
+    assert_equal "NOW PASSES", banded(5.0, over_refresh: 0, known: known, held_over_refresh: 3)["effect_frames_over_refresh"]
+  end
+
+  def test_held_stretches_need_a_held_count_and_a_tolerance
+    known = ["effect_added_p95_ms", "effect_frames_over_refresh"]
+    assert_equal "FAIL", banded(5.0, over_refresh: 1, known: known)["effect_frames_over_refresh"]
+    assert_equal "FAIL", banded(5.0, over_refresh: 1, known: known, held_over_refresh: 3, row_tolerances: {})["effect_frames_over_refresh"]
+  end
+
+  def test_the_visible_rows_rows_hold_stalls_and_stretches_with_no_slack
+    lane = RunTapLatencyLane.allocate
+    lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
+    %w[effect_00_visible_rows_scroll effect_00_visible_rows_scroll_120].each do |name|
+      held = lane.instance_variable_get(:@thresholds).fetch("effect_rows").fetch(name)
+      assert_equal %w[effect_added_p95_ms stall_count stall_p95_ms effect_frames_over_refresh].sort, held.fetch("known_failures").sort
+      held.fetch("known_failure_tolerance").each_value { |tolerance| assert_equal 0, tolerance.fetch("absolute") }
+      %w[baseline.json baseline.m4-mini-02.json].each do |file|
+        values = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, file))).fetch("rows").fetch(name)
+        held.fetch("known_failures").each { |gate| refute_nil values[gate], "#{file} holds no #{gate} for #{name}" }
+      end
+    end
   end
 
   # The refresh interval is the display link's, and a stretch of work fails

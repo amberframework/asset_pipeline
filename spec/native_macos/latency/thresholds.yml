@@ -407,10 +407,26 @@ rows:
 # pick, 2026-12-01 (option A): 4.0 ms stays the target, and these rows hold
 # effect_added_p95_ms as a known failure at today's level on each mini (the
 # rows' effect_added_p95_ms in baseline.json and baseline.m4-mini-02.json),
-# failing when they get worse. Stalls and stretches over a refresh interval
-# stay strict.
+# failing when they get worse.
+#
+# Seth's pick, 2026-12-02 (option A): on these two rows only, stall_count and
+# effect_frames_over_refresh are also held at today's measured level on each
+# mini, and stall_p95_ms with them (the coordinator's call within that pick,
+# 2026-12-02: a stall is over 16 ms by definition, so the stall length moves
+# with the count). They band with no slack: any rise past the held value
+# fails. A hand-written AppKit list of labels and buttons stalls on the same
+# 120-row scroll (26-28 stalls on m4-mini-01). Every other row keeps
+# stall_count and stretches at 0 and stall_p95_ms at 16 ms.
 effect_rows:
   effect_00_visible_rows_scroll:
-    known_failures: [effect_added_p95_ms]
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh]
+    known_failure_tolerance:
+      stall_count: { relative: 0.0, absolute: 0 }
+      stall_p95_ms: { relative: 0.0, absolute: 0.0 }
+      effect_frames_over_refresh: { relative: 0.0, absolute: 0 }
   effect_00_visible_rows_scroll_120:
-    known_failures: [effect_added_p95_ms]
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh]
+    known_failure_tolerance:
+      stall_count: { relative: 0.0, absolute: 0 }
+      stall_p95_ms: { relative: 0.0, absolute: 0.0 }
+      effect_frames_over_refresh: { relative: 0.0, absolute: 0 }

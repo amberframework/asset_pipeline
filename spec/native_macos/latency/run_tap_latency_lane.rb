@@ -139,11 +139,12 @@ end
 
     results = evaluate_gates(rows, summaries)
     # BUILD_PLAN 2.5: the main-thread time each effect row adds per frame.
-    # A row may hold effect_added_p95_ms as a known failure at its baseline,
+    # A row may hold a frame-cost gate as a known failure at its baseline,
     # as the contract gates do (thresholds.yml `effect_rows:`).
     frame_costs = EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys)
     results.concat(EffectFrameCost.band_known_failures(frame_costs, rows.transform_values { |row| row.fetch("known_failures", []) },
-                                                       baseline.fetch("rows", {}), @thresholds.fetch("tolerance").fetch("effect_added_p95_ms")))
+                                                       baseline.fetch("rows", {}), @thresholds.fetch("tolerance"),
+                                                       rows.transform_values { |row| row.fetch("known_failure_tolerance", {}) }))
     pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
     puts gate_table(results)
     puts
@@ -243,6 +244,9 @@ end
       "probe" => probe,
       "baseline_row" => base_name,
       "known_failures" => (base.fetch("known_failures", []) + override.fetch("known_failures", [])).uniq,
+      # A row may band a known failure tighter than the shared tolerance
+      # (thresholds.yml `effect_rows:`); the shared one applies otherwise.
+      "known_failure_tolerance" => override.fetch("known_failure_tolerance", {}),
       "effect" => listing,
     }
   end
@@ -660,7 +664,7 @@ end
           elsif rule["report_while_known"]
             result.merge(status: "KNOWN FAIL", baseline: baseline_value, reason: "reported while known")
           else
-            tolerance = tolerances.fetch(metric)
+            tolerance = row.fetch("known_failure_tolerance", {})[metric] || tolerances.fetch(metric)
             slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
             ceiling = higher_is_better ? baseline_value - slack : baseline_value + slack
             regressed = higher_is_better ? measured < ceiling : measured > ceiling

@@ -448,7 +448,11 @@ gets:
 - `effect_frames_over_refresh`: stretches of main-thread work longer than one
   measured refresh interval (see "The dropped-frame rule"), no more than its
   base row had (none, for `press`); a process pause (see "Process pauses")
-  is left out of the stretches;
+  is left out of the stretches. A row may hold it as a known failure the same
+  way. The visible-rows scroll rows hold it, with `stall_count` and
+  `stall_p95_ms`, at the worst of the drawn-switch runs on each mini, with no
+  slack (`known_failure_tolerance:` under the row in `effect_rows:`), so any
+  rise fails (Seth's pick, 2026-12-02); every other row keeps them strict;
 - `motion_duration_error_ms`: each animation its effects start for a state,
   against the nearest motion token in `web_tokens.css` (durations, each
   spring's settle time within 0.1 %, the Reduce Motion fade), within one
