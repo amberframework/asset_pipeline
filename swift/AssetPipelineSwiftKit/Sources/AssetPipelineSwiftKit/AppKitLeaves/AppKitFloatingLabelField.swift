@@ -127,42 +127,6 @@ final class APSKFloatingLabelSecureTextField: NSSecureTextField {
     }
 }
 
-/// What a floating label field holds, as Crystal declares it
-/// (`UI::TextField#keyboard_type`). AppKit reads it as the text field's
-/// `contentType`. A field with no content type makes AppKit's AutoFill
-/// heuristic build a new suggestion window on every focus-in (about 8 ms
-/// more main-thread work each time on macOS 27, and the windows are kept);
-/// a declared type skips the heuristic.
-enum APSKTextContentKind: Int32, CaseIterable {
-    case undeclared = 0
-    case emailAddress = 1
-    case url = 2
-    case telephoneNumber = 3
-
-    /// The AppKit content type; nil leaves the field to the heuristic.
-    /// These types arrived in macOS 14; on macOS 13 every kind is nil.
-    var contentType: NSTextContentType? {
-        guard #available(macOS 14.0, *) else { return nil }
-        switch self {
-        case .undeclared: return nil
-        case .emailAddress: return .emailAddress
-        case .url: return .URL
-        case .telephoneNumber: return .telephoneNumber
-        }
-    }
-
-    /// The kind a content type declares, `.undeclared` for nil or a type
-    /// this list does not name.
-    init(contentType: NSTextContentType?) {
-        // nil is no kind, also on macOS 13, where every kind's type is nil.
-        guard let contentType else {
-            self = .undeclared
-            return
-        }
-        self = Self.allCases.first { kind in kind.contentType == contentType } ?? .undeclared
-    }
-}
-
 /// The floating label field: an NSView holding the text field and the
 /// layers that draw the box, the label and the underline.
 final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
@@ -210,7 +174,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     private var storedIsEnabled = true
 
     init(label: String, text: String, isSecure: Bool, errorMessage: String?, timing: APSKFloatingLabelTiming,
-         contentKind: APSKTextContentKind = .undeclared) {
+         contentKind: APSKTextContentKind = .plain) {
         self.label = label
         self.timing = timing
         self.errorMessage = (errorMessage?.isEmpty ?? true) ? nil : errorMessage
@@ -252,9 +216,11 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         textField.cell?.wraps = false
         textField.delegate = self
         textField.setAccessibilityLabel(label)
-        // A secure field holds a password; any other field holds what
-        // Crystal declared (APSKTextContentKind).
-        textField.contentType = isSecure ? .password : contentKind.contentType
+        // What Crystal declared the field holds (TextContent.swift); a
+        // declared type keeps AppKit's AutoFill heuristic off the focus.
+        // A secure field declares a password only when Crystal asks: a
+        // declared password shows AppKit's AutoFill panel on every focus-in.
+        contentKind.declare(on: textField)
         let focusChange: (Bool) -> Void = { [weak self] focused in self?.focusDidChange(focused) }
         if let plain = textField as? APSKFloatingLabelTextField { plain.onFocusChange = focusChange }
         if let secure = textField as? APSKFloatingLabelSecureTextField { secure.onFocusChange = focusChange }
@@ -595,7 +561,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
 /// message under it; *timings* holds `APSKFloatingLabelTiming.valueCount`
 /// numbers from the motion tokens (NULL reads the library tokens). Each
 /// edit fires *actionToken* with the new text. *contentKind* is an
-/// `APSKTextContentKind` raw value (0 for none). Returns a +1 retained view.
+/// `APSKTextContentKind` raw value (0 for plain text). Returns a +1 retained view.
 @_cdecl("apsk_make_appkit_floating_label_field")
 public func apskMakeAppKitFloatingLabelField(
     _ cLabel: UnsafePointer<CChar>?, _ cText: UnsafePointer<CChar>?, _ cErrorMessage: UnsafePointer<CChar>?,
@@ -609,7 +575,7 @@ public func apskMakeAppKitFloatingLabelField(
         isSecure: isSecure != 0,
         errorMessage: APSKCStrings.string(cErrorMessage),
         timing: APSKFloatingLabelTiming(values: timings),
-        contentKind: APSKTextContentKind(rawValue: contentKind) ?? .undeclared)
+        contentKind: APSKTextContentKind(rawValue: contentKind) ?? .plain)
     if let name = APSKCStrings.string(cAccessibilityLabel), !name.isEmpty {
         field.textField.setAccessibilityLabel(name)
     }
@@ -673,12 +639,14 @@ public func apskFloatingLabelFieldTiming(_ viewPointer: UnsafeMutableRawPointer,
     return 1
 }
 
-/// The `APSKTextContentKind` raw value the field's text field declares
-/// (0 for none), or -1 when the view is not a floating label field. Specs
-/// use it to check what Crystal passed.
+/// The `APSKTextContentKind` raw value the field's text field declares,
+/// -2 when it declares no content type, -3 for a type the kinds do not name,
+/// or -1 when the view is not a floating label field (or the pointer is NULL). Specs use it to check
+/// what Crystal passed.
 @_cdecl("apsk_floating_label_field_content_kind")
-public func apskFloatingLabelFieldContentKind(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
-    guard let field = floatingLabelField(viewPointer) else { return -1 }
-    return APSKTextContentKind(contentType: field.textField.contentType).rawValue
+public func apskFloatingLabelFieldContentKind(_ viewPointer: UnsafeMutableRawPointer?) -> Int32 {
+    guard let viewPointer, let field = floatingLabelField(viewPointer) else { return -1 }
+    guard let contentType = field.textField.contentType else { return APSKTextContentKind.undeclaredCode }
+    return APSKTextContentKind(contentType: contentType)?.rawValue ?? APSKTextContentKind.unnamedCode
 }
 #endif

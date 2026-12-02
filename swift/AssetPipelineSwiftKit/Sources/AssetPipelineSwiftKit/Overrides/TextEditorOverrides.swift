@@ -3,7 +3,7 @@
 import Foundation
 
 @objc(APSKTextEditorOverrides)
-public class TextEditorOverrides: ViewOverrides {
+public class TextEditorOverrides: TextInputOverrides {
     @objc public var editable: NSNumber? = nil
     @objc public var syntaxHighlighting: String? = nil
 

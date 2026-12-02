@@ -202,7 +202,12 @@ enum HostingHelpers {
     /// embedded in a UIKit subtree (the Crystal renderer's UIStackView
     /// root model). AppKit is unaffected — NSHostingView reports actions
     /// independently of NSViewController containment.
-    static func host<V: View>(_ view: V) -> APSKPlatformView {
+    ///
+    /// A text input facade passes *textContent*: on AppKit the hosting view
+    /// then declares it on the AppKit text input SwiftUI builds inside
+    /// (TextContent.swift), which SwiftUI's `textContentType` does not reach
+    /// for a TextEditor.
+    static func host<V: View>(_ view: V, textContent: APSKTextContentKind? = nil) -> APSKPlatformView {
         // Apply the brand tint last so it cascades into every child view
         // SwiftUI considers part of this hosted root. Hosted roots are
         // isolated tint scopes — there is no propagation across
@@ -256,7 +261,12 @@ enum HostingHelpers {
         // saves us from `NSHostingController.sizingOptions` ordering
         // bugs. The view is a +0-retain NSView; ObjC.owned on the
         // Crystal side bumps it to +1 immediately.
-        let hostingView = NSHostingView(rootView: sized)
+        let hostingView: NSHostingView<AnyView>
+        if let textContent {
+            hostingView = APSKTextInputHostingView(rootView: sized, textContent: textContent)
+        } else {
+            hostingView = NSHostingView(rootView: sized)
+        }
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         platformView = hostingView
         lifetimeOwner = hostingView

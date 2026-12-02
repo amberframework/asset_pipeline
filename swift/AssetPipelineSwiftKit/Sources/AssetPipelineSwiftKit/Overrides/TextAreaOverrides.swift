@@ -3,7 +3,7 @@
 import Foundation
 
 @objc(APSKTextAreaOverrides)
-public class TextAreaOverrides: ViewOverrides {
+public class TextAreaOverrides: TextInputOverrides {
     @objc public var editable: NSNumber? = nil
     @objc public var scrollable: NSNumber? = nil
     @objc public var lineLimit: NSNumber? = nil
