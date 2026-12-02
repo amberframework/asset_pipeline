@@ -570,6 +570,262 @@ class TapLatencyAnalysisTest < Minitest::Test
   end
 end
 
+class FrameHeldClickTest < Minitest::Test
+  ANALYSIS = TapLatencyAnalysis
+  MS = 1_000_000
+
+  # Three taps, 300 ms apart; display-link ticks every 16 ms from each tap's
+  # base. Taps 1 and 3 are quick (posted at base + 50, in AppKit's queue
+  # 0.1 ms later, dispatched in the same pass, pressed 2 ms after dispatch).
+  # Tap 2 is the measured frame hold, as the lane saw it on effect_17 and
+  # effect_55 (ms from its base):
+  #   16.05 to 16.2 the frame's update pass (one tick at 16);
+  #   17 post, 17.03 to 17.15 the block's pass, 17.1 in AppKit's queue;
+  #   32 the next tick; 32.5 the dispatching pass, 32.6 dispatch;
+  #   34.6 pressed look (17.6 ms after the post, 2 ms after dispatch).
+  # Keyword arguments move one piece to make each case the rule leaves out.
+  def held_rows(post_ms: 17.0, queued_ms: nil, block_pass_end_ms: nil, update_pass: [16.05, 16.2], dispatch_pass_ms: 32.5,
+                dispatch_ms: 32.6, pixels_after_dispatch_ms: 2.0, queued_marks: true, drop_ticks: [], extra_rows: [],
+                up_held: false, action_after_up_dispatch_ms: 0.4)
+    queued_ms ||= post_ms + 0.1
+    block_pass_end_ms ||= post_ms + 0.15
+    rows = []
+    3.times do |index|
+      base = 1_000 * MS + index * 300 * MS
+      (0..18).each { |tick| rows << [ANALYSIS::VSYNC, base + tick * 16 * MS, 0] unless index == 1 && drop_ticks.include?(tick) }
+      at = ->(ms) { base + (ms * MS).round }
+      if index == 1
+        extra_rows.each { |kind, ms| rows << [kind, at.(ms), 0] }
+        rows << [ANALYSIS::ITER_START, at.(update_pass[0]), 0] << [ANALYSIS::ITER_END, at.(update_pass[1]), 0] if update_pass
+        rows << [ANALYSIS::MOUSE_DOWN_POSTED, at.(post_ms), 0]
+        rows << [ANALYSIS::ITER_START, at.(post_ms + 0.03), 0] << [ANALYSIS::ITER_END, at.(block_pass_end_ms), 0]
+        rows << [ANALYSIS::MOUSE_DOWN_QUEUED, at.(queued_ms), 0] if queued_marks
+        rows << [ANALYSIS::ITER_START, at.(dispatch_pass_ms), 0] << [ANALYSIS::MOUSE_DOWN_DISPATCHED, at.(dispatch_ms), 0]
+        rows << [ANALYSIS::ITER_END, at.(dispatch_ms + 1.0), 0]
+        rows << [ANALYSIS::PRESS_PIXELS, at.(dispatch_ms + pixels_after_dispatch_ms), 0]
+      else
+        rows << [ANALYSIS::MOUSE_DOWN_POSTED, at.(50), 0]
+        rows << [ANALYSIS::ITER_START, at.(50.03), 0] << [ANALYSIS::MOUSE_DOWN_QUEUED, at.(50.1), 0] if queued_marks
+        rows << [ANALYSIS::ITER_START, at.(50.03), 0] unless queued_marks
+        rows << [ANALYSIS::MOUSE_DOWN_DISPATCHED, at.(50.2), 0] << [ANALYSIS::ITER_END, at.(51.2), 0]
+        rows << [ANALYSIS::PRESS_PIXELS, at.(52.2), 0]
+      end
+      if index == 1 && up_held
+        # The mouse-up held the same way: the frame's update at 112.05, posted at
+        # 113 and queued at 113.1, dispatched at 128.6 after the tick at 128;
+        # the action starts `action_after_up_dispatch_ms` after dispatch.
+        rows << [ANALYSIS::ITER_START, at.(112.05), 0] << [ANALYSIS::ITER_END, at.(112.2), 0]
+        rows << [ANALYSIS::MOUSE_UP_POSTED, at.(113), 0] << [ANALYSIS::ITER_START, at.(113.03), 0] << [ANALYSIS::ITER_END, at.(113.15), 0]
+        rows << [ANALYSIS::MOUSE_UP_QUEUED, at.(113.1), 0] if queued_marks
+        rows << [ANALYSIS::ITER_START, at.(128.5), 0] << [ANALYSIS::MOUSE_UP_DISPATCHED, at.(128.6), 0]
+        start = 128.6 + action_after_up_dispatch_ms
+        rows << [ANALYSIS::ACTION_START, at.(start), index] << [ANALYSIS::ACTION_END, at.(start + 1), index + 1] << [ANALYSIS::ITER_END, at.(start + 1.5), 0]
+      else
+        rows << [ANALYSIS::MOUSE_UP_POSTED, at.(120), 0] << [ANALYSIS::MOUSE_UP_DISPATCHED, at.(120.2), 0]
+        rows << [ANALYSIS::MOUSE_UP_QUEUED, at.(120.1), 0] if queued_marks
+        rows << [ANALYSIS::ITER_START, at.(120.1), 0] << [ANALYSIS::ITER_END, at.(122.5), 0]
+        rows << [ANALYSIS::ACTION_START, at.(121), index] << [ANALYSIS::ACTION_END, at.(122), index + 1]
+      end
+    end
+    rows
+  end
+
+  def analyze(rows)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "rows.txt"), rows.shuffle(random: Random.new(3)).map { |row| row.join(" ") }.join("\n") + "\n")
+      ANALYSIS.new(dir, "test").summary
+    end
+  end
+
+  # The click is measured less its 15.5 ms hold: 0.1 ms to the queue plus
+  # 2 ms from dispatch to the pressed look.
+  def test_a_click_the_update_cycle_held_for_the_next_frame_is_measured_from_dispatch
+    summary = analyze(held_rows)
+    assert_equal 1, summary["frame_held_taps"]
+    assert_equal [{ "tap" => 2, "hold_ms" => 15.5, "input_queue_ms" => 15.6, "pressed_from_dispatch_ms" => 2.0 }], summary["frame_held_clicks"]
+    assert_equal({ "n" => 1, "p50" => 15.5, "p95" => 15.5, "max" => 15.5 }, summary["frame_hold_ms"])
+    assert_equal 100.0, summary["pressed_within_16ms_percent"]
+    assert_equal [2.1, 2.2, 2.2], summary["gate_samples"]["pressed_p95_ms"].sort
+    assert_equal [0.1, 0.2, 0.2], summary["gate_samples"]["input_queue_p50_ms"].sort
+    assert_equal 2.0, summary["pressed_from_dispatch_p95_ms"]
+    assert_equal 3, summary["pressed_on_glass_within_16ms_taps"]
+  end
+
+  # Seth's pick C: the hold does not fail the click, the app's own delay on
+  # top of it does (pressed 17 ms after dispatch).
+  def test_a_slow_press_after_a_frame_hold_still_fails_the_press_gates
+    summary = analyze(held_rows(pixels_after_dispatch_ms: 17.0))
+    assert_equal 1, summary["frame_held_taps"]
+    assert_equal 66.7, summary["pressed_within_16ms_percent"]
+    assert_equal 17.1, summary["pressed_p95_ms"]
+  end
+
+  # Each case below fails one condition of the rule, so the click keeps its
+  # whole wait: pressed 17.6 ms after the post, over the 16 ms gate.
+  def assert_not_frame_held(rows, pressed_ms = 17.6)
+    summary = analyze(rows)
+    assert_equal 0, summary["frame_held_taps"]
+    assert_equal [], summary["frame_held_clicks"]
+    assert_equal 66.7, summary["pressed_within_16ms_percent"]
+    assert_equal pressed_ms, summary["pressed_p95_ms"]
+  end
+
+  def test_a_late_wake_is_not_frame_held
+    # The block reached AppKit's queue 2 ms after the post (main thread slow
+    # to wake), past the 1 ms limit.
+    assert_not_frame_held(held_rows(queued_ms: 19.0, block_pass_end_ms: 19.05))
+  end
+
+  def test_a_busy_main_thread_is_not_frame_held
+    # The block's pass ran on to 25 ms: 7.9 ms of main-thread work while the
+    # click waited.
+    assert_not_frame_held(held_rows(block_pass_end_ms: 25.0))
+  end
+
+  def test_a_pass_running_over_the_vsync_is_not_frame_held
+    # The dispatching pass started 0.5 ms before the tick at 32 (under the
+    # 1 ms busy limit): the main thread was in a pass across the tick, so
+    # the click came at that pass, not at the frame.
+    assert_not_frame_held(held_rows(dispatch_pass_ms: 31.5))
+  end
+
+  def test_a_hold_that_ends_off_a_vsync_is_not_frame_held
+    # Dispatched 3 ms after the tick at 32, past the 1.5 ms limit.
+    assert_not_frame_held(held_rows(dispatch_pass_ms: 34.9, dispatch_ms: 35.0), 20.0)
+  end
+
+  def test_a_click_with_no_update_earlier_in_its_frame_is_not_frame_held
+    assert_not_frame_held(held_rows(update_pass: nil))
+  end
+
+  def test_an_update_late_in_the_frame_does_not_count
+    # Posted at 20.5; the only earlier pass started 3.5 ms after the frame's
+    # tick, past the 3 ms limit (held clicks measured 0.001 to 2.3 ms).
+    assert_not_frame_held(held_rows(post_ms: 20.5, update_pass: [19.5, 19.6], pixels_after_dispatch_ms: 4.0), 16.1)
+  end
+
+  def test_app_work_in_the_update_pass_is_not_frame_held
+    # The pass before the post rendered (the app's own change): AppKit held
+    # the click behind the app's work, so the app keeps the whole wait.
+    assert_not_frame_held(held_rows(extra_rows: [[ANALYSIS::RENDER_START, 16.06], [ANALYSIS::RENDER_END, 16.15]]))
+  end
+
+  def test_a_long_update_pass_is_not_frame_held
+    # The pass before the post ran 3.2 ms (AppKit's own: at most 2 ms), past
+    # the 3 ms limit; posted at 20.5 so the click lands after it.
+    assert_not_frame_held(held_rows(post_ms: 20.5, update_pass: [16.05, 19.25], pixels_after_dispatch_ms: 4.0), 16.1)
+  end
+
+  def test_a_hold_over_a_missed_tick_is_not_frame_held
+    # No tick at 32: the next one is two refresh intervals after the frame's,
+    # so the wait is not one frame hold.
+    assert_not_frame_held(held_rows(drop_ticks: [2], dispatch_pass_ms: 48.5, dispatch_ms: 48.6), 33.6)
+  end
+
+  # A click at each limit is frame-held: queued 1 ms after the post, 1 ms of
+  # main-thread passes before the vsync, the update pass 3 ms after the
+  # frame's tick, dispatch 1.5 ms after the next tick.
+  def test_a_click_at_each_limit_is_frame_held
+    cases = { "queued" => held_rows(queued_ms: 18.0, block_pass_end_ms: 18.05),
+              "busy" => held_rows(block_pass_end_ms: 18.1),
+              "update" => held_rows(post_ms: 19.5, update_pass: [19.0, 19.1]),
+              "dispatch" => held_rows(dispatch_pass_ms: 33.4, dispatch_ms: 33.5) }
+    cases.each { |name, rows| assert_equal 1, analyze(rows)["frame_held_taps"], name }
+  end
+
+  # 0.2 ms past each limit, the click keeps its whole wait.
+  def test_a_click_just_past_each_limit_is_not_frame_held
+    cases = { "queued" => held_rows(queued_ms: 18.2, block_pass_end_ms: 18.25),
+              "busy" => held_rows(block_pass_end_ms: 18.3),
+              "update" => held_rows(post_ms: 19.5, update_pass: [19.2, 19.3]),
+              "dispatch" => held_rows(dispatch_pass_ms: 33.6, dispatch_ms: 33.7) }
+    cases.each { |name, rows| assert_equal 0, analyze(rows)["frame_held_taps"], name }
+  end
+
+  def test_app_work_running_into_the_frame_is_not_frame_held
+    # A render started in a pass before the frame's tick and ran past it:
+    # the frame's update was the app's.
+    assert_not_frame_held(held_rows(update_pass: [16.6, 16.7], extra_rows: [[ANALYSIS::ITER_START, 14.0], [ANALYSIS::RENDER_START, 14.1],
+                                                                             [ANALYSIS::RENDER_END, 16.4], [ANALYSIS::ITER_END, 16.5]]))
+  end
+
+  def test_a_long_pass_running_at_the_frames_tick_is_not_frame_held
+    # A 4.5 ms pass (no marked app work) still running at the tick.
+    assert_not_frame_held(held_rows(update_pass: [16.6, 16.7], extra_rows: [[ANALYSIS::ITER_START, 12.0], [ANALYSIS::ITER_END, 16.5]]))
+  end
+
+  def test_a_short_pass_across_the_frames_tick_keeps_the_click_frame_held
+    # AppKit's own 0.07 ms pass across the tick (seen on held clicks).
+    rows = held_rows(update_pass: [16.6, 16.7], extra_rows: [[ANALYSIS::ITER_START, 15.98], [ANALYSIS::ITER_END, 16.05]])
+    assert_equal 1, analyze(rows)["frame_held_taps"]
+  end
+
+  def test_a_collection_while_the_click_waits_is_not_frame_held
+    # A 0.5 ms collection after the post, inside the 1 ms busy limit.
+    assert_not_frame_held(held_rows(extra_rows: [[ANALYSIS::ITER_START, 24.9], [ANALYSIS::GC_START, 25.0], [ANALYSIS::GC_END, 25.5], [ANALYSIS::ITER_END, 25.6]]))
+  end
+
+  def test_a_run_missing_one_queueing_mark_classifies_no_click
+    rows = held_rows
+    first_queued = rows.select { |kind, _, _| kind == ANALYSIS::MOUSE_DOWN_QUEUED }.min_by { |_, time, _| time }
+    assert_not_frame_held(rows - [first_queued])
+  end
+
+  # A mouse-up the update cycle held: the action gates take it less its hold.
+  def test_a_frame_held_mouse_up_is_measured_from_dispatch
+    summary = analyze(held_rows(up_held: true))
+    assert_equal 1, summary["frame_held_mouse_ups"]
+    assert_equal({ "n" => 1, "p50" => 15.5, "p95" => 15.5, "max" => 15.5 }, summary["mouseup_frame_hold_ms"])
+    assert_equal [0.5, 1.0, 1.0], summary["gate_samples"]["action_start_p95_ms"].sort
+  end
+
+  # App delay after a held mouse-up still fails: the action starts 16 ms
+  # after dispatch, 16.1 ms against the 16 ms gate.
+  def test_a_slow_action_after_a_held_mouse_up_still_fails
+    summary = analyze(held_rows(up_held: true, action_after_up_dispatch_ms: 16.0))
+    assert_equal 1, summary["frame_held_mouse_ups"]
+    assert_equal 16.1, summary["action_start_p95_ms"]
+  end
+
+  def test_a_held_mouse_up_without_its_queueing_mark_keeps_its_whole_wait
+    rows = held_rows(up_held: true).reject { |kind, _, _| kind == ANALYSIS::MOUSE_UP_QUEUED }
+    summary = analyze(rows)
+    assert_equal 0, summary["frame_held_mouse_ups"]
+    assert_equal 16.0, summary["action_start_p95_ms"]
+  end
+
+  def test_a_probe_without_the_queueing_mark_classifies_no_click
+    assert_not_frame_held(held_rows(queued_marks: false))
+  end
+end
+
+class FrameHeldTableTest < Minitest::Test
+  def table(summaries)
+    lane = RunTapLatencyLane.allocate
+    rows = summaries.keys.to_h { |name| [name, {}] }
+    lane.send(:frame_held_table, rows, summaries)
+  end
+
+  def test_the_lane_lists_each_rows_frame_held_clicks_apart_from_the_gates
+    summaries = {
+      "press" => { "taps" => 100, "press_taps" => 100, "frame_held_taps" => 0, "frame_held_clicks" => [], "frame_hold_ms" => {} },
+      "effect_17_connected_buttons" => { "taps" => 100, "press_taps" => 99, "frame_held_taps" => 2, "frame_hold_ms" => { "n" => 2, "p50" => 9.1, "p95" => 15.5, "max" => 15.5 },
+                                         "frame_held_clicks" => [{ "tap" => 12, "hold_ms" => 15.5, "input_queue_ms" => 15.6, "pressed_from_dispatch_ms" => 2.0 },
+                                                                 { "tap" => 40, "hold_ms" => 9.1, "input_queue_ms" => 9.2, "pressed_from_dispatch_ms" => 1.4 }],
+                                         "frame_held_mouse_ups" => 1, "mouseup_frame_hold_ms" => { "n" => 1, "p50" => 12.0, "p95" => 12.0, "max" => 12.0 } },
+    }
+    text = table(summaries)
+    assert_includes text, "reported, not gated): 2 mouse-downs and 1 mouse-up in 1 row"
+    assert_includes text, "| effect_17_connected_buttons | 2 of 99 | 9.1 / 15.5 / 15.5 | 12 (15.5, 2.0), 40 (9.1, 1.4) | 1 | 12.0 / 12.0 / 12.0 |"
+    refute_includes text, "| press |"
+  end
+
+  def test_a_lane_with_no_frame_held_click_says_so
+    assert_equal "frame-held clicks (macOS's update cycle held the click in AppKit's queue for the next frame; reported, not gated): 0 mouse-downs and 0 mouse-ups in 0 rows",
+                 table("press" => { "frame_held_taps" => 0 })
+  end
+end
+
 class TapLatencyGateTest < Minitest::Test
   def lane(baseline_rows)
     lane = RunTapLatencyLane.allocate
