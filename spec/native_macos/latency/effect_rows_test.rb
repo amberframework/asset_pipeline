@@ -305,13 +305,48 @@ class EffectRowsTest < Minitest::Test
     assert_equal "FAIL", banded(5.0, over_refresh: 1, known: known, held_over_refresh: 3, row_tolerances: {})["effect_frames_over_refresh"]
   end
 
+  # The held stall gates read the effect row's own value in each host's
+  # baseline file (not press / press_120's): at the held value the row is a
+  # known failure, one more fails, and with no held value it fails.
+  def test_the_visible_rows_rows_hold_stalls_at_their_own_value_on_each_mini
+    visible = listing("row_name" => "effect_00_visible_rows_scroll", "slug" => "visible_rows_scroll", "used_in_lists" => true)
+    %w[baseline.json baseline.m4-mini-02.json].each do |file|
+      held_file = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, file)))
+      %w[effect_00_visible_rows_scroll effect_00_visible_rows_scroll_120].each do |name|
+        held = held_file.fetch("rows").fetch(name)
+        status = lambda do |metric, measured, baseline_rows|
+          gated = lane([visible])
+          gated.instance_variable_set(:@baseline, { "rows" => baseline_rows })
+          only = gated.instance_variable_get(:@thresholds).fetch("gates").select { |gate, _| gate == metric }
+          gated.define_singleton_method(:gates_for_row) { |_name| only }
+          row = rows_of(gated).fetch(name)
+          summary = { "taps" => row.fetch("probe").fetch("taps"), metric => measured }
+          gated.send(:evaluate_gates, { name => row }, { name => summary }).find { |result| result[:gate] == metric }[:status]
+        end
+        %w[stall_count stall_p95_ms].each do |metric|
+          value = held.fetch(metric)
+          over = metric == "stall_count" ? value + 1 : [value, 16.0].max + 0.1
+          assert_equal "FAIL", status.(metric, over, held_file.fetch("rows")), "#{file} #{name} #{metric} one past the held value"
+          assert_equal "FAIL", status.(metric, over, held_file.fetch("rows").merge(name => held.reject { |key, _| key == metric })),
+                       "#{file} #{name} #{metric} with no held value"
+          next if value <= (metric == "stall_count" ? 0 : 16.0)
+          assert_equal "KNOWN FAIL", status.(metric, value, held_file.fetch("rows")), "#{file} #{name} #{metric} at the held value"
+        end
+      end
+    end
+  end
+
   def test_the_visible_rows_rows_hold_stalls_and_stretches_with_no_slack
     lane = RunTapLatencyLane.allocate
     lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
     %w[effect_00_visible_rows_scroll effect_00_visible_rows_scroll_120].each do |name|
       held = lane.instance_variable_get(:@thresholds).fetch("effect_rows").fetch(name)
       assert_equal %w[effect_added_p95_ms stall_count stall_p95_ms effect_frames_over_refresh].sort, held.fetch("known_failures").sort
-      held.fetch("known_failure_tolerance").each_value { |tolerance| assert_equal 0, tolerance.fetch("absolute") }
+      assert_equal %w[effect_frames_over_refresh stall_count stall_p95_ms], held.fetch("known_failure_tolerance").keys.sort
+      held.fetch("known_failure_tolerance").each_value do |tolerance|
+        assert_equal 0, tolerance.fetch("absolute")
+        assert_equal 0, tolerance.fetch("relative")
+      end
       %w[baseline.json baseline.m4-mini-02.json].each do |file|
         values = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, file))).fetch("rows").fetch(name)
         held.fetch("known_failures").each { |gate| refute_nil values[gate], "#{file} holds no #{gate} for #{name}" }

@@ -246,8 +246,9 @@ end
       "probe" => probe,
       "baseline_row" => base_name,
       "known_failures" => (base.fetch("known_failures", []) + override.fetch("known_failures", [])).uniq,
-      # A row may band a known failure tighter than the shared tolerance
-      # (thresholds.yml `effect_rows:`); the shared one applies otherwise.
+      # A row may hold a known failure with its own tolerance (thresholds.yml
+      # `effect_rows:`), at its own value in the baseline file; the shared
+      # tolerance and the base row's value apply otherwise.
       "known_failure_tolerance" => override.fetch("known_failure_tolerance", {}),
       "effect" => listing,
     }
@@ -658,7 +659,11 @@ end
         passes = higher_is_better ? measured >= limit : measured <= limit
         result = { row: name, gate: metric, limit: limit, measured: measured, higher_is_better: higher_is_better }
         if known_failures.include?(metric)
-          baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
+          # A gate the row holds with its own tolerance (thresholds.yml
+          # `effect_rows:`, known_failure_tolerance) is held at the row's own
+          # value in the host's baseline file, not its base row's.
+          held_name = row.fetch("known_failure_tolerance", {}).key?(metric) ? name : baseline_row_name(name)
+          baseline_value = baseline.dig("rows", held_name, metric)
           if baseline_value.nil?
             result.merge(status: "FAIL", reason: "known failure has no baseline value in baseline.json")
           elsif passes
