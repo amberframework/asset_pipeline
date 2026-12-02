@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+- **Transformations (catalog item 79, wave C6c).** `UI::Effects::ShapeTransformation`
+  turns a button into a round busy pill, pops it into a check on success or
+  gives it the error color and mark on failure, and opens it back at rest,
+  while the view's frame holds. Swift: `APSKShapeTransformation` (a mask
+  path morph on `APSKShapeMorph`, a cap layer that pops, and read-backs of
+  the shape, mask width, glyph and token timings). Web: the C6c row 79 block
+  of `public/css/ap-effects.css` (a `clip-path` close on `spring-snappy`).
+  Catalog page 79, tap-latency rows `effect_79_transformations` and
+  `effect_79_transformations_failure`, and the web lane's
+  `effects.79-transformations` gates.
+- **C6c row 11: floating label field.** `UI::TextFieldStyle` (`Automatic`,
+  `FloatingLabel`) and `TextField#style`, plus `TextField#error_message`
+  and `TextField#disabled?`. The floating label field is an inset box whose
+  label floats up and scales to 75 % on focus while a 2-point accent
+  underline grows from the center; focus in on `ease-out` over
+  `duration-fast`, focus out on `ease-standard` over `duration-instant`,
+  error colors on `ease-out` over `duration-fast`, and the 100 ms cross-fade
+  under Reduce Motion. Web: `UI::Web::Renderer` writes an `<input>` with a
+  one-space placeholder and its `<label for>`, and the C6c row 11 block of
+  `public/css/ap-effects.css` animates `translate` and `scale`. macOS:
+  `APSKFloatingLabelField` (AppKitLeaves), with timings passed from
+  Crystal and the C entry points `apsk_floating_label_field_drive_focus`,
+  `_set_error`, `_state` and `_timing`; a mounted screen shows a new error
+  message in place. Catalog page 11, the web lane's
+  `effects.11-floating-label-field.*` gates and the tap-latency row
+  `effect_11_floating_label_field`.
+- **C6c row 62: the expressive slider.** `UI::SliderStyle` (`:automatic`,
+  `:expressive`) and `UI::Slider#style`: the Material 3 Expressive slider,
+  a 16-point track cut by a 4 × 44 handle with 6-point gaps and a stop dot.
+  The handle narrows to 2 points while pressed (`spring-interactive`),
+  follows a drag one to one, snaps onto a step on `spring-snappy`, and after
+  a failed action springs back on `spring-smooth` held to `duration-slow`
+  with the active track in the error color. `UI::Slider` now runs actions
+  (`action_builder:`, `on_outcome:`, `disabled`), once per release, with
+  the native action phases. Actions run on the expressive style: a slider
+  given an `action_builder` is drawn expressive, and setting
+  `SliderStyle::Automatic` on it raises `ArgumentError`. A `UI::MountedScreen`
+  patch keeps an expressive slider (and its running action) in place. Swift: `APSKExpressiveSlider` and its view and
+  state, the `apsk_make_expressive_slider` and `apsk_expressive_slider_*`
+  entry points, and `APSKSliderValueCarrier` behind `apsk_slider_set_value`.
+  Web: `--ap-slider-value` on a drawn slider over a real range input (C6c
+  row 62 blocks in `ap-effects.css` and `ap-controls.js`). Catalog page 62,
+  web lane gates, and tap-latency rows `effect_62_expressive_slider`,
+  `effect_62_slider_failure` (the slider's revert on the `toggle_failure`
+  revert gates, through `EffectRows.add_reverting_view`; the helper reads
+  the slider's handle layer) and `effect_62_slider_failure_screen_cost`
+  (the screen's cost while a slider's action fails and reverts; the lane
+  takes a per-row `interval_ms:`).
 - **Collections start right after a control is activated (macOS).**
   `UI::CollectionAfterRelease` starts the garbage collection an app is about
   to need on a background thread 4 ms after a control activation, when the

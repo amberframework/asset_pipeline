@@ -284,6 +284,79 @@ describe UI::Toggle do
   end
 end
 
+# C6c row 62: the slider runs its action once per release, like the toggle.
+describe UI::Slider do
+  describe "#run_action_for_change" do
+    it "keeps the new value after a success" do
+      slider = UI::Slider.new(0.0, 100.0, 60.0, action_builder: Proc(Float64, UI::Action).new { |_level|
+        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new).as(UI::Action)
+      })
+      slider.run_action_for_change(30.0)
+      slider.value.should eq(30.0)
+      ActionContractSpec.drain_until { !slider.running_an_action? }.should be_true
+      slider.value.should eq(30.0)
+    end
+
+    it "puts the value from before the release back after a failure" do
+      list_of_outcomes = [] of UI::ActionOutcome
+      slider = UI::Slider.new(0.0, 100.0, 60.0, action_builder: Proc(Float64, UI::Action).new { |_level|
+        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Failure.new("offline")).as(UI::Action)
+      }, on_outcome: ->(outcome : UI::ActionOutcome) { list_of_outcomes << outcome; nil })
+      slider.run_action_for_change(30.0)
+      ActionContractSpec.drain_until { !slider.running_an_action? }.should be_true
+      slider.value.should eq(60.0)
+      list_of_outcomes.first.should be_a(UI::ActionOutcome::Failure)
+    end
+
+    it "refuses a second release while the first action runs" do
+      gate = Channel(Nil).new
+      list_of_levels = [] of Float64
+      slider = UI::Slider.new(0.0, 100.0, 60.0, action_builder: Proc(Float64, UI::Action).new { |level|
+        list_of_levels << level
+        ActionContractSpec::ReportHalfway.new(gate).as(UI::Action)
+      })
+      slider.run_action_for_change(30.0)
+      slider.run_action_for_change(80.0)
+      slider.value.should eq(30.0)
+      list_of_levels.should eq([30.0])
+      gate.send(nil)
+      ActionContractSpec.drain_until { !slider.running_an_action? }.should be_true
+      slider.value.should eq(30.0)
+    end
+
+    it "shows a raising builder as a failure and puts the value back" do
+      slider = UI::Slider.new(0.0, 100.0, 60.0, action_builder: Proc(Float64, UI::Action).new { |_level|
+        raise ArgumentError.new("no volume service")
+      })
+      slider.run_action_for_change(30.0)
+      ActionContractSpec.drain_until { !slider.running_an_action? }.should be_true
+      slider.value.should eq(60.0)
+    end
+
+    it "leaves a slider without an action to its on_change" do
+      list_of_levels = [] of Float64
+      slider = UI::Slider.new(0.0, 100.0, 60.0) { |level| list_of_levels << level }
+      slider.has_an_action?.should be_false
+      slider.run_action_for_change(30.0)
+      list_of_levels.should be_empty
+    end
+  end
+
+  describe "#style" do
+    it "draws a slider with an action in the expressive style and refuses the automatic one" do
+      slider = UI::Slider.new(0.0, 100.0, 60.0, action_builder: Proc(Float64, UI::Action).new { |_level|
+        ActionContractSpec::RecordThread.new(UI::ActionOutcome::Success.new).as(UI::Action)
+      })
+      slider.style.expressive?.should be_true
+      expect_raises(ArgumentError, /expressive style/) { slider.style = UI::SliderStyle::Automatic }
+      plain = UI::Slider.new(0.0, 100.0, 60.0)
+      plain.style.automatic?.should be_true
+      plain.action_builder = Proc(Float64, UI::Action).new { |_level| UI::ReportActionBuildFailure.new("no").as(UI::Action) }
+      plain.style.expressive?.should be_true
+    end
+  end
+end
+
 describe UI::Form do
   describe "#submit_button" do
     it "submits the values typed at the moment of the tap" do

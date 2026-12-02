@@ -58,6 +58,8 @@ lib LibTapLatencyProbe
   fun probe_lay_out_window(marks_first_mount : Int32) : Void
   fun probe_reset_rest : Void
   fun probe_set_settle(settles : Int32) : Void
+  fun probe_watch_busy_coverage(on : Int32) : Void
+  fun probe_watch_revert_slider(on : Int32) : Void
   fun probe_start(count : Int32, interval_ms : Float64, hold_ms : Float64, second_tap_ms : Float64, watch_pixels : Int32, hovers : Int32, done : ->) : Void
   fun probe_watch_action : Void
   fun probe_watch_result : Void
@@ -261,7 +263,11 @@ module TapLatencyProbe
 
   def self.build_screen : UI::View
     root = UI::VStack.new(spacing: 6.0)
-    if SETTINGS.reverts_a_toggle?
+    if SETTINGS.reverts_a_toggle? && (reverting = effect_row.try(&.reverting_view))
+      # C6c row 62: a reverting view (the expressive slider) is tapped in
+      # place of the switch; its action fails after 600 ms and it springs back.
+      root << reverting
+    elsif SETTINGS.reverts_a_toggle?
       # The switch shows its new value at once; the save fails after 600 ms
       # (after the knob's slide ends) and the toggle slides back.
       root << with_row_effect(UI::Toggle.new("Sync", false,
@@ -458,6 +464,11 @@ module TapLatencyProbe
     start_background_allocation if SETTINGS.runs_background_allocation?
     LibTapLatencyProbe.probe_create_window(520.0, 900.0)
     warm_up_the_toolkit
+    # C6c row 62: only a row that reverts a view of its own (the expressive
+    # slider) has the helper watch the slider as its reverting control.
+    if (row = effect_row) && row.reverts_a_view_of_its_own?
+      LibTapLatencyProbe.probe_watch_revert_slider(1)
+    end
     mount_screen
     LibTapLatencyProbe.probe_lay_out_window(1)
     LibTapLatencyProbe.probe_watch_action if SETTINGS.runs_an_action?
@@ -479,6 +490,11 @@ module TapLatencyProbe
     # retargets the new view and the helper reads its rest look at the next
     # mouse-down.
     LibTapLatencyProbe.probe_set_settle(SETTINGS.settles ? 1 : 0)
+    # C6c row 79: only a row whose effect closes the control's shape for busy
+    # reads busy from the drawn surface as well as the label ink.
+    if (row = effect_row) && row.busy_closes_shape?
+      LibTapLatencyProbe.probe_watch_busy_coverage(1)
+    end
     LibTapLatencyProbe.probe_start(SETTINGS.tap_count, SETTINGS.interval_ms, SETTINGS.hold_ms,
       SETTINGS.second_tap_ms, 1, SETTINGS.hovers ? 1 : 0, -> { TapLatencyProbe.finish })
     UI::MainQueue.install_run_loop_turns
