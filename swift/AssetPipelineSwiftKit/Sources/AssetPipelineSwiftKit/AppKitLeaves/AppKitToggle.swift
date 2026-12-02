@@ -319,10 +319,20 @@ final class APSKAppKitToggleView: NSView {
     /// The label's drawn size. On macOS 26 a label's intrinsic width is its
     /// text alone, without the cell's 2-point padding on each side; a
     /// layer-backed label laid out at that width cuts off its last letter.
+    /// Measured once per text and font: a list row asks for the toggle's
+    /// size each time a patch measures the row again (AppKitRowLine.swift).
     private func labelSize(_ field: NSTextField) -> NSSize {
+        let text = field.stringValue
+        let font = field.font
+        if let measuredLabel, measuredLabel.text == text, measuredLabel.font == font { return measuredLabel.size }
         let cell = field.cell?.cellSize ?? field.intrinsicContentSize
-        return NSSize(width: ceil(cell.width), height: ceil(cell.height))
+        let size = NSSize(width: ceil(cell.width), height: ceil(cell.height))
+        measuredLabel = (text, font, size)
+        return size
     }
+
+    /// The text and font the label's size was measured for.
+    private var measuredLabel: (text: String, font: NSFont?, size: NSSize)?
 
     private var rowSize: NSSize {
         var width = controlSize.width

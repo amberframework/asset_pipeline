@@ -81,8 +81,16 @@ public final class APSKDrawnLabel: NSView {
         cachedHeight = nil
         needsDisplay = true
         guard let row = superview as? APSKRowLineView else { return }
+        let keepsOneLineWidth = oneLineBefore == oneLineWidth
+        // A row at its children's own width (no spacer) is measured again
+        // for any new one-line width: the label's height in its current
+        // slot (a wrap at the old width) would only be thrown away.
+        if !keepsOneLineWidth && !row.spansList {
+            row.childFitChanged()
+            return
+        }
         let keepsHeight = heightBefore != nil && height(forWidth: width) == heightBefore
-        if keepsHeight && oneLineBefore == oneLineWidth { return }
+        if keepsHeight && keepsOneLineWidth { return }
         // In a row as wide as the list (it holds a spacer) that keeps its
         // height, only the children move (the other labels' shares may
         // change, so the row's height is checked, not this label's);
