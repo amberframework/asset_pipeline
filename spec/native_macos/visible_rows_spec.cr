@@ -752,6 +752,35 @@ require "../../src/ui"
       (button_frame[0] + button_frame[2]).should be_close(VisibleRowsSpec.frame(row.handle.ptr!)[2], 0.5)
     end
 
+    it "measures a row at its children's own width again when a patched button title changes width" do
+      build = ->(title : String) do
+        screen = VisibleRowsSpec.build(40, 200.0)
+        list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+        list.children[0].as(UI::HStack).children[1] = UI::Button.new(title)
+        screen
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("Edit"))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      button = row.children[1]
+      row_width_before = VisibleRowsSpec.frame(row.handle.ptr!)[2]
+      button_width_before = VisibleRowsSpec.frame(button.handle.ptr!)[2]
+
+      # No label changes: only the button's title, so the row must not be
+      # taken for a row whose labels kept their widths.
+      mounted.update(build.call("Edit every row"))
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+
+      row.children[1].should be(button)
+      VisibleRowsSpec.frame(button.handle.ptr!)[2].should be > button_width_before
+      row_width_after = VisibleRowsSpec.frame(row.handle.ptr!)[2]
+      row_width_after.should be > row_width_before
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      (toggle_frame[0] + toggle_frame[2]).should be_close(row_width_after, 0.5)
+    end
+
     it "keeps a list row whose label has a box of its own as a stack" do
       screen = VisibleRowsSpec.build(40, 200.0)
       list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)

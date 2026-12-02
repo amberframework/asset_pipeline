@@ -14,8 +14,9 @@
 // and keeps one backing store (`.onSetNeedsDisplay`); it has no constraint
 // (R1). A new text is recorded and marked for display: in a row at its
 // children's own width the row is measured again in the list's next layout
-// pass, where the text is typeset; in a row as wide as the list, only a text
-// whose size in its slot changes asks the row to place its children again.
+// pass, where the text is typeset, and only a text of another one-line width
+// measures the row again; in a row as wide as the list, only a text whose
+// size in its slot changes asks the row to place its children again.
 // `NSTextField` stays for every other label.
 
 #if os(macOS)
@@ -116,9 +117,16 @@ public final class APSKDrawnLabel: NSView {
         cachedOneLineWidth = nil
         cachedHeight = nil
         needsDisplay = true
-        // VoiceOver reads the new value, as it does for an NSTextField label.
-        NSAccessibility.post(element: self, notification: .valueChanged)
+        // VoiceOver reads the new value, as it does for an NSTextField
+        // label; a label not yet in a window has no one to tell.
+        if window != nil {
+            valueChangePostCount += 1
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
     }
+
+    /// How many value changes the label announced (specs).
+    private(set) var valueChangePostCount = 0
 
     private var attributes: [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
@@ -322,7 +330,9 @@ public final class APSKRowLineView: NSView {
     @objc public func apRowSizeMayHaveChanged() -> Bool {
         let labels = labelsWithNewText
         labelsWithNewText.removeAll()
-        if needsMeasuring {
+        // A placement still pending (measured outside a layout pass, then
+        // given new text) compares against nothing placed yet.
+        if needsMeasuring || childrenNeedPlacement {
             needsMeasuring = false
             return true
         }

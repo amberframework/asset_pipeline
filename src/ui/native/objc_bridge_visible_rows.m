@@ -74,6 +74,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (CGFloat)apRowNaturalWidth;
 - (void)apRowPlaceChildren;
 - (BOOL)apRowSizeMayHaveChanged;
+- (void)childFitChanged;
 @end
 
 @interface APRowListView : NSView {
@@ -398,6 +399,10 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         // A row line measures in arithmetic in this frame's layout pass;
         // any other row waits for idle time.
         if ([row respondsToSelector:@selector(apRowHeightForWidth:)]) {
+            // Something in the row asks for layout (a patched control
+            // title): the row is measured, not only checked for new label
+            // widths (childFitChanged queues it here).
+            [row childFitChanged];
             [self measureRowLineInLayout:row];
         } else {
             [self measureLater:row];
@@ -416,9 +421,10 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     }
 }
 
-// APSKRowLineView.childFitChanged() calls this by selector (AppKitRowLine.swift).
-// A row line in the list may need another size (a patched label's new
-// text): it is measured again in the list's next layout pass, once however
+// APSKRowLineView.childFitChanged() and labelTextChanged(_:) call this by
+// selector (AppKitRowLine.swift). A row line in the list may need another
+// size (a patched label's new text): it is checked in the list's next layout
+// pass and measured there when its size may have changed, once however
 // many of its labels changed, as AppKit sizes an NSTextField with new text in
 // the layout pass rather than when the text is set.
 - (void)apRowFitChanged:(NSView *)row {
@@ -432,8 +438,8 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     self.needsLayout = YES;
 }
 
-// Measures the row lines waiting for it (each places its children again),
-// then places the rows. A row hidden as a spare since it was queued is
+// Measures the row lines waiting for it whose size may have changed (each
+// places its children again), then places the rows. A row hidden as a spare since it was queued is
 // measured too (arithmetic only), so it keeps its size when shown again.
 - (void)measureWaitingRowLines {
     if (_rowLinesToMeasure.count == 0) return;

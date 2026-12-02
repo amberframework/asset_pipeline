@@ -106,6 +106,16 @@ final class RowLineTextChangeTests: XCTestCase {
         XCTAssertEqual(label.typesetCount, before + 1)
     }
 
+    func testNewTextBeforeAPendingPlacementMeasuresTheRow() throws {
+        let (first, second) = try sameWidthTexts()
+        mountRow(text: first)
+        // The list measured the row outside a layout pass (placement
+        // pending), then a patch set text: nothing placed to compare with.
+        row.apRowPlaceChildren()
+        label.setText(second)
+        XCTAssertTrue(row.apRowSizeMayHaveChanged())
+    }
+
     func testWiderTextMeasuresTheRowAgain() {
         mountRow(text: "Row 3")
         label.setText("Row 3 · a much longer text than before")
@@ -126,7 +136,8 @@ final class RowLineTextChangeTests: XCTestCase {
         row.childFitChanged()
         label.setText(second)
         XCTAssertTrue(row.apRowSizeMayHaveChanged())
-        // Asked once: the next check has nothing new.
+        // Asked once: once the row is placed, the next check has nothing new.
+        row.layoutSubtreeIfNeeded()
         XCTAssertFalse(row.apRowSizeMayHaveChanged())
     }
 
@@ -144,11 +155,20 @@ final class RowLineTextChangeTests: XCTestCase {
     func testVoiceOverReadsTheNewText() throws {
         let (first, second) = try sameWidthTexts()
         mountRow(text: first)
+        // A window that is never shown: the label announces changes only
+        // once it is in one.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
+                              styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(list)
+        defer { withExtendedLifetime(window) { list.removeFromSuperview() } }
+        let posts = label.valueChangePostCount
         XCTAssertTrue(label.isAccessibilityElement())
         XCTAssertEqual(label.accessibilityRole(), .staticText)
         XCTAssertEqual(label.accessibilityValue() as? String, first)
         label.setText(second)
         XCTAssertEqual(label.accessibilityValue() as? String, second)
+        XCTAssertEqual(label.valueChangePostCount, posts + 1)
     }
 
     func testSizesFollowTheTextSize() {

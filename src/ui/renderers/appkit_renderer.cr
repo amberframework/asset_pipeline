@@ -659,8 +659,11 @@
       # `apply_common_properties` pins, and no other maximum). A row line
       # reads that size from the view's pins (AppKitRowLine.swift `ownSize`),
       # so the view keeps it whatever its content does (native-baseline
-      # PATTERN.md R2).
+      # PATTERN.md R2). Only views whose AppKit view carries those two pins
+      # and no other size pin qualify (stacks and the async image); a
+      # SwiftUI-hosted view sizes itself inside its hosting view.
       private def fixed_size?(view : UI::View) : Bool
+        return false unless view.is_a?(UI::VStack) || view.is_a?(UI::ZStack) || view.is_a?(UI::AsyncImage)
         width = view.minimum_width
         height = view.minimum_height
         return false unless width && height
