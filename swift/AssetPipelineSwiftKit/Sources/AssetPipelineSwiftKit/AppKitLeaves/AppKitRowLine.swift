@@ -10,12 +10,13 @@
 // slot), so the label's size comes from the row, not from its text.
 //
 // A read-only label in a row line is an `APSKDrawnLabel`: a fixed-size view
-// that draws its text itself. It typesets a text once (a cached `CTLine`),
-// keeps one backing store (`.onSetNeedsDisplay` at a constant size), and a
-// new text that still fits its slot marks it for display and nothing else:
-// no intrinsic size, no constraint and no layout invalidation (R1). Only a
-// text whose height in the slot changes (a wrap) asks the row to place its
-// children again. `NSTextField` stays for every other label.
+// that draws its text itself. It typesets a text once (a cached `CTLine`)
+// and keeps one backing store (`.onSetNeedsDisplay`); it has no constraint
+// (R1). A new text is recorded and marked for display: in a row at its
+// children's own width the row is measured again in the list's next layout
+// pass, where the text is typeset; in a row as wide as the list, only a text
+// whose size in its slot changes asks the row to place its children again.
+// `NSTextField` stays for every other label.
 
 #if os(macOS)
 import AppKit

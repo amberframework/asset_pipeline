@@ -99,6 +99,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 }
 - (instancetype)initWithSpacing:(CGFloat)spacing padding:(NSEdgeInsets)padding alignment:(NSInteger)alignment;
 - (void)placeRows;
+- (void)measureWaitingRowLines;
 @end
 
 @implementation APRowListView
@@ -385,8 +386,9 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 }
 
 // Notes the shown rows that ask for layout (a patch changed what they
-// hold): they are measured again in idle time, so the tap does not wait
-// for it; a row whose height changed then resizes its slot.
+// hold), so the tap does not wait for their measuring: a row line is
+// measured in the list's next layout pass, any other row in idle time; a
+// row whose height changed then resizes its slot.
 - (void)noteRowsAskingForLayout {
     for (NSView *slot in _slots) {
         NSView *row = [_rowBySlot objectForKey:slot];
@@ -428,18 +430,25 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     self.needsLayout = YES;
 }
 
-// Measures the row lines waiting for this layout pass (each places its
-// children again), then places the rows; the row lines lay out after it.
-- (void)layout {
-    [super layout];
+// Measures the row lines waiting for it (each places its children again),
+// then places the rows. A row hidden as a spare since it was queued is
+// measured too (arithmetic only), so it keeps its size when shown again.
+- (void)measureWaitingRowLines {
     if (_rowLinesToMeasure.count == 0) return;
     NSArray<NSView *> *rows = [[_rowLinesToMeasure copy] autorelease];
     [_rowLinesToMeasure removeAllObjects];
     for (NSView *row in rows) {
         NSView *slot = [_slotByRow objectForKey:row];
-        if (slot && !row.hidden) [self measureRow:row inSlot:slot laidOutFirst:NO];
+        if (slot) [self measureRow:row inSlot:slot laidOutFirst:NO];
     }
     [self placeRows];
+}
+
+// The layout pass measures the row lines a patch changed; the row lines
+// lay out after it, in the same pass.
+- (void)layout {
+    [super layout];
+    [self measureWaitingRowLines];
 }
 
 - (NSUInteger)rowsWaitingToBeMeasured {
@@ -542,8 +551,9 @@ void ap_row_list_order_rows(void *list_view) {
     [(APRowListView *)list_view orderRows];
 }
 
-// Notes the shown rows a patch changed, to be measured in idle time
-// (`ap_row_list_measure_waiting_rows`), then places the rows.
+// Notes the shown rows a patch changed, to be measured in the list's next
+// layout pass (row lines) or in idle time (`ap_row_list_measure_waiting_rows`),
+// then places the rows.
 void ap_row_list_note_patched_rows(void *list_view) {
     APRowListView *list = (APRowListView *)list_view;
     [list noteRowsAskingForLayout];
@@ -609,6 +619,8 @@ void ap_row_list_rows_in_view(void *list_view, void *scroll_view, double margin,
     APRowListView *list = (APRowListView *)list_view;
     NSScrollView *scroll = (NSScrollView *)scroll_view;
     NSClipView *clip = scroll.contentView;
+    // Row lines a patch changed take their new heights before the slots are read.
+    [list measureWaitingRowLines];
     [list placeRows];
     NSRect visible = [clip convertRect:clip.bounds toView:list];
     if (visible.size.height <= 0 || list.frame.size.height <= 0) return;

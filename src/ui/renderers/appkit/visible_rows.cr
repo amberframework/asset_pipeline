@@ -217,8 +217,8 @@
         @list_of_views = list_of_views
         @list_of_mounted = list_of_mounted
         # A patch that changed what a mounted row holds may change its
-        # height: those rows are measured again in idle time, so the tap
-        # does not wait for it.
+        # height: a row line is measured again in the list's next layout
+        # pass, any other row in idle time, so the tap does not wait for it.
         LibVisibleRows.ap_row_list_note_patched_rows(@list.handle.ptr!)
         request_idle_work if rows_wait_to_be_measured?
         return unless rows_changed

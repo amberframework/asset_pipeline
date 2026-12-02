@@ -607,6 +607,8 @@ require "../../src/ui"
       # "tap 0" -> "tap 8": the same width in the system font's tabular digits.
       mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 8))
       VisibleRowsSpec.drain_main_queue
+      # The list measures the row in its layout pass: the frames stay.
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
 
       VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
       VisibleRowsSpec.label_text(label).should eq("Row 0 tap 8")
