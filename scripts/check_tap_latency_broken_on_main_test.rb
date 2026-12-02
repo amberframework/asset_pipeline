@@ -493,6 +493,30 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
   end
 
+  def assert_a_record_of_this_shape_tracks_nothing(record)
+    open_on_main
+    File.write(File.join(@work, "state", "investigations.json"), JSON.generate(ROW => record))
+    assert_equal "success", judge(nil, []).first
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+  end
+
+  def test_a_record_whose_runs_are_not_a_list_tracks_nothing
+    assert_a_record_of_this_shape_tracks_nothing("note_offset" => 0, "runs" => {})
+  end
+
+  def test_a_record_whose_note_offset_is_not_a_number_tracks_nothing
+    assert_a_record_of_this_shape_tracks_nothing("note_offset" => [], "runs" => [])
+  end
+
+  def test_a_record_whose_run_values_are_not_a_table_tracks_nothing
+    open_on_main
+    record = investigations.fetch(ROW)
+    record.fetch("runs").first["values"] = []
+    File.write(File.join(@work, "state", "investigations.json"), JSON.generate(ROW => record))
+    assert_equal "success", judge(nil, []).first
+    assert_equal "failure", judge(84, [pardon_line(ROW, 99.0)]).first
+  end
+
   def test_renamed_files_count_by_their_old_path_too
     assert_equal ["a.cr", "b.cr"], @poster.send(:paths_of, { "filename" => "a.cr", "previous_filename" => "b.cr" })
   end

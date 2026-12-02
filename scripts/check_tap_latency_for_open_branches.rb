@@ -117,7 +117,7 @@
 #     commit's thresholds.yml (under rows:, or under effect_rows: for an
 #     effect row; a _120 row without its own list uses its base row's) or
 #     one of the file's probe_screen_sources: (the probe screen's own
-#     controls, which every row mounts), or
+#     views, which every row mounts), or
 #     the lane and probe code (LIST_OF_LANE_AND_PROBE_PATHS), which changes
 #     every row. A row that declares no sources, a pull request based on
 #     another branch than main, and a diff GitHub cannot list in full change
@@ -129,7 +129,9 @@
 # Otherwise the row is reported under "broken on main (tracked, not failing
 # this PR)", its note gets a section, and the status is green if nothing
 # else fails. Runs of main keep the rules above, so the investigation sees
-# every miss. Every limit and baseline stays the same.
+# every miss. Every limit and baseline stays the same. Only main's pardons
+# count toward broken on main: a run of main that crosses a gate in both
+# runs is kept as a run without a pardon.
 #
 # The investigations' state is WORK/state/investigations.json: per row, the
 # byte offset in its note where the open investigation starts, and its runs:
@@ -1714,7 +1716,7 @@ class CheckTapLatencyForOpenBranches
                        rescue JSON::ParserError, SystemCallError
                          nil
                        end
-      unless investigations.is_a?(Hash) && investigations.values.all? { |entry| entry.is_a?(Hash) && entry.fetch("runs", []).is_a?(Array) && entry["runs"].to_a.all? { |run| run.is_a?(Hash) } }
+      unless investigations.is_a?(Hash) && investigations.values.all? { |entry| well_formed_record?(entry) }
         # Unreadable: no row counts as broken on main (every row fails as it
         # did before), and the file is left for a person to fix.
         log("#{investigations_path} is unreadable; no row is tracked as broken on main until it is fixed")
@@ -1732,6 +1734,15 @@ class CheckTapLatencyForOpenBranches
     ensure
       lock.close
     end
+  end
+
+  # A record the poster can read: a Hash whose note offset is an Integer and
+  # whose runs are Hashes, each with its values (when present) a Hash.
+  def well_formed_record?(entry)
+    entry.is_a?(Hash) &&
+      entry.fetch("note_offset", 0).is_a?(Integer) &&
+      entry.fetch("runs", []).is_a?(Array) &&
+      entry.fetch("runs", []).all? { |run| run.is_a?(Hash) && run.fetch("values", {}).is_a?(Hash) }
   end
 
   # A heading that clears the investigation: "## <time>: cleared (...)" or

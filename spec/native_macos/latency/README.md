@@ -496,7 +496,7 @@ lane gives such a gate one re-run of its row before it fails:
   - It changes the row when its diff touches one of the row's `sources:` in
     `thresholds.yml` (under `rows:`, or under `effect_rows:` for an effect
     row; a `_120` row without its own list takes its base row's), one of
-    `probe_screen_sources:` (the probe screen's own controls), or the lane
+    `probe_screen_sources:` (the probe screen's own views), or the lane
     and probe code, which changes every row. The shared AppKit renderer
     and bridge are in no row's list: a change there is caught when it makes
     a row worse, not as a change to the row. A row without `sources:`,
@@ -510,10 +510,14 @@ lane gives such a gate one re-run of its row before it fails:
     failing this PR)", the note gets a section, and the status is green if
     nothing else fails. Runs of main are judged as before, so the
     investigation sees every miss.
+  - Only main's pardons count toward broken on main: a run of main that
+    crosses a gate in both runs counts as a run without a pardon.
 - The poster keeps each investigation's record in
   `~/build/tap-latency-ci/state/investigations.json`: where it starts in the
-  note and the gate values of its pardoned runs (from the lane logs when it
-  opens, then from main's runs). It is open until a heading that says
+  note, and its runs: every pardoned run of the opening window with its
+  gate values, and every run of main, clean or pardoned, from then on (a
+  backfill keeps note listings that do not join the live window as
+  separate stretches). It is open until a heading that says
   "cleared" (`## <time>: cleared ...` or `## Cleared ...`) follows that
   point in the note, or the row is removed from the
   pardon history. While the record cannot be read, no row is tracked (every
