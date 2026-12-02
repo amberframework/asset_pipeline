@@ -415,6 +415,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     }
 }
 
+// APSKRowLineView.childFitChanged() calls this by selector (AppKitRowLine.swift).
 // A row line in the list may need another size (a patched label's new
 // text): it is measured again in the list's next layout pass, once however
 // many of its labels changed, as AppKit sizes an NSTextField with new text in

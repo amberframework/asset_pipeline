@@ -619,6 +619,9 @@ require "../../src/ui"
     it "measures rows whose labels a patch widened in the list's layout pass, not in the patch" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      # The first layout's visible-rect check runs now, so nothing posted
+      # before the patch measures the rows after it.
+      VisibleRowsSpec.drain_main_queue
       list_pointer = VisibleRowsSpec.row_stack(mounted).handle.ptr!
       row = VisibleRowsSpec.row_stack(mounted).children[0]
       VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
@@ -627,11 +630,11 @@ require "../../src/ui"
       # "tap 0" -> "tap 10": every changed label is a digit wider. The
       # patch only records the texts; the rows wait for the layout pass.
       mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 10))
+      VisibleRowsSpec.drain_main_queue
 
       VisibleRowsSpec.frame(row.handle.ptr!).should eq(row_before)
       VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should_not eq(0)
 
-      VisibleRowsSpec.drain_main_queue
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       VisibleRowsSpec.label_text(row.children[0]).should eq("Row 0 tap 10")
       row_after = VisibleRowsSpec.frame(row.handle.ptr!)
