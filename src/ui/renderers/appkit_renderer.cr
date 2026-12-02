@@ -779,6 +779,11 @@
       # richer string-bound dispatch is a Phase 5 follow-up.
       # -----------------------------------------------------------------
       def visit(view : UI::TextField)
+        # C6c row 11: floating label field
+        if view.style.floating_label?
+          visit_floating_label_field(view)
+          return
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1022,6 +1027,11 @@
       # Visit: Slider -> SwiftUI Slider(value:in:).
       # -----------------------------------------------------------------
       def visit(view : UI::Slider)
+        # C6c row 62: the expressive slider (renderers/appkit/expressive_slider.cr).
+        if view.style.expressive?
+          visit_expressive_slider(view)
+          return
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_slider_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1698,8 +1708,13 @@
         list_of_items = view.list_of_items
         labels_buffer = Pointer(UInt8*).malloc({list_of_items.size, 1}.max.to_u64)
         tokens_buffer = Pointer(UInt64).malloc({list_of_items.size, 1}.max.to_u64)
+        symbols_buffer = Pointer(UInt8*).malloc({list_of_items.size, 1}.max.to_u64)
+        destructive_buffer = Pointer(Int32).malloc({list_of_items.size, 1}.max.to_u64)
         list_of_items.each_with_index do |item, index|
           labels_buffer[index] = item.label.to_unsafe
+          symbol_name = item.icon
+          symbols_buffer[index] = symbol_name ? symbol_name.to_unsafe : Pointer(UInt8).null
+          destructive_buffer[index] = item.is_destructive ? 1 : 0
           token = 0_u64
           if item_action = item.action
             token = UI::CallbackRegistry.register_action(&item_action)
@@ -1711,6 +1726,7 @@
         name = view.accessibility_label || ""
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_split_button(
           split_label.to_unsafe, labels_buffer, list_of_items.size.to_i32, tokens_buffer,
+          symbols_buffer, destructive_buffer,
           primary_token, name.to_unsafe,
         )
         handle = ObjC.owned(ptr, label: "NSView[SplitButton]")
@@ -4825,3 +4841,7 @@
   end
 {% end %}
 require "./appkit/surfaces"
+# C6c row 11: floating label field
+require "./appkit/floating_label_field"
+# C6c row 62: expressive slider
+require "./appkit/expressive_slider"

@@ -539,6 +539,13 @@ under `build/latency-macos/runs/<stamp>/`.
   starts. Until then it runs no lane on a commit without its own copy of
   that file (m4-mini-01 takes those); it still posts the statuses that need
   no lane (native UI unchanged, no lane at the commit, a carried result).
+- **Queue order.** Each pass takes the open pull requests labeled
+  `lane-priority` first, then the rest, highest number first in each group,
+  then the head of main. The label orders the queue only: every commit runs
+  the same lane and gates. After each lane the pass reads the list again, so
+  a head replaced while a lane runs is skipped and the pull request is taken
+  at its new head, and a label added during a lane counts for the next pick.
+  If that read fails, the pass keeps its previous list.
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos

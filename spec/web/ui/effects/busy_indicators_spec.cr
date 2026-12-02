@@ -282,7 +282,10 @@ describe "ap-effects.css" do
 
   it "animates only transform and opacity, so the compositor runs every loop" do
     keyframes = BusyIndicatorsWebSpec.keyframes
-    keyframes.keys.sort.should eq(%w[ap-dot-ring ap-flowing-gradient ap-marquee-scroll ap-pulse-ring ap-staggered-entrance ap-staggered-fade ap-sweeping-shimmer])
+    # C6c row 79: transformations adds ap-shape-transformation-pop and ap-shape-transformation-spin (transform only).
+    # C6c row 11: floating label field adds ap-floating-label-rest and ap-floating-label-up (opacity only).
+    # C6c row 62: expressive slider adds ap-slider-press-fade and ap-slider-revert-fade (opacity only).
+    keyframes.keys.sort.should eq(%w[ap-dot-ring ap-floating-label-rest ap-floating-label-up ap-flowing-gradient ap-marquee-scroll ap-pulse-ring ap-shape-transformation-pop ap-shape-transformation-spin ap-slider-press-fade ap-slider-revert-fade ap-staggered-entrance ap-staggered-fade ap-sweeping-shimmer])
     keyframes.each do |name, body|
       properties = body.scan(/([a-z-]+):/).map(&.[1]).uniq
       fail "#{name} animates #{properties}" unless (properties - ["transform", "opacity"]).empty?

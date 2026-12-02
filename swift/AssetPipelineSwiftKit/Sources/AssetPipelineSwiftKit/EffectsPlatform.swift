@@ -127,6 +127,19 @@ extension APSKEffectPlatform {
 public enum APSKEffectPlatformColors {
     /// The person's accent color in the current appearance (AppKit's
     /// `controlAccentColor`, UIKit's `tintColor` default blue).
+    /// C6c row 79: whether the app shows the dark appearance now (AppKit's
+    /// effective appearance, UIKit's current trait collection).
+    public static func isDarkAppearance() -> Bool {
+        #if canImport(UIKit)
+        return UITraitCollection.current.userInterfaceStyle == .dark
+        #elseif canImport(AppKit)
+        guard let app = NSApp else { return false }
+        return app.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        #else
+        return false
+        #endif
+    }
+
     public static func accent() -> CGColor {
         #if canImport(UIKit)
         return UIColor.systemBlue.cgColor

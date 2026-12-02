@@ -5,6 +5,24 @@ require "../view"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
+  # How a `UI::TextField` draws itself.
+  #
+  # ```
+  # field = UI::TextField.new("Email")
+  # field.style = UI::TextFieldStyle::FloatingLabel
+  # ```
+  enum TextFieldStyle
+    # The platform's own text field, with its placeholder inside it.
+    Automatic
+    # The floating label field (survey row 11): an inset field with a soft
+    # tonal fill, rounded top corners and a 1-point bottom rule. The
+    # placeholder is the label: it rests inside the field at body size, and
+    # on focus it floats up and scales to 75 % while a 2-point accent
+    # underline grows out from the center. The label stays up while the
+    # field holds text. Drawn with layers on macOS and with CSS on the web.
+    FloatingLabel
+  end
+
   # An editable single-line text input field.
   #
   # Provides placeholder text, secure entry mode for passwords,
@@ -34,6 +52,25 @@ module UI
 
     # Keyboard type hint for platform input method
     property keyboard_type : KeyboardType = KeyboardType::Default
+
+    # How the field draws itself; `TextFieldStyle::Automatic` by default.
+    # With `TextFieldStyle::FloatingLabel` the placeholder is the label.
+    property style : TextFieldStyle = TextFieldStyle::Automatic
+
+    # The validation message the floating label field shows under itself,
+    # or nil while the text is valid. While it is set, the underline and the
+    # label take the error color; the message is the input's
+    # `aria-describedby` on the web and its accessibility help on macOS.
+    # It never changes what the person typed.
+    #
+    # ```
+    # field.error_message = "Enter an email address, like name@example.com"
+    # ```
+    property error_message : String? = nil
+
+    # Whether the field refuses input. A disabled field draws at half
+    # opacity.
+    property? disabled : Bool = false
 
     # Callback invoked when the text value changes.
     # Receives the new text string.

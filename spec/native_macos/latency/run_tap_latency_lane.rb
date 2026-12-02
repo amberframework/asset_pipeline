@@ -230,7 +230,9 @@ end
       "watches_effect_states" => listing.fetch("on_tapped_control"),
       "drives_added_view" => listing.fetch("drives_added_view", false))
     if listing.fetch("scenario") == "press"
-      probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => EFFECT_ROW_INTERVAL_MS)
+      # C6c row 62: a row may space its taps further apart (tap_interval_ms).
+      interval_ms = listing.fetch("tap_interval_ms", nil) || EFFECT_ROW_INTERVAL_MS
+      probe = probe.merge("taps" => EFFECT_ROW_TAPS.fetch(listing.fetch("motion")), "interval_ms" => interval_ms)
     end
     # A loop effect keeps the main run loop turning for as long as it shows,
     # so its clicks land in that motion by design and its cycles start on
