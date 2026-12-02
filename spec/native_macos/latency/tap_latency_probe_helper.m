@@ -25,7 +25,9 @@
 //   * in the toggle_failure row, after the action's work ended: the first
 //     pass whose switch shows the error mark (red pixels in its well), the
 //     first pass whose knob moved from where it sat before the outcome, and
-//     every later pass that moved it (the last is the motion settling),
+//     every later pass that moved it (the last is the motion settling);
+//     and a late-read mark when the knob's place, read 450 ms after
+//     mouse-up, was read only after the work had already ended,
 //   * marks written by Crystal (action start/end, rerender start/end, GC),
 //   * on rows that set PROBE_SETTLE, before each cycle's first event, how
 //     long the click thread waited for the main run loop to settle (see
@@ -64,6 +66,7 @@ enum {
   K_REVERT_FIRST = 18, K_REVERT_CHANGE = 19,
   // 20..39 reserved for Crystal marks
   K_SETTLE = 40,       // v = the settle wait in microseconds; negative (-wait - 1) when it hit SETTLE_CAP_MS
+  K_REVERT_LATE_READ = 41, // v = how long after this tap's work end the knob's place was read, microseconds
 };
 
 #define CAP (1 << 20)
@@ -122,7 +125,8 @@ typedef struct { int valid; double cell[FP_CELLS]; } Fingerprint;
 #define ERROR_RED_PIXELS 20   // pixels whose red leads green and blue by 60
 static int g_watch_revert = 0;
 static NSView *g_revert_switch = nil, *g_revert_well = nil;
-static uint64_t g_revert_stored_at = 0; // when the knob's place was read
+static uint64_t g_revert_mouse_up_at = 0; // this tap's mouse-up: a work end after it is this tap's
+static dispatch_source_t g_revert_read_timer = nil; // this tap's one-shot read of the knob's place
 static double g_knob_before = -1, g_knob_last = -1;
 static long g_red_before = 0;   // red pixels before the outcome (a red accent)
 static int g_knob_moved = 0, g_error_seen = 0, g_revert_done = 1;
@@ -363,7 +367,7 @@ static long error_red_pixels(void) {
 static void watch_revert(void) {
   if (g_revert_done) return;
   uint64_t ended = atomic_load(&g_work_ended_at);
-  if (ended <= g_revert_stored_at) return; // this tap's work is still running
+  if (ended <= g_revert_mouse_up_at) return; // this tap's work is still running
   if (probe_now_ns() - ended > REVERT_WATCH_NS) { g_revert_done = 1; return; }
   if (!g_error_seen) {
     long red = error_red_pixels();
@@ -889,14 +893,31 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
           // The knob's place before the outcome, 450 ms after mouse-up: the
           // flip's own slide (about 290 ms) has ended, and the row's work
           // (600 ms) is still running. The read runs on the main queue,
-          // inside a pass, once a tap.
+          // inside a pass, once a tap. It runs on a strict timer with 1 ms
+          // leeway (the pattern APSKActionPhaseState.arm uses): a plain
+          // dispatch_after was coalesced about 150 ms late on m4-mini-02,
+          // onto the work end. The watch is gated on this tap's mouse-up,
+          // not on the read's own clock, so a late read still watches this
+          // tap; a read that runs after the work ended writes
+          // K_REVERT_LATE_READ, since its place may already be the outcome's.
           g_revert_done = 1; g_knob_moved = 0; g_error_seen = 0; g_knob_before = -1;
-          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+          g_revert_mouse_up_at = probe_now_ns();
+          if (g_revert_read_timer) dispatch_source_cancel(g_revert_read_timer);
+          dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_main_queue());
+          dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), DISPATCH_TIME_FOREVER, 1 * NSEC_PER_MSEC);
+          dispatch_source_set_event_handler(timer, ^{
+            dispatch_source_cancel(timer);
+            if (g_revert_read_timer == timer) g_revert_read_timer = nil;
+            // The work end is loaded before the read time, so a work end
+            // stamped in between cannot make the delay negative.
+            uint64_t ended = atomic_load(&g_work_ended_at), read_at = probe_now_ns();
             g_knob_before = knob_center();
             g_red_before = error_red_pixels();
-            g_revert_stored_at = probe_now_ns();
+            if (ended > g_revert_mouse_up_at) probe_mark(K_REVERT_LATE_READ, (int64_t)((read_at - ended) / 1000));
             g_revert_done = 0;
           });
+          g_revert_read_timer = timer;
+          dispatch_resume(timer);
         }
       }
     }
