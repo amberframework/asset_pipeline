@@ -908,9 +908,11 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
           dispatch_source_set_event_handler(timer, ^{
             dispatch_source_cancel(timer);
             if (g_revert_read_timer == timer) g_revert_read_timer = nil;
+            // The work end is loaded before the read time, so a work end
+            // stamped in between cannot make the delay negative.
+            uint64_t ended = atomic_load(&g_work_ended_at), read_at = probe_now_ns();
             g_knob_before = knob_center();
             g_red_before = error_red_pixels();
-            uint64_t read_at = probe_now_ns(), ended = atomic_load(&g_work_ended_at);
             if (ended > g_revert_mouse_up_at) probe_mark(K_REVERT_LATE_READ, (int64_t)((read_at - ended) / 1000));
             g_revert_done = 0;
           });
