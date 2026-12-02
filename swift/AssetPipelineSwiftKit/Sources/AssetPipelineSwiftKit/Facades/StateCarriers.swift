@@ -27,6 +27,19 @@ public protocol APSKToggleValueCarrier: AnyObject {
     func apskSetValueProgrammatically(_ isOn: Bool)
 }
 
+/// A slider state whose value Crystal can set without firing its callback
+/// (the SwiftUI slider's storage, or on macOS the expressive slider's state,
+/// C6c row 62).
+public protocol APSKSliderValueCarrier: AnyObject {
+    func apskSetSliderValueProgrammatically(_ value: Double)
+}
+
+extension DoubleStorage: APSKSliderValueCarrier {
+    func apskSetSliderValueProgrammatically(_ value: Double) {
+        setProgrammatically(value)
+    }
+}
+
 extension APSKLabelState: APSKTextCarrier {
     public func apskSetText(_ newText: String) {
         if text != newText { text = newText }

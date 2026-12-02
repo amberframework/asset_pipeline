@@ -624,6 +624,11 @@
       # richer string-bound dispatch is a Phase 5 follow-up.
       # -----------------------------------------------------------------
       def visit(view : UI::TextField)
+        # C6c row 11: floating label field
+        if view.style.floating_label?
+          visit_floating_label_field(view)
+          return
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -864,6 +869,11 @@
       # Visit: Slider -> SwiftUI Slider(value:in:).
       # -----------------------------------------------------------------
       def visit(view : UI::Slider)
+        # C6c row 62: the expressive slider (renderers/appkit/expressive_slider.cr).
+        if view.style.expressive?
+          visit_expressive_slider(view)
+          return
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_slider_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -4667,3 +4677,7 @@
   end
 {% end %}
 require "./appkit/surfaces"
+# C6c row 11: floating label field
+require "./appkit/floating_label_field"
+# C6c row 62: expressive slider
+require "./appkit/expressive_slider"
