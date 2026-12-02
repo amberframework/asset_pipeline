@@ -487,13 +487,15 @@ enum APSKAppKitToggleFactory {
         let isCheckbox = overrides.toggleStyle == "checkbox"
         if isCheckbox {
             // The box and its self-drawing check mark are ours
-            // (AppKitCheckbox.swift); the button is still AppKit's.
+            // (AppKitCheckbox.swift); the button is still AppKit's, sized once
+            // (AppKitCheckboxEntry.swift): asking each checkbox its size measures
+            // it again, about 0.8 ms a checkbox.
             let checkbox = APSKDrawnCheckbox(title: label)
             checkbox.state = isOn ? .on : .off
             checkbox.showState(.jump)
             checkbox.effectStates = state.actionPhase.effectStates
             control = checkbox
-            size = control.intrinsicContentSize
+            size = APSKAppKitCheckboxMetrics.size(of: checkbox, title: label)
         } else if overrides.toggleStyle == "expressive" {
             let toggle = APSKExpressiveSwitch(isOn: isOn)
             toggle.effectStates = state.actionPhase.effectStates

@@ -60,8 +60,9 @@ final class APSKDrawnCheckbox: NSButton {
 
     init(title: String) {
         super.init(frame: .zero)
-        setButtonType(.switch)
-        self.title = title
+        // Built as `checkboxWithTitle:` builds it, without sizing it to fit
+        // (AppKitCheckboxEntry.swift); the size is measured once.
+        APSKAppKitCheckboxMetrics.configure(self, title: title)
         let clearBox = NSImage(size: NSSize(width: Self.boxSide, height: Self.boxSide))
         image = clearBox
         alternateImage = clearBox

@@ -375,6 +375,10 @@ end
     # The text a rendered AppKit stepper shows (specs), or -1 for a SwiftUI
     # stepper.
     fun apsk_appkit_stepper_shown_text(view : Void*, buffer : UInt8*, capacity : Int32) : Int32
+    # `UI::Checkbox`: the toggle view of the checkbox style (AppKitLeaves/AppKitCheckboxEntry.swift).
+    fun apsk_make_appkit_checkbox(label : UInt8*, is_checked : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # `UI::Slider`: an `NSSlider` (AppKitLeaves/AppKitSlider.swift); its state answers `apsk_slider_set_value`.
+    fun apsk_make_appkit_slider(value : Float64, minimum : Float64, maximum : Float64, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     # The connected (style 1) and gliding (style 2) segmented controls
     # (AppKitLeaves/AppKitSegmentedControl.swift). *segments* is a C array
     # of UTF-8 strings; the change fires *action_token* with the new index.
