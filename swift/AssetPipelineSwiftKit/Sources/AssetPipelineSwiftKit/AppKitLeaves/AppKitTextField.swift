@@ -3,29 +3,74 @@
 // bezel, the system font and the system focus ring, as a hand-written AppKit
 // form builds it. Mounting one costs a fraction of a SwiftUI hosting view
 // (C1 first-mount A/B), and it declares its content type through
-// TextContent.swift like every other text input.
+// TextContent.swift like every other text input. While it edits, the
+// window's shared field editor takes the theme caret and selection
+// (TextEntryTheme.swift), and gets its own colors back when editing ends.
 
 #if os(macOS)
 import AppKit
 import Foundation
 
+/// A text field that sets the theme caret and selection on its field
+/// editor itself; `TextEntryFocusWatcher` leaves its editor alone.
+protocol APSKThemesOwnFieldEditor: NSTextField {}
+
+/// The theme colors on a field's editor while it edits: set when the field
+/// takes the focus, once, and put back when editing ends, since a window's
+/// fields share one editor. A field whose caret and selection are the
+/// system's own (no brand, no runtime tint) touches nothing.
+enum APSKAppKitTextFieldTheme {
+    static func fieldDidTakeFocus(_ field: NSTextField) {
+        guard TextEntryTheme.needsFocusProbe(invalid: false),
+              let editor = field.currentEditor() as? NSTextView else { return }
+        TextEntryFocusWatcher.theme(editor, invalid: false)
+    }
+
+    static func fieldWillEndEditing(_ notification: Notification) {
+        guard let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView else { return }
+        TextEntryFocusWatcher.restore(editor)
+    }
+}
+
 /// The plain text field. Each edit reports the new text.
-final class APSKAppKitTextField: NSTextField {
+final class APSKAppKitTextField: NSTextField, APSKThemesOwnFieldEditor {
     var onTextChange: ((String) -> Void)?
 
     override func textDidChange(_ notification: Notification) {
         super.textDidChange(notification)
         onTextChange?(stringValue)
     }
+
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { APSKAppKitTextFieldTheme.fieldDidTakeFocus(self) }
+        return took
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        APSKAppKitTextFieldTheme.fieldWillEndEditing(notification)
+        super.textDidEndEditing(notification)
+    }
 }
 
 /// The secure form, for passwords.
-final class APSKAppKitSecureTextField: NSSecureTextField {
+final class APSKAppKitSecureTextField: NSSecureTextField, APSKThemesOwnFieldEditor {
     var onTextChange: ((String) -> Void)?
 
     override func textDidChange(_ notification: Notification) {
         super.textDidChange(notification)
         onTextChange?(stringValue)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { APSKAppKitTextFieldTheme.fieldDidTakeFocus(self) }
+        return took
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        APSKAppKitTextFieldTheme.fieldWillEndEditing(notification)
+        super.textDidEndEditing(notification)
     }
 }
 

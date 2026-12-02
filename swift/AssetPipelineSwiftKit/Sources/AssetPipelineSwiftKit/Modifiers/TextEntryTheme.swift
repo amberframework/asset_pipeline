@@ -214,6 +214,8 @@ final class TextEntryFocusWatcher {
 
     private func themeFocusedTextView(in window: NSWindow) {
         guard let textView = window.firstResponder as? NSTextView else { return }
+        // An AppKit text field themes its own editor (AppKitTextField.swift).
+        if textView.isFieldEditor, textView.delegate is APSKThemesOwnFieldEditor { return }
         for probe in listOfProbes.allObjects where probe.belongsToThisControl(textView) {
             TextEntryFocusWatcher.theme(textView, invalid: probe.invalid)
             return
