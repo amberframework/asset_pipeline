@@ -52,7 +52,10 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
             ]
             field.attributedStringValue = NSAttributedString(string: text, attributes: attributes)
         } else if field.stringValue != text {
-            field.stringValue = text
+            // A label whose digit roll draws its text takes text that keeps
+            // its size in place: only the roll's layers change.
+            let tookInPlace = (field as? APSKWrappingLabelField)?.takeTextKeepingSize(text) ?? false
+            if !tookInPlace { field.stringValue = text }
         }
         // A digit roll on the label (`UI::Effects::DigitRoll`) rolls the
         // characters that changed; without one this does nothing.
@@ -132,10 +135,74 @@ final class APSKWrappingLabelField: NSTextField {
     /// before the next layout (`updateConstraints`), once however many times
     /// the text changes before then, so setting text does no typesetting.
     private func textDidChange() {
+        if takesTextInPlace { return }
         oneLineCellSize = nil
         textNeedsMeasuring = true
         needsUpdateConstraints = true
         invalidateIntrinsicContentSize()
+    }
+
+    /// Set while text that keeps this label's size goes in: the constraint,
+    /// layout and display requests AppKit makes for a text change are
+    /// dropped, because nothing moves and the label draws nothing (a digit
+    /// roll draws its text).
+    private var takesTextInPlace = false
+    /// Measures new text in this label's cell settings without touching the
+    /// label (made on first use, for labels that carry a digit roll).
+    private lazy var measuringCell: NSCell? = {
+        let copy = cell?.copy() as? NSCell
+        copy?.controlView = nil
+        return copy
+    }()
+
+    /// Takes *text* with no constraint pass, no layout and no drawing when a
+    /// digit roll draws this label (`apskDigitRollOwnsText`) and the text
+    /// has the label's current one-line size and fits its width, as a number
+    /// that changes digit for digit in equal-width digits does. Answers
+    /// false, with the label untouched, otherwise; the caller then sets the
+    /// text the ordinary way.
+    func takeTextKeepingSize(_ text: String) -> Bool {
+        guard apskDigitRollOwnsText, !textNeedsMeasuring, !textChangedSinceLayout, let measuringCell else { return false }
+        let current = measuredOneLine()
+        guard bounds.width >= current.width - 0.5 else { return false }
+        measuringCell.font = font
+        measuringCell.stringValue = text
+        let size = measuringCell.cellSize(forBounds: unbounded)
+        guard abs(size.width - current.width) < 0.25, abs(size.height - current.height) < 0.25 else { return false }
+        takesTextInPlace = true
+        stringValue = text
+        takesTextInPlace = false
+        oneLineCellSize = current
+        oneLineCellKey = (attributedStringValue, font)
+        // Only text wider than the cap has a word minimum of its own, and a
+        // word inside it may have changed.
+        if oneLineWidth > Self.longestWordCap { updateWordMinimum() }
+        return true
+    }
+
+    override func invalidateIntrinsicContentSize() {
+        if takesTextInPlace { return }
+        super.invalidateIntrinsicContentSize()
+    }
+
+    override var needsUpdateConstraints: Bool {
+        get { super.needsUpdateConstraints }
+        set { if !(takesTextInPlace && newValue) { super.needsUpdateConstraints = newValue } }
+    }
+
+    override var needsLayout: Bool {
+        get { super.needsLayout }
+        set { if !(takesTextInPlace && newValue) { super.needsLayout = newValue } }
+    }
+
+    override var needsDisplay: Bool {
+        get { super.needsDisplay }
+        set { if !(takesTextInPlace && newValue) { super.needsDisplay = newValue } }
+    }
+
+    override func setNeedsDisplay(_ invalidRect: NSRect) {
+        if takesTextInPlace { return }
+        super.setNeedsDisplay(invalidRect)
     }
 
     override func updateConstraints() {

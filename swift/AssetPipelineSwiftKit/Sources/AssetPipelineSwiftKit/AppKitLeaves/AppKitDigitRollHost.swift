@@ -5,9 +5,13 @@
 // While the roll is attached the field keeps its text (VoiceOver reads it,
 // layout measures it) but draws it in a clear color; the roll draws the
 // same characters in the field's font and color, in the field's title
-// rectangle. Whoever sets the field's text calls
-// `apskDigitRollTextDidChange()` afterwards (the label's state and the
-// stepper do), and the roll moves the characters that changed.
+// rectangle. The field measures its text with the equal-width digits the
+// roll draws, so its box is the rolled text's box and stays put while a
+// number changes digit for digit; the AppKit label then takes such text
+// with no layout and no drawing (`APSKWrappingLabelField`), and only the
+// roll's layers change. Whoever sets the field's text calls
+// `apskDigitRollTextDidChange()` afterwards (the label's state does), and
+// the roll moves the characters that changed.
 //
 // The roll draws one line. A strikethrough is not drawn while it is
 // attached.
@@ -21,6 +25,10 @@ import Foundation
 final class APSKDigitRollFieldHosting {
     var handlers: [UUID: () -> Void] = [:]
     var savedTextColor: NSColor?
+    /// The field's font before the roll gave its digits equal widths, and
+    /// the equal-width font the roll set (a font the app sets later stays).
+    var savedFont: NSFont?
+    var tabularFont: NSFont?
     var observations: [NSKeyValueObservation] = []
     /// The last style handed to the roll, and what it was built from. The
     /// roll asks for the style on every text change; a label in a list
@@ -139,14 +147,29 @@ extension NSTextField: APSKDigitRollTextHost {
         return APSKDigitRollTextStyle(font: font as CTFont, color: resolved, textRect: rect, alignment: alignment)
     }
 
+    /// Whether an attached roll draws this field's text (the field's own
+    /// text is clear).
+    var apskDigitRollOwnsText: Bool {
+        (objc_getAssociatedObject(self, &digitRollHostingKey) as? APSKDigitRollFieldHosting)?.savedTextColor != nil
+    }
+
     public func digitRollShowsOwnText(_ shows: Bool) {
         let hosting = digitRollHosting
         if shows {
             if let saved = hosting.savedTextColor { textColor = saved }
             hosting.savedTextColor = nil
+            if let saved = hosting.savedFont, let tabular = hosting.tabularFont, font == tabular { font = saved }
+            hosting.savedFont = nil
+            hosting.tabularFont = nil
         } else if hosting.savedTextColor == nil {
             hosting.savedTextColor = textColor ?? .labelColor
             textColor = .clear
+            if let current = font {
+                let tabular = APSKDigitRollLayer.tabularDigits(current as CTFont) as NSFont
+                hosting.savedFont = current
+                hosting.tabularFont = tabular
+                font = tabular
+            }
         }
     }
 

@@ -718,13 +718,15 @@ public final class APSKDigitRollEffect: APSKEffect {
     public func attach(to layer: CALayer) {
         guard let host = layer.delegate as? APSKDigitRollTextHost else { return }
         self.host = host
+        // The host hands its text over first, so the style is built from
+        // the font it measures with while the roll is on.
+        host.digitRollShowsOwnText(false)
         let rollLayer = APSKDigitRollLayer(style: host.digitRollTextStyle())
         rollLayer.spring = spring
         rollLayer.frame = layer.bounds
         layer.addSublayer(rollLayer)
         rollLayer.setText(host.digitRollText)
         self.rollLayer = rollLayer
-        host.digitRollShowsOwnText(false)
         observation = host.digitRollObserveChanges { [weak self, weak layer] in
             guard let self, let layer else { return }
             self.hostDidChange(layer: layer)

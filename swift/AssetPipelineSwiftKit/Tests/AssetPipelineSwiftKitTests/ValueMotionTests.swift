@@ -255,6 +255,57 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertNotEqual(field.textColor, .clear)
     }
 
+    /// A rolled label whose new text keeps its size (a number changing digit
+    /// for digit) takes it with no constraint pass, layout or redraw.
+    func testARolledLabelTakesSameSizeTextWithNoLayoutOrDrawing() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Row 3 · item 28", overrides: LabelOverrides())
+        let label = try XCTUnwrap(field as? APSKWrappingLabelField)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 40), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView?.addSubview(field)
+        field.frame = NSRect(x: 0, y: 0, width: 200, height: 20)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        let tabular = try XCTUnwrap(field.font)
+        XCTAssertEqual(CTFontGetSize(tabular), CTFontGetSize(roll.textStyle.font), accuracy: 0.01)
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let measured = label.textMeasurements
+        state.apskSetText("Row 3 · item 29")
+        XCTAssertEqual(field.stringValue, "Row 3 · item 29", "VoiceOver reads the new text")
+        XCTAssertEqual(roll.text, "Row 3 · item 29")
+        XCTAssertFalse(field.needsLayout)
+        XCTAssertFalse(field.needsUpdateConstraints)
+        XCTAssertFalse(field.needsDisplay)
+        XCTAssertEqual(label.textMeasurements, measured, "the field's own text is not measured again")
+        // Text that grows takes the ordinary path: the label is measured
+        // again and laid out at its new size.
+        state.apskSetText("Row 3 · item 100")
+        XCTAssertTrue(field.needsUpdateConstraints)
+        XCTAssertEqual(roll.text, "Row 3 · item 100")
+        APSKEffectHost.detachAll(from: try XCTUnwrap(field.layer))
+        XCTAssertNotEqual(field.textColor, .clear)
+    }
+
+    /// The field measures with the roll's equal-width digits while the roll
+    /// is on, and gets its own font back after.
+    func testARolledLabelMeasuresWithEqualWidthDigitsUntilTheRollLeaves() throws {
+        let (field, _) = APSKAppKitLabel.make(text: "11", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
+        field.wantsLayer = true
+        let original = try XCTUnwrap(field.font)
+        let layer = try XCTUnwrap(field.layer)
+        APSKEffectHost.attach(APSKDigitRollEffect(direction: .followChange), named: APSKDigitRollEffect.effectName, to: layer)
+        let ones = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 1000, height: 100)).width ?? 0
+        field.stringValue = "88"
+        let eights = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 1000, height: 100)).width ?? 0
+        XCTAssertEqual(ones, eights, accuracy: 0.01, "equal-width digits")
+        APSKEffectHost.detachAll(from: layer)
+        XCTAssertEqual(field.font, original)
+    }
+
     func testTheCheckboxDrawsItsMarkWhenThePersonChecksIt() throws {
         let overrides = ToggleOverrides()
         overrides.toggleStyle = "checkbox"
