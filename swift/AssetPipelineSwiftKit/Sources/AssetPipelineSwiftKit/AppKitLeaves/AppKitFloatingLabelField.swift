@@ -330,8 +330,13 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
                             CATransform3DMakeTranslation(0, -floatedLift, 0))
     }
 
+    /// The size the content was last placed for; layout places it again
+    /// only on a real size change.
+    private var laidOutSize: NSSize?
+
     override func layout() {
         super.layout()
+        guard bounds.size != laidOutSize else { return }
         layoutContent()
     }
 
@@ -343,6 +348,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// Places every layer and subview; the view's frame never animates, and
     /// the label and the underline keep their transforms.
     private func layoutContent() {
+        laidOutSize = bounds.size
         let box = boxFrame
         let inset = Self.horizontalInset
         let lineHeight = ceil(Self.bodyFontSize * 1.25)
@@ -490,33 +496,29 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         CATransaction.commit()
     }
 
-    // MARK: - Preparing the field editor
+    // MARK: - Preparing the first focus
 
     /// The first focus in a window makes AppKit build that window's field
     /// editor (an NSTextView with its text storage, layout manager and text
     /// container), set it up for this text field and lay out its first line.
     /// Done inside a click, that one-time work held the main thread for about
-    /// 90 ms (the tap-latency lane, row 11). So the field prepares the field
-    /// editor itself on the main-queue turn after it enters a window, after
-    /// the mount and outside any input event; the first focus then finds it
-    /// ready. The field that built the editor then runs one editing session
-    /// in it (`prepareFirstEditingSession`), and the process's first caret
-    /// is made (`prepareInsertionIndicator`), each on a turn of its own so
-    /// no turn grows long. The first focus then only starts the layer
-    /// animations.
+    /// 90 ms (the tap-latency lane, row 11). With the editor built, the first
+    /// focus still ran AppKit's editing path and made the caret for the first
+    /// time in the process (17-19 ms passes in the lane against 16). So after
+    /// the field enters a window it queues three preparations, outside any
+    /// input event: the window's field editor (`prepareFieldEditor`), one
+    /// editing session in it (`prepareFirstEditingSession`) and the process's
+    /// first caret (`prepareInsertionIndicator`). `APSKFirstFocusWarmUp`
+    /// runs them for every field in the process, one costly step per
+    /// main-queue turn, so no turn grows long however many fields mount.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window != nil else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.prepareFieldEditor() else {
-                self?.prepareInsertionIndicator()
-                return
-            }
-            DispatchQueue.main.async { [weak self] in
-                self?.prepareFirstEditingSession()
-                DispatchQueue.main.async { [weak self] in self?.prepareInsertionIndicator() }
-            }
-        }
+        APSKFirstFocusWarmUp.enqueue([
+            { [weak self] in self?.prepareFieldEditor() ?? false },
+            { [weak self] in self?.prepareFirstEditingSession() ?? false },
+            { [weak self] in self?.prepareInsertionIndicator() ?? false },
+        ])
     }
 
     /// Whether the window already holds a field editor; one per window
@@ -543,23 +545,34 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         return true
     }
 
+    /// The field editors that have run their first editing session.
+    private static let editorsWithAnEditingSession = NSHashTable<NSTextView>.weakObjects()
+
+    /// Whether the window's field editor for this field has run its first
+    /// editing session.
+    var fieldEditorHasHadAnEditingSession: Bool {
+        guard let editor = window?.fieldEditor(false, for: textField) as? NSTextView else { return false }
+        return Self.editorsWithAnEditingSession.contains(editor)
+    }
+
     /// With the editor built, the first focus still ran AppKit's editing
     /// path for the first time: the cell setting the editor up for a
-    /// control, the clip view that holds the editor, and Objective-C method
-    /// lookups on every class on that path (Time Profiler, m4-mini-01,
-    /// macOS 26.5: `lookUpImpOrForward` and `_NSEditTextCellWithOptions`
-    /// made up about half of the first focus's action). So the field runs
-    /// one editing session in the window's field editor on a hidden
-    /// stand-in with the text field's look: the stand-in's cell selects
+    /// control, the clip view that holds the editor, and the Objective-C
+    /// method lookups on that path (Time Profiler, m4-mini-01, macOS 26.5:
+    /// `lookUpImpOrForward` under `_NSEditTextCellWithOptions` made up
+    /// about half of the first focus's action). So one editing session runs
+    /// in each field editor before its first focus, on a hidden stand-in of
+    /// the text field's class with its look: the stand-in's cell selects
     /// into the editor and ends editing, and the stand-in leaves the view.
     /// The window's first responder never changes, so no focus or
     /// accessibility focus notification is sent, and the field's own text
-    /// field is not touched. Returns whether it ran one.
+    /// field is not touched. It runs once per field editor, and not while
+    /// the editor is in use. Returns whether it ran one.
     @discardableResult
     func prepareFirstEditingSession() -> Bool {
         guard let window, !isFocused, let editor = window.fieldEditor(false, for: textField) as? NSTextView,
-              window.firstResponder !== editor else { return false }
-        let standIn = NSTextField(string: "")
+              !Self.editorsWithAnEditingSession.contains(editor), window.firstResponder !== editor else { return false }
+        let standIn: NSTextField = textField is NSSecureTextField ? NSSecureTextField(string: "") : NSTextField(string: "")
         Self.setUpEditingLook(of: standIn)
         standIn.contentType = textField.contentType
         standIn.frame = textField.frame
@@ -567,6 +580,7 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         addSubview(standIn)
         defer { standIn.removeFromSuperview() }
         guard let cell = standIn.cell else { return false }
+        Self.editorsWithAnEditingSession.add(editor)
         cell.select(withFrame: standIn.bounds, in: standIn, editor: editor, delegate: nil, start: 0, length: 0)
         if let layoutManager = editor.layoutManager, let container = editor.textContainer {
             layoutManager.ensureLayout(for: container)
@@ -575,24 +589,24 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
         return true
     }
 
-    /// Whether this process has made its first text insertion indicator.
-    private(set) static var hasPreparedInsertionIndicator = false
+    /// How many times this process made its warm-up caret: 0, then 1.
+    static var insertionIndicatorWarmUpCount = 0
 
     /// On macOS 14 and later the first focus in a process also makes the
-    /// first `NSTextInsertionIndicator` (the caret view): it loads the
-    /// class, reads the caret's accessibility preference (a non-blinking
-    /// caret) and resolves its system colors. With the field editor ready,
-    /// that was the largest one-time part of the first focus (Time Profiler
-    /// on m4-mini-01, macOS 26.5: about 4 of the 8 to 14 ms the first
-    /// focus took in a window of plain controls). So the field makes one
-    /// caret, hidden and never shown, on a main-queue turn after it enters
-    /// a window, and lets it go; the focus then makes the editor's own caret
-    /// from warm state. Once per process. Returns whether it made one.
+    /// first `NSTextInsertionIndicator` (the caret view): it loads the class
+    /// and reads the caret's accessibility preference (a non-blinking
+    /// caret). With the editing path warm, that was the largest one-time
+    /// part left (Time Profiler, m4-mini-01, macOS 26.5:
+    /// `-[NSTextInsertionIndicator initWithFrame:]` under
+    /// `updateInsertionPointStateAndRestartTimer:`). So the field makes one
+    /// caret, hidden and never drawn, and lets it go; the focus then makes
+    /// the editor's own caret with the class loaded. Once per process.
+    /// Returns whether it made one.
     @discardableResult
     func prepareInsertionIndicator() -> Bool {
         guard #available(macOS 14.0, *) else { return false }
-        guard !Self.hasPreparedInsertionIndicator, !isFocused, window != nil else { return false }
-        Self.hasPreparedInsertionIndicator = true
+        guard Self.insertionIndicatorWarmUpCount == 0, !isFocused, window != nil else { return false }
+        Self.insertionIndicatorWarmUpCount += 1
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 2, height: 20))
         holder.isHidden = true
         addSubview(holder)
@@ -666,6 +680,42 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     // MARK: - Accessibility
 
     override func isAccessibilityElement() -> Bool { false }
+}
+
+/// Runs the floating label fields' first-focus preparations (see
+/// `APSKFloatingLabelField.viewDidMoveToWindow`) for the whole process, in
+/// the order they were queued, one costly step per main-queue turn: a step
+/// returns whether it did work, and a step that did nothing (the editor
+/// already exists, the caret was already made) lets the next one run in
+/// the same turn. Main thread only.
+enum APSKFirstFocusWarmUp {
+    private static var listOfPendingSteps: [() -> Bool] = []
+    private static var isTurnScheduled = false
+    /// How many turns have run a step that did work (for tests).
+    private(set) static var workingTurnCount = 0
+
+    static func enqueue(_ steps: [() -> Bool]) {
+        listOfPendingSteps += steps
+        scheduleTurn()
+    }
+
+    private static func scheduleTurn() {
+        guard !isTurnScheduled, !listOfPendingSteps.isEmpty else { return }
+        isTurnScheduled = true
+        DispatchQueue.main.async { runTurn() }
+    }
+
+    private static func runTurn() {
+        isTurnScheduled = false
+        while !listOfPendingSteps.isEmpty {
+            let step = listOfPendingSteps.removeFirst()
+            if step() {
+                workingTurnCount += 1
+                break
+            }
+        }
+        scheduleTurn()
+    }
 }
 
 // MARK: - C entry points
