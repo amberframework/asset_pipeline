@@ -241,6 +241,30 @@ row runs recorded on m4-mini-01 since #48 (2026-11-29 to 12-01), 31 had one
 pause and one had four. `stalls.json` lists every long pass with its
 `tick_gap_ms` and `process_pause`.
 
+A tap whose press lands in a pause waits it out, so its pressed look comes
+late with no app work to blame (at #76, tap 77 of `effect_00_state_probe`:
+dispatched after 2.75 ms, pressed look 87 ms after the click, inside an 86.7
+ms pause; every other tap under 7 ms). The analysis keeps such a tap apart.
+Its press window runs from the click post to the pressed look (past mouse-up
+for a switch), or to the mouse-up's dispatch when no pressed look showed.
+When the window overlaps a process pause and what is left of it after the
+pause fits in 16 ms (any overlap, when no pressed look showed), the tap is
+marked `in_process_pause` in `taps.json` and left out of
+`pressed_within_16ms_percent`, `pressed_p95_ms`,
+`pressed_from_dispatch_p95_ms` and the input-queue gates; a press slower
+than the pause explains stays in and fails them. `pressed_missing_taps`
+still counts every tap. In the same way the action window, from the mouse-up
+post to the action start, marks `action_in_process_pause` and leaves the tap
+out of `action_start_p95_ms` and `action_start_from_dispatch_p95_ms`, as
+does a mouse-up posted before a paused press showed whose action starts
+within 32 ms of the pressed look (it waits behind that press's pass).
+`taps_in_process_pause` counts the taps either mark caught, gated at 1 per
+row as the pauses are, and `press_taps` the taps the press share divides by
+(the one-event re-run uses it too). Of the 3580 row runs kept on m4-mini-01
+(surveyed 2026-12-01), 21 had one such tap and one had three (`press` at
+aea0dc06). The effect rows' frame gate leaves pause passes out of its
+stretches too (`effect_frame_cost.rb`).
+
 The busy look is found by the button label's ink: the pixels whose luma stands
 more than 48 from the button's median (its bezel). At rest and while pressed
 the label gives about 380 such pixels on the reference mini; the spinner that
@@ -327,7 +351,8 @@ Three kinds of gate, in `thresholds.yml`:
   `pressed_p95_ms <= 16` (over the presses that showed),
   `action_start_p95_ms <= 16` (mouse-up posted to the Crystal action),
   `pressed_missing_taps <= 0`, `stall_count <= 0`, `stall_p95_ms <= 16`,
-  `process_pause_count <= 1` and `collection_pause_p95_ms <= 16`.
+  `process_pause_count <= 1`, `taps_in_process_pause <= 1` and
+  `collection_pause_p95_ms <= 16`.
 - **Regression gates.** `pressed_from_dispatch_p95_ms` and
   `action_start_from_dispatch_p95_ms`: the same two times measured from
   AppKit's dispatch instead of the click post, so they carry no idle wait and

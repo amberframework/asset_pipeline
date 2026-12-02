@@ -60,6 +60,22 @@
 #                                      row runs on m4-mini-01 since #48
 #                                      (2026-11-29 to 12-01), 31 had one and
 #                                      one had four, so at most 1 per row
+#   taps_in_process_pause              taps that waited out a process pause:
+#                                      the press window (click post to the
+#                                      pressed look, past mouse-up for a
+#                                      switch, or to the mouse-up's
+#                                      dispatch when none showed) or the
+#                                      action window (mouse-up post to the
+#                                      action) overlaps one, and what is left
+#                                      after it fits in 16 ms (any overlap
+#                                      when no pressed look showed; a mouse-up
+#                                      posted before a paused press showed,
+#                                      its action within 32 ms of the pressed
+#                                      look, is caught too). The pressed and
+#                                      input-queue gates, or the action-start
+#                                      gates, leave them out
+#                                      (pressed_missing_taps still counts every
+#                                      tap); at most 1 per row, as for the pauses
 #   collection_pause_p95_ms            p95 garbage-collection pause; Boehm stops
 #                                      the world, so this is a main-thread pause
 #   unsettled_cycles                   rows with `settle: true` (probe_flag:
@@ -195,6 +211,7 @@ tolerance:
   stall_count: { relative: 0.15, absolute: 2 }
   stall_p95_ms: { relative: 0.25, absolute: 8.0 }
   process_pause_count: { relative: 0.0, absolute: 1 }
+  taps_in_process_pause: { relative: 0.0, absolute: 1 }
   collection_pause_p95_ms: { relative: 0.25, absolute: 5.0 }
   busy_missing_taps: { relative: 0.25, absolute: 1 }
   # Percent of taps; 10 points is one tap in a 10-tap row.
@@ -233,6 +250,7 @@ gates:
   stall_count: { at_most: 0 }
   stall_p95_ms: { at_most: 16.0 }
   process_pause_count: { at_most: 1 }
+  taps_in_process_pause: { at_most: 1 }
   collection_pause_p95_ms: { at_most: 16.0 }
   busy_within_120ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap, quick] }
   busy_missing_taps: { at_most: 0, rows: [slow, slow_failure, double_tap, quick] }

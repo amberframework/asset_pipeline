@@ -41,7 +41,7 @@ class RunTapLatencyLane
   # Gates that count events, so one event is one more than the limit.
   # effect_frames_over_refresh counts the same long passes stall_count does,
   # by the measured refresh interval (effect_frame_cost.rb).
-  LIST_OF_COUNT_GATES = %w[stall_count process_pause_count effect_frames_over_refresh].freeze
+  LIST_OF_COUNT_GATES = %w[stall_count process_pause_count taps_in_process_pause effect_frames_over_refresh].freeze
 
   # Effect rows (BUILD_PLAN 2.5): how many taps each kind of motion runs on
   # the press screen, every 300 ms. Static effects only prove no regression;
@@ -79,6 +79,7 @@ class RunTapLatencyLane
     "input_queue_mean_ms" => "click wait before AppKit dispatches it, mean (ms, vs baseline)",
     "stall_count" => "main-thread stalls over 16 ms",
     "process_pause_count" => "process pauses over 16 ms (main thread and display link both stopped)",
+    "taps_in_process_pause" => "taps whose press fell in a process pause (left out of the press gates)",
     "stall_p95_ms" => "main-thread stall length, p95 (ms)",
     "collection_pause_p95_ms" => "collection pause, p95 (ms)",
     "busy_within_120ms_percent" => "busy look committed within 120 ms of touch-up (% of taps)",
@@ -321,7 +322,8 @@ end
     allowed = result[:ceiling] || result[:limit]
     return false if allowed.nil? || result[:measured].nil?
     if gate.end_with?("_percent")
-      taps = summary["taps"].to_i
+      # The press share leaves out taps that waited out a process pause.
+      taps = (gate.start_with?("pressed_") ? summary.fetch("press_taps", summary["taps"]) : summary["taps"]).to_i
       return false if taps < 2
       (result[:measured] + 100.0 / taps).round(1) >= allowed
     elsif gate.end_with?("_missing_taps") || LIST_OF_COUNT_GATES.include?(gate)
@@ -514,11 +516,16 @@ end
       stall_text = stall.empty? ? "0" : "#{summary["stall_count"]}; #{triple(stall)}"
       pauses = summary.fetch("process_pause_count", 0)
       stall_text += " (+#{pauses} process pause#{pauses == 1 ? "" : "s"}: #{summary["process_pause_ms"].join(", ")} ms)" if pauses > 0
+      paused_taps = summary.fetch("taps_in_process_pause", 0)
+      stall_text += " (#{paused_taps} tap#{paused_taps == 1 ? "" : "s"} in a pause)" if paused_taps > 0
+      press_taps = summary.fetch("press_taps", taps)
+      in_pause = taps - press_taps
+      press_note = in_pause > 0 ? " (+#{in_pause} in a pause)" : ""
       pause = summary["gc_pause_ms"]
       gc_text = pause.empty? ? "0" : "#{summary["gc_collections"]}; #{triple(pause)}"
       cells = [
         "#{name}: #{row["description"]} (#{taps})", triple(summary["input_queue_ms"]), triple(summary["press_pixels_from_post_ms"]),
-        "#{summary["pressed_within_16ms_taps"]} of #{taps}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{taps}",
+        "#{summary["pressed_within_16ms_taps"]} of #{press_taps}#{press_note}", "#{summary["pressed_on_glass_within_16ms_taps"]} of #{press_taps}#{press_note}",
         summary["pressed_missing_taps"], triple(summary["press_pixels_from_dispatch_ms"]), triple(summary["action_start_after_up_ms"]),
         format_value(summary["action_start_from_dispatch_p95_ms"]) + " (p95)", triple(summary["first_change_after_up_ms"]),
         triple(summary["final_view_after_up_ms"]), stall_text, gc_text, format_value(summary["refresh_interval_ms"]), format_value(summary["dropped_frames"]),
