@@ -278,7 +278,7 @@ public final class APSKRowLineView: NSView {
         childrenNeedPlacement = true
         needsLayout = true
         // The list (APRowListView) measures the row again and places it in
-        // its layout pass.
+        // the row's layout pass.
         let fitChanged = Selector(("apRowFitChanged:"))
         if let list = superview, list.responds(to: fitChanged) { list.perform(fitChanged, with: self) }
     }
@@ -414,6 +414,11 @@ public final class APSKRowLineView: NSView {
 
     public override func layout() {
         super.layout()
+        // The list (APRowListView) measures the row lines a patch changed,
+        // this one among them, and places the rows before the children are
+        // placed at the row's new size.
+        let measureWaiting = Selector(("measureWaitingRowLines"))
+        if let list = superview, list.responds(to: measureWaiting) { list.perform(measureWaiting) }
         guard childrenNeedPlacement || bounds.size != placedSize else { return }
         childrenNeedPlacement = false
         placedSize = bounds.size

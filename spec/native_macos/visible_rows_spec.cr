@@ -624,13 +624,16 @@ require "../../src/ui"
       VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
       row_before = VisibleRowsSpec.frame(row.handle.ptr!)
 
-      # "tap 0" -> "tap 10": every changed label is a digit wider.
+      # "tap 0" -> "tap 10": every changed label is a digit wider. The
+      # patch only records the texts; the rows wait for the layout pass.
       mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 10))
-      VisibleRowsSpec.drain_main_queue
 
       VisibleRowsSpec.frame(row.handle.ptr!).should eq(row_before)
-      VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should_not eq(0)
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should_not eq(0)
+      # The list, the scroll view's document view, is not marked.
+      VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
 
+      VisibleRowsSpec.drain_main_queue
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       VisibleRowsSpec.label_text(row.children[0]).should eq("Row 0 tap 10")
       row_after = VisibleRowsSpec.frame(row.handle.ptr!)

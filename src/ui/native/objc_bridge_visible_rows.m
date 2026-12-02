@@ -425,9 +425,13 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [self measureRowLineInLayout:row];
 }
 
+// Queues *row* for the layout pass. The row asks for layout itself, and its
+// layout measures every waiting row line first (APSKRowLineView.layout()):
+// the list, the scroll view's document view, is not marked, so a patch lays
+// out only the rows it changed.
 - (void)measureRowLineInLayout:(NSView *)row {
     if ([_rowLinesToMeasure indexOfObjectIdenticalTo:row] == NSNotFound) [_rowLinesToMeasure addObject:row];
-    self.needsLayout = YES;
+    row.needsLayout = YES;
 }
 
 // Measures the row lines waiting for it (each places its children again),
@@ -444,8 +448,8 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [self placeRows];
 }
 
-// The layout pass measures the row lines a patch changed; the row lines
-// lay out after it, in the same pass.
+// A layout pass of the list (a size change) also measures the row lines
+// waiting for it.
 - (void)layout {
     [super layout];
     [self measureWaitingRowLines];
