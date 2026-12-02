@@ -153,6 +153,15 @@ extension NSTextField: APSKDigitRollTextHost {
         (objc_getAssociatedObject(self, &digitRollHostingKey) as? APSKDigitRollFieldHosting)?.savedTextColor != nil
     }
 
+    /// Whether the roll draws this field's text and the field measures it in
+    /// the roll's equal-width digits (`digitRollShowsOwnText(false)` put that
+    /// font in), so text that changes digit for digit keeps its width.
+    var apskDigitRollMeasuresEqualWidthDigits: Bool {
+        guard let hosting = objc_getAssociatedObject(self, &digitRollHostingKey) as? APSKDigitRollFieldHosting,
+              hosting.savedTextColor != nil, let tabular = hosting.tabularFont else { return false }
+        return font == tabular
+    }
+
     public func digitRollShowsOwnText(_ shows: Bool) {
         let hosting = digitRollHosting
         if shows {

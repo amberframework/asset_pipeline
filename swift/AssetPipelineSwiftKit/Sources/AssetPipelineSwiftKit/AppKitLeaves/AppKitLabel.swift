@@ -113,6 +113,9 @@ final class APSKWrappingLabelField: NSTextField {
     /// was measured for, so text arriving any other way is measured afresh.
     private var oneLineCellSize: NSSize?
     private var oneLineCellKey: (text: NSAttributedString, font: NSFont?)?
+    /// The text a digit roll last took in place, whose one-line size is
+    /// `oneLineCellSize` (the size of the text before it, unchanged).
+    private var inPlaceText: String?
     /// The text needs measuring before the next layout.
     private var textNeedsMeasuring = false
 
@@ -120,6 +123,11 @@ final class APSKWrappingLabelField: NSTextField {
     private(set) var textMeasurements = 0
 
     private func measuredOneLine() -> NSSize {
+        // Text a digit roll took in place has the size measured before it
+        // (`takeTextKeepingSize`): no attributed string is built to check.
+        if let oneLineCellSize, let inPlaceText, let key = oneLineCellKey, key.font == font, inPlaceText == stringValue {
+            return oneLineCellSize
+        }
         let text = attributedStringValue
         if let oneLineCellSize, let key = oneLineCellKey, key.font == font, key.text.isEqual(to: text) {
             return oneLineCellSize
@@ -137,6 +145,7 @@ final class APSKWrappingLabelField: NSTextField {
     private func textDidChange() {
         if takesTextInPlace { return }
         oneLineCellSize = nil
+        inPlaceText = nil
         textNeedsMeasuring = true
         needsUpdateConstraints = true
         invalidateIntrinsicContentSize()
@@ -162,21 +171,47 @@ final class APSKWrappingLabelField: NSTextField {
     /// false, with the label untouched, otherwise; the caller then sets the
     /// text the ordinary way.
     func takeTextKeepingSize(_ text: String) -> Bool {
-        guard apskDigitRollOwnsText, !textNeedsMeasuring, !textChangedSinceLayout, let measuringCell else { return false }
+        guard apskDigitRollOwnsText, !textNeedsMeasuring, !textChangedSinceLayout else { return false }
         let current = measuredOneLine()
         guard bounds.width >= current.width - 0.5 else { return false }
-        measuringCell.font = font
-        measuringCell.stringValue = text
-        let size = measuringCell.cellSize(forBounds: unbounded)
-        guard abs(size.width - current.width) < 0.25, abs(size.height - current.height) < 0.25 else { return false }
+        // Digits swapped for digits in the roll's equal-width digits keep
+        // the text's width by construction, so only other changes are
+        // typeset to check (the lane's row 9: typesetting was a third of
+        // a rolled label's patch).
+        if !(apskDigitRollMeasuresEqualWidthDigits && Self.changesOnlyDigits(from: stringValue, to: text)) {
+            guard let measuringCell else { return false }
+            inPlaceMeasurements += 1
+            measuringCell.font = font
+            measuringCell.stringValue = text
+            let size = measuringCell.cellSize(forBounds: unbounded)
+            guard abs(size.width - current.width) < 0.25, abs(size.height - current.height) < 0.25 else { return false }
+        }
         takesTextInPlace = true
         stringValue = text
         takesTextInPlace = false
         oneLineCellSize = current
-        oneLineCellKey = (attributedStringValue, font)
+        inPlaceText = text
         // Only text wider than the cap has a word minimum of its own, and a
         // word inside it may have changed.
         if oneLineWidth > Self.longestWordCap { updateWordMinimum() }
+        return true
+    }
+
+    /// How many times new text was typeset to check that it keeps the
+    /// label's size (specs).
+    private(set) var inPlaceMeasurements = 0
+
+    /// Whether *new* differs from *old* only by ASCII digits swapped for
+    /// ASCII digits, position for position. A differing byte that is an
+    /// ASCII digit is never part of a multibyte character, so every other
+    /// character is unchanged.
+    static func changesOnlyDigits(from old: String, to new: String) -> Bool {
+        let oldBytes = old.utf8
+        let newBytes = new.utf8
+        guard oldBytes.count == newBytes.count else { return false }
+        for (oldByte, newByte) in zip(oldBytes, newBytes) where oldByte != newByte {
+            guard (0x30...0x39).contains(oldByte), (0x30...0x39).contains(newByte) else { return false }
+        }
         return true
     }
 

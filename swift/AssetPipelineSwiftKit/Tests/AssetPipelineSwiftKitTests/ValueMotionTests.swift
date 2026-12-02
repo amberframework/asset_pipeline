@@ -280,6 +280,17 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertFalse(field.needsUpdateConstraints)
         XCTAssertFalse(field.needsDisplay)
         XCTAssertEqual(label.textMeasurements, measured, "the field's own text is not measured again")
+        XCTAssertEqual(label.inPlaceMeasurements, 0, "digits swapped for equal-width digits are not typeset to check")
+        state.apskSetText("Row 4 · item 30")
+        XCTAssertEqual(roll.text, "Row 4 · item 30")
+        XCTAssertFalse(field.needsUpdateConstraints)
+        XCTAssertEqual(label.textMeasurements, measured, "a second digit change is not measured either")
+        XCTAssertEqual(label.inPlaceMeasurements, 0)
+        // A same-length change that is not digit for digit is typeset once
+        // to check its size.
+        state.apskSetText("Row 4 · item 3a")
+        XCTAssertEqual(roll.text, "Row 4 · item 3a")
+        XCTAssertEqual(label.inPlaceMeasurements, 1)
         // Text that grows takes the ordinary path: the label is measured
         // again and laid out at its new size.
         state.apskSetText("Row 3 · item 100")
@@ -287,6 +298,15 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(roll.text, "Row 3 · item 100")
         APSKEffectHost.detachAll(from: try XCTUnwrap(field.layer))
         XCTAssertNotEqual(field.textColor, .clear)
+    }
+
+    func testOnlyADigitForDigitChangeSkipsTheSizeCheck() {
+        XCTAssertTrue(APSKWrappingLabelField.changesOnlyDigits(from: "Row 3 · item 29", to: "Row 4 · item 30"))
+        XCTAssertTrue(APSKWrappingLabelField.changesOnlyDigits(from: "$45", to: "$45"))
+        XCTAssertFalse(APSKWrappingLabelField.changesOnlyDigits(from: "item 29", to: "item 2a"), "a letter is typeset")
+        XCTAssertFalse(APSKWrappingLabelField.changesOnlyDigits(from: "9", to: "10"), "a new digit widens the text")
+        XCTAssertFalse(APSKWrappingLabelField.changesOnlyDigits(from: "1,045", to: "1.045"), "punctuation is typeset")
+        XCTAssertFalse(APSKWrappingLabelField.changesOnlyDigits(from: "é1", to: "e11"))
     }
 
     /// The field measures with the roll's equal-width digits while the roll
