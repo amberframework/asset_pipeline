@@ -43,9 +43,10 @@ public final class APSKDrawnLabel: NSView {
     /// How many times this label typeset a text (specs).
     private(set) var typesetCount = 0
 
-    /// The one-line width the label had when its row last placed it. A new
-    /// text of the same width keeps every frame in the row, so the row and
-    /// the list measure and place nothing (PATTERN.md R2, R6).
+    /// The one-line width the label had when its row last placed it (nil:
+    /// never placed). A new text that fits the placed slot on one line
+    /// keeps every frame in the row, so the row and the list measure and
+    /// place nothing (PATTERN.md R2, R6).
     var placedOneLineWidth: CGFloat?
 
     /// AppKit's label insets: text starts 2 pt in from each side, as in an
@@ -77,7 +78,7 @@ public final class APSKDrawnLabel: NSView {
     /// text is typeset in the list's next layout pass, as an `NSTextField`
     /// defers its size to the layout pass, so a patch that changes many
     /// labels only records their texts; there the row is measured again
-    /// only when the new text's one-line width differs from the placed one
+    /// only when the new text no longer fits the label's slot on one line
     /// (`APSKRowLineView.apRowSizeMayHaveChanged`). In a row as wide
     /// as the list, a text that keeps the label's size in its slot (the same
     /// one-line width, or a fixed slot it still fits at the same height) is
@@ -318,8 +319,8 @@ public final class APSKRowLineView: NSView {
 
     /// *label*'s text changed. On screen, in a list, only the list hears of
     /// it: its next layout pass asks `apRowSizeMayHaveChanged`, and a text
-    /// of the same one-line width is only drawn again (the row lays out
-    /// nothing). Hidden (a spare) or outside a list, the row is measured as
+    /// that fits the label's slot on one line is only drawn again (the row
+    /// lays out nothing). Hidden (a spare) or outside a list, the row is measured as
     /// for any other child change.
     func labelTextChanged(_ label: APSKDrawnLabel) {
         let fitChanged = Selector(("apRowFitChanged:"))
@@ -332,8 +333,8 @@ public final class APSKRowLineView: NSView {
     }
 
     /// Whether the row's size or its children's frames may have changed
-    /// since it was placed: a child changed, or a label's new text has
-    /// another one-line width, or wraps (its height may change). The list
+    /// since it was placed: a child changed, or a label's new text no
+    /// longer fits its slot on one line, or the label had wrapped. The list
     /// calls it in its layout pass, where the new texts are typeset (once:
     /// drawing uses the same line). Clears what it checked.
     @objc public func apRowSizeMayHaveChanged() -> Bool {
@@ -346,9 +347,13 @@ public final class APSKRowLineView: NSView {
             return true
         }
         for label in labels {
-            guard label.superview === self, !label.isHidden, let placed = label.placedOneLineWidth else { return true }
-            let width = label.oneLineWidth
-            if abs(width - placed) > 0.5 || width > label.frame.width + 0.5 { return true }
+            guard label.superview === self, !label.isHidden, label.placedOneLineWidth != nil else { return true }
+            // The label's slot only grows while the row is mounted: a text
+            // that fits it on one line (narrower ones included: system
+            // digits are proportional, so a count changes the width by a
+            // point or two every tap) keeps every frame in the row. A wider
+            // text, or a label that wrapped before, measures the row.
+            if label.oneLineWidth > label.frame.width + 0.5 || abs(label.frame.height - label.lineHeight) > 0.5 { return true }
         }
         return false
     }

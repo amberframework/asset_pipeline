@@ -54,10 +54,10 @@ final class RowLineTextChangeTests: XCTestCase {
     }
 
     /// Two texts that typeset to the same one-line width in the label's
-    /// font (SF's digits are tabular), checked rather than assumed.
+    /// font (the same glyphs in another order), checked rather than assumed.
     private func sameWidthTexts() throws -> (String, String) {
         let first = "Row 3 · item 21"
-        let second = "Row 3 · item 24"
+        let second = "Row 3 · item 12"
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let widths = [first, second].map { ($0 as NSString).size(withAttributes: [.font: font]).width }
         guard abs(widths[0] - widths[1]) < 0.01 else {
@@ -114,6 +114,19 @@ final class RowLineTextChangeTests: XCTestCase {
         row.placeChildren()
         label.setText(second)
         XCTAssertTrue(row.apRowSizeMayHaveChanged())
+    }
+
+    func testNarrowerTextKeepsTheSlotAndOnlyRedraws() {
+        mountRow(text: "Row 3 · item 21")
+        let labelFrame = label.frame
+        let controlFrame = control.frame
+        label.setText("Row 3 · item 1")
+        XCTAssertLessThan(label.oneLineWidth, labelFrame.width)
+        XCTAssertFalse(row.needsLayout)
+        XCTAssertFalse(row.apRowSizeMayHaveChanged(), "a text that fits its slot keeps the row's frames")
+        row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(label.frame, labelFrame)
+        XCTAssertEqual(control.frame, controlFrame)
     }
 
     func testWiderTextMeasuresTheRowAgain() {

@@ -448,7 +448,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     for (NSView *row in rows) {
         NSView *slot = [_slotByRow objectForKey:row];
         if (!slot) continue;
-        // A row whose labels only took new text of the same width keeps its
+        // A row whose labels only took new text that fits their slots keeps its
         // size and its children's frames: the labels draw again, nothing is
         // measured or placed (PATTERN.md R2, R6).
         if ([row respondsToSelector:@selector(apRowSizeMayHaveChanged)] && ![row apRowSizeMayHaveChanged]) continue;
