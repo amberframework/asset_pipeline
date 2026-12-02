@@ -178,7 +178,9 @@ module TapLatencyProbe
       if @used_in_lists && !(@scenario.press? || @scenario.patch?)
         raise ArgumentError.new("#{row_name}: the 120-row screen exists for the press and patch scenarios only")
       end
-      if @target.added_view? && !(@scenario.press? || @scenario.patch?)
+      # A reverting view (`add_reverting_view`, C6c row 62) is the revert
+      # scenario's tapped control, so it is the one added view on :revert.
+      if @target.added_view? && @reverting_view_builder.nil? && !(@scenario.press? || @scenario.patch?)
         raise ArgumentError.new("#{row_name}: an added view runs on the press or patch scenario only")
       end
     end
