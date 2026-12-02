@@ -111,7 +111,7 @@ final class RowLineTextChangeTests: XCTestCase {
         mountRow(text: first)
         // The list measured the row outside a layout pass (placement
         // pending), then a patch set text: nothing placed to compare with.
-        row.apRowPlaceChildren()
+        row.placeChildren()
         label.setText(second)
         XCTAssertTrue(row.apRowSizeMayHaveChanged())
     }
@@ -124,7 +124,7 @@ final class RowLineTextChangeTests: XCTestCase {
         // The list measures and places it: the label takes its new width.
         let width = row.apRowNaturalWidth()
         row.frame.size = NSSize(width: width, height: row.apRowHeight(forWidth: width))
-        row.apRowPlaceChildren()
+        row.placeChildren()
         row.layoutSubtreeIfNeeded()
         XCTAssertEqual(label.frame.width, label.oneLineWidth, accuracy: 0.5)
         XCTAssertEqual(control.frame.minX, label.frame.maxX + 8, accuracy: 0.5)
