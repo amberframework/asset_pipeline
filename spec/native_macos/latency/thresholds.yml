@@ -455,9 +455,10 @@ rows:
 #
 # A held gate fails only when it is worse than both its own limit (or, for
 # a regression gate, its base row's band) and the held value, so a held
-# value inside the limit (m4-mini-02's press gates) leaves the gate as it
-# was; such a run reports NOW PASSES for the gate, which stays listed for
-# the mini that needs it.
+# value inside the limit (m4-mini-02's press gates and click waits) leaves
+# the gate as it was. A run there reports NOW PASSES for the two press gates
+# (known failures), which stay listed for the mini that needs them, and PASS
+# for the two regression gates.
 effect_rows:
   effect_00_visible_rows_scroll:
     known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
