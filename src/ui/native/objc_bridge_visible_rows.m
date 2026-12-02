@@ -73,6 +73,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (CGFloat)apRowHeightForWidth:(CGFloat)width;
 - (CGFloat)apRowNaturalWidth;
 - (void)apRowPlaceChildren;
+- (BOOL)apRowSizeMayHaveChanged;
 @end
 
 @interface APRowListView : NSView {
@@ -440,7 +441,12 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     [_rowLinesToMeasure removeAllObjects];
     for (NSView *row in rows) {
         NSView *slot = [_slotByRow objectForKey:row];
-        if (slot) [self measureRow:row inSlot:slot laidOutFirst:NO];
+        if (!slot) continue;
+        // A row whose labels only took new text of the same width keeps its
+        // size and its children's frames: the labels draw again, nothing is
+        // measured or placed (PATTERN.md R2, R6).
+        if ([row respondsToSelector:@selector(apRowSizeMayHaveChanged)] && ![row apRowSizeMayHaveChanged]) continue;
+        [self measureRow:row inSlot:slot laidOutFirst:NO];
     }
     [self placeRows];
 }

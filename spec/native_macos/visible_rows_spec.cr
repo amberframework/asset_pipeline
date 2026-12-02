@@ -607,8 +607,12 @@ require "../../src/ui"
       # "tap 0" -> "tap 8": the same width in the system font's tabular digits.
       mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 8))
       VisibleRowsSpec.drain_main_queue
-      # The list measures the row in its layout pass: the frames stay.
+      # Only the label changes: the row is not asked to lay out, and the
+      # list's layout pass finds the same width and measures nothing.
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
+      VisibleRowsSpec::Bridge.objc_send(label.handle.ptr!, VisibleRowsSpec.sel("needsDisplay")).address.should_not eq(0)
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
 
       VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
       VisibleRowsSpec.label_text(label).should eq("Row 0 tap 8")

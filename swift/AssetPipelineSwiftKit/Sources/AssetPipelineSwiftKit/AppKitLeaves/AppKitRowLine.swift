@@ -42,6 +42,11 @@ public final class APSKDrawnLabel: NSView {
     /// How many times this label typeset a text (specs).
     private(set) var typesetCount = 0
 
+    /// The one-line width the label had when its row last placed it. A new
+    /// text of the same width keeps every frame in the row, so the row and
+    /// the list measure and place nothing (PATTERN.md R2, R6).
+    var placedOneLineWidth: CGFloat?
+
     /// AppKit's label insets: text starts 2 pt in from each side, as in an
     /// `NSTextField` label, so the text sits where it did.
     static let sideInset: CGFloat = 2
@@ -68,9 +73,11 @@ public final class APSKDrawnLabel: NSView {
     }
 
     /// Sets new text. In a row at its children's own width (no spacer) the
-    /// text is typeset and the row measured in the list's next layout pass,
-    /// as an `NSTextField` defers its size to the layout pass, so a patch
-    /// that changes many labels only records their texts. In a row as wide
+    /// text is typeset in the list's next layout pass, as an `NSTextField`
+    /// defers its size to the layout pass, so a patch that changes many
+    /// labels only records their texts; there the row is measured again
+    /// only when the new text's one-line width differs from the placed one
+    /// (`APSKRowLineView.apRowSizeMayHaveChanged`). In a row as wide
     /// as the list, a text that keeps the label's size in its slot (the same
     /// one-line width, or a fixed slot it still fits at the same height) is
     /// only drawn again; one that changes it asks the row to place its
@@ -80,7 +87,7 @@ public final class APSKDrawnLabel: NSView {
         let row = superview as? APSKRowLineView
         if let row, !row.spansList {
             replaceText(with: newText)
-            row.childFitChanged()
+            row.labelTextChanged(self)
             return
         }
         let width = bounds.width
@@ -109,6 +116,8 @@ public final class APSKDrawnLabel: NSView {
         cachedOneLineWidth = nil
         cachedHeight = nil
         needsDisplay = true
+        // VoiceOver reads the new value, as it does for an NSTextField label.
+        NSAccessibility.post(element: self, notification: .valueChanged)
     }
 
     private var attributes: [NSAttributedString.Key: Any] {
@@ -238,6 +247,12 @@ public final class APSKRowLineView: NSView {
     /// The size the children were last placed for.
     private var placedSize = NSSize(width: -1, height: -1)
     private var childrenNeedPlacement = true
+    /// A child's size may have changed (`childFitChanged`): the list
+    /// measures the row again.
+    private var needsMeasuring = false
+    /// Labels whose text changed since the list last asked; their fit is
+    /// checked in the list's layout pass (`apRowSizeMayHaveChanged`).
+    private var labelsWithNewText: [APSKDrawnLabel] = []
 
     init(spacing: CGFloat, verticalAlignment: Int, padding: NSEdgeInsets) {
         self.spacing = spacing
@@ -275,12 +290,48 @@ public final class APSKRowLineView: NSView {
     /// the next layout, and the list measures this row again in its next
     /// layout pass.
     @objc public func childFitChanged() {
+        needsMeasuring = true
         childrenNeedPlacement = true
         needsLayout = true
         // The list (APRowListView) measures the row again and places it in
         // its layout pass.
         let fitChanged = Selector(("apRowFitChanged:"))
         if let list = superview, list.responds(to: fitChanged) { list.perform(fitChanged, with: self) }
+    }
+
+    /// *label*'s text changed. On screen, in a list, only the list hears of
+    /// it: its next layout pass asks `apRowSizeMayHaveChanged`, and a text
+    /// of the same one-line width is only drawn again (the row lays out
+    /// nothing). Hidden (a spare) or outside a list, the row is measured as
+    /// for any other child change.
+    func labelTextChanged(_ label: APSKDrawnLabel) {
+        let fitChanged = Selector(("apRowFitChanged:"))
+        guard !isHidden, let list = superview, list.responds(to: fitChanged) else {
+            childFitChanged()
+            return
+        }
+        if !labelsWithNewText.contains(where: { $0 === label }) { labelsWithNewText.append(label) }
+        list.perform(fitChanged, with: self)
+    }
+
+    /// Whether the row's size or its children's frames may have changed
+    /// since it was placed: a child changed, or a label's new text has
+    /// another one-line width, or wraps (its height may change). The list
+    /// calls it in its layout pass, where the new texts are typeset (once:
+    /// drawing uses the same line). Clears what it checked.
+    @objc public func apRowSizeMayHaveChanged() -> Bool {
+        let labels = labelsWithNewText
+        labelsWithNewText.removeAll()
+        if needsMeasuring {
+            needsMeasuring = false
+            return true
+        }
+        for label in labels {
+            guard label.superview === self, !label.isHidden, let placed = label.placedOneLineWidth else { return true }
+            let width = label.oneLineWidth
+            if abs(width - placed) > 0.5 || width > label.frame.width + 0.5 { return true }
+        }
+        return false
     }
 
     private var shownChildren: [NSView] {
@@ -305,6 +356,9 @@ public final class APSKRowLineView: NSView {
     @objc(apRowPlaceChildren) public func placeChildren() {
         childrenNeedPlacement = true
         needsLayout = true
+        // The list has just measured the row (or will place it now).
+        needsMeasuring = false
+        labelsWithNewText.removeAll()
     }
 
     /// The width the row asks for: its children at their own widths, or
@@ -419,8 +473,9 @@ public final class APSKRowLineView: NSView {
         placedSize = bounds.size
         let children = shownChildren
         let placement = frames(forWidth: bounds.width)
-        for (index, child) in children.enumerated() where child.frame != placement.frames[index] {
-            child.frame = placement.frames[index]
+        for (index, child) in children.enumerated() {
+            if child.frame != placement.frames[index] { child.frame = placement.frames[index] }
+            if let label = child as? APSKDrawnLabel { label.placedOneLineWidth = label.oneLineWidth }
         }
     }
 

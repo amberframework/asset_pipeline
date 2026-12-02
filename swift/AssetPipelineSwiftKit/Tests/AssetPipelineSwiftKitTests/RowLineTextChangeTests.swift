@@ -1,0 +1,166 @@
+// RowLineTextChangeTests — a drawn label's new text in a list row line
+// (AppKitRowLine.swift): a text of the same one-line width only redraws the
+// label; the row and the list measure and place nothing (native-baseline
+// PATTERN.md R1, R2, R6). A text of another width, or a row that is hidden,
+// is measured as before. VoiceOver reads the new text, and the label's sizes
+// follow its text size.
+
+#if os(macOS)
+import AppKit
+import XCTest
+@testable import AssetPipelineSwiftKit
+
+/// Stands in for the visible-rows list (APRowListView in the bridge): it
+/// records which rows asked to be measured.
+private final class RecordingListView: NSView {
+    var rowsAskingForMeasure: [NSView] = []
+
+    override var isFlipped: Bool { true }
+
+    @objc(apRowFitChanged:) func apRowFitChanged(_ row: NSView) {
+        rowsAskingForMeasure.append(row)
+    }
+}
+
+final class RowLineTextChangeTests: XCTestCase {
+    private var list: RecordingListView!
+    private var row: APSKRowLineView!
+    private var label: APSKDrawnLabel!
+    private var control: NSView!
+
+    /// A list with one row line: a drawn label and a fixed 60 x 22 control,
+    /// laid out at the row's own width.
+    private func mountRow(text: String, fontSize: NSNumber? = nil) {
+        let overrides = LabelOverrides()
+        overrides.fontSize = fontSize
+        list = RecordingListView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        row = APSKRowLineView(spacing: 8, verticalAlignment: 1, padding: NSEdgeInsetsZero)
+        label = APSKAppKitLabel.makeDrawn(overrides: overrides)
+        label.setText(text)
+        control = NSView(frame: .zero)
+        control.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        control.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        row.addSubview(label)
+        row.addSubview(control)
+        list.addSubview(row)
+        let width = row.apRowNaturalWidth()
+        row.frame = NSRect(x: 0, y: 0, width: width, height: row.apRowHeight(forWidth: width))
+        row.layoutSubtreeIfNeeded()
+        // What mounting asked for is done: the list measured and placed it.
+        XCTAssertTrue(row.apRowSizeMayHaveChanged())
+        list.rowsAskingForMeasure.removeAll()
+        row.needsLayout = false
+        label.needsDisplay = false
+    }
+
+    /// Two texts that typeset to the same one-line width in the label's
+    /// font (SF's digits are tabular), checked rather than assumed.
+    private func sameWidthTexts() throws -> (String, String) {
+        let first = "Row 3 · item 21"
+        let second = "Row 3 · item 24"
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widths = [first, second].map { ($0 as NSString).size(withAttributes: [.font: font]).width }
+        guard abs(widths[0] - widths[1]) < 0.01 else {
+            throw XCTSkip("the system font's digits are not tabular here (\(widths))")
+        }
+        return (first, second)
+    }
+
+    func testSameWidthTextOnlyRedrawsTheLabel() throws {
+        let (first, second) = try sameWidthTexts()
+        mountRow(text: first)
+        let labelFrame = label.frame
+        let controlFrame = control.frame
+        let rowFrame = row.frame
+
+        label.setText(second)
+
+        // The text is recorded and drawn again; nothing asks for layout.
+        XCTAssertEqual(label.stringValue, second)
+        XCTAssertTrue(label.needsDisplay)
+        XCTAssertFalse(row.needsLayout, "a same-width text must not lay the row out")
+        // The list hears of it once, and in its layout pass finds that the
+        // row keeps its size, so it measures nothing.
+        XCTAssertEqual(list.rowsAskingForMeasure.count, 1)
+        XCTAssertFalse(row.apRowSizeMayHaveChanged())
+        row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(label.frame, labelFrame)
+        XCTAssertEqual(control.frame, controlFrame)
+        XCTAssertEqual(row.frame, rowFrame)
+    }
+
+    func testTextIsTypesetOnceForTheCheckAndTheDraw() throws {
+        let (first, second) = try sameWidthTexts()
+        mountRow(text: first)
+        let before = label.typesetCount
+        label.setText(second)
+        // Setting text typesets nothing (the patch stays short).
+        XCTAssertEqual(label.typesetCount, before)
+        XCTAssertFalse(row.apRowSizeMayHaveChanged())
+        XCTAssertEqual(label.typesetCount, before + 1)
+        // Drawing reuses the line the check typeset.
+        let image = NSImage(size: label.bounds.size)
+        image.lockFocusFlipped(true)
+        label.draw(label.bounds)
+        image.unlockFocus()
+        XCTAssertEqual(label.typesetCount, before + 1)
+    }
+
+    func testWiderTextMeasuresTheRowAgain() {
+        mountRow(text: "Row 3")
+        label.setText("Row 3 · a much longer text than before")
+        XCTAssertEqual(list.rowsAskingForMeasure.count, 1)
+        XCTAssertTrue(row.apRowSizeMayHaveChanged(), "a wider text changes the row's size")
+        // The list measures and places it: the label takes its new width.
+        let width = row.apRowNaturalWidth()
+        row.frame.size = NSSize(width: width, height: row.apRowHeight(forWidth: width))
+        row.apRowPlaceChildren()
+        row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(label.frame.width, label.oneLineWidth, accuracy: 0.5)
+        XCTAssertEqual(control.frame.minX, label.frame.maxX + 8, accuracy: 0.5)
+    }
+
+    func testAnotherChildChangeStillMeasuresTheRow() throws {
+        let (first, second) = try sameWidthTexts()
+        mountRow(text: first)
+        row.childFitChanged()
+        label.setText(second)
+        XCTAssertTrue(row.apRowSizeMayHaveChanged())
+        // Asked once: the next check has nothing new.
+        XCTAssertFalse(row.apRowSizeMayHaveChanged())
+    }
+
+    func testHiddenRowIsMeasuredAsForAnyChange() throws {
+        let (first, second) = try sameWidthTexts()
+        mountRow(text: first)
+        row.isHidden = true
+        label.setText(second)
+        // A hidden spare row asks for layout, so the list measures it when
+        // it is shown again (measureIfAskedRow).
+        XCTAssertTrue(row.needsLayout)
+        XCTAssertTrue(row.apRowSizeMayHaveChanged())
+    }
+
+    func testVoiceOverReadsTheNewText() throws {
+        let (first, second) = try sameWidthTexts()
+        mountRow(text: first)
+        XCTAssertTrue(label.isAccessibilityElement())
+        XCTAssertEqual(label.accessibilityRole(), .staticText)
+        XCTAssertEqual(label.accessibilityValue() as? String, first)
+        label.setText(second)
+        XCTAssertEqual(label.accessibilityValue() as? String, second)
+    }
+
+    func testSizesFollowTheTextSize() {
+        mountRow(text: "Row 3 · item 21")
+        let regularWidth = label.oneLineWidth
+        let regularHeight = row.frame.height
+        let regularLine = label.lineHeight
+        mountRow(text: "Row 3 · item 21", fontSize: 22)
+        XCTAssertGreaterThan(label.lineHeight, regularLine)
+        XCTAssertGreaterThan(label.oneLineWidth, regularWidth)
+        XCTAssertGreaterThan(row.frame.height, regularHeight)
+        XCTAssertEqual(label.frame.height, label.lineHeight)
+    }
+}
+#endif
