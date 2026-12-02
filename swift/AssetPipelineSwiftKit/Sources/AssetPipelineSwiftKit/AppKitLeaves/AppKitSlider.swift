@@ -18,7 +18,8 @@
 // when the steps divide the range, as SwiftUI's stepped slider does; the
 // arrow keys and VoiceOver's increment move one step.
 //
-// The slider covers a tint (`tint_color`, drawn as the track fill), the
+// The slider covers a tint (the track fill: the view's `tint_color`, else
+// the brand accent, as `ControlAccent` orders them), the
 // width overrides, hidden, opacity and the accessibility identifier and
 // label. Any other override (a background, corner radius, padding,
 // border, shadow or height) keeps the SwiftUI facade.
@@ -180,9 +181,10 @@ enum APSKAppKitSliderFactory {
         let slider = APSKAppKitSlider(value: value, minimum: minimum, maximum: maximum,
                                       step: step > 0 ? step : 0, width: width)
         slider.actionToken = actionToken
-        // The filled part of the track takes the view's tint_color, as the
-        // SwiftUI slider's did.
-        if let tint = overrides.foregroundColor { slider.trackFillColor = tint }
+        // The filled part of the track takes the control accent, as the
+        // SwiftUI slider's `.apskControlAccent` did: the view's tint_color,
+        // else the brand accent, else none (the system accent).
+        if let accent = ControlAccent.color(explicit: overrides.foregroundColor) { slider.trackFillColor = accent }
         if let name = overrides.apskAccessibilityLabel { slider.setAccessibilityLabel(name) }
         if let identifier = overrides.accessibilityIdentifier { slider.setAccessibilityIdentifier(identifier) }
         if let opacity = overrides.opacity { slider.alphaValue = CGFloat(opacity.doubleValue) }
