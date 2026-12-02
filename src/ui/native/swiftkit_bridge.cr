@@ -366,6 +366,10 @@ end
     fun apsk_make_appkit_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
     fun apsk_make_appkit_button(label : UInt8*, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     fun apsk_make_appkit_toggle(label : UInt8*, is_on : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # `UI::Checkbox`: the toggle view of the checkbox style (AppKitLeaves/AppKitCheckboxEntry.swift).
+    fun apsk_make_appkit_checkbox(label : UInt8*, is_checked : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # `UI::Slider`: an `NSSlider` (AppKitLeaves/AppKitSlider.swift); its state answers `apsk_slider_set_value`.
+    fun apsk_make_appkit_slider(value : Float64, minimum : Float64, maximum : Float64, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
     # The connected (style 1) and gliding (style 2) segmented controls
     # (AppKitLeaves/AppKitSegmentedControl.swift). *segments* is a C array
     # of UTF-8 strings; the change fires *action_token* with the new index.

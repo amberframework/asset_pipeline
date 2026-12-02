@@ -824,7 +824,7 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Checkbox -> NSButton (checkbox style)
+      # Visit: Checkbox -> NSButton (checkbox style), plain AppKit
       # -----------------------------------------------------------------
       def visit(view : UI::Checkbox)
         overrides_ptr = LibSwiftKitBridge.apsk_checkbox_overrides_new
@@ -839,10 +839,16 @@
           end
         end
 
-        ptr = LibSwiftKitBridge.apsk_make_checkbox(
+        # A plain AppKit checkbox, the toggle view of the checkbox style
+        # (AppKitLeaves/AppKitCheckboxEntry.swift); an override it cannot
+        # draw keeps the SwiftUI facade, which writes no state.
+        state_slot = Pointer(Void).null.as(Void*)
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_checkbox(
           view.label.to_unsafe, view.is_checked ? 1 : 0, overrides_ptr, action_token,
+          pointerof(state_slot),
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Checkbox]")
+        handle = ObjC.owned(ptr, label: "NSView[Checkbox]")
+        handle.state_handle = state_slot unless state_slot.null?
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
         push_native(native)
@@ -882,7 +888,7 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Slider -> SwiftUI Slider(value:in:).
+      # Visit: Slider -> NSSlider, plain AppKit.
       # -----------------------------------------------------------------
       def visit(view : UI::Slider)
         # C6c row 62: the expressive slider (renderers/appkit/expressive_slider.cr).
@@ -904,11 +910,14 @@
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
-        ptr = LibSwiftKitBridge.apsk_make_slider_reactive(
+        # A plain AppKit NSSlider (AppKitLeaves/AppKitSlider.swift); an
+        # override it cannot draw keeps the SwiftUI facade. Either state
+        # answers `apsk_slider_set_value`.
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_slider(
           view.value, view.minimum, view.maximum, overrides_ptr,
           action_token, state_box,
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Slider]")
+        handle = ObjC.owned(ptr, label: "NSView[Slider]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
