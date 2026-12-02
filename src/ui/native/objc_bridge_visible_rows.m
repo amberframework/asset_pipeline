@@ -555,12 +555,16 @@ void ap_row_list_order_rows(void *list_view) {
     [(APRowListView *)list_view orderRows];
 }
 
-// Notes the shown rows a patch changed, to be measured in the list's next
-// layout pass (row lines) or in idle time (`ap_row_list_measure_waiting_rows`),
-// then places the rows.
+// Measures the row lines the patch changed, once each, at the end of the
+// patch (arithmetic over cached sizes, plus each new text typeset once), and
+// places the rows; any other changed row waits for idle time
+// (`ap_row_list_measure_waiting_rows`). Measuring in the layout pass instead
+// made the frame after a patch heavy enough that macOS 27 delivered the next
+// clicks on the following frame (tap-latency input_queue_mean, m4-mini-02).
 void ap_row_list_note_patched_rows(void *list_view) {
     APRowListView *list = (APRowListView *)list_view;
     [list noteRowsAskingForLayout];
+    [list measureWaitingRowLines];
     [list placeRows];
 }
 
