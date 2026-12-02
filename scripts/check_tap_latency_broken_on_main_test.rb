@@ -543,4 +543,20 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_empty tracked
     assert_includes verdict, "#{ROW} pardoned in 4 of its last 4 runs"
   end
+  def test_a_row_broken_on_main_with_one_readable_and_one_unreadable_pardon_line_still_fails
+    open_on_main
+    state, verdict, tracked = judge(84, [pardon_line(ROW, 99.0), unreadable_pardon_line(ROW).sub(GATE, "stall_count")])
+    assert_equal "failure", state
+    assert_empty tracked
+    assert_includes verdict, "worse than on main: #{ROW} (unreadable line: pardoned: #{ROW} / stall_count: 99.0 once)"
+  end
+
+  def test_a_row_broken_on_main_with_an_unreadable_gate_crossed_line_still_fails
+    open_on_main
+    unreadable = "gate crossed: #{ROW} / stall_count: 7 over the gate of 0\n"
+    state, verdict, tracked = judge(84, [pardon_line(ROW, 99.0), unreadable], verdict: "tap-latency lane: FAIL (1 of 10 gates crossed)", state: "failure")
+    assert_equal "failure", state
+    assert_empty tracked
+    assert verdict.start_with?("tap-latency lane: FAIL (1 of 10 gates crossed)"), verdict
+  end
 end

@@ -1648,6 +1648,10 @@ class CheckTapLatencyForOpenBranches
       elsif (match = line.match(/\Are-run of (\S+) crossed (\S+) \((.*)\), which held in the first run/))
         next unless match[1] == row
         list << { gate: match[2], values: [number_or_nil(match[3])], higher_is_better: higher_is_better?(match[2], lane_rules) }
+      elsif (match = line.match(/\A(?:pardoned: |gate crossed: |re-run of )(\S+) /)) && match[1] == row
+        # A line about this row that none of the shapes above reads cannot be
+        # shown no worse: it counts as a crossing with no value.
+        list << { gate: "(unreadable line: #{line.chomp[0, 80]})", values: [nil], higher_is_better: false }
       end
     end
     list
