@@ -64,7 +64,7 @@ module UI
     # object's lifetime tracks the platform view's. Nil when the handle
     # was built through the legacy non-reactive path or wraps a view that
     # does not participate in the reactive surface (every widget today
-    # except Label / Button / Toggle / Slider).
+    # except Label / Button / Toggle / Checkbox / Slider).
     property state_handle : Pointer(Void)? = nil
 
     def initialize(@ptr : Void*, @strategy : ReleaseStrategy, @label : String? = nil)
