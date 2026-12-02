@@ -300,6 +300,15 @@ work, at the end of every main-thread pass, for one second:
   pass that moves it again marks a step; the last step is the slide
   settling. A knob that never moves is a missing revert, whatever else
   changed on the switch.
+- the read's timing: the 450 ms read runs on a strict main-queue timer
+  with 1 ms leeway, so the host cannot coalesce it onto the work end, and
+  the watch starts from the first work end after this tap's mouse-up, so a
+  late read still watches its own tap. A read that runs after the work has
+  ended writes a late-read mark (kind 41, the delay in microseconds); the
+  tap records it as `revert_late_read_ms` and the summary counts
+  `revert_late_read_taps`. Its place may already be the outcome's, so a
+  missing revert on such a tap is a measurement fault to look at, not a
+  verdict on the app. Recorded, not gated.
 
 Times run to the display refresh after the marking pass, as the other
 on-glass columns do. AppKit's switch slides with SwiftUI's animation on the
