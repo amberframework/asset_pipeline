@@ -289,9 +289,19 @@ final class RowLineTextChangeTests: XCTestCase {
             row.addSubview(label)
             return (row, label)
         }
+        let deadline = Date().addingTimeInterval(3)
+        // No worker from an earlier test is still draining; the workers are
+        // held while the patch runs, so the cap is reached every time.
+        while APSKLineTypesetter.activeDrainerCount > 0 && Date() < deadline { usleep(1_000) }
+        APSKLineTypesetter.queue.suspend()
+        var isSuspended = true
+        defer { if isSuspended { APSKLineTypesetter.queue.resume() } }
         for (index, entry) in rows.enumerated() { entry.1.setText("Row \(index) · item \(index * 7 + 1)") }
         XCTAssertTrue(rows.allSatisfy { $0.1.hasALineInProgress })
-        let deadline = Date().addingTimeInterval(3)
+        XCTAssertEqual(APSKLineTypesetter.activeDrainerCount, APSKLineTypesetter.maximumDrainerCount,
+                       "a big patch starts only maximumDrainerCount workers")
+        APSKLineTypesetter.queue.resume()
+        isSuspended = false
         while rows.contains(where: { $0.1.finishedLineInProgress == nil }) && Date() < deadline { usleep(1_000) }
         XCTAssertTrue(rows.allSatisfy { $0.1.finishedLineInProgress != nil }, "every queued line was typeset")
         while APSKLineTypesetter.activeDrainerCount > 0 && Date() < deadline { usleep(1_000) }
