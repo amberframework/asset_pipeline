@@ -473,6 +473,9 @@ effect_rows:
   effect_00_visible_rows_scroll_120:
     known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
     known_failure_tolerance:
+      # Seth's pick 2026-12-03 12:14Z (option A): the held effect_added_p95_ms
+      # (8.6 ms on m4-mini-02) fails on any rise. m4-mini-01 holds 10.0 ms and measures 8.8-8.9.
+      effect_added_p95_ms: { relative: 0.0, absolute: 0.0 }
       pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
       pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
       input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
