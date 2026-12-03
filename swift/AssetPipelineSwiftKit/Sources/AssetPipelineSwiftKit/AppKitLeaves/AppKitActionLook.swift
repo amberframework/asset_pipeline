@@ -39,7 +39,8 @@ final class APSKAppKitErrorLine: NSView {
         icon.imageScaling = .scaleNone
         message.font = font
         message.textColor = .systemRed
-        // One line, so the line never outgrows the room a control keeps.
+        // One line (the setter below turns line breaks into spaces), so the
+        // line never outgrows the room a control keeps.
         message.maximumNumberOfLines = 1
         message.lineBreakMode = .byTruncatingTail
         message.setAccessibilityRole(.staticText)
@@ -52,7 +53,7 @@ final class APSKAppKitErrorLine: NSView {
 
     var text: String {
         get { message.stringValue }
-        set { message.stringValue = newValue }
+        set { message.stringValue = newValue.components(separatedBy: .newlines).joined(separator: " ") }
     }
 
     override var isFlipped: Bool { true }
