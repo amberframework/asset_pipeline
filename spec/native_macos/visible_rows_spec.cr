@@ -663,7 +663,7 @@ require "../../src/ui"
       # The patch only records the texts.
       LibRowLineSpecCounts.apsk_row_line_typeset_request_count.should eq(before)
 
-      # One request for every changed row, in the layout pass.
+      # One request covers every changed row, in the layout pass.
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       LibRowLineSpecCounts.apsk_row_line_typeset_request_count.should eq(before + 1)
       VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[0].children[0]).should eq("Row 0 tap 8")

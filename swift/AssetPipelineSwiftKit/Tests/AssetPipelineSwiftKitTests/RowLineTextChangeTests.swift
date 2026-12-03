@@ -278,6 +278,26 @@ final class RowLineTextChangeTests: XCTestCase {
         XCTAssertFalse(alone.hasALineInProgress, "a label outside a row typesets when asked")
     }
 
+    /// More row labels than there are drainers: every label's background
+    /// line finishes, and the drainers stop once the list is empty.
+    func testEveryRowLabelOfABigPatchGetsItsBackgroundLine() {
+        let labelCount = APSKLineTypesetter.maximumDrainerCount * 6 + 1
+        let rows = (0..<labelCount).map { index -> (APSKRowLineView, APSKDrawnLabel) in
+            let row = APSKRowLineView(spacing: 8, verticalAlignment: 1, padding: NSEdgeInsetsZero)
+            let label = APSKAppKitLabel.makeDrawn(overrides: LabelOverrides())
+            label.setText("Row \(index) · item 0")
+            row.addSubview(label)
+            return (row, label)
+        }
+        for (index, entry) in rows.enumerated() { entry.1.setText("Row \(index) · item \(index * 7 + 1)") }
+        XCTAssertTrue(rows.allSatisfy { $0.1.hasALineInProgress })
+        let deadline = Date().addingTimeInterval(3)
+        while rows.contains(where: { $0.1.finishedLineInProgress == nil }) && Date() < deadline { usleep(1_000) }
+        XCTAssertTrue(rows.allSatisfy { $0.1.finishedLineInProgress != nil }, "every queued line was typeset")
+        while APSKLineTypesetter.activeDrainerCount > 0 && Date() < deadline { usleep(1_000) }
+        XCTAssertEqual(APSKLineTypesetter.activeDrainerCount, 0)
+    }
+
     func testSizesFollowTheTextSize() {
         mountRow(text: "Row 3 · item 21")
         let regularWidth = label.oneLineWidth

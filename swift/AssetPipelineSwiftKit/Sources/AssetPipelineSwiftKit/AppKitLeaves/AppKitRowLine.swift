@@ -325,9 +325,10 @@ enum APSKLineTypesetter {
     private static var pending: [APSKLineInProgress] = []
     private static var drainerCount = 0
 
-    /// At most this many workers drain the waiting lines. A patch that sets
-    /// 25 labels starts 4 workers, not 25: each dispatch that wakes a worker
-    /// cost the main thread about 10 us (m4-mini-01 sample).
+    /// At most this many workers drain the waiting lines at once, so a
+    /// patch that sets 25 labels dispatches a handful of workers instead of
+    /// one per label (each dispatch that wakes a worker cost the main thread
+    /// about 10 us, m4-mini-01 sample).
     static let maximumDrainerCount = 4
 
     /// Queues *inProgress* to be typeset on a background worker, starting a
@@ -339,6 +340,13 @@ enum APSKLineTypesetter {
         if startsADrainer { drainerCount += 1 }
         pendingLock.unlock()
         if startsADrainer { queue.async { drainPending() } }
+    }
+
+    /// How many workers are draining now (specs).
+    static var activeDrainerCount: Int {
+        pendingLock.lock()
+        defer { pendingLock.unlock() }
+        return drainerCount
     }
 
     /// Typesets waiting lines until none is left, then stops.
