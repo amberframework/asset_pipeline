@@ -395,6 +395,11 @@ module UI
           visit_expressive_toggle(view)
           return
         end
+        if view.style == UI::ToggleStyle::Checkbox
+          push_container(drawn_checkbox(view, view.label, view.is_on, view.disabled, view.tint_color))
+          return
+        end
+
         # Render as a label with a checkbox input styled as a switch
         el = Components::Elements::Div.new
         el.add_style("display: flex; align-items: center; gap: 8px")
@@ -435,28 +440,60 @@ module UI
       end
 
       def visit(view : UI::Checkbox)
-        el = Components::Elements::Div.new
-        el.add_style("display: flex; align-items: center; gap: 8px")
+        push_container(drawn_checkbox(view, view.label, view.is_checked, false))
+      end
 
+      # The checkbox whose check mark draws itself (survey row 51): a label
+      # around the real checkbox input, the SVG mark over it, and the label
+      # text, so a click on the text checks the box. `ap-controls.css` draws
+      # the box and the mark from the `data-ap-checkbox` attributes; the label
+      # carries the 44-point touch target.
+      private def drawn_checkbox(view : UI::View, label_text : String, is_checked : Bool, is_disabled : Bool,
+                                 tint : UI::Color? = nil) : Components::Elements::Label
+        el = Components::Elements::Label.new
+        el.set_attribute("data-ap-checkbox", "")
+        enforce_touch_target(el)
+
+        box = Components::Elements::Span.new
+        box.set_attribute("data-ap-checkbox-box", "")
+        if tint
+          # The tint fills the checked box in place of the brand color, and
+          # a darker mix of it is the pressed shade.
+          color = "rgba(#{to_rgb_int(tint.r)}, #{to_rgb_int(tint.g)}, #{to_rgb_int(tint.b)}, #{tint.a})"
+          box.add_style("--ap-color-brand-primary: #{color}; --ap-color-brand-primary-active: color-mix(in srgb, #{color} 85%, black)")
+        end
         input = Components::Elements::Input.new
         input.set_attribute("type", "checkbox")
-        if view.is_checked
-          input.set_attribute("checked", "checked")
-        end
+        input.set_attribute("data-ap-control", "checkbox")
+        input.set_attribute("checked", "checked") if is_checked
+        input.set_attribute("disabled", "disabled") if is_disabled
+        box.add_child(input)
+        mark = Components::Elements::Svg.new
+        mark.set_attribute("viewBox", "0 0 24 24")
+        mark.set_attribute("aria-hidden", "true")
+        mark.set_attribute("focusable", "false")
+        mark.add_raw_html(CHECK_MARK_PATH)
+        box.add_child(mark)
+        el.add_child(box)
 
-        enforce_touch_target(input)
+        unless label_text.empty?
+          label_el = Components::Elements::Span.new
+          label_el << label_text
+          el.add_child(label_el)
+        end
 
         apply_common_styles(el, view)
+        el
+      end
 
-        @element_stack.push(el)
-        push_element(input)
-        unless view.label.empty?
-          label_el = Components::Elements::Span.new
-          label_el << view.label
-          push_element(label_el)
-        end
-        @element_stack.pop
+      # The check mark on the 24-unit icon grid, drawn by stroke-dashoffset
+      # over its normalized length of 1. `data-ap-icon-draw` makes the stroke
+      # an owner of a reduced-motion form in the base layer, so under Reduce
+      # Motion its 100 ms cross-fade (ap-controls.css) runs in full.
+      CHECK_MARK_PATH = %(<path data-ap-icon-draw="" pathLength="1" d="M6 12.5l4 4L18 8"/>)
 
+      # Adds *el* to the element being built, or makes it the root.
+      private def push_container(el : Components::Elements::HTMLElement) : Nil
         if parent = @element_stack.last?
           parent.as(Components::Elements::ContainerElement).add_child(el)
         else
@@ -907,7 +944,15 @@ module UI
 
       def visit(view : UI::Stepper)
         el = Components::Elements::Div.new
-        el.add_style("display: flex; align-items: center; gap: 8px")
+        el.set_attribute("data-ap-stepper", "")
+        el.set_attribute("data-ap-control", "stepper")
+        el.set_attribute("role", "group")
+        el.set_attribute("aria-label", view.label) unless view.label.empty?
+        el.set_attribute("data-ap-min", view.minimum.to_s)
+        el.set_attribute("data-ap-max", view.maximum.to_s)
+        el.set_attribute("data-ap-step-size", view.step_value.to_s)
+        el.set_attribute("data-ap-value", view.value.to_s)
+        el.set_attribute("data-ap-wraps", "") if view.wraps
 
         unless view.label.empty?
           label_el = Components::Elements::Span.new
@@ -915,31 +960,34 @@ module UI
           el.add_child(label_el)
         end
 
-        minus_btn = Components::Elements::Button.new(type: "button")
-        minus_btn << "-"
-        minus_btn.add_style("width: 32px; height: 32px; border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); cursor: pointer")
-        enforce_touch_target(minus_btn)
-        el.add_child(minus_btn)
-
-        value_el = Components::Elements::Span.new
-        value_el << view.value.to_s
-        # The numeric value display is not a touch target; it just needs a
-        # readable width that scales with the surrounding viewport.
-        value_el.add_style("min-width: #{fluid_px(40, 12, 56)}; text-align: center")
-        el.add_child(value_el)
-
-        plus_btn = Components::Elements::Button.new(type: "button")
-        plus_btn << "+"
-        plus_btn.add_style("width: 32px; height: 32px; border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); cursor: pointer")
-        enforce_touch_target(plus_btn)
-        el.add_child(plus_btn)
+        body = Components::Elements::Span.new
+        body.set_attribute("data-ap-stepper-body", "")
+        body.add_child(stepper_button(-1, view.decrement_label, "−", view.value <= view.minimum && !view.wraps))
+        value_el = Components::Elements::Output.new
+        value_el.set_attribute("data-ap-stepper-value", "")
+        value_el.set_attribute("aria-live", "polite")
+        # The value rolls like a lock wheel (`UI::Effects::DigitRoll`), the
+        # way the pressed button points unless `roll_direction` holds it.
+        roll = UI::Effects::DigitRoll.new(view.roll_direction)
+        value_el.set_attribute("data-ap-effect", roll.web_attributes.effect_name)
+        roll.web_attributes.list_of_custom_properties.each { |custom_property| value_el.add_style(custom_property.to_css) }
+        value_el << view.formatted_value
+        body.add_child(value_el)
+        body.add_child(stepper_button(1, view.increment_label, "+", view.value >= view.maximum && !view.wraps))
+        el.add_child(body)
 
         apply_common_styles(el, view)
-        if parent = @element_stack.last?
-          parent.as(Components::Elements::ContainerElement).add_child(el)
-        else
-          @root = el
-        end
+        push_container(el)
+      end
+
+      private def stepper_button(direction : Int32, accessible_name : String, glyph : String, is_disabled : Bool) : Components::Elements::Button
+        button = Components::Elements::Button.new(type: "button")
+        button.set_attribute("data-ap-step", direction.to_s)
+        button.set_attribute("aria-label", accessible_name)
+        button.set_attribute("disabled", "disabled") if is_disabled
+        button << glyph
+        enforce_touch_target(button)
+        button
       end
 
       def visit(view : UI::SegmentedControl)

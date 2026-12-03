@@ -13,8 +13,8 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | File | What it is |
 |---|---|
 | `tap_latency_probe.cr` | The probe's start: requires `tap_latency_probe_app.cr` and `effect_rows.cr`, then runs. |
-| `effect_row_registry.cr` | The effect rows (BUILD_PLAN 2.5): `TapLatencyProbe::EffectRows.add_effect` and `add_view`, one line per effect; see "Effect rows" below. |
-| `effect_rows.cr` | The effect rows asset_pipeline registers (today the lane's own state probe, `effect_00_state_probe`). |
+| `effect_row_registry.cr` | The effect rows (BUILD_PLAN 2.5): `TapLatencyProbe::EffectRows.add_effect`, `add_style` and `add_view`, one line per effect; see "Effect rows" below. |
+| `effect_rows.cr` | The effect rows asset_pipeline registers: the lane's own state probe (`effect_00_state_probe`), the digit roll (`effect_09_digit_roll`), the drawn check mark (`effect_51_drawn_check_mark`) and the stepper roll (`effect_78_stepper_roll`). |
 | `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per refresh interval against the row each one is built on, and the stretches of work longer than one refresh interval. |
 | `frame_gate.rb` | The dropped-frame rule shared by `effect_frame_cost.rb` and `tap_latency_analysis.rb`: the measured refresh interval and the stretches of main-thread work; see "The dropped-frame rule" below. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
@@ -363,6 +363,24 @@ work, at the end of every main-thread pass, for one second:
   missing revert on such a tap is a measurement fault to look at, not a
   verdict on the app. Recorded, not gated.
 
+A toggle with the checkbox style (`APSKDrawnCheckbox`, the drawn check
+mark's row `effect_51_drawn_check_mark`) has no knob. The probe clicks the
+center of its box and reads:
+
+- the error mark: the same count of red pixels, over the checkbox, whose
+  border turns red;
+- the mark's ink: the check mark's shape layer as the screen shows it (its
+  presentation copy, since the undraw is a Core Animation animation that a
+  render of the model layer skips), drawn alone, counted in pixels; a read
+  before the undraw's first frame (whose presentation copy still carries
+  the model's end value) is skipped. Reading the presentation copy every
+  pass keeps the main run loop turning each frame while the mark moves, so
+  every frame is read. Its ink
+  is read once, 450 ms after mouse-up (the 240 ms draw-in has ended). The
+  first pass whose ink has dropped by more than 1 pixel marks the revert
+  starting, and each later pass that drops it again marks a step; the last
+  step is the undraw settling over `duration-slow`.
+
 Times run to the display refresh after the marking pass, as the other
 on-glass columns do. AppKit's switch slides with SwiftUI's animation on the
 main thread, so the run loop turns every frame while the knob moves and
@@ -496,7 +514,15 @@ needed:
 
 ```crystal
 # effect_rows.cr: an effect on a control, every row's and the tapped one
-TapLatencyProbe::EffectRows.add_effect 51, "drawn_check", on: :toggle, motion: :state, scenario: :revert { UI::Effects::StrokeDraw.new }
+TapLatencyProbe::EffectRows.add_effect 9, "digit_roll", on: :label, motion: :state, scenario: :patch, lists: true { UI::Effects::DigitRoll.new }
+# a control style, not a UI::Effect: the drawn check mark of the checkbox style
+TapLatencyProbe::EffectRows.add_style 51, "drawn_check_mark", on: :toggle, motion: :state, scenario: :revert do |view|
+  view.style = UI::ToggleStyle::Checkbox if view.is_a?(UI::Toggle)
+end
+# a view of its own, added to every row; on :patch every tap patches it
+TapLatencyProbe::EffectRows.add_view 78, "stepper_roll", motion: :state, scenario: :patch do
+  UI::Stepper.new(0.0, 99.0, (TapLatencyProbe.tap_count % 100).to_f)
+end
 # an effect that is a view of its own, added to every row
 TapLatencyProbe::EffectRows.add_view 18, "skeleton", motion: :loop, lists: true { UI::Skeleton.new(shape: :line, width: 80.0, height: 10.0) }
 # a drawn control: added to every row and tapped itself, first and last segment in turn
@@ -504,6 +530,16 @@ TapLatencyProbe::EffectRows.add_view 17, "connected_buttons", motion: :state, ta
 # a switch style on every toggle, in the failing-switch scenario
 TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI::ToggleStyle::Expressive, scenario: :revert
 ```
+
+`add_style` registers a control style rather than a `UI::Effect`. With no
+effect on the tapped control there would be no states to read, so the probe
+puts its own state probe effect (`TapLatencyProbe::StateProbeEffect`) on the
+tapped control of a style row, and the row keeps its state gates
+(`effect_state_missing_taps`): they measure the press and focus hooks of the
+styled control. `add_view` takes `scenario: :press` (the default: the tap
+changes nothing) or `scenario: :patch` (every tap builds the screen again and
+patches each added view, so a builder that reads `TapLatencyProbe.tap_count`
+sets a new value on every tap); any other scenario is refused.
 
 | Choice | Values | What it does to the row |
 |---|---|---|

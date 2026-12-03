@@ -34,6 +34,11 @@
         SliderReleaseBinding.new(view) if SliderReleaseBinding.answers_releases?(view)
       end
 
+      # The binding for a stepper's steps; nil when nothing answers them.
+      def self.step_binding(view : UI::Stepper) : StepBinding?
+        StepBinding.new(view) if StepBinding.answers_steps?(view)
+      end
+
       # The binding for a text field's typing; nil when nothing answers it.
       # Building it registers the field's name with the current
       # `UI::FormState` (`UI::FormStateRendererHook.wrap_text_handler`).
@@ -222,6 +227,50 @@
         if view.has_an_action?
           view.run_action_for_change(value)
         elsif change_handler = view.on_change
+          change_handler.call(value)
+        end
+      end
+    end
+
+    # :nodoc:
+    # A stepper's steps: its `on_change` with the new value. A patch points
+    # it at the newer view, so the mounted stepper (and its rolling value)
+    # stays on screen while the screen renders again after each step.
+    class StepBinding < UI::ControlBinding
+      getter token : UInt64 = 0_u64
+
+      def self.answers_steps?(view : UI::Stepper) : Bool
+        !view.on_change.nil?
+      end
+
+      # The value the stepper last reported, or nil before the first step
+      # and after a patch set the value.
+      getter last_reported_value : Float64? = nil
+
+      @view : UI::Stepper
+
+      def initialize(@view : UI::Stepper)
+        @token = UI::CallbackRegistry.register_action_with_value { |value| fire(value) }
+      end
+
+      def rebind(view : UI::View) : Bool
+        if view.is_a?(UI::Stepper)
+          return false unless StepBinding.answers_steps?(view)
+          @view = view
+          true
+        else
+          false
+        end
+      end
+
+      # Called after a patch set the stepper's value: it shows that value now.
+      def forget_reported_value : Nil
+        @last_reported_value = nil
+      end
+
+      private def fire(value : Float64) : Nil
+        @last_reported_value = value
+        if change_handler = @view.on_change
           change_handler.call(value)
         end
       end

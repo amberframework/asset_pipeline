@@ -33,9 +33,17 @@ enum APSKAppKitCheckboxMetrics {
         checkbox.title = title
     }
 
-    /// The size *checkbox* (configured with *title*) draws at.
+    /// The size *checkbox* (configured with *title*) draws at: a stock
+    /// checkbox's. The drawn checkbox (AppKitCheckbox.swift) puts its own
+    /// box where the stock box goes, and its clear box image measures 6
+    /// points narrower, so a title with a line break is measured on a stock
+    /// checkbox for it.
     static func size(of checkbox: NSButton, title: String) -> NSSize {
-        title.rangeOfCharacter(from: .newlines) == nil ? size(title: title) : checkbox.intrinsicContentSize
+        guard title.rangeOfCharacter(from: .newlines) != nil else { return size(title: title) }
+        guard checkbox is APSKDrawnCheckbox else { return checkbox.intrinsicContentSize }
+        let stock = NSButton(frame: .zero)
+        configure(stock, title: title)
+        return stock.intrinsicContentSize
     }
 
     /// A stock checkbox's size less its title's text width.

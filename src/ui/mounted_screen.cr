@@ -67,6 +67,7 @@
       SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome"}
       # C6c row 11: a floating label field shows a new error message in place.
       TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message"}
+      STEPPER_PATCHED_INPUTS     = {"value", "on_change"}
       STACK_CHILDREN             = {"children"}
       SCROLL_CONTENT             = {"content"}
 
@@ -209,6 +210,8 @@
           patch_toggle(previous, native, view, summary)
         elsif view.is_a?(UI::TextField) && previous.is_a?(UI::TextField)
           patch_text_field(previous, native, view)
+        elsif view.is_a?(UI::Stepper) && previous.is_a?(UI::Stepper)
+          patch_stepper(previous, native, view, summary)
         elsif view.is_a?(UI::Slider) && previous.is_a?(UI::Slider) && view.style.expressive? && previous.style.expressive?
           # C6c row 62: expressive slider
           patch_slider(previous, native, view, summary)
@@ -484,6 +487,36 @@
         view.adopt_native_state_from(previous)
         view.is_on = view.is_on
         binding.forget_reported_value if binding.is_a?(Native::ChangeBinding)
+        summary.count_patched_view
+        true
+      end
+
+      # A stepper stays mounted while only its value and `on_change` change,
+      # so its value rolls instead of the stepper being mounted again after
+      # each step. It shows the person's last step, or else the last value
+      # set; the screen's value wins when it differs, and the AppKit stepper
+      # rolls to it. A SwiftUI stepper has no value setter and is mounted
+      # again.
+      private def patch_stepper(previous : UI::Stepper, native : NativeView, view : UI::Stepper, summary : PatchSummary) : Bool
+        return false unless view.native_inputs_match?(previous, except: STEPPER_PATCHED_INPUTS)
+        binding = native.control_binding
+        if binding.is_a?(Native::StepBinding)
+          return false unless binding.rebind(view)
+        else
+          return false if Native::StepBinding.answers_steps?(view)
+        end
+        shown_value = previous.value
+        if binding.is_a?(Native::StepBinding)
+          reported_value = binding.last_reported_value
+          shown_value = reported_value unless reported_value.nil?
+        end
+        return keep_state(previous, view) if view.value == shown_value
+        return false unless appkit_leaf?(native)
+        view.adopt_native_state_from(previous)
+        {% if flag?(:macos) %}
+          LibSwiftKitAppKitLeaves.apsk_appkit_stepper_set_value(native.handle.ptr!, view.value)
+        {% end %}
+        binding.forget_reported_value if binding.is_a?(Native::StepBinding)
         summary.count_patched_view
         true
       end
