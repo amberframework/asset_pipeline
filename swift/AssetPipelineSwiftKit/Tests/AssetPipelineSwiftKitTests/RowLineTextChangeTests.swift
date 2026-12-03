@@ -22,9 +22,11 @@ private final class RecordingListView: NSView {
     }
 }
 
-/// A workspace that reports VoiceOver as on (the assistive-app cache spec).
-private final class VoiceOverOnWorkspace: NSWorkspace {
-    @objc override dynamic var isVoiceOverEnabled: Bool { true }
+/// Stands in for NSWorkspace's two assistive-app flags (the cache spec):
+/// AppKit says not to make or subclass an NSWorkspace.
+private final class AssistiveSettings: NSObject {
+    @objc dynamic var voiceOverOn = false
+    @objc dynamic var switchControlOn = false
 }
 
 final class RowLineTextChangeTests: XCTestCase {
@@ -210,9 +212,16 @@ final class RowLineTextChangeTests: XCTestCase {
     /// The default flag is the KVO-kept cache, and the cache matches the
     /// workspace (reads system state only; no window).
     func testTheAssistiveAppFlagMatchesTheWorkspace() {
-        // The cache starts from the workspace it observes (KVO .initial):
-        // a workspace that reports VoiceOver on is listening at once.
-        XCTAssertTrue(APSKAssistiveApps(observing: VoiceOverOnWorkspace()).isListening)
+        // The cache starts from the source it observes (KVO .initial) and
+        // follows its changes.
+        let settings = AssistiveSettings()
+        settings.voiceOverOn = true
+        let cache = APSKAssistiveApps(observing: settings, voiceOver: \.voiceOverOn, switchControl: \.switchControlOn)
+        XCTAssertTrue(cache.isListening, "the starting value is read at registration")
+        settings.voiceOverOn = false
+        XCTAssertFalse(cache.isListening)
+        settings.switchControlOn = true
+        XCTAssertTrue(cache.isListening)
         let workspace = NSWorkspace.shared
         XCTAssertEqual(APSKAssistiveApps.shared.isListening,
                        workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled)

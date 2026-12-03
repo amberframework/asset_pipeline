@@ -13,6 +13,12 @@ require "../../src/ui"
     fun object_getClassName(object : Void*) : UInt8*
   end
 
+  # How many times a list asked its row lines to typeset new texts
+  # (AppKitRowLine.swift).
+  lib LibRowLineSpecCounts
+    fun apsk_row_line_typeset_request_count : LibC::Long
+  end
+
   module VisibleRowsSpec
     alias Bridge = UI::AppKit::LibObjCBridge
 
@@ -644,6 +650,23 @@ require "../../src/ui"
       VisibleRowsSpec.label_text(label).should eq("Row 0 tap 8")
       VisibleRowsSpec.frame(row.handle.ptr!).should eq(row_before)
       VisibleRowsSpec.frame(label.handle.ptr!).should eq(label_before)
+    end
+
+    it "asks the row lines to typeset a patch's new texts once, in the list's layout pass" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec.drain_main_queue
+      before = LibRowLineSpecCounts.apsk_row_line_typeset_request_count
+
+      mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 8))
+      VisibleRowsSpec.drain_main_queue
+      # The patch only records the texts.
+      LibRowLineSpecCounts.apsk_row_line_typeset_request_count.should eq(before)
+
+      # One request for every changed row, in the layout pass.
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      LibRowLineSpecCounts.apsk_row_line_typeset_request_count.should eq(before + 1)
+      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[0].children[0]).should eq("Row 0 tap 8")
     end
 
     it "measures rows whose labels a patch widened in the list's layout pass, not in the patch" do
