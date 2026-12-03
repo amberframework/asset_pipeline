@@ -334,8 +334,7 @@ final class APSKAppKitToggleView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let row = rowSize
-        guard look.hasParts, !look.errorLine.isHidden else { return row }
-        let error = look.errorLine.intrinsicContentSize
+        guard let error = look.errorSlot else { return row }
         return NSSize(width: max(row.width, error.width), height: row.height + 4 + error.height)
     }
 

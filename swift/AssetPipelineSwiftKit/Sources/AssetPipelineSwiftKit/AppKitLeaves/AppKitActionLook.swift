@@ -69,6 +69,14 @@ final class APSKAppKitErrorLine: NSView {
     /// The symbol's own size (an `NSImageView` reports a shorter
     /// intrinsic height for SF Symbols).
     private var iconSize: NSSize { icon.image?.size ?? .zero }
+
+    /// The line's height whatever its message says: the symbol or one line
+    /// of the caption font, whichever is taller. Measured once per line.
+    private(set) lazy var lineHeight: CGFloat = {
+        let sample = NSTextFieldCell(textCell: "Ag")
+        sample.font = message.font
+        return max(iconSize.height, ceil(sample.cellSize.height))
+    }()
     static let iconSpacing: CGFloat = 5
 
     override func layout() {
@@ -168,6 +176,20 @@ final class APSKAppKitActionLook {
     /// Busy and success cover the title.
     var coversTitle: Bool { phase == .busy || phase == .success }
     var showsError: Bool { phase == .error && message != nil }
+
+    /// The room the control keeps under itself for the error line, or nil
+    /// when it keeps none. A control that runs actions keeps it from its
+    /// first render on, whether the line shows or not, so the line comes
+    /// and goes inside the control's own frame: the views after it never
+    /// move. (Moving a list makes AppKit lay out and redraw every visible
+    /// row: about 13 ms on the lane's 40-row screen, at each error and at
+    /// the busy look that hides it; fix79-78/effect79 in the lane evidence.)
+    /// The width grows only while the line shows.
+    var errorSlot: NSSize? {
+        guard hasParts, runsActions || !errorLine.isHidden else { return nil }
+        let shown = errorLine.isHidden ? NSSize.zero : errorLine.intrinsicContentSize
+        return NSSize(width: shown.width, height: max(errorLine.lineHeight, shown.height))
+    }
 
     /// Whether anything the parts draw can show: the control runs actions,
     /// or a phase, message or progress arrived.

@@ -180,8 +180,7 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
 
     override var intrinsicContentSize: NSSize {
         let size = button.intrinsicContentSize
-        guard look.hasParts, !look.errorLine.isHidden else { return size }
-        let error = look.errorLine.intrinsicContentSize
+        guard let error = look.errorSlot else { return size }
         return NSSize(width: max(size.width, error.width), height: size.height + 4 + error.height)
     }
 
