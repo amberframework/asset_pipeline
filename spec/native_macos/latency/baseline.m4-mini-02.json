@@ -293,6 +293,26 @@
       "view_on_glass_p95_ms": 48.52,
       "view_missing_taps": 0,
       "motion_duration_error_ms": null
+    },
+    "effect_00_visible_rows_scroll": {
+      "effect_added_p95_ms": 5.3,
+      "stall_count": 1,
+      "stall_p95_ms": 19.21,
+      "effect_frames_over_refresh": 2,
+      "pressed_within_16ms_percent": 100.0,
+      "pressed_p95_ms": 5.72,
+      "input_queue_mean_ms": 0.61,
+      "pressed_from_dispatch_p95_ms": 3.96
+    },
+    "effect_00_visible_rows_scroll_120": {
+      "effect_added_p95_ms": 8.6,
+      "stall_count": 1,
+      "stall_p95_ms": 18.52,
+      "effect_frames_over_refresh": 10,
+      "pressed_within_16ms_percent": 100.0,
+      "pressed_p95_ms": 5.18,
+      "input_queue_mean_ms": 0.44,
+      "pressed_from_dispatch_p95_ms": 3.91
     }
   },
   "rows_recorded_at": {
@@ -305,6 +325,19 @@
       "recorded_on": "2026-12-01T05:03:58Z",
       "asset_pipeline_commit": "ea52784b865d1e99ec9c075b8ad41072ba7dcc01",
       "runs": 5
+    },
+    "effect_00_visible_rows_scroll": {
+      "recorded_on": "2026-12-01T22:50:00Z",
+      "source": "m4-mini-02 (macOS 27.2.1) lane runs with the drawn switch at a3bdbcce, 111ab492, ec893897, 7dd5a3e7 (2026-12-01): 40-row 5.1-5.5 ms, 120-row 7.5-8.2 ms; the worst of each",
+      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target",
+      "held_2026_12_02": "stall_count, stall_p95_ms, effect_frames_over_refresh, effect_added_p95_ms (Seth's pick 2026-12-02, option A), pressed_within_16ms_percent, pressed_p95_ms, input_queue_mean_ms (Seth's floor rule; a hand-written AppKit list waits longer on the same scroll) and pressed_from_dispatch_p95_ms (Seth's pick 2026-12-02 13:00Z, option A): the worst of the m4-mini-02 (macOS 27.2.1) lane run at 311d08d3 and three 40-row and one 120-row runs at 0aefeb35 (same list code) under the poster's sandbox shape, 2026-12-02. The poster runs each commit on one mini, and its runs of this PR's heads went to m4-mini-01. Held with no slack."
+    },
+    "effect_00_visible_rows_scroll_120": {
+      "recorded_on": "2026-12-01T22:50:00Z",
+      "source": "m4-mini-02 (macOS 27.2.1) lane runs with the drawn switch at a3bdbcce, 111ab492, ec893897, 7dd5a3e7 (2026-12-01): 40-row 5.1-5.5 ms, 120-row 7.5-8.2 ms; the worst of each",
+      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target",
+      "held_2026_12_02": "stall_count, stall_p95_ms, effect_frames_over_refresh, effect_added_p95_ms (Seth's pick 2026-12-02, option A), pressed_within_16ms_percent, pressed_p95_ms, input_queue_mean_ms (Seth's floor rule; a hand-written AppKit list waits longer on the same scroll) and pressed_from_dispatch_p95_ms (Seth's pick 2026-12-02 13:00Z, option A): the worst of the m4-mini-02 (macOS 27.2.1) lane run at 311d08d3 and three 40-row and one 120-row runs at 0aefeb35 (same list code) under the poster's sandbox shape, 2026-12-02. The poster runs each commit on one mini, and its runs of this PR's heads went to m4-mini-01. Held with no slack.",
+      "held_2026_12_03": "effect_added_p95_ms 8.6 ms (Seth's pick on the Decision Desk 2026-12-03 12:14Z, option A): the worst the m4-mini-02 lane measured on the frozen code, 8.4-8.6 ms at f88cae52 and 297b6c5f (visible-rows-evidence/round8-ab-m4-mini-02); no slack, so any rise fails. Every other held value stays."
     }
   }
 }

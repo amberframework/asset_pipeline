@@ -234,6 +234,9 @@ tolerance:
   motion_duration_error_ms: { relative: 0.0, absolute: 16.7 }
   effect_state_missing_taps: { relative: 0.0, absolute: 1 }
   unsettled_cycles: { relative: 0.0, absolute: 1 }
+  # The frame-cost gate a scroll row holds as a known failure (effect_rows:
+  # below): a run-to-run spread of up to 0.7 ms was measured on the minis.
+  effect_added_p95_ms: { relative: 0.0, absolute: 0.5 }
 
 gates:
   pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
@@ -415,4 +418,68 @@ rows:
 # its baseline row, for example:
 #   effect_23_holographic_ticket:
 #     known_failures: [stall_count]
-effect_rows: {}
+#
+# The visible-rows scroll rows add more than 4 ms per frame at p95, and so
+# does a hand-written AppKit list of labels and buttons under the same
+# frame-cost code (4.9-5.6 ms on m4-mini-01, 7.7 ms on m4-mini-02). Seth's
+# pick, 2026-12-01 (option A): 4.0 ms stays the target, and these rows hold
+# effect_added_p95_ms as a known failure at today's level on each mini (the
+# rows' effect_added_p95_ms in baseline.json and baseline.m4-mini-02.json),
+# failing when they get worse.
+#
+# Seth's pick, 2026-12-02 (option A): on these two rows only, stall_count and
+# effect_frames_over_refresh are also held at today's measured level on each
+# mini, and stall_p95_ms with them (the coordinator's call within that pick,
+# 2026-12-02: a stall is over 16 ms by definition, so the stall length moves
+# with the count). They band with no slack: any rise past the held value
+# fails. A hand-written AppKit list of labels and buttons stalls on the same
+# 120-row scroll (26-28 stalls on m4-mini-01). Every other row keeps
+# stall_count and stretches at 0 and stall_p95_ms at 16 ms.
+#
+# Seth's floor rule ("whatever a Mac app already does, we have to at least
+# match"), 2026-12-02: on these two rows only, the press gates
+# (pressed_within_16ms_percent, pressed_p95_ms) and the click wait
+# (input_queue_mean_ms) are held at today's level on each mini with no
+# slack. During the scroll AppKit dispatches a click on the next frame tick.
+# A hand-written AppKit list on the same scroll drive, run the poster's way
+# on m4-mini-01, waits longer: 65-75 % of presses within 16 ms, pressed p95
+# 19.4-21.0 ms, click wait mean 8.6-10.0 ms (visible-rows-evidence
+# session8-apply/native-poster-setting-m4-mini-01).
+#
+# Seth's pick, 2026-12-02 (option A): on these two rows only,
+# pressed_from_dispatch_p95_ms is held the same way at today's measured
+# level on each mini. A click that lands in a scroll frame shows its press
+# when that frame's work ends (mostly Core Animation's commit redrawing the
+# newly shown rows); bringing that work under the press budget is the next
+# scroll speed task.
+#
+# A held gate fails only when it is worse than both its own limit (or, for
+# a regression gate, its base row's band) and the held value, so a held
+# value inside the limit (m4-mini-02's press gates and click waits) leaves
+# the gate as it was. A run there reports NOW PASSES for the two press gates
+# (known failures), which stay listed for the mini that needs them, and PASS
+# for the two regression gates.
+effect_rows:
+  effect_00_visible_rows_scroll:
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
+    known_failure_tolerance:
+      pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
+      pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
+      input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_from_dispatch_p95_ms: { relative: 0.0, absolute: 0.0 }
+      stall_count: { relative: 0.0, absolute: 0 }
+      stall_p95_ms: { relative: 0.0, absolute: 0.0 }
+      effect_frames_over_refresh: { relative: 0.0, absolute: 0 }
+  effect_00_visible_rows_scroll_120:
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
+    known_failure_tolerance:
+      # Seth's pick 2026-12-03 12:14Z (option A): the held effect_added_p95_ms
+      # (8.6 ms on m4-mini-02) fails on any rise. m4-mini-01 holds 10.0 ms and measures 8.8-8.9.
+      effect_added_p95_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
+      pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
+      input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_from_dispatch_p95_ms: { relative: 0.0, absolute: 0.0 }
+      stall_count: { relative: 0.0, absolute: 0 }
+      stall_p95_ms: { relative: 0.0, absolute: 0.0 }
+      effect_frames_over_refresh: { relative: 0.0, absolute: 0 }

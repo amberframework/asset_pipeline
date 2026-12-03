@@ -222,6 +222,23 @@ module TapLatencyProbe
   end
 end
 
+# The view-layer plan's visible-rows done-test (first written for C7 on
+# PR #80): the 120-row screen with visible rows on, scrolled through the 30 s
+# loop. Each tap scrolls the probe screen's own list by 48 pt in 8 frame
+# steps (to the end, then back), so visible-row mounting runs on the frames
+# of the scroll while the stall and per-frame gates read the screen. The
+# added view is a 1 pt spacer, so the row measures the scrolling itself
+# against `press_120`.
+TapLatencyProbe::EffectRows.add_view 0, "visible_rows_scroll", motion: :loop, lists: true,
+  drive: ->(view : Void*, tap_number : Int32) { LibTapLatencyProbe.probe_scroll_list_step(view, tap_number, TapLatencyProbe::VISIBLE_ROWS_SCROLL_STEP) } do
+  UI::Spacer.new(min_length: 1.0).as(UI::View)
+end
+
+module TapLatencyProbe
+  # Points the visible-rows row scrolls the probe's list per tap.
+  VISIBLE_ROWS_SCROLL_STEP = 48.0
+end
+
 # C6c row 79: transformations (catalog item, approved with gate). The effect
 # goes on every row's button and on the tapped one: the slow action closes
 # the button to the busy pill on spring-snappy, then pops it into the check

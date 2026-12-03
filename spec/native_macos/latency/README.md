@@ -41,7 +41,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
 | `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
-| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
+| `toggle_failure` | the probe control is a `UI::Toggle` (the drawn switch, `APSKDrawnSwitch`, clicked on the switch; style `system` mounts AppKit's `NSSwitch`) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 | `quick` | the button's `action:` ends 90 ms after touch-up, 10 ms into busy, so busy holds for `hold-busy-min` (300 ms); the button carries the lane's seam probe effect (draws nothing), so the probe sees each state it receives; 30 taps every 700 ms |
 | `press_120` | `press` on the 120-row screen; `reference_only`: it runs only when an effect used in lists is built on it |
@@ -526,10 +526,20 @@ gets:
 
 - `effect_added_p95_ms`: the main-thread time per refresh interval it adds over
   its base row in the same run, at p95, at most 4 ms (`effect_frame_cost.rb`);
+  a row may hold this gate as a known failure (`effect_rows:` in
+  `thresholds.yml`): it then stays green while it is no worse than the row's
+  own `effect_added_p95_ms` in the host's baseline file plus the tolerance,
+  and fails past that. The visible-rows scroll rows do (Seth's pick,
+  2026-12-01: 4.0 ms stays the target; a hand-written AppKit list adds
+  4.9-7.7 ms under the same code);
 - `effect_frames_over_refresh`: stretches of main-thread work longer than one
   measured refresh interval (see "The dropped-frame rule"), no more than its
   base row had (none, for `press`); a process pause (see "Process pauses")
-  is left out of the stretches;
+  is left out of the stretches. A row may hold it as a known failure the same
+  way. The visible-rows scroll rows hold it, with `stall_count` and
+  `stall_p95_ms`, at the worst of the drawn-switch runs on each mini, with no
+  slack (`known_failure_tolerance:` under the row in `effect_rows:`), so any
+  rise fails (Seth's pick, 2026-12-02); every other row keeps them strict;
 - `motion_duration_error_ms`: each animation its effects start for a state,
   against the nearest motion token in `web_tokens.css` (durations, each
   spring's settle time within 0.1 %, the Reduce Motion fade), within one
