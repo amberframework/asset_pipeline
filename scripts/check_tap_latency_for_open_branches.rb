@@ -179,7 +179,9 @@ class TapLatencyQuietMac
   ProcessRow = Struct.new(:pid, :ppid, :pgid, :user, :stat, :command)
 
   LIST_OF_RUNNER_USERS = %w[ci].freeze
-  RUNNER_WORKER_PATTERN = %r{/bin/Runner\.Worker(\s|\z)}
+  # A runner that updated itself starts its Worker from bin.<version>/
+  # (bin.2.338.2/Runner.Worker) while its Listener still runs from bin/.
+  RUNNER_WORKER_PATTERN = %r{/bin(\.\d+(\.\d+)*)?/Runner\.Worker(\s|\z)}
   LIST_OF_WALLPAPER_PATTERNS = [%r{/WallpaperAerialsExtension(\s|\z)}].freeze
   GUARDIAN_POLL_SECONDS = 2
 
@@ -217,11 +219,12 @@ class TapLatencyQuietMac
                 .uniq
   end
 
-  # The runner's folder name, from .../actions-runner/<name>/bin/Runner.Worker.
+  # The runner's folder name, from .../actions-runner/<name>/bin/Runner.Worker
+  # or .../actions-runner/<name>/bin.<version>/Runner.Worker.
   # A folder name with a space in it is never matched, so list only names
   # without spaces.
   def runner_name(command)
-    match = command.match(%r{/([^/\s]+)/bin/Runner\.Worker(\s|\z)})
+    match = command.match(%r{/([^/\s]+)/bin(\.\d+(\.\d+)*)?/Runner\.Worker(\s|\z)})
     match ? match[1] : nil
   end
 
