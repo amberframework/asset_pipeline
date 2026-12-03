@@ -312,6 +312,12 @@ final class APSKAppKitToggleView: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// A move into or out of a row changes the room kept for the error line.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        invalidateIntrinsicContentSize()
+    }
+
     /// The label's drawn size. On macOS 26 a label's intrinsic width is its
     /// text alone, without the cell's 2-point padding on each side; a
     /// layer-backed label laid out at that width cuts off its last letter.
@@ -334,7 +340,7 @@ final class APSKAppKitToggleView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let row = rowSize
-        guard let error = look.errorSlot else { return row }
+        guard let error = look.errorSlot(in: self) else { return row }
         return NSSize(width: max(row.width, error.width), height: row.height + 4 + error.height)
     }
 
