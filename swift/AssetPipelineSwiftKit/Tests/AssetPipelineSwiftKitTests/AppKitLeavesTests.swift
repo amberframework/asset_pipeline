@@ -573,6 +573,28 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(view.intrinsicContentSize.height, size.height)
     }
 
+    /// A control that runs actions keeps the error line's room from the
+    /// start, so the error and the busy look that hides it again never
+    /// change its height (the views after it stay where they are).
+    func testErrorLineComesAndGoesInsideTheRoomTheButtonKeeps() {
+        let (view, state) = APSKAppKitButtonFactory.make(label: "Save draft", overrides: ButtonOverrides(), actionToken: 0)
+        let bare = view.intrinsicContentSize
+        state.actionPhase.runsActions = true
+        let rest = view.intrinsicContentSize
+        XCTAssertGreaterThan(rest.height, bare.height, "the room comes with actions")
+        XCTAssertTrue(state.actionPhase.begin())
+        XCTAssertEqual(view.intrinsicContentSize.height, rest.height, "pending")
+        state.actionPhase.finish(.failure, message: "Could not save")
+        XCTAssertFalse(view.look.errorLine.isHidden)
+        XCTAssertEqual(view.intrinsicContentSize.height, rest.height, "error")
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(view.look.errorLine.frame.maxY, view.bounds.maxY, "the line fits in the room")
+        XCTAssertTrue(state.actionPhase.begin())
+        XCTAssertTrue(view.look.errorLine.isHidden, "the next action hides the line")
+        XCTAssertEqual(view.intrinsicContentSize.height, rest.height, "the next action")
+    }
+
     /// A button or switch with no action never shows the spinner, check mark,
     /// progress bar or error line, so it mounts none of them; turning actions
     /// on adds them before the first tap.
