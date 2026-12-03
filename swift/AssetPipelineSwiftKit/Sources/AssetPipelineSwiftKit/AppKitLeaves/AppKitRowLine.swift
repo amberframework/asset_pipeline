@@ -13,9 +13,11 @@
 // that draws its text itself. It typesets a text once (a cached `CTLine`)
 // and keeps one backing store (`.onSetNeedsDisplay`); it has no constraint
 // (R1). A new text is recorded and marked for display: in a row at its
-// children's own width the row is measured again in the list's next layout
-// pass, where the text is typeset; in a row as wide as the list, only a text
-// whose size in its slot changes asks the row to place its children again.
+// children's own width the new text starts typesetting on a background
+// queue, the list's next layout pass adopts the finished line (or typesets
+// the rest together), and only a text that outgrows the label's slot
+// measures the row again; in a row as wide as the list, only a text whose
+// size in its slot changes asks the row to place its children again.
 // `NSTextField` stays for every other label.
 
 #if os(macOS)
@@ -35,12 +37,22 @@ public final class APSKDrawnLabel: NSView {
 
     /// The text typeset on one line, made once per text.
     private var cachedLine: CTLine?
+    /// The line being typeset off the main thread for the current text
+    /// (a text set in a list row line), adopted when the line is first
+    /// asked for if it is ready.
+    private var lineInProgress: APSKLineInProgress?
     private var cachedOneLineWidth: CGFloat?
     /// The height measured for a width, cached per text.
     private var cachedHeight: (width: CGFloat, height: CGFloat)?
 
-    /// How many times this label typeset a text (specs).
+    /// How many lines this label adopted, one per text (specs).
     private(set) var typesetCount = 0
+
+    /// The one-line width the label had when its row last placed it (nil:
+    /// never placed). A new text that fits the placed slot on one line
+    /// keeps every frame in the row, so the row and the list measure and
+    /// place nothing (PATTERN.md R2, R6).
+    var placedOneLineWidth: CGFloat?
 
     /// AppKit's label insets: text starts 2 pt in from each side, as in an
     /// `NSTextField` label, so the text sits where it did.
@@ -68,10 +80,13 @@ public final class APSKDrawnLabel: NSView {
     }
 
     /// Sets new text. In a row at its children's own width (no spacer) the
-    /// text is typeset and the row measured in the list's next layout pass,
-    /// as an `NSTextField` defers its size to the layout pass, so a patch
-    /// that changes many labels only records their texts. In a row as wide
-    /// as the list, a text that keeps the label's size in its slot (the same
+    /// text starts typesetting off the main thread and its line is adopted
+    /// in the list's next layout pass, as an `NSTextField` defers its size
+    /// to the layout pass, so a patch that changes many labels only records
+    /// their texts; there the row is measured again only when the new text
+    /// no longer fits the label's slot on one line
+    /// (`APSKRowLineView.apRowSizeMayHaveChanged`). In a row as wide as the
+    /// list, a text that keeps the label's size in its slot (the same
     /// one-line width, or a fixed slot it still fits at the same height) is
     /// only drawn again; one that changes it asks the row to place its
     /// children again.
@@ -80,7 +95,8 @@ public final class APSKDrawnLabel: NSView {
         let row = superview as? APSKRowLineView
         if let row, !row.spansList {
             replaceText(with: newText)
-            row.childFitChanged()
+            startTypesetting()
+            row.labelTextChanged(self)
             return
         }
         let width = bounds.width
@@ -106,10 +122,29 @@ public final class APSKDrawnLabel: NSView {
     private func replaceText(with newText: String) {
         text = newText
         cachedLine = nil
+        lineInProgress = nil
         cachedOneLineWidth = nil
         cachedHeight = nil
         needsDisplay = true
+        // VoiceOver hears the new value, as it does for an NSTextField
+        // label. Only while an assistive app listens: a tap changes 25
+        // labels, and 25 posts cost about 0.3 ms of the patch (m4-mini-02,
+        // rerender row). A label not yet in a window has no one to tell.
+        if window != nil, Self.assistiveAppIsListening() {
+            valueChangePostCount += 1
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
     }
+
+    /// How many value changes the label announced (specs).
+    private(set) var valueChangePostCount = 0
+
+    /// Whether VoiceOver or Switch Control is on (they read label values
+    /// as they change; other clients ask for the value when they need it).
+    /// Read from a flag key-value observation keeps current, not from
+    /// NSWorkspace on every label (25 reads a tap cost about 0.6 ms of the
+    /// patch on m4-mini-02). Specs replace it.
+    static var assistiveAppIsListening: () -> Bool = { APSKAssistiveApps.shared.isListening }
 
     private var attributes: [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
@@ -131,14 +166,78 @@ public final class APSKDrawnLabel: NSView {
     /// The text on one line, typeset once per text.
     private var line: CTLine {
         if let cachedLine { return cachedLine }
-        typesetCount += 1
-        // Drawn in the context's fill color, the label color resolved for the
-        // appearance at draw time.
-        let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
-        let plain = NSAttributedString(string: text, attributes: [.font: font, fromContext: true])
-        let made = CTLineCreateWithAttributedString(plain)
-        cachedLine = made
+        if let ready = lineInProgress?.finishedLine {
+            adopt(ready)
+            return ready
+        }
+        let made = APSKLineTypesetter.line(for: text, with: lineAttributes)
+        adopt(made)
         return made
+    }
+
+    /// Typesets the current text on a background queue while the rest of
+    /// the patch runs: a tap that changes 25 row labels has their lines
+    /// ready by the list's layout pass instead of typesetting them there
+    /// (about 1 ms of the main thread on the minis). A line not ready by
+    /// then is typeset on the main thread as before. Main thread only.
+    private func startTypesetting() {
+        guard !text.isEmpty else { return }
+        let inProgress = APSKLineInProgress(text: text, attributes: lineAttributes)
+        lineInProgress = inProgress
+        APSKLineTypesetter.typesetInBackground(inProgress)
+    }
+
+    /// The attributes a line is typeset with, made once per label: the font,
+    /// drawn in the context's fill color (the label color resolved for the
+    /// appearance at draw time).
+    private lazy var lineAttributes: CFDictionary = {
+        let fromContext = kCTForegroundColorFromContextAttributeName as String
+        return [kCTFontAttributeName as String: font, fromContext: true] as NSDictionary as CFDictionary
+    }()
+
+    private func adopt(_ line: CTLine) {
+        typesetCount += 1
+        cachedLine = line
+    }
+
+    /// Whether the label holds a text not typeset yet (a line finished off
+    /// the main thread counts as typeset).
+    var needsTypesetting: Bool {
+        cachedLine == nil && !text.isEmpty && lineInProgress?.finishedLine == nil
+    }
+
+    /// From this many labels on, `typesetTogether` spreads the work over
+    /// the cores; fewer are typeset on the main thread when first asked.
+    static let concurrentTypesettingMinimum = 4
+
+    /// Typesets *labels*' new texts at once, spread over the cores (a tap
+    /// that changes a count in 25 rows typesets 25 lines, about 1.2 ms on
+    /// one core of an M4), and adopts the lines. A label whose background
+    /// line is still running is typeset again here; the first line adopted
+    /// wins, so the cost is only repeated work. Main thread only.
+    static func typesetTogether(_ labels: [APSKDrawnLabel]) {
+        let waiting = labels.filter(\.needsTypesetting)
+        guard waiting.count >= concurrentTypesettingMinimum else { return }
+        let lines = APSKLineTypesetter.lines(for: waiting.map { (text: $0.text, attributes: $0.lineAttributes) })
+        for (label, line) in zip(waiting, lines) {
+            label.adopt(line)
+        }
+    }
+
+    /// Whether a line for the current text was started off the main
+    /// thread (specs).
+    var hasALineInProgress: Bool {
+        lineInProgress != nil
+    }
+
+    /// The line the label draws, if it adopted one (specs).
+    var adoptedLine: CTLine? {
+        cachedLine
+    }
+
+    /// The background line for the current text, once finished (specs).
+    var finishedLineInProgress: CTLine? {
+        lineInProgress?.finishedLine
     }
 
     /// The width the text takes on one line, insets included.
@@ -212,6 +311,137 @@ public final class APSKDrawnLabel: NSView {
     public override func accessibilityValue() -> Any? { text }
 }
 
+/// Typesetting that touches no view: any thread may call it. CoreText
+/// lines, attributed strings and fonts are thread-safe; the attribute
+/// dictionary is made on the main thread and never changed.
+enum APSKLineTypesetter {
+    /// Where row labels' new texts are typeset off the main thread.
+    static let queue = DispatchQueue(
+        label: "asset_pipeline.drawn-label-typesetting", qos: .userInteractive, attributes: .concurrent)
+
+    /// Lines waiting for a background worker, and how many workers are
+    /// draining them. Read and written only under `pendingLock`.
+    private static let pendingLock = NSLock()
+    private static var pending: [APSKLineInProgress] = []
+    private static var drainerCount = 0
+
+    /// At most this many workers drain the waiting lines at once, so a
+    /// patch that sets 25 labels dispatches a handful of workers instead of
+    /// one per label (each dispatch that wakes a worker cost the main thread
+    /// about 10 us, m4-mini-01 sample).
+    static let maximumDrainerCount = 4
+
+    /// Queues *inProgress* to be typeset on a background worker, starting a
+    /// worker when fewer than `maximumDrainerCount` are draining. Any thread.
+    static func typesetInBackground(_ inProgress: APSKLineInProgress) {
+        pendingLock.lock()
+        pending.append(inProgress)
+        let startsADrainer = drainerCount < maximumDrainerCount
+        if startsADrainer { drainerCount += 1 }
+        pendingLock.unlock()
+        if startsADrainer { queue.async { drainPending() } }
+    }
+
+    /// How many workers are draining now (specs).
+    static var activeDrainerCount: Int {
+        pendingLock.lock()
+        defer { pendingLock.unlock() }
+        return drainerCount
+    }
+
+    /// Typesets waiting lines until none is left, then stops.
+    private static func drainPending() {
+        while true {
+            pendingLock.lock()
+            guard !pending.isEmpty else {
+                drainerCount -= 1
+                pendingLock.unlock()
+                return
+            }
+            let next = pending.removeFirst()
+            pendingLock.unlock()
+            next.finish(with: line(for: next.text, with: next.attributes))
+        }
+    }
+
+    /// *text* typeset on one line.
+    static func line(for text: String, with attributes: CFDictionary) -> CTLine {
+        let attributed = CFAttributedStringCreate(nil, text as CFString, attributes)!
+        return CTLineCreateWithAttributedString(attributed)
+    }
+
+    /// Every input typeset at once, spread over the cores; each worker
+    /// writes only its own slot.
+    static func lines(for inputs: [(text: String, attributes: CFDictionary)]) -> [CTLine] {
+        var slots = [CTLine?](repeating: nil, count: inputs.count)
+        slots.withUnsafeMutableBufferPointer { buffer in
+            guard let first = buffer.baseAddress else { return }
+            DispatchQueue.concurrentPerform(iterations: inputs.count) { index in
+                (first + index).pointee = line(for: inputs[index].text, with: inputs[index].attributes)
+            }
+        }
+        return slots.map { $0! }
+    }
+}
+
+/// One text being typeset on a background queue for a drawn label. The
+/// worker writes the line once; the main thread reads it. Both go through
+/// the lock, and nothing else in it changes after `init`.
+final class APSKLineInProgress: @unchecked Sendable {
+    let text: String
+    let attributes: CFDictionary
+    private let lock = NSLock()
+    private var line: CTLine?
+
+    init(text: String, attributes: CFDictionary) {
+        self.text = text
+        self.attributes = attributes
+    }
+
+    func finish(with made: CTLine) {
+        lock.lock()
+        line = made
+        lock.unlock()
+    }
+
+    /// The line, once the worker finished it.
+    var finishedLine: CTLine? {
+        lock.lock()
+        defer { lock.unlock() }
+        return line
+    }
+}
+
+/// Whether VoiceOver or Switch Control is on, kept current by key-value
+/// observation of NSWorkspace (main thread only, like the labels that read it).
+final class APSKAssistiveApps {
+    static let shared = APSKAssistiveApps(observing: NSWorkspace.shared,
+                                          voiceOver: \.isVoiceOverEnabled, switchControl: \.isSwitchControlEnabled)
+    private(set) var isListening: Bool
+    private var observations: [NSKeyValueObservation] = []
+
+    /// Observes *source*'s two flags (NSWorkspace in the app; a stand-in in
+    /// specs). Registers first and takes the starting value from `.initial`
+    /// (on the main thread it arrives inside `observe`), so a change between
+    /// a first read and the registration cannot be missed.
+    init<Source: NSObject>(observing source: Source,
+                           voiceOver: KeyPath<Source, Bool>, switchControl: KeyPath<Source, Bool>) {
+        isListening = false
+        let refresh: (Source) -> Void = { [weak self] source in
+            let listening = source[keyPath: voiceOver] || source[keyPath: switchControl]
+            if Thread.isMainThread {
+                self?.isListening = listening
+            } else {
+                DispatchQueue.main.async { self?.isListening = listening }
+            }
+        }
+        observations = [
+            source.observe(voiceOver, options: [.initial]) { source, _ in refresh(source) },
+            source.observe(switchControl, options: [.initial]) { source, _ in refresh(source) },
+        ]
+    }
+}
+
 /// The drawn label's reactive state: `apsk_label_set_text` sets its text.
 @objc(APSKDrawnLabelState)
 public final class APSKDrawnLabelState: NSObject, APSKTextCarrier {
@@ -238,6 +468,12 @@ public final class APSKRowLineView: NSView {
     /// The size the children were last placed for.
     private var placedSize = NSSize(width: -1, height: -1)
     private var childrenNeedPlacement = true
+    /// A child's size may have changed (`childFitChanged`): the list
+    /// measures the row again.
+    private var needsMeasuring = false
+    /// Labels whose text changed since the list last asked; their fit is
+    /// checked in the list's layout pass (`apRowSizeMayHaveChanged`).
+    private var labelsWithNewText: [APSKDrawnLabel] = []
 
     init(spacing: CGFloat, verticalAlignment: Int, padding: NSEdgeInsets) {
         self.spacing = spacing
@@ -275,6 +511,7 @@ public final class APSKRowLineView: NSView {
     /// the next layout, and the list measures this row again in its next
     /// layout pass.
     @objc public func childFitChanged() {
+        needsMeasuring = true
         childrenNeedPlacement = true
         needsLayout = true
         // The list (APRowListView) measures the row again and places it in
@@ -283,20 +520,84 @@ public final class APSKRowLineView: NSView {
         if let list = superview, list.responds(to: fitChanged) { list.perform(fitChanged, with: self) }
     }
 
+    /// *label*'s text changed. On screen, in a list, only the list hears of
+    /// it: its next layout pass asks `apRowSizeMayHaveChanged`, and a text
+    /// that fits the label's slot on one line is only drawn again (the row
+    /// lays out nothing). Hidden (a spare) or outside a list, the row is measured as
+    /// for any other child change.
+    func labelTextChanged(_ label: APSKDrawnLabel) {
+        let fitChanged = Selector(("apRowFitChanged:"))
+        guard !isHidden, let list = superview, list.responds(to: fitChanged) else {
+            childFitChanged()
+            return
+        }
+        if !labelsWithNewText.contains(where: { $0 === label }) { labelsWithNewText.append(label) }
+        list.perform(fitChanged, with: self)
+    }
+
+    /// Whether the row's size or its children's frames may have changed
+    /// since it was placed: a child changed, or a label's new text no
+    /// longer fits its slot on one line, or the label had wrapped. The list
+    /// calls it in its layout pass, where the new texts are typeset or their
+    /// background lines adopted (once: drawing uses the same line). Clears
+    /// what it checked.
+    @objc public func apRowSizeMayHaveChanged() -> Bool {
+        let labels = labelsWithNewText
+        labelsWithNewText.removeAll()
+        // A placement still pending (measured outside a layout pass, then
+        // given new text) compares against nothing placed yet.
+        if needsMeasuring || childrenNeedPlacement {
+            needsMeasuring = false
+            return true
+        }
+        for label in labels {
+            guard label.superview === self, !label.isHidden, label.placedOneLineWidth != nil else { return true }
+            // The label's slot only grows while the row is mounted: a text
+            // that fits it on one line (narrower ones included: system
+            // digits are proportional, so a count changes the width by a
+            // point or two every tap) keeps every frame in the row. A wider
+            // text, or a label that wrapped before, measures the row.
+            if label.oneLineWidth > label.frame.width + 0.5 || abs(label.frame.height - label.lineHeight) > 0.5 { return true }
+        }
+        return false
+    }
+
     private var shownChildren: [NSView] {
         subviews.filter { !$0.isHidden }
     }
 
     /// A spacer: a plain view with no size of its own, which takes the
     /// width the row has left (as an NSStackView spacer does).
+    /// An empty plain view pinned to a width (a design-sized ZStack) is a
+    /// child of that size, not a spacer.
     private func isSpacer(_ child: NSView) -> Bool {
         type(of: child) == NSView.self && child.subviews.isEmpty
             && child.intrinsicContentSize.width == NSView.noIntrinsicMetric
+            && !child.constraints.contains { constraint in
+                constraint.firstItem === child && constraint.secondItem == nil
+                    && constraint.firstAttribute == .width && constraint.relation == .equal && constraint.isActive
+            }
+    }
+
+    /// How many times a list asked for its rows' new texts (specs; main
+    /// thread only).
+    private(set) static var typesetRequestCount = 0
+
+    /// Typesets the new texts of every label in *rows* at once, before the
+    /// list asks each row whether its size may have changed (the list's
+    /// layout pass, APRowListView in the bridge).
+    @objc(apTypesetNewTextsInRows:) public static func typesetNewTexts(inRows rows: [NSView]) {
+        typesetRequestCount += 1
+        var labels: [APSKDrawnLabel] = []
+        for case let row as APSKRowLineView in rows {
+            labels.append(contentsOf: row.labelsWithNewText)
+        }
+        APSKDrawnLabel.typesetTogether(labels)
     }
 
     /// Whether the row is as wide as the list (it holds a spacer).
     var spansList: Bool {
-        shownChildren.contains(where: isSpacer)
+        subviews.contains { !$0.isHidden && isSpacer($0) }
     }
 
     /// Places the children again at the next layout (a child's size
@@ -305,6 +606,9 @@ public final class APSKRowLineView: NSView {
     @objc(apRowPlaceChildren) public func placeChildren() {
         childrenNeedPlacement = true
         needsLayout = true
+        // The list has just measured the row (or will place it now).
+        needsMeasuring = false
+        labelsWithNewText.removeAll()
     }
 
     /// The width the row asks for: its children at their own widths, or
@@ -419,8 +723,9 @@ public final class APSKRowLineView: NSView {
         placedSize = bounds.size
         let children = shownChildren
         let placement = frames(forWidth: bounds.width)
-        for (index, child) in children.enumerated() where child.frame != placement.frames[index] {
-            child.frame = placement.frames[index]
+        for (index, child) in children.enumerated() {
+            if child.frame != placement.frames[index] { child.frame = placement.frames[index] }
+            if let label = child as? APSKDrawnLabel { label.placedOneLineWidth = label.oneLineWidth }
         }
     }
 
@@ -439,6 +744,12 @@ public final class APSKRowLineView: NSView {
             addSubview(child)
         }
     }
+}
+
+/// How many times a list asked its row lines to typeset new texts (specs).
+@_cdecl("apsk_row_line_typeset_request_count")
+public func apskRowLineTypesetRequestCount() -> Int {
+    APSKRowLineView.typesetRequestCount
 }
 
 /// A +1 row line for a list row.

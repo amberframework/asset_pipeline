@@ -635,8 +635,9 @@
       end
 
       # Whether a row line can lay out *view*'s children by frame: labels,
-      # buttons, toggles and spacers, which have a size of their own. Any
-      # other row stays an NSStackView.
+      # buttons, toggles and spacers, which have a size of their own, and any
+      # view whose design fixes its size (`fixed_size?`). Any other row stays
+      # an NSStackView.
       private def row_line_holds?(view : UI::HStack) : Bool
         # A row with size limits of its own keeps them as constraints on an
         # NSStackView; a row line is sized by its children.
@@ -648,9 +649,27 @@
           when UI::Button, UI::Toggle, UI::Spacer
             true
           else
-            false
+            fixed_size?(child)
           end
         end
+      end
+
+      # Whether the design fixes *view*'s size: an exact width (minimum and
+      # maximum the same) and an exact height (a minimum, which
+      # `apply_common_properties` pins, and no other maximum). A row line
+      # reads that size from the view's pins (AppKitRowLine.swift `ownSize`),
+      # so the view keeps it whatever its content does (native-baseline
+      # PATTERN.md R2). Only views whose AppKit view carries those two pins
+      # and no other size pin qualify (stacks and the async image); a
+      # SwiftUI-hosted view sizes itself inside its hosting view.
+      private def fixed_size?(view : UI::View) : Bool
+        return false unless view.is_a?(UI::VStack) || view.is_a?(UI::ZStack) || view.is_a?(UI::AsyncImage)
+        width = view.minimum_width
+        height = view.minimum_height
+        return false unless width && height
+        return false unless view.maximum_width == width
+        maximum_height = view.maximum_height
+        maximum_height.nil? || maximum_height == height
       end
 
       # Whether *label* draws its own text in a row line: shown, with no

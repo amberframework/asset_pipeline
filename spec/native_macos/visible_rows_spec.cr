@@ -13,6 +13,12 @@ require "../../src/ui"
     fun object_getClassName(object : Void*) : UInt8*
   end
 
+  # How many times a list asked its row lines to typeset new texts
+  # (AppKitRowLine.swift).
+  lib LibRowLineSpecCounts
+    fun apsk_row_line_typeset_request_count : LibC::Long
+  end
+
   module VisibleRowsSpec
     alias Bridge = UI::AppKit::LibObjCBridge
 
@@ -574,6 +580,33 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
     end
 
+    it "lays out a list row holding a view whose design fixes its size as a row line, at that size" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      tile = UI::ZStack.new
+      tile.minimum_width = 32.0
+      tile.maximum_width = 32.0
+      tile.minimum_height = 18.0
+      list.children[0].as(UI::HStack) << tile
+      # Only a minimum width: the view may grow, so the row stays a stack.
+      growing = UI::ZStack.new
+      growing.minimum_width = 32.0
+      growing.minimum_height = 18.0
+      list.children[1].as(UI::HStack) << growing
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      tile_frame = VisibleRowsSpec.frame(row.children[3].handle.ptr!)
+      tile_frame[2].should eq(32.0)
+      tile_frame[3].should eq(18.0)
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      tile_frame[0].should be_close(toggle_frame[0] + toggle_frame[2] + 8.0, 0.5)
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq("NSStackView[h]")
+    end
+
     it "gives a spacer in a row line the width the row has left, so the row spans the list" do
       screen = VisibleRowsSpec.build(40, 200.0)
       list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
@@ -607,13 +640,33 @@ require "../../src/ui"
       # "tap 0" -> "tap 8": the same width in the system font's tabular digits.
       mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 8))
       VisibleRowsSpec.drain_main_queue
-      # The list measures the row in its layout pass: the frames stay.
+      # Only the label changes: the row is not asked to lay out, and the
+      # list's layout pass finds the same width and measures nothing.
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
 
       VisibleRowsSpec.row_stack(mounted).children[0].should be(row)
       VisibleRowsSpec.label_text(label).should eq("Row 0 tap 8")
       VisibleRowsSpec.frame(row.handle.ptr!).should eq(row_before)
       VisibleRowsSpec.frame(label.handle.ptr!).should eq(label_before)
+    end
+
+    it "asks the row lines to typeset a patch's new texts once, in the list's layout pass" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec.drain_main_queue
+      before = LibRowLineSpecCounts.apsk_row_line_typeset_request_count
+
+      mounted.update(VisibleRowsSpec.build(40, 200.0, tap: 8))
+      VisibleRowsSpec.drain_main_queue
+      # The patch only records the texts.
+      LibRowLineSpecCounts.apsk_row_line_typeset_request_count.should eq(before)
+
+      # One request covers every changed row, in the layout pass.
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      LibRowLineSpecCounts.apsk_row_line_typeset_request_count.should eq(before + 1)
+      VisibleRowsSpec.label_text(VisibleRowsSpec.row_stack(mounted).children[0].children[0]).should eq("Row 0 tap 8")
     end
 
     it "measures rows whose labels a patch widened in the list's layout pass, not in the patch" do
@@ -719,6 +772,35 @@ require "../../src/ui"
       button_frame = VisibleRowsSpec.frame(button.handle.ptr!)
       button_frame[2].should be > width_before
       (button_frame[0] + button_frame[2]).should be_close(VisibleRowsSpec.frame(row.handle.ptr!)[2], 0.5)
+    end
+
+    it "measures a row at its children's own width again when a patched button title changes width" do
+      build = ->(title : String) do
+        screen = VisibleRowsSpec.build(40, 200.0)
+        list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+        list.children[0].as(UI::HStack).children[1] = UI::Button.new(title)
+        screen
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("Edit"))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      button = row.children[1]
+      row_width_before = VisibleRowsSpec.frame(row.handle.ptr!)[2]
+      button_width_before = VisibleRowsSpec.frame(button.handle.ptr!)[2]
+
+      # No label changes: only the button's title, so the row must not be
+      # taken for a row whose labels kept their widths.
+      mounted.update(build.call("Edit every row"))
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+
+      row.children[1].should be(button)
+      VisibleRowsSpec.frame(button.handle.ptr!)[2].should be > button_width_before
+      row_width_after = VisibleRowsSpec.frame(row.handle.ptr!)[2]
+      row_width_after.should be > row_width_before
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      (toggle_frame[0] + toggle_frame[2]).should be_close(row_width_after, 0.5)
     end
 
     it "keeps a list row whose label has a box of its own as a stack" do
