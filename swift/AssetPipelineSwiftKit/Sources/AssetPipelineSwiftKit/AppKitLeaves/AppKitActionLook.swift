@@ -12,7 +12,9 @@
 //            the action reports progress
 //   success  a check mark over the title for a moment
 //   error    the title back, and the message under the control in red
-//            with an exclamation mark, the control enabled again
+//            with an exclamation mark, the control enabled again; a
+//            control that runs actions outside a row keeps the line's
+//            room at rest, so the line never moves the views after it
 //
 // Main thread only.
 
@@ -37,6 +39,10 @@ final class APSKAppKitErrorLine: NSView {
         icon.imageScaling = .scaleNone
         message.font = font
         message.textColor = .systemRed
+        // One line (the setter below turns line breaks into spaces), so the
+        // line never outgrows the room a control keeps.
+        message.maximumNumberOfLines = 1
+        message.lineBreakMode = .byTruncatingTail
         message.setAccessibilityRole(.staticText)
         addSubview(icon)
         addSubview(message)
@@ -47,7 +53,7 @@ final class APSKAppKitErrorLine: NSView {
 
     var text: String {
         get { message.stringValue }
-        set { message.stringValue = newValue }
+        set { message.stringValue = newValue.components(separatedBy: .newlines).joined(separator: " ") }
     }
 
     override var isFlipped: Bool { true }
@@ -69,6 +75,14 @@ final class APSKAppKitErrorLine: NSView {
     /// The symbol's own size (an `NSImageView` reports a shorter
     /// intrinsic height for SF Symbols).
     private var iconSize: NSSize { icon.image?.size ?? .zero }
+
+    /// The line's height whatever its message says: the symbol or one line
+    /// of the caption font, whichever is taller. Measured once per line.
+    private(set) lazy var lineHeight: CGFloat = {
+        let sample = NSTextFieldCell(textCell: "Ag")
+        sample.font = message.font
+        return max(iconSize.height, ceil(sample.cellSize.height))
+    }()
     static let iconSpacing: CGFloat = 5
 
     override func layout() {
@@ -81,6 +95,11 @@ final class APSKAppKitErrorLine: NSView {
         message.frame = NSRect(x: textX, y: (height - textSize.height) / 2,
                                width: max(bounds.width - textX, 0), height: textSize.height)
     }
+}
+
+extension NSView {
+    /// Whether the view is laid out in a row (a horizontal stack).
+    var apskSitsInRow: Bool { (superview as? NSStackView)?.orientation == .horizontal }
 }
 
 /// Draws one control's action phase. The owner (button or toggle view)
@@ -168,6 +187,24 @@ final class APSKAppKitActionLook {
     /// Busy and success cover the title.
     var coversTitle: Bool { phase == .busy || phase == .success }
     var showsError: Bool { phase == .error && message != nil }
+
+    /// The room *control* keeps under itself for the error line, or nil when
+    /// it keeps none. A control that runs actions and stands alone (not in a
+    /// row) keeps the room from the moment it runs actions, whether the line
+    /// shows or not, so the line comes and goes inside the control's own
+    /// frame and the views after it never move. (Moving a list makes AppKit
+    /// lay out and redraw every visible row: about 13 ms on the lane's 40-row
+    /// screen, at each error and at the busy look that hides it again;
+    /// fix79-78/effect79 in the lane evidence.) A control in a row keeps no
+    /// room, so it stays centered on the row's other views at rest and grows
+    /// only while the line shows. The width grows only while the line shows.
+    func errorSlot(in control: NSView) -> NSSize? {
+        guard hasParts else { return nil }
+        let keepsRoom = runsActions && !control.apskSitsInRow
+        guard keepsRoom || !errorLine.isHidden else { return nil }
+        let shown = errorLine.isHidden ? NSSize.zero : errorLine.intrinsicContentSize
+        return NSSize(width: shown.width, height: keepsRoom ? max(errorLine.lineHeight, shown.height) : shown.height)
+    }
 
     /// Whether anything the parts draw can show: the control runs actions,
     /// or a phase, message or progress arrived.
