@@ -29,17 +29,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The lowest Crystal that shard.yml declares (`crystal: ">= 1.21.0"`),
+          # The lowest Crystal that shard.yml declares (`crystal: ">= 1.19.0"`),
           # which is the floor Mica and Beryl declare. Keep these entries equal
           # to that bound, so the declared range is compiled and tested.
           - os: ubuntu-24.04
-            crystal_version: 1.21.0
-            crystal_archive: crystal-1.21.0-1-linux-x86_64-bundled.tar.gz
-            crystal_sha256: cc407bd071915cc7b5d9348281e669a911d20a1f4b9fac52a62088660eb22208
+            crystal_version: 1.19.0
+            crystal_archive: crystal-1.19.0-1-linux-x86_64-bundled.tar.gz
+            crystal_sha256: ad56c419748b9b289aff61e17c44ff56aebebb14c4798ea0592ebe0ae30a4845
           - os: macos-latest
-            crystal_version: 1.21.0
-            crystal_archive: crystal-1.21.0-1-darwin-universal.tar.gz
-            crystal_sha256: 7fc4af56b0cb5c7ea5703f744c6629bb19ff36ba3abbf232d50e40c39a20ee16
+            crystal_version: 1.19.0
+            crystal_archive: crystal-1.19.0-1-darwin-universal.tar.gz
+            crystal_sha256: 08c5a11924b300669cca70f2f33cd7fc4f895e70c79d87da2396ce399e322bf7
           - os: ubuntu-24.04
             crystal_version: 1.22.3
             crystal_archive: crystal-1.22.3-1-linux-x86_64-bundled.tar.gz

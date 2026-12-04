@@ -4,14 +4,15 @@
 
 - **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
   `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
-  committed shard.lock pins each by commit and checksum. The copies under
+  committed shard.lock pins each by commit (mica `36badd67`, beryl
+  `d3c04cfb`) and checksum. The copies under
   `src/asset_pipeline/vendor` (`AssetPipeline::Mica`, `AssetPipeline::Beryl`),
   their `*_VENDORED.json` manifests, license files and the specs that checked
   them are gone; the code requires `mica/brotli`, `mica/deflate` and Beryl's
   SHA-256 file and calls `::Mica` and `::Beryl`, so an application holds one
   Mica and one Beryl, shared with Amber and Grant.
-- **The lowest supported Crystal is 1.21.0**, the floor Mica and Beryl
-  declare. With it the Crystal-version gates are gone: SHA-256 is always
+- **The lowest supported Crystal is 1.19.0** (was 1.10.1), the floor Mica
+  and Beryl declare. With it the Crystal-version gates are gone: SHA-256 is always
   Beryl's (no OpenSSL digest), and the page cache always stores a Brotli
   copy through Mica (`PageCache::Settings::BROTLI_IS_AVAILABLE` is removed;
   `stores_brotli?` defaults to true). gzip still uses `Compress::Gzip`, and
