@@ -234,27 +234,20 @@ describe Components::Cache::PageCache do
       answer(cache, "pet:1").headers["ETag"]?.should be_nil
     end
 
-    {% if compare_versions(Crystal::VERSION, "1.21.0") >= 0 %}
-      it "stores Brotli by default and prefers it over gzip" do
-        cache = warmed_cache
-        response = answer(cache, "pet:1", "gzip, br")
-        response.headers["Content-Encoding"].should eq("br")
-        String.new(AssetPipeline::Mica::Brotli.decode(response.body.to_slice, limits: AssetPipeline::Mica::Brotli::DecodeLimits::TRUSTED_ASSET, timeout: nil)).should eq(PAGE_HTML)
-      end
+    it "stores Brotli by default and prefers it over gzip" do
+      cache = warmed_cache
+      response = answer(cache, "pet:1", "gzip, br")
+      response.headers["Content-Encoding"].should eq("br")
+      String.new(::Mica::Brotli.decode(response.body.to_slice, limits: ::Mica::Brotli::DecodeLimits::TRUSTED_ASSET, timeout: nil)).should eq(PAGE_HTML)
+    end
 
-      it "answers gzip when Brotli is turned off" do
-        settings = Components::Cache::PageCache::Settings.new
-        settings.stores_brotli = false
-        cache = new_cache(settings)
-        2.times { answer(cache, "pet:1") }
-        answer(cache, "pet:1", "gzip, br").headers["Content-Encoding"].should eq("gzip")
-      end
-    {% else %}
-      it "stores no Brotli on a compiler older than Crystal 1.21" do
-        Components::Cache::PageCache::Settings.new.stores_brotli?.should be_false
-        answer(warmed_cache, "pet:1", "gzip, br").headers["Content-Encoding"].should eq("gzip")
-      end
-    {% end %}
+    it "answers gzip when Brotli is turned off" do
+      settings = Components::Cache::PageCache::Settings.new
+      settings.stores_brotli = false
+      cache = new_cache(settings)
+      2.times { answer(cache, "pet:1") }
+      answer(cache, "pet:1", "gzip, br").headers["Content-Encoding"].should eq("gzip")
+    end
   end
 
   describe "the stale-write guard" do

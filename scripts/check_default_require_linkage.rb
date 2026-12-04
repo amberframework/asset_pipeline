@@ -16,10 +16,11 @@
 #   * the default-require and generated-initializers probes, built with
 #     -Dwithout_openssl, link no libssl or libcrypto, carry no EVP_, SSL_ or
 #     OPENSSL_ symbol and run; built without the flag they make no OpenSSL
-#     digest call (EVP_Digest*, EVP_MD*) on Crystal 1.21 or newer, where
-#     Beryl is the default SHA-256, and make one on older compilers;
+#     digest call (EVP_Digest*, EVP_MD*), because SHA-256 is Beryl's;
 #     openssl_control_probe.cr (the default require plus Crystal's
 #     Digest::SHA256) makes one, which proves that check can fail;
+#   * no probe links libbrotli or carries a BrotliEncoder/BrotliDecoder
+#     symbol (Mica encodes the page cache's Brotli copy);
 #   * the default-require and generated-initializers probes, built with
 #     -Dwithout_zlib, link no libz, take no inflate, deflate or crc32 symbol
 #     from it and run (they gzip assets and cached pages and expand them
@@ -31,12 +32,16 @@
 #
 #   /usr/bin/ruby scripts/check_default_require_linkage.rb
 #
-# CRYSTAL selects the compiler (default: crystal-alpha).
+# CRYSTAL selects the compiler (default: crystal-alpha). Run `shards install`
+# first: the probes require Mica and Beryl from lib/.
 
 require "open3"
 require "tmpdir"
 
 repo_root = File.expand_path("..", __dir__)
+# Builds run from the repository root, where the default CRYSTAL_PATH finds
+# Mica and Beryl in lib/.
+Dir.chdir(repo_root)
 crystal = ENV.fetch("CRYSTAL", "crystal-alpha")
 dynamic_libraries_command = RUBY_PLATFORM.include?("darwin") ? %w[otool -L] : %w[ldd]
 
@@ -77,8 +82,6 @@ openssl_library = /libssl|libcrypto/
 openssl_symbol = /[ _](EVP|SSL|OPENSSL)_/
 # OpenSSL's message-digest calls: what Crystal's Digest::SHA256 imports.
 openssl_digest_symbol = /[ _]EVP_(Digest|MD)/
-compiler_version = run!(crystal, "--version")[/Crystal (\d+\.\d+\.\d+)/, 1] || abort("cannot read the #{crystal} version")
-beryl_is_the_default = Gem::Version.new(compiler_version) >= Gem::Version.new("1.21.0")
 Dir.mktmpdir("asset_pipeline_openssl_linkage") do |build_dir|
   # With -Dwithout_openssl: no OpenSSL at all, and the probe runs.
   %w[default_require_probe generated_app_initializers_probe].each do |probe|
@@ -91,18 +94,23 @@ Dir.mktmpdir("asset_pipeline_openssl_linkage") do |build_dir|
     results["#{probe} with -Dwithout_openssl is free of OpenSSL"] = library_lines == 0 && symbol_lines == 0
   end
 
-  # Without the flag: SHA-256 is Beryl's on Crystal 1.21 or newer, so no
-  # OpenSSL digest call. (A probe that requires http/server can still link
-  # OpenSSL for TLS; that is Crystal's, not asset_pipeline's.) The control
-  # probe hashes with Crystal's Digest::SHA256 and must show the digest calls.
+  # Without the flag: SHA-256 is Beryl's, so no OpenSSL digest call. (A
+  # probe that requires http/server can still link OpenSSL for TLS; that is
+  # Crystal's, not asset_pipeline's.) The control probe hashes with
+  # Crystal's Digest::SHA256 and must show the digest calls. The page cache
+  # stores Brotli through Mica, so no probe links libbrotli.
   %w[default_require_probe generated_app_initializers_probe openssl_control_probe].each do |probe|
-    expect_digest = probe == "openssl_control_probe" || !beryl_is_the_default
+    expect_digest = probe == "openssl_control_probe"
     binary = File.join(build_dir, "#{probe}_default")
     run!(crystal, "build", File.join(repo_root, "spec/web/linkage/#{probe}.cr"), "-o", binary)
     Dir.chdir(build_dir) { run!(binary) }
-    digest_lines = run!("nm", binary).lines.grep(openssl_digest_symbol).size
+    symbol_table = run!("nm", binary).lines
+    digest_lines = symbol_table.grep(openssl_digest_symbol).size
+    brotli_lines = run!(*dynamic_libraries_command, binary).lines.grep(/libbrotli/).size + symbol_table.grep(/[ _]Brotli(Encoder|Decoder)[A-Z]/).size
     puts format("%-34s %-24s OpenSSL digest symbols: %d", probe, "without the flag", digest_lines)
     results["#{probe} without the flag #{expect_digest ? "shows" : "is free of"} OpenSSL's SHA-256"] = (digest_lines > 0) == expect_digest
+    puts format("%-34s %-24s libbrotli lines and symbols: %d", probe, "without the flag", brotli_lines)
+    results["#{probe} is free of libbrotli"] = brotli_lines == 0
   end
 end
 
@@ -128,4 +136,4 @@ end
 
 failed = results.reject { |_, passed| passed }.keys
 abort "FAIL: #{failed.join("; ")}" unless failed.empty?
-puts "PASS: the default require path and the generated app's initializer requires link no PCRE2, no OpenSSL with -Dwithout_openssl, no OpenSSL SHA-256 by default on Crystal 1.21 or newer, and no libz with -Dwithout_zlib; the control builds show each check detects what it looks for."
+puts "PASS: the default require path and the generated app's initializer requires link no PCRE2, no OpenSSL with -Dwithout_openssl, no OpenSSL SHA-256 and no libbrotli by default, and no libz with -Dwithout_zlib; the control builds show each check detects what it looks for."

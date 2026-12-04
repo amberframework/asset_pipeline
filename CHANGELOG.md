@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
+  `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
+  committed shard.lock pins each by commit (mica `36badd67`, beryl
+  `d3c04cfb`) and checksum. The copies under
+  `src/asset_pipeline/vendor` (`AssetPipeline::Mica`, `AssetPipeline::Beryl`),
+  their `*_VENDORED.json` manifests, license files and the specs that checked
+  them are gone; the code requires `mica/brotli`, `mica/deflate` and Beryl's
+  SHA-256 file and calls `::Mica` and `::Beryl`, so an application holds one
+  Mica and one Beryl, shared with Amber and Grant.
+- **The lowest supported Crystal is 1.19.0** (was 1.10.1), the floor Mica
+  and Beryl declare. With it the Crystal-version gates are gone: SHA-256 is always
+  Beryl's (no OpenSSL digest), and the page cache always stores a Brotli
+  copy through Mica (`PageCache::Settings::BROTLI_IS_AVAILABLE` is removed;
+  `stores_brotli?` defaults to true). gzip still uses `Compress::Gzip`, and
+  Mica with `-Dwithout_zlib`.
+- `make dependencies` installs Mica and Beryl from shard.lock with
+  `$(SHARDS) install --frozen` (default `shards-alpha`), and every Makefile
+  target that compiles Crystal depends on it, so `make test-latency-macos`,
+  `make test-web` and the rest work from a fresh checkout.
+- CI installs every compiler from a release archive checked against its
+  sha256, installs dependencies with `shards install --frozen` (the locked
+  commits), adds a job that installs with Minecart pinned by sha256 (which
+  checks every lock checksum) and proves an altered checksum fails, tests at the
+  declared floor and at Crystal 1.22.3, and the linkage check also proves no
+  libbrotli is linked.
+
 - **The tap-latency lane leaves a tap that waited out a process pause out of
   the press and action-start gates.** A tap whose press window (click post
   to the pressed look, past mouse-up for a switch, or to the mouse-up's
