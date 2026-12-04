@@ -102,7 +102,7 @@ jobs:
           echo "$SHARDS_CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           root="$RUNNER_TEMP/crystal-$SHARDS_CRYSTAL_VERSION-1"
-          PATH="$root/embedded/bin:$root/bin:$PATH" shards install --frozen
+          PATH="$root/embedded/bin:$root/bin:$PATH" make dependencies SHARDS=shards
 
       - name: Describe the runner
         run: |

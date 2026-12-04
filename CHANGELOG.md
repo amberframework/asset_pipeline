@@ -17,8 +17,14 @@
   copy through Mica (`PageCache::Settings::BROTLI_IS_AVAILABLE` is removed;
   `stores_brotli?` defaults to true). gzip still uses `Compress::Gzip`, and
   Mica with `-Dwithout_zlib`.
+- `make dependencies` installs Mica and Beryl from shard.lock with
+  `$(SHARDS) install --frozen` (default `shards-alpha`), and every Makefile
+  target that compiles Crystal depends on it, so `make test-latency-macos`,
+  `make test-web` and the rest work from a fresh checkout.
 - CI installs every compiler from a release archive checked against its
-  sha256, installs dependencies with `shards install --frozen`, tests at the
+  sha256, installs dependencies with `shards install --frozen` (the locked
+  commits), adds a job that installs with Minecart pinned by sha256 (which
+  checks every lock checksum) and proves an altered checksum fails, tests at the
   declared floor and at Crystal 1.22.3, and the linkage check also proves no
   libbrotli is linked.
 
