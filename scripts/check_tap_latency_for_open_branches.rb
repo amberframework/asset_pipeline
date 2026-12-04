@@ -1327,6 +1327,12 @@ class CheckTapLatencyForOpenBranches
   # pool job starts here until it ends (dispatch sends them to another Mac).
   # On 2026-12-04 a pool job admitted beside the 8-core reservation crossed
   # 84 gates of one run. Otherwise it runs make directly.
+  #
+  # RAM comes from cluster-pool's resource card for this lane (measured peak
+  # under 0.5 GB) when the Mac has that card installed, so the reservation
+  # matches what the lane uses; a Mac without it asks for 4 GB as before.
+  # Cores, storage, time and the whole Mac stay explicit: they keep the Mac
+  # quiet and the deadline arithmetic above whatever the card says.
   def lane_command(sha)
     # TMPDIR is set inside the sandboxed command: cluster-pool points it at
     # its own scratch folder, which the sandbox denies.
@@ -1342,8 +1348,20 @@ class CheckTapLatencyForOpenBranches
     @lane_deadline_seconds = POOLED_LANE_DEADLINE_SECONDS
     # `run` queues and reserves on this Mac itself; `dispatch` would look the
     # Macs up over ssh, which this Mac's own session has no aliases for.
-    [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})",
-     "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--"] + make
+    sizes = pool_card_installed? ? ["--card", POOL_CARD] : ["--ram", "4"]
+    [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})"] + sizes +
+      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--"] + make
+  end
+
+  POOL_CARD = "job-tap-latency"
+
+  # True when this Mac's cluster-pool card file has the lane's card. A missing
+  # or unreadable file means no: the lane then sizes its RAM itself.
+  def pool_card_installed?
+    card_file = File.expand_path("~/.config/cluster-pool/resource_cards.json")
+    JSON.parse(File.read(card_file)).fetch("list_of_cards", []).any? { |card| card["card_name"] == POOL_CARD }
+  rescue StandardError
+    false
   end
 
   # SwiftPM's own sandbox cannot nest inside this one, and its keychain,
