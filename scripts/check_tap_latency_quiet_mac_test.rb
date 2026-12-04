@@ -93,6 +93,25 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     refute File.exist?(@state)
   end
 
+  # A runner that updated itself (drafting-room on m4-mini-01) starts its
+  # Worker from bin.<version>/; its jobs are paused like any other.
+  def test_a_self_updated_runners_job_is_paused
+    updated = [
+      Row.new(500, 1, 500, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin/Runner.Listener run"),
+      Row.new(501, 500, 500, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin.2.338.2/Runner.Worker spawnclient 160 163"),
+      Row.new(502, 501, 502, "ci", "S", "/bin/bash -e /Users/ci/actions-runner/drafting-room/_work/_temp/step.sh"),
+      Row.new(503, 502, 502, "ci", "S", "/usr/bin/python3 check.py"),
+    ]
+    assert_equal 3, @quiet.pause("run-a", updated + rows.last(3))
+    assert_equal [["STOP", "ci", [502, 503]], ["STOP", "agentc", [200]]], @signals
+  end
+
+  def test_a_self_updated_unpausable_runner_is_still_named
+    command = "/Users/ci/actions-runner/premium-1/bin.2.338.2/Runner.Worker spawnclient 1 2"
+    assert_equal "premium-1", @quiet.runner_name(command)
+    assert_nil @quiet.runner_name("/Users/ci/actions-runner/premium-1/binx/Runner.Worker spawnclient 1 2")
+  end
+
   def test_the_runner_name_comes_from_the_real_folder_name
     command = "/Users/ci/actions-runner/AgentC-Consulting-amber_game_kit_premium-1/bin/Runner.Worker spawnclient 162 165"
     assert_equal "AgentC-Consulting-amber_game_kit_premium-1", @quiet.runner_name(command)

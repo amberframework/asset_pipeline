@@ -2,6 +2,7 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../declares_text_content"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -12,6 +13,8 @@ module UI
   # fallback surface built from existing UI views. Native token-field bridges
   # can be added later without changing the shared API.
   class TokenField < View
+    include DeclaresTextContent
+
     class Token
       property title : String
       property icon : String?
@@ -20,7 +23,7 @@ module UI
       def initialize(
         @title : String,
         @icon : String? = nil,
-        @secondary_text : String? = nil
+        @secondary_text : String? = nil,
       )
       end
 
@@ -46,7 +49,7 @@ module UI
       @tokens : Array(Token) = [] of Token,
       @placeholder : String = "",
       @label : String? = nil,
-      @prompt : String? = nil
+      @prompt : String? = nil,
     )
     end
 
@@ -95,6 +98,8 @@ module UI
       end
 
       entry = UI::TextField.new(placeholder)
+      # The entry declares what the app says the tokens hold.
+      entry.text_content_type = text_content_type
       entry.font = UI::Font.new(size: 13.0, weight: :regular)
       entry.minimum_width = input_min_width
       entry.maximum_width = input_max_width

@@ -258,6 +258,72 @@ module TapLatencyProbe
   end
 end
 
+# Theme and color utilities (BUILD_PLAN C1). Each is drawn once: colors are
+# baked when tokens are built and set at mount, so nothing runs per frame.
+# The rows prove the themed controls add no cost to a tap: an option
+# checkbox (row 10, state bound in code where the web uses :has()), a text
+# field with the brand caret (rows 21 and 73), a fill with its baked hover
+# and pressed tints (row 40), a text area with brand selection (row 42), a
+# slider in the control accent (row 72), a label whose color is picked for
+# its fill (row 74) and a label in appearance-following colors (row 76).
+TapLatencyProbe::EffectRows.add_view 10, "has_state_binding", motion: :static { UI::Checkbox.new("Option", true) }
+TapLatencyProbe::EffectRows.add_view 21, "caret_color", motion: :static, lists: true { UI::TextField.new("Search", text: "Caret") }
+TapLatencyProbe::EffectRows.add_view 40, "color_mix_tints", motion: :static, lists: true { TapLatencyProbe::ThemeRowViews.tinted_fill }
+TapLatencyProbe::EffectRows.add_view 42, "brand_selection", motion: :static { UI::TextArea.new("Notes") }
+TapLatencyProbe::EffectRows.add_view 72, "accent_color", motion: :static { UI::Slider.new(0.0, 1.0, 0.6) }
+TapLatencyProbe::EffectRows.add_view 74, "contrast_label", motion: :static, lists: true { TapLatencyProbe::ThemeRowViews.label_on_fill }
+TapLatencyProbe::EffectRows.add_view 76, "light_dark", motion: :static { TapLatencyProbe::ThemeRowViews.scheme_label }
+
+module TapLatencyProbe
+  # The small views the theme rows add to every row of the probe screen.
+  module ThemeRowViews
+    # Worked out once for the whole screen; every row reads the stored
+    # colors, as an app reads its theme.
+    class_getter theme : UI::DesignTokens::ThemeColors do
+      UI::DesignTokens::ThemeColors.for(UI::DesignTokens::Tokens.default, :light)
+    end
+
+    class_getter danger_fill : UI::DesignTokens::FillColors do
+      theme.fill_colors_for("danger", UI::DesignTokens::Tokens.default.colors_light.danger)
+    end
+
+    class_getter warning_fill : UI::DesignTokens::FillColors do
+      theme.fill_colors_for("warning", UI::DesignTokens::Tokens.default.colors_light.warning)
+    end
+
+    def self.ui_color(color : UI::DesignTokens::Color) : UI::Color
+      UI::Color.new(r: color.r, g: color.g, b: color.b, a: color.alpha)
+    end
+
+    # A danger fill in its pressed tint: the baked mix, not a runtime one.
+    def self.tinted_fill : UI::View
+      danger = danger_fill
+      tile = UI::ZStack.new
+      tile.minimum_width = 32.0
+      tile.maximum_width = 32.0
+      tile.minimum_height = 20.0
+      tile.corner_radius = 6.0
+      tile.background = ui_color(danger.pressed)
+      tile
+    end
+
+    # "Aa" on the warning fill, in the label color picked by WCAG contrast.
+    def self.label_on_fill : UI::View
+      warning = warning_fill
+      label = UI::Label.new("Aa")
+      label.text_color_role = nil
+      label.text_color = ui_color(warning.label)
+      label.background = ui_color(warning.fill)
+      label
+    end
+
+    # A label in the primary text role, which follows light and dark.
+    def self.scheme_label : UI::View
+      UI::Label.new("Theme")
+    end
+  end
+end
+
 # C6c row 79: transformations (catalog item, approved with gate). The effect
 # goes on every row's button and on the tapped one: the slow action closes
 # the button to the busy pill on spring-snappy, then pops it into the check

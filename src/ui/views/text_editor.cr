@@ -2,11 +2,14 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../declares_text_content"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
   # TextEditor — Rich multi-line text editor with attributed string support.
   class TextEditor < View
+    include DeclaresTextContent
+
     property text : String = ""
     property placeholder : String = ""
     property font : Font = Font.new

@@ -316,6 +316,12 @@ final class APSKAppKitToggleView: NSView, APSKFittingWidthCaching {
 
     override var isFlipped: Bool { true }
 
+    /// A move into or out of a row changes the room kept for the error line.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        invalidateIntrinsicContentSize()
+    }
+
     /// The label's drawn size. On macOS 26 a label's intrinsic width is its
     /// text alone, without the cell's 2-point padding on each side; a
     /// layer-backed label laid out at that width cuts off its last letter.
@@ -343,8 +349,7 @@ final class APSKAppKitToggleView: NSView, APSKFittingWidthCaching {
 
     override var intrinsicContentSize: NSSize {
         let row = rowSize
-        guard look.hasParts, !look.errorLine.isHidden else { return row }
-        let error = look.errorLine.intrinsicContentSize
+        guard let error = look.errorSlot(in: self) else { return row }
         return NSSize(width: max(row.width, error.width), height: row.height + 4 + error.height)
     }
 
@@ -483,6 +488,9 @@ enum APSKAppKitToggleFactory {
         let style = overrides.toggleStyle
         return (style == nil || style == "switch" || style == "checkbox" || style == "expressive")
             && overrides.foregroundColor == nil
+            // NSSwitch has no public tint; a brand accent keeps the SwiftUI
+            // facade, which takes it through `.tint` (ControlAccent).
+            && ControlAccent.color(explicit: nil) == nil
             && overrides.backgroundColor == nil && overrides.cornerRadius == nil
             && overrides.paddingTop == nil && overrides.paddingLeading == nil
             && overrides.paddingBottom == nil && overrides.paddingTrailing == nil
