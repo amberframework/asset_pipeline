@@ -283,7 +283,9 @@ rows:
               swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift,
               src/ui/views/toggle.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToggle.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ToggleFacade.swift,
               swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ToggleOverrides.swift, src/ui/views/label.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift,
-              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift]
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift]
     # Phase 3 with AppKit buttons and switches: the 40-row first mount is 81 ms
     # (record of 2026-11-29 on m4-mini-01, worst of three; 121 ms with hosted
     # controls). Goal 50 ms.
@@ -425,8 +427,10 @@ rows:
 #   effect_23_holographic_ticket:
 #     known_failures: [stall_count]
 #
-# `sources:` lists the files an effect row measures: the view and its AppKit
-# leaf, never the shared renderer or bridge. The CI poster uses them only for
+# `sources:` lists the files an effect row measures: the view, its AppKit
+# leaf and the per-control look and theme files that leaf mounts (the action
+# look, the control accent, the text-entry theme and the theme runtime), never
+# the shared renderer or bridge. The CI poster uses them only for
 # a row that is broken on main (an open investigation on its host in which
 # main itself was pardoned 3 times within 10 of its own runs): a pull
 # request that touches none of them, none of probe_screen_sources below, nor
@@ -441,6 +445,8 @@ effect_rows:
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitFloatingLabelField.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/TextFieldFacade.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/TextFieldOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/TextEntryTheme.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
   effect_17_connected_buttons:
     sources:
       - src/ui/views/segmented_control.cr
@@ -467,6 +473,9 @@ effect_rows:
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSlider.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SliderFacade.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SliderOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
   effect_79_transformations_failure:
     sources:
       - src/ui/effects/shape_transformation.cr
@@ -477,6 +486,7 @@ effect_rows:
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
       - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
   effect_80_toast_close:
     sources:
       - src/ui/views/snackbar.cr
@@ -500,6 +510,9 @@ probe_screen_sources:
   - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift
   - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift
   - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
   - src/ui/views/vstack.cr
   - src/ui/views/hstack.cr
   - src/ui/views/scroll_view.cr
