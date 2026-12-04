@@ -10,6 +10,27 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
   Row = TapLatencyQuietMac::ProcessRow
   SCRIPT = File.expand_path("check_tap_latency_for_open_branches.rb", __dir__)
 
+  # The lane holds the whole Mac in cluster-pool, so no pool job runs beside it.
+  def test_the_pooled_lane_holds_the_whole_mac
+    home = Dir.mktmpdir
+    pool = File.join(home, ".local", "bin", "cluster-pool")
+    FileUtils.mkdir_p(File.dirname(pool))
+    File.write(pool, "#!/bin/sh\n")
+    File.chmod(0o755, pool)
+    saved_home = ENV["HOME"]
+    ENV["HOME"] = home
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
+    command = poster.send(:lane_command, "0123456789abcdef")
+    pool_words = command.take_while { |word| word != "--" }
+    assert_equal [pool, "run"], pool_words.first(2)
+    assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
+  ensure
+    ENV["HOME"] = saved_home
+    FileUtils.rm_rf(home) if home
+  end
+
   def setup
     @work = Dir.mktmpdir
     FileUtils.mkdir_p(%w[logs state].map { |name| File.join(@work, name) })
