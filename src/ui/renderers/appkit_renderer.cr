@@ -616,12 +616,13 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: TextField -> SwiftUI TextField hosted in NSHostingView.
-      # When `secure_entry == true` the facade emits SwiftUI.SecureField.
-      # The action token carries a value-changed dispatch through
-      # CallbackBridge; the Crystal-side proc receives a String — Phase 3
-      # ships an action-only stub (token value channel is the new length),
-      # richer string-bound dispatch is a Phase 5 follow-up.
+      # Visit: TextField -> a plain NSTextField (NSSecureTextField for secure
+      # entry), as a hand-written AppKit form builds it: the rounded bezel,
+      # the system font and focus ring, and the declared content type
+      # (appkit/text_content.cr). It mounts in a fraction of the time a
+      # SwiftUI hosting view takes. Each edit reports the new text through the
+      # field's `ActionWiring.text_binding` (its on_change and, for a named
+      # field, the current `UI::FormState`).
       # -----------------------------------------------------------------
       def visit(view : UI::TextField)
         # C6c row 11: floating label field
@@ -629,29 +630,44 @@
           visit_floating_label_field(view)
           return
         end
-        overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
-        sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
-        target_str = overrides_ptr.address.to_s(16)
-        UI::Native::Populator.populate_text_field(target_str, view, sender)
-
-        # Phase 6.10 Rem 4 (Item 1) — string-typed on_change channel.
-        # See the matching uikit_renderer.cr fix for the rationale; the
-        # cross-platform TextFieldFacade fires both the legacy numeric
-        # length signal and the new `fireString` trampoline.
-        #
-        # Phase 8B iter 3 (Item 4) — FormState wiring. If the TextField
-        # has a non-empty `name` property, wrap the user's on_change so
-        # it ALSO calls `form_state.update(name, new_value)`. The
-        # wrapper captures the current FormState reference AND its
-        # mount token at wire-time; stale callbacks (fired after
-        # navigation away from this screen) are no-ops.
+        if text_field_needs_swiftui_facade?(view)
+          visit_hosted_text_field(view)
+          return
+        end
         control_binding = UI::Native::ActionWiring.text_binding(view)
         action_token = control_binding ? control_binding.token : 0_u64
-
-        ptr = LibSwiftKitBridge.apsk_make_text_field(
-          view.placeholder.to_unsafe, view.text.to_unsafe,
-          overrides_ptr, action_token,
+        accessibility_name = view.accessibility_label || ""
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_text_field(
+          view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
+          action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
+        handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
+        native = NativeView.new(handle)
+        native.attach_control_binding(control_binding)
+        apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      # Whether a text field asks for padding, a border or a shadow, which
+      # the plain AppKit field does not draw; such a field keeps the SwiftUI
+      # facade, whose modifiers draw them.
+      def text_field_needs_swiftui_facade?(view : UI::TextField) : Bool
+        padding = view.padding
+        has_padding = padding.top != 0.0 || padding.leading != 0.0 || padding.bottom != 0.0 || padding.trailing != 0.0
+        has_border = view.border_width != 0.0
+        has_shadow = view.shadow_radius != 0.0 || view.shadow_offset_x != 0.0 || view.shadow_offset_y != 0.0
+        has_padding || has_border || has_shadow
+      end
+
+      # The SwiftUI `TextField` in an `NSHostingView`, for a field whose
+      # overrides only the facade draws (`text_field_needs_swiftui_facade?`).
+      private def visit_hosted_text_field(view : UI::TextField) : Nil
+        overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
+        sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
+        UI::Native::Populator.populate_text_field(overrides_ptr.address.to_s(16), view, sender)
+        control_binding = UI::Native::ActionWiring.text_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
+        ptr = LibSwiftKitBridge.apsk_make_text_field(view.placeholder.to_unsafe, view.text.to_unsafe, overrides_ptr, action_token)
         handle = ObjC.owned(ptr, label: "NSHostingView[TextField]")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
@@ -3898,6 +3914,9 @@
         # the user can always type a custom value).
         LibObjCBridge.objc_send_bool(ptr, sel("setEditable:"), 1)
         LibObjCBridge.objc_send_bool(ptr, sel("setUsesDataSource:"), 0)
+        # Declare what the box holds, so AppKit's AutoFill heuristic stays
+        # off its focus (appkit/text_content.cr).
+        declare_text_content(ptr, view)
 
         # Populate the preset options list via an NSArray of NSStrings.
         unless view.options.empty?
@@ -4686,6 +4705,8 @@
   end
 {% end %}
 require "./appkit/surfaces"
+# What every text input declares for AutoFill
+require "./appkit/text_content"
 # C6c row 11: floating label field
 require "./appkit/floating_label_field"
 # C6c row 62: expressive slider

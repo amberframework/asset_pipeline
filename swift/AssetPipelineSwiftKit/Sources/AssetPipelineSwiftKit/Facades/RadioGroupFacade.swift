@@ -23,6 +23,7 @@ public class RadioGroupFacade: NSObject {
         #if canImport(AppKit)
         content = AnyView(content.pickerStyle(.radioGroup))
         #endif
+        content = content.apskControlAccent(explicit: overrides.foregroundColor)
 
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(IntHost(storage: storage, content: content))

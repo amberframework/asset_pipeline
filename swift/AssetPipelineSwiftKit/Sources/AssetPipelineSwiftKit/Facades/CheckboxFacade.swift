@@ -19,6 +19,7 @@ public class CheckboxFacade: NSObject {
         #if canImport(AppKit)
         content = AnyView(content.toggleStyle(.checkbox))
         #endif
+        content = content.apskControlAccent(explicit: overrides.foregroundColor)
 
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(CheckboxHost(storage: storage, content: content))

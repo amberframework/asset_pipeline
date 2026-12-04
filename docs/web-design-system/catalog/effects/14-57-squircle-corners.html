@@ -92,6 +92,44 @@
   --ap-color-danger-rgb: 162 8 12;
   --ap-color-info: oklch(0.480 0.130 235.00);
   --ap-color-info-rgb: 3 101 142;
+  /* derived theme colors (C1): labels, state tints, caret, selection */
+  --ap-color-brand-primary-label: #fff;
+  --ap-color-brand-primary-hovered: color-mix(in oklab, var(--ap-color-brand-primary), #000 8%);
+  --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), #000 16%);
+  --ap-color-brand-primary-disabled: color-mix(in oklab, var(--ap-color-brand-primary), var(--ap-color-surface-canvas) 55%);
+  --ap-color-brand-secondary-label: #ffffff;
+  --ap-color-brand-secondary-hovered: color-mix(in oklab, var(--ap-color-brand-secondary), #000000 8%);
+  --ap-color-brand-secondary-pressed: color-mix(in oklab, var(--ap-color-brand-secondary), #000000 16%);
+  --ap-color-brand-secondary-disabled: color-mix(in oklab, var(--ap-color-brand-secondary), var(--ap-color-surface-canvas) 55%);
+  --ap-color-brand-accent-label: #000000;
+  --ap-color-brand-accent-hovered: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 8%);
+  --ap-color-brand-accent-pressed: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 16%);
+  --ap-color-brand-accent-disabled: color-mix(in oklab, var(--ap-color-brand-accent), var(--ap-color-surface-canvas) 55%);
+  --ap-color-success-label: #ffffff;
+  --ap-color-success-hovered: color-mix(in oklab, var(--ap-color-success), #000000 8%);
+  --ap-color-success-pressed: color-mix(in oklab, var(--ap-color-success), #000000 16%);
+  --ap-color-success-disabled: color-mix(in oklab, var(--ap-color-success), var(--ap-color-surface-canvas) 55%);
+  --ap-color-warning-label: #000000;
+  --ap-color-warning-hovered: color-mix(in oklab, var(--ap-color-warning), #ffffff 8%);
+  --ap-color-warning-pressed: color-mix(in oklab, var(--ap-color-warning), #ffffff 16%);
+  --ap-color-warning-disabled: color-mix(in oklab, var(--ap-color-warning), var(--ap-color-surface-canvas) 55%);
+  --ap-color-danger-label: #ffffff;
+  --ap-color-danger-hovered: color-mix(in oklab, var(--ap-color-danger), #000000 8%);
+  --ap-color-danger-pressed: color-mix(in oklab, var(--ap-color-danger), #000000 16%);
+  --ap-color-danger-disabled: color-mix(in oklab, var(--ap-color-danger), var(--ap-color-surface-canvas) 55%);
+  --ap-color-info-label: #ffffff;
+  --ap-color-info-hovered: color-mix(in oklab, var(--ap-color-info), #000000 8%);
+  --ap-color-info-pressed: color-mix(in oklab, var(--ap-color-info), #000000 16%);
+  --ap-color-info-disabled: color-mix(in oklab, var(--ap-color-info), var(--ap-color-surface-canvas) 55%);
+  --ap-color-surface-inverse-label: #ffffff;
+  --ap-color-surface-inverse-hovered: color-mix(in oklab, var(--ap-color-surface-inverse), #000000 8%);
+  --ap-color-surface-inverse-pressed: color-mix(in oklab, var(--ap-color-surface-inverse), #000000 16%);
+  --ap-color-surface-inverse-disabled: color-mix(in oklab, var(--ap-color-surface-inverse), var(--ap-color-surface-canvas) 55%);
+  --ap-color-control-accent: var(--ap-color-brand-primary);
+  --ap-color-caret: var(--ap-color-brand-primary);
+  --ap-color-caret-error: var(--ap-color-danger);
+  --ap-color-selection-background: color-mix(in oklab, var(--ap-color-surface-canvas), var(--ap-color-brand-primary) 28%);
+  --ap-color-selection-text: var(--ap-color-text-primary);
 
   /* spacing — rem */
   --ap-space-px: 1px;
@@ -297,6 +335,44 @@
     --ap-color-danger-rgb: 255 114 100;
     --ap-color-info: oklch(0.720 0.120 235.00);
     --ap-color-info-rgb: 76 176 229;
+    /* derived theme colors (C1): labels, state tints, caret, selection */
+    --ap-color-brand-primary-label: #fff;
+    --ap-color-brand-primary-hovered: color-mix(in oklab, var(--ap-color-brand-primary), #000 8%);
+    --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), #000 16%);
+    --ap-color-brand-primary-disabled: color-mix(in oklab, var(--ap-color-brand-primary), var(--ap-color-surface-canvas) 55%);
+    --ap-color-brand-secondary-label: #000000;
+    --ap-color-brand-secondary-hovered: color-mix(in oklab, var(--ap-color-brand-secondary), #ffffff 8%);
+    --ap-color-brand-secondary-pressed: color-mix(in oklab, var(--ap-color-brand-secondary), #ffffff 16%);
+    --ap-color-brand-secondary-disabled: color-mix(in oklab, var(--ap-color-brand-secondary), var(--ap-color-surface-canvas) 55%);
+    --ap-color-brand-accent-label: #000000;
+    --ap-color-brand-accent-hovered: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 8%);
+    --ap-color-brand-accent-pressed: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 16%);
+    --ap-color-brand-accent-disabled: color-mix(in oklab, var(--ap-color-brand-accent), var(--ap-color-surface-canvas) 55%);
+    --ap-color-success-label: #000000;
+    --ap-color-success-hovered: color-mix(in oklab, var(--ap-color-success), #ffffff 8%);
+    --ap-color-success-pressed: color-mix(in oklab, var(--ap-color-success), #ffffff 16%);
+    --ap-color-success-disabled: color-mix(in oklab, var(--ap-color-success), var(--ap-color-surface-canvas) 55%);
+    --ap-color-warning-label: #000000;
+    --ap-color-warning-hovered: color-mix(in oklab, var(--ap-color-warning), #ffffff 8%);
+    --ap-color-warning-pressed: color-mix(in oklab, var(--ap-color-warning), #ffffff 16%);
+    --ap-color-warning-disabled: color-mix(in oklab, var(--ap-color-warning), var(--ap-color-surface-canvas) 55%);
+    --ap-color-danger-label: #000000;
+    --ap-color-danger-hovered: color-mix(in oklab, var(--ap-color-danger), #ffffff 8%);
+    --ap-color-danger-pressed: color-mix(in oklab, var(--ap-color-danger), #ffffff 16%);
+    --ap-color-danger-disabled: color-mix(in oklab, var(--ap-color-danger), var(--ap-color-surface-canvas) 55%);
+    --ap-color-info-label: #000000;
+    --ap-color-info-hovered: color-mix(in oklab, var(--ap-color-info), #ffffff 8%);
+    --ap-color-info-pressed: color-mix(in oklab, var(--ap-color-info), #ffffff 16%);
+    --ap-color-info-disabled: color-mix(in oklab, var(--ap-color-info), var(--ap-color-surface-canvas) 55%);
+    --ap-color-surface-inverse-label: #000000;
+    --ap-color-surface-inverse-hovered: color-mix(in oklab, var(--ap-color-surface-inverse), #ffffff 8%);
+    --ap-color-surface-inverse-pressed: color-mix(in oklab, var(--ap-color-surface-inverse), #ffffff 16%);
+    --ap-color-surface-inverse-disabled: color-mix(in oklab, var(--ap-color-surface-inverse), var(--ap-color-surface-canvas) 55%);
+    --ap-color-control-accent: var(--ap-color-brand-primary);
+    --ap-color-caret: var(--ap-color-brand-primary);
+    --ap-color-caret-error: var(--ap-color-danger);
+    --ap-color-selection-background: color-mix(in oklab, var(--ap-color-surface-canvas), var(--ap-color-brand-primary) 28%);
+    --ap-color-selection-text: var(--ap-color-text-primary);
     --ap-material-edge: oklch(1 0 0 / 0.16);
   }
 }
@@ -349,6 +425,44 @@
   --ap-color-danger-rgb: 162 8 12;
   --ap-color-info: oklch(0.480 0.130 235.00);
   --ap-color-info-rgb: 3 101 142;
+  /* derived theme colors (C1): labels, state tints, caret, selection */
+  --ap-color-brand-primary-label: #fff;
+  --ap-color-brand-primary-hovered: color-mix(in oklab, var(--ap-color-brand-primary), #000 8%);
+  --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), #000 16%);
+  --ap-color-brand-primary-disabled: color-mix(in oklab, var(--ap-color-brand-primary), var(--ap-color-surface-canvas) 55%);
+  --ap-color-brand-secondary-label: #ffffff;
+  --ap-color-brand-secondary-hovered: color-mix(in oklab, var(--ap-color-brand-secondary), #000000 8%);
+  --ap-color-brand-secondary-pressed: color-mix(in oklab, var(--ap-color-brand-secondary), #000000 16%);
+  --ap-color-brand-secondary-disabled: color-mix(in oklab, var(--ap-color-brand-secondary), var(--ap-color-surface-canvas) 55%);
+  --ap-color-brand-accent-label: #000000;
+  --ap-color-brand-accent-hovered: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 8%);
+  --ap-color-brand-accent-pressed: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 16%);
+  --ap-color-brand-accent-disabled: color-mix(in oklab, var(--ap-color-brand-accent), var(--ap-color-surface-canvas) 55%);
+  --ap-color-success-label: #ffffff;
+  --ap-color-success-hovered: color-mix(in oklab, var(--ap-color-success), #000000 8%);
+  --ap-color-success-pressed: color-mix(in oklab, var(--ap-color-success), #000000 16%);
+  --ap-color-success-disabled: color-mix(in oklab, var(--ap-color-success), var(--ap-color-surface-canvas) 55%);
+  --ap-color-warning-label: #000000;
+  --ap-color-warning-hovered: color-mix(in oklab, var(--ap-color-warning), #ffffff 8%);
+  --ap-color-warning-pressed: color-mix(in oklab, var(--ap-color-warning), #ffffff 16%);
+  --ap-color-warning-disabled: color-mix(in oklab, var(--ap-color-warning), var(--ap-color-surface-canvas) 55%);
+  --ap-color-danger-label: #ffffff;
+  --ap-color-danger-hovered: color-mix(in oklab, var(--ap-color-danger), #000000 8%);
+  --ap-color-danger-pressed: color-mix(in oklab, var(--ap-color-danger), #000000 16%);
+  --ap-color-danger-disabled: color-mix(in oklab, var(--ap-color-danger), var(--ap-color-surface-canvas) 55%);
+  --ap-color-info-label: #ffffff;
+  --ap-color-info-hovered: color-mix(in oklab, var(--ap-color-info), #000000 8%);
+  --ap-color-info-pressed: color-mix(in oklab, var(--ap-color-info), #000000 16%);
+  --ap-color-info-disabled: color-mix(in oklab, var(--ap-color-info), var(--ap-color-surface-canvas) 55%);
+  --ap-color-surface-inverse-label: #ffffff;
+  --ap-color-surface-inverse-hovered: color-mix(in oklab, var(--ap-color-surface-inverse), #000000 8%);
+  --ap-color-surface-inverse-pressed: color-mix(in oklab, var(--ap-color-surface-inverse), #000000 16%);
+  --ap-color-surface-inverse-disabled: color-mix(in oklab, var(--ap-color-surface-inverse), var(--ap-color-surface-canvas) 55%);
+  --ap-color-control-accent: var(--ap-color-brand-primary);
+  --ap-color-caret: var(--ap-color-brand-primary);
+  --ap-color-caret-error: var(--ap-color-danger);
+  --ap-color-selection-background: color-mix(in oklab, var(--ap-color-surface-canvas), var(--ap-color-brand-primary) 28%);
+  --ap-color-selection-text: var(--ap-color-text-primary);
   --ap-material-edge: oklch(1 0 0 / 0.55);
 }
 
@@ -400,6 +514,44 @@
   --ap-color-danger-rgb: 255 114 100;
   --ap-color-info: oklch(0.720 0.120 235.00);
   --ap-color-info-rgb: 76 176 229;
+  /* derived theme colors (C1): labels, state tints, caret, selection */
+  --ap-color-brand-primary-label: #fff;
+  --ap-color-brand-primary-hovered: color-mix(in oklab, var(--ap-color-brand-primary), #000 8%);
+  --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), #000 16%);
+  --ap-color-brand-primary-disabled: color-mix(in oklab, var(--ap-color-brand-primary), var(--ap-color-surface-canvas) 55%);
+  --ap-color-brand-secondary-label: #000000;
+  --ap-color-brand-secondary-hovered: color-mix(in oklab, var(--ap-color-brand-secondary), #ffffff 8%);
+  --ap-color-brand-secondary-pressed: color-mix(in oklab, var(--ap-color-brand-secondary), #ffffff 16%);
+  --ap-color-brand-secondary-disabled: color-mix(in oklab, var(--ap-color-brand-secondary), var(--ap-color-surface-canvas) 55%);
+  --ap-color-brand-accent-label: #000000;
+  --ap-color-brand-accent-hovered: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 8%);
+  --ap-color-brand-accent-pressed: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 16%);
+  --ap-color-brand-accent-disabled: color-mix(in oklab, var(--ap-color-brand-accent), var(--ap-color-surface-canvas) 55%);
+  --ap-color-success-label: #000000;
+  --ap-color-success-hovered: color-mix(in oklab, var(--ap-color-success), #ffffff 8%);
+  --ap-color-success-pressed: color-mix(in oklab, var(--ap-color-success), #ffffff 16%);
+  --ap-color-success-disabled: color-mix(in oklab, var(--ap-color-success), var(--ap-color-surface-canvas) 55%);
+  --ap-color-warning-label: #000000;
+  --ap-color-warning-hovered: color-mix(in oklab, var(--ap-color-warning), #ffffff 8%);
+  --ap-color-warning-pressed: color-mix(in oklab, var(--ap-color-warning), #ffffff 16%);
+  --ap-color-warning-disabled: color-mix(in oklab, var(--ap-color-warning), var(--ap-color-surface-canvas) 55%);
+  --ap-color-danger-label: #000000;
+  --ap-color-danger-hovered: color-mix(in oklab, var(--ap-color-danger), #ffffff 8%);
+  --ap-color-danger-pressed: color-mix(in oklab, var(--ap-color-danger), #ffffff 16%);
+  --ap-color-danger-disabled: color-mix(in oklab, var(--ap-color-danger), var(--ap-color-surface-canvas) 55%);
+  --ap-color-info-label: #000000;
+  --ap-color-info-hovered: color-mix(in oklab, var(--ap-color-info), #ffffff 8%);
+  --ap-color-info-pressed: color-mix(in oklab, var(--ap-color-info), #ffffff 16%);
+  --ap-color-info-disabled: color-mix(in oklab, var(--ap-color-info), var(--ap-color-surface-canvas) 55%);
+  --ap-color-surface-inverse-label: #000000;
+  --ap-color-surface-inverse-hovered: color-mix(in oklab, var(--ap-color-surface-inverse), #ffffff 8%);
+  --ap-color-surface-inverse-pressed: color-mix(in oklab, var(--ap-color-surface-inverse), #ffffff 16%);
+  --ap-color-surface-inverse-disabled: color-mix(in oklab, var(--ap-color-surface-inverse), var(--ap-color-surface-canvas) 55%);
+  --ap-color-control-accent: var(--ap-color-brand-primary);
+  --ap-color-caret: var(--ap-color-brand-primary);
+  --ap-color-caret-error: var(--ap-color-danger);
+  --ap-color-selection-background: color-mix(in oklab, var(--ap-color-surface-canvas), var(--ap-color-brand-primary) 28%);
+  --ap-color-selection-text: var(--ap-color-text-primary);
   --ap-material-edge: oklch(1 0 0 / 0.16);
 }
 
@@ -467,6 +619,194 @@
 @media (prefers-reduced-motion: reduce) {
   [data-ap-avatar-photo] { transition-duration: var(--ap-motion-duration-reduced-motion); transition-timing-function: linear; }
 }
+
+/* every color token follows color-scheme through light-dark() (C1, row 76) */
+[data-ap-theme="light"] { color-scheme: light; }
+[data-ap-theme="dark"] { color-scheme: dark; }
+@supports (color: light-dark(#000, #fff)) {
+  :root, [data-ap-theme] {
+    --ap-color-brand-primary: light-dark(AccentColor, AccentColor);
+    --ap-color-brand-primary-hover: light-dark(AccentColor, AccentColor);
+    --ap-color-brand-primary-active: light-dark(AccentColor, AccentColor);
+    --ap-color-brand-secondary: light-dark(oklch(0.470 0.150 265.00), oklch(0.750 0.120 265.00));
+    --ap-color-brand-accent: light-dark(oklch(0.730 0.150 190.00), oklch(0.800 0.140 190.00));
+    --ap-color-surface-canvas: light-dark(oklch(0.985 0.009 82.00), oklch(0.150 0.025 260.00));
+    --ap-color-surface-panel: light-dark(oklch(1.000 0.000 0.00), oklch(0.200 0.024 260.00));
+    --ap-color-surface-elevated: light-dark(oklch(0.995 0.003 80.00), oklch(0.250 0.028 260.00));
+    --ap-color-surface-sunken: light-dark(oklch(0.955 0.011 79.00), oklch(0.120 0.022 260.00));
+    --ap-color-surface-inverse: light-dark(oklch(0.180 0.018 248.00), oklch(0.950 0.006 80.00));
+    --ap-color-text-primary: light-dark(oklch(0.180 0.018 248.00), oklch(0.950 0.006 80.00));
+    --ap-color-text-secondary: light-dark(oklch(0.380 0.028 248.00), oklch(0.780 0.015 85.00));
+    --ap-color-text-muted: light-dark(oklch(0.520 0.025 248.00), oklch(0.650 0.018 85.00));
+    --ap-color-text-inverse: light-dark(oklch(0.990 0.003 80.00), oklch(0.180 0.018 248.00));
+    --ap-color-text-link: light-dark(oklch(0.500 0.130 235.00), oklch(0.770 0.100 225.00));
+    --ap-color-border-subtle: light-dark(oklch(0.910 0.014 82.00), oklch(0.310 0.020 248.00));
+    --ap-color-border-default: light-dark(oklch(0.820 0.021 82.00), oklch(0.380 0.025 248.00));
+    --ap-color-border-strong: light-dark(oklch(0.620 0.040 75.00), oklch(0.520 0.030 248.00));
+    --ap-color-border-focus: light-dark(AccentColor, AccentColor);
+    --ap-color-success: light-dark(oklch(0.470 0.120 155.00), oklch(0.720 0.140 153.00));
+    --ap-color-warning: light-dark(oklch(0.580 0.150 75.00), oklch(0.800 0.150 78.00));
+    --ap-color-danger: light-dark(oklch(0.450 0.180 28.00), oklch(0.720 0.180 28.00));
+    --ap-color-info: light-dark(oklch(0.480 0.130 235.00), oklch(0.720 0.120 235.00));
+    --ap-color-brand-primary-label: #fff;
+    --ap-color-brand-primary-hovered: color-mix(in oklab, var(--ap-color-brand-primary), #000 8%);
+    --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), #000 16%);
+    --ap-color-brand-primary-disabled: color-mix(in oklab, var(--ap-color-brand-primary), var(--ap-color-surface-canvas) 55%);
+    --ap-color-brand-secondary-label: light-dark(#ffffff, #000000);
+    --ap-color-brand-secondary-hovered: light-dark(color-mix(in oklab, var(--ap-color-brand-secondary), #000000 8%), color-mix(in oklab, var(--ap-color-brand-secondary), #ffffff 8%));
+    --ap-color-brand-secondary-pressed: light-dark(color-mix(in oklab, var(--ap-color-brand-secondary), #000000 16%), color-mix(in oklab, var(--ap-color-brand-secondary), #ffffff 16%));
+    --ap-color-brand-secondary-disabled: color-mix(in oklab, var(--ap-color-brand-secondary), var(--ap-color-surface-canvas) 55%);
+    --ap-color-brand-accent-label: #000000;
+    --ap-color-brand-accent-hovered: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 8%);
+    --ap-color-brand-accent-pressed: color-mix(in oklab, var(--ap-color-brand-accent), #ffffff 16%);
+    --ap-color-brand-accent-disabled: color-mix(in oklab, var(--ap-color-brand-accent), var(--ap-color-surface-canvas) 55%);
+    --ap-color-success-label: light-dark(#ffffff, #000000);
+    --ap-color-success-hovered: light-dark(color-mix(in oklab, var(--ap-color-success), #000000 8%), color-mix(in oklab, var(--ap-color-success), #ffffff 8%));
+    --ap-color-success-pressed: light-dark(color-mix(in oklab, var(--ap-color-success), #000000 16%), color-mix(in oklab, var(--ap-color-success), #ffffff 16%));
+    --ap-color-success-disabled: color-mix(in oklab, var(--ap-color-success), var(--ap-color-surface-canvas) 55%);
+    --ap-color-warning-label: #000000;
+    --ap-color-warning-hovered: color-mix(in oklab, var(--ap-color-warning), #ffffff 8%);
+    --ap-color-warning-pressed: color-mix(in oklab, var(--ap-color-warning), #ffffff 16%);
+    --ap-color-warning-disabled: color-mix(in oklab, var(--ap-color-warning), var(--ap-color-surface-canvas) 55%);
+    --ap-color-danger-label: light-dark(#ffffff, #000000);
+    --ap-color-danger-hovered: light-dark(color-mix(in oklab, var(--ap-color-danger), #000000 8%), color-mix(in oklab, var(--ap-color-danger), #ffffff 8%));
+    --ap-color-danger-pressed: light-dark(color-mix(in oklab, var(--ap-color-danger), #000000 16%), color-mix(in oklab, var(--ap-color-danger), #ffffff 16%));
+    --ap-color-danger-disabled: color-mix(in oklab, var(--ap-color-danger), var(--ap-color-surface-canvas) 55%);
+    --ap-color-info-label: light-dark(#ffffff, #000000);
+    --ap-color-info-hovered: light-dark(color-mix(in oklab, var(--ap-color-info), #000000 8%), color-mix(in oklab, var(--ap-color-info), #ffffff 8%));
+    --ap-color-info-pressed: light-dark(color-mix(in oklab, var(--ap-color-info), #000000 16%), color-mix(in oklab, var(--ap-color-info), #ffffff 16%));
+    --ap-color-info-disabled: color-mix(in oklab, var(--ap-color-info), var(--ap-color-surface-canvas) 55%);
+    --ap-color-surface-inverse-label: light-dark(#ffffff, #000000);
+    --ap-color-surface-inverse-hovered: light-dark(color-mix(in oklab, var(--ap-color-surface-inverse), #000000 8%), color-mix(in oklab, var(--ap-color-surface-inverse), #ffffff 8%));
+    --ap-color-surface-inverse-pressed: light-dark(color-mix(in oklab, var(--ap-color-surface-inverse), #000000 16%), color-mix(in oklab, var(--ap-color-surface-inverse), #ffffff 16%));
+    --ap-color-surface-inverse-disabled: color-mix(in oklab, var(--ap-color-surface-inverse), var(--ap-color-surface-canvas) 55%);
+    --ap-color-control-accent: var(--ap-color-brand-primary);
+    --ap-color-caret: var(--ap-color-brand-primary);
+    --ap-color-caret-error: var(--ap-color-danger);
+    --ap-color-selection-background: color-mix(in oklab, var(--ap-color-surface-canvas), var(--ap-color-brand-primary) 28%);
+    --ap-color-selection-text: var(--ap-color-text-primary);
+  }
+}
+
+/* readable labels on runtime fills: contrast-color() where supported (C1, row 74) */
+.ap-fill-custom {
+  background-color: var(--ap-fill);
+  color: var(--ap-fill-label, #fff);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+.ap-fill-custom:hover { background-color: color-mix(in oklab, var(--ap-fill), var(--ap-fill-state-target, #000) 8%); }
+.ap-fill-custom:active { background-color: color-mix(in oklab, var(--ap-fill), var(--ap-fill-state-target, #000) 16%); transition-duration: 0s; }
+@supports (color: contrast-color(red)) {
+  :root, [data-ap-theme] {
+    --ap-color-brand-primary-label: contrast-color(var(--ap-color-brand-primary));
+    --ap-color-brand-primary-hovered: color-mix(in oklab, var(--ap-color-brand-primary), contrast-color(contrast-color(var(--ap-color-brand-primary))) 8%);
+    --ap-color-brand-primary-pressed: color-mix(in oklab, var(--ap-color-brand-primary), contrast-color(contrast-color(var(--ap-color-brand-primary))) 16%);
+  }
+  .ap-fill-custom { color: contrast-color(var(--ap-fill)); }
+  .ap-fill-custom:hover { background-color: color-mix(in oklab, var(--ap-fill), contrast-color(contrast-color(var(--ap-fill))) 8%); }
+  .ap-fill-custom:active { background-color: color-mix(in oklab, var(--ap-fill), contrast-color(contrast-color(var(--ap-fill))) 16%); }
+}
+
+/* form controls take the brand: accent-color and caret-color, set again on each
+   [data-ap-theme] region so its own color-scheme resolves them (C1, rows 72, 21, 73) */
+:root, [data-ap-theme] {
+  accent-color: var(--ap-color-control-accent);
+  caret-color: var(--ap-color-caret);
+}
+:where([aria-invalid="true"]) { caret-color: var(--ap-color-caret-error); }
+
+/* selected text in the brand (C1, row 42) */
+::selection {
+  background-color: var(--ap-color-selection-background);
+  color: var(--ap-color-selection-text);
+}
+
+/* fills with readable labels and derived state tints (C1, rows 40 and 74).
+   Hover eases in over duration-fast; press is instant; release eases out. */
+:where(.ap-fill-brand-primary) {
+  background-color: var(--ap-color-brand-primary);
+  color: var(--ap-color-brand-primary-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-brand-primary):hover { background-color: var(--ap-color-brand-primary-hovered); }
+:where(.ap-fill-brand-primary):active { background-color: var(--ap-color-brand-primary-pressed); transition-duration: 0s; }
+:where(.ap-fill-brand-primary):disabled, :where(.ap-fill-brand-primary)[aria-disabled="true"] { background-color: var(--ap-color-brand-primary-disabled); }
+:where(.ap-fill-brand-secondary) {
+  background-color: var(--ap-color-brand-secondary);
+  color: var(--ap-color-brand-secondary-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-brand-secondary):hover { background-color: var(--ap-color-brand-secondary-hovered); }
+:where(.ap-fill-brand-secondary):active { background-color: var(--ap-color-brand-secondary-pressed); transition-duration: 0s; }
+:where(.ap-fill-brand-secondary):disabled, :where(.ap-fill-brand-secondary)[aria-disabled="true"] { background-color: var(--ap-color-brand-secondary-disabled); }
+:where(.ap-fill-brand-accent) {
+  background-color: var(--ap-color-brand-accent);
+  color: var(--ap-color-brand-accent-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-brand-accent):hover { background-color: var(--ap-color-brand-accent-hovered); }
+:where(.ap-fill-brand-accent):active { background-color: var(--ap-color-brand-accent-pressed); transition-duration: 0s; }
+:where(.ap-fill-brand-accent):disabled, :where(.ap-fill-brand-accent)[aria-disabled="true"] { background-color: var(--ap-color-brand-accent-disabled); }
+:where(.ap-fill-success) {
+  background-color: var(--ap-color-success);
+  color: var(--ap-color-success-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-success):hover { background-color: var(--ap-color-success-hovered); }
+:where(.ap-fill-success):active { background-color: var(--ap-color-success-pressed); transition-duration: 0s; }
+:where(.ap-fill-success):disabled, :where(.ap-fill-success)[aria-disabled="true"] { background-color: var(--ap-color-success-disabled); }
+:where(.ap-fill-warning) {
+  background-color: var(--ap-color-warning);
+  color: var(--ap-color-warning-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-warning):hover { background-color: var(--ap-color-warning-hovered); }
+:where(.ap-fill-warning):active { background-color: var(--ap-color-warning-pressed); transition-duration: 0s; }
+:where(.ap-fill-warning):disabled, :where(.ap-fill-warning)[aria-disabled="true"] { background-color: var(--ap-color-warning-disabled); }
+:where(.ap-fill-danger) {
+  background-color: var(--ap-color-danger);
+  color: var(--ap-color-danger-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-danger):hover { background-color: var(--ap-color-danger-hovered); }
+:where(.ap-fill-danger):active { background-color: var(--ap-color-danger-pressed); transition-duration: 0s; }
+:where(.ap-fill-danger):disabled, :where(.ap-fill-danger)[aria-disabled="true"] { background-color: var(--ap-color-danger-disabled); }
+:where(.ap-fill-info) {
+  background-color: var(--ap-color-info);
+  color: var(--ap-color-info-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-info):hover { background-color: var(--ap-color-info-hovered); }
+:where(.ap-fill-info):active { background-color: var(--ap-color-info-pressed); transition-duration: 0s; }
+:where(.ap-fill-info):disabled, :where(.ap-fill-info)[aria-disabled="true"] { background-color: var(--ap-color-info-disabled); }
+:where(.ap-fill-surface-inverse) {
+  background-color: var(--ap-color-surface-inverse);
+  color: var(--ap-color-surface-inverse-label);
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-fill-surface-inverse):hover { background-color: var(--ap-color-surface-inverse-hovered); }
+:where(.ap-fill-surface-inverse):active { background-color: var(--ap-color-surface-inverse-pressed); transition-duration: 0s; }
+:where(.ap-fill-surface-inverse):disabled, :where(.ap-fill-surface-inverse)[aria-disabled="true"] { background-color: var(--ap-color-surface-inverse-disabled); }
+
+/* state styling with :has(), no script (C1, row 10) */
+:where(.ap-field) {
+  border: 1px solid var(--ap-color-border-default);
+  border-radius: var(--ap-radius-md);
+  transition: border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out), box-shadow var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-field):has(:focus-visible) { border-color: var(--ap-color-border-focus); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ap-color-border-focus) 35%, transparent); }
+:where(.ap-field):has([aria-invalid="true"]) { border-color: var(--ap-color-danger); }
+:where(.ap-field):has([aria-invalid="true"]) :where(.ap-field__message) { color: var(--ap-color-danger); }
+:where(.ap-option-card) {
+  border: 1px solid var(--ap-color-border-default);
+  border-radius: var(--ap-radius-md);
+  transition: border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out), background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+:where(.ap-option-card):has(:checked) {
+  border-color: var(--ap-color-control-accent);
+  background-color: color-mix(in oklch, var(--ap-color-surface-panel), var(--ap-color-control-accent) 10%);
+}
+:where(.ap-option-card):has(:disabled) { color: var(--ap-color-text-muted); }
 </style>
 <style>
 body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary); }

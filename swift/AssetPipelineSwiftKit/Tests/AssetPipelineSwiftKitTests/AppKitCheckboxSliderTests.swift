@@ -47,6 +47,11 @@ final class AppKitCheckboxSliderTests: XCTestCase {
         APSKRuntime._installTestTrampoline(FiredValues.record)
     }
 
+    override func tearDown() {
+        APSKRuntime.clearBrandTint()
+        super.tearDown()
+    }
+
     // MARK: - Checkbox
 
     func testACheckboxIsTheToggleViewWithAnAppKitCheckbox() throws {
@@ -290,6 +295,28 @@ final class AppKitCheckboxSliderTests: XCTestCase {
         overrides.foregroundColor = .systemOrange
         let (view, _) = makeSlider(value: 0.75, overrides: overrides)
         XCTAssertEqual((view as? APSKAppKitSlider)?.trackFillColor, .systemOrange)
+    }
+
+    /// Row 72: with a brand tint and no tint of its own, the track takes the
+    /// brand accent (the stored mount color); with no brand it keeps the
+    /// system accent.
+    func testABrandTintFillsAnUntintedSlidersTrackWithTheBrandAccent() throws {
+        APSKRuntime.clearBrandTint()
+        let (plain, _) = makeSlider(value: 0.5, overrides: SliderOverrides())
+        XCTAssertNil(try XCTUnwrap(plain as? APSKAppKitSlider).trackFillColor, "no brand: the system accent")
+        APSKRuntime.setBrandTint(red: 0.85, green: 0.2, blue: 0.55, alpha: 1)
+        let brandAccent = try XCTUnwrap(APSKThemeMountColors.current.controlAccent)
+        let (branded, _) = makeSlider(value: 0.5, overrides: SliderOverrides())
+        let slider = try XCTUnwrap(branded as? APSKAppKitSlider)
+        XCTAssertEqual(slider.trackFillColor, brandAccent, "the brand accent")
+    }
+
+    func testASlidersOwnTintWinsOverTheBrandAccent() throws {
+        APSKRuntime.setBrandTint(red: 0.85, green: 0.2, blue: 0.55, alpha: 1)
+        let overrides = SliderOverrides()
+        overrides.foregroundColor = .systemOrange
+        let (view, _) = makeSlider(value: 0.5, overrides: overrides)
+        XCTAssertEqual(try XCTUnwrap(view as? APSKAppKitSlider).trackFillColor, .systemOrange)
     }
 
     func testAHiddenSliderKeepsItsSpaceAndTakesNoClicks() throws {
