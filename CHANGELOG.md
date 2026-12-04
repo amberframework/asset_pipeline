@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+- **Beryl 0.2.7.** shard.yml names `beryl` 0.2.7, pinned in shard.lock by
+  commit `3565fd84` and checksum. asset_pipeline uses Beryl's SHA-256 only,
+  which 0.2.7 leaves unchanged; the move keeps one Beryl in an application
+  with Amber and Grant.
+
 - **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
-  `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
+  `mica` 0.4.0 and `beryl` 0.2.7 from github.com/amberframework, and the
   committed shard.lock pins each by commit (mica `36badd67`, beryl
-  `d3c04cfb`) and checksum. The copies under
+  `3565fd84`) and checksum. The copies under
   `src/asset_pipeline/vendor` (`AssetPipeline::Mica`, `AssetPipeline::Beryl`),
   their `*_VENDORED.json` manifests, license files and the specs that checked
   them are gone; the code requires `mica/brotli`, `mica/deflate` and Beryl's
