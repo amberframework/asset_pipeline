@@ -807,6 +807,12 @@
   background-color: color-mix(in oklch, var(--ap-color-surface-panel), var(--ap-color-control-accent) 10%);
 }
 :where(.ap-option-card):has(:disabled) { color: var(--ap-color-text-muted); }
+@layer reset, tokens, base, components, utilities;
+@layer base {
+  html { scrollbar-gutter: stable; }
+  button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+}
 </style>
 <style>
 body { margin: 0; font-family: var(--ap-font-sans); background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary); }

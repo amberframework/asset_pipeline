@@ -242,9 +242,74 @@ final class APSKWrappingLabelField: NSTextField {
 
     /// Asks every wrapping label in *row* to compute its share again.
     static func invalidateShares(in row: NSStackView) {
+        objc_setAssociatedObject(row, &freeWidthKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         for view in row.arrangedSubviews {
             (label(in: view) as? APSKWrappingLabelField)?.invalidateShare()
         }
+    }
+
+    /// The width a row's controls and spacing leave for its labels, at one
+    /// row width and view count.
+    private final class RowFreeWidth {
+        let rowWidth: CGFloat
+        let viewCount: Int
+        let free: CGFloat
+
+        init(rowWidth: CGFloat, viewCount: Int, free: CGFloat) {
+            self.rowWidth = rowWidth
+            self.viewCount = viewCount
+            self.free = free
+        }
+    }
+
+    private static var freeWidthKey: UInt8 = 0
+
+    /// The width *row*'s controls and spacing leave for its labels, measured
+    /// once per main-queue turn however many wrapping labels the row holds:
+    /// each needs it for its share, and a control's fitting size lays the
+    /// control out in a layout engine of its own (a SwiftUI-hosted button
+    /// measures through its bezel). The measurement is dropped on the next
+    /// turn, when the row's width or view count changes, or when a label asks
+    /// the row for new shares.
+    private static func freeWidth(of row: NSStackView, visible: [NSView], controls: [NSView]) -> CGFloat {
+        if let measured = objc_getAssociatedObject(row, &freeWidthKey) as? RowFreeWidth,
+           measured.rowWidth == row.bounds.width, measured.viewCount == visible.count {
+            return measured.free
+        }
+        let spacing = row.spacing * CGFloat(max(visible.count - 1, 0))
+        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + fittingWidth(of: $1) }
+        let measured = RowFreeWidth(rowWidth: row.bounds.width, viewCount: visible.count, free: free)
+        objc_setAssociatedObject(row, &freeWidthKey, measured, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        DispatchQueue.main.async { [weak row] in
+            guard let row, objc_getAssociatedObject(row, &freeWidthKey) as? RowFreeWidth === measured else { return }
+            objc_setAssociatedObject(row, &freeWidthKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        return free
+    }
+
+    /// The width *control* takes in its row: the constant it pins its width
+    /// to at priority 999 or above (the renderer's pin for a sized view, such
+    /// as a 32-wide image), which wins over its content size; otherwise its
+    /// fitting size. A pinned control skips the layout engine that
+    /// `fittingSize` builds for it, once per row on every change of a label
+    /// in the row. Only a constraint someone added counts: AppKit's own
+    /// content-size constraints (a subclass) also read as equal, priority
+    /// 1000 width pins, but they stand for the hugging and compression
+    /// priorities, so a control with only those is measured. A control that
+    /// keeps its fitting width (`APSKFittingWidthCaching`) is measured once
+    /// per change it reports, not once per row turn.
+    static func fittingWidth(of control: NSView) -> CGFloat {
+        let constraints = control.constraints
+        let widthPin = constraints.first { pin in
+            type(of: pin) == NSLayoutConstraint.self
+                && pin.isActive && pin.firstItem === control && pin.secondItem == nil && pin.firstAttribute == .width
+                && pin.relation == .equal && pin.priority.rawValue >= 999
+        }
+        if let widthPin { return widthPin.constant }
+        if let caching = control as? APSKFittingWidthCaching {
+            return caching.fittingWidthCache.width(of: control, constraints: constraints)
+        }
+        return control.fittingSize.width
     }
 
     static let oneLineShareIdentifier = "apsk.one-line-share"
@@ -281,8 +346,7 @@ final class APSKWrappingLabelField: NSTextField {
         let visible = row.arrangedSubviews.filter { !$0.isHidden }
         let labels = visible.filter { Self.label(in: $0) != nil }
         let controls = visible.filter { Self.label(in: $0) == nil }
-        let spacing = row.spacing * CGFloat(max(visible.count - 1, 0))
-        let free = row.bounds.width - spacing - controls.reduce(0) { $0 + $1.fittingSize.width }
+        let free = Self.freeWidth(of: row, visible: visible, controls: controls)
         let share = max(floor(free / CGFloat(max(labels.count, 1))), 0)
         let width = min(oneLineWidth, share)
         if let shareMinimum {
@@ -309,6 +373,50 @@ final class APSKWrappingLabelField: NSTextField {
                 field.setContentCompressionResistancePriority(priority, for: .horizontal)
             }
         }
+    }
+}
+
+/// A control that keeps the fitting width a row measures it at
+/// (`APSKWrappingLabelField.fittingWidth(of:)`). Its fitting size comes
+/// from its intrinsic size and the constraints on it alone (its parts are
+/// laid out by frame), so the control drops the kept width whenever its
+/// intrinsic size is invalidated or a part that sets it (title, font,
+/// control size) changes. Every wrapping label in its row then reads the
+/// same width as before, without a layout engine of its own per turn.
+protocol APSKFittingWidthCaching: NSView {
+    var fittingWidthCache: APSKFittingWidthCache { get }
+}
+
+/// A control's fitting width, kept until the control drops it, its own
+/// constraints change, or it moves to a screen of another scale (main
+/// thread only).
+final class APSKFittingWidthCache {
+    private var width: CGFloat?
+    /// The constraints someone added to the control, with the constant and
+    /// priority they had when it was measured. AppKit's own content-size
+    /// and autoresizing constraints are left out: they follow the intrinsic
+    /// size and the parts' frames, which the control reports itself.
+    private var measuredConstraints: [(constraint: NSLayoutConstraint, constant: CGFloat, priority: Float)] = []
+    private var measuredScale: CGFloat = 0
+    /// How many times the control has been measured (specs).
+    private(set) var measurements = 0
+
+    /// The control's intrinsic size or a part that sets it changed.
+    func drop() { width = nil }
+
+    func width(of control: NSView, constraints: [NSLayoutConstraint]) -> CGFloat {
+        let added = constraints.filter { type(of: $0) == NSLayoutConstraint.self }
+        let scale = control.window?.backingScaleFactor ?? 0
+        if let width, scale == measuredScale, added.count == measuredConstraints.count,
+           zip(added, measuredConstraints).allSatisfy({ $0 === $1.constraint && $0.constant == $1.constant && $0.priority.rawValue == $1.priority }) {
+            return width
+        }
+        measurements += 1
+        let measured = control.fittingSize.width
+        width = measured
+        measuredScale = scale
+        measuredConstraints = added.map { ($0, $0.constant, $0.priority.rawValue) }
+        return measured
     }
 }
 

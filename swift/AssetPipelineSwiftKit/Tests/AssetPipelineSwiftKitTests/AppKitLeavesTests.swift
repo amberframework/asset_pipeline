@@ -396,6 +396,121 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertGreaterThan(wrapping.frame.width, 380)
     }
 
+    /// The free width a row's controls leave is measured once per main-queue
+    /// turn for all the row's wrapping labels: a control's fitting size lays
+    /// it out in a layout engine of its own. A new row width measures again.
+    func testARowMeasuresItsControlsOnceForAllItsWrappingLabels() throws {
+        let (first, _) = APSKAppKitLabel.make(text: "A first wrapping label with words enough to wrap in its share.", overrides: LabelOverrides())
+        let (second, _) = APSKAppKitLabel.make(text: "A second wrapping label with words enough to wrap in its share.", overrides: LabelOverrides())
+        let control = FittingSizeCountingButton(title: "Tap", target: nil, action: nil)
+        let row = row(of: [first, control, second], width: 400)
+        XCTAssertEqual(control.fittingSizeReads, 1, "one measurement for both labels")
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        let share = floor((400 - 2 * row.spacing - control.fittingSize.width) / 2)
+        XCTAssertGreaterThanOrEqual(first.frame.width, share - 1)
+        XCTAssertGreaterThanOrEqual(second.frame.width, share - 1)
+        // The next turn, at a new width, measures once again.
+        pumpMainRunloop(0.05)
+        control.fittingSizeReads = 0
+        let column = try XCTUnwrap(row.superview)
+        let columnWidth = try XCTUnwrap(column.constraints.first { $0.firstAttribute == .width && $0.firstItem === column })
+        columnWidth.constant = 300
+        column.layoutSubtreeIfNeeded()
+        column.layoutSubtreeIfNeeded()
+        XCTAssertEqual(control.fittingSizeReads, 1, "one measurement at the new width")
+    }
+
+    /// A control that pins its width (the renderer's 999 pin for a sized
+    /// view, such as a 32-wide image) takes that width in the share, with no
+    /// fitting-size measurement.
+    func testAControlWithAPinnedWidthIsNotMeasured() throws {
+        let (label, _) = APSKAppKitLabel.make(text: "A wrapping label with words enough to wrap in its share of the row.", overrides: LabelOverrides())
+        let control = FittingSizeCountingButton(title: "Tap", target: nil, action: nil)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        let pin = control.widthAnchor.constraint(equalToConstant: 32)
+        pin.priority = NSLayoutConstraint.Priority(999)
+        pin.isActive = true
+        let row = row(of: [label, control], width: 300)
+        XCTAssertEqual(control.fittingSizeReads, 0, "the pin is the control's width")
+        XCTAssertGreaterThan(control.intrinsicContentSize.width, 0, "its content-size constraints are no pin")
+        XCTAssertFalse(row.hasAmbiguousLayout)
+        XCTAssertEqual(control.frame.width, 32, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(label.frame.width, floor(300 - row.spacing - 32) - 1)
+    }
+
+    /// An AppKit button and switch keep the fitting width a row measures
+    /// them at: a label's new text on a later turn reads it again without a
+    /// layout engine, and each title, font or control-size change measures
+    /// once more. The kept width is the fitting size AppKit gives every time.
+    func testAButtonAndSwitchKeepTheirFittingWidthUntilTheyChange() throws {
+        let (field, labelState) = APSKAppKitLabel.make(text: "Row 1 · item 7, with words enough to wrap beside its controls", overrides: LabelOverrides())
+        let (button, buttonState) = APSKAppKitButtonFactory.make(label: "Edit 1", overrides: ButtonOverrides(), actionToken: 0)
+        let (toggle, _) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let row = row(of: [field, button, toggle], width: 300)
+        let column = try XCTUnwrap(row.superview)
+        XCTAssertEqual(button.fittingWidthCache.measurements, 1)
+        XCTAssertEqual(toggle.fittingWidthCache.measurements, 1)
+
+        func assertKeptWidthsMatchAppKit(_ step: String) {
+            XCTAssertEqual(APSKWrappingLabelField.fittingWidth(of: button), button.fittingSize.width, "button, \(step)")
+            XCTAssertEqual(APSKWrappingLabelField.fittingWidth(of: toggle), toggle.fittingSize.width, "switch, \(step)")
+        }
+        /// The next turn: the label takes new text and the row lays out.
+        var item = 7
+        func nextTap() {
+            pumpMainRunloop(0.02)
+            item += 7
+            labelState.apskSetText("Row 1 · item \(item), with words enough to wrap beside its controls")
+            column.layoutSubtreeIfNeeded()
+            column.layoutSubtreeIfNeeded()
+        }
+
+        nextTap()
+        nextTap()
+        XCTAssertEqual(button.fittingWidthCache.measurements, 1, "new label text reads the kept width")
+        XCTAssertEqual(toggle.fittingWidthCache.measurements, 1, "new label text reads the kept width")
+        assertKeptWidthsMatchAppKit("label text")
+
+        let narrow = APSKWrappingLabelField.fittingWidth(of: button)
+        buttonState.apskSetLabel("Edit 1 with a longer title")
+        nextTap()
+        XCTAssertEqual(button.fittingWidthCache.measurements, 2, "a new title measures once")
+        XCTAssertGreaterThan(APSKWrappingLabelField.fittingWidth(of: button), narrow)
+        assertKeptWidthsMatchAppKit("title")
+
+        button.button.font = NSFont.systemFont(ofSize: 20)
+        nextTap()
+        XCTAssertEqual(button.fittingWidthCache.measurements, 3, "a new font measures once")
+        assertKeptWidthsMatchAppKit("font")
+
+        button.button.controlSize = .large
+        nextTap()
+        XCTAssertEqual(button.fittingWidthCache.measurements, 4, "a new control size measures once")
+        assertKeptWidthsMatchAppKit("control size")
+
+        // A constraint added to the control is part of its fitting size.
+        let minimum = button.widthAnchor.constraint(greaterThanOrEqualToConstant: 260)
+        minimum.priority = .required
+        minimum.isActive = true
+        XCTAssertEqual(APSKWrappingLabelField.fittingWidth(of: button), 260, accuracy: 0.5)
+        assertKeptWidthsMatchAppKit("added constraint")
+        minimum.isActive = false
+        assertKeptWidthsMatchAppKit("removed constraint")
+
+        // The switch measures again when an action's error line shows.
+        let before = toggle.fittingWidthCache.measurements
+        toggle.look.actionPhase.runsActions = true
+        nextTap()
+        XCTAssertEqual(toggle.fittingWidthCache.measurements, before + 1, "the spinner slot measures once")
+        assertKeptWidthsMatchAppKit("spinner slot")
+        XCTAssertTrue(toggle.look.actionPhase.begin())
+        toggle.look.actionPhase.finish(.failure, message: "Could not save a long error message")
+        pumpMainRunloop(0.8)
+        nextTap()
+        assertKeptWidthsMatchAppKit("error line")
+        XCTAssertFalse(row.hasAmbiguousLayout)
+    }
+
     func testNewTextIsMeasuredOnceInTheNextLayoutNotWhenSet() throws {
         let (field, state) = APSKAppKitLabel.make(text: "Row 1 · item 7", overrides: LabelOverrides())
         let wrapping = try XCTUnwrap(field as? APSKWrappingLabelField)
@@ -1157,4 +1272,16 @@ final class AppKitToggleEffectStateTests: XCTestCase {
     }
 }
 
+#endif
+
+#if os(macOS)
+/// A button that counts how often its fitting size is read.
+private final class FittingSizeCountingButton: NSButton {
+    var fittingSizeReads = 0
+
+    override var fittingSize: NSSize {
+        fittingSizeReads += 1
+        return super.fittingSize
+    }
+}
 #endif

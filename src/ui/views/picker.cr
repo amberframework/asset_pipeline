@@ -7,6 +7,11 @@ require "../view"
 module UI
   # A selection control that lets the user choose from a list of options.
   class Picker < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # The available options
     property options : Array(String) = [] of String
 
