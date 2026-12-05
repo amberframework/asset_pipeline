@@ -57,6 +57,26 @@ describe "Example Components" do
       rendered.should contain("data-state=\"disabled\"")
     end
 
+    it "dims a disabled button on the button alone and shows the disabled cursor under the pointer" do
+      css = Components::Examples::ButtonComponent.component_css_string
+
+      css.should contain(%(.am-button[data-state="disabled"] {\n  opacity: 0.56;\n  transform: none;\n}))
+      css.should contain(%(.am-button:is(:disabled, [aria-disabled="true"], [data-state="disabled"]):hover {\n  cursor: not-allowed;\n}))
+      css.should contain(%(.am-button[data-state="loading"]:hover {\n  cursor: progress;\n}))
+    end
+
+    it "sets no inherited cursor from a disabled or loading state alone" do
+      css = Components::Examples::ButtonComponent.component_css_string
+      css_without_comments = css.gsub(%r{/\*.*?\*/}m, "")
+      list_of_cursor_rule_selectors = css_without_comments.scan(/([^{}]+)\{[^{}]*\bcursor:/).map { |match| match[1].strip }
+
+      list_of_cursor_rule_selectors.should eq([
+        ".am-button",
+        %(.am-button:is(:disabled, [aria-disabled="true"], [data-state="disabled"]):hover),
+        %(.am-button[data-state="loading"]:hover),
+      ])
+    end
+
     it "can render loading state semantics" do
       button = Components::Examples::ButtonComponent.new(
         label: "Saving",
