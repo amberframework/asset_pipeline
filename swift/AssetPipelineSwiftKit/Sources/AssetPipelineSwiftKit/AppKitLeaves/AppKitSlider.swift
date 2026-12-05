@@ -6,6 +6,17 @@
 // an `NSSlider` is built, laid out and drawn by AppKit alone. AppKit draws the knob's pressed,
 // hover and focus looks itself, in the first frame of the press.
 //
+// The slider's cell draws it. On macOS 26 a stock `NSSlider` hosts a
+// SwiftUI slider of its own inside (an `_NSCoreHostingView` with a lift
+// portal for the knob), built in `init` and laid out in the first
+// layout: about 0.7 ms to build, 0.6 ms to lay out and 0.3 ms to draw per
+// slider on m4-mini-01, so the 40-row screen's sliders cost about 45 ms
+// of its first mount (the row 72 effect row crossed its 102 ms limit).
+// AppKit keeps a slider on its cell when the cell draws its own knob, so
+// `APSKAppKitSliderCell` overrides `drawKnob(_:)` and calls AppKit's own:
+// the same CoreUI track, knob, tick marks, track fill, focus ring and
+// pressed look, with no hosting view (`APSKCellDrawnSlider`).
+//
 // The slider keeps one fixed size, chosen once: its width is the view's
 // `minimum_width` (capped by `maximum_width`), else `maximum_width`, else
 // `defaultWidth`; its height is AppKit's own for the control size. A value
@@ -32,11 +43,13 @@ enum APSKAppKitSliderMetrics {
     /// The width of a slider whose view sets none (the expressive slider's
     /// default width too).
     static let defaultWidth: CGFloat = 200
-    /// AppKit's own height for a regular horizontal slider, measured once.
-    static let height: CGFloat = NSSlider(frame: .zero).intrinsicContentSize.height
+    /// AppKit's own height for a regular horizontal slider, measured once
+    /// on a cell-drawn slider (the same height as a stock `NSSlider`,
+    /// without building the stock slider's SwiftUI host to measure it).
+    static let height: CGFloat = APSKCellDrawnSlider(frame: .zero).intrinsicContentSize.height
     /// The same with tick marks below the track, measured once.
     static let heightWithTickMarks: CGFloat = {
-        let slider = NSSlider(frame: .zero)
+        let slider = APSKCellDrawnSlider(frame: .zero)
         slider.numberOfTickMarks = 2
         return slider.intrinsicContentSize.height
     }()
@@ -69,9 +82,27 @@ enum APSKAppKitSliderMetrics {
     }
 }
 
+/// The slider cell: AppKit's own drawing, unchanged. Overriding
+/// `drawKnob(_:)` is what keeps AppKit drawing the slider through its
+/// cell instead of the SwiftUI slider a stock `NSSlider` hosts on
+/// macOS 26 (see the header).
+final class APSKAppKitSliderCell: NSSliderCell {
+    override func drawKnob(_ knobRect: NSRect) {
+        super.drawKnob(knobRect)
+    }
+}
+
+/// An `NSSlider` its cell draws (`APSKAppKitSliderCell`).
+class APSKCellDrawnSlider: NSSlider {
+    override class var cellClass: AnyClass? {
+        get { APSKAppKitSliderCell.self }
+        set { _ = newValue }
+    }
+}
+
 /// The `NSSlider` a slider mounts as, with its fixed size, the value it
 /// last reported, and the change it reports to Crystal.
-final class APSKAppKitSlider: NSSlider {
+final class APSKAppKitSlider: APSKCellDrawnSlider {
     let fixedSize: NSSize
     var actionToken: UInt64 = 0
     /// 0 for a continuous slider.
