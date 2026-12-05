@@ -45,7 +45,8 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
       FileUtils.mkdir_p([@checkout_dir, @lane_tmp])
     end
     poster.define_singleton_method(:finish_run) { @run_id = nil }
-    poster.define_singleton_method(:prepare_checkout) do |_sha|
+    poster.define_singleton_method(:prepare_checkout) do |_sha, fetch: true|
+      test.instance_variable_get(:@events) << [:checkout, fetch]
       FileUtils.mkdir_p(File.join(@checkout_dir, "spec/native_macos/latency"))
       File.write(File.join(@checkout_dir, "spec/native_macos/latency/thresholds.yml"), "rows: {}\n")
     end
@@ -59,6 +60,7 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     poster.define_singleton_method(:still_the_head?) { |_candidate| test.instance_variable_get(:@head) == SHA }
     poster.define_singleton_method(:post_status) do |sha, state, description, note = ""|
       test.instance_variable_get(:@statuses) << [sha, state, description, note]
+      test.instance_variable_get(:@events) << [:status, state]
     end
     poster.define_singleton_method(:run_lane) do |_sha|
       test.instance_variable_get(:@baselines) << File.read(@baseline_override) if @baseline_override
@@ -77,6 +79,7 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
       test.instance_variable_get(:@comments) << [path, body["body"]]
     end
     @baselines = []
+    @events = []
   end
 
   def pass(pardoned = [])
@@ -143,9 +146,12 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
   end
 
   def test_a_real_slowdown_fails_every_run_and_the_commit
-    @outputs = [failed_run("press / p95_ms", "toggle / stall_count"), failed_run("press / p95_ms"), failed_run("press / p95_ms")]
+    @outputs = [failed_run("press / p95_ms", "toggle / stall_count"), failed_run("press / p95_ms")]
     check
+    # press / p95_ms failed in runs 1 and 2: run 3 cannot change the verdict.
+    assert_equal 2, @starts
     assert_equal "failure", final_status[1]
+    assert_includes final_status[2], "1 gate failed in 2 of 2 runs: press / p95_ms;"
     assert_includes final_status[2], "press / p95_ms"
   end
 
@@ -175,6 +181,14 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     assert File.file?(File.join(@work, "logs", "#{SHA}.run2.lane.log"))
   end
 
+  def test_runs_two_and_three_post_pending_before_any_git_work_and_reuse_the_fetched_commit
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    check
+    checkouts = @events.each_index.select { |index| @events[index].first == :checkout }
+    assert_equal [true, false, false], checkouts.map { |index| @events[index].last }
+    checkouts.drop(1).each { |index| assert_equal [:status, "pending"], @events[index - 1] }
+  end
+
   def test_every_run_counts_on_its_own_in_the_pardon_history
     @outputs = [failed_run("press / stall_count"), pass(["toggle"]), pass]
     check
@@ -200,8 +214,8 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     @head = "f" * 40
     check
     assert_equal 1, @starts
-    assert_equal "failure", final_status[1]
-    assert_includes final_status[2], "the pull request has a new head, so run 2 did not run"
+    assert_equal "error", final_status[1]
+    assert_includes final_status[2], "No verdict: the pull request has a new head, so run 2 did not run (run 1 FAIL 1)"
   end
 
   def test_a_run_that_breaks_ends_the_series_with_an_error
@@ -229,5 +243,7 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     assert poster.send(:another_run_needed?, [one.call("failure", ["a / b"]), one.call("success", [])])
     refute poster.send(:another_run_needed?, [one.call("failure", ["a / b"]), one.call("error", [])])
     refute poster.send(:another_run_needed?, [one.call("failure", ["a / b"]), one.call("success", []), one.call("failure", ["c / d"])])
+    # A gate failed in both runs decides the commit; run 3 would change nothing.
+    refute poster.send(:another_run_needed?, [one.call("failure", ["a / b", "c / d"]), one.call("failure", ["a / b"])])
   end
 end

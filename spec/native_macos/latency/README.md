@@ -660,15 +660,16 @@ under `build/latency-macos/runs/<stamp>/`.
   pull request's head runs the lane up to three times on the host that won
   it, each run in fresh folders, on the same tree and against the same
   baseline. Run 2 starts only when run 1 fails; run 3 only when runs 1 and 2
-  disagree on a gate. A gate (a `ROW / GATE` crossing not tracked as broken
+  disagree on a gate and no gate failed in both. A gate (a `ROW / GATE` crossing not tracked as broken
   on main, or a row's refused pardon) fails the commit only when it failed
   in 2 runs, so a real slowdown, which fails every run, still fails it.
   Every limit, held value and baseline stays the same, and each run counts
   on its own in the pardon history and the investigations. A run that
-  breaks ends the series with an error, and a head replaced between runs
-  ends it without a pass. The pending status names each run; the comment
-  lists each run's crossings and the 2-of-3 tally, with the last run's
-  tables (`logs/<sha>.run2.lane.log` and `.run3.lane.log` hold the others).
+  breaks ends the series with an error, and so does a head replaced between
+  runs (no verdict). The pending status of runs 2 and 3 names the run and the
+  results so far; the comment lists each run's crossings and the 2-of-3
+  tally, with the last run's tables. Run 1 logs to `logs/<sha>.lane.log`,
+  runs 2 and 3 to `logs/<sha>.run2.lane.log` and `.run3.lane.log`.
   Runs of main run once. This replaces pushing a same-tree re-test commit.
   Tests: `/usr/bin/ruby scripts/check_tap_latency_two_of_three_test.rb`.
 - **Queue order.** Each pass takes the open pull requests labeled

@@ -111,19 +111,20 @@
 # on the host that won it, each run in fresh folders, on the same tree and
 # against the same baseline. Run 2 starts only when run 1 fails; run 3 only
 # when runs 1 and 2 disagree on a gate (a gate failed in one and not the
-# other). A gate fails the commit only when it failed in
+# other) and no gate failed in both. A gate fails the commit only when it failed in
 # RUNS_A_GATE_MUST_FAIL (2) runs, so a real slowdown, which fails every run,
 # still fails it. A gate here is a "ROW / GATE" crossing that the run did not
 # track as broken on main, or a row's refused pardon ("ROW / pardon
 # refused"); a failed run with no such line counts as one failed entry. A
 # run that breaks (error) ends the series with an error status, and a head
-# replaced between runs ends it without a pass. Each run is a run of its own
+# replaced between runs ends it with an error (no verdict). Each run is a run of its own
 # for the pardon history (its entries carry "run" from run 2 on) and the
 # investigations, which count individual runs exactly as before. Every
 # limit, held value and baseline stays the same. Runs of main run once. The
-# pending status names each run; the comment lists each run's crossings and
-# the 2-of-3 tally. Run 2's and run 3's lane logs are
-# logs/<sha>.run2.lane.log and logs/<sha>.run3.lane.log.
+# pending status of runs 2 and 3 names the run and the results so far; the
+# comment lists each run's crossings and the 2-of-3 tally. Run 1's lane log
+# is logs/<sha>.lane.log, run 2's and run 3's logs/<sha>.run2.lane.log and
+# logs/<sha>.run3.lane.log.
 #
 # Rows broken on main (Seth's ruling of 2026-12-02, pick A): a row with an
 # open investigation on this host in which main itself was pardoned
@@ -1349,11 +1350,13 @@ class CheckTapLatencyForOpenBranches
   NO_GATE_LINE = "(lane) / failed with no gate line"
 
   # Run 2 only when run 1 failed; run 3 only when runs 1 and 2 disagree on a
-  # gate. A run that broke (error) ends the series.
+  # gate and no gate already failed in both (then the commit fails whatever
+  # run 3 measures). A run that broke (error) ends the series.
   def another_run_needed?(list_of_runs)
     return false if list_of_runs.size >= MAXIMUM_SAME_TREE_RUNS
     return false unless list_of_runs.all? { |run| %w[success failure].include?(run[:state]) }
     return list_of_runs.first[:state] == "failure" if list_of_runs.size == 1
+    return false unless (list_of_runs[0][:failing] & list_of_runs[1][:failing]).empty?
     list_of_runs[0][:failing].sort != list_of_runs[1][:failing].sort
   end
 
@@ -1366,19 +1369,21 @@ class CheckTapLatencyForOpenBranches
       @head_moved = true
       return false
     end
+    # The pending status first, before any git work, so it is fresh for the
+    # whole run that follows (STALE_PENDING_SECONDS).
+    summary = list_of_runs.map { |run| "run #{run[:number]} #{run_summary(run)}" }.join(", ")
+    post_status(sha, "pending", "Run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (a gate fails only in #{RUNS_A_GATE_MUST_FAIL} runs); #{summary}")
+    log("#{sha}: run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (#{summary})")
     baseline_copy = @baseline_override && !@baseline_override.start_with?(@checkout_dir) ? File.read(@baseline_override) : nil
     finish_run
     start_run(sha[0, 12])
-    prepare_checkout(sha)
+    prepare_checkout(sha, fetch: false)
     if baseline_copy
       @baseline_override = File.join(@lane_tmp, File.basename(@baseline_override))
       File.write(@baseline_override, baseline_copy)
     elsif @baseline_override
       @baseline_override = File.join(@checkout_dir, host_baseline_path)
     end
-    summary = list_of_runs.map { |run| "run #{run[:number]} #{run_summary(run)}" }.join(", ")
-    post_status(sha, "pending", "Run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (a gate fails only in #{RUNS_A_GATE_MUST_FAIL} runs); #{summary}")
-    log("#{sha}: run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (#{summary})")
     true
   end
 
@@ -1407,14 +1412,15 @@ class CheckTapLatencyForOpenBranches
 
   # The commit's state and verdict over its runs: a gate fails it only when
   # it failed in RUNS_A_GATE_MUST_FAIL runs. A run that broke makes the
-  # verdict an error; a series cut short by a new head is not a pass.
+  # verdict an error; a series cut short by a new head gets no verdict
+  # (an error: no gate failed in 2 runs, and none passed in 2).
   def two_of_three_verdict(list_of_runs)
     runs_text = list_of_runs.map { |run| "run #{run[:number]} #{run_summary(run)}" }.join(", ")
     broken = list_of_runs.find { |run| !%w[success failure].include?(run[:state]) }
     return ["error", "run #{broken[:number]}: #{broken[:verdict]} (#{runs_text})"] if broken
     list_of_failed = failing_gate_tally(list_of_runs).select { |_gate, count| count >= RUNS_A_GATE_MUST_FAIL }.keys
     if @head_moved
-      return ["failure", "tap-latency lane: FAIL (#{runs_text}; the pull request has a new head, so run #{list_of_runs.size + 1} did not run)"]
+      return ["error", "No verdict: the pull request has a new head, so run #{list_of_runs.size + 1} did not run (#{runs_text})"]
     end
     if list_of_failed.empty?
       ["success", "tap-latency lane: PASS by the 2-of-3 rule (#{runs_text}; no gate failed in #{RUNS_A_GATE_MUST_FAIL} runs)"]
@@ -1427,12 +1433,13 @@ class CheckTapLatencyForOpenBranches
   # The repository stays in WORK/repo, out of the lane's reach; the lane gets
   # a fresh tree of the commit with no .git. Hooks, fsmonitor and credential
   # helpers are off for every git command (the repository is public).
-  def prepare_checkout(sha)
+  # fetch: false (runs 2 and 3) uses the commit run 1 already fetched.
+  def prepare_checkout(sha, fetch: true)
     unless Dir.exist?(File.join(@repo_dir, "objects"))
       FileUtils.rm_rf(@repo_dir)
       system(*GIT_COMMAND, "clone", "--quiet", "--bare", "https://github.com/#{@repo}.git", @repo_dir, exception: true)
     end
-    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true)
+    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true) if fetch
     FileUtils.rm_rf(@checkout_dir)
     FileUtils.mkdir_p(@checkout_dir)
     archive, status = Open3.capture2(*GIT_COMMAND, "-C", @repo_dir, "archive", "--format=tar", sha, binmode: true)
@@ -2170,7 +2177,10 @@ class CheckTapLatencyForOpenBranches
               "\n\n" + ([header, divider] + rows).join("\n")
             end
     sections = list_of_runs.map do |run|
-      lines = run[:tables].lines.select { |line| line.start_with?("gate crossed:", "pardoned:") }.map { |line| "- #{line.chomp}" }
+      list_of_tracked_rows = run[:tracked].map { |judged| judged[:row] }
+      lines = run[:tables].lines.select { |line| line.start_with?("gate crossed:", "pardoned:") }
+                          .reject { |line| line.start_with?("gate crossed:") && list_of_tracked_rows.include?(line[/\Agate crossed: (\S+) \//, 1]) }
+                          .map { |line| "- #{line.chomp}" }
       tracked = run[:tracked].map do |judged|
         "- broken on main (tracked, not failing this PR): `#{judged[:row]}`: " + judged[:crossings].map { |crossing| crossing_text(crossing, judged[:worst]) }.join("; ")
       end
