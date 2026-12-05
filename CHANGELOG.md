@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The plain macOS slider mounts about 30 ms faster on a 40-row screen.**
+  On macOS 26 a stock `NSSlider` builds a SwiftUI slider host inside itself
+  (about 1.6 ms per slider to build, lay out and draw). `APSKAppKitSlider`
+  now uses `APSKAppKitSliderCell`, whose `drawKnob(_:)` override keeps AppKit
+  drawing the slider through its cell: the same track, knob, tick marks,
+  track fill, focus ring and pressed look at rest, with no hosting view. While
+  dragging, the knob shows AppKit's cell pressed look instead of the glass
+  lift. Row 72 (`effect_72_accent_color`) first mount on m4-mini-01: 104-116
+  ms before, 69-78 ms after.
 - **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
   `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
   committed shard.lock pins each by commit (mica `36badd67`, beryl
