@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A button turning disabled or loading restyles only itself.** `.am-button`'s
+  disabled and loading rules set `cursor`, which every element inside the
+  button inherits, so each state change restyled the whole subtree (480
+  elements per frame when 40 premium glow borders turned `aria-disabled`
+  together, 8-9 ms). The cursor now sits in rules that also need `:hover`:
+  the pointer sees the same `not-allowed` and `progress` cursors, and the
+  dimmed look (opacity 0.56, no transform) is unchanged.
 - **The plain macOS slider mounts about 30 ms faster on a 40-row screen.**
   On macOS 26 a stock `NSSlider` builds a SwiftUI slider host inside itself
   (about 1.6 ms per slider to build, lay out and draw). `APSKAppKitSlider`
