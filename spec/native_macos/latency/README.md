@@ -636,8 +636,8 @@ under `build/latency-macos/runs/<stamp>/`.
   that touches the native UI, posts the commit status `tap-latency (our
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
-  `cluster-pool run` on the mini reserving eight of the mini's ten cores, so no
-  4-core pool job runs beside a measurement. It is a status check, not an
+  `cluster-pool run --whole-mac` on the mini: the lane starts once every pool
+  job there has ended, and no pool job starts there until it ends. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
 - **Two hosts, one status.** Whichever host is free takes the next commit

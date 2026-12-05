@@ -1,6 +1,6 @@
 # Asset Pipeline
 
-A front-end library written in pure Crystal that provides type-safe HTML generation, utility-first CSS, JavaScript/Stimulus management, and reactive server-side components. Ships as a single shard with zero runtime dependencies.
+A front-end library written in pure Crystal that provides type-safe HTML generation, utility-first CSS, JavaScript/Stimulus management, and reactive server-side components. Ships as a single shard whose only dependencies are Mica (Brotli and DEFLATE, written in Crystal) and Beryl (SHA-256, written in Crystal), pinned in the committed shard.lock.
 
 ## Architecture
 
