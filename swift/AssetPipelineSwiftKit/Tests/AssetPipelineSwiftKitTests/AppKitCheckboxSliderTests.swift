@@ -172,6 +172,24 @@ final class AppKitCheckboxSliderTests: XCTestCase {
         XCTAssertNotNil(state as? APSKAppKitSliderState)
     }
 
+    func testASliderIsDrawnByItsCellWithNoHostedSlider() throws {
+        let (view, _) = makeSlider(value: 0.6, overrides: SliderOverrides())
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        XCTAssertTrue(slider.cell is APSKAppKitSliderCell)
+        // A stock NSSlider on macOS 26 hosts a SwiftUI slider as a subview;
+        // the cell-drawn slider has none, before and after it is laid out.
+        XCTAssertTrue(slider.subviews.isEmpty)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 40),
+                              styleMask: [.borderless], backing: .buffered, defer: true)
+        window.contentView = slider
+        slider.layoutSubtreeIfNeeded()
+        XCTAssertTrue(slider.subviews.isEmpty)
+        // Its value, role and height are a stock slider's.
+        XCTAssertEqual(slider.doubleValue, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(slider.cell?.accessibilityRole(), .slider)
+        XCTAssertEqual(APSKAppKitSliderMetrics.height, NSSlider(frame: .zero).intrinsicContentSize.height)
+    }
+
     func testASliderIsReadAsASlider() throws {
         let overrides = SliderOverrides()
         overrides.apskAccessibilityLabel = "Volume"
