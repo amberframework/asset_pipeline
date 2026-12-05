@@ -37,13 +37,17 @@ public class SecureFieldFacade: NSObject {
                 placeholder: placeholder,
                 isSecure: true
             )
+            .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
         )
         // Beauty-by-default border chrome — matches the TextFieldFacade
         // change. Without this, the iOS default plain SecureField renders
         // as a bare strip of placeholder text with no field affordance.
         content = AnyView(content.textFieldStyle(.roundedBorder))
+        // Declare what the field holds (TextContent.swift), so AppKit's
+        // AutoFill heuristic stays off the focus.
+        content = AnyView(content.apskTextContent(overrides.contentKind))
         content = CommonModifiers.apply(content, overrides: overrides)
-        return HostingHelpers.host(SecureStorageHost(storage: storage, content: content))
+        return HostingHelpers.host(SecureStorageHost(storage: storage, content: content), textContent: overrides.contentKind)
     }
 }
 

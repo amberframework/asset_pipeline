@@ -114,6 +114,11 @@ public class APSKRuntime: NSObject {
             blue: blue,
             opacity: alpha
         )
+        // The theme colors (caret, control accent, selection) follow the
+        // same brand (Tokens/APSKThemeRuntime.swift).
+        APSKThemeColors.runtimeBrandTint = APSKThemeColors.srgb(
+            CGFloat(red), CGFloat(green), CGFloat(blue), CGFloat(alpha)
+        )
     }
 
     /// Clear the brand tint. After this call, hosted roots fall back to
@@ -121,6 +126,7 @@ public class APSKRuntime: NSObject {
     /// builds that intentionally want raw SwiftUI defaults.
     @objc public static func clearBrandTint() {
         currentBrandTint = nil
+        APSKThemeColors.runtimeBrandTint = nil
     }
 
     /// Internal accessor used by `HostingHelpers.host(_:)`. Marked

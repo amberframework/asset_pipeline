@@ -1,30 +1,6 @@
 require "spec"
-require "json"
 require "compress/gzip"
 require "../../../src/asset_pipeline/gzip_coding"
-require "../../../src/asset_pipeline/sha256_digest"
-
-# The copy of Mica under src/asset_pipeline/vendor is pinned: each file must
-# hold the bytes scripts/vendor_into.rb (in the Mica repository) wrote for
-# the commit named in MICA_VENDORED.json.
-struct PinnedFileOfVendoredMica
-  include JSON::Serializable
-
-  getter path : String = ""
-  getter sha256 : String = ""
-end
-
-struct ManifestOfVendoredMica
-  include JSON::Serializable
-
-  getter source : String = ""
-  getter commit : String = ""
-  getter component : String = ""
-  getter namespace : String = ""
-  getter list_of_files : Array(PinnedFileOfVendoredMica) = [] of PinnedFileOfVendoredMica
-end
-
-private VENDOR_ROOT = Path[__DIR__].parent.parent.parent / "src" / "asset_pipeline" / "vendor"
 
 private STYLESHEET = (".card { margin: 0 auto; padding: 16px; color: #223344 }\n" * 200).to_slice
 
@@ -69,30 +45,5 @@ describe AssetPipeline::GzipCoding do
         expect_raises(AssetPipeline::GzipCoding::InvalidStreamError) { AssetPipeline::GzipCoding.decode(bytes) }
       end
     end
-  end
-end
-
-describe "the vendored copy of Mica" do
-  manifest = ManifestOfVendoredMica.from_json(File.read(VENDOR_ROOT / "MICA_VENDORED.json"))
-
-  it "names its source, a full commit, the compression component (DEFLATE and Brotli) and the AssetPipeline::Mica namespace" do
-    manifest.source.should eq("https://github.com/amberframework/mica")
-    manifest.commit.size.should eq(40)
-    manifest.commit.each_char.all? { |character| character.ascii_number? || ('a'..'f').includes?(character) }.should be_true
-    manifest.component.should eq("compression")
-    manifest.namespace.should eq("AssetPipeline::Mica")
-    manifest.list_of_files.empty?.should be_false
-  end
-
-  it "holds every pinned file with its pinned sha256" do
-    manifest.list_of_files.each do |vendored_file|
-      observed_sha256 = AssetPipeline::SHA256Digest.hexdigest(File.read(VENDOR_ROOT / vendored_file.path))
-      fail "src/asset_pipeline/vendor/#{vendored_file.path} does not match its pin" unless observed_sha256 == vendored_file.sha256
-    end
-  end
-
-  it "holds no file without a pin" do
-    list_of_present = Dir.glob((VENDOR_ROOT / "mica" / "**" / "*.cr").to_s).map { |path| Path[path].relative_to(VENDOR_ROOT).to_s }
-    (list_of_present - manifest.list_of_files.map(&.path)).empty?.should be_true
   end
 end

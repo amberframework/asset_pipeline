@@ -192,10 +192,15 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
 
     override var isFlipped: Bool { true }
 
+    /// A move into or out of a row changes the room kept for the error line.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        invalidateIntrinsicContentSize()
+    }
+
     override var intrinsicContentSize: NSSize {
         let size = button.intrinsicContentSize
-        guard look.hasParts, !look.errorLine.isHidden else { return size }
-        let error = look.errorLine.intrinsicContentSize
+        guard let error = look.errorSlot(in: self) else { return size }
         return NSSize(width: max(size.width, error.width), height: size.height + 4 + error.height)
     }
 

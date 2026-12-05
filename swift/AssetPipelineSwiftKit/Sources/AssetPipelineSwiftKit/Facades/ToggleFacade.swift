@@ -150,6 +150,8 @@ private struct ToggleHost: View {
         case .checkbox: content = AnyView(content.toggleStyle(.checkbox))
         case .automatic: break
         }
+        // The on color: the view's tint_color, else the brand accent.
+        content = content.apskControlAccent(explicit: overrides.foregroundColor)
 
         if let disabled = overrides.disabled, disabled.boolValue {
             content = AnyView(content.disabled(true))
@@ -219,8 +221,17 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
         // foregroundColor field as the tint hint (callers that want a
         // brand-tinted switch should set it via the existing populator
         // path). nil = system default tint.
-        if let onColor = overrides.foregroundColor {
-            sw.onTintColor = onColor
+        // The on color comes from ControlAccent: the view's tint_color
+        // (`foregroundColor`), else the brand accent, else the system
+        // default (nil). A light on color is darkened until the system's
+        // white knob reaches 3:1 on it (ControlAccent.switchTrack), so the
+        // knob stays visible on and off and keeps its system color.
+        // The brand track is stored once per tint; only a view's own
+        // tint_color is worked out here.
+        if let explicit = overrides.foregroundColor {
+            sw.onTintColor = ControlAccent.switchTrack(on: explicit)
+        } else {
+            sw.onTintColor = APSKThemeMountColors.current.controlAccentSwitchTrack
         }
     }
 
