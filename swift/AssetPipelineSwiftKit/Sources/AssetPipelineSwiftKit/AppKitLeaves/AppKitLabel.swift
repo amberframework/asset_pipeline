@@ -158,10 +158,8 @@ final class APSKWrappingLabelField: NSTextField {
         invalidateIntrinsicContentSize()
     }
 
-    /// Set while text that keeps this label's size goes in: the constraint,
-    /// layout and display requests AppKit makes for a text change are
-    /// dropped, because nothing moves and the label draws nothing (a digit
-    /// roll draws its text).
+    /// Set while text that keeps this label's size goes in, so the label
+    /// does not measure itself again or ask its row line to.
     private var takesTextInPlace = false
     /// Measures new text in this label's cell settings without touching the
     /// label (made on first use, for labels that carry a digit roll).
@@ -193,8 +191,22 @@ final class APSKWrappingLabelField: NSTextField {
             let size = measuringCell.cellSize(forBounds: unbounded)
             guard abs(size.width - current.width) < 0.25, abs(size.height - current.height) < 0.25 else { return false }
         }
+        // The text goes into the cell while the cell is detached from this
+        // label: the cell then asks the label for no constraint pass, layout
+        // or redraw, and nothing moves (the roll draws the text). The label
+        // overrides none of AppKit's needsDisplay, needsLayout or
+        // needsUpdateConstraints to drop those requests instead: a view
+        // class that overrides needsDisplay makes AppKit walk every window's
+        // whole view tree on each display pass.
         takesTextInPlace = true
-        stringValue = text
+        if let cell {
+            let controlView = cell.controlView
+            cell.controlView = nil
+            cell.stringValue = text
+            cell.controlView = controlView
+        } else {
+            stringValue = text
+        }
         takesTextInPlace = false
         oneLineCellSize = current
         inPlaceText = text
@@ -228,26 +240,6 @@ final class APSKWrappingLabelField: NSTextField {
         // A row line places its children by frame and hears of no
         // constraint change (AppKitRowLine.swift).
         (superview as? APSKRowLineView)?.childIntrinsicSizeChanged(self)
-    }
-
-    override var needsUpdateConstraints: Bool {
-        get { super.needsUpdateConstraints }
-        set { if !(takesTextInPlace && newValue) { super.needsUpdateConstraints = newValue } }
-    }
-
-    override var needsLayout: Bool {
-        get { super.needsLayout }
-        set { if !(takesTextInPlace && newValue) { super.needsLayout = newValue } }
-    }
-
-    override var needsDisplay: Bool {
-        get { super.needsDisplay }
-        set { if !(takesTextInPlace && newValue) { super.needsDisplay = newValue } }
-    }
-
-    override func setNeedsDisplay(_ invalidRect: NSRect) {
-        if takesTextInPlace { return }
-        super.setNeedsDisplay(invalidRect)
     }
 
     override func updateConstraints() {
