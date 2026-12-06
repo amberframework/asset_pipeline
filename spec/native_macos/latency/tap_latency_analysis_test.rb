@@ -1039,11 +1039,18 @@ class TapLatencyPardonTest < Minitest::Test
     { "r" => { "probe" => { "taps" => 100 }, "known_failures" => [] } }
   end
 
+  # Runs the pardon step and keeps what it prints ("re-running r: ...",
+  # "re-run of r crossed ...") out of the test's output: the lane log holds
+  # this test's output, and the poster reads lines of that shape as the lane's.
+  def pardon(lane, first, results)
+    @printed, = capture_io { lane.send(:pardon_single_event_misses, rows, { "r" => first }, results) }
+  end
+
   # Runs the gates and the pardon step; returns gate => status and the lane.
   def judge(first, rerun)
     lane = lane(rerun)
     results = lane.send(:evaluate_gates, rows, { "r" => first })
-    lane.send(:pardon_single_event_misses, rows, { "r" => first }, results)
+    pardon(lane, first, results)
     [results.to_h { |result| [result[:gate], result[:status]] }, lane]
   end
 
@@ -1125,6 +1132,7 @@ class TapLatencyPardonTest < Minitest::Test
     statuses, = judge(one_stall, summary("taps" => 99))
     assert_equal "FAIL", statuses["stall_count"]
     assert_equal "FAIL", statuses["stall_p95_ms"]
+    assert_includes @printed, "re-run of r crossed taps_analyzed (99), which held in the first run"
   end
 
   # The dropped-frame gate of an effect row (effect_frame_cost.rb) counts
@@ -1138,7 +1146,7 @@ class TapLatencyPardonTest < Minitest::Test
     lane = lane(summary)
     lane.rerun_frame_results = rerun_count ? [frame_gate(rerun_count)] : []
     results = lane.send(:evaluate_gates, rows, { "r" => summary }) + [frame_gate(first_count)]
-    lane.send(:pardon_single_event_misses, rows, { "r" => summary }, results)
+    pardon(lane, summary, results)
     [results.find { |result| result[:gate] == "effect_frames_over_refresh" }, lane]
   end
 
