@@ -5,7 +5,7 @@ require "../../src/ui"
 # the bridge helpers an app's specs and probes read resolved geometry with
 # and move focus with. Nothing here opens a window.
 {% if flag?(:macos) %}
-  describe UI::AppKit::LibObjCBridge do
+  describe "UI::AppKit::LibObjCBridge geometry and focus helpers" do
     it "reads a view's frame once its layout has run" do
       box = UI::VStack.new
       box.minimum_width = 120.0
