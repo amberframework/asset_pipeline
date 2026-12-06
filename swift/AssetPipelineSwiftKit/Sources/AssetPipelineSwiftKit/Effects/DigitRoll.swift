@@ -770,10 +770,13 @@ public final class APSKDigitRollEffect: APSKEffect {
     /// new text here and now, and so does a move or an appearance change
     /// that leaves the text as shown (often from AppKit's layout pass, which
     /// runs inside Core Animation's commit). A text change waits for
-    /// `startPendingRolls`, which runs once per run-loop turn just before
-    /// Core Animation commits it: the roll begins in the same frame, and a
-    /// tap that patches a screen of rolled labels sets no character layers
-    /// inside the patch itself. The host keeps its real text throughout.
+    /// `startPendingRolls`, which a patch calls once at its end
+    /// (`apsk_value_motion_start_pending_rolls`, from Crystal's
+    /// `MountedScreen#update`): every change the patch made to a label rolls
+    /// once, to its last text, inside the transaction that carries the
+    /// patch, so a tap makes one commit. A change outside a patch is started
+    /// by the run-loop observer instead. The host keeps its real text
+    /// throughout.
     private func hostDidChange(layer: CALayer) {
         guard let host, let rollLayer else { return }
         if Self.showsChangesAtOnce {
@@ -828,11 +831,15 @@ public final class APSKDigitRollEffect: APSKEffect {
     private static var queuedEffects: [APSKDigitRollEffect] = []
     private static var commitObserver: CFRunLoopObserver?
 
-    /// Core Animation commits at kCFRunLoopBeforeWaiting (and on exit) with
-    /// order 2000000, and AppKit lays out and displays its windows inside
-    /// that commit; the queued rolls start just before it. A host change
-    /// made during that layout that leaves the text as shown (a new frame,
-    /// a new appearance) is applied at once (see `hostDidChange`).
+    /// The fallback for a change outside a patch (a direct SwiftKit caller,
+    /// a stepper press whose action patches nothing). Core Animation's
+    /// run-loop commit has order 2000000, and the queued rolls start just
+    /// before it. On macOS 27 the update cycle usually commits from a
+    /// source inside event handling, before this observer runs on
+    /// kCFRunLoopExit; a roll started here is then a commit of its own,
+    /// which is why a patch starts its rolls itself. A host change made
+    /// during AppKit's layout that leaves the text as shown (a new frame, a
+    /// new appearance) is applied at once (see `hostDidChange`).
     static let startOrder: CFIndex = 1_999_500
 
     /// Just after Core Animation's commit, on the same run-loop activities:
@@ -869,8 +876,10 @@ public final class APSKDigitRollEffect: APSKEffect {
     public static var hasPendingRolls: Bool { !queuedEffects.isEmpty }
 
     /// Starts every roll whose host changed since the last call, in one
-    /// transaction: each label rolls from the text it shows to the text its
-    /// host holds now. The run-loop observer calls it before each commit;
+    /// transaction nested in the caller's: each label rolls from the text it
+    /// shows to the text its host holds now. A patch calls it at its end, so
+    /// the rolls ride in the transaction that carries the patch's own layer
+    /// changes; the run-loop observer calls it for changes outside a patch;
     /// specs and probes call it to see the coming frame. Main thread only.
     public static func startPendingRolls() {
         guard !queuedEffects.isEmpty else { return }
@@ -962,7 +971,16 @@ public final class APSKDigitRollEffect: APSKEffect {
     }
 }
 
-// MARK: - @_cdecl entry point
+// MARK: - @_cdecl entry points
+
+/// Starts the digit rolls whose text changed since the last start, now, in
+/// the current Core Animation transaction: Crystal's `MountedScreen#update`
+/// calls it at the end of each patch, so a tap's rolls share the patch's
+/// commit instead of making a second one after it. Main thread only.
+@_cdecl("apsk_value_motion_start_pending_rolls")
+public func apskValueMotionStartPendingRolls() {
+    APSKDigitRollEffect.startPendingRolls()
+}
 
 /// Attaches the digit roll to the layer behind a rendered view. `direction`
 /// is an `APSKDigitRollDirection` raw value; the roll's spring is given as

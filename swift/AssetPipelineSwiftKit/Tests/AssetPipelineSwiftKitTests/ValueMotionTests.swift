@@ -608,6 +608,58 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertFalse(APSKDigitRollEffect.rollsStartedThisTurn, "the window closed after the commit")
     }
 
+    /// Row 78: a tap patches 40 steppers, and every roll starts at the end
+    /// of the patch (`apsk_value_motion_start_pending_rolls`), inside the
+    /// transaction that carries the patch's own layer changes, so the tap
+    /// commits once. Two changes to one value in the patch still roll once,
+    /// to the last text, and the run-loop observer finds nothing left to
+    /// start (no second, top-level commit of its own).
+    func testAPatchStartsItsRollsInsideItsOwnTransaction() throws {
+        let views = (0..<40).map { _ -> APSKAppKitStepperView in
+            let view = APSKAppKitStepperFactory.make(label: "", value: 9, minimum: 0, maximum: 99,
+                                                     overrides: StepperOverrides(), actionToken: 0)
+            view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+            view.layoutSubtreeIfNeeded()
+            return view
+        }
+        let rolls = try views.map { try XCTUnwrap($0.roll.rollLayer) }
+        func movingCount(_ roll: APSKDigitRollLayer) -> Int {
+            (roll.sublayers ?? []).filter { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil }.count
+        }
+        // The fallback observer's view of the queue, just before its start
+        // order, on the same run-loop activities.
+        var queuedAtFallback: [Bool] = []
+        let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+        let reader = CFRunLoopObserverCreateWithHandler(nil, activities, true, APSKDigitRollEffect.startOrder - 100) { _, _ in
+            queuedAtFallback.append(APSKDigitRollEffect.hasPendingRolls)
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), reader, .commonModes)
+        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), reader, .commonModes) }
+
+        // The patch's transaction (the update cycle's, in the app).
+        CATransaction.begin()
+        for view in views {
+            view.roll.prepareNextRoll(changeGoesUp: true, side: 1)
+            view.show(10)
+            view.show(11)
+        }
+        XCTAssertTrue(APSKDigitRollEffect.hasPendingRolls, "the patch's changes wait for its end")
+        XCTAssertTrue(rolls.allSatisfy { $0.text == "9" && movingCount($0) == 0 }, "nothing rolls inside the patch body")
+        apskValueMotionStartPendingRolls()
+        XCTAssertFalse(APSKDigitRollEffect.hasPendingRolls, "the patch's end started every roll")
+        for roll in rolls {
+            XCTAssertEqual(roll.text, "11", "one roll, to the last text")
+            // 9 to 11 in one roll: the 9 leaves and two 1s arrive. Two rolls
+            // (9 to 10 to 11) would also move the 0.
+            XCTAssertEqual(movingCount(roll), 3, "one roll per label")
+        }
+        CATransaction.commit()
+
+        CFRunLoopRunInMode(.defaultMode, 0.01, true)
+        XCTAssertFalse(queuedAtFallback.isEmpty, "the pass reached the fallback observer")
+        XCTAssertFalse(queuedAtFallback.contains(true), "the fallback had no roll to start")
+    }
+
     /// A list reusing a row view shows the new row's text at once and drops
     /// a roll that was waiting from earlier in the turn, with the arrow that
     /// steered it: a plain change after the jump rolls the way its own

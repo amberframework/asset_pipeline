@@ -189,6 +189,14 @@
   web side is in `ap-controls.js` and the new `public/css/ap-controls.css`.
   Catalog pages: `docs/web-design-system/catalog/effects/`; the web latency
   lane gates each page. See `docs/web-design-system/value-motion.md`.
+  A patch starts its rolls itself: `MountedScreen#update` ends with
+  `UI::Effects::DigitRoll.start_pending_rolls` (SwiftKit
+  `apsk_value_motion_start_pending_rolls`), so each changed label rolls
+  once, to the last text the patch gave it, inside the transaction that
+  carries the patch, and a tap commits once. A change outside a patch still
+  rolls from the run-loop observer, which on macOS 27 runs after the update
+  cycle has committed (a second commit, 1.2 to 2.7 ms for 40 rolls on
+  m4-mini-02, row 78).
 - **Disclosure, overlays and toasts (wave C6a).** New `UI::Accordion` (one
   section open at a time), `UI::ShareButton` and the
   `UI::Effects::StateCursor` effect; `UI::Snackbar` gains an X close button,
