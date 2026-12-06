@@ -34,8 +34,11 @@ static NSComparisonResult ap_row_order_compare(NSView *a, NSView *b, void *conte
 }
 
 // Whether *view* or a view inside it waits for a constraint update or a
-// layout (something in it changed size).
+// layout (something in it changed size). A row line answers for itself: it
+// hears of its label fields' new sizes directly and leaves out a field
+// whose new text fits its slot.
 static BOOL ap_view_tree_asks_for_layout(NSView *view) {
+    if ([view respondsToSelector:@selector(apRowAsksForLayout)]) return [view apRowAsksForLayout];
     if (view.needsUpdateConstraints || view.needsLayout) return YES;
     for (NSView *subview in view.subviews) {
         if (ap_view_tree_asks_for_layout(subview)) return YES;
@@ -74,6 +77,7 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (CGFloat)apRowNaturalWidth;
 - (void)apRowPlaceChildren;
 - (BOOL)apRowSizeMayHaveChanged;
+- (BOOL)apRowAsksForLayout;
 - (void)childFitChanged;
 @end
 

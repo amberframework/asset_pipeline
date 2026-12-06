@@ -288,8 +288,10 @@
         # Crystal GC keeps the String body alive across the FFI call.
         text = view.text
         # A label in a list row draws its own text at the size its row gives
-        # it (AppKitRowLine.swift); any other label is an NSTextField.
-        ptr = if in_row_line?
+        # it (AppKitRowLine.swift); any other label is an NSTextField, and so
+        # is a row line's label carrying a digit roll, which draws over the
+        # field's text (AppKitDigitRollHost.swift).
+        ptr = if in_row_line? && !carries_a_digit_roll?(view)
                 LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
               else
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
@@ -635,9 +637,9 @@
       end
 
       # Whether a row line can lay out *view*'s children by frame: labels,
-      # buttons, toggles and spacers, which have a size of their own, and any
-      # view whose design fixes its size (`fixed_size?`). Any other row stays
-      # an NSStackView.
+      # buttons, toggles, steppers and spacers, which have a size of their
+      # own, and any view whose design fixes its size (`fixed_size?`). Any
+      # other row stays an NSStackView.
       private def row_line_holds?(view : UI::HStack) : Bool
         # A row with size limits of its own keeps them as constraints on an
         # NSStackView; a row line is sized by its children.
@@ -645,9 +647,11 @@
         view.children.all? do |child|
           case child
           when UI::Label
-            drawn_label?(child)
+            row_line_label?(child)
           when UI::Button, UI::Toggle, UI::Spacer
             true
+          when UI::Stepper
+            row_line_stepper?(child)
           else
             fixed_size?(child)
           end
@@ -672,19 +676,46 @@
         maximum_height.nil? || maximum_height == height
       end
 
-      # Whether *label* draws its own text in a row line: shown, with no
-      # box of its own (background, corners, padding, border, shadow) and
-      # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
-      # requires.
-      private def drawn_label?(label : UI::Label) : Bool
-        padding = label.padding
-        !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
+      # Whether a row line can hold *label*: shown, with no box of its own
+      # (background, corners, padding, border, shadow) and no size limits,
+      # as `APSKAppKitLabel.supports` in AppKitLabel.swift requires. Such a
+      # label draws its own text in the row line (`APSKDrawnLabel`), or,
+      # when it carries a digit roll, is an NSTextField placed at its own
+      # one-line size, which the roll draws over.
+      private def row_line_label?(label : UI::Label) : Bool
+        !label.hidden && without_box_or_size_limits?(label)
+      end
+
+      # Whether a row line can hold *stepper*: the AppKit stepper
+      # (`APSKAppKitStepperView`), which reports its own size, as
+      # `APSKAppKitStepperFactory.supports` in AppKitStepper.swift decides.
+      # Any other stepper is a SwiftUI facade whose value text changes width
+      # inside its hosting view, so its row stays an NSStackView.
+      private def row_line_stepper?(stepper : UI::Stepper) : Bool
+        without_box_or_size_limits?(stepper)
+      end
+
+      # Whether *view* sets no box of its own (background, corners, padding,
+      # border, shadow) and no size limits: what the AppKit label and stepper
+      # draw (`APSKAppKitLabel.supports`, `APSKAppKitStepperFactory.supports`).
+      private def without_box_or_size_limits?(view : UI::View) : Bool
+        padding = view.padding
+        view.background.nil? && view.corner_radius == 0.0 &&
           padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
-          label.border_width == 0.0 && label.border_color.nil? &&
-          label.shadow_radius == 0.0 && label.shadow_color.nil? &&
-          label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
-          label.minimum_width.nil? && label.minimum_height.nil? &&
-          label.maximum_width.nil? && label.maximum_height.nil?
+          view.border_width == 0.0 && view.border_color.nil? &&
+          view.shadow_radius == 0.0 && view.shadow_color.nil? &&
+          view.shadow_offset_x == 0.0 && view.shadow_offset_y == 0.0 &&
+          view.minimum_width.nil? && view.minimum_height.nil? &&
+          view.maximum_width.nil? && view.maximum_height.nil?
+      end
+
+      # Whether *label* carries a digit roll (`UI::Effects::DigitRoll`). The
+      # roll draws over an AppKit label's text (AppKitDigitRollHost.swift), so
+      # such a label stays an NSTextField, in a row line too; a drawn label
+      # has no text field for the roll to draw over.
+      private def carries_a_digit_roll?(label : UI::Label) : Bool
+        label.each_effect { |effect| return true if effect.is_a?(UI::Effects::DigitRoll) }
+        false
       end
 
       # :nodoc:
@@ -1653,7 +1684,9 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Stepper -> SwiftUI Stepper(value:in:step:).
+      # Visit: Stepper -> NSStepper with its rolling value beside it
+      # (AppKitLeaves/AppKitStepper.swift), or the SwiftUI facade for
+      # overrides the AppKit stepper cannot draw.
       # -----------------------------------------------------------------
       def visit(view : UI::Stepper)
         overrides_ptr = LibSwiftKitBridge.apsk_stepper_overrides_new
@@ -1661,20 +1694,16 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_stepper(target_str, view, sender)
 
-        action_token = 0_u64
-        if change_handler = view.on_change
-          action_token = UI::CallbackRegistry.register_action_with_value do |v|
-            change_handler.call(v)
-          end
-        end
+        step_binding = UI::Native::ActionWiring.step_binding(view)
+        action_token = step_binding ? step_binding.token : 0_u64
 
-        ptr = LibSwiftKitBridge.apsk_make_stepper(
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_stepper(
           view.label.to_unsafe, view.value, view.minimum, view.maximum,
           overrides_ptr, action_token,
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Stepper]")
+        handle = ObjC.owned(ptr, label: "NSView[Stepper]")
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(step_binding)
         push_native(native)
       end
 

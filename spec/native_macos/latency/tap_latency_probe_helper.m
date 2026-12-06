@@ -25,9 +25,11 @@
 //   * in the toggle_failure row, after the action's work ended: the first
 //     pass whose switch shows the error mark (red pixels in its well), the
 //     first pass whose knob moved from where it sat before the outcome, and
-//     every later pass that moved it (the last is the motion settling);
-//     and a late-read mark when the knob's place, read 450 ms after
-//     mouse-up, was read only after the work had already ended,
+//     every later pass that moved it (the last is the motion settling); for
+//     a toggle with the checkbox style (APSKDrawnCheckbox), the red border
+//     and the check mark's ink falling instead of the knob moving,
+//     and a late-read mark when the toggle's reading, taken 450 ms after
+//     mouse-up, was taken only after the work had already ended,
 //   * marks written by Crystal (action start/end, rerender start/end, GC),
 //   * on rows that set PROBE_SETTLE, before each cycle's first event, how
 //     long the click thread waited for the main run loop to settle (see
@@ -134,6 +136,13 @@ typedef struct { int valid; double cell[FP_CELLS]; } Fingerprint;
 #define ERROR_RED_PIXELS 20   // pixels whose red leads green and blue by 60
 static int g_watch_revert = 0;
 static NSView *g_revert_switch = nil, *g_revert_well = nil;
+// A toggle with the checkbox style: the drawn checkbox, and its mark (the
+// shape layer inside its box). Its revert is the mark's ink falling.
+#define MARK_INK_DROP_PX 1    // the mark lost more ink than this: the undraw began
+#define MARK_INK_STEP_PX 1    // a later pass undrew it further
+#define MARK_FIRST_FRAME_S (1.0 / 120) // an animation that began this recently has not drawn yet
+static NSView *g_revert_checkbox = nil;
+static CAShapeLayer *g_revert_mark = nil;
 static uint64_t g_revert_mouse_up_at = 0; // this tap's mouse-up: a work end after it is this tap's
 static dispatch_source_t g_revert_read_timer = nil; // this tap's one-shot read of the knob's place
 static double g_knob_before = -1, g_knob_last = -1;
@@ -372,9 +381,90 @@ static long error_red_pixels(void) {
   return red;
 }
 
+// The ink of a check mark layer *shown*, drawn alone and counted in pixels
+// with any ink; -1 when there is none to read.
+static double mark_ink_of(CAShapeLayer *shown) {
+  if (!shown) return -1;
+  CGFloat scale = g_revert_checkbox ? [[g_revert_checkbox window] backingScaleFactor] : 1;
+  if (scale <= 0) scale = 1;
+  CGRect b = [shown bounds];
+  size_t width = (size_t)ceil(b.size.width * scale), height = (size_t)ceil(b.size.height * scale);
+  if (width == 0 || height == 0) return -1;
+  unsigned char *buffer = calloc(width * height, 4);
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGContextRef context = CGBitmapContextCreate(buffer, width, height, 8, width * 4, space,
+                                               kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+  CGColorSpaceRelease(space);
+  if (!context) { free(buffer); return -1; }
+  CGContextScaleCTM(context, scale, scale);
+  CGContextSetLineCap(context, kCGLineCapRound);
+  CGContextSetLineJoin(context, kCGLineJoinRound);
+  CGContextSetLineWidth(context, [shown lineWidth]);
+  CGContextSetRGBStrokeColor(context, 1, 1, 1, 1);
+  // The visible part of the path: strokeEnd of its length, as Core
+  // Animation draws it.
+  CGPathRef path = [shown path];
+  double end = [shown strokeEnd];
+  long ink = 0;
+  if (path && end > 0) {
+    CGPathRef dashed = NULL;
+    if (end < 1) {
+      // A dash as long as the shown fraction of the path, then a gap.
+      double length = 0; __block CGPoint last = CGPointZero; __block double total = 0;
+      CGPathApplyWithBlock(path, ^(const CGPathElement *e) {
+        if (e->type == kCGPathElementMoveToPoint) last = e->points[0];
+        else if (e->type == kCGPathElementAddLineToPoint) {
+          total += hypot(e->points[0].x - last.x, e->points[0].y - last.y); last = e->points[0];
+        }
+      });
+      length = total * end;
+      CGFloat pattern[2] = {(CGFloat)length, (CGFloat)(total + 1)};
+      dashed = CGPathCreateCopyByDashingPath(path, NULL, 0, pattern, 2);
+    }
+    CGContextAddPath(context, dashed ? dashed : path);
+    CGContextStrokePath(context);
+    if (dashed) CGPathRelease(dashed);
+    for (size_t i = 0; i < width * height; i++) if (buffer[i * 4 + 3] > 127) ink++;
+  }
+  CGContextRelease(context);
+  free(buffer);
+  return (double)ink;
+}
+
+// The drawn checkbox's mark as the screen shows it right now: its
+// presentation copy (the undraw is a Core Animation animation, which a
+// render of the model layer does not show). -1 with no presentation copy
+// yet: the model value is not what the screen shows.
+static double mark_ink(void) {
+  if (!g_revert_mark) return -1;
+  // Read first, on every pass: while the undraw runs, the main run loop
+  // then turns every frame (seen on macOS 26; without the read it sleeps
+  // through the whole undraw, which runs on the render server), so every
+  // frame is read, as the switch's slide is.
+  CAShapeLayer *shown = [g_revert_mark presentationLayer];
+  // Until an animation's first frame, the presentation copy carries the
+  // model value (the undraw's end), which no frame shows: the render server
+  // draws from the animation's begin time, set at the commit.
+  CFTimeInterval now = CACurrentMediaTime();
+  for (NSString *key in [g_revert_mark animationKeys]) {
+    CAAnimation *animation = [g_revert_mark animationForKey:key];
+    if (animation.beginTime == 0 || animation.beginTime + MARK_FIRST_FRAME_S > now) return -1;
+  }
+  return mark_ink_of(shown);
+}
+
+// The probe's revert reading for this toggle: the knob's place for a
+// switch, the mark's ink for the drawn checkbox.
+static double revert_reading(void) {
+  // Read before the outcome, with the mark at rest: its model is what
+  // shows when it has no presentation copy.
+  if (g_revert_mark) return mark_ink_of([g_revert_mark presentationLayer] ?: g_revert_mark);
+  return knob_center();
+}
+
 // Each pass for one second after this tap's work ended: the first pass
-// showing the error mark, the first pass whose knob left its place, and
-// every later pass that moved it.
+// showing the error mark, the first pass whose knob left its place (or
+// whose check mark began to undraw), and every later pass that moved it.
 static void watch_revert(void) {
   if (g_revert_done) return;
   uint64_t ended = atomic_load(&g_work_ended_at);
@@ -383,6 +473,17 @@ static void watch_revert(void) {
   if (!g_error_seen) {
     long red = error_red_pixels();
     if (red > g_red_before + ERROR_RED_PIXELS) { probe_mark(K_ERROR_MARK, red); g_error_seen = 1; }
+  }
+  if (g_revert_mark) {
+    double ink = mark_ink();
+    if (ink < 0 || g_knob_before < 0) return;
+    if (!g_knob_moved) {
+      if (g_knob_before - ink > MARK_INK_DROP_PX) { probe_mark(K_REVERT_FIRST, (int64_t)ink); g_knob_moved = 1; g_knob_last = ink; }
+    } else if (g_knob_last - ink >= MARK_INK_STEP_PX) {
+      probe_mark(K_REVERT_CHANGE, (int64_t)ink);
+      g_knob_last = ink;
+    }
+    return;
   }
   double knob = knob_center();
   if (knob < 0 || g_knob_before < 0) return;
@@ -478,7 +579,7 @@ static void observer_cb(CFRunLoopObserverRef o, CFRunLoopActivity a, void *info)
       if (now - g_capture_start > 1800000000ull) g_capturing = 0;
       else if (now - g_capture_last >= 16000000ull) { g_capture_last = now; capture_frame(now); }
     }
-    if (g_watch_revert && g_revert_switch) watch_revert();
+    if (g_watch_revert && (g_revert_switch || g_revert_mark)) watch_revert();
     if (g_result_watch && g_result_target) {
       double changed = fingerprint_distance(view_fingerprint(g_result_target), g_result_rest_fp);
       if (changed > FP_THRESHOLD) { probe_mark(K_RESULT_PIXELS, (int64_t)(changed * 1000)); g_result_watch = 0; }
@@ -572,6 +673,27 @@ static NSView *first_switch(NSView *view) {
   return nil;
 }
 
+// The drawn checkbox (SwiftKit's APSKDrawnCheckbox, a Swift class whose
+// runtime name carries its module) of a toggle with the checkbox style.
+static NSView *first_drawn_checkbox(NSView *view) {
+  if ([view isKindOfClass:[NSButton class]] && [NSStringFromClass([view class]) hasSuffix:@"APSKDrawnCheckbox"]) return view;
+  for (NSView *subview in [view subviews]) {
+    NSView *found = first_drawn_checkbox(subview);
+    if (found) return found;
+  }
+  return nil;
+}
+
+// The check mark: the shape layer inside the checkbox's box layer.
+static CAShapeLayer *first_mark_layer(CALayer *layer) {
+  for (CALayer *sublayer in [layer sublayers]) {
+    if ([sublayer isKindOfClass:[CAShapeLayer class]]) return (CAShapeLayer *)sublayer;
+    CAShapeLayer *found = first_mark_layer(sublayer);
+    if (found) return found;
+  }
+  return nil;
+}
+
 // Where taps land across the tapped control: odd taps at *first*, even at
 // *second*, as fractions of its width (0.5 and 0.5 by default, its center).
 void probe_set_click_fractions(double first, double second) {
@@ -584,12 +706,25 @@ void probe_set_targets(void *target, void *result_target) {
   NSView *v = (__bridge NSView *)target;
   g_target = v;
   // A toggle is clicked on its switch, not its label; the revert watch reads
-  // the switch (its knob) and its well (the error mark).
+  // the switch (its knob) and its well (the error mark). A toggle with the
+  // checkbox style is clicked on its box; the watch reads the checkbox (its
+  // red border) and its mark (the mark's ink).
   NSView *toggle_switch = first_switch(v);
+  NSView *checkbox = toggle_switch ? nil : first_drawn_checkbox(v);
+  CAShapeLayer *mark = checkbox ? first_mark_layer([checkbox layer]) : nil;
   g_revert_switch = toggle_switch;
-  g_revert_well = toggle_switch ? [toggle_switch superview] : nil;
-  NSView *click_view = toggle_switch ? toggle_switch : v;
-  NSRect r = [click_view convertRect:[click_view bounds] toView:nil];
+  g_revert_checkbox = mark ? checkbox : nil;
+  g_revert_mark = mark;
+  g_revert_well = toggle_switch ? [toggle_switch superview] : g_revert_checkbox;
+  NSRect r;
+  if (g_revert_mark) {
+    CALayer *box = [g_revert_mark superlayer];
+    NSRect in_checkbox = NSRectFromCGRect([[checkbox layer] convertRect:[box bounds] fromLayer:box]);
+    r = [checkbox convertRect:in_checkbox toView:nil];
+  } else {
+    NSView *click_view = toggle_switch ? toggle_switch : v;
+    r = [click_view convertRect:[click_view bounds] toView:nil];
+  }
   g_click_pt = NSMakePoint(NSMidX(r), NSMidY(r));
   g_click_rect = r;
   fprintf(stderr, "[probe] target %s frame=(%.0f,%.0f %.0fx%.0f)\n",
@@ -905,10 +1040,11 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
         if (!g_revert_switch) g_pixel_watch = 0;
         if (g_watch_busy) g_busy_watch = 1;
         if (g_watches_result && g_result_target) { g_result_rest_fp = view_fingerprint(g_result_target); g_result_watch = 1; }
-        if (g_watch_revert && g_revert_switch) {
-          // The knob's place before the outcome, 450 ms after mouse-up: the
-          // flip's own slide (about 290 ms) has ended, and the row's work
-          // (600 ms) is still running. The read runs on the main queue,
+        if (g_watch_revert && (g_revert_switch || g_revert_mark)) {
+          // The knob's place (or the mark's ink) before the outcome, 450 ms
+          // after mouse-up: the flip's own slide (about 290 ms) or the
+          // mark's draw-in (240 ms) has ended, and the row's work (600 ms)
+          // is still running. The read runs on the main queue,
           // inside a pass, once a tap. It runs on a strict timer with 1 ms
           // leeway (the pattern APSKActionPhaseState.arm uses): a plain
           // dispatch_after was coalesced about 150 ms late on m4-mini-02,
@@ -927,7 +1063,7 @@ void probe_start(int count, double interval_ms, double hold_ms, double second_ta
             // The work end is loaded before the read time, so a work end
             // stamped in between cannot make the delay negative.
             uint64_t ended = atomic_load(&g_work_ended_at), read_at = probe_now_ns();
-            g_knob_before = knob_center();
+            g_knob_before = revert_reading();
             g_red_before = error_red_pixels();
             if (ended > g_revert_mouse_up_at) probe_mark(K_REVERT_LATE_READ, (int64_t)((read_at - ended) / 1000));
             g_revert_done = 0;

@@ -319,5 +319,78 @@ final class RowLineTextChangeTests: XCTestCase {
         XCTAssertGreaterThan(row.frame.height, regularHeight)
         XCTAssertEqual(label.frame.height, label.lineHeight)
     }
+
+    /// A row line holding an AppKit label field (a label carrying a digit
+    /// roll) beside the fixed control, laid out at the row's own width.
+    @discardableResult
+    private func mountFieldRow(text: String, rolled: Bool = false) -> (NSTextField, APSKAppKitLabelState) {
+        list = RecordingListView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        row = APSKRowLineView(spacing: 8, verticalAlignment: 1, padding: NSEdgeInsetsZero)
+        let (field, state) = APSKAppKitLabel.make(text: text, overrides: LabelOverrides())
+        // A digit roll draws the text: the field measures it in the roll's
+        // equal-width digits.
+        if rolled { field.digitRollShowsOwnText(false) }
+        control = NSView(frame: .zero)
+        control.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        control.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        row.addSubview(field)
+        row.addSubview(control)
+        list.addSubview(row)
+        let width = row.apRowNaturalWidth()
+        row.frame = NSRect(x: 0, y: 0, width: width, height: row.apRowHeight(forWidth: width))
+        row.layoutSubtreeIfNeeded()
+        row.layoutSubtreeIfNeeded()
+        XCTAssertTrue(row.apRowSizeMayHaveChanged())
+        list.rowsAskingForMeasure.removeAll()
+        return (field, state)
+    }
+
+    func testAFieldIsPlacedAtItsWholeOneLineCellWidth() {
+        let (field, _) = mountFieldRow(text: "Taps: 3")
+        let cellWidth = field.cell?.cellSize.width ?? 0
+        XCTAssertGreaterThanOrEqual(field.frame.width, cellWidth - 0.5)
+        XCTAssertEqual(control.frame.minX, field.frame.maxX + 8, accuracy: 0.5)
+    }
+
+    func testAWiderFieldTextMeasuresAndPlacesTheRowAgain() {
+        let (field, _) = mountFieldRow(text: "Taps: 9")
+        let widthBefore = field.frame.width
+        field.stringValue = "Taps: 12345"
+        XCTAssertTrue(list.rowsAskingForMeasure.contains { $0 === row }, "the row asked the list to measure it")
+        let width = row.apRowNaturalWidth()
+        row.frame = NSRect(x: 0, y: 0, width: width, height: row.apRowHeight(forWidth: width))
+        row.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(field.frame.width, widthBefore)
+        XCTAssertGreaterThanOrEqual(field.frame.width, (field.cell?.cellSize.width ?? 0) - 0.5)
+        XCTAssertEqual(control.frame.minX, field.frame.maxX + 8, accuracy: 0.5)
+    }
+
+    func testASameWidthRolledDigitChangeLeavesTheRowUnmeasured() throws {
+        let (field, state) = mountFieldRow(text: "Taps: 11", rolled: true)
+        guard field.apskDigitRollMeasuresEqualWidthDigits else {
+            throw XCTSkip("the label font has no equal-width digits here")
+        }
+        let fieldFrame = field.frame
+        let controlFrame = control.frame
+        state.apskSetText("Taps: 18")
+        XCTAssertEqual(field.stringValue, "Taps: 18")
+        XCTAssertTrue(list.rowsAskingForMeasure.isEmpty, "the row did not ask the list to measure it")
+        XCTAssertFalse(row.apRowAsksForLayout(), "nothing in the row asks for layout")
+        XCTAssertFalse(row.apRowSizeMayHaveChanged())
+        XCTAssertEqual(field.frame, fieldFrame)
+        XCTAssertEqual(control.frame, controlFrame)
+    }
+
+    func testANarrowerFieldTextKeepsItsSlot() {
+        let (field, state) = mountFieldRow(text: "Taps: 12345")
+        let fieldFrame = field.frame
+        let controlFrame = control.frame
+        state.apskSetText("Taps: 7")
+        XCTAssertTrue(list.rowsAskingForMeasure.isEmpty, "a text that fits its slot measures nothing")
+        XCTAssertFalse(row.apRowAsksForLayout())
+        row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(field.frame, fieldFrame)
+        XCTAssertEqual(control.frame, controlFrame)
+    }
 }
 #endif

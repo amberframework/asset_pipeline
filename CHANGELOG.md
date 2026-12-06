@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **List rows holding a stepper or a rolling-digit label are laid out by
+  frame.** In a list that mounts only its visible rows, a row with a plain
+  AppKit `UI::Stepper` (no box or size limits of its own), or with a label
+  carrying `UI::Effects::DigitRoll`, now mounts as a row line
+  (AppKitRowLine.swift) instead of an `NSStackView`, as rows of labels,
+  buttons and toggles do, so a patch no longer pays stack layout. The stepper
+  sits at its own size. The rolled label stays an `NSTextField` (the roll
+  draws over it) and shares the row's free width with the other labels as a
+  drawn label does: in a narrow row it wraps in its share (a one-line label
+  truncates), so the controls after it stay in the row. Its slot only grows
+  while the row is mounted: a text that still fits moves nothing, and a wider
+  one places the row again. Reused rows still show their values at once.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
@@ -157,6 +169,21 @@
   `settle: true` unless its effect loops: a loop never lets the main run
   loop settle, so its row clicks through it on the fixed clock.
 
+- **Value roll and stroke draw (wave C3).** `UI::Effects::DigitRoll` rolls a
+  label to its new text on `spring-snappy`, matching characters from the
+  right, with `FollowChange`, `Up` or `Down` direction (survey rows 09 and
+  32, the rolling price). `UI::Stepper` rolls its value the same way
+  (`roll_direction`), as an `NSStepper` with a rolling field on macOS that a
+  patch keeps, SwiftUI's numeric text transition on iOS, and a minus, value,
+  plus group on the web. A checkbox's mark draws itself (row 51): in on
+  `spring-smooth` within the 240 ms success window, out on `ease-out` over
+  the 420 ms revert window when its action fails (still moving at 300 ms); on macOS the `ToggleStyle::Checkbox`
+  toggle is an `NSButton` with drawn box and mark layers. Swift gains
+  `APSKStrokeDraw` with `APSKStrokeDrawTiming` (`.spring`, `.springCurve`,
+  `.curve`), and `APSKIconLayer.drawIn` takes a spring (F3 review N4). The
+  web side is in `ap-controls.js` and the new `public/css/ap-controls.css`.
+  Catalog pages: `docs/web-design-system/catalog/effects/`; the web latency
+  lane gates each page. See `docs/web-design-system/value-motion.md`.
 - **Disclosure, overlays and toasts (wave C6a).** New `UI::Accordion` (one
   section open at a time), `UI::ShareButton` and the
   `UI::Effects::StateCursor` effect; `UI::Snackbar` gains an X close button,

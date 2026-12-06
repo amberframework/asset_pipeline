@@ -52,8 +52,14 @@ public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
             ]
             field.attributedStringValue = NSAttributedString(string: text, attributes: attributes)
         } else if field.stringValue != text {
-            field.stringValue = text
+            // A label whose digit roll draws its text takes text that keeps
+            // its size in place: only the roll's layers change.
+            let tookInPlace = (field as? APSKWrappingLabelField)?.takeTextKeepingSize(text) ?? false
+            if !tookInPlace { field.stringValue = text }
         }
+        // A digit roll on the label (`UI::Effects::DigitRoll`) rolls the
+        // characters that changed; without one this does nothing.
+        field.apskDigitRollTextDidChange()
     }
 }
 
@@ -107,6 +113,9 @@ final class APSKWrappingLabelField: NSTextField {
     /// was measured for, so text arriving any other way is measured afresh.
     private var oneLineCellSize: NSSize?
     private var oneLineCellKey: (text: NSAttributedString, font: NSFont?)?
+    /// The text a digit roll last took in place, whose one-line size is
+    /// `oneLineCellSize` (the size of the text before it, unchanged).
+    private var inPlaceText: String?
     /// The text needs measuring before the next layout.
     private var textNeedsMeasuring = false
 
@@ -114,6 +123,11 @@ final class APSKWrappingLabelField: NSTextField {
     private(set) var textMeasurements = 0
 
     private func measuredOneLine() -> NSSize {
+        // Text a digit roll took in place has the size measured before it
+        // (`takeTextKeepingSize`): no attributed string is built to check.
+        if let oneLineCellSize, let inPlaceText, let key = oneLineCellKey, key.font == font, inPlaceText == stringValue {
+            return oneLineCellSize
+        }
         let text = attributedStringValue
         if let oneLineCellSize, let key = oneLineCellKey, key.font == font, key.text.isEqual(to: text) {
             return oneLineCellSize
@@ -125,14 +139,119 @@ final class APSKWrappingLabelField: NSTextField {
         return size
     }
 
+    /// The label's frame on one line (its cell's size), measured once per
+    /// text and font. A row line sizes the field's slot from it.
+    var oneLineSize: NSSize {
+        let size = measuredOneLine()
+        return NSSize(width: ceil(size.width), height: ceil(size.height))
+    }
+
     /// New text only marks the label: it is measured in the constraint pass
     /// before the next layout (`updateConstraints`), once however many times
     /// the text changes before then, so setting text does no typesetting.
     private func textDidChange() {
+        if takesTextInPlace { return }
         oneLineCellSize = nil
+        inPlaceText = nil
         textNeedsMeasuring = true
         needsUpdateConstraints = true
         invalidateIntrinsicContentSize()
+    }
+
+    /// Set while text that keeps this label's size goes in, so the label
+    /// does not measure itself again or ask its row line to.
+    private var takesTextInPlace = false
+    /// Measures new text in this label's cell settings without touching the
+    /// label (made on first use, for labels that carry a digit roll).
+    private lazy var measuringCell: NSCell? = {
+        let copy = cell?.copy() as? NSCell
+        copy?.controlView = nil
+        return copy
+    }()
+
+    /// Takes *text* with no constraint pass, no layout and no drawing when a
+    /// digit roll draws this label (`apskDigitRollOwnsText`) and the text
+    /// has the label's current one-line size and fits its width, as a number
+    /// that changes digit for digit in equal-width digits does. Answers
+    /// false, with the label untouched, otherwise; the caller then sets the
+    /// text the ordinary way.
+    func takeTextKeepingSize(_ text: String) -> Bool {
+        guard apskDigitRollOwnsText, !textNeedsMeasuring, !textChangedSinceLayout, currentEditor() == nil else { return false }
+        let current = measuredOneLine()
+        guard bounds.width >= current.width - 0.5 else { return false }
+        // Digits swapped for digits in the roll's equal-width digits (one
+        // advance for all ten, checked when the roll attached) keep the
+        // text's width, so only other changes are typeset to check (the
+        // lane's row 9: typesetting was a third of a rolled label's patch).
+        if !(apskDigitRollMeasuresEqualWidthDigits && Self.changesOnlyDigits(from: stringValue, to: text)) {
+            guard let measuringCell else { return false }
+            inPlaceMeasurements += 1
+            measuringCell.font = font
+            measuringCell.stringValue = text
+            let size = measuringCell.cellSize(forBounds: unbounded)
+            guard abs(size.width - current.width) < 0.25, abs(size.height - current.height) < 0.25 else { return false }
+        }
+        // The text goes straight into the cell, and the cell's requests to
+        // update this label (`updateCell(_:)`, `updateCellInside(_:)`) are
+        // dropped while it does: no constraint pass, layout or redraw, and
+        // nothing moves (the roll draws the text). The label overrides none
+        // of AppKit's needsDisplay, needsLayout or needsUpdateConstraints to
+        // drop those requests instead: a view class that overrides
+        // needsDisplay makes AppKit's display pass walk the whole view tree
+        // it is in (`_recursiveGainedDescendantThatOverridesNeedsDisplay`).
+        // The cell stays attached: detaching it rebuilds the field's visual
+        // provider and lays the label out again.
+        takesTextInPlace = true
+        if let cell {
+            cell.stringValue = text
+        } else {
+            stringValue = text
+        }
+        takesTextInPlace = false
+        oneLineCellSize = current
+        inPlaceText = text
+        // Only text wider than the cap has a word minimum of its own, and a
+        // word inside it may have changed.
+        if oneLineWidth > Self.longestWordCap { updateWordMinimum() }
+        return true
+    }
+
+    /// How many times new text was typeset to check that it keeps the
+    /// label's size (specs).
+    private(set) var inPlaceMeasurements = 0
+
+    /// Whether *new* differs from *old* only by ASCII digits swapped for
+    /// ASCII digits, position for position. A differing byte that is an
+    /// ASCII digit is never part of a multibyte character, so every other
+    /// character is unchanged.
+    static func changesOnlyDigits(from old: String, to new: String) -> Bool {
+        let oldBytes = old.utf8
+        let newBytes = new.utf8
+        guard oldBytes.count == newBytes.count else { return false }
+        for (oldByte, newByte) in zip(oldBytes, newBytes) where oldByte != newByte {
+            guard (0x30...0x39).contains(oldByte), (0x30...0x39).contains(newByte) else { return false }
+        }
+        return true
+    }
+
+    override func invalidateIntrinsicContentSize() {
+        if takesTextInPlace { return }
+        super.invalidateIntrinsicContentSize()
+        // A row line places its children by frame and hears of no
+        // constraint change (AppKitRowLine.swift).
+        (superview as? APSKRowLineView)?.childIntrinsicSizeChanged(self)
+    }
+
+    /// The cell asks the label to show its new value: dropped while text
+    /// that keeps the label's size goes in (`takeTextKeepingSize`).
+    override func updateCell(_ cell: NSCell) {
+        if takesTextInPlace { return }
+        super.updateCell(cell)
+    }
+
+    override func updateCellInside(_ cell: NSCell) {
+        if takesTextInPlace { return }
+        super.updateCellInside(cell)
     }
 
     override func updateConstraints() {
@@ -329,6 +448,13 @@ final class APSKOneLineLabelField: NSTextField {
         APSKWrappingLabelField.invalidateShares(in: row)
     }
 
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        // A row line places its children by frame and hears of no
+        // constraint change (AppKitRowLine.swift).
+        (superview as? APSKRowLineView)?.childIntrinsicSizeChanged(self)
+    }
+
     /// Moving drops the share; the wrapping labels of a new row set it again
     /// at their next layout, and those of the row it left take the room back
     /// (its view count is part of their share's inputs). On screen the row
@@ -487,6 +613,7 @@ public func apskMakeAppKitLabel(
 @_cdecl("apsk_view_is_appkit_leaf")
 public func apskViewIsAppKitLeaf(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
-    return (view is NSTextField || view is APSKDrawnLabel || view is APSKAppKitButtonView || view is APSKAppKitToggleView) ? 1 : 0
+    return (view is NSTextField || view is APSKDrawnLabel || view is APSKAppKitButtonView || view is APSKAppKitToggleView
+        || view is APSKAppKitStepperView) ? 1 : 0
 }
 #endif

@@ -471,6 +471,9 @@ public final class APSKRowLineView: NSView {
     /// A child's size may have changed (`childFitChanged`): the list
     /// measures the row again.
     private var needsMeasuring = false
+    /// The one-line width each label field (a label carrying a digit roll,
+    /// an `NSTextField`) had when the children were last placed.
+    private var placedFieldOneLineWidths: [ObjectIdentifier: CGFloat] = [:]
     /// Labels whose text changed since the list last asked; their fit is
     /// checked in the list's layout pass (`apRowSizeMayHaveChanged`).
     private var labelsWithNewText: [APSKDrawnLabel] = []
@@ -504,6 +507,7 @@ public final class APSKRowLineView: NSView {
 
     public override func willRemoveSubview(_ subview: NSView) {
         super.willRemoveSubview(subview)
+        placedFieldOneLineWidths[ObjectIdentifier(subview)] = nil
         childFitChanged()
     }
 
@@ -518,6 +522,66 @@ public final class APSKRowLineView: NSView {
         // its layout pass.
         let fitChanged = Selector(("apRowFitChanged:"))
         if let list = superview, list.responds(to: fitChanged) { list.perform(fitChanged, with: self) }
+    }
+
+    /// *child*, a label field (a label carrying a digit roll), changed its
+    /// intrinsic size: its text or font changed. As for a drawn label, the
+    /// field's slot only grows while the row is mounted: a text whose one
+    /// line fits the slot it was placed in keeps every frame (a rolled
+    /// number a digit narrower moves nothing). A text wider than its slot,
+    /// or new text in a field narrower than its text was (wrapped or
+    /// truncated), measures the row again. The same one-line width as
+    /// placed (the field laying itself out at its new width) asks nothing,
+    /// so a capped field cannot loop.
+    func childIntrinsicSizeChanged(_ child: NSView) {
+        guard !child.isHidden, child.superview === self else { return }
+        guard let placed = placedFieldOneLineWidths[ObjectIdentifier(child)] else {
+            childFitChanged()
+            return
+        }
+        let oneLine = fieldOneLineSize(child).width
+        if abs(oneLine - placed) <= 0.5 { return }
+        let slot = child.frame.width
+        if oneLine > slot + 0.5 || placed > slot + 0.5 { childFitChanged() }
+    }
+
+    /// Whether something in the row asks for layout after a patch (the
+    /// list, APRowListView in the bridge, then measures the row): a child
+    /// change the row heard of (`childFitChanged`), or a constraint update
+    /// or layout pending in any child other than a label field. A label
+    /// field reports its own new size (`childIntrinsicSizeChanged`), so a
+    /// field whose new text fits its slot keeps every frame, as a drawn
+    /// label does. The row's own pending layout is left out: AppKit asks it
+    /// of the row when a field's intrinsic size changes.
+    @objc public func apRowAsksForLayout() -> Bool {
+        if needsMeasuring || childrenNeedPlacement || needsUpdateConstraints { return true }
+        return subviews.contains { !isLabelField($0) && Self.asksForLayout($0) }
+    }
+
+    private static func asksForLayout(_ view: NSView) -> Bool {
+        view.needsUpdateConstraints || view.needsLayout || view.subviews.contains { asksForLayout($0) }
+    }
+
+    /// Whether *child* is a label field: a label carrying a digit roll,
+    /// which stays an `NSTextField` for the roll to draw over. It shares the
+    /// row's free width with the drawn labels.
+    private func isLabelField(_ child: NSView) -> Bool {
+        child is NSTextField
+    }
+
+    /// A label field's frame on one line: its cell's size, which a wrapping
+    /// field keeps measured for its text whatever width it was placed at.
+    private func fieldOneLineSize(_ child: NSView) -> NSSize {
+        if let wrapping = child as? APSKWrappingLabelField { return wrapping.oneLineSize }
+        return ownSize(of: child)
+    }
+
+    /// A label field's height at *width*: one line for a one-line field
+    /// (it truncates), else its text wrapped at that width.
+    private func fieldHeight(_ field: NSView, width: CGFloat, oneLine: NSSize) -> CGFloat {
+        guard let field = field as? NSTextField, field.maximumNumberOfLines != 1, width < oneLine.width - 0.5,
+              let cell = field.cell else { return oneLine.height }
+        return ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height)
     }
 
     /// *label*'s text changed. On screen, in a list, only the list hears of
@@ -620,6 +684,8 @@ public final class APSKRowLineView: NSView {
         for child in children {
             if let label = child as? APSKDrawnLabel {
                 width += label.oneLineWidth
+            } else if isLabelField(child) {
+                width += fieldOneLineSize(child).width
             } else {
                 width += ownSize(of: child).width
             }
@@ -629,8 +695,14 @@ public final class APSKRowLineView: NSView {
 
     /// A control's own size: an exact width or height the view is pinned
     /// to, else its intrinsic size, or its fitting size where it has none.
+    /// A text field's intrinsic size is its alignment rectangle; its frame
+    /// adds the field's alignment insets back, as an NSStackView does, so
+    /// the field's cell has the whole one-line width of its text.
     private func ownSize(of child: NSView) -> NSSize {
         var size = child.intrinsicContentSize
+        if child is NSTextField, size.width != NSView.noIntrinsicMetric, size.height != NSView.noIntrinsicMetric {
+            size = child.frame(forAlignmentRect: NSRect(origin: .zero, size: size)).size
+        }
         for constraint in child.constraints
         where constraint.firstItem === child && constraint.secondItem == nil
             && constraint.relation == .equal && constraint.isActive {
@@ -656,10 +728,15 @@ public final class APSKRowLineView: NSView {
         var heights = [CGFloat](repeating: 0, count: children.count)
         var labelIndexes: [Int] = []
         var spacerIndexes: [Int] = []
+        // A label field's own one-line size, by child index.
+        var fieldSizes: [Int: NSSize] = [:]
         var used = spacing * CGFloat(max(children.count - 1, 0))
         for (index, child) in children.enumerated() {
             if child is APSKDrawnLabel {
                 labelIndexes.append(index)
+            } else if isLabelField(child) {
+                labelIndexes.append(index)
+                fieldSizes[index] = fieldOneLineSize(child)
             } else if isSpacer(child) {
                 spacerIndexes.append(index)
             } else {
@@ -674,7 +751,9 @@ public final class APSKRowLineView: NSView {
         // label leaves goes to the longer ones. With no spacer the last
         // label also takes the rest; spacers split whatever the labels leave.
         var free = max(inner - used, 0)
-        let labelWidths = labelIndexes.map { (children[$0] as? APSKDrawnLabel)?.oneLineWidth ?? 0 }
+        let labelWidths = labelIndexes.map { index in
+            fieldSizes[index]?.width ?? (children[index] as? APSKDrawnLabel)?.oneLineWidth ?? 0
+        }
         let shortestFirst = labelIndexes.indices.sorted { labelWidths[$0] < labelWidths[$1] }
         for (position, labelPosition) in shortestFirst.enumerated() {
             let fairShare = floor(free / CGFloat(labelIndexes.count - position))
@@ -687,8 +766,11 @@ public final class APSKRowLineView: NSView {
             free = 0
         }
         for index in labelIndexes {
-            guard let label = children[index] as? APSKDrawnLabel else { continue }
-            heights[index] = label.height(forWidth: widths[index])
+            if let oneLine = fieldSizes[index] {
+                heights[index] = fieldHeight(children[index], width: widths[index], oneLine: oneLine)
+            } else if let label = children[index] as? APSKDrawnLabel {
+                heights[index] = label.height(forWidth: widths[index])
+            }
         }
         for (position, index) in spacerIndexes.enumerated() {
             let share = floor(free / CGFloat(spacerIndexes.count - position))
@@ -725,7 +807,11 @@ public final class APSKRowLineView: NSView {
         let placement = frames(forWidth: bounds.width)
         for (index, child) in children.enumerated() {
             if child.frame != placement.frames[index] { child.frame = placement.frames[index] }
-            if let label = child as? APSKDrawnLabel { label.placedOneLineWidth = label.oneLineWidth }
+            if let label = child as? APSKDrawnLabel {
+                label.placedOneLineWidth = label.oneLineWidth
+            } else if isLabelField(child) {
+                placedFieldOneLineWidths[ObjectIdentifier(child)] = fieldOneLineSize(child).width
+            }
         }
     }
 

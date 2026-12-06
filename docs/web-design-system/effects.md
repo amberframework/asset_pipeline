@@ -546,3 +546,7 @@ Rules the derivation keeps:
 
 Catalog pages: `catalog/effects/10-has-state-selectors.html` to
 `76-light-dark.html`, written by `scripts/regenerate_theme_catalog.cr`.
+
+## Effects built on the seam
+
+- Value roll and stroke draw (digit roll, stepper roll, drawn check mark): [value-motion.md](value-motion.md).
