@@ -24,7 +24,38 @@ module EffectFrameCost
   TAIL_NS = 300_000_000
   ADDED_P95_LIMIT_MS = 4.0
 
+  # The frame-cost gates a row may carry as a known failure (thresholds.yml
+  # `effect_rows:`); a row that does not list one keeps it strict.
+  KNOWN_FAILURE_GATES = ["effect_added_p95_ms", "effect_frames_over_refresh"].freeze
+
   module_function
+
+  # The known-failure-at-baseline rule of the contract gates, for the
+  # frame-cost gates of *results*: a row listing the gate under
+  # `known_failures` (*known_failures_by_row*) stays green while its value is
+  # no worse than its own baseline (*baseline_rows*, keyed by the effect
+  # row's name) plus max(baseline * relative, absolute) from the gate's
+  # tolerance (*row_tolerances*[row][gate] when the row sets one, else
+  # *tolerances*[gate]); past that it fails, and a value back under the limit
+  # is a notice. A listed gate with no baseline value or no tolerance fails.
+  def band_known_failures(results, known_failures_by_row, baseline_rows, tolerances, row_tolerances = {})
+    results.map do |result|
+      next result unless KNOWN_FAILURE_GATES.include?(result[:gate])
+      next result unless known_failures_by_row.fetch(result[:row], []).include?(result[:gate])
+      next result if result[:measured].nil?
+      baseline_value = baseline_rows.dig(result[:row], result[:gate])
+      if baseline_value.nil?
+        next result.merge(status: "FAIL", reason: "known failure has no baseline value in the baseline file")
+      end
+      next result.merge(status: "NOW PASSES", baseline: baseline_value) if result[:status] == "PASS"
+      tolerance = row_tolerances.fetch(result[:row], {})[result[:gate]] || tolerances[result[:gate]]
+      next result.merge(status: "FAIL", reason: "known failure has no tolerance in thresholds.yml") if tolerance.nil?
+      slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
+      ceiling = baseline_value + slack
+      result.merge(status: result[:measured] > ceiling ? "FAIL" : "KNOWN FAIL", baseline: baseline_value, ceiling: ceiling,
+                   reason: "worse than the baseline #{baseline_value} (allowed <= #{ceiling.round(2)}); #{result[:reason]}")
+    end
+  end
 
   def percentile(sorted, fraction)
     return 0.0 if sorted.empty?

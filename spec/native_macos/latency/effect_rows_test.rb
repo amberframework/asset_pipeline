@@ -250,6 +250,121 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  # Seth's pick 2026-12-01 (option A): a row may hold effect_added_p95_ms as
+  # a known failure at its own baseline. His pick 2026-12-02 (option A): the
+  # visible-rows rows also hold stretches over a refresh, with no slack.
+  TOLERANCES = { "effect_added_p95_ms" => { "relative" => 0.0, "absolute" => 0.5 } }.freeze
+  NO_SLACK = { "effect_00_visible_rows_scroll" => { "effect_frames_over_refresh" => { "relative" => 0.0, "absolute" => 0 } } }.freeze
+
+  def banded(added_ms, over_refresh: 0, known: ["effect_added_p95_ms"], baseline: 5.5, held_over_refresh: nil, row_tolerances: NO_SLACK)
+    results = [{ row: "effect_00_visible_rows_scroll", gate: "effect_added_p95_ms", limit: 4.0, measured: added_ms,
+                 status: added_ms <= 4.0 ? "PASS" : "FAIL", reason: "r" },
+               { row: "effect_00_visible_rows_scroll", gate: "effect_frames_over_refresh", limit: 0, measured: over_refresh,
+                 status: over_refresh <= 0 ? "PASS" : "FAIL", reason: "r" }]
+    values = {}
+    values["effect_added_p95_ms"] = baseline if baseline
+    values["effect_frames_over_refresh"] = held_over_refresh if held_over_refresh
+    EffectFrameCost.band_known_failures(results, { "effect_00_visible_rows_scroll" => known }, { "effect_00_visible_rows_scroll" => values },
+                                        TOLERANCES, row_tolerances).to_h { |result| [result[:gate], result[:status]] }
+  end
+
+  def test_a_known_frame_cost_at_its_baseline_stays_green
+    assert_equal "KNOWN FAIL", banded(5.9)["effect_added_p95_ms"]
+  end
+
+  def test_a_known_frame_cost_worse_than_its_baseline_fails
+    assert_equal "FAIL", banded(6.1)["effect_added_p95_ms"]
+  end
+
+  def test_a_known_frame_cost_that_passes_is_a_notice
+    assert_equal "NOW PASSES", banded(3.5)["effect_added_p95_ms"]
+  end
+
+  def test_a_known_frame_cost_needs_a_baseline_value
+    assert_equal "FAIL", banded(5.0, baseline: nil)["effect_added_p95_ms"]
+  end
+
+  def test_a_row_without_the_mark_fails_past_4_ms
+    assert_equal "FAIL", banded(5.0, known: [])["effect_added_p95_ms"]
+  end
+
+  def test_stretches_over_a_refresh_stay_strict_on_a_row_that_does_not_list_them
+    assert_equal "FAIL", banded(5.0, over_refresh: 1, held_over_refresh: 3)["effect_frames_over_refresh"]
+  end
+
+  def test_held_stretches_stay_green_up_to_the_held_count_and_fail_past_it
+    known = ["effect_added_p95_ms", "effect_frames_over_refresh"]
+    assert_equal "KNOWN FAIL", banded(5.0, over_refresh: 3, known: known, held_over_refresh: 3)["effect_frames_over_refresh"]
+    assert_equal "FAIL", banded(5.0, over_refresh: 4, known: known, held_over_refresh: 3)["effect_frames_over_refresh"]
+    assert_equal "NOW PASSES", banded(5.0, over_refresh: 0, known: known, held_over_refresh: 3)["effect_frames_over_refresh"]
+  end
+
+  def test_held_stretches_need_a_held_count_and_a_tolerance
+    known = ["effect_added_p95_ms", "effect_frames_over_refresh"]
+    assert_equal "FAIL", banded(5.0, over_refresh: 1, known: known)["effect_frames_over_refresh"]
+    assert_equal "FAIL", banded(5.0, over_refresh: 1, known: known, held_over_refresh: 3, row_tolerances: {})["effect_frames_over_refresh"]
+  end
+
+  # The held stall gates read the effect row's own value in each host's
+  # baseline file (not press / press_120's): at the held value the row is a
+  # known failure, one more fails, and with no held value it fails.
+  def test_the_visible_rows_rows_hold_stalls_at_their_own_value_on_each_mini
+    visible = listing("row_name" => "effect_00_visible_rows_scroll", "slug" => "visible_rows_scroll", "used_in_lists" => true)
+    %w[baseline.json baseline.m4-mini-02.json].each do |file|
+      held_file = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, file)))
+      %w[effect_00_visible_rows_scroll effect_00_visible_rows_scroll_120].each do |name|
+        held = held_file.fetch("rows").fetch(name)
+        status = lambda do |metric, measured, baseline_rows|
+          gated = lane([visible])
+          gated.instance_variable_set(:@baseline, { "rows" => baseline_rows })
+          only = gated.instance_variable_get(:@thresholds).fetch("gates").select { |gate, _| gate == metric }
+          gated.define_singleton_method(:gates_for_row) { |_name| only }
+          row = rows_of(gated).fetch(name)
+          summary = { "taps" => row.fetch("probe").fetch("taps"), metric => measured }
+          gated.send(:evaluate_gates, { name => row }, { name => summary }).find { |result| result[:gate] == metric }[:status]
+        end
+        %w[stall_count stall_p95_ms].each do |metric|
+          value = held.fetch(metric)
+          over = metric == "stall_count" ? value + 1 : [value, 16.0].max + 0.1
+          assert_equal "FAIL", status.(metric, over, held_file.fetch("rows")), "#{file} #{name} #{metric} one past the held value"
+          assert_equal "FAIL", status.(metric, over, held_file.fetch("rows").merge(name => held.reject { |key, _| key == metric })),
+                       "#{file} #{name} #{metric} with no held value"
+          next if value <= (metric == "stall_count" ? 0 : 16.0)
+          assert_equal "KNOWN FAIL", status.(metric, value, held_file.fetch("rows")), "#{file} #{name} #{metric} at the held value"
+        end
+      end
+    end
+  end
+
+  def test_m4_mini_02_holds_the_120_row_s_added_frame_time_at_8_6_ms
+    values = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, "baseline.m4-mini-02.json"))).fetch("rows").fetch("effect_00_visible_rows_scroll_120")
+    assert_equal 8.6, values.fetch("effect_added_p95_ms")
+  end
+
+  def test_the_visible_rows_rows_hold_stalls_stretches_and_presses_with_no_slack
+    lane = RunTapLatencyLane.allocate
+    lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
+    %w[effect_00_visible_rows_scroll effect_00_visible_rows_scroll_120].each do |name|
+      held = lane.instance_variable_get(:@thresholds).fetch("effect_rows").fetch(name)
+      assert_equal %w[effect_added_p95_ms stall_count stall_p95_ms effect_frames_over_refresh pressed_within_16ms_percent pressed_p95_ms].sort,
+                   held.fetch("known_failures").sort
+      expected = %w[effect_frames_over_refresh input_queue_mean_ms pressed_from_dispatch_p95_ms pressed_p95_ms pressed_within_16ms_percent stall_count stall_p95_ms]
+      # Seth's pick 2026-12-03 (option A): the 120-row's held effect_added_p95_ms has no slack either.
+      expected = (expected + ["effect_added_p95_ms"]).sort if name == "effect_00_visible_rows_scroll_120"
+      assert_equal expected, held.fetch("known_failure_tolerance").keys.sort
+      held.fetch("known_failure_tolerance").each_value do |tolerance|
+        assert_equal 0, tolerance.fetch("absolute")
+        assert_equal 0, tolerance.fetch("relative")
+      end
+      %w[baseline.json baseline.m4-mini-02.json].each do |file|
+        values = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, file))).fetch("rows").fetch(name)
+        (held.fetch("known_failures") + held.fetch("known_failure_tolerance").keys).uniq.each do |gate|
+          refute_nil values[gate], "#{file} holds no #{gate} for #{name}"
+        end
+      end
+    end
+  end
+
   # The refresh interval is the display link's, and a stretch of work fails
   # only when it is longer than one interval.
   def frame_results(out_dir)

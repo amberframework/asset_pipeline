@@ -97,13 +97,19 @@ module UI
 
   # Style for toggle/switch controls
   enum ToggleStyle
-    Switch   # iOS-style toggle switch
+    # The platform switch. On macOS it is drawn with layers in the system
+    # switch's look (AppKitDrawnSwitch.swift): macOS 26 and 27's NSSwitch
+    # is SwiftUI-hosted and lays out again on every scroll step.
+    Switch
     Checkbox # Standard checkbox
     # The Material 3 style switch with three thumb sizes (survey row 47): a
     # small quiet thumb when off, a larger thumb with a check mark when on,
     # and a still larger one while pressed. Drawn with layers on macOS; the
     # SwiftUI facade and iOS keep the system switch.
     Expressive
+    # The platform's own switch control: AppKit's `NSSwitch` on macOS, where
+    # `Switch` mounts the layer-drawn switch. Elsewhere it is `Switch`.
+    System
   end
 
   # Style for segmented controls.
@@ -383,9 +389,7 @@ module UI
       return false unless same_kind && other.class == self.class
       {% for ivar in @type.instance_vars %}
         {% unless ivar.annotation(::UI::RuntimeState) %}
-          unless list_of_skipped_inputs.includes?({{ivar.name.stringify}})
-            return false unless ViewInputs.same?(@{{ivar.id}}, same_kind.@{{ivar.id}})
-          end
+          return false unless ViewInputs.same_unless_skipped?(@{{ivar.id}}, same_kind.@{{ivar.id}}, {{ivar.name.stringify}}, list_of_skipped_inputs)
         {% end %}
       {% end %}
       {% end %}
@@ -443,6 +447,19 @@ module UI
 
     def self.same?(value, other) : Bool
       value == other
+    end
+
+    # Whether the input *name* matches or is skipped. A child view or an
+    # array is compared only when it is not skipped (a container's children
+    # are patched on their own). A plain value is compared first: equal
+    # values, nearly every input of a patched row, need no look at the
+    # skip list (a tap compares about 60 inputs on each of 27 buttons).
+    def self.same_unless_skipped?(value : View | Array, other, name : String, list_of_skipped_inputs : Tuple) : Bool
+      list_of_skipped_inputs.includes?(name) || same?(value, other)
+    end
+
+    def self.same_unless_skipped?(value, other, name : String, list_of_skipped_inputs : Tuple) : Bool
+      same?(value, other) || list_of_skipped_inputs.includes?(name)
     end
 
     def self.adopt_native_state(value : View, previous : View) : Nil
