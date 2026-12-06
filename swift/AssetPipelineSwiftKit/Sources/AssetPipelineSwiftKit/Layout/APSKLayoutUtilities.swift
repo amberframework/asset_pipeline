@@ -323,15 +323,18 @@ public final class APSKAsyncImageView: NSImageView {
                     needsLayout = true
                 }
             } else {
+                // Leaving the layer, NSImageView's inner image view is new
+                // and must be laid out even for a same-size image.
                 let leavesTheLayer = layerImage != nil
                 if leavesTheLayer {
+                    keepsItsLayout = false
                     layerImage = nil
                     applyLayerContents()
                 }
                 super.image = newValue
                 // NSImageView saw no change of its own image (nil before),
                 // so the size it reports changes only if this asks.
-                if leavesTheLayer && !keepsItsLayout {
+                if leavesTheLayer {
                     invalidateIntrinsicContentSize()
                     needsLayout = true
                 }

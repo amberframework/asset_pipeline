@@ -602,6 +602,28 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertNil(imageView.cell?.objectValue)
     }
 
+    /// A same-size drawn image replacing a layer image goes to NSImageView,
+    /// whose new inner image view must be laid out: the view asks for layout.
+    func testAsyncImageViewAsksForLayoutWhenASameSizeImageLeavesTheLayer() throws {
+        let (window, imageView) = Self.constrainedAsyncImageView()
+        imageView.image = try XCTUnwrap(APSKAsyncImageLoader.decodedImage(from: Self.png(width: 64, height: 36)))
+        window.layoutIfNeeded()
+        XCTAssertFalse(imageView.needsLayout)
+        XCTAssertNotNil(imageView.layer?.contents)
+
+        let drawn = NSImage(size: NSSize(width: 64, height: 36), flipped: false) { rect in
+            NSColor.systemBlue.setFill()
+            rect.fill()
+            return true
+        }
+        imageView.image = drawn
+        XCTAssertTrue(imageView.needsLayout, "the view leaving the layer asked for no layout")
+        XCTAssertNil(imageView.layer?.contents)
+        XCTAssertTrue(imageView.cell?.objectValue as? NSImage === drawn, "NSImageView does not show the drawn image")
+        window.layoutIfNeeded()
+        XCTAssertEqual(imageView.frame.size, NSSize(width: 64, height: 36))
+    }
+
     /// An async image view pinned at its leading and top edges in a window
     /// that is never ordered in.
     static func constrainedAsyncImageView() -> (NSWindow, APSKAsyncImageView) {
