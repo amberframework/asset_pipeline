@@ -4755,8 +4755,8 @@
       # the view's frame (`SurfaceStyle.swift`). Set once when the view is
       # mounted; a view with no surface value adds no layer. Stacks and plain
       # views get here through `apply_common_properties`; a label, button,
-      # icon button, toggle, text field or image, which is built by its own
-      # facade, calls it on the view the facade returns.
+      # icon button, toggle or image, which is built by its own facade, calls
+      # it on the view the facade returns.
       private def apply_surface_style(ptr : Void*, view : UI::View) : Nil
         return unless view.has_surface_style?
         LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
