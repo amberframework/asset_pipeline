@@ -27,6 +27,11 @@
   instead of an `NSStackView`. The row line takes the height from the ratio (a
   32-wide image at 16:9 is 18 high), the size it had before. Lists of such
   images no longer pay `NSStackView` layout on every patch.
+- **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
+  a button that runs actions keeps room for its error line below its bezel,
+  so the busy-look test read a pixel of that empty room instead of the
+  circle. It now probes rows of the bezel (`effectSurfaceFrame`). Test only;
+  the busy look itself did not change.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
