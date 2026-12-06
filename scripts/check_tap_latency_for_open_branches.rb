@@ -1665,7 +1665,11 @@ class CheckTapLatencyForOpenBranches
     with_investigations do |investigations|
       list_of_cleared_rows.each { |row| investigations.delete(row) }
       list_of_open_rows = list_of_rows_run.select { |row| investigation_open?(row, investigations) }
-      if pull_number && unreadable_lane_line?(output, list_of_rows_run)
+      list_of_unknown_rows = pull_number ? rows_named_but_not_run(output, list_of_rows_run) : []
+      unless list_of_unknown_rows.empty?
+        log("#{sha}: lane lines name rows this run did not run (#{list_of_unknown_rows.join(", ")}); they are ignored, as they judge no row of this run")
+      end
+      if pull_number && unreadable_lane_line?(output)
         log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE; no row is tracked for this run")
       elsif pull_number
         # Only a row that would fail the commit today is judged.
@@ -1862,15 +1866,30 @@ class CheckTapLatencyForOpenBranches
     crossing[:values].any? { |value| value.nil? || (crossing[:higher_is_better] ? value < worst : value > worst) }
   end
 
-  # True when a line that starts like a pardon or a crossed gate does not name
-  # a row the run ran in the lane's "ROW / GATE" form. Such a line belongs to
-  # no row, so no row can be shown no worse: the run tracks nothing.
-  def unreadable_lane_line?(output, list_of_rows_run)
-    output.lines.any? do |line|
-      next false unless line.match?(/\A\s*(?:pardoned|gate crossed|re-run of)/i)
-      named = line[/\A(?:pardoned: |gate crossed: )(\S+) \/ \S+: /, 1] || line[/\Are-run of (\S+) crossed \S+ \(/, 1]
-      named.nil? || !list_of_rows_run.include?(named)
-    end
+  # The row a line that starts like a pardon, a crossed gate or a re-run
+  # crossing names in the lane's "ROW / GATE" form; nil when it names none.
+  def row_named_by_lane_line(line)
+    line[/\A(?:pardoned: |gate crossed: )(\S+) \/ \S+: /, 1] || line[/\Are-run of (\S+) crossed \S+ \(/, 1]
+  end
+
+  def lane_shaped_line?(line)
+    line.match?(/\A\s*(?:pardoned|gate crossed|re-run of)/i)
+  end
+
+  # True when a line that starts like a pardon or a crossed gate names no row
+  # in the lane's "ROW / GATE" form. Such a line could belong to any row, so
+  # no row can be shown no worse: the run tracks nothing.
+  def unreadable_lane_line?(output)
+    output.lines.any? { |line| lane_shaped_line?(line) && row_named_by_lane_line(line).nil? }
+  end
+
+  # Rows that well-formed lane lines name but the run did not run, such as
+  # the analysis test's fixture row `r`. A line about a row the run did not
+  # run judges no row of this run, so it is skipped rather than turning off
+  # tracking; a crossed gate it names still keeps the lane's FAIL.
+  def rows_named_but_not_run(output, list_of_rows_run)
+    output.lines.select { |line| lane_shaped_line?(line) }.map { |line| row_named_by_lane_line(line) }.compact
+          .uniq.reject { |row| list_of_rows_run.include?(row) }
   end
 
   def judge_row_broken_on_main(row, investigation, pull_number, output, lane_rules)
