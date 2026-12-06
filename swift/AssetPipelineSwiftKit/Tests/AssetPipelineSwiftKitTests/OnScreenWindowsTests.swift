@@ -50,20 +50,35 @@ final class OnScreenWindowsTests: XCTestCase {
         XCTAssertEqual(offenders, [], offenders.joined(separator: "\n"))
     }
 
-    /// The scan flags an ungated popover even in a file whose other tests
-    /// use the gate, and a window ordered front outside the gate.
-    func testTheScanChecksEachFunctionOnItsOwn() {
-        let source = """
-        func testGated() throws { let window = try onScreenWindow(frame: .zero); trigger.show(relativeTo: .zero) }
-        func testUngated() { trigger.show(relativeTo: .zero) }
-        private func helper() { window.orderFrontRegardless() }
-        """
-        let found = Self.offenders(in: source, named: "Sample.swift")
-        XCTAssertEqual(found.count, 2, found.joined(separator: "\n"))
-        XCTAssertTrue(found.contains { $0.contains("testUngated") }, found.joined(separator: "\n"))
-        XCTAssertFalse(found.contains { $0.contains("testGated") }, found.joined(separator: "\n"))
-        XCTAssertTrue(found.contains { $0.contains("orderFront") }, found.joined(separator: "\n"))
+/// The scan judges each function on its own: an ungated popover in a
+/// file whose other tests use the gate, a gate that comes after the
+/// popover, the conditional calls, and a window ordered front outside
+/// the gate; a commented-out call does not count.
+func testTheScanChecksEachFunctionOnItsOwn() {
+    let source = """
+    // APSKAppKitPopoverTrigger and NSPopUpButton are used below.
+    let usesTrigger = APSKAppKitPopoverTrigger.self
+    let usesPopUp = NSPopUpButton.self
+    func testGated() throws { let window = try onScreenWindow(frame: .zero); trigger.show(relativeTo: .zero) }
+    func testUngated() { trigger.show(relativeTo: .zero) }
+    func testGateTooLate() throws { trigger.show(); _ = try onScreenWindow(frame: .zero) }
+    func testPopUpClick() { button.performClick(nil) }
+    func testRealMenu() { button.openMenu() }
+    func testQuietMenu() { let button = split(); button.openMenu() }
+    init() { trigger.toggle() }
+    private func helper() { window.orderFrontRegardless() }
+    // window.orderFront(nil)
+    """
+    let found = Self.offenders(in: source, named: "Sample.swift")
+    let joined = found.joined(separator: "\n")
+    XCTAssertEqual(found.count, 6, joined)
+    for flagged in ["testUngated", "testGateTooLate", "testPopUpClick", "testRealMenu", "init()", "orderFront"] {
+        XCTAssertTrue(found.contains { $0.contains(flagged) }, "\(flagged) was not flagged:\n\(joined)")
     }
+    for passed in ["testGated()", "testQuietMenu"] {
+        XCTAssertFalse(found.contains { $0.contains(passed) }, "\(passed) was flagged:\n\(joined)")
+    }
+}
 
     // MARK: - The scan
 
@@ -71,10 +86,16 @@ final class OnScreenWindowsTests: XCTestCase {
 
     /// Calls a function must make before it shows anything: the gate, or a
     /// helper that calls the gate before its window appears.
-    private static let gatedWindow = ["OnScreenWindows.", "onScreenWindow(", "hostInFrontmostWindow(", "requireCompositedScreen("]
+    private static let gatedWindow = ["OnScreenWindows.show(", "OnScreenWindows.requireAllowed(", "onScreenWindow(",
+                                      "hostInFrontmostWindow(", "requireCompositedScreen("]
+
+    /// Calls that replace a split button's menu with a stand-in, so its
+    /// `openMenu()` shows nothing: assigning `presentMenu`, or the
+    /// SegmentedAndSplitTests helper that does.
+    private static let quietMenu = ["presentMenu =", "split()"]
 
     private static let declaration = try! NSRegularExpression(
-        pattern: #"^\s*(@\w+\s+)*((private|fileprivate|override|static|final|public)\s+)*func\s"#)
+        pattern: #"^\s*(@\w+(\([^)]*\))?\s+)*((private|fileprivate|internal|public|open|override|static|class|final|nonisolated|mutating|required|convenience)\s+)*(func\s|init\s*[(<?]|deinit\b)"#)
 
     /// What breaks the rules in one test source called *name*.
     private static func offenders(in text: String, named name: String) -> [String] {
@@ -85,29 +106,33 @@ final class OnScreenWindowsTests: XCTestCase {
         let shows = showingCalls(in: code)
         for function in functions(in: lines) {
             let body = function.joined(separator: "\n")
-            let calls = shows.filter { body.contains($0) }
-            guard !calls.isEmpty, !gatedWindow.contains(where: body.contains) else { continue }
+            var calls = shows.filter { body.contains($0) }
+            if body.contains("openMenu()"), !quietMenu.contains(where: body.contains) { calls.append("openMenu()") }
+            guard let firstShow = calls.compactMap({ body.range(of: $0)?.lowerBound }).min() else { continue }
+            let firstGate = gatedWindow.compactMap { body.range(of: $0)?.lowerBound }.min()
+            if let firstGate, firstGate < firstShow { continue }
             let head = function.first.map { $0.trimmingCharacters(in: .whitespaces) } ?? "?"
-            found.append("\(name): \(head) shows \(calls) without a gated window")
+            found.append("\(name): \(head) shows \(calls) without a gated window first")
         }
         return found
     }
 
     /// Calls that put a popover, menu, sheet, picker or window on screen. A
-    /// popover trigger's `show()` / `toggle()`, a pop-up button's click and a
-    /// split button's `openMenu()` count where the source uses those controls
-    /// (a split button whose `presentMenu` is replaced opens nothing).
+    /// popover trigger's `show()` / `toggle()` and a pop-up button's click
+    /// count where the source uses those controls
+    /// (a split button's `openMenu()` counts per function, unless that
+    /// function replaces `presentMenu`; see `quietMenu`).
     private static func showingCalls(in code: String) -> [String] {
         var calls = [".show(relativeTo", "apskPopoverTriggerShow", "popUp(positioning", "runModal", "beginSheet",
                      "showPicker(", "popUpContextMenu", "setIsVisible(true", "showWindow(", "NSApp.activate",
                      "activate(ignoringOtherApps"]
         if code.contains("APSKAppKitPopoverTrigger") { calls += [".show()", ".toggle()"] }
         if code.contains("NSPopUpButton") { calls.append("performClick") }
-        if !code.contains("presentMenu =") { calls.append("openMenu()") }
         return calls
     }
 
-    /// *lines* cut at each `func` declaration, so each piece is one function.
+    /// *lines* cut at each `func`, `init` or `deinit` declaration, so each
+    /// piece is one function.
     private static func functions(in lines: [Substring]) -> [[Substring]] {
         var pieces: [[Substring]] = [[]]
         for line in lines {
