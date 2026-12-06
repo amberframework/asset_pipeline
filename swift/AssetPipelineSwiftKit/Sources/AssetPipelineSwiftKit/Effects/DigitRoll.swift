@@ -767,7 +767,9 @@ public final class APSKDigitRollEffect: APSKEffect {
     }
 
     /// The host changed. A reused list row (`showsChangesAtOnce`) takes its
-    /// new text here and now. Any other change waits for
+    /// new text here and now, and so does a move or an appearance change
+    /// that leaves the text as shown (often from AppKit's layout pass, which
+    /// runs inside Core Animation's commit). A text change waits for
     /// `startPendingRolls`, which runs once per run-loop turn just before
     /// Core Animation commits it: the roll begins in the same frame, and a
     /// tap that patches a screen of rolled labels sets no character layers
@@ -784,13 +786,22 @@ public final class APSKDigitRollEffect: APSKEffect {
             if newText != rollLayer.text { rollLayer.jump(to: newText) }
             return
         }
-        // The arrow pressed belongs to this change: a later change in the
-        // same turn that leaves the text as it is (a patch setting the same
-        // value) drops the control's hint, never this one.
-        if let hint = pendingHint, host.digitRollText != rollLayer.text {
-            queuedHint = hint
+        let newText = host.digitRollText
+        if newText == rollLayer.text && !isQueued {
+            // A move or an appearance change: follow it in this commit. A
+            // roll that already started this turn follows its host's new
+            // box here too.
             pendingHint = nil
+            followHost(layer: layer)
+            return
         }
+        // The arrow pressed belongs to this change, which takes it whether
+        // or not the change ends on the text shown: a later change in the
+        // same turn that leaves the stepper's value as it is (a patch
+        // setting the same value) drops the control's hint, never this one,
+        // and a hint never outlives its change to steer a later one.
+        queuedHint = newText != rollLayer.text ? (pendingHint ?? queuedHint) : nil
+        pendingHint = nil
         hostLayer = layer
         guard !isQueued else { return }
         isQueued = true
@@ -811,8 +822,10 @@ public final class APSKDigitRollEffect: APSKEffect {
     private static var commitObserver: CFRunLoopObserver?
 
     /// Core Animation commits at kCFRunLoopBeforeWaiting (and on exit) with
-    /// order 2000000; the queued rolls start just before it, after AppKit's
-    /// own layout and display of the turn.
+    /// order 2000000, and AppKit lays out and displays its windows inside
+    /// that commit; the queued rolls start just before it. A host change
+    /// made during that layout that leaves the text as shown (a new frame,
+    /// a new appearance) is applied at once (see `hostDidChange`).
     static let startOrder: CFIndex = 1_999_500
 
     private static func observeCommits() {

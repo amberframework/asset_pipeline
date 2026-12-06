@@ -442,7 +442,10 @@ Three kinds of gate, in `thresholds.yml`:
   `busy_missing_taps <= 0`, `result_within_50ms_percent >= 100` (the result
   label changed within 50 ms of the work finishing).
 - **Update gates** (the update rows): `apply_p95_ms <= 4` (the patch's
-  main-thread time), `view_on_glass_p95_ms <= 33` (the view after the tap
+  main-thread time; a digit roll's set-up runs in a pre-commit run-loop
+  observer, order 1999500, outside this bracket but in the same frame, so
+  `effect_frames_over_refresh` and view on glass include it),
+  `view_on_glass_p95_ms <= 33` (the view after the tap
   on glass within two frames of touch-up) and `view_missing_taps <= 0`. The lane adds two row
   gates: `extra_actions_started <= 0` for a row with `second_tap_ms` (a tap
   while busy must not start a second action) and `runs_completed` for a row

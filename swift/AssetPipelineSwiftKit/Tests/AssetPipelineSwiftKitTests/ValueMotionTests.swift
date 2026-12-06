@@ -13,7 +13,16 @@ import AppKit
 
 final class ValueMotionTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        // The rolls waiting for the commit are one queue for the app: each
+        // test starts with none left from another.
+        APSKDigitRollEffect.startPendingRolls()
+        XCTAssertFalse(APSKDigitRollEffect.hasPendingRolls)
+    }
+
     override func tearDown() {
+        APSKDigitRollEffect.startPendingRolls()
         APSKEffectEnvironment.reduceMotionOverride = nil
         super.tearDown()
     }
@@ -541,22 +550,50 @@ final class ValueMotionTests: XCTestCase {
     }
 
     /// A list reusing a row view shows the new row's text at once and drops
-    /// a roll that was waiting from earlier in the turn.
+    /// a roll that was waiting from earlier in the turn, with the arrow that
+    /// steered it: a plain change after the jump rolls the way its own
+    /// numbers go.
     func testAReusedRowJumpsAtOnceAndDropsAWaitingRoll() throws {
-        let (field, state) = APSKAppKitLabel.make(text: "7", overrides: LabelOverrides())
-        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
-        field.wantsLayer = true
-        let effect = APSKDigitRollEffect(direction: .followChange)
-        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
-        let roll = try XCTUnwrap(effect.rollLayer)
-        state.apskSetText("8")
+        let view = APSKAppKitStepperFactory.make(label: "", value: 9, minimum: 0, maximum: 99,
+                                                 overrides: StepperOverrides(), actionToken: 0)
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        let roll = try XCTUnwrap(view.roll.rollLayer)
+        view.roll.prepareNextRoll(changeGoesUp: false, side: -1)
+        view.show(10)
+        XCTAssertTrue(APSKDigitRollEffect.hasPendingRolls, "the minus step waits for the commit")
         apskValueMotionBeginShowingChangesAtOnce()
-        state.apskSetText("31")
+        view.show(30)
         apskValueMotionEndShowingChangesAtOnce()
-        XCTAssertEqual(roll.text, "31", "the reused row shows its text in the patch")
+        XCTAssertEqual(roll.text, "30", "the reused row shows its text in the patch")
+        XCTAssertTrue((roll.sublayers ?? []).allSatisfy { ($0.animationKeys() ?? []).isEmpty }, "nothing rolls")
+        view.show(31)
         APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(roll.text, "31")
-        XCTAssertTrue((roll.sublayers ?? []).allSatisfy { ($0.animationKeys() ?? []).isEmpty }, "nothing rolls")
+        let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
+        let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))
+        let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+        XCTAssertEqual(from.m42 > 0, roll.contentsAreFlipped(), "30 to 31 rolls up: the dropped minus steers nothing")
+    }
+
+    /// A rolled label moved or resized after its roll started (AppKit lays
+    /// windows out inside Core Animation's commit, after the rolls start)
+    /// draws in its new box in the same commit, with no further start.
+    func testARollFollowsAFrameChangeAfterItStarts() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "Count 99", overrides: LabelOverrides())
+        field.alignment = .center
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
+        field.wantsLayer = true
+        let layer = try XCTUnwrap(field.layer)
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: layer)
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("Count 100")
+        APSKDigitRollEffect.startPendingRolls()
+        field.frame = NSRect(x: 0, y: 0, width: 160, height: 20)
+        XCTAssertFalse(APSKDigitRollEffect.hasPendingRolls, "a new box waits for nothing")
+        XCTAssertEqual(roll.frame, layer.bounds)
+        XCTAssertEqual(roll.textStyle.textRect, try XCTUnwrap(field.cell?.titleRect(forBounds: field.bounds)))
     }
 
     /// The arrow pressed steers its change even when a patch in the same
@@ -569,7 +606,8 @@ final class ValueMotionTests: XCTestCase {
         view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
         view.layoutSubtreeIfNeeded()
         let roll = try XCTUnwrap(view.roll.rollLayer)
-        // Minus that wraps from 0 would read as up from the values alone.
+        // The values alone read 9 to 10 as up; the minus hint the stepper
+        // captured with the change must roll it down.
         view.roll.prepareNextRoll(changeGoesUp: false, side: -1)
         view.show(10)
         view.show(10)
