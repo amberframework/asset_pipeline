@@ -525,6 +525,14 @@ lane gives such a gate one re-run of its row before it fails:
   opened before the record existed is recorded with
   `/usr/bin/ruby ~/build/tap-latency-ci/check_tap_latency_for_open_branches.rb --backfill-investigation ROW`.
   Tests: `/usr/bin/ruby scripts/check_tap_latency_broken_on_main_test.rb`.
+- The poster reads the lane log's `pardoned:`, `gate crossed:` and
+  `re-run of` lines. A line that names no row in the `ROW / GATE` form
+  could belong to any row, so the run tracks nothing. A well-formed line
+  about a row the run did not run (one not in `rows run:`) judges no row of
+  this run: it is logged and skipped, and a gate it says crossed still
+  keeps the lane's FAIL. The lane's own tests keep fixture output of these
+  shapes out of the log (`tap_latency_analysis_test.rb` captures what the
+  re-run step prints).
 
 ## Effect rows
 
