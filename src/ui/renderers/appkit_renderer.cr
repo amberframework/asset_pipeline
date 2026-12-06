@@ -645,8 +645,12 @@
         view.children.all? do |child|
           case child
           when UI::Label
-            drawn_label?(child)
-          when UI::Button, UI::Toggle, UI::Spacer
+            drawn_label?(child) && child.aspect_ratio.nil?
+          when UI::Button, UI::Toggle
+            # A row line places children by frame, so it cannot keep an
+            # aspect ratio that has no pinned size; an NSStackView row can.
+            child.aspect_ratio.nil?
+          when UI::Spacer
             true
           else
             fixed_size?(child)
@@ -675,8 +679,11 @@
       # Whether *label* draws its own text in a row line: shown, with no
       # box of its own (background, corners, padding, border, shadow) and
       # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
-      # requires.
+      # requires. A row line draws one line of text, so a label whose text
+      # has a line break, or whose whitespace rule keeps breaks (its text
+      # may gain one in a patch), stays an NSTextField.
       private def drawn_label?(label : UI::Label) : Bool
+        return false if keeps_line_breaks?(label)
         padding = label.padding
         !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
           padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
@@ -685,6 +692,12 @@
           label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
           label.minimum_width.nil? && label.minimum_height.nil? &&
           label.maximum_width.nil? && label.maximum_height.nil?
+      end
+
+      private def keeps_line_breaks?(label : UI::Label) : Bool
+        rule = label.whitespace
+        return true if rule && (rule.preserve? || rule.preserve_breaks?)
+        label.displayed_text.includes?('\n') || label.displayed_text.includes?('\r')
       end
 
       # :nodoc:

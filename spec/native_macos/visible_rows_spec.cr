@@ -580,6 +580,47 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
     end
 
+    it "keeps a list row whose label keeps line breaks as a stack, so the label shows every line" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      kept_breaks = UI::HStack.new(spacing: 8.0)
+      kept_breaks_label = UI::Label.new("Name:\n  Ada")
+      kept_breaks_label.whitespace = UI::Whitespace::PreserveBreaks
+      kept_breaks << kept_breaks_label
+      kept_breaks << UI::Toggle.new("On", true)
+      plain_break = UI::HStack.new(spacing: 8.0)
+      plain_break << UI::Label.new("Name:\nAda")
+      plain_break << UI::Toggle.new("On", true)
+      collapsed = UI::HStack.new(spacing: 8.0)
+      collapsed_label = UI::Label.new("Name:\nAda")
+      collapsed_label.whitespace = UI::Whitespace::Collapse
+      collapsed << collapsed_label
+      collapsed << UI::Toggle.new("On", true)
+      list.children[0] = kept_breaks
+      list.children[1] = plain_break
+      list.children[2] = collapsed
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      list_of_rows = VisibleRowsSpec.row_stack(mounted).children
+      list_of_rows[0].handle.label.should eq("NSStackView[h]")
+      list_of_rows[1].handle.label.should eq("NSStackView[h]")
+      # Collapsed, the text is one line ("Name: Ada"), which a row line draws.
+      list_of_rows[2].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
+    it "keeps a list row whose button keeps an aspect ratio as a stack, which honors the ratio" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      ratio_row = UI::HStack.new(spacing: 8.0)
+      ratio_row << UI::Label.new("Cover")
+      ratio_row << UI::Button.new("Play").aspect_ratio(1, 1)
+      list.children[0] = ratio_row
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
     it "lays out a list row holding a view whose design fixes its size as a row line, at that size" do
       screen = VisibleRowsSpec.build(40, 200.0)
       list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
