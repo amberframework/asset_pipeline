@@ -160,8 +160,13 @@
 
       # Patches *native*, which shows *previous*, to show *view* (a row a
       # row mounter reuses for another row); returns the view that shows it.
+      # The reused view takes the new row's values at once: a digit roll or
+      # a stepper's value shows the new row's text, with no roll from the
+      # old row's.
       def patch_row(previous : View, native : NativeView, view : View) : NativeView
-        patched = patch_or_mount(previous, native, view, PatchSummary.new)
+        patched = UI::Effects::DigitRoll.show_changes_at_once do
+          patch_or_mount(previous, native, view, PatchSummary.new)
+        end
         retire(native) unless patched.same?(native)
         release_retired_views_later
         patched

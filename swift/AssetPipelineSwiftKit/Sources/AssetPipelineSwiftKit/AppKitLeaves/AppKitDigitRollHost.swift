@@ -217,4 +217,25 @@ extension NSTextField: APSKDigitRollTextHost {
         }
     }
 }
+
+/// How many characters of the digit roll on *view* are moving (specs): the
+/// roll's character layers holding an animation. *view* is an AppKit label
+/// carrying `UI::Effects::DigitRoll` or an AppKit stepper; -1 when it has no
+/// roll. Main thread only.
+@_cdecl("apsk_digit_roll_moving_character_count")
+public func apskDigitRollMovingCharacterCount(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
+    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
+    let rollLayer: APSKDigitRollLayer?
+    if let stepper = view as? APSKAppKitStepperView {
+        rollLayer = stepper.roll.rollLayer
+    } else if let layer = view.layer,
+              let effect = APSKEffectHost.effect(named: APSKDigitRollEffect.effectName, on: layer) as? APSKDigitRollEffect {
+        rollLayer = effect.rollLayer
+    } else {
+        rollLayer = nil
+    }
+    guard let rollLayer else { return -1 }
+    let moving = (rollLayer.sublayers ?? []).filter { !($0.animationKeys() ?? []).isEmpty }
+    return Int32(moving.count)
+}
 #endif

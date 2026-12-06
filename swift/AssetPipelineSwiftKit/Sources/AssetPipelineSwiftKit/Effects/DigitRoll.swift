@@ -299,6 +299,21 @@ public final class APSKDigitRollLayer: CALayer {
         }
     }
 
+    /// Shows `newText` at once, with no motion, and takes away the
+    /// characters still leaving from an earlier roll: a reused list row
+    /// shows its new row's text with nothing of the old row moving.
+    public func jump(to newText: String) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for entry in leavingLayers where entry.layer.superlayer === self {
+            entry.layer.removeAllAnimations()
+            entry.layer.removeFromSuperlayer()
+        }
+        leavingLayers.removeAll()
+        CATransaction.commit()
+        setText(newText)
+    }
+
     /// Shows `newText` at once, with no motion.
     public func setText(_ newText: String) {
         text = newText
@@ -696,6 +711,15 @@ public final class APSKDigitRollEffect: APSKEffect {
     /// The spring the roll plays.
     public let spring: APSKMotionSpring
 
+    /// How many callers asked every roll to show its new text at once
+    /// (`apsk_value_motion_begin_showing_changes_at_once`); main thread only.
+    static var changesShownAtOnceDepth = 0
+
+    /// Whether every roll shows its new text at once, with no motion: set
+    /// while a list reuses a row view for another row (Crystal's
+    /// `MountedScreen#patch_row`). A patch of a row on screen still rolls.
+    static var showsChangesAtOnce: Bool { changesShownAtOnceDepth > 0 }
+
     public init(direction: APSKDigitRollDirection, spring: APSKMotionSpring = AssetPipelineMotion.springSnappy) {
         self.direction = direction
         self.spring = spring
@@ -754,6 +778,13 @@ public final class APSKDigitRollEffect: APSKEffect {
         rollLayer.setStyle(host.digitRollTextStyle())
         let newText = host.digitRollText
         guard newText != rollLayer.text else { return }
+        if Self.showsChangesAtOnce {
+            // A reused list row takes its new row's text: no roll from the
+            // old row's value.
+            pendingHint = nil
+            rollLayer.jump(to: newText)
+            return
+        }
         let hint = pendingHint ?? (direction.rollsUpward(changeGoesUp: Self.changeGoesUp(from: rollLayer.text, to: newText)), 0)
         pendingHint = nil
         rollLayer.roll(to: newText, upward: hint.upward, side: hint.side,
@@ -827,6 +858,22 @@ public func apskEffectDigitRollAttach(
         direction: direction,
         spring: APSKEffectSpring.motionSpring(response: response, dampingFraction: dampingFraction))
     APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: layer)
+}
+
+/// Starts a stretch in which every digit roll, a label's or a stepper's,
+/// shows its new text at once, with no motion (a list reusing a row view
+/// for another row). Calls nest; each ends with
+/// `apsk_value_motion_end_showing_changes_at_once`. Main thread only.
+@_cdecl("apsk_value_motion_begin_showing_changes_at_once")
+public func apskValueMotionBeginShowingChangesAtOnce() {
+    APSKDigitRollEffect.changesShownAtOnceDepth += 1
+}
+
+/// Ends a stretch `apsk_value_motion_begin_showing_changes_at_once`
+/// started. Main thread only.
+@_cdecl("apsk_value_motion_end_showing_changes_at_once")
+public func apskValueMotionEndShowingChangesAtOnce() {
+    APSKDigitRollEffect.changesShownAtOnceDepth = max(0, APSKDigitRollEffect.changesShownAtOnceDepth - 1)
 }
 
 /// Forces Reduce Motion on (1) or off (0) for every effect and drawn

@@ -19,6 +19,12 @@ require "../../src/ui"
     fun apsk_row_line_typeset_request_count : LibC::Long
   end
 
+  # How many characters of a view's digit roll are moving
+  # (AppKitDigitRollHost.swift); -1 when the view has no roll.
+  lib LibDigitRollSpecProbe
+    fun apsk_digit_roll_moving_character_count(view : Void*) : Int32
+  end
+
   module VisibleRowsSpec
     alias Bridge = UI::AppKit::LibObjCBridge
 
@@ -44,6 +50,61 @@ require "../../src/ui"
       root = UI::VStack.new
       root << scroller
       root
+    end
+
+    # A screen of *row_count* rows in a scroll view 200 points tall: row n
+    # holds a label and, after it, a label carrying a digit roll (with
+    # *rolls*) or a stepper at n + *tap*.
+    def self.build_value_rows(row_count : Int32, tap : Int32 = 0, rolls : Bool = true) : UI::View
+      list = UI::VStack.new(spacing: 6.0)
+      row_count.times do |index|
+        row = UI::HStack.new(spacing: 8.0)
+        row << UI::Label.new("Row #{index}")
+        if rolls
+          row << UI::Label.new("Count #{index + tap}").with_effect(UI::Effects::DigitRoll.new)
+        else
+          row << UI::Stepper.new(0.0, 999.0, (index + tap).to_f)
+        end
+        list << row
+      end
+      scroller = UI::ScrollView.new(list)
+      scroller.frame_height = 200.0
+      root = UI::VStack.new
+      root << scroller
+      root
+    end
+
+    # How many characters of the digit roll on *native* are moving.
+    def self.moving_characters(native : UI::NativeView) : Int32
+      LibDigitRollSpecProbe.apsk_digit_roll_moving_character_count(native.handle.ptr!)
+    end
+
+    # The text a rendered AppKit stepper shows.
+    def self.stepper_text(native : UI::NativeView) : String
+      buffer = Bytes.new(64)
+      length = LibSwiftKitAppKitLeaves.apsk_appkit_stepper_shown_text(native.handle.ptr!, buffer.to_unsafe, buffer.size)
+      raise "not an AppKit stepper" if length < 0
+      String.new(buffer[0, length])
+    end
+
+    # Mounts *screen*, scrolls to row 80 and back to row 40, and returns the
+    # mounted screen with the indexes of rows now shown in row views that
+    # first showed other rows (reused spares).
+    def self.reuse_rows(screen : UI::View) : {UI::MountedScreen, Array(Int32)}
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      lay_out(mounted, 400.0, 200.0)
+      rows = visible_rows(mounted)
+      list_of_first_rows = (0...120).select { |index| rows.mounted?(index) }.map { |index| row_stack(mounted).children[index] }
+      scroll_to_row(mounted, 80)
+      rows.show_rows_in_view
+      finish_idle_work(rows)
+      scroll_to_row(mounted, 40)
+      rows.show_rows_in_view
+      finish_idle_work(rows)
+      list_of_reused = (0...120).select do |index|
+        rows.mounted?(index) && list_of_first_rows.any?(&.same?(row_stack(mounted).children[index]))
+      end
+      {mounted, list_of_reused}
     end
 
     def self.scroll_view(mounted : UI::MountedScreen) : UI::NativeView
@@ -856,6 +917,36 @@ require "../../src/ui"
 
       VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
+    it "shows a reused row's rolled label at its new text at once, and rolls it on a patch" do
+      mounted, list_of_reused = VisibleRowsSpec.reuse_rows(VisibleRowsSpec.build_value_rows(120))
+      list_of_reused.should_not be_empty
+      list_of_reused.each do |index|
+        label = VisibleRowsSpec.row_stack(mounted).children[index].children[1]
+        VisibleRowsSpec.label_text(label).should eq("Count #{index}")
+        VisibleRowsSpec.moving_characters(label).should eq(0)
+      end
+
+      mounted.update(VisibleRowsSpec.build_value_rows(120, tap: 1))
+      label = VisibleRowsSpec.row_stack(mounted).children[list_of_reused.first].children[1]
+      VisibleRowsSpec.label_text(label).should eq("Count #{list_of_reused.first + 1}")
+      VisibleRowsSpec.moving_characters(label).should be > 0
+    end
+
+    it "shows a reused stepper row's value at once, and rolls it on a patch" do
+      mounted, list_of_reused = VisibleRowsSpec.reuse_rows(VisibleRowsSpec.build_value_rows(120, rolls: false))
+      list_of_reused.should_not be_empty
+      list_of_reused.each do |index|
+        stepper = VisibleRowsSpec.row_stack(mounted).children[index].children[1]
+        VisibleRowsSpec.stepper_text(stepper).should eq(index.to_s)
+        VisibleRowsSpec.moving_characters(stepper).should eq(0)
+      end
+
+      mounted.update(VisibleRowsSpec.build_value_rows(120, tap: 1, rolls: false))
+      stepper = VisibleRowsSpec.row_stack(mounted).children[list_of_reused.first].children[1]
+      VisibleRowsSpec.stepper_text(stepper).should eq((list_of_reused.first + 1).to_s)
+      VisibleRowsSpec.moving_characters(stepper).should be > 0
     end
 
     it "mounts a row line again as a stack when a patch brings in a child it cannot hold" do

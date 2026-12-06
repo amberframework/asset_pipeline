@@ -69,7 +69,13 @@ roll any element yourself with `APControls.rollText(el, text, {upward})`.
 
 On macOS the effect draws the glyphs from the label's own font (tabular
 digits) in an `APSKDigitRollLayer` over the `NSTextField` and hides the
-field's own text while it is attached. Linux shows the new text at once.
+field's own text while it is attached. Because the roll needs that text
+field, a label with a digit roll keeps its list row an `NSStackView`: in a
+list that mounts only its visible rows, the row is not laid out as a row
+line whose labels draw their own text. When the list reuses a row view for
+a row scrolling into view, the rolled label (and a stepper's value, below)
+shows the new row's text at once, with no roll from the old row's; a patch
+of a row on screen rolls as usual. Linux shows the new text at once.
 
 ## The stepper roll
 

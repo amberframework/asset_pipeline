@@ -47,6 +47,24 @@ module UI
       def initialize(@direction : Direction = Direction::FollowChange, @motion : UI::Motion = UI::Motion.default)
       end
 
+      # Runs the block with every digit roll, a label's or a stepper's value,
+      # showing its new text at once, with no motion. A list that reuses a
+      # row view for another row (`MountedScreen#patch_row`) shows that row's
+      # values at once rather than rolling from the old row's. A patch of a
+      # row on screen still rolls. Main thread only.
+      def self.show_changes_at_once(& : -> T) : T forall T
+        {% if flag?(:macos) || flag?(:ios) %}
+          LibSwiftKitValueMotion.apsk_value_motion_begin_showing_changes_at_once
+          begin
+            yield
+          ensure
+            LibSwiftKitValueMotion.apsk_value_motion_end_showing_changes_at_once
+          end
+        {% else %}
+          yield
+        {% end %}
+      end
+
       def web_attributes : UI::Effect::WebAttributes
         UI::Effect::WebAttributes.new("digit-roll", [
           UI::Effect::CustomProperty.new("--ap-roll-direction", direction.css_keyword),
@@ -81,6 +99,11 @@ module UI
         # `UI::Effects::DigitRoll::Direction` value; the spring is given as
         # its response in seconds and its damping fraction.
         fun apsk_effect_digit_roll_attach(layer : Void*, direction : Int32, response : Float64, damping_fraction : Float64)
+        # Starts and ends a stretch in which every digit roll (a label's, a
+        # stepper's value) shows its new text at once, with no motion.
+        # Stretches nest.
+        fun apsk_value_motion_begin_showing_changes_at_once
+        fun apsk_value_motion_end_showing_changes_at_once
       end
     {% end %}
   end
