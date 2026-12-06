@@ -20,6 +20,11 @@
     Cmd-Tab among them) check `WindowTests.may_open?`
     (spec/native_macos/support/window_tests.cr).
   - On a test Mac: `AP_WINDOW_TESTS=1 swift test`, `AP_WINDOW_TESTS=1 make test-macos`.
+- **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
+  a button that runs actions keeps room for its error line below its bezel,
+  so the busy-look test read a pixel of that empty room instead of the
+  circle. It now probes rows of the bezel (`effectSurfaceFrame`). Test only;
+  the busy look itself did not change.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
