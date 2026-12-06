@@ -3,6 +3,7 @@
 require "spec"
 require "../../../src/ui"
 require "../../../src/ui/ax_test"
+require "../support/window_tests"
 
 # A6 — Synthetic keyboard events via CGEvent.
 #
@@ -12,6 +13,11 @@ require "../../../src/ui/ax_test"
 # Accessibility permission. CGEventPost without permission is silently
 # dropped by the OS — no exception is thrown.
 describe UI::AXTest::Keys do
+  unless WindowTests.may_open?
+    pending "synthetic key events go to the frontmost app: #{WindowTests::PENDING_REASON}"
+    next
+  end
+
   describe "named key helpers" do
     it "exposes all named keys without raising" do
       # All named helpers should be callable. We don't assert side
