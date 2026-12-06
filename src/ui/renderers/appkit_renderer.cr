@@ -55,6 +55,12 @@
       fun objc_send_sel(obj : Void*, sel : Void*, arg : Void*) : Void
       fun objc_send_id_long(obj : Void*, sel : Void*, arg1 : Void*, arg2 : Int64) : Void*
 
+      # --- Text field style ---
+      fun ap_text_field_use_plain_style(field : Void*) : Void
+      fun ap_text_field_set_placeholder_color(field : Void*, color : Void*) : Void
+      fun ap_text_field_is_plain(field : Void*) : Int32
+      fun ap_text_field_has_placeholder_color(field : Void*) : Int32
+
       # --- Section 2: Double/float register sends ---
       fun objc_send_1d(obj : Void*, sel : Void*, d0 : Float64) : Void
       fun objc_send_1d_ret_id(obj : Void*, sel : Void*, d0 : Float64) : Void*
@@ -815,6 +821,7 @@
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
           action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
+        apply_text_field_style(ptr, view)
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
@@ -825,6 +832,15 @@
       # Whether a text field asks for padding, a border or a shadow, which
       # the plain AppKit field does not draw; such a field keeps the SwiftUI
       # facade, whose modifiers draw them.
+      # The plain style and the placeholder color on an AppKit text field,
+      # set once when the field is mounted.
+      private def apply_text_field_style(ptr : Void*, view : UI::TextField) : Nil
+        LibObjCBridge.ap_text_field_use_plain_style(ptr) if view.style.plain?
+        if placeholder_color = view.placeholder_color
+          LibObjCBridge.ap_text_field_set_placeholder_color(ptr, resolve_color(placeholder_color))
+        end
+      end
+
       def text_field_needs_swiftui_facade?(view : UI::TextField) : Bool
         padding = view.padding
         has_padding = padding.top != 0.0 || padding.leading != 0.0 || padding.bottom != 0.0 || padding.trailing != 0.0

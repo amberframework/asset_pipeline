@@ -313,6 +313,17 @@ module UI
         apply_font_styles(el, view.font)
         el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}") # secret-scan-gate:allow
 
+        # Plain: the browser's field with no chrome of its own.
+        if view.style.plain?
+          el.add_style("border: none; background: transparent; outline: none")
+        end
+        # Placeholder color: a custom property the `::placeholder` rule in
+        # ap-effects.css reads (a pseudo-element takes no inline style).
+        if placeholder_color = view.placeholder_color
+          el.set_attribute("data-ap-placeholder-color", "")
+          el.add_style("--ap-placeholder-color: #{color_css(placeholder_color)}")
+        end
+
         apply_common_styles(el, view)
         enforce_touch_target(el)
         push_element(el)
