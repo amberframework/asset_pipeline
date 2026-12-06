@@ -181,6 +181,8 @@ jobs:
           shards install --frozen
 
       - name: make test-macos
+        env:
+          AP_WINDOW_TESTS: "1" # a hosted runner may open windows
         run: make test-macos
 
   test-ios:

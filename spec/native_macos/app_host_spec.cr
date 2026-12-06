@@ -12,6 +12,10 @@ require "../../src/ui"
 # The fixture links the same bridge archives as this spec. They come from
 # build/native/macos/link_flags (written by `make test-macos`), or from
 # AP_NATIVE_LINK_FLAGS when the spec runs on its own.
+#
+# The fixture app puts a window on screen, so its examples run only where
+# AP_WINDOW_TESTS=1 says windows may open (the test Macs); anywhere else they
+# report pending and build nothing.
 {% if flag?(:macos) %}
   module AppHostSpec
     ROOT            = File.expand_path("../..", __DIR__)
@@ -44,6 +48,11 @@ require "../../src/ui"
       raise "app_host_spec needs the bridge link flags: run `make test-macos`, or set AP_NATIVE_LINK_FLAGS"
     end
 
+    # True when the run may put windows on screen: AP_WINDOW_TESTS is "1".
+    def self.windows_may_open?(setting : String?) : Bool
+      setting == "1"
+    end
+
     # Builds the fixture app and the Apple-event sender once per spec run.
     def self.build_tools : Nil
       return if File.exists?(FIXTURE_APP) && File.exists?(QUIT_SENDER)
@@ -69,6 +78,9 @@ require "../../src/ui"
     # pid, and returns how the child ended.
     def self.run_fixture(mode : String, wait_until_ready : Bool = true, settle : Time::Span = 0.seconds,
                          ready_marker : String = "ready", & : Int64 -> _) : FixtureRun
+      unless windows_may_open?(ENV["AP_WINDOW_TESTS"]?)
+        pending!("the fixture app opens a window; set AP_WINDOW_TESTS=1 on a test Mac to run it")
+      end
       build_tools
       run_id = "#{mode}-#{Random.new.hex(4)}"
       markers_path = File.join(BUILD_DIR, "markers-#{run_id}.txt")
@@ -150,6 +162,16 @@ require "../../src/ui"
   end
 
   Spec.after_suite { FileUtils.rm_rf(AppHostSpec::BUILD_DIR) }
+
+  describe AppHostSpec do
+    it "lets windows open only when AP_WINDOW_TESTS is 1" do
+      AppHostSpec.windows_may_open?("1").should be_true
+      AppHostSpec.windows_may_open?(nil).should be_false
+      AppHostSpec.windows_may_open?("").should be_false
+      AppHostSpec.windows_may_open?("0").should be_false
+      AppHostSpec.windows_may_open?("true").should be_false
+    end
+  end
 
   describe UI::App do
     describe ".run" do
