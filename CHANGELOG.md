@@ -2,14 +2,17 @@
 
 ## Unreleased
 
-- **A macOS async image is shown as its view's layer contents.** A decoded
-  image that is centered and scaled to fit, stretched or unscaled (no template,
-  tint or frame) goes to `APSKAsyncImageView`'s layer as its `CGImage`, taken
-  once per image, instead of through `NSImageView`'s cell and inner image view,
-  which looked up the image's best representation for every view in every
-  display pass. A list that swaps the image of 40 rows on a tap no longer pays
-  that per row. The image shown, its scale, size and place are unchanged; any
-  other image still goes through `NSImageView`.
+- **A macOS async image is shown as its view's layer contents.** A bitmap
+  image the loader decoded, centered and scaled to fit or stretched (no
+  template, tint or frame), goes to `APSKAsyncImageView`'s layer as its
+  `CGImage`, taken once and shared by the views that show the same image (a
+  one-entry cache), instead of through `NSImageView`'s cell and inner image
+  view, which looked up the image's best representation for every view in
+  every display pass. A list that swaps the image of 40 rows on a tap no
+  longer pays that per row. In those two modes the image shown, its scale,
+  size and place are unchanged; every other image (vector, drawn,
+  asset-catalog, unscaled, aligned off center) still goes through
+  `NSImageView`, and emptying the view gives up the image's size as before.
 - **A new image of the same size costs a list row nothing on macOS.** When a
   `UI::AsyncImage` lands an image the size of the one it shows, its image view
   no longer asks for layout (NSImageView asked three times per image), so the

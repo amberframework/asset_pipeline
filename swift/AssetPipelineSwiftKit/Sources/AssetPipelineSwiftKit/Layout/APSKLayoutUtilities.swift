@@ -266,11 +266,12 @@ public final class APSKOverlayStackView: NSView {
 /// The image view a `UI::AsyncImage` mounts as on macOS. A new image of the
 /// same size touches only the view's contents.
 ///
-/// An image it can show as it is (centered, scaled to fit, stretched or
-/// unscaled, not a template, no tint, no frame) goes straight to the view's
-/// layer as its contents, as `NSImageView` would show it: the decoded
-/// `CGImage` at the image's own scale, placed by the layer's contents
-/// gravity, the `CGImage` taken once per image. Through `NSImageView`, a new
+/// A bitmap image the loader decoded (`APSKDecodedImage`), centered and
+/// scaled to fit or stretched, with no template, tint or frame, goes
+/// straight to the view's layer as its contents, as `NSImageView` would show
+/// it: its `CGImage` at the image's own scale, placed by the layer's contents
+/// gravity, taken once and shared by the views that show the same image
+/// (a one-entry cache). Through `NSImageView`, a new
 /// image goes through the cell (`NSImageViewSetObjectValue`) and every view's
 /// private image view looks up the image's best representation again in the
 /// display pass (`-[_NSSimpleImageView updateLayer]` ->
@@ -322,22 +323,33 @@ public final class APSKAsyncImageView: NSImageView {
                     needsLayout = true
                 }
             } else {
-                if layerImage != nil {
+                let leavesTheLayer = layerImage != nil
+                if leavesTheLayer {
                     layerImage = nil
                     applyLayerContents()
                 }
                 super.image = newValue
+                // NSImageView saw no change of its own image (nil before),
+                // so the size it reports changes only if this asks.
+                if leavesTheLayer && !keepsItsLayout {
+                    invalidateIntrinsicContentSize()
+                    needsLayout = true
+                }
             }
         }
     }
 
     /// Whether *image* can be shown as the layer's contents with the look
-    /// `NSImageView` gives it.
+    /// `NSImageView` gives it: a bitmap the loader decoded
+    /// (`APSKDecodedImage`, one `CGImage`, no appearance variants), centered
+    /// and scaled to fit or stretched. Vector, drawn and asset-catalog
+    /// images redraw at the view's size, scale and appearance, and unscaled
+    /// images depend on NSImageView's own placement, so they stay with it.
     private func showsAsLayerContents(_ image: NSImage) -> Bool {
-        guard imageAlignment == .alignCenter, imageFrameStyle == .none, !image.isTemplate,
-              contentTintColor == nil, image.representations.count == 1 else { return false }
+        guard image is APSKDecodedImage, imageAlignment == .alignCenter, imageFrameStyle == .none,
+              !image.isTemplate, contentTintColor == nil else { return false }
         switch imageScaling {
-        case .scaleProportionallyUpOrDown, .scaleAxesIndependently, .scaleNone: return true
+        case .scaleProportionallyUpOrDown, .scaleAxesIndependently: return true
         default: return false
         }
     }
@@ -419,7 +431,6 @@ public final class APSKAsyncImageView: NSImageView {
     static func gravity(for scaling: NSImageScaling) -> CALayerContentsGravity {
         switch scaling {
         case .scaleAxesIndependently: return .resize
-        case .scaleNone: return .center
         default: return .resizeAspect
         }
     }
@@ -434,9 +445,6 @@ public final class APSKAsyncImageView: NSImageView {
         switch imageScaling {
         case .scaleAxesIndependently:
             break
-        case .scaleNone:
-            rect = NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
-                          width: size.width, height: size.height)
         default:
             guard size.width > 0, size.height > 0 else { return }
             let factor = min(bounds.width / size.width, bounds.height / size.height)
@@ -803,11 +811,18 @@ public enum APSKAsyncImageLoader {
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         let dotsPerInch = CGFloat((properties[kCGImagePropertyDPIWidth] as? Double) ?? 72)
         let scale = dotsPerInch > 0 ? 72 / dotsPerInch : 1
-        return NSImage(cgImage: cgImage, size: NSSize(width: CGFloat(cgImage.width) * scale,
-                                                      height: CGFloat(cgImage.height) * scale))
+        return APSKDecodedImage(cgImage: cgImage, size: NSSize(width: CGFloat(cgImage.width) * scale,
+                                                               height: CGFloat(cgImage.height) * scale))
     }
     #endif
 }
+
+#if canImport(AppKit) && !canImport(UIKit)
+/// An image `APSKAsyncImageLoader.decodedImage(from:)` made: one decoded
+/// `CGImage` and nothing else, so `APSKAsyncImageView` can show it as its
+/// layer's contents with the look `NSImageView` gives it.
+final class APSKDecodedImage: NSImage {}
+#endif
 
 // MARK: - @_cdecl entry points (src/ui/layout/native_host.cr)
 

@@ -552,6 +552,72 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertNil(layer.contents, "a top-aligned image stayed in the layer, which centers it")
         XCTAssertTrue(imageView.image === second)
         XCTAssertTrue(imageView.cell?.objectValue as? NSImage === second, "a top-aligned image did not reach NSImageView")
+
+        imageView.imageAlignment = .alignCenter
+        XCTAssertNotNil(layer.contents, "a centered image did not return to the layer")
+        XCTAssertNil(imageView.cell?.objectValue, "NSImageView kept the image the layer shows")
+        XCTAssertTrue(imageView.image === second)
+    }
+
+    /// Emptying a view that showed its image as layer contents (a failed load,
+    /// `showNothing`) gives up the image's size, as NSImageView does.
+    func testAsyncImageViewGivesUpTheSizeWhenALayerImageIsCleared() throws {
+        let (window, imageView) = Self.constrainedAsyncImageView()
+        imageView.image = try XCTUnwrap(APSKAsyncImageLoader.decodedImage(from: Self.png(width: 64, height: 36)))
+        window.layoutIfNeeded()
+        XCTAssertEqual(imageView.frame.size, NSSize(width: 64, height: 36))
+        XCTAssertNotNil(imageView.layer?.contents)
+
+        imageView.image = nil
+        XCTAssertNil(imageView.image)
+        XCTAssertNil(imageView.layer?.contents)
+        XCTAssertTrue(imageView.needsUpdateConstraints, "the emptied view kept its old size")
+        window.layoutIfNeeded()
+        XCTAssertNotEqual(imageView.frame.size, NSSize(width: 64, height: 36), "the emptied view kept its old size")
+    }
+
+    /// Only a bitmap the loader decoded, scaled to fit or stretched, takes the
+    /// layer path: a drawn (vector) image and an unscaled image stay with
+    /// NSImageView, which redraws them at the view's size, scale and look.
+    func testAsyncImageViewLeavesVectorAndUnscaledImagesToNSImageView() throws {
+        let (window, imageView) = Self.constrainedAsyncImageView()
+        let drawn = NSImage(size: NSSize(width: 64, height: 36), flipped: false) { rect in
+            NSColor.systemBlue.setFill()
+            rect.fill()
+            return true
+        }
+        imageView.image = drawn
+        window.layoutIfNeeded()
+        XCTAssertNil(imageView.layer?.contents, "a drawn image went to the layer")
+        XCTAssertTrue(imageView.cell?.objectValue as? NSImage === drawn)
+
+        imageView.imageScaling = .scaleNone
+        let decoded = try XCTUnwrap(APSKAsyncImageLoader.decodedImage(from: Self.png(width: 64, height: 36)))
+        imageView.image = decoded
+        XCTAssertNil(imageView.layer?.contents, "an unscaled image went to the layer")
+        XCTAssertTrue(imageView.cell?.objectValue as? NSImage === decoded)
+
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        XCTAssertNotNil(imageView.layer?.contents, "a decoded image scaled to fit stayed with NSImageView")
+        XCTAssertNil(imageView.cell?.objectValue)
+    }
+
+    /// An async image view pinned at its leading and top edges in a window
+    /// that is never ordered in.
+    static func constrainedAsyncImageView() -> (NSWindow, APSKAsyncImageView) {
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 200, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: true)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        window.contentView = container
+        let imageView = APSKAsyncImageView(frame: .zero)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(imageView)
+        NSLayoutConstraint.activate([
+            imageView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            imageView.topAnchor.constraint(equalTo: container.topAnchor),
+        ])
+        return (window, imageView)
     }
 
     /// An opaque PNG of *width* x *height* pixels at 72 dpi.
