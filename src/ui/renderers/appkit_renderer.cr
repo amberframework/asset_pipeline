@@ -86,6 +86,14 @@
       fun objc_add_subview(parent : Void*, child : Void*) : Void
       fun objc_set_autoresize(view : Void*, mask : UInt64) : Void
       fun objc_set_frame(obj : Void*, frame : CGRect) : Void
+      # Resolved geometry, for specs and probes that read where a view
+      # landed: the view's frame in its superview, after `objc_layout_now`
+      # has run the layout of the view and everything inside it.
+      fun objc_get_frame(view : Void*) : CGRect
+      fun objc_layout_now(view : Void*) : Void
+      # Makes the view its window's first responder. False when the view is
+      # in no window yet, or the window refuses.
+      fun ap_view_become_first_responder(view : Void*) : Bool
       fun objc_constrain_size(view : Void*, w : Float64, h : Float64) : Void
       fun objc_constrain_width(view : Void*, w : Float64) : Void
       fun objc_constrain_minimum_width(view : Void*, min_w : Float64) : Void

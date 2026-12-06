@@ -1724,3 +1724,45 @@ void register_crystal_action_dispatcher(void) {
 
     objc_registerClassPair(cls);
 }
+
+// ============================================================
+// Resolved geometry and focus helpers
+// ============================================================
+
+// The view's frame in its superview.
+BridgeCGRect objc_get_frame(void *view) {
+    BridgeCGRect result = {0.0, 0.0, 0.0, 0.0};
+    if (!view) return result;
+    BridgeRect frame = [(BridgeView *)view frame];
+    result.x = frame.origin.x;
+    result.y = frame.origin.y;
+    result.width = frame.size.width;
+    result.height = frame.size.height;
+    return result;
+}
+
+// Runs the layout of a view and everything inside it now, so a spec can
+// read frames on the same turn.
+void objc_layout_now(void *view) {
+    if (!view) return;
+#if TARGET_OS_OSX
+    [(BridgeView *)view layoutSubtreeIfNeeded];
+#else
+    [(BridgeView *)view setNeedsLayout];
+    [(BridgeView *)view layoutIfNeeded];
+#endif
+}
+
+// Makes the view its window's first responder. Returns false when the view
+// is in no window yet, or the window refuses.
+bool ap_view_become_first_responder(void *view_pointer) {
+    if (!view_pointer) return false;
+#if TARGET_OS_OSX
+    NSView *view = (NSView *)view_pointer;
+    NSWindow *window = view.window;
+    if (!window) return false;
+    return [window makeFirstResponder:view] ? true : false;
+#else
+    return [(BridgeView *)view_pointer becomeFirstResponder] ? true : false;
+#endif
+}
