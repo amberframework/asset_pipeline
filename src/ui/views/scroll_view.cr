@@ -35,6 +35,10 @@ module UI
     # height the stack collapses the scroll view to zero height.
     property frame_height : Float64 = 0.0
 
+    # Whether the scroll view takes the height its stack has left and follows
+    # the window when it is resized, in place of a fixed `frame_height`.
+    property fill_vertical : Bool = false
+
     def initialize(@content : View? = nil)
     end
 

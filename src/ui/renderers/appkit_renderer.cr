@@ -55,6 +55,11 @@
       fun objc_send_sel(obj : Void*, sel : Void*, arg : Void*) : Void
       fun objc_send_id_long(obj : Void*, sel : Void*, arg1 : Void*, arg2 : Int64) : Void*
 
+      # --- Layout fill ---
+      fun ap_view_fill_horizontally(view : Void*, takes_stack_width : Int32) : Void
+      fun ap_view_fill_vertically(view : Void*) : Void
+      fun ap_stack_place_filling_children(stack : Void*) : Void
+
       # --- Section 2: Double/float register sends ---
       fun objc_send_1d(obj : Void*, sel : Void*, d0 : Float64) : Void
       fun objc_send_1d_ret_id(obj : Void*, sel : Void*, d0 : Float64) : Void*
@@ -482,6 +487,8 @@
             child.accept(self)
           end
           pop_stack
+          # Children that fill the stack's width get that width.
+          LibObjCBridge.ap_stack_place_filling_children(ptr) if view.children.any?(&.fill_horizontal)
         end
 
         # Each child NativeView was added to native.children and its raw
@@ -578,7 +585,10 @@
         # For Alignment::Fill, use Fill (0) so the last unconstrained arranged
         # subview expands to fill all remaining horizontal space.
         # For all other alignments, use GravityAreas (-1, the AppKit default).
-        if view.alignment == Alignment::Fill
+        if view.fill_equally
+          # Equal widths: NSStackViewDistributionFillEqually (1).
+          LibObjCBridge.objc_send_long(ptr, sel("setDistribution:"), 1_i64)
+        elsif view.alignment == Alignment::Fill
           LibObjCBridge.objc_send_long(ptr, sel("setDistribution:"), 0_i64)
         end
 
@@ -600,6 +610,8 @@
           child.accept(self)
         end
         pop_stack
+        # A child that fills the row needs the row's Fill distribution.
+        LibObjCBridge.ap_stack_place_filling_children(ptr) if view.children.any?(&.fill_horizontal)
 
         push_native(native)
       end
@@ -642,14 +654,21 @@
         # A row with size limits of its own keeps them as constraints on an
         # NSStackView; a row line is sized by its children.
         return false unless view.minimum_width.nil? && view.maximum_width.nil? && view.minimum_height.nil?
+        # Equal widths are an NSStackView distribution, and a row that takes
+        # its list's width is stretched by its stack.
+        return false if view.fill_equally || view.fill_horizontal
         view.children.all? do |child|
           case child
           when UI::Label
+            # A drawn label already takes the width the row's controls leave.
             drawn_label?(child)
-          when UI::Button, UI::Toggle, UI::Spacer
+          when UI::Spacer
             true
+          when UI::Button, UI::Toggle
+            # A control that grows along the row is stretched by a stack.
+            !child.fill_horizontal
           else
-            fixed_size?(child)
+            fixed_size?(child) && !child.fill_horizontal
           end
         end
       end
@@ -871,7 +890,10 @@
         # scroll view's intrinsicContentSize from its (arbitrarily tall) content.
         # Use objc_constrain_height (height-only) when only height is specified;
         # use objc_constrain_size when both axes are explicitly set.
-        if view.frame_width > 0.0 && view.frame_height > 0.0
+        if view.fill_vertical
+          # Takes the height its stack has left and follows a resize.
+          LibObjCBridge.ap_view_fill_vertically(ptr)
+        elsif view.frame_width > 0.0 && view.frame_height > 0.0
           LibObjCBridge.objc_constrain_size(ptr, view.frame_width, view.frame_height)
         elsif view.frame_height > 0.0
           LibObjCBridge.objc_constrain_height(ptr, view.frame_height)
@@ -4694,6 +4716,13 @@
           LibObjCBridge.objc_constrain_width(ptr, max_w)
         end
 
+        # fill_horizontal: the view gives way along a row, and in a column it
+        # takes the stack's width unless it has a width limit of its own.
+        if view.fill_horizontal
+          takes_stack_width = view.minimum_width.nil? && view.maximum_width.nil?
+          LibObjCBridge.ap_view_fill_horizontally(ptr, takes_stack_width ? 1 : 0)
+        end
+
         if min_h = view.minimum_height
           LibObjCBridge.objc_constrain_height(ptr, min_h)
         end
@@ -4767,6 +4796,9 @@
           return
         end
         LibObjCBridge.objc_send_id_long(container.handle.ptr!, sel("insertArrangedSubview:atIndex:"), child.handle.ptr!, index.to_i64)
+        # A filling child gets the stack's width (a column) or the row's
+        # Fill distribution; a no-op for a stack with no filling child.
+        LibObjCBridge.ap_stack_place_filling_children(container.handle.ptr!)
       end
 
       # :nodoc:
@@ -4777,6 +4809,10 @@
           LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
         end
         LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
+        # A row whose last filling child left goes back to its own distribution.
+        unless container.handle.label == ROW_LINE_LABEL
+          LibObjCBridge.ap_stack_place_filling_children(container.handle.ptr!)
+        end
       end
 
       # Push a container NativeView onto the nesting stack.

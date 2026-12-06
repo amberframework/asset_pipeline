@@ -2422,6 +2422,15 @@ module UI
           el.add_style("container-name: #{cq_name}")
         end
 
+        # fill_horizontal: grow along a row, or stretch across a column.
+        if view.fill_horizontal
+          if parent_flex_axis == :column
+            el.add_style("align-self: stretch")
+          else
+            el.add_style("flex: 1 1 0%")
+          end
+        end
+
         # View ID -> HTML id
         if id = view.id
           el.set_attribute("id", id)
@@ -2440,6 +2449,18 @@ module UI
         end
 
         UI::Effect::WebHost.apply_effects(el, view)
+      end
+
+      # The main axis of the flex container the element being styled goes
+      # into: `:row`, `:column`, or `:none` when its parent is not a flex
+      # container. Read from the parent's own style, which is set before its
+      # children are visited.
+      private def parent_flex_axis : Symbol
+        parent = @element_stack.last?
+        return :none unless parent
+        style = parent["style"]
+        return :none unless style && style.includes?("display: flex")
+        style.includes?("flex-direction: column") ? :column : :row
       end
 
       # Apply font properties as inline CSS.

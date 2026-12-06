@@ -1724,3 +1724,120 @@ void register_crystal_action_dispatcher(void) {
 
     objc_registerClassPair(cls);
 }
+
+// ============================================================
+// Layout fill (UI::View#fill_horizontal, UI::ScrollView#fill_vertical)
+// ============================================================
+
+#if TARGET_OS_OSX
+static char kAPFillsHorizontallyKey;
+static char kAPFillWidthConstraintKey;
+static char kAPRowDistributionSetForFillKey;
+
+// How a view marked with ap_view_fill_horizontally fills: 1 gives way along a
+// row only, 2 also takes a column's width. 0 for a view that was never marked.
+static NSInteger ap_fill_mode(NSView *view) {
+    NSNumber *mode = objc_getAssociatedObject(view, &kAPFillsHorizontallyKey);
+    return mode ? mode.integerValue : 0;
+}
+#endif
+
+// Marks a view as one that fills its stack's width. It hugs its content
+// weakly and never shrinks below it, so a row stretches it and not its
+// siblings. `takes_stack_width` is 0 for a view with a width limit of its own:
+// that view still gives way along a row, and keeps its limit in a column.
+// ap_stack_place_filling_children does the part that needs the stack.
+void ap_view_fill_horizontally(void *view_pointer, int takes_stack_width) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return;
+    NSView *view = (__bridge NSView *)view_pointer;
+    [view setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [view setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+    objc_setAssociatedObject(view, &kAPFillsHorizontallyKey, @(takes_stack_width ? 2 : 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+#else
+    (void)view_pointer;
+    (void)takes_stack_width;
+#endif
+}
+
+// Whether a view was marked to take its stack's width (a filling child of a
+// column, or a filling row of a list that places its rows by frame).
+int ap_view_takes_stack_width(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return 0;
+    return ap_fill_mode((__bridge NSView *)view_pointer) == 2 ? 1 : 0;
+#else
+    (void)view_pointer;
+    return 0;
+#endif
+}
+
+// Lets a view take the height its stack has left: the weakest vertical
+// hugging and compression resistance, so the stack stretches it to absorb
+// leftover height and may shrink it when the window is small.
+void ap_view_fill_vertically(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return;
+    NSView *view = (__bridge NSView *)view_pointer;
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    [view setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    [view setContentCompressionResistancePriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+#else
+    (void)view_pointer;
+#endif
+}
+
+// Gives the filling children of an NSStackView what they need from the stack.
+// Called once when the stack is mounted and again when a patch puts a child
+// in or takes one out; a stack with no filling child is left as it is.
+//
+// A column: each filling child that takes the stack's width gets one width
+// constraint equal to the stack's width less its left and right insets. The
+// constraint is made once per child and stack and is kept on the child.
+//
+// A row: with a filling child the row uses the Fill distribution, which
+// stretches the child with the weakest hugging; when the last filling child
+// leaves, the row goes back to the distribution it had. A row with a
+// distribution of its own (Fill for Alignment::Fill, FillEqually) keeps it.
+void ap_stack_place_filling_children(void *stack_pointer) {
+#if TARGET_OS_OSX
+    if (!stack_pointer) return;
+    NSStackView *stack = (__bridge NSStackView *)stack_pointer;
+    if (![stack isKindOfClass:[NSStackView class]]) return;
+
+    if (stack.orientation == NSUserInterfaceLayoutOrientationVertical) {
+        NSEdgeInsets insets = stack.edgeInsets;
+        CGFloat inset_width = insets.left + insets.right;
+        for (NSView *child in stack.arrangedSubviews) {
+            if (ap_fill_mode(child) != 2) continue;
+            NSLayoutConstraint *held = objc_getAssociatedObject(child, &kAPFillWidthConstraintKey);
+            if (held && held.active && held.secondItem == stack) continue;
+            if (held) held.active = NO;
+            NSLayoutConstraint *fill_width =
+                [child.widthAnchor constraintEqualToAnchor:stack.widthAnchor constant:-inset_width];
+            fill_width.priority = NSLayoutPriorityRequired;
+            fill_width.active = YES;
+            objc_setAssociatedObject(child, &kAPFillWidthConstraintKey, fill_width, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+
+    BOOL has_filling_child = NO;
+    for (NSView *child in stack.arrangedSubviews) {
+        if (ap_fill_mode(child) != 0) {
+            has_filling_child = YES;
+            break;
+        }
+    }
+    NSNumber *previous_distribution = objc_getAssociatedObject(stack, &kAPRowDistributionSetForFillKey);
+    if (has_filling_child && !previous_distribution && stack.distribution == NSStackViewDistributionGravityAreas) {
+        objc_setAssociatedObject(stack, &kAPRowDistributionSetForFillKey, @(stack.distribution), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        stack.distribution = NSStackViewDistributionFill;
+    } else if (!has_filling_child && previous_distribution) {
+        stack.distribution = (NSStackViewDistribution)previous_distribution.integerValue;
+        objc_setAssociatedObject(stack, &kAPRowDistributionSetForFillKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+#else
+    (void)stack_pointer;
+#endif
+}

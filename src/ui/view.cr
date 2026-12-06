@@ -282,6 +282,25 @@ module UI
       self
     end
 
+    # Whether this view takes the width its stack has to give.
+    #
+    # In an `HStack` it grows along the row and takes the space the other
+    # children leave (a text field beside a fixed-size button). In a `VStack`
+    # it is as wide as the stack, inside the stack's padding (a full-width
+    # band, footer or card). An exact width (`minimum_width` equal to
+    # `maximum_width`) wins over it.
+    #
+    # AppKit: a low horizontal hugging priority, the row's Fill distribution,
+    # and for a `VStack` child a width equal to the stack's. Web: `flex: 1 1 0%`
+    # in a row, `align-self: stretch` in a column.
+    property fill_horizontal : Bool = false
+
+    # Chainable shortcut for `self.fill_horizontal = true`. Returns self.
+    def grow! : self
+      @fill_horizontal = true
+      self
+    end
+
     # The visual effects applied to this view (see `UI::Effect`). Nil until
     # the first `with_effect`, so a view with no effects allocates nothing.
     @list_of_effects : Array(UI::Effect)? = nil
