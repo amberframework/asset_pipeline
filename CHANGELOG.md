@@ -3,13 +3,20 @@
 ## Unreleased
 
 - **A bare `swift test` or `make test-macos` puts no window on screen.**
-  Tests that order a window to the front (AppKitLeavesTests' switch captures
-  and presses, OverlayMotionCostTests, and app_host_spec's fixture app) now
-  run only when `AP_WINDOW_TESTS=1`; anywhere else they skip (XCTest) or
-  report pending (Crystal) before a window appears. Every on-screen call in
-  the XCTest target goes through `OnScreenWindows.show`, and
-  `OnScreenWindowsTests` fails if a test source orders a window front any
-  other way. On a test Mac: `AP_WINDOW_TESTS=1 swift test`.
+  Specs and tests that open windows run only when `AP_WINDOW_TESTS=1`;
+  anywhere else they skip (XCTest) or report pending (Crystal) before a
+  window appears:
+  - XCTest: every test that opens a window gets it from a helper that calls
+    `OnScreenWindows.show` first (AppKitLeavesTests' switch captures, presses
+    and failed-action tests, AppKitToggleEffectStateTests and
+    OverlayMotionCostTests); the popovers and menus those tests open appear
+    only inside such a window. `OnScreenWindowsTests` fails if a test source
+    orders a window front outside the gate, or if a test function shows a
+    popover, menu, sheet or picker without a gated window.
+  - Crystal: app_host_spec's fixture app and the three hig_validation specs
+    that launch the HIG showcase check `WindowTests.may_open?`
+    (spec/native_macos/support/window_tests.cr).
+  - On a test Mac: `AP_WINDOW_TESTS=1 swift test`, `AP_WINDOW_TESTS=1 make test-macos`.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
