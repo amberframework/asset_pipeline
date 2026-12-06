@@ -980,6 +980,85 @@ require "../../src/ui"
       VisibleRowsSpec.frame(row.children[1].handle.ptr!)[0].should be_close(label_frame[0] + label_frame[2] + 8.0, 0.5)
     end
 
+    it "gives a long rolled label in a narrow row line its share of the row, wrapped, so the toggle after it stays in the row" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      rolling = UI::HStack.new(spacing: 8.0)
+      rolling << UI::Label.new("Messages waiting for your review: 12").with_effect(UI::Effects::DigitRoll.new)
+      rolling << UI::Toggle.new("On", true)
+      list.children[0] = rolling
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 220.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      row_width = VisibleRowsSpec.frame(row.handle.ptr!)[2]
+      label_frame = VisibleRowsSpec.frame(row.children[0].handle.ptr!)
+      toggle_frame = VisibleRowsSpec.frame(row.children[1].handle.ptr!)
+      (label_frame[0] + label_frame[2]).should be <= row_width
+      label_frame[2].should be < VisibleRowsSpec.cell_width(row.children[0].handle.ptr!)
+      label_frame[3].should be > 20.0
+      (toggle_frame[0] + toggle_frame[2]).should be_close(row_width, 0.5)
+      toggle_frame[0].should be_close(label_frame[0] + label_frame[2] + 8.0, 0.5)
+    end
+
+    it "keeps a plain label and a long rolled label both visible in a narrow row line" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      mixed = UI::HStack.new(spacing: 8.0)
+      mixed << UI::Label.new("Steps walked today")
+      mixed << UI::Label.new("Messages waiting for your review: 12").with_effect(UI::Effects::DigitRoll.new)
+      mixed << UI::Toggle.new("On", true)
+      list.children[0] = mixed
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 220.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      row_frame = VisibleRowsSpec.frame(row.handle.ptr!)
+      plain_frame = VisibleRowsSpec.frame(row.children[0].handle.ptr!)
+      rolled_frame = VisibleRowsSpec.frame(row.children[1].handle.ptr!)
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      plain_frame[2].should be > 30.0
+      rolled_frame[2].should be > 30.0
+      # A few lines each, not a 1-point column of single letters.
+      plain_frame[3].should be < 120.0
+      rolled_frame[3].should be < 120.0
+      row_frame[3].should be < 120.0
+      (toggle_frame[0] + toggle_frame[2]).should be <= row_frame[2] + 0.5
+    end
+
+    it "keeps a rolled label's slot and every other frame when a patch makes its text narrower" do
+      build = ->(text : String) do
+        screen = VisibleRowsSpec.build(40, 200.0)
+        list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+        rolling = UI::HStack.new(spacing: 8.0)
+        rolling << UI::Label.new(text).with_effect(UI::Effects::DigitRoll.new)
+        rolling << UI::Toggle.new("On", true)
+        list.children[0] = rolling
+        screen
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call("Taps: 12345"))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+      label = row.children[0]
+      label_before = VisibleRowsSpec.frame(label.handle.ptr!)
+      toggle_before = VisibleRowsSpec.frame(row.children[1].handle.ptr!)
+
+      mounted.update(build.call("Taps: 7"))
+      VisibleRowsSpec.drain_main_queue
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      row.children[0].should be(label)
+      VisibleRowsSpec.label_text(label).should eq("Taps: 7")
+      VisibleRowsSpec.frame(label.handle.ptr!).should eq(label_before)
+      VisibleRowsSpec.frame(row.children[1].handle.ptr!).should eq(toggle_before)
+    end
+
     it "keeps a row line when a patch gives its label a digit roll, the label now an AppKit text field" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(40, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
@@ -1016,6 +1095,18 @@ require "../../src/ui"
       stepper_frame[3].should be_close(own_height, 0.5)
     end
 
+    it "keeps a list row holding a stepper with a box of its own as a stack" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      boxed = UI::Stepper.new(0.0, 99.0, 3.0)
+      boxed.padding = UI::EdgeInsets.new(top: 4.0, leading: 4.0, bottom: 4.0, trailing: 4.0)
+      list.children[0].as(UI::HStack) << boxed
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
     it "keeps a stepper row a row line across a patch that changes the value" do
       build = ->(value : Float64) do
         screen = VisibleRowsSpec.build(40, 200.0)
@@ -1041,7 +1132,10 @@ require "../../src/ui"
       mounted, list_of_reused = VisibleRowsSpec.reuse_rows(VisibleRowsSpec.build_value_rows(120))
       list_of_reused.should_not be_empty
       list_of_reused.each do |index|
-        label = VisibleRowsSpec.row_stack(mounted).children[index].children[1]
+        row = VisibleRowsSpec.row_stack(mounted).children[index]
+        row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+        label = row.children[1]
+        VisibleRowsSpec.text_field?(label.handle.ptr!).should be_true
         VisibleRowsSpec.label_text(label).should eq("Count #{index}")
         VisibleRowsSpec.moving_characters(label).should eq(0)
       end

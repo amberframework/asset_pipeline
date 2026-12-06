@@ -139,6 +139,13 @@ final class APSKWrappingLabelField: NSTextField {
         return size
     }
 
+    /// The label's frame on one line (its cell's size), measured once per
+    /// text and font. A row line sizes the field's slot from it.
+    var oneLineSize: NSSize {
+        let size = measuredOneLine()
+        return NSSize(width: ceil(size.width), height: ceil(size.height))
+    }
+
     /// New text only marks the label: it is measured in the constraint pass
     /// before the next layout (`updateConstraints`), once however many times
     /// the text changes before then, so setting text does no typesetting.

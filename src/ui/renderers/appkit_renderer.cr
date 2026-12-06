@@ -648,8 +648,10 @@
           case child
           when UI::Label
             row_line_label?(child)
-          when UI::Button, UI::Toggle, UI::Stepper, UI::Spacer
+          when UI::Button, UI::Toggle, UI::Spacer
             true
+          when UI::Stepper
+            row_line_stepper?(child)
           else
             fixed_size?(child)
           end
@@ -681,14 +683,30 @@
       # when it carries a digit roll, is an NSTextField placed at its own
       # one-line size, which the roll draws over.
       private def row_line_label?(label : UI::Label) : Bool
-        padding = label.padding
-        !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
+        !label.hidden && without_box_or_size_limits?(label)
+      end
+
+      # Whether a row line can hold *stepper*: the AppKit stepper
+      # (`APSKAppKitStepperView`), which reports its own size, as
+      # `APSKAppKitStepperFactory.supports` in AppKitStepper.swift decides.
+      # Any other stepper is a SwiftUI facade whose value text changes width
+      # inside its hosting view, so its row stays an NSStackView.
+      private def row_line_stepper?(stepper : UI::Stepper) : Bool
+        without_box_or_size_limits?(stepper)
+      end
+
+      # Whether *view* sets no box of its own (background, corners, padding,
+      # border, shadow) and no size limits: what the AppKit label and stepper
+      # draw (`APSKAppKitLabel.supports`, `APSKAppKitStepperFactory.supports`).
+      private def without_box_or_size_limits?(view : UI::View) : Bool
+        padding = view.padding
+        view.background.nil? && view.corner_radius == 0.0 &&
           padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
-          label.border_width == 0.0 && label.border_color.nil? &&
-          label.shadow_radius == 0.0 && label.shadow_color.nil? &&
-          label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
-          label.minimum_width.nil? && label.minimum_height.nil? &&
-          label.maximum_width.nil? && label.maximum_height.nil?
+          view.border_width == 0.0 && view.border_color.nil? &&
+          view.shadow_radius == 0.0 && view.shadow_color.nil? &&
+          view.shadow_offset_x == 0.0 && view.shadow_offset_y == 0.0 &&
+          view.minimum_width.nil? && view.minimum_height.nil? &&
+          view.maximum_width.nil? && view.maximum_height.nil?
       end
 
       # Whether *label* carries a digit roll (`UI::Effects::DigitRoll`). The

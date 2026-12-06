@@ -3,14 +3,17 @@
 ## Unreleased
 
 - **List rows holding a stepper or a rolling-digit label are laid out by
-  frame.** In a list that mounts only its visible rows, a row with a
-  `UI::Stepper`, or with a label carrying `UI::Effects::DigitRoll`, now mounts
-  as a row line (AppKitRowLine.swift) instead of an `NSStackView`, as rows of
-  labels, buttons and toggles do, so a patch no longer pays stack layout. The
-  stepper sits at its own size; the rolled label stays an `NSTextField` (the
-  roll draws over it) at its one-line size, and the row places it again when
-  its text gets wider or narrower, so rolled digits are never clipped. Reused
-  rows still show their values at once.
+  frame.** In a list that mounts only its visible rows, a row with a plain
+  AppKit `UI::Stepper` (no box or size limits of its own), or with a label
+  carrying `UI::Effects::DigitRoll`, now mounts as a row line
+  (AppKitRowLine.swift) instead of an `NSStackView`, as rows of labels,
+  buttons and toggles do, so a patch no longer pays stack layout. The stepper
+  sits at its own size. The rolled label stays an `NSTextField` (the roll
+  draws over it) and shares the row's free width with the other labels as a
+  drawn label does: in a narrow row it wraps in its share (a one-line label
+  truncates), so the controls after it stay in the row. Its slot only grows
+  while the row is mounted: a text that still fits moves nothing, and a wider
+  one places the row again. Reused rows still show their values at once.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
