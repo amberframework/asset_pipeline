@@ -176,7 +176,7 @@ final class APSKWrappingLabelField: NSTextField {
     /// false, with the label untouched, otherwise; the caller then sets the
     /// text the ordinary way.
     func takeTextKeepingSize(_ text: String) -> Bool {
-        guard apskDigitRollOwnsText, !textNeedsMeasuring, !textChangedSinceLayout else { return false }
+        guard apskDigitRollOwnsText, !textNeedsMeasuring, !textChangedSinceLayout, currentEditor() == nil else { return false }
         let current = measuredOneLine()
         guard bounds.width >= current.width - 0.5 else { return false }
         // Digits swapped for digits in the roll's equal-width digits (one
@@ -191,19 +191,19 @@ final class APSKWrappingLabelField: NSTextField {
             let size = measuringCell.cellSize(forBounds: unbounded)
             guard abs(size.width - current.width) < 0.25, abs(size.height - current.height) < 0.25 else { return false }
         }
-        // The text goes into the cell while the cell is detached from this
-        // label: the cell then asks the label for no constraint pass, layout
-        // or redraw, and nothing moves (the roll draws the text). The label
-        // overrides none of AppKit's needsDisplay, needsLayout or
-        // needsUpdateConstraints to drop those requests instead: a view
-        // class that overrides needsDisplay makes AppKit walk every window's
-        // whole view tree on each display pass.
+        // The text goes straight into the cell, and the cell's requests to
+        // update this label (`updateCell(_:)`, `updateCellInside(_:)`) are
+        // dropped while it does: no constraint pass, layout or redraw, and
+        // nothing moves (the roll draws the text). The label overrides none
+        // of AppKit's needsDisplay, needsLayout or needsUpdateConstraints to
+        // drop those requests instead: a view class that overrides
+        // needsDisplay makes AppKit's display pass walk the whole view tree
+        // it is in (`_recursiveGainedDescendantThatOverridesNeedsDisplay`).
+        // The cell stays attached: detaching it rebuilds the field's visual
+        // provider and lays the label out again.
         takesTextInPlace = true
         if let cell {
-            let controlView = cell.controlView
-            cell.controlView = nil
             cell.stringValue = text
-            cell.controlView = controlView
         } else {
             stringValue = text
         }
@@ -240,6 +240,18 @@ final class APSKWrappingLabelField: NSTextField {
         // A row line places its children by frame and hears of no
         // constraint change (AppKitRowLine.swift).
         (superview as? APSKRowLineView)?.childIntrinsicSizeChanged(self)
+    }
+
+    /// The cell asks the label to show its new value: dropped while text
+    /// that keeps the label's size goes in (`takeTextKeepingSize`).
+    override func updateCell(_ cell: NSCell) {
+        if takesTextInPlace { return }
+        super.updateCell(cell)
+    }
+
+    override func updateCellInside(_ cell: NSCell) {
+        if takesTextInPlace { return }
+        super.updateCellInside(cell)
     }
 
     override func updateConstraints() {

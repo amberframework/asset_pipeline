@@ -1,9 +1,11 @@
 // DisplayTickleOverrideTests — no view class in SwiftKit overrides AppKit's
 // display-request methods. When any view class overrides `needsDisplay` or
-// `setNeedsDisplay:`, AppKit's display pass walks every window's whole view
-// tree (`-[NSView _recursiveTickleNeedsDisplay]`) on each commit: on PR #63
+// `setNeedsDisplay:`, AppKit's display pass walks the whole view tree that
+// holds one (`_recursiveGainedDescendantThatOverridesNeedsDisplay`, then
+// `-[NSView _recursiveTickleNeedsDisplay]`) on each commit: on PR #63
 // that cost every press about 0.6 to 0.9 ms (tap-latency lane, m4-mini-02).
-// Windowless: it reads the Objective-C runtime only.
+// Windowless: it reads the Objective-C runtime and SwiftKit's sources (a
+// generic view class is not listed in the runtime until it is used).
 
 import XCTest
 import ObjectiveC
@@ -13,9 +15,11 @@ import AppKit
 
 final class DisplayTickleOverrideTests: XCTestCase {
     /// The selectors AppKit's display pass treats as overridden display
-    /// requests.
+    /// requests, and the layout and constraint requests beside them, which
+    /// SwiftKit also leaves to AppKit.
     private static let displayRequestSelectors = [
         "needsDisplay", "setNeedsDisplay:", "setNeedsDisplayInRect:",
+        "needsLayout", "setNeedsLayout:", "needsUpdateConstraints", "setNeedsUpdateConstraints:",
     ].map { NSSelectorFromString($0) }
 
     func testNoSwiftKitViewOverridesTheDisplayRequests() throws {
@@ -41,6 +45,27 @@ final class DisplayTickleOverrideTests: XCTestCase {
         }
         XCTAssertGreaterThan(views, 10, "the scan sees SwiftKit's view classes")
         XCTAssertEqual(offenders, [], "a display-request override makes AppKit tickle every view on each display pass")
+    }
+
+    /// The runtime lists no generic class, so SwiftKit has none that is a
+    /// view: the scan above then sees every view class.
+    func testSwiftKitHasNoGenericViewClass() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources")
+        let generic = try NSRegularExpression(pattern: #"class\s+\w+\s*<[^>]*>\s*:\s*NS\w*View\b"#)
+        var files = 0
+        var offenders: [String] = []
+        let walker = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        for case let url as URL in walker where url.pathExtension == "swift" {
+            files += 1
+            let text = try String(contentsOf: url, encoding: .utf8)
+            if generic.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil {
+                offenders.append(url.lastPathComponent)
+            }
+        }
+        XCTAssertGreaterThan(files, 10, "the scan reads SwiftKit's sources")
+        XCTAssertEqual(offenders, [])
     }
 }
 #endif

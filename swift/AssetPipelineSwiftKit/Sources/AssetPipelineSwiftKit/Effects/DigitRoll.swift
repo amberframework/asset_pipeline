@@ -803,6 +803,13 @@ public final class APSKDigitRollEffect: APSKEffect {
         queuedHint = newText != rollLayer.text ? (pendingHint ?? queuedHint) : nil
         pendingHint = nil
         hostLayer = layer
+        if Self.rollsStartedThisTurn && !isQueued {
+            // The turn's rolls already started (a change from AppKit's
+            // layout or a commit handler, inside Core Animation's commit):
+            // start this one now, in the same commit.
+            startQueuedRoll()
+            return
+        }
         guard !isQueued else { return }
         isQueued = true
         Self.queuedEffects.append(self)
@@ -828,11 +835,22 @@ public final class APSKDigitRollEffect: APSKEffect {
     /// a new appearance) is applied at once (see `hostDidChange`).
     static let startOrder: CFIndex = 1_999_500
 
+    /// Set once the turn's queued rolls started, until the run loop wakes
+    /// again: a host change in between (inside Core Animation's commit)
+    /// starts its roll at once rather than wait for the next wake.
+    private static var rollsStartedThisTurn = false
+
     private static func observeCommits() {
         guard commitObserver == nil else { return }
         let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
-        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, startOrder) { _, _ in
+            | CFRunLoopActivity.afterWaiting.rawValue
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, startOrder) { _, activity in
+            if activity == .afterWaiting {
+                APSKDigitRollEffect.rollsStartedThisTurn = false
+                return
+            }
             APSKDigitRollEffect.startPendingRolls()
+            APSKDigitRollEffect.rollsStartedThisTurn = true
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         commitObserver = observer
