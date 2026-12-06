@@ -264,28 +264,187 @@ public final class APSKOverlayStackView: NSView {
 }
 
 /// The image view a `UI::AsyncImage` mounts as on macOS. A new image of the
-/// same size touches only the view's contents. `NSImageView` invalidates its
-/// intrinsic size on every new image, which sends the window through a
-/// constraint pass, and it marks itself as needing layout three times
+/// same size touches only the view's contents.
+///
+/// An image it can show as it is (centered, scaled to fit, stretched or
+/// unscaled, not a template, no tint, no frame) goes straight to the view's
+/// layer as its contents, as `NSImageView` would show it: the decoded
+/// `CGImage` at the image's own scale, placed by the layer's contents
+/// gravity, the `CGImage` taken once per image. Through `NSImageView`, a new
+/// image goes through the cell (`NSImageViewSetObjectValue`) and every view's
+/// private image view looks up the image's best representation again in the
+/// display pass (`-[_NSSimpleImageView updateLayer]` ->
+/// `-[NSImage CGImageForProposedRect:context:hints:]`, which validates its
+/// hints by building strings). Row 28 of the tap-latency probe swaps the
+/// image of 40 rows on each tap and paid both per row (Round 21 B profile:
+/// 33 extra main-thread samples over 30 taps against rerender_120). Any
+/// other image goes through `NSImageView`.
+///
+/// On that path, `NSImageView` invalidates its intrinsic size on every new
+/// image, which sends the window through a constraint pass, and it marks
+/// itself as needing layout three times
 /// (`-[NSImageView _setImageViewHierarchyNeedsLayout:]`, from `updateCell:`
 /// and `NSImageViewSetObjectValue`), which sends the window through a layout
 /// pass and makes the visible-rows list measure and place the row again
 /// (`ap_view_tree_asks_for_layout` in objc_bridge_visible_rows.m), although
-/// nothing moved (row 28 swaps the image of 40 rows on each tap). The image
-/// view inside it takes the new image as it is set, so a same-size image
-/// needs neither pass: both are kept for an image whose size changes.
+/// nothing moved. The image view inside it takes the new image as it is set,
+/// so a same-size image needs neither pass: both are kept for an image whose
+/// size changes, on either path.
 @objc(APSKAsyncImageView)
 public final class APSKAsyncImageView: NSImageView {
     /// True while a new image of the old image's size is being set.
     private var keepsItsLayout = false
+    /// The image shown as the layer's contents, when it is shown that way.
+    private var layerImage: NSImage?
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
 
     public override var image: NSImage? {
-        get { super.image }
+        get { layerImage ?? super.image }
         set {
-            keepsItsLayout = newValue?.size == super.image?.size
+            let oldSize = image?.size
+            keepsItsLayout = newValue?.size == oldSize
             defer { keepsItsLayout = false }
-            super.image = newValue
+            if let newValue, showsAsLayerContents(newValue) {
+                if super.image != nil { super.image = nil }
+                layerImage = newValue
+                applyLayerContents()
+                if !keepsItsLayout {
+                    invalidateIntrinsicContentSize()
+                    needsLayout = true
+                }
+            } else {
+                if layerImage != nil {
+                    layerImage = nil
+                    applyLayerContents()
+                }
+                super.image = newValue
+            }
         }
+    }
+
+    /// Whether *image* can be shown as the layer's contents with the look
+    /// `NSImageView` gives it.
+    private func showsAsLayerContents(_ image: NSImage) -> Bool {
+        guard imageAlignment == .alignCenter, imageFrameStyle == .none, !image.isTemplate,
+              contentTintColor == nil, image.representations.count == 1 else { return false }
+        switch imageScaling {
+        case .scaleProportionallyUpOrDown, .scaleAxesIndependently, .scaleNone: return true
+        default: return false
+        }
+    }
+
+    /// Sets the image again after a setting that decides how it is shown.
+    private func showImageAgain() {
+        let shown = image
+        layerImage = nil
+        applyLayerContents()
+        super.image = nil
+        image = shown
+    }
+
+    public override var imageScaling: NSImageScaling {
+        didSet { if image != nil { showImageAgain() } }
+    }
+
+    public override var imageAlignment: NSImageAlignment {
+        didSet { if image != nil { showImageAgain() } }
+    }
+
+    public override var imageFrameStyle: NSImageView.FrameStyle {
+        didSet { if image != nil { showImageAgain() } }
+    }
+
+    public override var contentTintColor: NSColor? {
+        didSet { if image != nil { showImageAgain() } }
+    }
+
+    public override var intrinsicContentSize: NSSize {
+        guard let layerImage else { return super.intrinsicContentSize }
+        return layerImage.size
+    }
+
+    public override var wantsUpdateLayer: Bool { true }
+
+    public override func updateLayer() {
+        guard layerImage != nil else { return super.updateLayer() }
+        applyLayerContents()
+    }
+
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        applyLayerContents()
+    }
+
+    /// Hands the layer image to the layer (or clears it): its `CGImage` at
+    /// the image's own scale, placed by the gravity that matches
+    /// `imageScaling`. The 40 rows of row 28 show one image: its `CGImage`
+    /// is taken once (`contents(of:)`).
+    private func applyLayerContents() {
+        guard let layer else { return }
+        guard let layerImage, let (contents, scale) = Self.contents(of: layerImage) else {
+            if layer.contents != nil { layer.contents = nil }
+            return
+        }
+        layer.contents = contents
+        if layer.contentsScale != scale { layer.contentsScale = scale }
+        let gravity = Self.gravity(for: imageScaling)
+        if layer.contentsGravity != gravity { layer.contentsGravity = gravity }
+    }
+
+    /// The image whose `CGImage` was taken last, and that image and scale.
+    private static weak var lastImage: NSImage?
+    private static var lastContents: (CGImage, CGFloat)?
+
+    /// The `CGImage` of an image with one representation and its scale
+    /// (pixels per point), or nil when it has none.
+    static func contents(of image: NSImage) -> (CGImage, CGFloat)? {
+        if let lastImage, lastImage === image { return lastContents }
+        guard image.size.width > 0,
+              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let contents = (cgImage, CGFloat(cgImage.width) / image.size.width)
+        lastImage = image
+        lastContents = contents
+        return contents
+    }
+
+    static func gravity(for scaling: NSImageScaling) -> CALayerContentsGravity {
+        switch scaling {
+        case .scaleAxesIndependently: return .resize
+        case .scaleNone: return .center
+        default: return .resizeAspect
+        }
+    }
+
+    /// Draws the layer image when the view is drawn rather than displayed
+    /// through its layer (`cacheDisplay(in:to:)`, printing).
+    public override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let layerImage else { return }
+        let size = layerImage.size
+        var rect = bounds
+        switch imageScaling {
+        case .scaleAxesIndependently:
+            break
+        case .scaleNone:
+            rect = NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+                          width: size.width, height: size.height)
+        default:
+            guard size.width > 0, size.height > 0 else { return }
+            let factor = min(bounds.width / size.width, bounds.height / size.height)
+            let fitted = NSSize(width: size.width * factor, height: size.height * factor)
+            rect = NSRect(x: bounds.midX - fitted.width / 2, y: bounds.midY - fitted.height / 2,
+                          width: fitted.width, height: fitted.height)
+        }
+        layerImage.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     public override func invalidateIntrinsicContentSize() {

@@ -506,6 +506,61 @@ final class LayoutUtilitiesTests: XCTestCase {
         window.layoutIfNeeded()
         XCTAssertEqual(imageView.frame.size, NSSize(width: 32, height: 18))
     }
+
+    /// A decoded image (row 28's kind) is shown as the view's layer contents:
+    /// no `NSImageView` subview, the image's `CGImage` at its own scale,
+    /// placed as `imageScaling` places it. A same-size swap changes only the
+    /// contents (no layout, no constraint pass); an alignment the layer
+    /// cannot match goes through `NSImageView` again.
+    func testAsyncImageViewShowsADecodedImageAsItsLayerContents() throws {
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 200, height: 100),
+                              styleMask: [.borderless], backing: .buffered, defer: true)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        window.contentView = container
+        let imageView = APSKAsyncImageView(frame: NSRect(x: 0, y: 0, width: 32, height: 18))
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(imageView)
+        NSLayoutConstraint.activate([
+            imageView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            imageView.topAnchor.constraint(equalTo: container.topAnchor),
+        ])
+        let first = try XCTUnwrap(APSKAsyncImageLoader.decodedImage(from: Self.png(width: 64, height: 36)))
+        let second = try XCTUnwrap(APSKAsyncImageLoader.decodedImage(from: Self.png(width: 64, height: 36)))
+        imageView.image = first
+        window.layoutIfNeeded()
+        imageView.layer?.displayIfNeeded()
+        let layer = try XCTUnwrap(imageView.layer)
+        XCTAssertTrue(imageView.subviews.isEmpty, "the image went through NSImageView's own image view")
+        XCTAssertTrue(layer.contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID } ?? false, "the layer shows no CGImage")
+        XCTAssertEqual(layer.contentsGravity, .resizeAspect)
+        XCTAssertEqual(layer.contentsScale, 1, "a 72 dpi image is shown at its own scale")
+        XCTAssertEqual(imageView.intrinsicContentSize, NSSize(width: 64, height: 36))
+        XCTAssertFalse(imageView.needsUpdateConstraints, "the first pass left constraints to update")
+
+        let firstContents = layer.contents as CFTypeRef?
+        imageView.image = second
+        XCTAssertTrue(imageView.image === second)
+        XCTAssertFalse(imageView.needsLayout, "a same-size image asked for layout")
+        XCTAssertFalse(imageView.needsUpdateConstraints, "a same-size image asked for a constraint pass")
+        XCTAssertNotNil(layer.contents)
+        XCTAssertFalse((layer.contents as CFTypeRef?) === firstContents, "the layer still shows the old image")
+
+        imageView.imageScaling = .scaleAxesIndependently
+        XCTAssertEqual(layer.contentsGravity, .resize)
+        imageView.imageAlignment = .alignTop
+        XCTAssertNil(layer.contents, "a top-aligned image stayed in the layer, which centers it")
+        XCTAssertTrue(imageView.image === second)
+        XCTAssertTrue(imageView.cell?.objectValue as? NSImage === second, "a top-aligned image did not reach NSImageView")
+    }
+
+    /// An opaque PNG of *width* x *height* pixels at 72 dpi.
+    static func png(width: Int, height: Int) -> Data {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                                   samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
+                                   bytesPerRow: 0, bitsPerPixel: 0)!
+        return rep.representation(using: .png, properties: [:])!
+    }
     #endif
 
     /// Results that land before the main queue gets to them are set in one
