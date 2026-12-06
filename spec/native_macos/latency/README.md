@@ -528,12 +528,12 @@ lane gives such a gate one re-run of its row before it fails:
 - The poster reads the lane log's `pardoned:`, `gate crossed:` and
   `re-run of` lines. A line that names no row in the `ROW / GATE` form
   could belong to any row, so the run tracks nothing; so does a line about
-  a row the lane ran but the poster does not keep (past its 200-row limit),
-  since that row's pardon never reaches the history. A well-formed line
-  about a row the run did not run (one not in `rows run:`) judges no row of
-  this run: it is logged and skipped, and a `gate crossed:` line on such a
-  row keeps the lane's FAIL from turning green. The lane's own tests keep fixture output of these
-  shapes out of the log (`tap_latency_analysis_test.rb` captures what the
+  a row the lane ran but the poster does not keep (past its 200-row limit,
+  or not a row name), since that row's pardon never reaches the history. A
+  well-formed line about a row the run did not run (one not in `rows run:`)
+  judges no row of this run: it is logged and skipped, and a `gate crossed:`
+  line on such a row keeps the lane's FAIL from turning green. The lane's
+  own tests keep fixture output of these shapes out of the log (`tap_latency_analysis_test.rb` captures what the
   re-run step prints).
 
 ## Effect rows

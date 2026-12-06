@@ -1674,7 +1674,7 @@ class CheckTapLatencyForOpenBranches
         log("#{sha}: lane lines name rows this run did not run (#{list_of_unknown_rows.join(", ")}); they are ignored, as they judge no row of this run")
       end
       if pull_number && unreadable_lane_line?(output, list_of_dropped_rows)
-        log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE, or a row the lane ran past the poster's row limit; no row is tracked for this run")
+        log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE, or a row the lane ran that the poster does not keep (past its row limit, or not a row name); no row is tracked for this run")
       elsif pull_number
         # Only a row that would fail the commit today is judged.
         list_of_failing_rows = (list_of_rows_over_limit.map(&:first) + list_of_lane_crossed_rows) & list_of_open_rows
