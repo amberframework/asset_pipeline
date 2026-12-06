@@ -658,18 +658,22 @@ under `build/latency-macos/runs/<stamp>/`.
   `cluster-pool run --whole-mac --priority merge-gate` on the mini: the lane
   starts once every pool job there has ended, and no pool job starts there
   until it ends. As a merge gate it goes ahead of normal jobs waiting there
-  (a normal job waiting past cluster-pool's starvation limit, 90 minutes by
-  default, keeps its place); a running job is never stopped for it. It is a status check, not an
+  (a normal job waiting past cluster-pool's starvation limit, which each
+  Mac sets in `~/.config/cluster-pool/settings.json`, keeps its place); a running job is never stopped for it. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
 - **The lane host.** m4-mini-02 runs the lanes. It hosts no GitHub Actions
   runners, so a lane there pauses no CI job; on m4-mini-01, which runs the
   ci account's seven runners, lanes paused Drafting Room's specs past their
   time limit (2026-12-06). m4-mini-01's poster leaves every commit
-  m4-mini-02 can measure, and takes only one that re-records
-  `baseline.json` and not `baseline.m4-mini-02.json`. The first line of
-  `~/build/tap-latency-ci/lane_host` names another lane host; `any` lets
-  whichever host is free take each commit, as before.
+  m4-mini-02 can measure. It takes only a commit that re-records
+  `baseline.json` and not `baseline.m4-mini-02.json`, one whose Makefile
+  reads only `baseline.json`, or one with no m4-mini-02 baseline at the
+  commit or on main. The first line of `~/build/tap-latency-ci/lane_host`
+  names another lane host (both hosts' files must agree); `any` lets
+  whichever host is free take each commit, as before. **While m4-mini-02
+  is down**, write `any` there on m4-mini-01: commits m4-mini-02 would
+  measure otherwise wait with no status. Remove it when m4-mini-02 is back.
 - **Two hosts, one status.** A host takes a commit only when it has no fresh status: right before the lane it checks the commit
   again, posts a pending `claimed; starting the lane`, waits 20 s, and runs
   the lane only if its claim is the earliest fresh claim since the commit's

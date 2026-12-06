@@ -63,11 +63,14 @@
 #
 # The lane host (m4-mini-02, or the first line of WORK/lane_host) takes the
 # lanes: another host leaves it every commit it can measure, and takes only
-# the commits it alone can (one that re-records baseline.json and not the
-# lane host's file). m4-mini-02 hosts no GitHub Actions runners, so its lanes
+# the commits the lane host cannot (one that re-records baseline.json and
+# not the lane host's file, one whose Makefile reads only baseline.json, or
+# one with no lane-host baseline at the commit or on main). m4-mini-02 hosts no GitHub Actions runners, so its lanes
 # pause no CI job; on m4-mini-01 a lane paused Drafting Room's specs past
 # their time limit (2026-12-06). "any" in WORK/lane_host lets every host
-# take lanes again, whichever is free first.
+# take lanes again, whichever is free first: write it on m4-mini-01 while
+# m4-mini-02 is down, since commits it would measure otherwise wait with no
+# status. Both hosts' files must name the same lane host.
 # Pardon history, investigations, logs and runs stay in each host's own
 # WORK, so each host counts a row's pardons in its own last ten runs.
 #
@@ -503,7 +506,6 @@ class CheckTapLatencyForOpenBranches
       options.on("--backfill-investigation ROW") { |row| @backfill_row = row }
     end.parse!(argv)
     @host_label ||= read_host_label
-    @lane_host = read_lane_host
     raise ArgumentError, "host label #{@host_label.inspect} must match #{HOST_LABEL_PATTERN.inspect}" unless @host_label.match?(HOST_LABEL_PATTERN)
     @token_file = File.join(@work_dir, "secrets", "github_token")
     @context = CONTEXT
@@ -520,6 +522,8 @@ class CheckTapLatencyForOpenBranches
                                                                                list_of_unpausable_runners: read_unpausable_runners)
     @quiet_mutex = Mutex.new
     @count_of_lane_runs = 0
+    # Read once the log folder is known, so a bad lane_host line is logged.
+    @lane_host = read_lane_host
   end
 
   def perform
@@ -562,9 +566,13 @@ class CheckTapLatencyForOpenBranches
   # unreadable file means DEFAULT_LANE_HOST.
   def read_lane_host
     path = File.join(@work_dir, "lane_host")
-    label = File.file?(path) ? File.read(path).lines.first.to_s.strip : ""
-    label.match?(HOST_LABEL_PATTERN) ? label : DEFAULT_LANE_HOST
-  rescue StandardError
+    return DEFAULT_LANE_HOST unless File.file?(path)
+    label = File.read(path).lines.first.to_s.strip
+    return label if label.match?(HOST_LABEL_PATTERN)
+    log("lane_host #{label.inspect} is not a host label or any; the lane host is #{DEFAULT_LANE_HOST}") rescue nil
+    DEFAULT_LANE_HOST
+  rescue StandardError => error
+    log("lane_host unreadable (#{error.class}: #{error.message}); the lane host is #{DEFAULT_LANE_HOST}") rescue nil
     DEFAULT_LANE_HOST
   end
 
@@ -1332,7 +1340,8 @@ class CheckTapLatencyForOpenBranches
     end
     @baseline_override, baseline_source = resolve_baseline(list_of_paths)
     unless baseline_source
-      log("#{sha}: left to #{@left_to} (this host's #{host_baseline_path} does not apply, or #{@left_to} is the lane host)")
+      reason = @left_to == @lane_host ? "the lane host, which can measure it" : "this host has no #{host_baseline_path} that applies"
+      log("#{sha}: left to #{@left_to} (#{reason})")
       return
     end
     # A listed job may have started during the checkout.

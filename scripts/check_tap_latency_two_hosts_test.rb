@@ -184,6 +184,24 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
     assert_equal "m4-mini-01", host_poster.instance_variable_get(:@left_to)
   end
 
+  # Under the default lane host, exactly one of the two hosts measures each commit.
+  def test_exactly_one_host_measures_each_commit_by_default
+    baseline_json = "spec/native_macos/latency/baseline.json"
+    mini_02_json = "spec/native_macos/latency/baseline.m4-mini-02.json"
+    new_makefile = "\t--baseline $(LATENCY_BASELINE)\n"
+    [new_makefile, "test-latency-macos:\n"].product([true, false], [true, false], [[], ["src/ui/view.cr"], [baseline_json], [baseline_json, mini_02_json], nil]) do |makefile, own_file, on_main, paths|
+      files = { "Makefile" => makefile }
+      files[mini_02_json] = "{}" if own_file
+      FileUtils.rm_rf(File.join(@work, "checkout"))
+      checkout = checkout_with(files)
+      main = on_main ? ["d" * 40, "{}"] : [("c" * 40), nil]
+      taken = [poster, poster("--host", "m4-mini-02")].count do |host_poster|
+        resolve(host_poster, checkout, paths, main: main, lane_host_on_main: on_main)
+      end
+      assert_equal 1, taken, "makefile=#{makefile.inspect} own_file=#{own_file} on_main=#{on_main} paths=#{paths.inspect}"
+    end
+  end
+
   def test_another_host_uses_its_own_file_at_the_commit
     checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
     path, source = resolve(poster("--host", "m4-mini-02"), checkout, [])
