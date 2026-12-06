@@ -561,6 +561,53 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(seen.moving, 2, "the 1 leaves and the 3 arrives, before the commit")
     }
 
+    /// A change made after the run loop's pass returned (where AppKit
+    /// handles a tap) waits for the next pass's start, as every change in
+    /// the tap's patch does: the in-commit window closed with the commit.
+    func testAChangeAfterARunLoopPassWaitsForTheNextStart() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "41", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("42")
+        CFRunLoopRunInMode(.defaultMode, 0.01, true)
+        XCTAssertFalse(APSKDigitRollEffect.rollsStartedThisTurn, "the commit's end closed the window")
+        state.apskSetText("43")
+        XCTAssertTrue(APSKDigitRollEffect.hasPendingRolls, "a change between passes waits")
+        XCTAssertEqual(roll.text, "42")
+        state.apskSetText("44")
+        APSKDigitRollEffect.startPendingRolls()
+        XCTAssertEqual(roll.text, "44", "one roll to the last text")
+    }
+
+    /// A change made inside Core Animation's commit, after the turn's rolls
+    /// started (AppKit's layout, a commit handler), rolls at once instead of
+    /// waiting for the next pass.
+    func testAChangeInsideTheCommitRollsAtOnce() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "41", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("42")
+        var seen: (queued: Bool, text: String)?
+        let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+        let changer = CFRunLoopObserverCreateWithHandler(nil, activities, false, APSKDigitRollEffect.startOrder + 300) { _, _ in
+            state.apskSetText("43")
+            seen = (APSKDigitRollEffect.hasPendingRolls, roll.text)
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), changer, .commonModes)
+        CFRunLoopRunInMode(.defaultMode, 0.01, true)
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), changer, .commonModes)
+        let inCommit = try XCTUnwrap(seen, "the pass reached the observer")
+        XCTAssertFalse(inCommit.queued, "a change inside the commit does not wait")
+        XCTAssertEqual(inCommit.text, "43", "it rolled at once")
+        XCTAssertFalse(APSKDigitRollEffect.rollsStartedThisTurn, "the window closed after the commit")
+    }
+
     /// A list reusing a row view shows the new row's text at once and drops
     /// a roll that was waiting from earlier in the turn, with the arrow that
     /// steered it: a plain change after the jump rolls the way its own

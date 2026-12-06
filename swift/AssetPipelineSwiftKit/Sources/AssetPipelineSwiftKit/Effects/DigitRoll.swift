@@ -835,25 +835,34 @@ public final class APSKDigitRollEffect: APSKEffect {
     /// a new appearance) is applied at once (see `hostDidChange`).
     static let startOrder: CFIndex = 1_999_500
 
-    /// Set once the turn's queued rolls started, until the run loop wakes
-    /// again: a host change in between (inside Core Animation's commit)
-    /// starts its roll at once rather than wait for the next wake.
-    private static var rollsStartedThisTurn = false
+    /// Just after Core Animation's commit, on the same run-loop activities:
+    /// a second observer ends `rollsStartedThisTurn` there.
+    static let commitEndOrder: CFIndex = 2_000_500
+
+    /// Set from the turn's roll start (`startOrder`) until Core Animation's
+    /// commit ends (`commitEndOrder`), in the same run-loop pass: a host
+    /// change in between (AppKit's layout or a commit handler, inside the
+    /// commit) starts its roll at once rather than wait for the next pass.
+    /// An event handler runs outside that window, so a tap's changes always
+    /// wait for the turn's one start.
+    static private(set) var rollsStartedThisTurn = false
+
+    private static var commitEndObserver: CFRunLoopObserver?
 
     private static func observeCommits() {
         guard commitObserver == nil else { return }
         let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
-            | CFRunLoopActivity.afterWaiting.rawValue
-        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, startOrder) { _, activity in
-            if activity == .afterWaiting {
-                APSKDigitRollEffect.rollsStartedThisTurn = false
-                return
-            }
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, startOrder) { _, _ in
             APSKDigitRollEffect.startPendingRolls()
             APSKDigitRollEffect.rollsStartedThisTurn = true
         }
+        let commitEnd = CFRunLoopObserverCreateWithHandler(nil, activities, true, commitEndOrder) { _, _ in
+            APSKDigitRollEffect.rollsStartedThisTurn = false
+        }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        CFRunLoopAddObserver(CFRunLoopGetMain(), commitEnd, .commonModes)
         commitObserver = observer
+        commitEndObserver = commitEnd
     }
 
     /// Whether any host change waits for `startPendingRolls`.
