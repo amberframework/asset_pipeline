@@ -407,9 +407,18 @@ final class ShapeTransformationRenderedLookTests: XCTestCase {
         effect.apply(state: .busy)
         view.layoutSubtreeIfNeeded()
         let busy = renderedPixels(layer)
-        // The mask is drawn by render(in:): only the centered circle is left.
-        XCTAssertEqual(luma(busy, x: 1, y: busy.height / 2), 255, accuracy: 1, "outside the circle shows the background")
-        XCTAssertLessThan(luma(busy, x: busy.width / 2, y: 2), 250, "the circle's top is drawn")
+        // The mask is drawn by render(in:): only the circle centered on the
+        // bezel is left. A button that runs actions keeps room for its error
+        // line below the bezel (#100), so the view is taller than the bezel:
+        // probe rows of the bezel, not of the whole view. The bitmap's first
+        // row is the view's bottom, so the bezel's view row y is bitmap row
+        // height - 1 - y.
+        let bezel = view.effectSurfaceFrame
+        XCTAssertGreaterThan(busy.height, Int(bezel.height), "the view keeps room for the error line below the bezel")
+        let bezelMiddleRow = busy.height - 1 - Int(bezel.midY)
+        let nearBezelEdgeRow = busy.height - Int(bezel.maxY) + 2
+        XCTAssertEqual(luma(busy, x: 1, y: bezelMiddleRow), 255, accuracy: 1, "outside the circle shows the background")
+        XCTAssertLessThan(luma(busy, x: busy.width / 2, y: nearBezelEdgeRow), 250, "the circle's edge is drawn")
         let restCovered = coverage(rest), busyCovered = coverage(busy)
         XCTAssertLessThan(Double(busyCovered), Double(restCovered) * 0.6, "busy covers \(busyCovered) of \(restCovered) rest pixels")
         effect.detach()
