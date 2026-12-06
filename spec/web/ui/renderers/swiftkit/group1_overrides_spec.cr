@@ -247,6 +247,15 @@ describe UI::Native::Populator, "Group 2 default-detection" do
       FakeLibObjCBridge.assert_sent(:setToggleStyle, times: 1,
         args: [target, "checkbox"])
     end
+
+    it "emits the system style, which mounts AppKit's own NSSwitch on macOS" do
+      view = UI::Toggle.new("Wi-Fi")
+      view.style = UI::ToggleStyle::System
+      target = FakeLibObjCBridge.next_sentinel_pointer
+      UI::Native::Populator.populate_toggle(target, view, RecordingSender.new)
+      FakeLibObjCBridge.assert_sent(:setToggleStyle, times: 1,
+        args: [target, "system"])
+    end
   end
 
   describe "#populate_slider" do

@@ -121,6 +121,7 @@
 
       def initialize(@renderer : NativeRenderer, @view : View)
         @native_view = @renderer.render(@view)
+        hand_row_mounters_the_patcher
       end
 
       # Patches the mounted native views to show *new_view*, and keeps it as
@@ -153,8 +154,25 @@
           # The window keeps its own reference until the new root replaces it.
           retire(previous_root)
         end
+        hand_row_mounters_the_patcher if summary.mounted_view_count > 0
         release_retired_views_later
         summary
+      end
+
+      # Patches *native*, which shows *previous*, to show *view* (a row a
+      # row mounter reuses for another row); returns the view that shows it.
+      def patch_row(previous : View, native : NativeView, view : View) : NativeView
+        patched = patch_or_mount(previous, native, view, PatchSummary.new)
+        retire(native) unless patched.same?(native)
+        release_retired_views_later
+        patched
+      end
+
+      # Lets every row mounter of the screen reuse the views of rows it took
+      # out (newly mounted stacks have none yet).
+      private def hand_row_mounters_the_patcher : Nil
+        patcher = ->patch_row(View, NativeView, View)
+        @native_view.each_row_mounter { |mounter| mounter.row_patcher ||= patcher }
       end
 
       # Releases every native view of the screen.
@@ -186,7 +204,9 @@
       private def patch_or_mount(previous : View, native : NativeView, view : View, summary : PatchSummary) : NativeView
         return native if patch_in_place(previous, native, view, summary)
         summary.count_mounted_view
-        @renderer.render_subtree(view)
+        # Rendered the way the view it replaces was (a list row, a view in a
+        # row line).
+        @renderer.render_replacement(view, native)
       end
 
       # Whether *native* now shows *view* (it showed *previous*). False when
@@ -233,6 +253,9 @@
         return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
         # One native child per child view is what the stack patch relies on.
         return false unless native.children.size == previous.children.size
+        # A container that cannot hold the new children (a list row laid
+        # out by frame) is mounted again.
+        return false unless @renderer.holds_children?(native, view)
         if row_mounter = native.row_mounter
           return patch_visible_rows(previous.children, native, view.children, row_mounter, summary)
         end
@@ -272,7 +295,7 @@
             if list_of_added_on_screen[index]
               list_of_mounted[index] = true
               summary.count_mounted_view
-              @renderer.render_subtree(view)
+              @renderer.render_list_row(view)
             else
               row_mounter.placeholder_for_new_row
             end
@@ -290,7 +313,12 @@
         end
         previous_by_key.each_value { |previous_index| list_of_removed << container.children[previous_index] }
 
-        arrange_children(container, list_of_natives, list_of_removed, summary)
+        list_of_removed.each do |removed|
+          retire(removed)
+          summary.count_removed_view
+        end
+        row_mounter.arrange_rows(list_of_natives, list_of_mounted, list_of_removed)
+        container.replace_children(list_of_natives)
         row_mounter.update_rows(list_of_views, list_of_mounted)
         true
       end
@@ -330,10 +358,9 @@
           previous_native = list_of_natives[index]
           native = patch_or_mount(list_of_previous[index], previous_native, view, summary)
           next if native.same?(previous_native)
-          @renderer.remove_arranged_child(container, previous_native)
+          row_mounter.put_mounted_row(index, native)
           retire(previous_native)
           summary.count_removed_view
-          @renderer.insert_arranged_child(container, native, index)
           list_of_natives[index] = native
         end
         container.replace_children(list_of_natives)
@@ -368,7 +395,7 @@
             native
           else
             summary.count_mounted_view
-            @renderer.render_subtree(view)
+            @renderer.render_child_of(container, view)
           end
         end
         previous_by_key.each_value { |entry| list_of_removed << entry[1] }

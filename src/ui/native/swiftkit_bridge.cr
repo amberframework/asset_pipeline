@@ -389,6 +389,14 @@ end
                                     action_token : UInt64, accessibility_label : UInt8*, content_kind : Int32) : Void*
     # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
     fun apsk_view_is_appkit_leaf(view : Void*) : Int32
+    # A list row laid out by frame (AppKitRowLine.swift): a +1 row line;
+    # whether a view is one; a child put at an index of it; a label inside
+    # it (a drawn label, or what `apsk_make_appkit_label` builds).
+    fun apsk_make_row_line(spacing : Float64, vertical_alignment : Int32, top : Float64, leading : Float64, bottom : Float64, trailing : Float64) : Void*
+    fun apsk_view_is_row_line(view : Void*) : Int32
+    fun apsk_row_line_insert_child(row : Void*, child : Void*, index : LibC::Long) : Void
+    fun apsk_make_row_line_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
+
     # One copy of a marquee's *items* (separated by U+001F) as one view,
     # *gap* points between items, drawn over its whole bounds. A *copy_index*
     # past 0 is a repeat assistive technology skips. Returns a +1 NSView.

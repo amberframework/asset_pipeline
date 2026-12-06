@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
+  `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
+  its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
+  `NSSwitch` is SwiftUI-hosted and lays itself out again on every scroll step,
+  which stalled scrolling lists of toggles. The new `ToggleStyle::System` mounts
+  AppKit's `NSSwitch`; on the web and in the SwiftUI fallback it is `Switch`.
+- **A fixture line in the lane's own test no longer turns off "broken on
+  main" tracking for every pull request run.** `tap_latency_analysis_test.rb`
+  printed "re-run of r crossed taps_analyzed (99), which held in the first
+  run" into the lane log; the poster read `r` as a row the run did not run
+  and tracked no row for the run. The test now captures what the re-run step
+  prints, and the poster skips (and logs) a well-formed line about a row the
+  run did not run instead of tracking nothing. A line that names no row
+  still tracks nothing, and a crossed gate on any row still fails the lane.
 - **A button turning disabled or loading restyles only itself.** `.am-button`'s
   disabled and loading rules set `cursor`, which every element inside the
   button inherits, so each state change restyled the whole subtree (480
@@ -121,7 +135,7 @@
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
   `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
   `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
-  `ToggleStyle::Expressive` (row 47), while `NSSwitch` stays the default.
+  `ToggleStyle::Expressive` (row 47); the default switch is drawn (see above).
   Every press has its own press-in curve (`spring-interactive`, started in
   the mouse-down's frame) and release curve (`spring-snappy`, colors on
   `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,

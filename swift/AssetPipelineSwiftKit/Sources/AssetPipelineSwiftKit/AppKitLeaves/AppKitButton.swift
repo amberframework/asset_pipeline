@@ -47,7 +47,8 @@ enum APSKAppKitButtonMetrics {
 }
 
 /// The `NSButton` itself. Its intrinsic size is the bezel's (measured once
-/// per style) plus the title's width; a button with an image asks AppKit.
+/// per style) plus the title's width (measured once per title and font); a
+/// button with an image asks AppKit.
 final class APSKAppKitButton: NSButton {
     var actionToken: UInt64 = 0
     weak var actionPhase: APSKActionPhaseState?
@@ -91,7 +92,20 @@ final class APSKAppKitButton: NSButton {
         let chrome = surfaceForeground == nil
             ? APSKAppKitButtonMetrics.chrome(for: bezelStyle, bordered: isBordered, font: font)
             : APSKAppKitButtonMetrics.chrome(for: .push, bordered: true, font: font)
-        return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(plainTitle, font: font), height: chrome.height)
+        return NSSize(width: chrome.width + titleWidth(font: font), height: chrome.height)
+    }
+
+    /// The title and font the title's width was measured for. A list row
+    /// asks its controls for their size each time a patch measures the row
+    /// again (AppKitRowLine.swift), so the same title is typeset once, not
+    /// once per patch.
+    private var measuredTitle: (title: String, font: NSFont, width: CGFloat)?
+
+    private func titleWidth(font: NSFont) -> CGFloat {
+        if let measuredTitle, measuredTitle.title == plainTitle, measuredTitle.font == font { return measuredTitle.width }
+        let width = APSKAppKitButtonMetrics.textWidth(plainTitle, font: font)
+        measuredTitle = (plainTitle, font, width)
+        return width
     }
 
     /// The pointer down on the button: effects see `pressed` from AppKit's

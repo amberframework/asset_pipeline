@@ -748,7 +748,7 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertTrue(button.button.subviews.contains(button.look.progressBar))
         XCTAssertTrue(button.subviews.contains(button.look.errorLine))
 
-        let (toggle, toggleState) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let (toggle, toggleState) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
         XCTAssertFalse(toggle.look.hasParts)
         let size = toggle.intrinsicContentSize
         toggleState.actionPhase.runsActions = true
@@ -776,13 +776,26 @@ final class AppKitLeavesTests: XCTestCase {
 
     // MARK: - Toggle
 
-    func testDefaultToggleIsAnAppKitSwitchAndTakesValues() {
-        let (view, state) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+    func testSystemStyleIsAppKitsSwitchAndTakesValues() {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
         let control = view.control as? NSSwitch
         XCTAssertNotNil(control)
         XCTAssertEqual(control?.state, .on)
         state.apskSetValueProgrammatically(false)
         XCTAssertEqual(control?.state, .off)
+    }
+
+    func testDefaultToggleIsTheDrawnSwitchAndTakesValues() {
+        let (view, state) = APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let control = view.control as? APSKDrawnSwitch
+        XCTAssertNotNil(control, "a toggle with no style mounts the drawn switch, not NSSwitch")
+        XCTAssertEqual(control?.isShownOn, true)
+        XCTAssertNotNil(view.switchWell, "the drawn switch has the error well too")
+        state.apskSetValueProgrammatically(false)
+        XCTAssertEqual(control?.isShownOn, false)
+        let switchStyle = ToggleOverrides()
+        switchStyle.toggleStyle = "switch"
+        XCTAssertTrue(APSKAppKitToggleFactory.make(label: "On", isOn: true, overrides: switchStyle, actionToken: 0).0.control is APSKDrawnSwitch)
     }
 
     func testCheckboxStyleIsAnAppKitCheckbox() {
@@ -827,7 +840,7 @@ final class AppKitLeavesTests: XCTestCase {
     }
 
     func testToggleLabelGetsTheWidthItDraws() throws {
-        let (view, _) = APSKAppKitToggleFactory.make(label: "Sync", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let (view, _) = APSKAppKitToggleFactory.make(label: "Sync", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
         view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
         view.layoutSubtreeIfNeeded()
         let field = try XCTUnwrap(view.label)
@@ -863,7 +876,7 @@ final class AppKitLeavesTests: XCTestCase {
     }
 
     func testAFlipWhileBusyIsPutBack() {
-        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: systemSwitchStyle(), actionToken: 0)
         let control = view.control as! NSSwitch
         state.actionPhase.runsActions = true
         control.state = .on
@@ -891,7 +904,7 @@ final class AppKitLeavesTests: XCTestCase {
         try requireCompositedScreen(capture)
         drawAsTheFrontmostApp(during: self)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+            let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
             let window = hostInFrontmostWindow(view, appearance: appearance)
             let stock = NSSwitch(frame: .zero)
             stock.state = .on
@@ -928,7 +941,7 @@ final class AppKitLeavesTests: XCTestCase {
         let capture = try XCTUnwrap(windowServerCapture(), "CGWindowListCreateImage is not available")
         try requireCompositedScreen(capture)
         drawAsTheFrontmostApp(during: self)
-        let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
         let ours = try XCTUnwrap(view.well).toggle
         let oursChange = try heldSwitchChange(ours, hostedAs: view, capture: capture, name: "pressed_switch_knob")
         let stock = NSSwitch()
@@ -972,7 +985,7 @@ final class AppKitLeavesTests: XCTestCase {
     }
 
     func testFailedActionSlidesTheSwitchBack() throws {
-        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: systemSwitchStyle(), actionToken: 0)
         view.reducesMotion = { false }
         let window = hostInFrontmostWindow(view, appearance: .aqua)
         let toggle = try XCTUnwrap(view.well).toggle
@@ -998,7 +1011,7 @@ final class AppKitLeavesTests: XCTestCase {
     }
 
     func testFailedActionCrossFadesWithReduceMotion() throws {
-        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: true, overrides: ToggleOverrides(), actionToken: 0)
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
         view.reducesMotion = { true }
         let window = hostInFrontmostWindow(view, appearance: .aqua)
         let toggle = try XCTUnwrap(view.well).toggle
@@ -1023,7 +1036,7 @@ final class AppKitLeavesTests: XCTestCase {
         let capture = try XCTUnwrap(windowServerCapture(), "CGWindowListCreateImage is not available")
         try requireCompositedScreen(capture)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+            let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: systemSwitchStyle(), actionToken: 0)
             let window = hostInFrontmostWindow(view, appearance: appearance)
             let well = try XCTUnwrap(view.well)
             let swatch = NSView(frame: NSRect(x: 180, y: 40, width: 16, height: 16))
@@ -1243,7 +1256,7 @@ final class AppKitToggleEffectStateTests: XCTestCase {
     /// old value back at once, but the switch holds it until the outcome
     /// shows, then slides back with the error, and its effects get revert.
     func testAFailureInsideTheBusyFloorSlidesBackWithTheError() throws {
-        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: ToggleOverrides(), actionToken: 0)
+        let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: systemSwitchStyle(), actionToken: 0)
         view.reducesMotion = { false }
         let window = hostInFrontmostWindow(view, appearance: .aqua)
         defer { window.orderOut(nil) }
@@ -1272,6 +1285,12 @@ final class AppKitToggleEffectStateTests: XCTestCase {
     }
 }
 
+/// Overrides that ask for AppKit's own NSSwitch (the `system` style).
+private func systemSwitchStyle() -> ToggleOverrides {
+    let overrides = ToggleOverrides()
+    overrides.toggleStyle = "system"
+    return overrides
+}
 #endif
 
 #if os(macOS)

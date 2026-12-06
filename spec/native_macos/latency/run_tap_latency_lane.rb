@@ -140,7 +140,12 @@ end
 
     results = evaluate_gates(rows, summaries)
     # BUILD_PLAN 2.5: the main-thread time each effect row adds per frame.
-    results.concat(EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys))
+    # A row may hold a frame-cost gate as a known failure at its baseline,
+    # as the contract gates do (thresholds.yml `effect_rows:`).
+    frame_costs = EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys)
+    results.concat(EffectFrameCost.band_known_failures(frame_costs, rows.transform_values { |row| row.fetch("known_failures", []) },
+                                                       baseline.fetch("rows", {}), @thresholds.fetch("tolerance"),
+                                                       rows.transform_values { |row| row.fetch("known_failure_tolerance", {}) }))
     pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
     puts gate_table(results)
     puts
@@ -242,6 +247,10 @@ end
       "probe" => probe,
       "baseline_row" => base_name,
       "known_failures" => (base.fetch("known_failures", []) + override.fetch("known_failures", [])).uniq,
+      # A row may hold a known failure with its own tolerance (thresholds.yml
+      # `effect_rows:`), at its own value in the baseline file; the shared
+      # tolerance and the base row's value apply otherwise.
+      "known_failure_tolerance" => override.fetch("known_failure_tolerance", {}),
       "effect" => listing,
     }
   end
@@ -678,22 +687,29 @@ end
         measured = rule["when_measured"] ? summary[metric] : summary.fetch(metric)
         next nil if measured.nil?
         if rule["regression"]
-          next evaluate_regression(name, metric, measured, tolerances.fetch(metric), known_failures)
+          next evaluate_regression(name, metric, measured, tolerances.fetch(metric), known_failures,
+                                   row.fetch("known_failure_tolerance", {})[metric])
         end
         higher_is_better = rule.key?("at_least")
         limit = higher_is_better ? rule["at_least"] : rule["at_most"]
         passes = higher_is_better ? measured >= limit : measured <= limit
         result = { row: name, gate: metric, limit: limit, measured: measured, higher_is_better: higher_is_better }
         if known_failures.include?(metric)
-          baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
+          # A gate the row holds with its own tolerance (thresholds.yml
+          # `effect_rows:`, known_failure_tolerance) is held at the row's own
+          # value in the host's baseline file, not its base row's.
+          held_name = row.fetch("known_failure_tolerance", {}).key?(metric) ? name : baseline_row_name(name)
+          baseline_value = baseline.dig("rows", held_name, metric)
           if baseline_value.nil?
             result.merge(status: "FAIL", reason: "known failure has no baseline value in baseline.json")
           elsif passes
             result.merge(status: "NOW PASSES", baseline: baseline_value)
-          elsif rule["report_while_known"]
+          elsif rule["report_while_known"] && !row.fetch("known_failure_tolerance", {}).key?(metric)
+            # A row that holds the gate with its own tolerance fails when
+            # it gets worse; otherwise a report-while-known gate only reports.
             result.merge(status: "KNOWN FAIL", baseline: baseline_value, reason: "reported while known")
           else
-            tolerance = tolerances.fetch(metric)
+            tolerance = row.fetch("known_failure_tolerance", {})[metric] || tolerances.fetch(metric)
             slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
             ceiling = higher_is_better ? baseline_value - slack : baseline_value + slack
             regressed = higher_is_better ? measured < ceiling : measured > ceiling
@@ -708,15 +724,27 @@ end
     end
   end
   
-  def evaluate_regression(name, metric, measured, tolerance, known_failures)
+  # A row that holds a regression gate with its own tolerance (thresholds.yml
+  # `effect_rows:` known_failure_tolerance, Seth's floor rule) may also reach
+  # its own value in the host's baseline file plus that tolerance: the gate
+  # fails only past both that and the base row's band.
+  def evaluate_regression(name, metric, measured, tolerance, known_failures, held_tolerance = nil)
     result = { row: name, gate: metric, measured: measured, higher_is_better: false, regression: true }
     if known_failures.include?(metric)
       return result.merge(status: "FAIL", reason: "a regression gate cannot be a known failure (thresholds.yml)")
     end
     baseline_value = baseline.dig("rows", baseline_row_name(name), metric)
     return result.merge(status: "FAIL", reason: "regression gate has no baseline value in baseline.json") if baseline_value.nil?
-    slack = [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
-    ceiling = baseline_value + slack
+    ceiling = baseline_value + [baseline_value.abs * tolerance.fetch("relative"), tolerance.fetch("absolute")].max
+    if held_tolerance
+      held_value = baseline.dig("rows", name, metric)
+      return result.merge(status: "FAIL", reason: "held regression gate has no value of its own in baseline.json") if held_value.nil?
+      held_ceiling = held_value + [held_value.abs * held_tolerance.fetch("relative"), held_tolerance.fetch("absolute")].max
+      if held_ceiling > ceiling
+        baseline_value = held_value
+        ceiling = held_ceiling
+      end
+    end
     result.merge(status: measured <= ceiling ? "PASS" : "FAIL", baseline: baseline_value, ceiling: ceiling, limit: ceiling,
                  reason: "slower than the baseline #{format_value(baseline_value)} (allowed <= #{format_value(ceiling.round(2))})")
   end

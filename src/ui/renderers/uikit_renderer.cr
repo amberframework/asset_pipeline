@@ -4558,6 +4558,33 @@
       # -----------------------------------------------------------------
 
       # :nodoc:
+      # A row of a scrolling list (the AppKit renderer lays some out by
+      # frame); UIKit mounts it as any other view.
+      def render_list_row(view : UI::View) : NativeView
+        render_subtree(view)
+      end
+
+      # :nodoc:
+      # A view a keyed patch adds to *container*; UIKit mounts it as any
+      # other view.
+      def render_child_of(container : NativeView, view : UI::View) : NativeView
+        render_subtree(view)
+      end
+
+      # :nodoc:
+      # A view that replaces *replaced*; UIKit mounts it as any other view.
+      def render_replacement(view : UI::View, replaced : NativeView) : NativeView
+        render_subtree(view)
+      end
+
+      # :nodoc:
+      # Whether *native* can take *view*'s children in a patch; a UIKit
+      # container takes any.
+      def holds_children?(native : NativeView, view : UI::View) : Bool
+        true
+      end
+
+      # :nodoc:
       # Renders *view* outside any container and returns its native view.
       def render_subtree(view : UI::View) : NativeView
         UI::MainThread.assert!("UI::UIKit::Renderer#render_subtree")
