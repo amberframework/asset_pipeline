@@ -547,6 +547,23 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertTrue(earlier.allSatisfy { $0.taskPriority == URLSessionTask.highPriority }, "an earlier load lost its task before the hand-off")
     }
 
+    /// The loads of one URL that one turn asks for share one task and one
+    /// decoded image: 40 rows swapped to the same URL decode it once.
+    func testAsyncImageLoadsOfOneURLInOneTurnShareOneImage() throws {
+        let url = try Self.temporaryFile(Self.twoByOnePNG, extension: "png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let views = (0..<5).map { _ in Self.makeImageView() }
+        let loads = views.enumerated().map { index, view in
+            APSKAsyncImageLoader.load(url, into: view, priority: index == 0 ? URLSessionTask.lowPriority : URLSessionTask.highPriority)
+        }
+        loads.forEach(waitUntilFinished)
+        let first = try XCTUnwrap(views[0].image)
+        XCTAssertEqual(first.size.width, 2)
+        XCTAssertTrue(views.allSatisfy { $0.image === first }, "a load of the same URL decoded its own image")
+        XCTAssertTrue(loads.allSatisfy { $0.taskPriority == URLSessionTask.highPriority }, "the shared task did not take the highest priority")
+        XCTAssertFalse(loads.contains { $0.holdsItsTask })
+    }
+
     /// Waits until the result of *load* was applied or dropped on the main queue.
     private func waitUntilFinished(_ load: APSKAsyncImageLoad) {
         let finished = expectation(description: "the load finished on the main queue")

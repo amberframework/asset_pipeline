@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A new image of the same size costs a list row nothing on macOS.** When a
+  `UI::AsyncImage` lands an image the size of the one it shows, its image view
+  no longer asks for layout (NSImageView asked three times per image), so the
+  window skips its layout pass and the list does not measure or place the row
+  again. Loads of one URL started in the same turn share one URL session task
+  and one decoded image, so 40 rows swapped to the same URL read, decode and
+  upload it once. The image shown, its size and its place are unchanged.
 - **A list row with a fixed-width image keeps the fast row layout on macOS.**
   An image, `UI::VStack` or `UI::ZStack` with an exact width (minimum and
   maximum the same) and an aspect ratio, and no height limit of its own, now

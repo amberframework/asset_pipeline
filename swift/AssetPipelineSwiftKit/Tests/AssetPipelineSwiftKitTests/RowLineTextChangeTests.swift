@@ -353,5 +353,52 @@ final class RowLineTextChangeTests: XCTestCase {
         XCTAssertEqual(ratioFirst.frame.width, 32, accuracy: 0.001)
         XCTAssertEqual(ratioFirst.frame.height, 18, accuracy: 0.001)
     }
+
+    /// Whether *view* or a view inside it waits for a constraint update or a
+    /// layout, as the visible-rows list asks after each patch
+    /// (`ap_view_tree_asks_for_layout` in objc_bridge_visible_rows.m).
+    private func treeAsksForLayout(_ view: NSView) -> Bool {
+        view.needsUpdateConstraints || view.needsLayout || view.subviews.contains(where: treeAsksForLayout)
+    }
+
+    /// A new image of the same size landing in a row's image view (the
+    /// tap-latency image row swaps 40 of them per tap) only changes what the
+    /// view shows: nothing in the row asks for layout, so the list neither
+    /// measures nor places the row, and every frame stays. An image of
+    /// another size still asks, as `NSImageView` would.
+    func testSameSizeImageLandingDoesNotMeasureTheRow() {
+        let list = RecordingListView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        let row = APSKRowLineView(spacing: 8, verticalAlignment: 1, padding: NSEdgeInsetsZero)
+        let image = APSKAsyncImageView(frame: .zero)
+        let widthPin = image.widthAnchor.constraint(equalToConstant: 32)
+        widthPin.priority = NSLayoutConstraint.Priority(999)
+        widthPin.isActive = true
+        APSKLayout.setAspectRatio(16.0 / 9.0, on: image)
+        row.addSubview(image)
+        list.addSubview(row)
+        APSKAsyncImageLoader.setImage(NSImage(size: NSSize(width: 64, height: 36)), on: image)
+        let width = row.apRowNaturalWidth()
+        row.frame = NSRect(x: 0, y: 0, width: width, height: row.apRowHeight(forWidth: width))
+        list.layoutSubtreeIfNeeded()
+        XCTAssertTrue(row.apRowSizeMayHaveChanged())
+        list.rowsAskingForMeasure.removeAll()
+        XCTAssertFalse(treeAsksForLayout(row), "the mounted row still asks for layout")
+        let imageFrame = image.frame
+        let rowFrame = row.frame
+
+        let landed = NSImage(size: NSSize(width: 64, height: 36))
+        APSKAsyncImageLoader.setImage(landed, on: image)
+        XCTAssertTrue(image.image === landed, "the new image is not shown")
+        XCTAssertFalse(image.needsLayout, "a same-size image asked for layout")
+        XCTAssertFalse(treeAsksForLayout(row), "a same-size image made the row ask to be measured")
+        XCTAssertTrue(list.rowsAskingForMeasure.isEmpty)
+        XCTAssertFalse(row.apRowSizeMayHaveChanged())
+        list.layoutSubtreeIfNeeded()
+        XCTAssertEqual(image.frame, imageFrame)
+        XCTAssertEqual(row.frame, rowFrame)
+
+        APSKAsyncImageLoader.setImage(NSImage(size: NSSize(width: 32, height: 18)), on: image)
+        XCTAssertTrue(treeAsksForLayout(row), "an image of another size never asked for layout")
+    }
 }
 #endif

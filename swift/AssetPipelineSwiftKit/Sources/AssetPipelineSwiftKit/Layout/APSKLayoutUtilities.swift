@@ -264,28 +264,43 @@ public final class APSKOverlayStackView: NSView {
 }
 
 /// The image view a `UI::AsyncImage` mounts as on macOS. A new image of the
-/// same size touches only the view's contents: `NSImageView` invalidates its
+/// same size touches only the view's contents. `NSImageView` invalidates its
 /// intrinsic size on every new image, which sends the window through a
-/// constraint pass even though the size it reports did not change (row 28
-/// swaps the image of 40 rows on each tap). The intrinsic size here is the
-/// image's size, so it is invalidated only when that size changes.
+/// constraint pass, and it marks itself as needing layout three times
+/// (`-[NSImageView _setImageViewHierarchyNeedsLayout:]`, from `updateCell:`
+/// and `NSImageViewSetObjectValue`), which sends the window through a layout
+/// pass and makes the visible-rows list measure and place the row again
+/// (`ap_view_tree_asks_for_layout` in objc_bridge_visible_rows.m), although
+/// nothing moved (row 28 swaps the image of 40 rows on each tap). The image
+/// view inside it takes the new image as it is set, so a same-size image
+/// needs neither pass: both are kept for an image whose size changes.
 @objc(APSKAsyncImageView)
 public final class APSKAsyncImageView: NSImageView {
     /// True while a new image of the old image's size is being set.
-    private var keepsIntrinsicSize = false
+    private var keepsItsLayout = false
 
     public override var image: NSImage? {
         get { super.image }
         set {
-            keepsIntrinsicSize = newValue?.size == super.image?.size
-            defer { keepsIntrinsicSize = false }
+            keepsItsLayout = newValue?.size == super.image?.size
+            defer { keepsItsLayout = false }
             super.image = newValue
         }
     }
 
     public override func invalidateIntrinsicContentSize() {
-        guard !keepsIntrinsicSize else { return }
+        guard !keepsItsLayout else { return }
         super.invalidateIntrinsicContentSize()
+    }
+
+    /// A layout request made while a same-size image is set is dropped (a
+    /// request already pending stays).
+    public override var needsLayout: Bool {
+        get { super.needsLayout }
+        set {
+            if newValue && keepsItsLayout { return }
+            super.needsLayout = newValue
+        }
     }
 }
 #endif
@@ -300,10 +315,13 @@ typealias APSKPlatformImage = NSImage
 
 /// One load of an image view (`APSKAsyncImageLoader.load`): the token that
 /// marks the view's latest load, and its URL session task, which is made,
-/// started and canceled on the loader's task queue.
+/// started and canceled on the loader's task queue. Loads of one URL handed
+/// off in the same main-queue turn share one task (`APSKAsyncImageFetch`).
 public final class APSKAsyncImageLoad: NSObject {
     /// The task, while it runs (task queue only).
     private var task: URLSessionDataTask?
+    /// The fetch whose task the load shares, while it runs (task queue only).
+    private var fetch: APSKAsyncImageFetch?
     /// The priority the task was started at (task queue only).
     private var startedPriority: Float?
     /// Whether the task was started on the main thread (task queue only).
@@ -338,17 +356,20 @@ public final class APSKAsyncImageLoad: NSObject {
         APSKAsyncImageLoader.taskQueue.sync { task != nil }
     }
 
-    fileprivate func start(_ newTask: URLSessionDataTask, priority: Float) {
-        newTask.priority = priority
+    /// Records the task *newFetch* made for this load and its other loads
+    /// (task queue only).
+    fileprivate func started(_ newTask: URLSessionDataTask, by newFetch: APSKAsyncImageFetch) {
         task = newTask
+        fetch = newFetch
         startedPriority = newTask.priority
         startedOnMainThread = Thread.isMainThread
-        newTask.resume()
     }
 
-    /// Drops the finished task, so the view does not keep it alive.
+    /// Drops the finished task and its fetch, so the view does not keep
+    /// them alive (task queue only).
     fileprivate func taskDidComplete() {
-        APSKAsyncImageLoader.taskQueue.async { self.task = nil }
+        task = nil
+        fetch = nil
     }
 
     fileprivate func markFinished() {
@@ -367,10 +388,88 @@ public final class APSKAsyncImageLoad: NSObject {
         APSKAsyncImageLoader.afterThisTurn(.cancel(self))
     }
 
-    /// Cancels the task (task queue only).
+    /// Cancels the load (task queue only): the shared task is canceled once
+    /// every load of its fetch is.
     fileprivate func cancelTask() {
         isCanceled = true
+        fetch?.loadWasCanceled()
+    }
+}
+
+/// The loads of one URL that a main-queue turn handed off together, and the
+/// one URL session task they share: the body is read and decoded once, and
+/// every load of the group lands the same image in the same landing block.
+/// Row 28 of the tap-latency probe swaps 40 rows to the same URL on each
+/// tap: one task, one decode and one image (one layer contents upload)
+/// instead of 40. Each load is still its view's own: a load replaced by a
+/// newer one drops the shared result, as before.
+final class APSKAsyncImageFetch {
+    /// A load of the group and how it shows the image (on the main queue).
+    typealias Member = (load: APSKAsyncImageLoad, show: (APSKPlatformImage?) -> Void)
+
+    private let url: URL
+    /// The highest priority asked for by the group's loads.
+    private var priority: Float
+    /// The group's loads (main thread until the hand-off, then task queue).
+    private var members: [Member]
+    /// The shared task, while it runs (task queue only).
+    private var task: URLSessionDataTask?
+
+    init(url: URL, member: Member, priority: Float) {
+        self.url = url
+        self.priority = priority
+        members = [member]
+    }
+
+    /// Adds a load of the same URL from the same turn (main thread, before
+    /// the hand-off).
+    func add(_ member: Member, priority newPriority: Float) {
+        members.append(member)
+        priority = max(priority, newPriority)
+    }
+
+    /// Makes and starts the shared task for the loads not canceled by now
+    /// (task queue only). A canceled load is finished without a result.
+    func start() {
+        let canceled = members.filter { $0.load.isCanceled }.map(\.load)
+        if !canceled.isEmpty {
+            APSKAsyncImageLoader.land { canceled.forEach { $0.markFinished() } }
+        }
+        let group = members.filter { !$0.load.isCanceled }
+        members = group
+        guard !group.isEmpty else { return }
+        let task = URLSession.shared.dataTask(with: url) { data, response, _ in
+            APSKAsyncImageLoader.taskQueue.async { self.taskDidComplete() }
+            var image: APSKPlatformImage?
+            let succeeded = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
+            if succeeded, let data { image = APSKAsyncImageLoader.decodedImage(from: data) }
+            let shown = image
+            APSKAsyncImageLoader.land {
+                for member in group {
+                    member.show(shown)
+                    member.load.markFinished()
+                }
+            }
+        }
+        task.priority = priority
+        self.task = task
+        for member in group { member.load.started(task, by: self) }
+        task.resume()
+    }
+
+    /// Cancels the shared task once every load of the group is canceled
+    /// (task queue only).
+    func loadWasCanceled() {
+        guard members.allSatisfy({ $0.load.isCanceled }) else { return }
         task?.cancel()
+    }
+
+    /// Drops the task and the loads, which hold this fetch while it runs
+    /// (task queue only).
+    private func taskDidComplete() {
+        members.forEach { $0.load.taskDidComplete() }
+        members = []
+        task = nil
     }
 }
 
@@ -384,7 +483,8 @@ public enum APSKAsyncImageLoader {
 
     /// Starts loading *url* into *imageView* and returns the load. Main
     /// thread only. The task is made and started on `taskQueue` once this
-    /// main-queue turn ends (`afterThisTurn`), the image is decoded on the
+    /// main-queue turn ends (`afterThisTurn`), shared with the turn's other
+    /// loads of the same URL (`APSKAsyncImageFetch`), the image is decoded on the
     /// session's queue and set on the main queue with the other images that
     /// landed by then (`land`), so neither the request nor the decode runs
     /// on the main thread. Only the view's latest load sets its image: a
@@ -397,32 +497,18 @@ public enum APSKAsyncImageLoader {
         let load = startLoad(into: imageView)
         let clampedPriority = min(max(priority, 0), 1)
         load.waitsForHandOff = true
-        afterThisTurn(.start(load) { [weak imageView] in
-            if load.isCanceled {
-                land { load.markFinished() }
-                return
-            }
-            let task = URLSession.shared.dataTask(with: url) { data, response, _ in
-                load.taskDidComplete()
-                var image: APSKPlatformImage?
-                let succeeded = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? true
-                if succeeded, let data { image = decodedImage(from: data) }
-                let shown = image
-                land {
-                    defer { load.markFinished() }
-                    guard let imageView, isCurrentLoad(load, of: imageView) else { return }
-                    setImage(shown, on: imageView)
-                }
-            }
-            load.start(task, priority: clampedPriority)
+        afterThisTurn(.start(load, url, clampedPriority) { [weak imageView] shown in
+            guard let imageView, isCurrentLoad(load, of: imageView) else { return }
+            setImage(shown, on: imageView)
         })
         return load
     }
 
     /// Work for `taskQueue` that a main-queue turn asked for.
     enum TurnWork {
-        /// Make and start a load's task.
-        case start(APSKAsyncImageLoad, () -> Void)
+        /// Start a load of a URL at a priority; the closure shows its result
+        /// (on the main queue).
+        case start(APSKAsyncImageLoad, URL, Float, (APSKPlatformImage?) -> Void)
         /// Cancel a load whose start was handed off in an earlier turn.
         case cancel(APSKAsyncImageLoad)
     }
@@ -446,20 +532,26 @@ public enum APSKAsyncImageLoader {
     }
 
     /// Hands this turn's work to `taskQueue` (main thread only). A load
-    /// replaced before its hand-off is finished here, without a task.
+    /// replaced before its hand-off is finished here, without a task; the
+    /// turn's loads of one URL share one fetch.
     private static func handOffThisTurnsWork() {
         let work = workThisTurn
         workThisTurn = []
         var blocks: [() -> Void] = []
         blocks.reserveCapacity(work.count)
+        var fetchByURL: [URL: APSKAsyncImageFetch] = [:]
         for item in work {
             switch item {
-            case let .start(load, start):
+            case let .start(load, url, priority, show):
                 load.waitsForHandOff = false
                 if load.isReplacedBeforeHandOff {
                     load.markFinished()
+                } else if let fetch = fetchByURL[url] {
+                    fetch.add((load, show), priority: priority)
                 } else {
-                    blocks.append(start)
+                    let fetch = APSKAsyncImageFetch(url: url, member: (load, show), priority: priority)
+                    fetchByURL[url] = fetch
+                    blocks.append(fetch.start)
                 }
             case let .cancel(load):
                 blocks.append { load.cancelTask() }
