@@ -187,6 +187,40 @@ module UI
     bottom : Float64 = 0.0,
     leading : Float64 = 0.0
 
+  # A named action an assistive technology can run on a view, beside its
+  # main one (VoiceOver's actions rotor, for example).
+  #
+  # ```
+  # row.accessibility_actions = [UI::AccessibilityAction.new("Archive") { archive(message) }]
+  # ```
+  #
+  # AppKit: an `NSAccessibilityCustomAction` on the native view. Web: the
+  # action names in `data-ax-actions`, and the element takes keyboard focus.
+  class AccessibilityAction
+    getter name : String
+    getter callback : Proc(Nil)
+
+    def initialize(@name : String, &block : -> Nil)
+      @callback = block
+    end
+
+    def self.new(name : String, callback : Proc(Nil)) : AccessibilityAction
+      new(name) { callback.call }
+    end
+
+    # Runs the action.
+    def call : Nil
+      @callback.call
+    end
+
+    # Two actions match when they have the same name and the same block. A
+    # freshly built block never matches, as with every callback input of a
+    # mounted view.
+    def ==(other : AccessibilityAction) : Bool
+      name == other.name && callback == other.callback
+    end
+  end
+
   # Abstract base class for all UI views.
   #
   # Crystal prohibits recursive structs, so View must be a class.
@@ -201,6 +235,59 @@ module UI
 
     # Accessibility label read by screen readers
     property accessibility_label : String? = nil
+
+    # Extra help a screen reader speaks after the label. AppKit:
+    # `accessibilityHelp`. Web: `aria-description`.
+    property accessibility_hint : String? = nil
+
+    # What kind of thing this view is to an assistive technology, for
+    # example `:button`, `:separator`, `:group` or `:none`. nil keeps the
+    # role the native control or the HTML element has by itself.
+    property accessibility_role : Symbol? = nil
+
+    # Takes this view and everything inside it out of the accessibility
+    # tree, for decoration a screen reader should pass over. `:none` as a
+    # role removes only the view's own role; this removes the subtree.
+    property accessibility_hidden : Bool = false
+
+    # States an assistive technology reports: `:selected`, `:not_enabled`
+    # (which also disables a native control), and on the web
+    # `:updates_frequently`, `:is_busy`, `:is_required`, `:is_invalid`.
+    property accessibility_traits : Array(Symbol) = [] of Symbol
+
+    # The name UI tests find this view by. On AppKit it becomes the
+    # accessibility identifier and wins over `test_id`; on the web it is the
+    # `data-accessibility-id` attribute beside `data-testid`.
+    property accessibility_identifier : String? = nil
+
+    # Named actions beside the view's main one. See `UI::AccessibilityAction`.
+    property accessibility_actions : Array(AccessibilityAction) = [] of AccessibilityAction
+
+    # Whether an assistive technology and the keyboard stop on this view.
+    # nil keeps the view's own default (`default_focusable`).
+    property focusable : Bool? = nil
+
+    # Whether this kind of view takes focus when `focusable` is not set.
+    def default_focusable : Bool
+      false
+    end
+
+    # `focusable` when set, or else the view's default.
+    def effective_focusable : Bool
+      is_focusable = @focusable
+      is_focusable.nil? ? default_focusable : is_focusable
+    end
+
+    # The role this kind of view has when `accessibility_role` is not set.
+    def default_accessibility_role : Symbol?
+      nil
+    end
+
+    # `accessibility_role` when set, or else the view's default. Renderers
+    # read this.
+    def effective_accessibility_role : Symbol?
+      @accessibility_role || default_accessibility_role
+    end
 
     # Padding around the view content
     property padding : EdgeInsets = EdgeInsets.new

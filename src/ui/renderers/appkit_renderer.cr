@@ -55,6 +55,10 @@
       fun objc_send_sel(obj : Void*, sel : Void*, arg : Void*) : Void
       fun objc_send_id_long(obj : Void*, sel : Void*, arg1 : Void*, arg2 : Int64) : Void*
 
+      # --- Accessibility helpers ---
+      fun ap_set_enabled_if_responds(obj : Void*, enabled : Int32) : Int32
+      fun ap_view_add_accessibility_custom_action(view : Void*, name : UInt8*, token : UInt64) : Int32
+
       # --- Section 2: Double/float register sends ---
       fun objc_send_1d(obj : Void*, sel : Void*, d0 : Float64) : Void
       fun objc_send_1d_ret_id(obj : Void*, sel : Void*, d0 : Float64) : Void*
@@ -4737,11 +4741,102 @@
           LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
         end
 
-        # Test identifier -> accessibilityIdentifier for automated UI testing
-        if tid = view.test_id
-          tid_str = LibObjCBridge.nsstring_from_cstr(tid.to_unsafe)
-          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), tid_str)
+        # Hint -> accessibilityHelp, which VoiceOver speaks after the label.
+        if hint = view.accessibility_hint
+          hint_str = LibObjCBridge.nsstring_from_cstr(hint.to_unsafe)
+          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityHelp:"), hint_str)
         end
+
+        # Role, where AppKit has a matching one.
+        if role = view.effective_accessibility_role
+          if role_name = appkit_accessibility_role_name(role)
+            role_str = LibObjCBridge.nsstring_from_cstr(role_name.to_unsafe)
+            LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityRole:"), role_str)
+          end
+        end
+
+        # Traits AppKit can state. `:not_enabled` disables a native control
+        # (a plain view has no enabled state and is left alone).
+        view.accessibility_traits.each do |trait|
+          if trait == :selected
+            LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), 1)
+          elsif trait == :not_enabled
+            LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
+          end
+        end
+
+        # The accessibility identifier UI tests find the view by: the explicit
+        # one, or else the test identifier.
+        if identifier = view.accessibility_identifier || view.test_id
+          identifier_str = LibObjCBridge.nsstring_from_cstr(identifier.to_unsafe)
+          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), identifier_str)
+        end
+
+        # Named actions, each an NSAccessibilityCustomAction that runs its block.
+        view.accessibility_actions.each do |action|
+          token = UI::CallbackRegistry.register(action.callback)
+          LibObjCBridge.ap_view_add_accessibility_custom_action(ptr, action.name.to_unsafe, token)
+        end
+
+        # An explicit focusable choice, where it differs from the view's default.
+        is_focusable = view.focusable
+        if is_focusable == false
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+        elsif is_focusable == true && !view.default_focusable
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 1)
+        end
+
+        # Hidden wins over everything above. A view that is not an
+        # accessibility element still hands its children to its parent, so
+        # the children are cleared too.
+        hide_from_accessibility(ptr) if view.accessibility_hidden
+      end
+
+      # The AppKit role name for a role symbol, or nil where AppKit has none.
+      private def appkit_accessibility_role_name(role : Symbol) : String?
+        case role
+        when :button       then "AXButton"
+        when :link         then "AXLink"
+        when :text         then "AXStaticText"
+        when :text_field   then "AXTextField"
+        when :header       then "AXHeading"
+        when :image, :img  then "AXImage"
+        when :tab          then "AXRadioButton"
+        when :tab_list     then "AXTabGroup"
+        when :list         then "AXList"
+        when :list_item    then "AXRow"
+        when :checkbox     then "AXCheckBox"
+        when :radio        then "AXRadioButton"
+        when :radio_group  then "AXRadioGroup"
+        when :switch       then "AXCheckBox"
+        when :slider       then "AXSlider"
+        when :progress_bar then "AXProgressIndicator"
+        when :spinbutton   then "AXIncrementor"
+        when :search       then "AXSearchField"
+        when :dialog       then "AXSheet"
+        when :alert        then "AXSheet"
+        when :menu         then "AXMenu"
+        when :menu_item    then "AXMenuItem"
+        when :combobox     then "AXComboBox"
+        when :toolbar      then "AXToolbar"
+        when :grid         then "AXTable"
+        when :group        then "AXGroup"
+        when :separator    then "AXSplitter"
+        when :navigation   then "AXGroup"
+        when :form         then "AXGroup"
+        when :tooltip      then "AXHelpTag"
+        when :status       then "AXGroup"
+        when :tab_panel    then "AXGroup"
+        when :none         then "AXUnknown"
+        else                    nil
+        end
+      end
+
+      # Takes a native view and everything inside it out of the accessibility tree.
+      private def hide_from_accessibility(ptr : Void*) : Nil
+        LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+        no_children = LibObjCBridge.objc_send(LibObjCBridge.objc_getClass("NSArray"), sel("array"))
+        LibObjCBridge.objc_send_void_id(ptr, sel("setAccessibilityChildren:"), no_children)
       end
 
       # -----------------------------------------------------------------
