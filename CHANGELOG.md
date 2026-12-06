@@ -8,8 +8,10 @@
   run" into the lane log; the poster read `r` as a row the run did not run
   and tracked no row for the run. The test now captures what the re-run step
   prints, and the poster skips (and logs) a well-formed line about a row the
-  run did not run instead of tracking nothing. A line that names no row
-  still tracks nothing, and a crossed gate on any row still fails the lane.
+  run did not run instead of tracking nothing. A line that names no row,
+  or a row the lane ran past the poster's 200-row limit, still tracks
+  nothing, and a `gate crossed:` line on a row the run did not run keeps the
+  lane's FAIL from turning green.
 - **A button turning disabled or loading restyles only itself.** `.am-button`'s
   disabled and loading rules set `cursor`, which every element inside the
   button inherits, so each state change restyled the whole subtree (480
