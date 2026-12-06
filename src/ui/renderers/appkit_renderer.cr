@@ -288,8 +288,10 @@
         # Crystal GC keeps the String body alive across the FFI call.
         text = view.text
         # A label in a list row draws its own text at the size its row gives
-        # it (AppKitRowLine.swift); any other label is an NSTextField.
-        ptr = if in_row_line?
+        # it (AppKitRowLine.swift); any other label is an NSTextField, and so
+        # is a row line's label carrying a digit roll, which draws over the
+        # field's text (AppKitDigitRollHost.swift).
+        ptr = if in_row_line? && !carries_a_digit_roll?(view)
                 LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
               else
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
@@ -635,9 +637,9 @@
       end
 
       # Whether a row line can lay out *view*'s children by frame: labels,
-      # buttons, toggles and spacers, which have a size of their own, and any
-      # view whose design fixes its size (`fixed_size?`). Any other row stays
-      # an NSStackView.
+      # buttons, toggles, steppers and spacers, which have a size of their
+      # own, and any view whose design fixes its size (`fixed_size?`). Any
+      # other row stays an NSStackView.
       private def row_line_holds?(view : UI::HStack) : Bool
         # A row with size limits of its own keeps them as constraints on an
         # NSStackView; a row line is sized by its children.
@@ -645,8 +647,8 @@
         view.children.all? do |child|
           case child
           when UI::Label
-            drawn_label?(child)
-          when UI::Button, UI::Toggle, UI::Spacer
+            row_line_label?(child)
+          when UI::Button, UI::Toggle, UI::Stepper, UI::Spacer
             true
           else
             fixed_size?(child)
@@ -672,11 +674,13 @@
         maximum_height.nil? || maximum_height == height
       end
 
-      # Whether *label* draws its own text in a row line: shown, with no
-      # box of its own (background, corners, padding, border, shadow) and
-      # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
-      # requires, and with no digit roll.
-      private def drawn_label?(label : UI::Label) : Bool
+      # Whether a row line can hold *label*: shown, with no box of its own
+      # (background, corners, padding, border, shadow) and no size limits,
+      # as `APSKAppKitLabel.supports` in AppKitLabel.swift requires. Such a
+      # label draws its own text in the row line (`APSKDrawnLabel`), or,
+      # when it carries a digit roll, is an NSTextField placed at its own
+      # one-line size, which the roll draws over.
+      private def row_line_label?(label : UI::Label) : Bool
         padding = label.padding
         !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
           padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
@@ -684,14 +688,13 @@
           label.shadow_radius == 0.0 && label.shadow_color.nil? &&
           label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
           label.minimum_width.nil? && label.minimum_height.nil? &&
-          label.maximum_width.nil? && label.maximum_height.nil? &&
-          !carries_a_digit_roll?(label)
+          label.maximum_width.nil? && label.maximum_height.nil?
       end
 
       # Whether *label* carries a digit roll (`UI::Effects::DigitRoll`). The
       # roll draws over an AppKit label's text (AppKitDigitRollHost.swift), so
-      # such a label stays an NSTextField and its row an NSStackView; a drawn
-      # label has no text field for the roll to draw over.
+      # such a label stays an NSTextField, in a row line too; a drawn label
+      # has no text field for the roll to draw over.
       private def carries_a_digit_roll?(label : UI::Label) : Bool
         label.each_effect { |effect| return true if effect.is_a?(UI::Effects::DigitRoll) }
         false

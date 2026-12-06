@@ -520,6 +520,20 @@ public final class APSKRowLineView: NSView {
         if let list = superview, list.responds(to: fitChanged) { list.perform(fitChanged, with: self) }
     }
 
+    /// *child*, a text field (a label carrying a digit roll), changed its
+    /// intrinsic size: its text or font changed. The row is placed and
+    /// measured again only when the field's own size is no longer the
+    /// frame it was given, so a rolled number that keeps its width (the
+    /// roll's equal-width digits) changes no frame, and a wider one is
+    /// never clipped.
+    func childIntrinsicSizeChanged(_ child: NSView) {
+        guard !child.isHidden, child.superview === self else { return }
+        let size = ownSize(of: child)
+        if abs(size.width - child.frame.width) > 0.5 || abs(size.height - child.frame.height) > 0.5 {
+            childFitChanged()
+        }
+    }
+
     /// *label*'s text changed. On screen, in a list, only the list hears of
     /// it: its next layout pass asks `apRowSizeMayHaveChanged`, and a text
     /// that fits the label's slot on one line is only drawn again (the row
@@ -629,8 +643,14 @@ public final class APSKRowLineView: NSView {
 
     /// A control's own size: an exact width or height the view is pinned
     /// to, else its intrinsic size, or its fitting size where it has none.
+    /// A text field's intrinsic size is its alignment rectangle; its frame
+    /// adds the field's alignment insets back, as an NSStackView does, so
+    /// the field's cell has the whole one-line width of its text.
     private func ownSize(of child: NSView) -> NSSize {
         var size = child.intrinsicContentSize
+        if child is NSTextField, size.width != NSView.noIntrinsicMetric, size.height != NSView.noIntrinsicMetric {
+            size = child.frame(forAlignmentRect: NSRect(origin: .zero, size: size)).size
+        }
         for constraint in child.constraints
         where constraint.firstItem === child && constraint.secondItem == nil
             && constraint.relation == .equal && constraint.isActive {

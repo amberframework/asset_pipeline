@@ -218,6 +218,9 @@ final class APSKWrappingLabelField: NSTextField {
     override func invalidateIntrinsicContentSize() {
         if takesTextInPlace { return }
         super.invalidateIntrinsicContentSize()
+        // A row line places its children by frame and hears of no
+        // constraint change (AppKitRowLine.swift).
+        (superview as? APSKRowLineView)?.childIntrinsicSizeChanged(self)
     }
 
     override var needsUpdateConstraints: Bool {
@@ -432,6 +435,13 @@ final class APSKOneLineLabelField: NSTextField {
     private func textDidChange() {
         guard let row = APSKWrappingLabelField.enclosingRow(of: self)?.0 else { return }
         APSKWrappingLabelField.invalidateShares(in: row)
+    }
+
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        // A row line places its children by frame and hears of no
+        // constraint change (AppKitRowLine.swift).
+        (superview as? APSKRowLineView)?.childIntrinsicSizeChanged(self)
     }
 
     /// Moving drops the share; the wrapping labels of a new row set it again
