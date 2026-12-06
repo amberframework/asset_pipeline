@@ -14,6 +14,11 @@
   truncates), so the controls after it stay in the row. Its slot only grows
   while the row is mounted: a text that still fits moves nothing, and a wider
   one places the row again. Reused rows still show their values at once.
+- **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
+  a button that runs actions keeps room for its error line below its bezel,
+  so the busy-look test read a pixel of that empty room instead of the
+  circle. It now probes rows of the bezel (`effectSurfaceFrame`). Test only;
+  the busy look itself did not change.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
@@ -26,8 +31,10 @@
   run" into the lane log; the poster read `r` as a row the run did not run
   and tracked no row for the run. The test now captures what the re-run step
   prints, and the poster skips (and logs) a well-formed line about a row the
-  run did not run instead of tracking nothing. A line that names no row
-  still tracks nothing, and a crossed gate on any row still fails the lane.
+  run did not run instead of tracking nothing. A line that names no row,
+  or a row the lane ran that the poster does not keep (past its 200-row
+  limit, or not a row name), still tracks nothing, and a `gate crossed:`
+  line on a row the run did not run keeps the lane's FAIL from turning green.
 - **A button turning disabled or loading restyles only itself.** `.am-button`'s
   disabled and loading rules set `cursor`, which every element inside the
   button inherits, so each state change restyled the whole subtree (480

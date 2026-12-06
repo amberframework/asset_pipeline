@@ -613,4 +613,21 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     assert_equal "failure", state
     assert_empty tracked
   end
+
+  # A row the lane ran past the poster's row limit: its pardon never reaches
+  # the history, so the run tracks nothing rather than skipping the line.
+  def test_a_pardon_on_a_row_past_the_row_limit_tracks_nothing
+    open_on_main
+    logged = []
+    @poster.define_singleton_method(:log) { |message| logged << message }
+    list_of_filler_rows = (1..CheckTapLatencyForOpenBranches::MAXIMUM_ROWS_PER_RUN).map { |number| "effect_filler_#{number}" }
+    text = "#{pardon_line(ROW, 99.0)}#{pardon_line("effect_99_past_limit", 1.0)}" \
+           "rows run: #{ROW},#{list_of_filler_rows.join(",")},effect_99_past_limit\n#{PASS}\n"
+    state, _verdict, tracked = @poster.send(:apply_pardon_history, next_sha, 84, "success", PASS, text,
+                                            list_of_changed_paths: ["src/ui/views/accordion.cr"], lane_rules: RULES)
+    assert_equal "failure", state
+    assert_empty tracked
+    assert(logged.any? { |message| message.include?("no row is tracked for this run") }, logged.inspect)
+    assert(logged.none? { |message| message.include?("rows this run did not run") }, logged.inspect)
+  end
 end

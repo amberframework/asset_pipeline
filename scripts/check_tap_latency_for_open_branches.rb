@@ -1640,8 +1640,12 @@ class CheckTapLatencyForOpenBranches
   def apply_pardon_history(sha, pull_number, state, verdict, output, edits_its_gates: false, list_of_changed_paths: nil, lane_rules: {}, run_number: 1)
     rows_line = output.lines.find { |line| line.start_with?("rows run:") }
     return [state, verdict, [], []] unless rows_line && %w[success failure].include?(state)
-    list_of_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).grep(ROW_NAME_PATTERN).uniq.first(MAXIMUM_ROWS_PER_RUN)
+    list_of_named_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).reject(&:empty?).uniq
+    list_of_rows = list_of_named_rows.grep(ROW_NAME_PATTERN).first(MAXIMUM_ROWS_PER_RUN)
     list_of_rows_run = list_of_rows.dup
+    # Rows the lane ran that the poster does not keep (past the row cap, or
+    # not a row name). A pardon on one could never reach the history.
+    list_of_dropped_rows = list_of_named_rows - list_of_rows_run
     list_of_pardoned_rows = output.lines.map { |line| line[/\Apardoned: (\S+) \//, 1] }.compact.uniq & list_of_rows
     list_of_rows &= list_of_pardoned_rows if edits_its_gates
     history = read_pardon_history
@@ -1665,12 +1669,12 @@ class CheckTapLatencyForOpenBranches
     with_investigations do |investigations|
       list_of_cleared_rows.each { |row| investigations.delete(row) }
       list_of_open_rows = list_of_rows_run.select { |row| investigation_open?(row, investigations) }
-      list_of_unknown_rows = pull_number ? rows_named_but_not_run(output, list_of_rows_run) : []
+      list_of_unknown_rows = pull_number ? rows_named_but_not_run(output, list_of_named_rows) : []
       unless list_of_unknown_rows.empty?
         log("#{sha}: lane lines name rows this run did not run (#{list_of_unknown_rows.join(", ")}); they are ignored, as they judge no row of this run")
       end
-      if pull_number && unreadable_lane_line?(output)
-        log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE; no row is tracked for this run")
+      if pull_number && unreadable_lane_line?(output, list_of_dropped_rows)
+        log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE, or a row the lane ran that the poster does not keep (past its row limit, or not a row name); no row is tracked for this run")
       elsif pull_number
         # Only a row that would fail the commit today is judged.
         list_of_failing_rows = (list_of_rows_over_limit.map(&:first) + list_of_lane_crossed_rows) & list_of_open_rows
@@ -1878,18 +1882,25 @@ class CheckTapLatencyForOpenBranches
 
   # True when a line that starts like a pardon or a crossed gate names no row
   # in the lane's "ROW / GATE" form. Such a line could belong to any row, so
-  # no row can be shown no worse: the run tracks nothing.
-  def unreadable_lane_line?(output)
-    output.lines.any? { |line| lane_shaped_line?(line) && row_named_by_lane_line(line).nil? }
+  # no row can be shown no worse: the run tracks nothing. The same holds for
+  # a line about a row the lane ran but the poster dropped from "rows run:"
+  # (list_of_dropped_rows): its pardon never reaches the history.
+  def unreadable_lane_line?(output, list_of_dropped_rows = [])
+    output.lines.any? do |line|
+      next false unless lane_shaped_line?(line)
+      row = row_named_by_lane_line(line)
+      row.nil? || list_of_dropped_rows.include?(row)
+    end
   end
 
-  # Rows that well-formed lane lines name but the run did not run, such as
-  # the analysis test's fixture row `r`. A line about a row the run did not
-  # run judges no row of this run, so it is skipped rather than turning off
-  # tracking; a crossed gate it names still keeps the lane's FAIL.
-  def rows_named_but_not_run(output, list_of_rows_run)
+  # Rows that well-formed lane lines name but the lane's "rows run:" line
+  # does not, such as the analysis test's fixture row `r`. A line about a row
+  # the run did not run judges no row of this run, so it is skipped rather
+  # than turning off tracking; a `gate crossed:` line on such a row keeps the
+  # lane's FAIL from turning green.
+  def rows_named_but_not_run(output, list_of_named_rows)
     output.lines.select { |line| lane_shaped_line?(line) }.map { |line| row_named_by_lane_line(line) }.compact
-          .uniq.reject { |row| list_of_rows_run.include?(row) }
+          .uniq.reject { |row| list_of_named_rows.include?(row) }
   end
 
   def judge_row_broken_on_main(row, investigation, pull_number, output, lane_rules)

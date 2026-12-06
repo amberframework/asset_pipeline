@@ -336,9 +336,12 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
-  def test_m4_mini_02_holds_the_120_row_s_added_frame_time_at_8_6_ms
-    values = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, "baseline.m4-mini-02.json"))).fetch("rows").fetch("effect_00_visible_rows_scroll_120")
-    assert_equal 8.6, values.fetch("effect_added_p95_ms")
+  # Seth's pick 2026-12-06 (option A): both m4-mini-02 scroll levels
+  # re-recorded from main ce076cf9, the worst of three runs.
+  def test_m4_mini_02_holds_the_scroll_rows_added_frame_time_at_the_2026_12_06_recording
+    rows = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, "baseline.m4-mini-02.json"))).fetch("rows")
+    assert_equal 5.514, rows.fetch("effect_00_visible_rows_scroll").fetch("effect_added_p95_ms")
+    assert_equal 8.913, rows.fetch("effect_00_visible_rows_scroll_120").fetch("effect_added_p95_ms")
   end
 
   def test_the_visible_rows_rows_hold_stalls_stretches_and_presses_with_no_slack
