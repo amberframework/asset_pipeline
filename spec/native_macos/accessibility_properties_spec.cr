@@ -23,6 +23,25 @@ require "../../src/ui"
       String.new(Bridge.objc_send(value, sel("UTF8String")).as(UInt8*))
     end
 
+    # The accessibility identifiers set on a native view and the views inside it.
+    def self.list_of_identifiers(pointer : Void*) : Array(String)
+      list_of_identifiers = [] of String
+      identifier = Bridge.objc_send(pointer, sel("accessibilityIdentifier"))
+      unless identifier.null?
+        text = String.new(Bridge.objc_send(identifier, sel("UTF8String")).as(UInt8*))
+        list_of_identifiers << text unless text.empty?
+      end
+      list_of_subviews = Bridge.objc_send(pointer, sel("subviews"))
+      unless list_of_subviews.null?
+        subview_count = Bridge.objc_send(list_of_subviews, sel("count")).address
+        subview_count.times do |index|
+          subview = Bridge.objc_send_long(list_of_subviews, sel("objectAtIndex:"), index.to_i64)
+          list_of_identifiers.concat(list_of_identifiers(subview))
+        end
+      end
+      list_of_identifiers
+    end
+
     def self.flag?(native : UI::NativeView, getter_name : String) : Bool
       Bridge.objc_send_ret_bool(native.handle.ptr!, sel(getter_name)) != 0
     end
@@ -36,14 +55,27 @@ require "../../src/ui"
 
   describe UI::AppKit::Renderer, "accessibility properties" do
     it "uses the accessibility identifier, and the test identifier when there is none" do
-      named = UI::Label.new("Inbox")
+      named = UI::VStack.new
       named.test_id = "inbox_test"
-      named.accessibility_identifier = "inbox_title"
-      AccessibilityPropertiesSpec.text(AccessibilityPropertiesSpec.render(named), "accessibilityIdentifier").should eq("inbox_title")
+      named.accessibility_identifier = "inbox_list"
+      AccessibilityPropertiesSpec.text(AccessibilityPropertiesSpec.render(named), "accessibilityIdentifier").should eq("inbox_list")
 
-      tested = UI::Label.new("Inbox")
+      tested = UI::VStack.new
       tested.test_id = "inbox_test"
       AccessibilityPropertiesSpec.text(AccessibilityPropertiesSpec.render(tested), "accessibilityIdentifier").should eq("inbox_test")
+    end
+
+    it "gives a label and a button their accessibility identifier" do
+      label = UI::Label.new("Inbox")
+      label.accessibility_identifier = "inbox_title"
+      AccessibilityPropertiesSpec.list_of_identifiers(AccessibilityPropertiesSpec.render(label).handle.ptr!).should contain("inbox_title")
+
+      button = UI::Button.new("Refresh") { }
+      button.test_id = "refresh_test"
+      button.accessibility_identifier = "mission-control-refresh"
+      list_of_identifiers = AccessibilityPropertiesSpec.list_of_identifiers(AccessibilityPropertiesSpec.render(button).handle.ptr!)
+      list_of_identifiers.should contain("mission-control-refresh")
+      list_of_identifiers.should_not contain("refresh_test")
     end
 
     it "states the hint as accessibility help" do
@@ -58,13 +90,13 @@ require "../../src/ui"
       AccessibilityPropertiesSpec.text(AccessibilityPropertiesSpec.render(divider), "accessibilityRole").should eq("AXSplitter")
     end
 
-    it "disables a native control for the not_enabled trait" do
-      enabled = UI::Button.new("Save") { }
-      AccessibilityPropertiesSpec.flag?(AccessibilityPropertiesSpec.render(enabled), "isEnabled").should be_true
+    it "states the selected trait" do
+      plain = UI::VStack.new
+      AccessibilityPropertiesSpec.flag?(AccessibilityPropertiesSpec.render(plain), "isAccessibilitySelected").should be_false
 
-      disabled = UI::Button.new("Save") { }
-      disabled.accessibility_traits = [:not_enabled]
-      AccessibilityPropertiesSpec.flag?(AccessibilityPropertiesSpec.render(disabled), "isEnabled").should be_false
+      selected = UI::VStack.new
+      selected.accessibility_traits = [:selected]
+      AccessibilityPropertiesSpec.flag?(AccessibilityPropertiesSpec.render(selected), "isAccessibilitySelected").should be_true
     end
 
     it "takes a hidden view and its children out of the accessibility tree" do

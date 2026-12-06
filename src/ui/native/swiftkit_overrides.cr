@@ -149,7 +149,8 @@ module UI
         sender.set_number(target, :setMaxWidth, view.maximum_width)
         sender.set_number(target, :setMaxHeight, view.maximum_height)
 
-        sender.set_string(target, :setAccessibilityIdentifier, view.test_id)
+        # The explicit accessibility identifier, or else the test identifier.
+        sender.set_string(target, :setAccessibilityIdentifier, view.accessibility_identifier || view.test_id)
         # Renamed selector — see ViewOverrides.swift. The accessor remains
         # `apskAccessibilityLabel`; the setter is `setApskAccessibilityLabel:`.
         # Avoids the iOS UIAccessibility.accessibilityLabel selector clash.
