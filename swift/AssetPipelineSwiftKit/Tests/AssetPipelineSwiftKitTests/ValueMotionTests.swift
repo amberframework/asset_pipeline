@@ -542,11 +542,23 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(field.stringValue, "42", "the host takes its text in the change")
         XCTAssertTrue(APSKDigitRollEffect.hasPendingRolls)
         state.apskSetText("43")
+        // What the turn's commit takes: read by an observer after the
+        // rolls' start (1999500) and before Core Animation's commit
+        // (2000000). This label is in no window, so after the commit its
+        // character layers' animations are not a fact about the screen.
+        var seenBeforeCommit: (text: String, moving: Int)?
+        let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+        let reader = CFRunLoopObserverCreateWithHandler(nil, activities, false, APSKDigitRollEffect.startOrder + 100) { _, _ in
+            let moving = (roll.sublayers ?? []).filter { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil }
+            seenBeforeCommit = (roll.text, moving.count)
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), reader, .commonModes)
         CFRunLoopRunInMode(.defaultMode, 0.01, true)
-        XCTAssertFalse(APSKDigitRollEffect.hasPendingRolls)
-        XCTAssertEqual(roll.text, "43", "one roll, to the turn's last text")
-        let moving = (roll.sublayers ?? []).filter { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil }
-        XCTAssertEqual(moving.count, 2, "the 1 leaves and the 3 arrives")
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), reader, .commonModes)
+        XCTAssertFalse(APSKDigitRollEffect.hasPendingRolls, "the turn started the waiting roll")
+        let seen = try XCTUnwrap(seenBeforeCommit, "the turn reached the commit")
+        XCTAssertEqual(seen.text, "43", "one roll, to the turn's last text, before the commit")
+        XCTAssertEqual(seen.moving, 2, "the 1 leaves and the 3 arrives, before the commit")
     }
 
     /// A list reusing a row view shows the new row's text at once and drops
