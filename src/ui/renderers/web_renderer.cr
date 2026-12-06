@@ -57,6 +57,25 @@ module UI
       # swapped (with a brand override applied) by the host app before render.
       property design_tokens : UI::DesignTokens::Tokens = UI::DesignTokens::Tokens.default
 
+      # Base rules every rendered page gets with its tokens (BUILD_PLAN C2):
+      # - control labels and drag handles do not select when a person drags
+      #   across them, as native control labels never do (an app marks its own
+      #   drag handle with `data-ap-drag-handle`), while text inputs inside
+      #   a label stay selectable;
+      # - the page reserves its scrollbar's width, so content does not move
+      #   sideways when the page grows long enough to scroll.
+      # They sit in `@layer base`, so any utility class (`select-text`,
+      # `scrollbar-gutter-auto`) or component rule overrides them.
+      CONTROL_BASE_CSS = <<-CSS
+  @layer reset, tokens, base, components, utilities;
+  @layer base {
+    html { scrollbar-gutter: stable; }
+    button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
+    input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  }
+
+  CSS
+
       # Inject CSS custom properties from the active design tokens model as a
       # <style> element at the beginning of the output.
       #
@@ -72,6 +91,7 @@ module UI
           io << "<style>\n"
           io << t.to_css_custom_properties
           io << UI::DesignTokens::WebGenerator.generate(@design_tokens)
+          io << CONTROL_BASE_CSS
           io << "</style>\n"
         end
       end
@@ -129,7 +149,7 @@ module UI
 
       def visit(view : UI::Label)
         el = Components::Elements::Span.new
-        el << view.text
+        el << view.displayed_text
 
         # Font styles
         apply_font_styles(el, view.font)
@@ -147,6 +167,14 @@ module UI
         # Line clamping
         if view.number_of_lines > 0
           el.add_style("display: -webkit-box; -webkit-line-clamp: #{view.number_of_lines}; -webkit-box-orient: vertical; overflow: hidden")
+        end
+
+        # Whitespace: the text above already has the rule applied, so every
+        # platform draws the same characters; `white-space-collapse` keeps
+        # the browser from collapsing them again, and the `white-space`
+        # value before it does the same in a browser without the property.
+        if rule = view.whitespace
+          el.add_style("white-space: #{rule.legacy_css_value}; white-space-collapse: #{rule.css_value}")
         end
 
         # Phase 6.11 — strikethrough toggle. Equivalent to SwiftUI's
@@ -243,23 +271,23 @@ module UI
       end
 
       def visit(view : UI::ZStack)
+        # Every child sits in the same grid cell, layered in order, and the
+        # stack's alignment places them in it (`place-items`, survey row 67), as
+        # SwiftUI's ZStack does. A child with no natural size
+        # (`View#fills_overlay?`) stretches to fill the cell. The first child no
+        # longer sizes the stack on its own: the cell is as large as the largest child.
         el = Components::Elements::Div.new
-        el.add_style("position: relative")
+        el.add_style("position: relative; display: grid; place-items: #{zstack_place_items(view.alignment)}")
 
         apply_common_styles(el, view)
 
-        # ZStack children need position: absolute (except the first which
-        # establishes the size). We track the index during iteration.
         @element_stack.push(el)
-        view.children.each_with_index do |child, index|
+        view.children.each do |child|
           child.accept(self)
-          # After visiting the child, the last child added to el needs
-          # position: absolute if it's not the first child.
-          if index > 0
-            last_child = el.children.last?
-            if last_child.is_a?(Components::Elements::HTMLElement)
-              last_child.add_style("position: absolute; top: 0; left: 0")
-            end
+          last_child = el.children.last?
+          if last_child.is_a?(Components::Elements::HTMLElement)
+            last_child.add_style("grid-area: 1 / 1")
+            last_child.add_style("place-self: stretch") if child.fills_overlay? && !view.alignment.fill?
           end
         end
         @element_stack.pop
@@ -271,10 +299,24 @@ module UI
         end
       end
 
+      # The `place-items` value (block axis, then inline axis) for a ZStack's
+      # alignment.
+      private def zstack_place_items(alignment : UI::Alignment) : String
+        case alignment
+        in Alignment::Center   then "center"
+        in Alignment::Leading  then "center start"
+        in Alignment::Trailing then "center end"
+        in Alignment::Top      then "start center"
+        in Alignment::Bottom   then "end center"
+        in Alignment::Fill     then "stretch"
+        end
+      end
+
       def visit(view : UI::Image)
         el = Components::Elements::Img.new
         el.set_attribute("src", view.source)
         el.set_attribute("alt", view.accessibility_label || view.source)
+        apply_load_priority(el, view.load_priority)
 
         # Content mode -> object-fit
         case view.content_mode
@@ -362,6 +404,10 @@ module UI
           el.add_style("overflow-x: auto; overflow-y: hidden")
         when {false, true}
           el.add_style("overflow-x: hidden; overflow-y: auto")
+          # Reserve the scrollbar's width up front, so content does not move
+          # sideways when the scrollbar appears (macOS and iOS overlay
+          # scrollbars never take space, so native needs nothing).
+          el.add_style("scrollbar-gutter: stable")
         else
           el.add_style("overflow: hidden")
         end
@@ -1560,7 +1606,10 @@ module UI
         elsif !view.url.empty?
           img = Components::Elements::Img.new
           img.set_attribute("src", view.url)
-          img.set_attribute("loading", "lazy")
+          img.set_attribute("loading", "lazy") if view.load_priority.automatic?
+          apply_load_priority(img, view.load_priority)
+          # A reserved ratio sizes the wrapper; the image fills it.
+          img.add_style("width: 100%; height: 100%") if view.aspect_ratio
           case view.content_mode
           when UI::ContentMode::Fit     then img.add_style("object-fit: contain")
           when UI::ContentMode::Fill    then img.add_style("object-fit: cover")
@@ -2439,7 +2488,26 @@ module UI
           el.set_attribute("data-testid", tid)
         end
 
+        # Layout utilities (`UI::Layout`): a reserved aspect ratio, and
+        # hit testing that passes taps through a decorative overlay.
+        if ratio = view.aspect_ratio
+          el.add_style("aspect-ratio: #{ratio.to_css}")
+        end
+        if view.hit_testing.pass_through?
+          el.add_style("pointer-events: none")
+        end
+
         UI::Effect::WebHost.apply_effects(el, view)
+      end
+
+      # Writes an image's `fetchpriority` and `loading` attributes.
+      private def apply_load_priority(el : Components::Elements::HTMLElement, priority : UI::LoadPriority) : Nil
+        if fetch_priority = priority.fetch_priority_attribute
+          el.set_attribute("fetchpriority", fetch_priority)
+        end
+        if loading = priority.loading_attribute
+          el.set_attribute("loading", loading)
+        end
       end
 
       # Apply font properties as inline CSS.

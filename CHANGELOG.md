@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **A macOS async image is shown as its view's layer contents.** A bitmap
+  image the loader decoded, centered and scaled to fit or stretched (no
+  template, tint or frame), goes to `APSKAsyncImageView`'s layer as its
+  `CGImage`, taken once and shared by the views that show the same image (a
+  one-entry cache), instead of through `NSImageView`'s cell and inner image
+  view, which looked up the image's best representation for every view in
+  every display pass. A list that swaps the image of 40 rows on a tap no
+  longer pays that per row. In those two modes the image shown, its scale,
+  size and place are unchanged; every other image (vector, drawn,
+  asset-catalog, unscaled, aligned off center) still goes through
+  `NSImageView`, and emptying the view gives up the image's size as before.
+- **A new image of the same size costs a list row nothing on macOS.** When a
+  `UI::AsyncImage` lands an image the size of the one it shows, its image view
+  no longer asks for layout (NSImageView asked three times per image), so the
+  window skips its layout pass and the list does not measure or place the row
+  again. Loads of one URL started in the same turn share one URL session task
+  and one decoded image, so 40 rows swapped to the same URL read, decode and
+  upload it once. The image shown, its size and its place are unchanged.
+- **A list row with a fixed-width image keeps the fast row layout on macOS.**
+  An image, `UI::VStack` or `UI::ZStack` with an exact width (minimum and
+  maximum the same) and an aspect ratio, and no height limit of its own, now
+  counts as fixed size, so its list row mounts as a row line (placed by frame)
+  instead of an `NSStackView`. The row line takes the height from the ratio (a
+  32-wide image at 16:9 is 18 high), the size it had before. Lists of such
+  images no longer pay `NSStackView` layout on every patch.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
@@ -286,6 +311,32 @@
   meant to land in motion does not wait. On macOS 27 a held switch's knob
   fades while the toggle's mean luma barely moves, so the probe also reads
   the knob for a switch's pressed look. No limit or baseline changed.
+- **Layout utilities (effect library wave C2).** New typed properties:
+  `UI::View#aspect_ratio` (CSS `aspect-ratio`; a priority-999 Auto Layout
+  ratio constraint on macOS and iOS), `UI::View#hit_testing` /
+  `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled`
+  off on iOS; skipped by the ZStack's hit test on macOS),
+  `UI::Label#whitespace` (`UI::Whitespace`, applied in Crystal on every
+  platform plus `white-space-collapse` on the web), and
+  `UI::Image#load_priority` / `UI::AsyncImage#load_priority`
+  (`fetchpriority` and `loading` on the web; `URLSessionTask.priority`
+  natively). `UI::CounterStyle` formats list markers, including the Chinese
+  formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
+  places its children by its alignment on every platform, as SwiftUI does
+  (web: `display: grid; place-items`, each child in one grid cell; macOS and
+  iOS: `APSKOverlayStackView`): children with no natural size
+  (`UI::View#fills_overlay?`, true by default: stacks, grids, scroll views,
+  cards, maps, web views) fill the stack, and controls, images and sized
+  shapes keep their natural size. **Breaking:** a label, button, other
+  control or image in a ZStack is no longer stretched to the stack on macOS and iOS; pass
+  `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
+  longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
+  Every rendered page sets `user-select: none` on control labels and drag
+  handles and `scrollbar-gutter: stable` on the page and on vertical scroll
+  views, inside `@layer base` so utilities override them. New utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
+  `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
+  `select-*` classes add the `-webkit-` prefix. `component_css` takes
+  `scope:` to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
 - **Effects follow their control's state, and every effect gets a lane row
   (effect seam F2b).** An effect on a control is sent each state change
   (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover

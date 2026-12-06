@@ -286,7 +286,7 @@
         state_box = pointerof(state_slot)
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
-        text = view.text
+        text = view.displayed_text
         # A label in a list row draws its own text at the size its row gives
         # it (AppKitRowLine.swift); any other label is an NSTextField.
         ptr = if in_row_line?
@@ -645,8 +645,12 @@
         view.children.all? do |child|
           case child
           when UI::Label
-            drawn_label?(child)
-          when UI::Button, UI::Toggle, UI::Spacer
+            drawn_label?(child) && child.aspect_ratio.nil?
+          when UI::Button, UI::Toggle
+            # A row line places children by frame, so it cannot keep an
+            # aspect ratio that has no pinned size; an NSStackView row can.
+            child.aspect_ratio.nil?
+          when UI::Spacer
             true
           else
             fixed_size?(child)
@@ -655,28 +659,36 @@
       end
 
       # Whether the design fixes *view*'s size: an exact width (minimum and
-      # maximum the same) and an exact height (a minimum, which
-      # `apply_common_properties` pins, and no other maximum). A row line
-      # reads that size from the view's pins (AppKitRowLine.swift `ownSize`),
-      # so the view keeps it whatever its content does (native-baseline
-      # PATTERN.md R2). Only views whose AppKit view carries those two pins
-      # and no other size pin qualify (stacks and the async image); a
-      # SwiftUI-hosted view sizes itself inside its hosting view.
+      # maximum the same) and either an exact height (a minimum, which
+      # `apply_common_properties` pins, and no other maximum) or an aspect
+      # ratio with no height limit at all, which gives the height (a
+      # 32-wide image at 16:9 is 18 high). A row line reads that size from
+      # the view's pins and ratio (AppKitRowLine.swift `ownSize`), so the
+      # view keeps it whatever its content does (native-baseline PATTERN.md
+      # R2). Only views whose AppKit view carries those pins and no other
+      # size pin qualify (stacks and the async image); a SwiftUI-hosted
+      # view sizes itself inside its hosting view.
       private def fixed_size?(view : UI::View) : Bool
         return false unless view.is_a?(UI::VStack) || view.is_a?(UI::ZStack) || view.is_a?(UI::AsyncImage)
         width = view.minimum_width
+        return false unless width && view.maximum_width == width
         height = view.minimum_height
-        return false unless width && height
-        return false unless view.maximum_width == width
         maximum_height = view.maximum_height
+        unless height
+          # No height of its own: the aspect ratio gives it.
+          return maximum_height.nil? && !view.aspect_ratio.nil?
+        end
         maximum_height.nil? || maximum_height == height
       end
 
       # Whether *label* draws its own text in a row line: shown, with no
       # box of its own (background, corners, padding, border, shadow) and
       # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
-      # requires.
+      # requires. A row line draws one line of text, so a label whose text
+      # has a line break, or whose whitespace rule keeps breaks (its text
+      # may gain one in a patch), stays an NSTextField.
       private def drawn_label?(label : UI::Label) : Bool
+        return false if keeps_line_breaks?(label)
         padding = label.padding
         !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
           padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
@@ -685,6 +697,12 @@
           label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
           label.minimum_width.nil? && label.minimum_height.nil? &&
           label.maximum_width.nil? && label.maximum_height.nil?
+      end
+
+      private def keeps_line_breaks?(label : UI::Label) : Bool
+        rule = label.whitespace
+        return true if rule && (rule.preserve? || rule.preserve_breaks?)
+        label.displayed_text.includes?('\n') || label.displayed_text.includes?('\r')
       end
 
       # :nodoc:
@@ -747,10 +765,15 @@
       # Visit: ZStack -> NSView (overlay container)
       #
       # Children are added as subviews in order. Later children are drawn
-      # on top. Each child gets an autoresizing mask to fill the parent.
+      # on top. Views with no natural size fill the stack; controls, images
+      # and sized shapes keep their natural size and are placed by the
+      # alignment (`APSKOverlayLayout`).
       # -----------------------------------------------------------------
       def visit(view : UI::ZStack)
-        ptr = alloc_init("NSView")
+        # An `APSKOverlayStackView`: lays its children out by the stack's
+        # alignment (survey row 67) and skips a child marked
+        # `hit_testing: PassThrough` when it finds the view under the pointer.
+        ptr = UI::Layout::LibSwiftKitLayout.apsk_layout_make_overlay_stack(view.alignment.value)
 
         # Common properties
         apply_common_properties(ptr, view)
@@ -760,20 +783,23 @@
 
         push_stack(native, is_nsstack: false)
         view.children.each do |child|
+          count_before_child = native.children.size
           child.accept(self)
+          mark_overlay_fill(native, count_before_child, child)
         end
         pop_stack
 
-        # For ZStack children, set autoresizing mask to fill parent:
-        # NSViewWidthSizable (2) | NSViewHeightSizable (16) = 18
-        native.children.each do |child_nv|
-          if child_nv.handle.valid?
-            child_ptr = child_nv.handle.ptr!
-            LibObjCBridge.objc_set_autoresize(child_ptr, 18_u64)
-          end
-        end
-
         push_native(native)
+      end
+
+      # Marks the native view *child* just added to the overlay stack *stack*
+      # to fill it unless the child has a natural size (`UI::View#fills_overlay?`).
+      private def mark_overlay_fill(stack : NativeView, count_before_child : Int32, child : UI::View) : Nil
+        return unless child.fills_overlay?
+        return unless stack.children.size > count_before_child
+        child_handle = stack.children.last.handle
+        return unless child_handle.valid?
+        UI::Layout::LibSwiftKitLayout.apsk_layout_set_fills_overlay(child_handle.ptr!, 1)
       end
 
       # -----------------------------------------------------------------
@@ -2573,9 +2599,16 @@
       # P2 Wave 3 Visit methods
       # -----------------------------------------------------------------
 
+      # `APSKAsyncImageView` is an `NSImageView` whose intrinsic size changes
+      # only when the image's size does, so a patch that swaps the image of a
+      # view the design sized touches only its contents.
       def visit(view : UI::AsyncImage)
-        ptr = alloc_init("NSImageView")
+        ptr = alloc_init("APSKAsyncImageView")
         apply_common_properties(ptr, view)
+        unless view.url.empty?
+          LibObjCBridge.objc_send_long(ptr, sel("setImageScaling:"), async_image_scaling(view.content_mode))
+          UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(ptr, view.url, view.load_priority.url_session_priority)
+        end
         emit(ptr, "NSImageView[async]")
       end
 
@@ -4319,6 +4352,15 @@
 
       # Allocate and init an ObjC class by name.
       # Returns the raw Void* pointer to the initialized object.
+      # The `NSImageScaling` for an async image's content mode. AppKit has no
+      # aspect fill, so `Fill` scales proportionally, as `Fit` does.
+      private def async_image_scaling(mode : UI::ContentMode) : Int64
+        case mode
+        in UI::ContentMode::Fit, UI::ContentMode::Fill then 3_i64 # NSImageScaleProportionallyUpOrDown
+        in UI::ContentMode::Stretch                    then 1_i64 # NSImageScaleAxesIndependently
+        end
+      end
+
       private def alloc_init(class_name : String) : Void*
         cls = LibObjCBridge.objc_getClass(class_name.to_unsafe)
         obj = LibObjCBridge.objc_send(cls, sel("alloc"))

@@ -2,6 +2,7 @@
 # `RenderContext` and `RenderError` types used by the platform-visitor renderers.
 
 require "./effect"
+require "./layout"
 require "./design_tokens/corner_shape"
 
 module UI
@@ -275,6 +276,56 @@ module UI
     # parent's bounds. The intent is the OUTER root of an iOS / macOS
     # screen.
     property root_fill : Bool = false
+
+    # The width-to-height ratio this view keeps, so its space is reserved
+    # before its content loads (see `UI::AspectRatio`). Nil lets the content
+    # size the view.
+    property aspect_ratio : UI::AspectRatio? = nil
+
+    # Whether this view takes taps and clicks or passes them to the view
+    # beneath it (see `UI::HitTesting`).
+    property hit_testing : UI::HitTesting = UI::HitTesting::Interactive
+
+    # Chainable: keeps this view at *width* to *height* (for example 16 by 9).
+    # Returns self.
+    def aspect_ratio(width : Number, height : Number) : self
+      @aspect_ratio = UI::AspectRatio.new(width, height)
+      self
+    end
+
+    # Chainable: lets taps and clicks pass through this view and everything in
+    # it to the view beneath, for a decorative overlay. Returns self.
+    def pass_hits_through : self
+      @hit_testing = UI::HitTesting::PassThrough
+      self
+    end
+
+    # Whether a `UI::ZStack` stretches this view to fill it, whatever the
+    # stack's alignment. True by default: containers and content views with
+    # no natural size of their own (stacks, grids, scroll views, cards, maps,
+    # web views, video players, lists, tabs, navigation) fill, as they did
+    # before and as they do in SwiftUI. A view with a natural size (a label,
+    # a button or other control, an image, a sized shape) returns false,
+    # keeps that size and is placed by the stack's alignment. An explicit
+    # width or height still wins.
+    def fills_overlay? : Bool
+      true
+    end
+
+    # Whether this view carries a layout utility the AppKit and UIKit
+    # renderers apply to its native view (`UI::Layout::NativeHost`).
+    def has_native_layout_utilities? : Bool
+      !@aspect_ratio.nil? || @hit_testing.pass_through?
+    end
+
+    # :nodoc:
+    # Gives this view the layout utilities of *source*. A view that renders
+    # through a fallback view calls it on the fallback, with
+    # `adopt_effects_from`.
+    def adopt_layout_utilities_from(source : View) : Nil
+      @aspect_ratio = source.aspect_ratio
+      @hit_testing = source.hit_testing
+    end
 
     # Chainable shortcut for `self.root_fill = true`. Returns self.
     def fill_screen! : self

@@ -7,6 +7,11 @@ require "../view"
 module UI
   # RadioGroup — Group of mutually exclusive radio buttons with a shared selection.
   class RadioGroup < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property options : Array(String) = [] of String
     property selected_index : Int32 = 0
     property on_change : Proc(Int32, Nil)? = nil

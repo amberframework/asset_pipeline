@@ -332,13 +332,13 @@ module Components
             {"touch-action" => "manipulation"}
             # User select (WCAG 3.3.8)
           when "select-all"
-            {"user-select" => "all"}
+            {"-webkit-user-select" => "all", "user-select" => "all"}
           when "select-text"
-            {"user-select" => "text"}
+            {"-webkit-user-select" => "text", "user-select" => "text"}
           when "select-none"
-            {"user-select" => "none"}
+            {"-webkit-user-select" => "none", "user-select" => "none"}
           when "select-auto"
-            {"user-select" => "auto"}
+            {"-webkit-user-select" => "auto", "user-select" => "auto"}
             # Appearance
           when "appearance-none"
             {"appearance" => "none"}
@@ -361,8 +361,70 @@ module Components
             if color = config.get_color($1)
               {"caret-color" => color}
             end
+            # Layout utilities (BUILD_PLAN C2)
+            # Center anything: `grid place-items-center`
+          when /^place-items-(start|end|center|stretch|baseline)$/
+            {"place-items" => $1}
+          when /^place-content-(start|end|center|stretch|between|around|evenly)$/
+            {"place-content" => place_distribution($1)}
+          when /^place-self-(auto|start|end|center|stretch)$/
+            {"place-self" => $1}
+            # Line clamp: cut text to N lines with an ellipsis
+          when /^line-clamp-([1-9]\d*)$/
+            {
+              "overflow"           => "hidden",
+              "display"            => "-webkit-box",
+              "-webkit-box-orient" => "vertical",
+              "-webkit-line-clamp" => $1,
+            }
+          when "line-clamp-none"
+            {
+              "overflow"           => "visible",
+              "display"            => "block",
+              "-webkit-box-orient" => "horizontal",
+              "-webkit-line-clamp" => "unset",
+            }
+            # Aspect ratio: reserve media space before it loads
+          when "aspect-auto"
+            {"aspect-ratio" => "auto"}
+          when "aspect-square"
+            {"aspect-ratio" => "1 / 1"}
+          when "aspect-video"
+            {"aspect-ratio" => "16 / 9"}
+          when /^aspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]$/
+            {"aspect-ratio" => "#{$1} / #{$2}"}
+            # Scrollbar gutter: no sideways shift when a scrollbar appears
+          when "scrollbar-gutter-auto"
+            {"scrollbar-gutter" => "auto"}
+          when "scrollbar-gutter-stable"
+            {"scrollbar-gutter" => "stable"}
+          when "scrollbar-gutter-both"
+            {"scrollbar-gutter" => "stable both-edges"}
+            # Pointer events: decorative overlays let clicks through
+          when "pointer-events-none"
+            {"pointer-events" => "none"}
+          when "pointer-events-auto"
+            {"pointer-events" => "auto"}
+            # Whitespace
+          when /^whitespace-(normal|nowrap|pre|pre-line|pre-wrap|break-spaces)$/
+            {"white-space" => $1}
+          when /^whitespace-collapse-(collapse|preserve|preserve-breaks|preserve-spaces)$/
+            {"white-space-collapse" => $1}
+            # List counter styles, including the Chinese formal numerals
+          when /^list-(none|disc|decimal|cjk-decimal|simp-chinese-informal|simp-chinese-formal|trad-chinese-informal|trad-chinese-formal)$/
+            {"list-style-type" => $1}
           else
             nil
+          end
+        end
+
+        # The `place-content` value for a Tailwind distribution word.
+        private def self.place_distribution(word : String) : String
+          case word
+          when "between" then "space-between"
+          when "around"  then "space-around"
+          when "evenly"  then "space-evenly"
+          else                word
           end
         end
 

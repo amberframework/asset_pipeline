@@ -295,8 +295,9 @@ module UI::Android
       tv = LibAndroidBridge.android_view_new(@env, "android/widget/TextView", @context)
 
       # setText
+      text = view.displayed_text
       LibAndroidBridge.android_textview_set_text(
-        @env, tv, view.text.to_unsafe, view.text.bytesize)
+        @env, tv, text.to_unsafe, text.bytesize)
 
       # setTextSize (SP units -- Android's scale-independent pixels)
       LibAndroidBridge.android_textview_set_text_size(@env, tv, view.font.size.to_f32)
