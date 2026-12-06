@@ -818,7 +818,6 @@
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
           action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
-        apply_surface_style(ptr, view)
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
