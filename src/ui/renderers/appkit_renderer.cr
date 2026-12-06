@@ -659,20 +659,25 @@
       end
 
       # Whether the design fixes *view*'s size: an exact width (minimum and
-      # maximum the same) and an exact height (a minimum, which
-      # `apply_common_properties` pins, and no other maximum). A row line
-      # reads that size from the view's pins (AppKitRowLine.swift `ownSize`),
-      # so the view keeps it whatever its content does (native-baseline
-      # PATTERN.md R2). Only views whose AppKit view carries those two pins
-      # and no other size pin qualify (stacks and the async image); a
-      # SwiftUI-hosted view sizes itself inside its hosting view.
+      # maximum the same) and either an exact height (a minimum, which
+      # `apply_common_properties` pins, and no other maximum) or an aspect
+      # ratio with no height limit at all, which gives the height (a
+      # 32-wide image at 16:9 is 18 high). A row line reads that size from
+      # the view's pins and ratio (AppKitRowLine.swift `ownSize`), so the
+      # view keeps it whatever its content does (native-baseline PATTERN.md
+      # R2). Only views whose AppKit view carries those pins and no other
+      # size pin qualify (stacks and the async image); a SwiftUI-hosted
+      # view sizes itself inside its hosting view.
       private def fixed_size?(view : UI::View) : Bool
         return false unless view.is_a?(UI::VStack) || view.is_a?(UI::ZStack) || view.is_a?(UI::AsyncImage)
         width = view.minimum_width
+        return false unless width && view.maximum_width == width
         height = view.minimum_height
-        return false unless width && height
-        return false unless view.maximum_width == width
         maximum_height = view.maximum_height
+        unless height
+          # No height of its own: the aspect ratio gives it.
+          return maximum_height.nil? && !view.aspect_ratio.nil?
+        end
         maximum_height.nil? || maximum_height == height
       end
 

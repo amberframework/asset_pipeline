@@ -648,6 +648,49 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq("NSStackView[h]")
     end
 
+    it "lays out a list row holding an image with an exact width and an aspect ratio as a row line, at the size the ratio gives" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      image_url = "file://#{File.expand_path("latency/fixtures/hero_image.png", __DIR__)}"
+      # The tap-latency image row's image: 32 wide at 16:9, no height of its own.
+      image = UI::AsyncImage.new(image_url)
+      image.minimum_width = 32.0
+      image.maximum_width = 32.0
+      image.aspect_ratio(16, 9)
+      list.children[0].as(UI::HStack) << image
+      # An aspect ratio with no exact width: the row stays a stack.
+      free_width = UI::AsyncImage.new(image_url)
+      free_width.aspect_ratio(16, 9)
+      list.children[1].as(UI::HStack) << free_width
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      image_frame = VisibleRowsSpec.frame(row.children[3].handle.ptr!)
+      image_frame[2].should eq(32.0)
+      image_frame[3].should eq(18.0)
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      image_frame[0].should be_close(toggle_frame[0] + toggle_frame[2] + 8.0, 0.5)
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq("NSStackView[h]")
+    end
+
+    it "keeps a list row whose exact-width image also has a height limit as a stack" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      capped = UI::ZStack.new
+      capped.minimum_width = 32.0
+      capped.maximum_width = 32.0
+      capped.maximum_height = 40.0
+      capped.aspect_ratio(16, 9)
+      list.children[0].as(UI::HStack) << capped
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
     it "gives a spacer in a row line the width the row has left, so the row spans the list" do
       screen = VisibleRowsSpec.build(40, 200.0)
       list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)

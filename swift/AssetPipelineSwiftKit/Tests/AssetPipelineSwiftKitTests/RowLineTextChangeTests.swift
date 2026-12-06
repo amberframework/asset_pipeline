@@ -319,5 +319,39 @@ final class RowLineTextChangeTests: XCTestCase {
         XCTAssertGreaterThan(row.frame.height, regularHeight)
         XCTAssertEqual(label.frame.height, label.lineHeight)
     }
+
+    /// A row line holding *image*, laid out at its own width.
+    private func mountRow(holding image: NSView) -> APSKRowLineView {
+        let line = APSKRowLineView(spacing: 8, verticalAlignment: 1, padding: NSEdgeInsetsZero)
+        line.addSubview(image)
+        let width = line.apRowNaturalWidth()
+        line.frame = NSRect(x: 0, y: 0, width: width, height: line.apRowHeight(forWidth: width))
+        line.layoutSubtreeIfNeeded()
+        return line
+    }
+
+    /// An image with an exact width and an aspect ratio, and no height of
+    /// its own (the tap-latency image row): the ratio gives its height,
+    /// whichever was set first.
+    func testExactWidthAndAspectRatioGiveTheHeight() {
+        let pinnedFirst = NSImageView(frame: .zero)
+        let widthPin = pinnedFirst.widthAnchor.constraint(equalToConstant: 32)
+        widthPin.priority = NSLayoutConstraint.Priority(999)
+        widthPin.isActive = true
+        APSKLayout.setAspectRatio(16.0 / 9.0, on: pinnedFirst)
+        let rowPinnedFirst = mountRow(holding: pinnedFirst)
+        XCTAssertEqual(pinnedFirst.frame.width, 32, accuracy: 0.001)
+        XCTAssertEqual(pinnedFirst.frame.height, 18, accuracy: 0.001)
+        XCTAssertEqual(rowPinnedFirst.frame.height, 18, accuracy: 0.001)
+
+        let ratioFirst = NSImageView(frame: .zero)
+        APSKLayout.setAspectRatio(16.0 / 9.0, on: ratioFirst)
+        let laterWidthPin = ratioFirst.widthAnchor.constraint(equalToConstant: 32)
+        laterWidthPin.priority = NSLayoutConstraint.Priority(999)
+        laterWidthPin.isActive = true
+        _ = mountRow(holding: ratioFirst)
+        XCTAssertEqual(ratioFirst.frame.width, 32, accuracy: 0.001)
+        XCTAssertEqual(ratioFirst.frame.height, 18, accuracy: 0.001)
+    }
 }
 #endif

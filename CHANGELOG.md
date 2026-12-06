@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A list row with a fixed-width image keeps the fast row layout on macOS.**
+  An image, `UI::VStack` or `UI::ZStack` with an exact width (minimum and
+  maximum the same) and an aspect ratio, and no height limit of its own, now
+  counts as fixed size, so its list row mounts as a row line (placed by frame)
+  instead of an `NSStackView`. The row line takes the height from the ratio (a
+  32-wide image at 16:9 is 18 high), the size it had before. Lists of such
+  images no longer pay `NSStackView` layout on every patch.
 - **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
   `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
   its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
