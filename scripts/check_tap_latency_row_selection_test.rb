@@ -397,6 +397,10 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     end
     assert_includes build.last, "make -C #{dir} #{CheckTapLatencyForOpenBranches::PROBE_TARGET}"
     assert_includes build.last, "PROBE_LIST_EFFECT_ROWS=1"
+    # A failed build or unit test fails the job: only the listing step may fail.
+    sh = build.last
+    _out, status = Open3.capture2e("/bin/sh", "-c", sh.sub(/\Amake .*? && /, "false && "))
+    refute status.success?, "a failed build must fail the build job"
     assert_includes measure, "-o"
     assert_equal CheckTapLatencyForOpenBranches::PROBE_TARGET, measure[measure.index("-o") + 1]
     assert_includes measure, "LATENCY_FLAGS=--only press,rerender,effect_05_marquee"

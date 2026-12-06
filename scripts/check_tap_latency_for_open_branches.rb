@@ -1490,7 +1490,7 @@ class CheckTapLatencyForOpenBranches
   end
 
   def remove_old_output
-    Dir.glob(File.join(@log_dir, "*.lane.log")).each do |path|
+    Dir.glob(File.join(@log_dir, "*.{lane,build}.log")).each do |path|
       File.delete(path) if Time.now - File.mtime(path) > RETENTION_SECONDS
     end
     Dir.glob(File.join(@runs_dir, "*")).each do |path|
@@ -2105,7 +2105,9 @@ class CheckTapLatencyForOpenBranches
     flags = Shellwords.escape("SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}")
     steps = ["make -C #{Shellwords.escape(@checkout_dir)} #{PROBE_TARGET} #{flags}"]
     steps.concat(LIST_OF_LANE_UNIT_TESTS.map { |test| "{ [ ! -f #{test} ] || /usr/bin/ruby #{test}; }" })
-    steps << "PROBE_LIST_EFFECT_ROWS=1 ./#{PROBE_TARGET} > #{Shellwords.escape(listing_path)} 2>/dev/null || true"
+    # The listing may fail (an old probe without it): then every row runs.
+    # Grouped, so its "|| true" never hides a failed build or test.
+    steps << "{ PROBE_LIST_EFFECT_ROWS=1 ./#{PROBE_TARGET} > #{Shellwords.escape(listing_path)} 2>/dev/null || true; }"
     build = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}", "/bin/sh", "-c", steps.join(" && ")]
     pool = File.expand_path("~/.local/bin/cluster-pool")
     return build unless File.executable?(pool)
