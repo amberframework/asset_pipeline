@@ -5,9 +5,9 @@ module UI
   module FontRegistry
     # Registers one .ttf or .otf file for this process. Call it before
     # building views that use the font. Returns false when the file cannot be
-    # registered, and on platforms other than macOS.
+    # registered, and on platforms other than macOS and iOS.
     def self.register_bundled_font_file(path : String) : Bool
-      {% if flag?(:macos) %}
+      {% if flag?(:macos) || flag?(:ios) %}
         LibSwiftKitBridge.apsk_register_font(path.to_unsafe)
       {% else %}
         false

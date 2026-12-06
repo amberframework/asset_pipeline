@@ -39,6 +39,19 @@ require "../../src/ui"
     end
   end
 
+  describe UI::FontRegistry do
+    it "registers a font file, and reports a second registration as done" do
+      font_path = "/System/Library/Fonts/Supplemental/Arial.ttf"
+      pending!("no font file at #{font_path}") unless File.exists?(font_path)
+      UI::FontRegistry.register_bundled_font_file(font_path).should be_true
+      UI::FontRegistry.register_bundled_font_file(font_path).should be_true
+    end
+
+    it "reports a file that is missing" do
+      UI::FontRegistry.register_bundled_font_file("/nonexistent/font.ttf").should be_false
+    end
+  end
+
   describe UI::AppKit::Renderer, "keyboard shortcut" do
     it "leaves a button with no shortcut without a key equivalent" do
       native = UI::AppKit::Renderer.new.render(UI::Button.new("Save") { })
