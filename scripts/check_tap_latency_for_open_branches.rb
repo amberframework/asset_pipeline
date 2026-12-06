@@ -128,7 +128,7 @@
 # track as broken on main, or a row's refused pardon ("ROW / pardon
 # refused"); a failed run with no such line counts as one failed entry. A
 # run that breaks (error) ends the series with an error status, and a head
-# replaced between runs ends it with an error (no verdict). Each run is a run of its own
+# replaced between runs ends it with a final neutral status (below). Each run is a run of its own
 # for the pardon history (its entries carry "run" from run 2 on) and the
 # investigations, which count individual runs exactly as before. Every
 # limit, held value and baseline stays the same. Runs of main run once. The
@@ -136,6 +136,30 @@
 # comment lists each run's crossings and the 2-of-3 tally. Run 1's lane log
 # is logs/<sha>.lane.log, run 2's and run 3's logs/<sha>.run2.lane.log and
 # logs/<sha>.run3.lane.log.
+#
+# Fewer rows, a shorter hold (the lane owner's rules of 2026-12-06; every
+# limit, held value, baseline, pardon history, the 2-of-3 rule and the
+# investigation procedure stay as they are):
+#   * Rows: main runs every row; a pull request head runs the core rows plus
+#     the effect rows its diff can change (TapLatencyRowSelection above),
+#     as LATENCY_FLAGS=--only, and its status ends with
+#     "(core rows + N effect rows)". Main never takes such a verdict for its
+#     own (already_reported?, claim_won?).
+#   * Build: run 1 builds the probe, runs the lane's unit tests and lists the
+#     effect rows as an ordinary pool job (no --whole-mac), and keeps the
+#     probe in WORK/probes.noindex/<commit>-<toolchain> with its sha256; the
+#     whole-Mac job runs only `make -o PROBE test-latency-macos`. Runs 2 and
+#     3 copy the kept probe back.
+#   * Superseded heads: while a pull request's build or lane runs, its head
+#     is read every HEAD_POLL_SECONDS; once it moved, cluster-pool's runner
+#     gets TERM (it stops the job and drops its lease), the lane's groups
+#     are killed after CANCEL_GRACE_SECONDS, and the replaced commit gets a
+#     final neutral status: success, "Superseded by a newer head", no verdict.
+#   * Cached verdicts are keyed by commit, probe sha256, row set, toolchain
+#     and machine class (state/verdict_cache.json).
+#   * --week-report prints lane-hours per day, the 2-of-3 failure rate with
+#     every row and with the narrowed rows, and the effect regressions first
+#     seen on main (state/*.jsonl).
 #
 # Rows broken on main (Seth's ruling of 2026-12-02, pick A): a row with an
 # open investigation on this host in which main itself was pardoned
@@ -187,6 +211,8 @@ require "optparse"
 require "fileutils"
 require "time"
 require "etc"
+require "digest"
+require "shellwords"
 
 # Keeps the Mac quiet while a lane measures. Work outside cluster-pool gave
 # single 40-124 ms main-thread stalls in random rows, in which the probe did
@@ -405,6 +431,382 @@ class TapLatencyQuietMac
   end
 end
 
+# Which lane rows a commit runs (the lane owner's rule of 2026-12-06): a
+# pull request head runs the core rows (every row of thresholds.yml `rows:`
+# that is not reference_only) plus the effect rows its diff can change; a
+# commit on main always runs every row, so main's record, the pardon history
+# and the investigations stay complete.
+#
+# Every row runs when the diff touches
+#   * the probe app, the probe helper, the lane runner or the analysis code
+#     (every file of the latency folder except README.md, the *_test.rb
+#     files, the baselines, thresholds.yml and effect_rows.cr, which have
+#     rules of their own below), or what builds them (Makefile,
+#     scripts/build_native_bridge.rb);
+#   * shared rendering code every row depends on (SHARED_RENDERING_PATHS,
+#     plus the files every row's Crystal `sources:` import, worked out from
+#     their requires at that commit, plus the file's probe_screen_sources:,
+#     the probe screen's own views that every row mounts);
+#   * anything at a top level of thresholds.yml other than rows: and
+#     effect_rows: (gates, tolerance, probe_screen_sources), or a part of
+#     effect_rows.cr that is not one row's entry and that no entry names;
+#   * or the diff is unknown (nil).
+# The core rows plus a row run when the diff touches that row's own
+# `sources:` (a _120 row without its own list uses its base row's; an effect
+# row without a list uses the files that define the views and effects its
+# entry in effect_rows.cr names), its entry in effect_rows.cr, its entry in
+# thresholds.yml, or its entry in a baseline file.
+# README.md and the *_test.rb files of the latency folder change no row.
+# Every other path changes no row either: the core rows still run.
+class TapLatencyRowSelection
+  LANE_DIR = "spec/native_macos/latency/"
+  THRESHOLDS_PATH = "#{LANE_DIR}thresholds.yml"
+  EFFECT_ROWS_PATH = "#{LANE_DIR}effect_rows.cr"
+  # Code every row is built from and drawn by: the renderers, the native
+  # bridges (the objc bridges and the swiftkit files), the view base class,
+  # the surface and control-shape support every effect goes through, the
+  # SwiftKit package (manifest, lock and every source) and the shard's
+  # dependencies.
+  SHARED_RENDERING_PATHS = %w[src/ui/renderers/ src/ui/native/ src/ui/view.cr src/ui/effects/surface_support.cr
+                              src/ui/effects/control_shapes_bridge.cr swift/AssetPipelineSwiftKit/Package.swift
+                              swift/AssetPipelineSwiftKit/Package.resolved swift/AssetPipelineSwiftKit/Sources/
+                              shard.yml shard.lock].freeze
+  # The probe and the lane, and what builds them.
+  EVERY_ROW_PATHS = [LANE_DIR, "Makefile", "scripts/build_native_bridge.rb"].freeze
+  NO_ROW_PATTERN = %r{\Aspec/native_macos/latency/(README\.md|[^/]+_test\.rb)\z}
+  BASELINE_PATTERN = %r{\Aspec/native_macos/latency/baseline(\.[a-z0-9-]+)?\.json\z}
+  ROW_NAME_PATTERN = /\A[a-z0-9_]{1,64}\z/
+  ENTRY_PATTERN = /\ATapLatencyProbe::EffectRows\.add_[a-z_]+\s+(\d+),\s*"([a-z0-9_]+)"/
+  # Names too general to point at one view's file.
+  LIST_OF_GENERAL_NAMES = %w[UI Native Effects TapLatencyProbe EffectRows View Action].freeze
+
+  attr_reader :reason, :list_of_selected_rows
+
+  # *head* and *base* answer `read(path)` (the file's text or nil) and
+  # `list(prefix)` (the paths under it) for the commit and for its merge base
+  # with main. every_row: true (a commit on main) selects every row.
+  def initialize(list_of_changed_paths, head:, base:, every_row: false)
+    @list_of_changed_paths = list_of_changed_paths
+    @head = head
+    @base = base
+    @every_row = every_row
+  end
+
+  def perform
+    @list_of_selected_rows = []
+    @reason = nil
+    return every_row("a commit on main runs every row") if @every_row
+    return every_row("the diff is unknown") if @list_of_changed_paths.nil?
+    @list_of_changed_paths.each do |path|
+      next if path.match?(NO_ROW_PATTERN)
+      reason = every_row_reason(path)
+      return every_row(reason) if reason
+    end
+    @list_of_changed_paths.each { |path| select_rows_for(path) }
+    return self if @reason
+    @list_of_selected_rows.uniq!
+    @list_of_selected_rows.sort!
+    self
+  end
+
+  def every_row?
+    !@reason.nil?
+  end
+
+  # The core rows of the commit: thresholds.yml rows that are not reference_only.
+  def list_of_core_rows
+    rows = head_thresholds.fetch("rows", nil)
+    return [] unless rows.is_a?(Hash)
+    rows.reject { |_name, row| row.is_a?(Hash) && row["reference_only"] }.keys.map(&:to_s).grep(ROW_NAME_PATTERN)
+  end
+
+  # The rows for `--only`, from the effect rows the built probe lists (their
+  # `row_name`, and its _120 twin when used_in_lists), or nil for every row.
+  # An effect row this selection cannot place runs too.
+  def rows_for(list_of_listings)
+    return nil if every_row?
+    return nil unless list_of_listings.is_a?(Array)
+    list_of_effect_rows = []
+    list_of_listings.each do |listing|
+      return nil unless listing.is_a?(Hash) && listing["row_name"].to_s.match?(ROW_NAME_PATTERN)
+      name = listing["row_name"]
+      variants = [name]
+      variants << "#{name}_120" if listing["used_in_lists"]
+      placed = entry_names.include?(name)
+      selected = variants.any? { |variant| @list_of_selected_rows.include?(variant) }
+      list_of_effect_rows.concat(variants) if selected || !placed
+    end
+    (list_of_core_rows + list_of_effect_rows).uniq
+  end
+
+  # Every file that every row's Crystal `sources:` import, at this commit,
+  # and the probe screen's own views.
+  def list_of_derived_shared_paths
+    @list_of_derived_shared_paths ||= begin
+      closures = row_sources(head_thresholds).values.map { |list| list.grep(/\.cr\z/) }.reject(&:empty?).uniq.map do |list|
+        require_closure(list)
+      end
+      common = closures.empty? ? [] : closures.reduce(:&)
+      (common + screen_sources(head_thresholds)).uniq.sort
+    end
+  end
+
+  private
+
+  def every_row(reason)
+    @reason = reason
+    @list_of_selected_rows = []
+    self
+  end
+
+  def path_matches?(path, list_of_patterns)
+    list_of_patterns.any? { |pattern| pattern.end_with?("/") ? path.start_with?(pattern) : path == pattern }
+  end
+
+  def every_row_reason(path)
+    return "the diff changes shared rendering code (#{path})" if path_matches?(path, SHARED_RENDERING_PATHS)
+    return "the diff changes code every row imports (#{path})" if list_of_derived_shared_paths.include?(path)
+    if path == THRESHOLDS_PATH
+      changed = changed_keys(base_thresholds, head_thresholds) - %w[rows effect_rows]
+      return "the diff changes thresholds.yml #{changed.join(", ")}" unless changed.empty?
+      return nil
+    end
+    if path == EFFECT_ROWS_PATH
+      return nil if effect_row_entry_changes
+      return "the diff changes effect_rows.cr outside a row's entry"
+    end
+    return nil if path.match?(BASELINE_PATTERN)
+    return "the diff changes the probe or the lane (#{path})" if path_matches?(path, EVERY_ROW_PATHS)
+    nil
+  end
+
+  def select_rows_for(path)
+    if path == THRESHOLDS_PATH
+      %w[rows effect_rows].each do |section|
+        @list_of_selected_rows.concat(changed_keys(section_of(base_thresholds, section), section_of(head_thresholds, section)))
+      end
+    elsif path == EFFECT_ROWS_PATH
+      @list_of_selected_rows.concat(effect_row_entry_changes || [])
+    elsif path.match?(BASELINE_PATTERN)
+      @list_of_selected_rows.concat(changed_keys(section_of(parse_json(@base.read(path)), "rows"), section_of(parse_json(@head.read(path)), "rows")))
+    end
+    all_row_sources.each do |row, list|
+      @list_of_selected_rows << row if path_matches?(path, list)
+    end
+  end
+
+  # Each row's own `sources:` (a _120 row without a list uses its base
+  # row's), and, for an effect row without a list, the files defining the
+  # views and effects its entry names.
+  def all_row_sources
+    @all_row_sources ||= begin
+      declared = row_sources(head_thresholds)
+      derived = head_entries.each_with_object({}) do |(name, text), sources|
+        next if declared.key?(name)
+        list = defining_files(text)
+        sources[name] = list unless list.empty?
+      end
+      merged = derived.merge(declared)
+      twins = merged.each_with_object({}) { |(name, list), out| out["#{name}_120"] = list unless merged.key?("#{name}_120") }
+      merged.merge(twins)
+    end
+  end
+
+  def row_sources(thresholds)
+    %w[rows effect_rows].each_with_object({}) do |section, sources|
+      rows = section_of(thresholds, section)
+      rows.each do |name, row|
+        list = row.is_a?(Hash) ? row["sources"] : nil
+        next unless name.to_s.match?(ROW_NAME_PATTERN) && list.is_a?(Array) && !list.empty?
+        next unless list.all? { |source| source.is_a?(String) && !source.strip.empty? }
+        sources[name.to_s] = list
+      end
+    end
+  end
+
+  def screen_sources(thresholds)
+    list = thresholds["probe_screen_sources"]
+    list.is_a?(Array) ? list.grep(String) : []
+  end
+
+  # The rows whose entries in effect_rows.cr differ between the merge base
+  # and the commit (new, changed or removed), or nil when a part outside the
+  # entries changed in a way no entry names.
+  def effect_row_entry_changes
+    return @effect_row_entry_changes if defined?(@effect_row_entry_changes)
+    base_blocks = blocks_of(@base.read(EFFECT_ROWS_PATH))
+    head_blocks = blocks_of(@head.read(EFFECT_ROWS_PATH))
+    rows = changed_keys(base_blocks[:entries], head_blocks[:entries])
+    changed_support = (base_blocks[:support] - head_blocks[:support]) + (head_blocks[:support] - base_blocks[:support])
+    changed_support.each do |block|
+      names = block.scan(/^\s*(?:module|class|struct|enum|lib)\s+([A-Z]\w*)|^\s*([A-Z][A-Z0-9_]+)\s*=/).flatten.compact - LIST_OF_GENERAL_NAMES
+      users = head_blocks[:entries].select { |_name, text| names.any? { |name| text.match?(/\b#{Regexp.escape(name)}\b/) } }.keys
+      return @effect_row_entry_changes = nil if users.empty?
+      rows.concat(users)
+    end
+    @effect_row_entry_changes = rows.uniq
+  end
+
+  def head_entries
+    @head_entries ||= blocks_of(@head.read(EFFECT_ROWS_PATH))[:entries]
+  end
+
+  def entry_names
+    head_entries.keys
+  end
+
+  # effect_rows.cr in top-level blocks: a block starts at a line in column 0
+  # that is not a comment, a blank line or `end`, and takes the comments
+  # just above it. A block that registers a row (`add_effect NN, "slug"`, and
+  # the other add_ calls) is that row's entry, keyed by its row name; the
+  # rest is support code.
+  def blocks_of(text)
+    entries = {}
+    support = []
+    return { entries: entries, support: support } unless text
+    blocks = []
+    comments = +""
+    text.each_line do |line|
+      if line.start_with?("#")
+        comments << line
+      elsif line.strip.empty?
+        comments = +""
+      elsif line.match?(/\A\S/) && !line.match?(/\A(end|\})\b/)
+        blocks << (comments + line)
+        comments = +""
+      else
+        blocks << +"" if blocks.empty?
+        blocks.last << comments << line
+        comments = +""
+      end
+    end
+    blocks.each do |block|
+      code = block.lines.reject { |line| line.match?(/\A\s*#/) }.join
+      if (match = code.match(ENTRY_PATTERN))
+        name = "effect_%02d_%s" % [match[1].to_i, match[2]]
+        entries[name] = (entries[name] || +"") + block
+      else
+        support << block
+      end
+    end
+    { entries: entries, support: support }
+  end
+
+  # The files under src/ that define the constants an entry names (the last
+  # part of UI::Effects::PressSqueeze, LibSwiftKitOverlays, ...).
+  def defining_files(text)
+    names = text.lines.reject { |line| line.match?(/\A\s*#/) }.join.gsub(/"[^"]*"/, "").scan(/\b([A-Z][A-Za-z0-9]+)\b/).flatten.uniq - LIST_OF_GENERAL_NAMES
+    names.flat_map { |name| definition_index.fetch(name, []) }.uniq.sort
+  end
+
+  def definition_index
+    @definition_index ||= @head.list("src/").grep(/\.cr\z/).each_with_object({}) do |path, index|
+      (@head.read(path) || "").scan(/^\s*(?:abstract\s+)?(?:class|struct|module|lib|enum)\s+(?:[A-Z]\w*::)*([A-Z]\w*)/).flatten.uniq.each do |name|
+        next if LIST_OF_GENERAL_NAMES.include?(name)
+        (index[name] ||= []) << path
+      end
+    end
+  end
+
+  # Every file a list of Crystal files reaches through relative requires.
+  def require_closure(list_of_paths)
+    seen = []
+    queue = list_of_paths.dup
+    until queue.empty?
+      path = queue.shift
+      next if seen.include?(path)
+      text = @head.read(path)
+      next unless text
+      seen << path
+      text.scan(/^\s*require\s+"(\.{1,2}\/[^"]+)"/).flatten.each do |target|
+        queue.concat(resolve_require(path, target))
+      end
+    end
+    seen
+  end
+
+  def resolve_require(from, target)
+    joined = File.expand_path(target, "/" + File.dirname(from)).delete_prefix("/")
+    if joined.end_with?("/**")
+      @head.list(joined.delete_suffix("**")).grep(/\.cr\z/)
+    elsif joined.end_with?("/*")
+      directory = joined.delete_suffix("*")
+      @head.list(directory).grep(/\.cr\z/).reject { |path| path.delete_prefix(directory).include?("/") }
+    else
+      candidates = [joined.end_with?(".cr") ? joined : "#{joined}.cr", File.join(joined, "#{File.basename(joined)}.cr")]
+      candidates.select { |candidate| @head.read(candidate) }.first(1)
+    end
+  end
+
+  def head_thresholds
+    @head_thresholds ||= parse_yaml(@head.read(THRESHOLDS_PATH))
+  end
+
+  def base_thresholds
+    @base_thresholds ||= parse_yaml(@base.read(THRESHOLDS_PATH))
+  end
+
+  def section_of(document, section)
+    value = document[section]
+    value.is_a?(Hash) ? value.transform_keys(&:to_s) : {}
+  end
+
+  # The keys whose values differ (added, removed or changed).
+  def changed_keys(before, after)
+    (before.keys | after.keys).map(&:to_s).select { |key| before[key] != after[key] }
+  end
+
+  def parse_yaml(text)
+    document = text ? YAML.safe_load(text) : nil
+    document.is_a?(Hash) ? document.transform_keys(&:to_s) : {}
+  rescue Psych::Exception
+    {}
+  end
+
+  def parse_json(text)
+    document = text ? JSON.parse(text) : nil
+    document.is_a?(Hash) ? document : {}
+  rescue JSON::ParserError
+    {}
+  end
+
+  # A tree of files for the selection: a folder on disk (the lane's
+  # checkout) or a commit in a git repository (the merge base).
+  class FolderTree
+    def initialize(root)
+      @root = root
+    end
+
+    def read(path)
+      full = File.join(@root, path)
+      File.file?(full) ? File.read(full, encoding: "UTF-8").scrub("") : nil
+    end
+
+    def list(prefix)
+      Dir.glob(File.join(@root, prefix, "**", "*")).select { |path| File.file?(path) }.map { |path| path.delete_prefix("#{@root}/") }
+    end
+  end
+
+  class CommitTree
+    def initialize(git_command, repo_dir, commit)
+      @git = git_command + ["-C", repo_dir]
+      @commit = commit
+      @cache = {}
+    end
+
+    def read(path)
+      return @cache[path] if @cache.key?(path)
+      text, status = Open3.capture2(*@git, "show", "#{@commit}:#{path}", err: File::NULL)
+      @cache[path] = status.success? ? text.force_encoding("UTF-8").scrub("") : nil
+    end
+
+    def list(prefix)
+      text, status = Open3.capture2(*@git, "ls-tree", "-r", "--name-only", @commit, "--", prefix, err: File::NULL)
+      status.success? ? text.lines.map(&:chomp) : []
+    end
+  end
+end
+
 class CheckTapLatencyForOpenBranches
   NATIVE_UI_PATHS = %w[src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
                        scripts/build_native_bridge.rb scripts/check_tap_latency_for_open_branches.rb
@@ -419,6 +821,23 @@ class CheckTapLatencyForOpenBranches
                                     shard.yml shard.lock swift/AssetPipelineSwiftKit/Package.swift
                                     swift/AssetPipelineSwiftKit/Package.resolved].freeze
   GITHUB_FILES_LIST_LIMIT = 3000
+  # Superseded heads (the lane owner, 2026-12-06): while a pull request's
+  # build or lane runs, the poster reads its head this often, and stops the
+  # lane once the pull request has a newer one.
+  HEAD_POLL_SECONDS = 30
+  # How long cluster-pool gets to stop a canceled job and drop its lease
+  # before the poster kills what is left.
+  CANCEL_GRACE_SECONDS = 30
+  SUPERSEDED_TEXT = "Superseded by a newer head"
+  # A pull request head that runs fewer rows says so at the end of its
+  # status, so main never takes such a verdict for its own.
+  ROW_SET_NOTE_PATTERN = /\(core rows \+ \d+ effect rows?\)/
+  # The probe the build job makes, relative to the checkout (the Makefile's
+  # LATENCY_PROBE), and the build job's limits: an ordinary pool job, so it
+  # never holds the whole Mac.
+  PROBE_TARGET = "build/latency-macos/tap_latency_probe"
+  LIST_OF_LANE_UNIT_TESTS = %w[spec/native_macos/latency/tap_latency_analysis_test.rb spec/native_macos/latency/effect_rows_test.rb].freeze
+  BUILD_DEADLINE_SECONDS = (120 + 30 + 10) * 60
   THRESHOLDS_PATH = "spec/native_macos/latency/thresholds.yml"
   # Gates the lane checks with at_least outside thresholds.yml's gates:.
   LIST_OF_LANE_HIGHER_IS_BETTER_GATES = %w[taps_analyzed runs_completed].freeze
@@ -504,6 +923,8 @@ class CheckTapLatencyForOpenBranches
       options.on("--resume-paused-processes RUN_ID") { |run_id| @guardian_run_id = run_id }
       options.on("--guardian-deadline SECONDS", Integer) { |seconds| @guardian_deadline_seconds = seconds }
       options.on("--backfill-investigation ROW") { |row| @backfill_row = row }
+      options.on("--week-report") { @week_report = true }
+      options.on("--report-days DAYS", Integer) { |days| @report_days = days }
     end.parse!(argv)
     @host_label ||= read_host_label
     raise ArgumentError, "host label #{@host_label.inspect} must match #{HOST_LABEL_PATTERN.inspect}" unless @host_label.match?(HOST_LABEL_PATTERN)
@@ -518,7 +939,9 @@ class CheckTapLatencyForOpenBranches
     @profiles_dir = File.join(@work_dir, "profiles")
     @state_dir = File.join(@work_dir, "state")
     @investigations_dir = File.join(@work_dir, "investigations")
-    @quiet = TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log),
+    # Built probes, kept per commit and toolchain, out of every lane's reach.
+    @probes_dir = File.join(@work_dir, "probes.noindex")
+    @quiet =TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log),
                                                                                list_of_unpausable_runners: read_unpausable_runners)
     @quiet_mutex = Mutex.new
     @count_of_lane_runs = 0
@@ -527,9 +950,10 @@ class CheckTapLatencyForOpenBranches
   end
 
   def perform
-    FileUtils.mkdir_p([@log_dir, @runs_dir, @lanes_dir, @profiles_dir, @state_dir, @investigations_dir])
+    FileUtils.mkdir_p([@log_dir, @runs_dir, @lanes_dir, @profiles_dir, @state_dir, @investigations_dir, @probes_dir])
     return guard_paused_processes if @guardian_run_id
     return backfill_investigation(@backfill_row) if @backfill_row
+    return print_week_report if @week_report
     File.open(File.join(@work_dir, "pass.lock"), File::RDWR | File::CREAT) do |lock|
       return 0 unless lock.flock(File::LOCK_EX | File::LOCK_NB)
       @pass_lock_held = true
@@ -626,10 +1050,17 @@ class CheckTapLatencyForOpenBranches
   # behind keeps that run's profile, whose folders are removed when the run
   # ends, so it cannot write the next run's tree, output or cache, however it
   # dodges the sweep.
+  #
+  # A lane's checkout is the one exception: every run of one commit on one
+  # toolchain (@probe_key) gets a fresh tree at the same path, because the
+  # probe names files of its tree by the path it was built at (the fixtures),
+  # so the probe kept from run 1 (WORK/probes.noindex) measures runs 2 and 3.
+  # Only that commit's own runs share the path, and the tree is unpacked
+  # again for each run.
   def start_run(label)
     @run_id = "#{label}-#{SecureRandom.hex(8)}"
     root = File.join(@lanes_dir, @run_id)
-    @checkout_dir = File.join(root, "checkout")
+    @checkout_dir = @probe_key ? File.join(@lanes_dir, "checkout-#{@probe_key}", "checkout") : File.join(root, "checkout")
     @cache_dir = File.join(root, "cache")
     @lane_tmp = File.join(root, "tmp")
     @lane_output = File.join(root, "output")
@@ -850,12 +1281,27 @@ class CheckTapLatencyForOpenBranches
       return unless @quiet_started || lane_started?(list_of_rows)
       unless @quiet_started
         @quiet_started = true
+        @measure_started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, @lane_deadline_seconds + 600)
       end
       count = @quiet.pause(@run_id, list_of_rows)
       @quiet_paused_count += count
       log("quiet: paused #{count} process(es) beside the lane (#{@run_id})") if count.positive?
     end
+  end
+
+  # TERM to the job's own runner (cluster-pool cancels the job and removes
+  # its lease, or make's group when there is no pool), then, past the grace,
+  # STOP and KILL every group the job ran in.
+  def stop_superseded_job(wait_thread, lane_groups, pooled:)
+    begin
+      Process.kill("TERM", pooled ? wait_thread.pid : -wait_thread.pid)
+    rescue Errno::ESRCH, Errno::EPERM
+      nil
+    end
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CANCEL_GRACE_SECONDS
+    sleep 1 while wait_thread.alive? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+    kill_process_groups(lane_groups.uniq)
   end
 
   def kill_process_groups(list_of_groups)
@@ -1050,6 +1496,9 @@ class CheckTapLatencyForOpenBranches
     Dir.glob(File.join(@runs_dir, "*")).each do |path|
       FileUtils.rm_rf(path) if File.directory?(path) && Time.now - File.mtime(path) > RETENTION_SECONDS
     end
+    Dir.glob(File.join(@probes_dir, "*")).each do |path|
+      FileUtils.rm_rf(path) if File.directory?(path) && Time.now - File.mtime(path) > RETENTION_SECONDS
+    end
   end
 
   # Open same-repository pull requests, then the head of main. Pull requests
@@ -1101,10 +1550,15 @@ class CheckTapLatencyForOpenBranches
   # The combined status holds the latest report per context, however many
   # contexts post. A commit whose only result is under the single-host
   # context gets that result under this context, with no second run.
+  #
+  # Two results do not count: one that says the commit was superseded (it
+  # is a head again, so it is measured), and, for a commit that needs every
+  # row (main, @every_row_needed), a pull request's verdict on fewer rows.
   def already_reported?(sha)
     list_of_statuses = github_get("repos/#{@repo}/commits/#{sha}/status").fetch("statuses", [])
     latest = list_of_statuses.find { |status| status["context"] == @context }
     return carry_legacy_status(sha, list_of_statuses) unless latest
+    return false if superseded_status?(latest) || (@every_row_needed && narrowed_status?(latest))
     return true unless latest["state"] == "pending"
     Time.now - Time.parse(latest["updated_at"] || latest["created_at"]) < STALE_PENDING_SECONDS
   end
@@ -1144,6 +1598,14 @@ class CheckTapLatencyForOpenBranches
     false
   end
 
+  def superseded_status?(status)
+    status["state"] == "success" && status["description"].to_s.include?(SUPERSEDED_TEXT)
+  end
+
+  def narrowed_status?(status)
+    %w[success failure].include?(status["state"]) && status["description"].to_s.match?(ROW_SET_NOTE_PATTERN)
+  end
+
   def claim_status?(status)
     status["state"] == "pending" && status["description"].to_s.match?(/\A[a-z0-9][a-z0-9-]{0,31}: #{Regexp.escape(CLAIM_TEXT)}\z/)
   end
@@ -1175,7 +1637,10 @@ class CheckTapLatencyForOpenBranches
     last_other_index = list_of_before.rindex { |status| !claim_status?(status) }
     if last_other_index
       last_other = list_of_before[last_other_index]
-      return false unless last_other["state"] == "pending" && own_at - status_time(last_other) >= STALE_PENDING_SECONDS
+      # A superseded result, and a pull request's verdict on fewer rows when
+      # this commit needs every row, leave the commit open like a stale claim.
+      open = superseded_status?(last_other) || (@every_row_needed && narrowed_status?(last_other))
+      return false unless open || (last_other["state"] == "pending" && own_at - status_time(last_other) >= STALE_PENDING_SECONDS)
     end
     list_of_round = list_of_before[(last_other_index ? last_other_index + 1 : 0)..-1]
     list_of_round.none? { |status| own_at - status_time(status) < STALE_PENDING_SECONDS }
@@ -1229,9 +1694,11 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
+  # README.md and the *_test.rb files of the latency folder change no row
+  # (the hosted workflow runs those tests), so a diff of only those needs no lane.
   def touches_native_ui?(list_of_paths)
     return true if list_of_paths.nil?
-    list_of_paths.any? do |path|
+    list_of_paths.reject { |path| path.match?(TapLatencyRowSelection::NO_ROW_PATTERN) }.any? do |path|
       NATIVE_UI_PATHS.any? { |prefix| prefix.end_with?("/") ? path.start_with?(prefix) : path == prefix }
     end
   end
@@ -1322,9 +1789,19 @@ class CheckTapLatencyForOpenBranches
   # when runs 1 and 2 disagree on a gate, and a gate fails the commit only
   # when it failed in RUNS_A_GATE_MUST_FAIL runs. Each run is a run of its own
   # for the pardon history and the investigations. Main runs once.
+  #
+  # Rows (TapLatencyRowSelection): a pull request head runs the core rows
+  # and the effect rows its diff can change; main runs every row. The probe
+  # is built first as an ordinary pool job and kept per commit and
+  # toolchain; only the measured section holds the whole Mac. A verdict is
+  # cached by commit, probe, row set, toolchain and machine class. A pull
+  # request that gets a newer head while its build or lane runs stops it at
+  # once and gets a final neutral (success, "superseded") status.
   def check_and_report(candidate)
     sha = candidate[:sha]
     claimed = false
+    @every_row_needed = candidate[:pull_number].nil?
+    @candidate = candidate
     return if already_reported?(sha)
     list_of_paths = list_of_changed_paths(candidate)
     unless touches_native_ui?(list_of_paths)
@@ -1332,6 +1809,7 @@ class CheckTapLatencyForOpenBranches
       return
     end
     return if lane_waits_for_unpausable_job
+    @probe_key = "#{sha[0, 12]}-#{toolchain_id[0, 12]}"
     start_run(sha[0, 12])
     prepare_checkout(sha)
     unless File.exist?(File.join(@checkout_dir, "spec/native_macos/latency/thresholds.yml"))
@@ -1355,6 +1833,21 @@ class CheckTapLatencyForOpenBranches
     end
     list_of_changed_against_main = paths_against_main(candidate, list_of_paths)
     lane_rules = read_lane_rules(File.join(@checkout_dir, THRESHOLDS_PATH))
+    @row_selection = select_rows(sha, candidate, list_of_changed_against_main)
+    @run_number = 1
+    stopped = prepare_probe(sha)
+    return post_superseded(sha) if @superseded_by
+    if stopped
+      post_status(sha, stopped[0], stopped[1])
+      log("#{sha}: #{stopped[1]}")
+      return
+    end
+    @lane_rows = @row_selection.rows_for(@effect_row_listing)
+    row_note = row_set_note
+    return if post_cached_verdict(sha, row_note)
+    # Fresh again for the measured section's own wait (STALE_PENDING_SECONDS).
+    measured = @lane_rows ? "the core rows and #{(@lane_rows - @row_selection.list_of_core_rows).size} effect rows" : "every row"
+    post_status(sha, "pending", "Probe built; measuring #{measured}")
     list_of_runs = []
     loop do
       @run_number = list_of_runs.size + 1
@@ -1363,7 +1856,9 @@ class CheckTapLatencyForOpenBranches
       end
       @count_of_lane_runs += 1
       state, verdict, tables, output = run_lane(sha)
-      tables = "baseline: #{baseline_source}\n#{tables}"
+      record_lane_run(sha, candidate, state)
+      return post_superseded(sha) if @superseded_by
+      tables = "baseline: #{baseline_source}\n#{rows_line}#{tables}"
       state, verdict, list_of_tracked, list_of_refused = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s,
                                                                              edits_its_gates: !gate_files.empty?, list_of_changed_paths: list_of_changed_against_main,
                                                                              lane_rules: lane_rules, run_number: @run_number)
@@ -1372,18 +1867,24 @@ class CheckTapLatencyForOpenBranches
                         failing: list_of_failing_gates(state, output.to_s, list_of_tracked, list_of_refused || []) }
       break unless candidate[:pull_number] && another_run_needed?(list_of_runs)
     end
-    note = gate_files.empty? ? "" : GATE_FILES_NOTE
+    note = "#{row_note}#{gate_files.empty? ? "" : GATE_FILES_NOTE}"
     if list_of_runs.size == 1 && !@head_moved
       run = list_of_runs.first
+      state = run[:state]
       post_status(sha, run[:state], run[:verdict], note)
+      cache_verdict(sha, run[:state], run[:verdict])
       verdict = "#{run[:verdict]}#{note}"
       comment_tables(candidate[:pull_number], sha, verdict, run[:tables], gate_files, run[:tracked]) if candidate[:pull_number]
     else
       state, verdict = two_of_three_verdict(list_of_runs)
+      note = "" if @head_moved
       post_status(sha, state, verdict, note)
+      cache_verdict(sha, state, verdict) unless @head_moved
       verdict = "#{verdict}#{note}"
       comment_runs(candidate[:pull_number], sha, verdict, list_of_runs, gate_files)
     end
+    record_lane_verdict(sha, candidate, state, list_of_runs)
+    note_effect_regressions_on_main(sha, list_of_runs) unless candidate[:pull_number]
     log("#{sha}: #{verdict}")
   rescue StandardError => error
     log("#{sha}: check failed: #{error.class}: #{error.message}")
@@ -1397,6 +1898,15 @@ class CheckTapLatencyForOpenBranches
     @run_number = nil
     @head_moved = nil
     finish_run if @run_id && @run_id.start_with?(sha[0, 12])
+    FileUtils.rm_rf(File.join(@lanes_dir, "checkout-#{@probe_key}")) if @probe_key
+    @probe_key = nil
+    @superseded_by = nil
+    @row_selection = nil
+    @lane_rows = nil
+    @effect_row_listing = nil
+    @probe_sha256 = nil
+    @every_row_needed = nil
+    @candidate = nil
   end
 
   # The gates a run failed the commit on, as "ROW / GATE" (a refused pardon
@@ -1444,6 +1954,13 @@ class CheckTapLatencyForOpenBranches
     finish_run
     start_run(sha[0, 12])
     prepare_checkout(sha, fetch: false)
+    # Run 1's probe, kept for this commit and toolchain, measures this run.
+    stopped = prepare_probe(sha)
+    raise "the kept probe could not be restored for run #{@run_number}: #{stopped[1]}" if stopped && !@superseded_by
+    if @superseded_by
+      @head_moved = true
+      return false
+    end
     if baseline_copy
       @baseline_override = File.join(@lane_tmp, File.basename(@baseline_override))
       File.write(@baseline_override, baseline_copy)
@@ -1451,6 +1968,281 @@ class CheckTapLatencyForOpenBranches
       @baseline_override = File.join(@checkout_dir, host_baseline_path)
     end
     true
+  end
+
+  # The pull request's head now when it is another commit than the
+  # candidate's, or nil (the same head, main, or a head that cannot be read).
+  def newer_head(candidate)
+    return nil unless candidate && candidate[:pull_number]
+    head = github_get("repos/#{@repo}/pulls/#{candidate[:pull_number]}").dig("head", "sha")
+    head && head != candidate[:sha] ? head : nil
+  rescue StandardError => error
+    log("#{candidate[:sha]}: reading pull #{candidate[:pull_number]} failed (#{error.class}); running on")
+    nil
+  end
+
+  # The final status of a commit whose pull request got a newer head while
+  # its build or lane ran: neutral (success, so the required check ends),
+  # no verdict. The lane was stopped and its lease released already.
+  def post_superseded(sha)
+    newer = @superseded_by.to_s[0, 12]
+    post_status(sha, "success", "#{SUPERSEDED_TEXT} (#{newer}); the lane was stopped, no verdict for this commit")
+    log("#{sha}: superseded by #{@superseded_by}; lane stopped, neutral status posted")
+  end
+
+  # The toolchain the probe is built with, as one hash: compiler, Swift,
+  # clang and macOS build. Read once per pass, outside the sandbox.
+  def toolchain_id
+    @toolchain_id ||= begin
+      lines = [%w[crystal-alpha --version], %w[/usr/bin/xcrun swift --version], %w[/usr/bin/clang --version],
+               %w[/usr/bin/sw_vers -buildVersion]].map do |command|
+        output, _status = Open3.capture2e({ "PATH" => "#{File.expand_path("~/.local/bin")}:/opt/homebrew/bin:/usr/bin:/bin" }, *command)
+        output.lines.first.to_s.strip
+      rescue SystemCallError
+        "#{command.first} missing"
+      end
+      Digest::SHA256.hexdigest(lines.join("\n"))
+    end
+  end
+
+  # The kind of Mac a verdict holds for: model, chip, cores and memory.
+  def machine_class
+    @machine_class ||= begin
+      values = %w[hw.model machdep.cpu.brand_string hw.ncpu hw.memsize].map do |name|
+        output, _status = Open3.capture2("/usr/sbin/sysctl", "-n", name)
+        output.strip
+      end
+      values.join(" / ")
+    end
+  end
+
+  # The rows this commit runs. A failure to read the merge base selects
+  # every row.
+  def select_rows(sha, candidate, list_of_changed_paths)
+    head = TapLatencyRowSelection::FolderTree.new(@checkout_dir)
+    base = TapLatencyRowSelection::CommitTree.new(GIT_COMMAND, @repo_dir, merge_base_with_main(sha) || sha)
+    selection = TapLatencyRowSelection.new(list_of_changed_paths, head: head, base: base, every_row: candidate[:pull_number].nil?).perform
+    log("#{sha}: rows: #{selection.every_row? ? "every row (#{selection.reason})" : "core rows + #{selection.list_of_selected_rows.join(",")}"}")
+    selection
+  rescue StandardError => error
+    log("#{sha}: row selection failed (#{error.class}: #{error.message}); every row runs")
+    TapLatencyRowSelection.new(nil, head: nil, base: nil).perform
+  end
+
+  def merge_base_with_main(sha)
+    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", "main", exception: true)
+    output, status = Open3.capture2(*GIT_COMMAND, "-C", @repo_dir, "merge-base", "FETCH_HEAD", sha)
+    status.success? ? output.strip : nil
+  end
+
+  def kept_probe_dir(sha)
+    File.join(@probes_dir, "#{sha}-#{toolchain_id[0, 16]}")
+  end
+
+  # Puts the probe in the checkout: run 1 of a commit builds it as an
+  # ordinary pool job (no whole Mac) and keeps it, with the effect rows it
+  # lists, in WORK/probes.noindex/<commit>-<toolchain>; later runs copy the
+  # kept one back. Returns nil when the probe is in place, or [state,
+  # verdict] when it could not be built (or the head moved: @superseded_by).
+  def prepare_probe(sha)
+    kept = kept_probe_dir(sha)
+    target = File.join(@checkout_dir, PROBE_TARGET)
+    return nil if restore_kept_probe(kept, target)
+    log_name = "#{sha}.build.log"
+    output, status = capture_lane(lane_environment(sha), build_command(sha), BUILD_DEADLINE_SECONDS, candidate: @candidate)
+    File.write(File.join(@log_dir, log_name), output.to_s)
+    return nil if @superseded_by
+    return ["error", "the probe did not build or its tests failed; see logs/#{log_name}"] unless status && status.success? && File.file?(target)
+    listing_text = File.file?(listing_path) ? File.read(listing_path) : ""
+    listing = begin
+      JSON.parse(listing_text.lines.last.to_s)
+    rescue JSON::ParserError
+      nil
+    end
+    FileUtils.rm_rf(kept)
+    FileUtils.mkdir_p(kept)
+    FileUtils.cp(target, File.join(kept, "tap_latency_probe"))
+    File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing)) if listing.is_a?(Array)
+    @probe_sha256 = Digest::SHA256.file(target).hexdigest
+    File.write(File.join(kept, "probe.sha256"), "#{@probe_sha256}\n")
+    @effect_row_listing = listing.is_a?(Array) ? listing : nil
+    log("#{sha}: built the probe (sha256 #{@probe_sha256[0, 16]}) and kept it in #{kept}")
+    nil
+  end
+
+  # Copies a kept probe into the checkout when its bytes still match the
+  # recorded hash; a mismatch removes the kept copy.
+  def restore_kept_probe(kept, target)
+    probe = File.join(kept, "tap_latency_probe")
+    recorded = File.file?(File.join(kept, "probe.sha256")) ? File.read(File.join(kept, "probe.sha256")).strip : ""
+    return false unless File.file?(probe) && !recorded.empty?
+    unless Digest::SHA256.file(probe).hexdigest == recorded
+      log("#{kept}: the kept probe no longer matches its hash; building again")
+      FileUtils.rm_rf(kept)
+      return false
+    end
+    FileUtils.mkdir_p(File.dirname(target))
+    FileUtils.cp(probe, target)
+    FileUtils.chmod(0o755, target)
+    listing = File.join(kept, "effect_rows.json")
+    @effect_row_listing = File.file?(listing) ? JSON.parse(File.read(listing)) : nil
+    @probe_sha256 = recorded
+    true
+  rescue JSON::ParserError
+    @effect_row_listing = nil
+    @probe_sha256 = recorded
+    true
+  end
+
+  def listing_path
+    File.join(@lane_tmp, "effect_rows.json")
+  end
+
+  # The build job: the probe, the lane's two unit-test files, and the
+  # effect rows the probe lists, in the lane's sandbox, as an ordinary pool
+  # job (4 cores, never the whole Mac).
+  def build_command(sha)
+    flags = Shellwords.escape("SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}")
+    steps = ["make -C #{Shellwords.escape(@checkout_dir)} #{PROBE_TARGET} #{flags}"]
+    steps.concat(LIST_OF_LANE_UNIT_TESTS.map { |test| "{ [ ! -f #{test} ] || /usr/bin/ruby #{test}; }" })
+    steps << "PROBE_LIST_EFFECT_ROWS=1 ./#{PROBE_TARGET} > #{Shellwords.escape(listing_path)} 2>/dev/null || true"
+    build = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}", "/bin/sh", "-c", steps.join(" && ")]
+    pool = File.expand_path("~/.local/bin/cluster-pool")
+    return build unless File.executable?(pool)
+    [pool, "run", "--label", "tap-latency build #{sha[0, 8]} (#{@run_id})", "--cores", "4", "--ram", "4", "--storage", "3",
+     "--time", "30m", "--wait", "2h", "--priority", "merge-gate", "--"] + build
+  end
+
+  # Ends the narrowed status, so main never takes it for a full verdict.
+  def row_set_note
+    return "" unless @lane_rows
+    count = (@lane_rows - @row_selection.list_of_core_rows).size
+    " (core rows + #{count} effect #{count == 1 ? "row" : "rows"})"
+  end
+
+  # The comment's line on rows: which ran, and which were left out.
+  def rows_line
+    return "rows: every row (#{@row_selection ? @row_selection.reason : "no selection"})\n" unless @lane_rows
+    listed = (@effect_row_listing || []).flat_map { |listing| [listing["row_name"], listing["used_in_lists"] ? "#{listing["row_name"]}_120" : nil] }.compact
+    left_out = listed - @lane_rows
+    "rows: the core rows plus #{(@lane_rows - @row_selection.list_of_core_rows).join(", ").then { |text| text.empty? ? "no effect row" : text }}; " \
+      "#{left_out.size} effect rows left out (main runs them): #{left_out.join(", ")}\n"
+  end
+
+  def rows_digest
+    @lane_rows ? Digest::SHA256.hexdigest(@lane_rows.sort.join(","))[0, 16] : "every-row"
+  end
+
+  # A verdict holds only for the same commit, probe bytes, rows, toolchain
+  # and kind of Mac, so a pull request's verdict on fewer rows never stands
+  # in for main's full one.
+  def verdict_cache_key(sha)
+    [sha, @probe_sha256, rows_digest, toolchain_id, machine_class].join("|")
+  end
+
+  def verdict_cache_path
+    File.join(@state_dir, "verdict_cache.json")
+  end
+
+  def read_verdict_cache
+    cache = File.file?(verdict_cache_path) ? JSON.parse(File.read(verdict_cache_path)) : {}
+    cache.is_a?(Hash) ? cache : {}
+  rescue JSON::ParserError
+    {}
+  end
+
+  def cache_verdict(sha, state, verdict)
+    return unless @probe_sha256 && %w[success failure].include?(state)
+    cache = read_verdict_cache.reject { |_key, entry| Time.now - Time.parse(entry["recorded_at"].to_s) > RETENTION_SECONDS rescue true }
+    cache[verdict_cache_key(sha)] = { "state" => state, "verdict" => verdict, "recorded_at" => Time.now.utc.iso8601 }
+    File.write("#{verdict_cache_path}.tmp", JSON.pretty_generate(cache))
+    File.rename("#{verdict_cache_path}.tmp", verdict_cache_path)
+  end
+
+  # Posts the cached verdict for exactly this commit, probe, rows, toolchain
+  # and kind of Mac, if there is one, and returns whether it did.
+  def post_cached_verdict(sha, row_note)
+    return false unless @probe_sha256
+    entry = read_verdict_cache[verdict_cache_key(sha)]
+    return false unless entry
+    post_status(sha, entry["state"], "#{entry["verdict"]} (cached)", row_note)
+    log("#{sha}: posted the cached verdict for #{verdict_cache_key(sha)}")
+    true
+  end
+
+  def append_record(name, record)
+    File.open(File.join(@state_dir, name), "a") { |file| file.puts(JSON.generate(record)) }
+  rescue StandardError => error
+    log("#{name}: #{error.class}: #{error.message}")
+  end
+
+  def row_set_name
+    @lane_rows ? "core+#{(@lane_rows - @row_selection.list_of_core_rows).size}" : "every"
+  end
+
+  # One record per measured run, for the week report: how long it held the
+  # whole Mac (from the moment make ran in its tree) and its rows.
+  def record_lane_run(sha, candidate, state)
+    held = @measure_started_at ? Process.clock_gettime(Process::CLOCK_MONOTONIC) - @measure_started_at : 0.0
+    append_record("lane_runs.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "pull" => candidate[:pull_number], "run" => @run_number,
+                                     "row_set" => row_set_name, "rows" => @lane_rows ? @lane_rows.size : nil, "held_seconds" => held.round(1),
+                                     "state" => @superseded_by ? "superseded" : state, "host" => @host_label)
+  end
+
+  def record_lane_verdict(sha, candidate, state, list_of_runs)
+    append_record("lane_verdicts.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "pull" => candidate[:pull_number],
+                                         "row_set" => row_set_name, "state" => @head_moved ? "superseded" : state, "runs" => list_of_runs.size,
+                                         "host" => @host_label)
+  end
+
+  # An effect row's gate that fails on main and was not failing on main
+  # before is an effect regression first seen on main: a pull request head
+  # skipped the row. It is logged and kept for the week report.
+  def note_effect_regressions_on_main(sha, list_of_runs)
+    path = File.join(@state_dir, "effect_regressions_on_main.jsonl")
+    known = File.file?(path) ? File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact : []
+    list_of_runs.flat_map { |run| run[:failing] }.uniq.each do |gate|
+      row = gate.split(" / ").first
+      next unless row.start_with?("effect_")
+      next if known.any? { |entry| entry["gate"] == gate }
+      append_record("effect_regressions_on_main.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "row" => row, "gate" => gate)
+      log("#{sha}: effect regression first seen on main: #{gate}")
+    end
+  end
+
+  def read_records(name, since)
+    path = File.join(@state_dir, name)
+    return [] unless File.file?(path)
+    File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact.select { |record| Time.parse(record["at"].to_s) >= since rescue false }
+  end
+
+  # --week-report: lane-hours per day, the 2-of-3 failure rate with every
+  # row and with the narrowed rows, and the effect regressions first seen on
+  # main, for the last --report-days days (7).
+  def print_week_report
+    days = @report_days || 7
+    since = Time.now.utc - days * 86_400
+    runs = read_records("lane_runs.jsonl", since)
+    verdicts = read_records("lane_verdicts.jsonl", since)
+    regressions = read_records("effect_regressions_on_main.jsonl", since)
+    puts "tap-latency lanes on #{@host_label}, the last #{days} days"
+    puts "lane-hours per day (whole Mac held while measuring):"
+    runs.group_by { |run| run["at"].to_s[0, 10] }.sort.each do |day, list|
+      puts "  #{day}: #{(list.sum { |run| run["held_seconds"].to_f } / 3600.0).round(1)} h, #{list.size} runs"
+    end
+    puts "2-of-3 failure rate (verdicts that failed of verdicts with a result):"
+    { "every row" => verdicts.select { |verdict| verdict["row_set"] == "every" },
+      "core rows + changed effect rows" => verdicts.reject { |verdict| verdict["row_set"] == "every" } }.each do |name, list|
+      judged = list.select { |verdict| %w[success failure].include?(verdict["state"]) }
+      failed = judged.count { |verdict| verdict["state"] == "failure" }
+      rate = judged.empty? ? "none judged" : "#{(100.0 * failed / judged.size).round(1)}% (#{failed} of #{judged.size})"
+      puts "  #{name}: #{rate}"
+    end
+    puts "superseded and stopped: #{verdicts.count { |verdict| verdict["state"] == "superseded" } + runs.count { |run| run["state"] == "superseded" }}"
+    puts "effect regressions first seen on main:"
+    puts "  none" if regressions.empty?
+    regressions.each { |entry| puts "  #{entry["at"]} #{entry["sha"].to_s[0, 12]} #{entry["gate"]}" }
+    0
   end
 
   def still_the_head?(candidate)
@@ -1486,7 +2278,7 @@ class CheckTapLatencyForOpenBranches
     return ["error", "run #{broken[:number]}: #{broken[:verdict]} (#{runs_text})"] if broken
     list_of_failed = failing_gate_tally(list_of_runs).select { |_gate, count| count >= RUNS_A_GATE_MUST_FAIL }.keys
     if @head_moved
-      return ["error", "No verdict: the pull request has a new head, so run #{list_of_runs.size + 1} did not run (#{runs_text})"]
+      return ["success", "#{SUPERSEDED_TEXT}; no verdict: run #{list_of_runs.size + 1} did not run (#{runs_text})"]
     end
     if list_of_failed.empty?
       ["success", "tap-latency lane: PASS by the 2-of-3 rule (#{runs_text}; no gate failed in #{RUNS_A_GATE_MUST_FAIL} runs)"]
@@ -1555,10 +2347,13 @@ class CheckTapLatencyForOpenBranches
   def lane_command(sha)
     # TMPDIR is set inside the sandboxed command: cluster-pool points it at
     # its own scratch folder, which the sandbox denies.
+    # The build job made the probe already: -o keeps make from building it
+    # (or anything it depends on) again inside the measured section.
     make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}",
-            "make", "-C", @checkout_dir, "test-latency-macos", "LATENCY_OUT=#{@lane_output}",
+            "make", "-C", @checkout_dir, "-o", PROBE_TARGET, "test-latency-macos", "LATENCY_OUT=#{@lane_output}",
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
+    make << "LATENCY_FLAGS=--only #{@lane_rows.join(",")}" if @lane_rows
     pool = File.expand_path("~/.local/bin/cluster-pool")
     unless File.executable?(pool)
       @lane_deadline_seconds = LANE_DEADLINE_SECONDS
@@ -1604,16 +2399,31 @@ class CheckTapLatencyForOpenBranches
   #
   # With quiet: true (a measured run, not a canary), the watcher also keeps
   # the Mac quiet while the lane runs; the caller resumes.
-  def capture_lane(environment, command, deadline_seconds, quiet: false)
+  #
+  # With candidate: (a pull request), the watcher reads the pull request's
+  # head every HEAD_POLL_SECONDS; once it moved (@superseded_by), it asks
+  # cluster-pool to cancel the job (TERM: the pool stops the job's processes
+  # and drops its lease, the whole-Mac one included), and kills what is left
+  # after CANCEL_GRACE_SECONDS.
+  def capture_lane(environment, command, deadline_seconds, quiet: false, candidate: nil)
     Open3.popen2e(environment, *command, chdir: @checkout_dir, unsetenv_others: true, pgroup: true) do |stdin, output, wait_thread|
       stdin.close
       lane_groups = [wait_thread.pid]
+      next_head_check = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HEAD_POLL_SECONDS
       watcher = Thread.new do
         while wait_thread.alive?
           begin
             list_of_rows = TapLatencyQuietMac.list_processes
             lane_groups.concat(pool_runner_groups(list_of_rows))
             keep_the_mac_quiet(list_of_rows) if quiet
+            if candidate && !@superseded_by && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= next_head_check
+              next_head_check = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HEAD_POLL_SECONDS
+              if (newer = newer_head(candidate))
+                @superseded_by = newer
+                log("#{candidate[:sha]}: pull #{candidate[:pull_number]} has a newer head #{newer}; stopping #{@run_id}")
+                stop_superseded_job(wait_thread, lane_groups, pooled: File.basename(command.first.to_s) == "cluster-pool")
+              end
+            end
           rescue StandardError => error
             log("watcher: #{error.class}: #{error.message}")
           end
@@ -1662,8 +2472,9 @@ class CheckTapLatencyForOpenBranches
     @quiet_started = false
     @quiet_closed = false
     @quiet_paused_count = 0
+    @measure_started_at = nil
     begin
-      output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds, quiet: true)
+      output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds, quiet: true, candidate: @candidate)
     ensure
       # No pause after this point, even from a watcher still running.
       @quiet_mutex.synchronize do
@@ -1674,6 +2485,7 @@ class CheckTapLatencyForOpenBranches
     end
     # The poster's own line, after the lane's output: whether this run was quiet.
     File.write(log_path, output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n")
+    return ["superseded", "#{SUPERSEDED_TEXT} (#{@superseded_by[0, 12]})", "", output] if @superseded_by
     return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see logs/#{log_name}", "", output] if status.nil?
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
     tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join

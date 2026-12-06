@@ -699,13 +699,79 @@ under `build/latency-macos/runs/<stamp>/`.
   in 2 runs, so a real slowdown, which fails every run, still fails it.
   Every limit, held value and baseline stays the same, and each run counts
   on its own in the pardon history and the investigations. A run that
-  breaks ends the series with an error, and so does a head replaced between
-  runs (no verdict). The pending status of runs 2 and 3 names the run and the
+  breaks ends the series with an error. A head replaced between runs ends
+  it with a final neutral status (see "A newer head stops the lane"). The pending status of runs 2 and 3 names the run and the
   results so far; the comment lists each run's crossings and the 2-of-3
   tally, with the last run's tables. Run 1 logs to `logs/<sha>.lane.log`,
   runs 2 and 3 to `logs/<sha>.run2.lane.log` and `.run3.lane.log`.
   Runs of main run once. This replaces pushing a same-tree re-test commit.
   Tests: `/usr/bin/ruby scripts/check_tap_latency_two_of_three_test.rb`.
+- **Which rows a commit runs** (the lane owner's rule, 2026-12-06). A
+  commit on main always runs every row, so main's record, the pardon
+  history and the investigations stay complete. A pull request head runs
+  the core rows (every row of `thresholds.yml` `rows:` that is not
+  `reference_only`) plus the effect rows its diff can change, passed to the
+  lane as `LATENCY_FLAGS=--only ...`:
+  - **every row** when the diff touches the probe app, the probe helper,
+    the lane runner or the analysis code (any file of this folder except
+    the ones below), the `Makefile` or `scripts/build_native_bridge.rb`;
+    or shared rendering code every row depends on: `src/ui/renderers/`,
+    `src/ui/native/`, `src/ui/view.cr`, `src/ui/effects/surface_support.cr`,
+    `src/ui/effects/control_shapes_bridge.cr`, the SwiftKit package
+    (`Package.swift`, `Package.resolved`, `Sources/`), `shard.yml` and
+    `shard.lock`, plus every file that every row's Crystal `sources:`
+    import (worked out from their `require`s at that commit) and
+    `probe_screen_sources:`; or a top-level key of `thresholds.yml` other
+    than `rows:` and `effect_rows:`; or a part of `effect_rows.cr` outside
+    the rows' entries that no entry names; or a diff the poster cannot list;
+  - **the core rows plus that row** when the diff touches a row's own
+    `sources:` (an effect row without a list: the files that define the
+    views and effects its entry names), its entry in `effect_rows.cr`, its
+    entry in `thresholds.yml`, or its entry in a baseline file;
+  - **no row** for `README.md` and the `*_test.rb` files here (the hosted
+    workflow runs those tests); a diff of only those needs no lane.
+
+  A narrowed status ends with `(core rows + N effect rows)`, and the
+  comment names the rows left out. Main never takes such a verdict for its
+  own: a commit on main whose only result is a narrowed one is measured on
+  every row. Tests: `scripts/check_tap_latency_row_selection_test.rb`.
+- **The build is an ordinary pool job; only the measurement holds the
+  Mac.** Run 1 of a commit builds the probe, runs this folder's two
+  unit-test files and lists the effect rows (`PROBE_LIST_EFFECT_ROWS=1`) in
+  the lane's sandbox as `cluster-pool run` with 4 cores and no
+  `--whole-mac`. The probe is kept in
+  `~/build/tap-latency-ci/probes.noindex/<commit>-<toolchain>/` with its
+  sha256 (toolchain: the compiler, Swift, clang and macOS build), out of
+  every lane's reach, for 14 days. The measured section then runs
+  `make -o build/latency-macos/tap_latency_probe test-latency-macos` as the
+  whole-Mac job, so make builds nothing there. Runs 2 and 3 copy the kept
+  probe back (after checking its hash) into a fresh tree at the same path,
+  since the probe names its fixtures by the path it was built at.
+- **A newer head stops the lane.** While a pull request's build or lane
+  runs, the poster reads the pull request's head every 30 seconds. Once it
+  moved, the poster sends TERM to the job's `cluster-pool run`, which stops
+  the job's processes and drops its lease (the whole-Mac one included),
+  kills the lane's process groups after 30 seconds, and posts a final
+  neutral status for the replaced commit: success, described `Superseded by
+  a newer head (<sha>); the lane was stopped, no verdict for this commit`,
+  so the required check reaches an end. Such a status never counts as a
+  result: a commit that is a head again is measured. Main is never stopped.
+- **Cached verdicts.** Each verdict is kept in `state/verdict_cache.json`
+  under its commit, the probe's sha256, the row set, the toolchain and the
+  machine class (model, chip, cores, memory), so a pull request head's
+  verdict on fewer rows never stands in for main's full verdict.
+- **Week report.** Each measured run is recorded in `state/lane_runs.jsonl`,
+  each verdict in `state/lane_verdicts.jsonl`, and each effect gate that
+  first fails on main (an effect regression a pull request head skipped) in
+  `state/effect_regressions_on_main.jsonl` and the status log.
+  `/usr/bin/ruby check_tap_latency_for_open_branches.rb --week-report` (in
+  `~/build/tap-latency-ci`, `--report-days N` for another span) prints
+  lane-hours per day, the 2-of-3 failure rate with every row and with the
+  narrowed rows, and the effect regressions first seen on main.
+- **Owner of a failing main lane: the asset_pipeline lane** (the session
+  that owns this folder and the poster). A main run that fails, and every
+  effect regression first seen on main, goes to it to fix or to re-baseline
+  under the investigation procedure above.
 - **Queue order.** Each pass takes the open pull requests labeled
   `lane-priority` first, then the rest, highest number first in each group,
   then the head of main. The label orders the queue only: every commit runs
