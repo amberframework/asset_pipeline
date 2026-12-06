@@ -249,6 +249,7 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(roll.text, "$45")
         XCTAssertEqual(field.textColor, .clear, "the field keeps its text but the roll draws it")
         state.apskSetText("$36")
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(roll.text, "$36")
         XCTAssertEqual(field.stringValue, "$36", "VoiceOver still reads the real text")
         APSKEffectHost.detachAll(from: layer)
@@ -274,6 +275,7 @@ final class ValueMotionTests: XCTestCase {
         window.displayIfNeeded()
         let measured = label.textMeasurements
         state.apskSetText("Row 3 · item 29")
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(field.stringValue, "Row 3 · item 29", "VoiceOver reads the new text")
         XCTAssertEqual(roll.text, "Row 3 · item 29")
         XCTAssertFalse(field.needsLayout)
@@ -282,6 +284,7 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(label.textMeasurements, measured, "the field's own text is not measured again")
         XCTAssertEqual(label.inPlaceMeasurements, 0, "digits swapped for equal-width digits are not typeset to check")
         state.apskSetText("Row 4 · item 30")
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(roll.text, "Row 4 · item 30")
         XCTAssertFalse(field.needsUpdateConstraints)
         XCTAssertEqual(label.textMeasurements, measured, "a second digit change is not measured either")
@@ -289,6 +292,7 @@ final class ValueMotionTests: XCTestCase {
         // A same-length change that is not digit for digit is typeset once
         // to check its size.
         state.apskSetText("Row 4 · item 3a")
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(roll.text, "Row 4 · item 3a")
         XCTAssertEqual(label.inPlaceMeasurements, 1)
         window.contentView?.layoutSubtreeIfNeeded()
@@ -297,6 +301,7 @@ final class ValueMotionTests: XCTestCase {
         // Text that grows takes the ordinary path: the label is measured
         // again and laid out at its new size.
         state.apskSetText("Row 3 · item 100")
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertTrue(field.needsUpdateConstraints)
         XCTAssertEqual(roll.text, "Row 3 · item 100")
         APSKEffectHost.detachAll(from: try XCTUnwrap(field.layer))
@@ -421,9 +426,11 @@ final class ValueMotionTests: XCTestCase {
         APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
         let roll = try XCTUnwrap(effect.rollLayer)
         state.apskSetText("13")
+        APSKDigitRollEffect.startPendingRolls()
         let bigger = NSFont.systemFont(ofSize: 20)
         field.font = bigger
         state.apskSetText("14")
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(CTFontGetSize(roll.textStyle.font), 20, accuracy: 0.01)
         XCTAssertEqual(roll.text, "14")
     }
@@ -483,9 +490,11 @@ final class ValueMotionTests: XCTestCase {
         APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
         let roll = try XCTUnwrap(effect.rollLayer)
         state.apskSetText("13")
+        APSKDigitRollEffect.startPendingRolls()
         // AppKit posts no frame change for setFrameSize(_:).
         field.setFrameSize(NSSize(width: 200, height: 24))
         state.apskSetText("14")
+        APSKDigitRollEffect.startPendingRolls()
         let expected = try XCTUnwrap(field.cell?.titleRect(forBounds: field.bounds))
         XCTAssertEqual(roll.textStyle.textRect, expected)
     }
@@ -501,11 +510,75 @@ final class ValueMotionTests: XCTestCase {
         let light = roll.textStyle.color
         field.appearance = NSAppearance(named: .darkAqua)
         state.apskSetText("13")
+        APSKDigitRollEffect.startPendingRolls()
         let dark = roll.textStyle.color
         XCTAssertNotEqual(light, dark, "the label color resolves for dark")
         field.appearance = NSAppearance(named: .aqua)
         state.apskSetText("14")
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(roll.textStyle.color, light)
+    }
+
+    /// A rolled label's new text rolls from the turn's pre-commit start, not
+    /// inside the change: the host holds its new text at once, and the roll
+    /// begins before the run loop's next commit.
+    func testARollStartsBeforeTheCommitOfTheTurnThatChangedTheText() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "41", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("42")
+        XCTAssertEqual(field.stringValue, "42", "the host takes its text in the change")
+        XCTAssertTrue(APSKDigitRollEffect.hasPendingRolls)
+        state.apskSetText("43")
+        CFRunLoopRunInMode(.defaultMode, 0.01, true)
+        XCTAssertFalse(APSKDigitRollEffect.hasPendingRolls)
+        XCTAssertEqual(roll.text, "43", "one roll, to the turn's last text")
+        let moving = (roll.sublayers ?? []).filter { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil }
+        XCTAssertEqual(moving.count, 2, "the 1 leaves and the 3 arrives")
+    }
+
+    /// A list reusing a row view shows the new row's text at once and drops
+    /// a roll that was waiting from earlier in the turn.
+    func testAReusedRowJumpsAtOnceAndDropsAWaitingRoll() throws {
+        let (field, state) = APSKAppKitLabel.make(text: "7", overrides: LabelOverrides())
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 20)
+        field.wantsLayer = true
+        let effect = APSKDigitRollEffect(direction: .followChange)
+        APSKEffectHost.attach(effect, named: APSKDigitRollEffect.effectName, to: try XCTUnwrap(field.layer))
+        let roll = try XCTUnwrap(effect.rollLayer)
+        state.apskSetText("8")
+        apskValueMotionBeginShowingChangesAtOnce()
+        state.apskSetText("31")
+        apskValueMotionEndShowingChangesAtOnce()
+        XCTAssertEqual(roll.text, "31", "the reused row shows its text in the patch")
+        APSKDigitRollEffect.startPendingRolls()
+        XCTAssertEqual(roll.text, "31")
+        XCTAssertTrue((roll.sublayers ?? []).allSatisfy { ($0.animationKeys() ?? []).isEmpty }, "nothing rolls")
+    }
+
+    /// The arrow pressed steers its change even when a patch in the same
+    /// turn sets the value the stepper already shows (which drops the
+    /// stepper's hint before the roll starts).
+    func testTheArrowPressedSteersARollThatStartsLater() throws {
+        let view = APSKAppKitStepperFactory.make(label: "", value: 9, minimum: 0, maximum: 10,
+                                                 overrides: StepperOverrides(), actionToken: 0)
+        view.stepper.valueWraps = true
+        view.frame = NSRect(origin: .zero, size: view.intrinsicContentSize)
+        view.layoutSubtreeIfNeeded()
+        let roll = try XCTUnwrap(view.roll.rollLayer)
+        // Minus that wraps from 0 would read as up from the values alone.
+        view.roll.prepareNextRoll(changeGoesUp: false, side: -1)
+        view.show(10)
+        view.show(10)
+        APSKDigitRollEffect.startPendingRolls()
+        XCTAssertEqual(roll.text, "10")
+        let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
+        let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))
+        let from = try XCTUnwrap(move.fromValue as? NSValue).caTransform3DValue
+        XCTAssertEqual(from.m42 > 0, !roll.contentsAreFlipped(), "the minus arrow rolls down")
     }
 
     func testTheStepperRollsTheWayTheArrowPoints() throws {
@@ -518,6 +591,7 @@ final class ValueMotionTests: XCTestCase {
         XCTAssertEqual(roll.text, "9")
         view.stepper.doubleValue = 10
         view.stepped(view.stepper)
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(roll.text, "10")
         XCTAssertEqual(view.valueField.stringValue, "10")
         XCTAssertEqual(view.stepper.accessibilityValue() as? String, "10")
@@ -540,6 +614,7 @@ final class ValueMotionTests: XCTestCase {
         // Plus from 9 would pass 10, so it wraps to 0: still the up arrow.
         view.stepper.doubleValue = 0
         view.stepped(view.stepper)
+        APSKDigitRollEffect.startPendingRolls()
         XCTAssertEqual(roll.text, "0")
         let arriving = try XCTUnwrap((roll.sublayers ?? []).last { $0.animation(forKey: APSKDigitRollLayer.moveKey) != nil && $0.opacity == 1 })
         let move = try XCTUnwrap(APSKDigitRollLayer.moveSpring(in: arriving.animation(forKey: APSKDigitRollLayer.moveKey)))

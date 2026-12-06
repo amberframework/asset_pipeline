@@ -224,6 +224,9 @@ extension NSTextField: APSKDigitRollTextHost {
 /// roll. Main thread only.
 @_cdecl("apsk_digit_roll_moving_character_count")
 public func apskDigitRollMovingCharacterCount(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
+    // The rolls a patch started begin before the coming commit; count them
+    // as that frame will show them.
+    APSKDigitRollEffect.startPendingRolls()
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
     let rollLayer: APSKDigitRollLayer?
     if let stepper = view as? APSKAppKitStepperView {

@@ -759,13 +759,109 @@ public final class APSKDigitRollEffect: APSKEffect {
 
     public func detach() {
         observation = nil
+        queuedHint = nil
         rollLayer?.removeFromSuperlayer()
         rollLayer = nil
         host?.digitRollShowsOwnText(true)
         host = nil
     }
 
+    /// The host changed. A reused list row (`showsChangesAtOnce`) takes its
+    /// new text here and now. Any other change waits for
+    /// `startPendingRolls`, which runs once per run-loop turn just before
+    /// Core Animation commits it: the roll begins in the same frame, and a
+    /// tap that patches a screen of rolled labels sets no character layers
+    /// inside the patch itself. The host keeps its real text throughout.
     private func hostDidChange(layer: CALayer) {
+        guard let host, let rollLayer else { return }
+        if Self.showsChangesAtOnce {
+            // A reused list row takes its new row's text: no roll from the
+            // old row's value, and none waiting from before.
+            pendingHint = nil
+            queuedHint = nil
+            followHost(layer: layer)
+            let newText = host.digitRollText
+            if newText != rollLayer.text { rollLayer.jump(to: newText) }
+            return
+        }
+        // The arrow pressed belongs to this change: a later change in the
+        // same turn that leaves the text as it is (a patch setting the same
+        // value) drops the control's hint, never this one.
+        if let hint = pendingHint, host.digitRollText != rollLayer.text {
+            queuedHint = hint
+            pendingHint = nil
+        }
+        hostLayer = layer
+        guard !isQueued else { return }
+        isQueued = true
+        Self.queuedEffects.append(self)
+        Self.observeCommits()
+    }
+
+    /// The way a change waiting in the queue rolls, taken from
+    /// `prepareNextRoll` when its text changed.
+    private var queuedHint: (upward: Bool, side: CGFloat)?
+    /// The layer the host draws in, while a change waits.
+    private weak var hostLayer: CALayer?
+    private var isQueued = false
+
+    /// Effects whose host changed in this run-loop turn, in the order they
+    /// changed. Main thread only.
+    private static var queuedEffects: [APSKDigitRollEffect] = []
+    private static var commitObserver: CFRunLoopObserver?
+
+    /// Core Animation commits at kCFRunLoopBeforeWaiting (and on exit) with
+    /// order 2000000; the queued rolls start just before it, after AppKit's
+    /// own layout and display of the turn.
+    static let startOrder: CFIndex = 1_999_500
+
+    private static func observeCommits() {
+        guard commitObserver == nil else { return }
+        let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, startOrder) { _, _ in
+            APSKDigitRollEffect.startPendingRolls()
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        commitObserver = observer
+    }
+
+    /// Whether any host change waits for `startPendingRolls`.
+    public static var hasPendingRolls: Bool { !queuedEffects.isEmpty }
+
+    /// Starts every roll whose host changed since the last call, in one
+    /// transaction: each label rolls from the text it shows to the text its
+    /// host holds now. The run-loop observer calls it before each commit;
+    /// specs and probes call it to see the coming frame. Main thread only.
+    public static func startPendingRolls() {
+        guard !queuedEffects.isEmpty else { return }
+        let effects = queuedEffects
+        queuedEffects.removeAll(keepingCapacity: true)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for effect in effects {
+            effect.isQueued = false
+            effect.startQueuedRoll()
+        }
+        CATransaction.commit()
+    }
+
+    private func startQueuedRoll() {
+        guard let host, let rollLayer, let layer = hostLayer else {
+            queuedHint = nil
+            return
+        }
+        followHost(layer: layer)
+        let newText = host.digitRollText
+        let hint = queuedHint
+        queuedHint = nil
+        guard newText != rollLayer.text else { return }
+        let way = hint ?? (direction.rollsUpward(changeGoesUp: Self.changeGoesUp(from: rollLayer.text, to: newText)), 0)
+        rollLayer.roll(to: newText, upward: way.upward, side: way.side,
+                       reduceMotion: APSKEffectEnvironment.isReduceMotionOn)
+    }
+
+    /// Takes the host's box, font and color.
+    private func followHost(layer: CALayer) {
         guard let host, let rollLayer else { return }
         // Setting a layer's frame costs even when it does not change, and a
         // text change rarely moves the field.
@@ -776,19 +872,6 @@ public final class APSKDigitRollEffect: APSKEffect {
             CATransaction.commit()
         }
         rollLayer.setStyle(host.digitRollTextStyle())
-        let newText = host.digitRollText
-        guard newText != rollLayer.text else { return }
-        if Self.showsChangesAtOnce {
-            // A reused list row takes its new row's text: no roll from the
-            // old row's value.
-            pendingHint = nil
-            rollLayer.jump(to: newText)
-            return
-        }
-        let hint = pendingHint ?? (direction.rollsUpward(changeGoesUp: Self.changeGoesUp(from: rollLayer.text, to: newText)), 0)
-        pendingHint = nil
-        rollLayer.roll(to: newText, upward: hint.upward, side: hint.side,
-                       reduceMotion: APSKEffectEnvironment.isReduceMotionOn)
     }
 
     /// Whether the number in `newText` is larger than the one in `oldText`.
