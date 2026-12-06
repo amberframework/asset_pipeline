@@ -48,21 +48,37 @@ require "../../src/ui"
       FloatingLabelFieldSpec.state(native)[0..2].should eq([0.0, 0.0, 0.0])
     end
 
-    it "declares what the field holds to AppKit, so the AutoFill heuristic is skipped for a declared kind" do
+    it "declares what the field holds to AppKit, so the AutoFill heuristic never runs on its focus" do
       # The specs build with MACOSX_DEPLOYMENT_TARGET 26.0, so they run where
       # AppKit has these content types (macOS 14 and later).
       {
-        UI::KeyboardType::Default      => UI::Native::FloatingLabelContentKind::Undeclared,
-        UI::KeyboardType::EmailAddress => UI::Native::FloatingLabelContentKind::EmailAddress,
-        UI::KeyboardType::URL          => UI::Native::FloatingLabelContentKind::URL,
-        UI::KeyboardType::PhonePad     => UI::Native::FloatingLabelContentKind::TelephoneNumber,
-        UI::KeyboardType::NumberPad    => UI::Native::FloatingLabelContentKind::Undeclared,
+        UI::KeyboardType::Default      => UI::TextContentType::Plain,
+        UI::KeyboardType::EmailAddress => UI::TextContentType::EmailAddress,
+        UI::KeyboardType::URL          => UI::TextContentType::URL,
+        UI::KeyboardType::PhonePad     => UI::TextContentType::TelephoneNumber,
+        UI::KeyboardType::NumberPad    => UI::TextContentType::Plain,
       }.each do |keyboard_type, kind|
         field = FloatingLabelFieldSpec.floating_field("Email")
         field.keyboard_type = keyboard_type
         native = UI::AppKit::Renderer.new.render(field)
         UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(kind.value)
       end
+    end
+
+    it "keeps the content type the app sets, and a secure field is plain text until the app asks for a password" do
+      field = FloatingLabelFieldSpec.floating_field("Code")
+      field.text_content_type = UI::TextContentType::OneTimeCode
+      native = UI::AppKit::Renderer.new.render(field)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::OneTimeCode.value)
+
+      secure = FloatingLabelFieldSpec.floating_field("Password")
+      secure.secure_entry = true
+      native = UI::AppKit::Renderer.new.render(secure)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::Plain.value)
+
+      secure.text_content_type = UI::TextContentType::NewPassword
+      native = UI::AppKit::Renderer.new.render(secure)
+      UI::Native::LibSwiftKitFloatingLabelField.apsk_floating_label_field_content_kind(native.handle.ptr!).should eq(UI::TextContentType::NewPassword.value)
     end
 
     it "passes the motion tokens' timings to the native field" do

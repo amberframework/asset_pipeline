@@ -10,6 +10,54 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
   Row = TapLatencyQuietMac::ProcessRow
   SCRIPT = File.expand_path("check_tap_latency_for_open_branches.rb", __dir__)
 
+  # The lane holds the whole Mac in cluster-pool, so no pool job runs beside it.
+  def test_the_pooled_lane_holds_the_whole_mac
+    home = Dir.mktmpdir
+    pool = File.join(home, ".local", "bin", "cluster-pool")
+    FileUtils.mkdir_p(File.dirname(pool))
+    File.write(pool, "#!/bin/sh\n")
+    File.chmod(0o755, pool)
+    saved_home = ENV["HOME"]
+    ENV["HOME"] = home
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
+    command = poster.send(:lane_command, "0123456789abcdef")
+    pool_words = command.take_while { |word| word != "--" }
+    assert_equal [pool, "run"], pool_words.first(2)
+    assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
+    assert_equal %w[--ram 4], pool_words[pool_words.index("--ram"), 2]
+    refute_includes pool_words, "--card"
+  ensure
+    ENV["HOME"] = saved_home
+    FileUtils.rm_rf(home) if home
+  end
+
+  # A Mac with the lane's resource card sizes the lane's RAM from it, and still
+  # keeps the eight cores and the whole Mac.
+  def test_the_pooled_lane_uses_its_resource_card_when_installed
+    home = Dir.mktmpdir
+    pool = File.join(home, ".local", "bin", "cluster-pool")
+    FileUtils.mkdir_p(File.dirname(pool))
+    File.write(pool, "#!/bin/sh\n")
+    File.chmod(0o755, pool)
+    card_file = File.join(home, ".config", "cluster-pool", "resource_cards.json")
+    FileUtils.mkdir_p(File.dirname(card_file))
+    File.write(card_file, JSON.generate("list_of_cards" => [{ "card_name" => "job-tap-latency", "ram_gib" => 1.0 }]))
+    saved_home = ENV["HOME"]
+    ENV["HOME"] = home
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
+    pool_words = poster.send(:lane_command, "0123456789abcdef").take_while { |word| word != "--" }
+    assert_equal %w[--card job-tap-latency], pool_words[pool_words.index("--card"), 2]
+    refute_includes pool_words, "--ram"
+    assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
+  ensure
+    ENV["HOME"] = saved_home
+    FileUtils.rm_rf(home) if home
+  end
+
   def setup
     @work = Dir.mktmpdir
     FileUtils.mkdir_p(%w[logs state].map { |name| File.join(@work, name) })
@@ -91,6 +139,25 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     unpausable_quiet.resume(rows(stat: "T"))
     assert_equal [["CONT", "agentc", [200]], ["CONT", "ci", [103, 102]]], @signals
     refute File.exist?(@state)
+  end
+
+  # A runner that updated itself (drafting-room on m4-mini-01) starts its
+  # Worker from bin.<version>/; its jobs are paused like any other.
+  def test_a_self_updated_runners_job_is_paused
+    updated = [
+      Row.new(500, 1, 500, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin/Runner.Listener run"),
+      Row.new(501, 500, 500, "ci", "S", "/Users/ci/actions-runner/drafting-room/bin.2.338.2/Runner.Worker spawnclient 160 163"),
+      Row.new(502, 501, 502, "ci", "S", "/bin/bash -e /Users/ci/actions-runner/drafting-room/_work/_temp/step.sh"),
+      Row.new(503, 502, 502, "ci", "S", "/usr/bin/python3 check.py"),
+    ]
+    assert_equal 3, @quiet.pause("run-a", updated + rows.last(3))
+    assert_equal [["STOP", "ci", [502, 503]], ["STOP", "agentc", [200]]], @signals
+  end
+
+  def test_a_self_updated_unpausable_runner_is_still_named
+    command = "/Users/ci/actions-runner/premium-1/bin.2.338.2/Runner.Worker spawnclient 1 2"
+    assert_equal "premium-1", @quiet.runner_name(command)
+    assert_nil @quiet.runner_name("/Users/ci/actions-runner/premium-1/binx/Runner.Worker spawnclient 1 2")
   end
 
   def test_the_runner_name_comes_from_the_real_folder_name

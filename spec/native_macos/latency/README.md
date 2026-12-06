@@ -483,8 +483,48 @@ lane gives such a gate one re-run of its row before it fails:
   `~/build/tap-latency-ci/state/pardon_history.json`, where the lane cannot
   write. A row's third pardon within its last ten runs fails the commit and
   opens an investigation note in `~/build/tap-latency-ci/investigations/<row>.md`.
-  Once the cause is fixed, remove the row from the history file so its
-  window starts again. Tests: `/usr/bin/ruby scripts/check_tap_latency_pardon_history_test.rb`.
+  Once the cause is fixed, append a section whose heading says "cleared"
+  to the note and remove the row from the history file, so its window
+  starts again. Tests: `/usr/bin/ruby scripts/check_tap_latency_pardon_history_test.rb`.
+- A row with an open investigation on a host in which main itself was
+  pardoned 3 times within 10 of main's own runs is broken on main and
+  assigned to its own fix (Seth's ruling of 2026-12-02). Pull requests' runs
+  never count toward it; until then the row fails a pull request as before,
+  and the verdict says "not broken on main". On a pull request, a row broken
+  on main fails the commit (a refused pardon or a crossed gate) only when
+  the pull request changes it or makes it worse:
+  - It changes the row when its diff touches one of the row's `sources:` in
+    `thresholds.yml` (under `rows:`, or under `effect_rows:` for an effect
+    row; a `_120` row without its own list takes its base row's), one of
+    `probe_screen_sources:` (the probe screen's own views), or the lane
+    and probe code, which changes every row. The shared AppKit renderer
+    and bridge are in no row's list: a change there is caught when it makes
+    a row worse, not as a change to the row. A row without `sources:`,
+    a pull request based on another branch than main, and a diff GitHub
+    cannot list in full change every row.
+  - It makes the row worse when a gate the row crossed measures beyond the
+    worst value of that gate in the investigation's runs of main. A gate
+    with no value from main, and a re-run that lost a tap, hung or measured
+    nothing, count as worse.
+  - Otherwise the comment lists the row under "Broken on main (tracked, not
+    failing this PR)", the note gets a section, and the status is green if
+    nothing else fails. Runs of main are judged as before, so the
+    investigation sees every miss.
+  - Only main's pardons count toward broken on main: a run of main that
+    crosses a gate in both runs counts as a run without a pardon.
+- The poster keeps each investigation's record in
+  `~/build/tap-latency-ci/state/investigations.json`: where it starts in the
+  note, and its runs: every pardoned run of the opening window with its
+  gate values, and every run of main, clean or pardoned, from then on (a
+  backfill keeps note listings that do not join the live window as
+  separate stretches). It is open until a heading that says
+  "cleared" (`## <time>: cleared ...` or `## Cleared ...`) follows that
+  point in the note, or the row is removed from the
+  pardon history. While the record cannot be read, no row is tracked (every
+  row fails as before) and the file is left for a person to fix. A note
+  opened before the record existed is recorded with
+  `/usr/bin/ruby ~/build/tap-latency-ci/check_tap_latency_for_open_branches.rb --backfill-investigation ROW`.
+  Tests: `/usr/bin/ruby scripts/check_tap_latency_broken_on_main_test.rb`.
 
 ## Effect rows
 
@@ -605,8 +645,8 @@ under `build/latency-macos/runs/<stamp>/`.
   that touches the native UI, posts the commit status `tap-latency (our
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
-  `cluster-pool run` on the mini reserving eight of the mini's ten cores, so no
-  4-core pool job runs beside a measurement. It is a status check, not an
+  `cluster-pool run --whole-mac` on the mini: the lane starts once every pool
+  job there has ended, and no pool job starts there until it ends. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
 - **Two hosts, one status.** Whichever host is free takes the next commit
@@ -626,6 +666,22 @@ under `build/latency-macos/runs/<stamp>/`.
   starts. Until then it runs no lane on a commit without its own copy of
   that file (m4-mini-01 takes those); it still posts the statuses that need
   no lane (native UI unchanged, no lane at the commit, a carried result).
+- **Up to three runs, 2 of 3 to fail** (Seth's ruling of 2026-12-05). A
+  pull request's head runs the lane up to three times on the host that won
+  it, each run in fresh folders, on the same tree and against the same
+  baseline. Run 2 starts only when run 1 fails; run 3 only when runs 1 and 2
+  disagree on a gate and no gate failed in both. A gate (a `ROW / GATE` crossing not tracked as broken
+  on main, or a row's refused pardon) fails the commit only when it failed
+  in 2 runs, so a real slowdown, which fails every run, still fails it.
+  Every limit, held value and baseline stays the same, and each run counts
+  on its own in the pardon history and the investigations. A run that
+  breaks ends the series with an error, and so does a head replaced between
+  runs (no verdict). The pending status of runs 2 and 3 names the run and the
+  results so far; the comment lists each run's crossings and the 2-of-3
+  tally, with the last run's tables. Run 1 logs to `logs/<sha>.lane.log`,
+  runs 2 and 3 to `logs/<sha>.run2.lane.log` and `.run3.lane.log`.
+  Runs of main run once. This replaces pushing a same-tree re-test commit.
+  Tests: `/usr/bin/ruby scripts/check_tap_latency_two_of_three_test.rb`.
 - **Queue order.** Each pass takes the open pull requests labeled
   `lane-priority` first, then the rest, highest number first in each group,
   then the head of main. The label orders the queue only: every commit runs

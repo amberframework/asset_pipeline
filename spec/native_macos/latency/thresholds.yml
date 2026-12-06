@@ -278,6 +278,17 @@ rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
+    # The files this row's screen mounts: its buttons, switches and labels.
+    # The CI poster uses them only while the row is broken on main; press_120
+    # takes this list too.
+    sources: [src/ui/views/button.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift,
+              src/ui/views/toggle.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToggle.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ToggleFacade.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ToggleOverrides.swift, src/ui/views/label.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift]
     # Phase 3 with AppKit buttons and switches: the 40-row first mount is 81 ms
     # (record of 2026-11-29 on m4-mini-01, worst of three; 121 ms with hosted
     # controls). Goal 50 ms.
@@ -459,6 +470,17 @@ rows:
 # the gate as it was. A run there reports NOW PASSES for the two press gates
 # (known failures), which stay listed for the mini that needs them, and PASS
 # for the two regression gates.
+#
+# `sources:` lists the files an effect row measures: the view, its AppKit
+# leaf and the per-control look and theme files that leaf mounts (the action
+# look, the control accent, the text-entry theme and the theme runtime), never
+# the shared renderer or bridge. The CI poster uses them only for
+# a row that is broken on main (an open investigation on its host in which
+# main itself was pardoned 3 times within 10 of its own runs): a pull
+# request that touches none of them, none of probe_screen_sources below, nor
+# the lane and probe code, and does not measure worse than main's pardoned
+# runs, is not failed by that row. A row without the list counts as touched
+# by every pull request.
 effect_rows:
   effect_00_visible_rows_scroll:
     known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
@@ -473,6 +495,9 @@ effect_rows:
   effect_00_visible_rows_scroll_120:
     known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
     known_failure_tolerance:
+      # Seth's pick 2026-12-03 12:14Z (option A): the held effect_added_p95_ms
+      # (8.6 ms on m4-mini-02) fails on any rise. m4-mini-01 holds 10.0 ms and measures 8.8-8.9.
+      effect_added_p95_ms: { relative: 0.0, absolute: 0.0 }
       pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
       pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
       input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
@@ -480,3 +505,83 @@ effect_rows:
       stall_count: { relative: 0.0, absolute: 0 }
       stall_p95_ms: { relative: 0.0, absolute: 0.0 }
       effect_frames_over_refresh: { relative: 0.0, absolute: 0 }
+  effect_11_floating_label_field:
+    sources:
+      - src/ui/views/text_field.cr
+      - src/ui/renderers/appkit/floating_label_field.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitFloatingLabelField.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/TextFieldFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/TextFieldOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/TextEntryTheme.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
+  effect_17_connected_buttons:
+    sources:
+      - src/ui/views/segmented_control.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitShapeControls.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
+  effect_55_gliding_indicator:
+    sources:
+      - src/ui/views/segmented_control.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitShapeControls.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/GlidingIndicator.swift
+  effect_62_slider_failure_screen_cost:
+    sources:
+      - src/ui/views/slider.cr
+      - src/ui/renderers/appkit/expressive_slider.cr
+      - src/ui/native/expressive_slider_bridge.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitExpressiveSlider.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSlider.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SliderFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SliderOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
+  effect_79_transformations_failure:
+    sources:
+      - src/ui/effects/shape_transformation.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeTransformation.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift
+      - src/ui/views/button.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+  effect_80_toast_close:
+    sources:
+      - src/ui/views/snackbar.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToast.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overlays/APSKOverlayRules.swift
+
+# The probe screen's own views (its buttons, switches, labels, stacks,
+# scroll view and the scroll view's visible-row mounting), which every row mounts and every row's press gates time: a pull request that
+# touches one of them changes every row (CI poster, rows broken on main).
+probe_screen_sources:
+  - src/ui/views/button.cr
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift
+  - src/ui/views/toggle.cr
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToggle.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ToggleFacade.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ToggleOverrides.swift
+  - src/ui/views/label.cr
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
+  - src/ui/views/vstack.cr
+  - src/ui/views/hstack.cr
+  - src/ui/views/scroll_view.cr
+  - src/ui/renderers/appkit/visible_rows.cr
+  - src/ui/native/objc_bridge_visible_rows.m

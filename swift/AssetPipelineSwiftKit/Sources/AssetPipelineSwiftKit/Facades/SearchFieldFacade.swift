@@ -25,6 +25,7 @@ public class SearchFieldFacade: NSObject {
         let body = HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField(placeholder, text: storage.binding)
+                .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
             if showsCancel && !storage.text.isEmpty {
                 Button(action: { storage.binding.wrappedValue = "" }) {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
@@ -37,8 +38,11 @@ public class SearchFieldFacade: NSObject {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: APSKCornerShape.style))
 
         var content: AnyView = AnyView(body)
+        // Declare what the field holds (TextContent.swift), so AppKit's
+        // AutoFill heuristic stays off the focus.
+        content = AnyView(content.apskTextContent(overrides.contentKind))
         content = CommonModifiers.apply(content, overrides: overrides)
-        return HostingHelpers.host(SearchStorageHost(storage: storage, content: content))
+        return HostingHelpers.host(SearchStorageHost(storage: storage, content: content), textContent: overrides.contentKind)
     }
 }
 

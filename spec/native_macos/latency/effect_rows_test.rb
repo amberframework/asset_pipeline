@@ -336,6 +336,11 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  def test_m4_mini_02_holds_the_120_row_s_added_frame_time_at_8_6_ms
+    values = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, "baseline.m4-mini-02.json"))).fetch("rows").fetch("effect_00_visible_rows_scroll_120")
+    assert_equal 8.6, values.fetch("effect_added_p95_ms")
+  end
+
   def test_the_visible_rows_rows_hold_stalls_stretches_and_presses_with_no_slack
     lane = RunTapLatencyLane.allocate
     lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))
@@ -343,8 +348,10 @@ class EffectRowsTest < Minitest::Test
       held = lane.instance_variable_get(:@thresholds).fetch("effect_rows").fetch(name)
       assert_equal %w[effect_added_p95_ms stall_count stall_p95_ms effect_frames_over_refresh pressed_within_16ms_percent pressed_p95_ms].sort,
                    held.fetch("known_failures").sort
-      assert_equal %w[effect_frames_over_refresh input_queue_mean_ms pressed_from_dispatch_p95_ms pressed_p95_ms pressed_within_16ms_percent stall_count stall_p95_ms],
-                   held.fetch("known_failure_tolerance").keys.sort
+      expected = %w[effect_frames_over_refresh input_queue_mean_ms pressed_from_dispatch_p95_ms pressed_p95_ms pressed_within_16ms_percent stall_count stall_p95_ms]
+      # Seth's pick 2026-12-03 (option A): the 120-row's held effect_added_p95_ms has no slack either.
+      expected = (expected + ["effect_added_p95_ms"]).sort if name == "effect_00_visible_rows_scroll_120"
+      assert_equal expected, held.fetch("known_failure_tolerance").keys.sort
       held.fetch("known_failure_tolerance").each_value do |tolerance|
         assert_equal 0, tolerance.fetch("absolute")
         assert_equal 0, tolerance.fetch("relative")

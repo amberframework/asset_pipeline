@@ -69,6 +69,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
+      - name: Refresh the apt package index
+        # The runner image ships apt lists that can name package versions the
+        # mirror has already replaced; install-crystal installs from those lists.
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q
+
       - name: Install Crystal
         uses: crystal-lang/install-crystal@d8ef131ecec0352ce0e39b81b0a6d95def58fe2f  # v1
 
@@ -91,12 +97,18 @@ jobs:
           restore-keys: |
             crystal-shards-${{ runner.os }}-
 
+      - name: Refresh the apt package index
+        # The runner image ships apt lists that can name package versions the
+        # mirror has already replaced; install-crystal installs from those lists.
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q
+
       - name: Install Crystal
         uses: crystal-lang/install-crystal@d8ef131ecec0352ce0e39b81b0a6d95def58fe2f  # v1
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: make test-web
         run: make test-web
@@ -124,7 +136,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: make test-web
         run: make test-web
@@ -166,7 +178,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: make test-macos
         run: make test-macos
@@ -222,7 +234,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: Crystal closure check (no-codegen)
         run: crystal-alpha build --no-codegen src/asset_pipeline.cr
@@ -282,7 +294,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: Build SwiftKit (release)
         run: swift build -c release --package-path swift/AssetPipelineSwiftKit
@@ -334,7 +346,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: Cross-compile Crystal libcascade.a (iOS simulator)
         run: bash samples/initiative-cross-platform-ui-demo/ios/build_crystal_lib.sh simulator
@@ -401,7 +413,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: Audit I-1 (visual regression — web, all demo screens)
         run: bash scripts/audit_harness_smoke.sh I-1 web demo-all
@@ -485,7 +497,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: Audit I-1 (visual regression — macOS, all demo screens)
         run: bash scripts/audit_harness_smoke.sh I-1 macos demo-all
@@ -545,7 +557,7 @@ jobs:
 
       - name: Shards install
         run: |
-          if [ -f shard.yml ]; then shards install; fi
+          shards install --frozen
 
       - name: Audit I-1 (visual regression — iOS simulator, all demo screens)
         run: bash scripts/audit_harness_smoke.sh I-1 ios demo-all

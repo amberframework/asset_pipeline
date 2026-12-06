@@ -61,6 +61,11 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
   AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a
   AGENT_CRYSTAL_VERSION: 1.22.3-incremental-6
+  # Shards, from the stock Crystal release archive checked against its sha256,
+  # installs Mica and Beryl from the committed shard.lock.
+  SHARDS_CRYSTAL_VERSION: 1.22.3
+  SHARDS_CRYSTAL_ARCHIVE: crystal-1.22.3-1-darwin-universal.tar.gz
+  SHARDS_CRYSTAL_SHA256: a37341e3caca06790bd89447e0c264d9f0d9824e0eae050e35bdebb027796433
 
 jobs:
   tap-latency-macos:
@@ -87,6 +92,17 @@ jobs:
           # The formula's dependencies come from the runner image's homebrew-core;
           # record exactly which versions this run used.
           brew deps --installed agent-crystal | xargs brew list --versions
+
+      - name: Install Mica and Beryl from shard.lock
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/$SHARDS_CRYSTAL_ARCHIVE"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/crystal-lang/crystal/releases/download/$SHARDS_CRYSTAL_VERSION/$SHARDS_CRYSTAL_ARCHIVE"
+          echo "$SHARDS_CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/crystal-$SHARDS_CRYSTAL_VERSION-1"
+          PATH="$root/embedded/bin:$root/bin:$PATH" make dependencies SHARDS=shards
 
       - name: Describe the runner
         run: |

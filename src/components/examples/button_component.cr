@@ -68,12 +68,20 @@ module Components
       .am-button:disabled,
       .am-button[aria-disabled="true"],
       .am-button[data-state="disabled"] {
-        cursor: not-allowed;
         opacity: 0.56;
         transform: none;
       }
 
-      .am-button[data-state="loading"] {
+      /* The cursor is inherited, so a state rule that sets it restyles
+       * every element inside the button when the state changes. It only
+       * shows under the pointer, so these rules also need :hover: a button
+       * that turns disabled or loading away from the pointer restyles
+       * itself alone, and the pointer sees the same cursor as before. */
+      .am-button:is(:disabled, [aria-disabled="true"], [data-state="disabled"]):hover {
+        cursor: not-allowed;
+      }
+
+      .am-button[data-state="loading"]:hover {
         cursor: progress;
       }
 
