@@ -295,6 +295,7 @@
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
               end
 
+        apply_surface_style(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -377,6 +378,7 @@
         )
 
         # 4. Wrap and track.
+        apply_surface_style(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -786,6 +788,7 @@
         UI::Native::Populator.populate_image(target_str, view, sender)
 
         ptr = LibSwiftKitBridge.apsk_make_image(view.source.to_unsafe, overrides_ptr)
+        apply_surface_style(ptr, view)
         emit(ptr, "NSHostingView[Image]")
       end
 
@@ -815,6 +818,7 @@
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
           action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
+        apply_surface_style(ptr, view)
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
@@ -989,6 +993,7 @@
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
+        apply_surface_style(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -1354,6 +1359,7 @@
         ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
           view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
+        apply_surface_style(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -4675,6 +4681,7 @@
           LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
         end
         apply_corner_shape(ptr, view)
+        apply_surface_style(ptr, view)
 
         # Size constraints via Auto Layout.
         # When minimum_width == maximum_width: exact-width pin via equality constraint
@@ -4742,6 +4749,51 @@
           tid_str = LibObjCBridge.nsstring_from_cstr(tid.to_unsafe)
           LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), tid_str)
         end
+      end
+
+      # Draws a view's surface style: fill color, gradient, inner shadows and
+      # drop shadows, as layers under the view's content that are sized from
+      # the view's frame (`SurfaceStyle.swift`). Set once when the view is
+      # mounted; a view with no surface value adds no layer. Stacks and plain
+      # views get here through `apply_common_properties`; a label, button,
+      # icon button, toggle, text field or image, which is built by its own
+      # facade, calls it on the view the facade returns.
+      private def apply_surface_style(ptr : Void*, view : UI::View) : Nil
+        return unless view.has_surface_style?
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+
+        if fill = view.background_fill_color
+          UI::Effects::LibSwiftKitSurface.apsk_surface_set_fill(layer, surface_cgcolor(fill))
+        end
+
+        if gradient = view.linear_gradient
+          list_of_colors = gradient.list_of_stops.map { |stop| surface_cgcolor(stop.stop_color) }
+          list_of_positions = gradient.list_of_stops.map(&.stop_position)
+          UI::Effects::LibSwiftKitSurface.apsk_surface_set_gradient(layer, list_of_colors.to_unsafe,
+            list_of_positions.to_unsafe, list_of_colors.size, gradient.gradient_angle)
+        end
+
+        view.list_of_drop_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_add_drop_shadow(layer, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+
+        view.list_of_inner_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_add_inner_shadow(layer, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+      end
+
+      # The CGColor for a surface color: the exact color, or the theme's
+      # color for a role in the current appearance.
+      private def surface_cgcolor(color : UI::SurfaceColor) : Void*
+        nscolor = case color
+                  in UI::Color     then resolve_color(color)
+                  in UI::ColorRole then token_nscolor(color.token_name)
+                  end
+        LibObjCBridge.objc_send(nscolor, sel("CGColor"))
       end
 
       # -----------------------------------------------------------------

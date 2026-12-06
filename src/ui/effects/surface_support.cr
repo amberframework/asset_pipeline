@@ -1,8 +1,33 @@
-# Shared pieces of the surface effects (BUILD_PLAN C5): the option error and
-# the color and number forms their web attributes use.
+# Shared pieces of the surface effects (BUILD_PLAN C5): the option error, the
+# color and number forms their web attributes use, and the SwiftKit entry
+# points that draw a view's surface style.
 
 module UI
   module Effects
+    {% if flag?(:macos) || flag?(:ios) %}
+      # The `@_cdecl` entry points of a view's surface style
+      # (`Sources/AssetPipelineSwiftKit/Effects/SurfaceStyle.swift`): the
+      # fill, gradient and shadows behind `UI::View#background_fill_color`,
+      # `#linear_gradient`, `#list_of_drop_shadows` and
+      # `#list_of_inner_shadows`. They share their gradient and shadow
+      # drawing with the lit button (`APSKSurfaceDrawing.swift`). *layer* is
+      # the view's CALayer and every color a CGColor.
+      @[Link(framework: "QuartzCore")]
+      lib LibSwiftKitSurface
+        fun apsk_surface_set_fill(layer : Void*, color : Void*)
+        # *count* colors at *count* positions (0 to 1) along a line at
+        # *angle_degrees*, counted as CSS does.
+        fun apsk_surface_set_gradient(layer : Void*, list_of_colors : Void**, list_of_positions : Float64*,
+                                      count : Int32, angle_degrees : Float64)
+        # Offsets in points on screen (+y down); *blur_radius* as CSS counts it.
+        fun apsk_surface_add_drop_shadow(layer : Void*, color : Void*, offset_x : Float64, offset_y : Float64, blur_radius : Float64)
+        fun apsk_surface_add_inner_shadow(layer : Void*, color : Void*, offset_x : Float64, offset_y : Float64, blur_radius : Float64)
+        # How many layers the surface style on *layer* draws with (fill,
+        # gradient, one per shadow); 0 when it has none. Specs use it.
+        fun apsk_surface_drawn_layer_count(layer : Void*) : Int32
+      end
+    {% end %}
+
     # Raised when an effect is built with an option outside its range.
     class InvalidOptionError < ArgumentError
     end
