@@ -87,6 +87,30 @@ final class SurfaceStyleTests: XCTestCase {
         XCTAssertFalse((inner.contents as AnyObject) === firstImage)
     }
 
+    func testADropShadowIsCutOutUnderATranslucentFillOnly() {
+        let translucent = host()
+        let style = APSKSurfaceStyle.style(on: translucent, creating: true)!
+        style.setFill(CGColor(gray: 1, alpha: 0.5))
+        style.addDropShadow(.init(color: black, offset: CGSize(width: 0, height: 2), radius: 3))
+        let mask = style.listOfDropShadows[0].layer.mask as? CAShapeLayer
+        XCTAssertNotNil(mask)
+        XCTAssertEqual(mask?.fillRule, .evenOdd)
+        // The middle of the shape is cut out; a point just outside it is kept.
+        XCTAssertEqual(mask?.path?.contains(CGPoint(x: 100, y: 40), using: .evenOdd), false)
+        XCTAssertEqual(mask?.path?.contains(CGPoint(x: -4, y: 40), using: .evenOdd), true)
+
+        let bare = host()
+        let bareStyle = APSKSurfaceStyle.style(on: bare, creating: true)!
+        bareStyle.addDropShadow(.init(color: black, offset: .zero, radius: 3))
+        XCTAssertNotNil(bareStyle.listOfDropShadows[0].layer.mask)
+
+        let opaque = host()
+        let opaqueStyle = APSKSurfaceStyle.style(on: opaque, creating: true)!
+        opaqueStyle.addDropShadow(.init(color: black, offset: .zero, radius: 3))
+        opaqueStyle.setFill(CGColor(gray: 1, alpha: 1))
+        XCTAssertNil(opaqueStyle.listOfDropShadows[0].layer.mask)
+    }
+
     func testTheGradientLineFollowsTheCSSAngle() {
         // 180 degrees runs top to bottom on screen: from y = 1 to y = 0 in a y-up layer.
         let down = APSKSurfaceDrawing.gradientLine(angleDegrees: 180, yDown: false)

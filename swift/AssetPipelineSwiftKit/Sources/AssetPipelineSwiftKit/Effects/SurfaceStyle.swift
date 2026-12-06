@@ -6,6 +6,11 @@
 // content and holds, back to front: the drop shadows (a shadow path each),
 // the fill, the gradient, and the inner shadows (a rendered image each).
 //
+// A drop shadow falls outside the shape only, as a CSS box-shadow does: when
+// the fill does not fully cover it (no fill, or a fill or gradient stop with
+// alpha below 1), each drop shadow is masked to everything but the shape.
+// Under an opaque fill the shadow is hidden anyway and takes no mask.
+//
 // Everything is sized from the host layer's frame and drawn once for that
 // size; the layers are laid out again only when the host's size, corner
 // radius or backing scale changes. A change in the view's content touches
@@ -115,6 +120,30 @@ public final class APSKSurfaceStyle: NSObject {
         layout()
     }
 
+    /// Whether the fill or the gradient covers the whole shape with opaque
+    /// color, so a drop shadow under the shape cannot show.
+    public var coversShapeOpaquely: Bool {
+        if let gradient, let colors = gradient.colors as? [CGColor], !colors.isEmpty, colors.allSatisfy({ $0.alpha >= 1 }) {
+            return true
+        }
+        if !fill.isHidden, let color = fill.backgroundColor, color.alpha >= 1 { return true }
+        return false
+    }
+
+    /// The mask that keeps a drop shadow outside the shape: a rectangle that
+    /// reaches past the shadow, with the shape cut out (even-odd).
+    static func cutoutMask(local: CGRect, radius: CGFloat, shadow: Shadow) -> CAShapeLayer {
+        let mask = CAShapeLayer()
+        let outset = 3 * shadow.radius + abs(shadow.offset.width) + abs(shadow.offset.height) + 2
+        let path = CGMutablePath()
+        path.addRect(local.insetBy(dx: -outset, dy: -outset))
+        path.addPath(APSKSurfaceDrawing.shapePath(in: local, radius: radius))
+        mask.frame = local
+        mask.path = path
+        mask.fillRule = .evenOdd
+        return mask
+    }
+
     /// How many layers the style draws with: the fill when set, the
     /// gradient, and one per shadow.
     public var drawnLayerCount: Int {
@@ -145,10 +174,12 @@ public final class APSKSurfaceStyle: NSObject {
             gradient.startPoint = line.start
             gradient.endPoint = line.end
         }
+        let cutsOut = !coversShapeOpaquely
         for (layer, shadow) in listOfDropShadows {
             layer.frame = local
             layer.shadowPath = APSKSurfaceDrawing.shapePath(in: local, radius: radius)
             layer.shadowOffset = CGSize(width: shadow.offset.width, height: yDown ? shadow.offset.height : -shadow.offset.height)
+            layer.mask = cutsOut ? Self.cutoutMask(local: local, radius: radius, shadow: shadow) : nil
         }
         for (layer, shadow) in listOfInnerShadows {
             layer.frame = local
