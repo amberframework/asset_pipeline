@@ -1,6 +1,8 @@
 // ToggleOverrides — per-Toggle overrides above ViewOverrides.
 //
-// toggleStyle : "switch" | "button" | "checkbox" — maps to SwiftUI's
+// toggleStyle : "switch" | "button" | "checkbox" | "expressive" | "system"
+//               ("system": AppKit's own NSSwitch on macOS; nil and
+//               "switch" mount the drawn system-look switch) — maps to SwiftUI's
 //               `.toggleStyle(.switch / .button / .checkbox)`. nil =
 //               `.switch` (the system default on iOS; macOS picks
 //               `.checkbox` automatically inside Forms).

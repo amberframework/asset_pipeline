@@ -287,7 +287,13 @@
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
         text = view.text
-        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
+        # A label in a list row draws its own text at the size its row gives
+        # it (AppKitRowLine.swift); any other label is an NSTextField.
+        ptr = if in_row_line?
+                LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
+              else
+                LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
+              end
 
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
@@ -387,38 +393,11 @@
       # Visit: VStack -> NSStackView (vertical, orientation = 1)
       # -----------------------------------------------------------------
       def visit(view : UI::VStack)
-        ptr = alloc_init("NSStackView")
-
-        # NSUserInterfaceLayoutOrientationVertical = 1
-        LibObjCBridge.objc_send_long(ptr, sel("setOrientation:"), 1_i64)
-
-        # Spacing
-        LibObjCBridge.objc_send_1d(ptr, sel("setSpacing:"), view.spacing)
-
-        # NSStackView alignment for vertical orientation uses NSLayoutAttribute.
-        # NSLayoutAttributeLeading=5, NSLayoutAttributeCenterX=9, NSLayoutAttributeTrailing=6
-        # Alignment::Fill -> Leading (5). For a VStack, "fill" means children stretch
-        # to fill the VStack's WIDTH (the cross-axis). NSLayoutAttributeLeading pins
-        # children to the leading edge. The default GravityAreas distribution controls
-        # height (main-axis) so each child keeps its intrinsic height -- which is what
-        # we want for a page VStack (top_bar ~50pt, divider ~1pt, body fills rest).
-        # Do NOT set setDistribution:0 on VStack -- that would distribute HEIGHT
-        # equally among all children, breaking the page layout.
-        alignment_val = case view.alignment
-                        when Alignment::Leading  then 5_i64
-                        when Alignment::Center   then 9_i64
-                        when Alignment::Trailing then 6_i64
-                        when Alignment::Fill     then 5_i64 # Leading edge; GravityAreas keeps intrinsic heights
-                        else                          9_i64
-                        end
-        LibObjCBridge.objc_send_long(ptr, sel("setAlignment:"), alignment_val)
-
-        # Padding via NSStackView.edgeInsets (NSEdgeInsets = 4 doubles, same ABI as CGRect)
-        p = view.padding
-        if p.top > 0 || p.leading > 0 || p.bottom > 0 || p.trailing > 0
-          insets = LibObjCBridge::CGRect.new(x: p.top, y: p.leading, width: p.bottom, height: p.trailing)
-          LibObjCBridge.objc_send_rect_void(ptr, sel("setEdgeInsets:"), insets)
-        end
+        request = @visible_rows_request
+        # The content of a vertical scroll view that mounts only the rows on
+        # screen (VisibleRows) is a frame-laid row list, not a stack.
+        lists_visible_rows = !request.nil? && request.stack.same?(view)
+        ptr = lists_visible_rows ? new_row_list(view) : new_vertical_stack(view)
 
         # Common properties
         apply_common_properties(ptr, view)
@@ -488,11 +467,10 @@
           end
         end
 
-        handle = ObjC.owned(ptr, label: "NSStackView[v]")
+        handle = ObjC.owned(ptr, label: lists_visible_rows ? "NSView[row-list]" : "NSStackView[v]")
         native = NativeView.new(handle)
 
-        request = @visible_rows_request
-        if request && request.stack.same?(view)
+        if request && lists_visible_rows
           # The content of a vertical scroll view: only the rows on screen
           # are mounted (VisibleRows).
           @visible_rows_request = nil
@@ -512,10 +490,67 @@
         push_native(native)
       end
 
+      # A vertical NSStackView for *view*: orientation, spacing, alignment
+      # and padding.
+      private def new_vertical_stack(view : UI::VStack) : Void*
+        ptr = alloc_init("NSStackView")
+
+        # NSUserInterfaceLayoutOrientationVertical = 1
+        LibObjCBridge.objc_send_long(ptr, sel("setOrientation:"), 1_i64)
+
+        # Spacing
+        LibObjCBridge.objc_send_1d(ptr, sel("setSpacing:"), view.spacing)
+
+        # NSStackView alignment for vertical orientation uses NSLayoutAttribute.
+        # NSLayoutAttributeLeading=5, NSLayoutAttributeCenterX=9, NSLayoutAttributeTrailing=6
+        # Alignment::Fill -> Leading (5). For a VStack, "fill" means children stretch
+        # to fill the VStack's WIDTH (the cross-axis). NSLayoutAttributeLeading pins
+        # children to the leading edge. The default GravityAreas distribution controls
+        # height (main-axis) so each child keeps its intrinsic height -- which is what
+        # we want for a page VStack (top_bar ~50pt, divider ~1pt, body fills rest).
+        # Do NOT set setDistribution:0 on VStack -- that would distribute HEIGHT
+        # equally among all children, breaking the page layout.
+        alignment_val = case view.alignment
+                        when Alignment::Leading  then 5_i64
+                        when Alignment::Center   then 9_i64
+                        when Alignment::Trailing then 6_i64
+                        when Alignment::Fill     then 5_i64 # Leading edge; GravityAreas keeps intrinsic heights
+                        else                          9_i64
+                        end
+        LibObjCBridge.objc_send_long(ptr, sel("setAlignment:"), alignment_val)
+
+        # Padding via NSStackView.edgeInsets (NSEdgeInsets = 4 doubles, same ABI as CGRect)
+        p = view.padding
+        if p.top > 0 || p.leading > 0 || p.bottom > 0 || p.trailing > 0
+          insets = LibObjCBridge::CGRect.new(x: p.top, y: p.leading, width: p.bottom, height: p.trailing)
+          LibObjCBridge.objc_send_rect_void(ptr, sel("setEdgeInsets:"), insets)
+        end
+        ptr
+      end
+
+      # A row list for the rows of *view*, the content of a vertical scroll
+      # view that mounts only the rows on screen (VisibleRows): placed by
+      # frame in a flipped document view, with the stack's spacing, padding
+      # and alignment (a row narrower than the list sits where the stack's
+      # alignment puts it, as in `new_vertical_stack`).
+      private def new_row_list(view : UI::VStack) : Void*
+        list_padding = view.padding
+        row_alignment = case view.alignment
+                        when Alignment::Leading, Alignment::Fill then 0_i64
+                        when Alignment::Trailing                 then 2_i64
+                        else                                          1_i64
+                        end
+        LibVisibleRows.ap_row_list_new(view.spacing, list_padding.top, list_padding.leading, list_padding.bottom, list_padding.trailing, row_alignment)
+      end
+
       # -----------------------------------------------------------------
       # Visit: HStack -> NSStackView (horizontal, orientation = 0)
       # -----------------------------------------------------------------
       def visit(view : UI::HStack)
+        if @list_row_pending.try(&.same?(view))
+          @list_row_pending = nil
+          return visit_row_line(view) if row_line_holds?(view)
+        end
         ptr = alloc_init("NSStackView")
 
         # NSUserInterfaceLayoutOrientationHorizontal = 0
@@ -569,6 +604,155 @@
         push_native(native)
       end
 
+      # A row of a list that mounts only its visible rows: a row line, which
+      # places its children by frame (AppKitRowLine.swift). Its labels draw
+      # their own text in the width left after the row's controls.
+      private def visit_row_line(view : UI::HStack) : Nil
+        row_padding = view.padding
+        vertical_alignment = case view.alignment
+                             when Alignment::Top, Alignment::Fill then 0
+                             when Alignment::Bottom               then 2
+                             else                                      1
+                             end
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_row_line(view.spacing, vertical_alignment,
+          row_padding.top, row_padding.leading, row_padding.bottom, row_padding.trailing)
+        apply_common_properties(ptr, view)
+        native = NativeView.new(ObjC.owned(ptr, label: ROW_LINE_LABEL))
+        push_stack(native, is_nsstack: false)
+        view.children.each(&.accept(self))
+        pop_stack
+        push_native(native)
+      end
+
+      # The handle label of a row line.
+      ROW_LINE_LABEL = "NSView[row-line]"
+
+      # Whether the view being visited goes straight into a row line.
+      private def in_row_line? : Bool
+        parent = @stack.last?
+        return @renders_into_row_line if parent.nil?
+        parent.handle.label == ROW_LINE_LABEL
+      end
+
+      # Whether a row line can lay out *view*'s children by frame: labels,
+      # buttons, toggles and spacers, which have a size of their own, and any
+      # view whose design fixes its size (`fixed_size?`). Any other row stays
+      # an NSStackView.
+      private def row_line_holds?(view : UI::HStack) : Bool
+        # A row with size limits of its own keeps them as constraints on an
+        # NSStackView; a row line is sized by its children.
+        return false unless view.minimum_width.nil? && view.maximum_width.nil? && view.minimum_height.nil?
+        view.children.all? do |child|
+          case child
+          when UI::Label
+            drawn_label?(child)
+          when UI::Button, UI::Toggle, UI::Spacer
+            true
+          else
+            fixed_size?(child)
+          end
+        end
+      end
+
+      # Whether the design fixes *view*'s size: an exact width (minimum and
+      # maximum the same) and an exact height (a minimum, which
+      # `apply_common_properties` pins, and no other maximum). A row line
+      # reads that size from the view's pins (AppKitRowLine.swift `ownSize`),
+      # so the view keeps it whatever its content does (native-baseline
+      # PATTERN.md R2). Only views whose AppKit view carries those two pins
+      # and no other size pin qualify (stacks and the async image); a
+      # SwiftUI-hosted view sizes itself inside its hosting view.
+      private def fixed_size?(view : UI::View) : Bool
+        return false unless view.is_a?(UI::VStack) || view.is_a?(UI::ZStack) || view.is_a?(UI::AsyncImage)
+        width = view.minimum_width
+        height = view.minimum_height
+        return false unless width && height
+        return false unless view.maximum_width == width
+        maximum_height = view.maximum_height
+        maximum_height.nil? || maximum_height == height
+      end
+
+      # Whether *label* draws its own text in a row line: shown, with no
+      # box of its own (background, corners, padding, border, shadow) and
+      # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
+      # requires, and with no digit roll.
+      private def drawn_label?(label : UI::Label) : Bool
+        padding = label.padding
+        !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
+          padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
+          label.border_width == 0.0 && label.border_color.nil? &&
+          label.shadow_radius == 0.0 && label.shadow_color.nil? &&
+          label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
+          label.minimum_width.nil? && label.minimum_height.nil? &&
+          label.maximum_width.nil? && label.maximum_height.nil? &&
+          !carries_a_digit_roll?(label)
+      end
+
+      # Whether *label* carries a digit roll (`UI::Effects::DigitRoll`). The
+      # roll draws over an AppKit label's text (AppKitDigitRollHost.swift), so
+      # such a label stays an NSTextField and its row an NSStackView; a drawn
+      # label has no text field for the roll to draw over.
+      private def carries_a_digit_roll?(label : UI::Label) : Bool
+        label.each_effect { |effect| return true if effect.is_a?(UI::Effects::DigitRoll) }
+        false
+      end
+
+      # :nodoc:
+      # Whether *native* can take *view*'s children in a patch. A row line
+      # holds only the children `row_line_holds?` accepts; a patch that
+      # brings any other child mounts the row again (as an NSStackView).
+      def holds_children?(native : NativeView, view : UI::View) : Bool
+        return true unless native.handle.label == ROW_LINE_LABEL
+        view.is_a?(UI::HStack) && row_line_holds?(view)
+      end
+
+      # Set while a view mounted straight into a row line is rendered
+      # (`render_child_of`, `render_replacement`).
+      @renders_into_row_line = false
+
+      # :nodoc:
+      # Renders *view* to go into *container* (a keyed patch added it): in a
+      # row line, a label draws its own text as the row's other labels do.
+      def render_child_of(container : NativeView, view : UI::View) : NativeView
+        return render_into_row_line(view) if container.handle.label == ROW_LINE_LABEL
+        render_subtree(view)
+      end
+
+      # :nodoc:
+      # Renders *view* to replace *replaced* (a patch could not reuse it), the
+      # way *replaced* was rendered: a list row as a list row, and a view in a
+      # row line for the row line.
+      def render_replacement(view : UI::View, replaced : NativeView) : NativeView
+        return render_subtree(view) unless replaced.handle.valid?
+        return render_list_row(view) if replaced.handle.label == ROW_LINE_LABEL
+        superview = LibObjCBridge.objc_send(replaced.handle.ptr!, sel("superview"))
+        if !superview.null? && LibSwiftKitAppKitLeaves.apsk_view_is_row_line(superview) == 1
+          return render_into_row_line(view)
+        end
+        render_subtree(view)
+      end
+
+      private def render_into_row_line(view : UI::View) : NativeView
+        @renders_into_row_line = true
+        render_subtree(view)
+      ensure
+        @renders_into_row_line = false
+      end
+
+      # The row a list that mounts only its visible rows is about to render
+      # (`render_list_row`): an HStack is mounted as a row line.
+      @list_row_pending : UI::View? = nil
+
+      # :nodoc:
+      # Renders *view*, a row of a list that mounts only its visible rows
+      # (VisibleRows): a `UI::HStack` row is laid out by frame.
+      def render_list_row(view : UI::View) : NativeView
+        @list_row_pending = view if view.is_a?(UI::HStack)
+        render_subtree(view)
+      ensure
+        @list_row_pending = nil
+      end
+
       # -----------------------------------------------------------------
       # Visit: ZStack -> NSView (overlay container)
       #
@@ -616,12 +800,13 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: TextField -> SwiftUI TextField hosted in NSHostingView.
-      # When `secure_entry == true` the facade emits SwiftUI.SecureField.
-      # The action token carries a value-changed dispatch through
-      # CallbackBridge; the Crystal-side proc receives a String — Phase 3
-      # ships an action-only stub (token value channel is the new length),
-      # richer string-bound dispatch is a Phase 5 follow-up.
+      # Visit: TextField -> a plain NSTextField (NSSecureTextField for secure
+      # entry), as a hand-written AppKit form builds it: the rounded bezel,
+      # the system font and focus ring, and the declared content type
+      # (appkit/text_content.cr). It mounts in a fraction of the time a
+      # SwiftUI hosting view takes. Each edit reports the new text through the
+      # field's `ActionWiring.text_binding` (its on_change and, for a named
+      # field, the current `UI::FormState`).
       # -----------------------------------------------------------------
       def visit(view : UI::TextField)
         # C6c row 11: floating label field
@@ -629,29 +814,44 @@
           visit_floating_label_field(view)
           return
         end
-        overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
-        sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
-        target_str = overrides_ptr.address.to_s(16)
-        UI::Native::Populator.populate_text_field(target_str, view, sender)
-
-        # Phase 6.10 Rem 4 (Item 1) — string-typed on_change channel.
-        # See the matching uikit_renderer.cr fix for the rationale; the
-        # cross-platform TextFieldFacade fires both the legacy numeric
-        # length signal and the new `fireString` trampoline.
-        #
-        # Phase 8B iter 3 (Item 4) — FormState wiring. If the TextField
-        # has a non-empty `name` property, wrap the user's on_change so
-        # it ALSO calls `form_state.update(name, new_value)`. The
-        # wrapper captures the current FormState reference AND its
-        # mount token at wire-time; stale callbacks (fired after
-        # navigation away from this screen) are no-ops.
+        if text_field_needs_swiftui_facade?(view)
+          visit_hosted_text_field(view)
+          return
+        end
         control_binding = UI::Native::ActionWiring.text_binding(view)
         action_token = control_binding ? control_binding.token : 0_u64
-
-        ptr = LibSwiftKitBridge.apsk_make_text_field(
-          view.placeholder.to_unsafe, view.text.to_unsafe,
-          overrides_ptr, action_token,
+        accessibility_name = view.accessibility_label || ""
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_text_field(
+          view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
+          action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
+        handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
+        native = NativeView.new(handle)
+        native.attach_control_binding(control_binding)
+        apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      # Whether a text field asks for padding, a border or a shadow, which
+      # the plain AppKit field does not draw; such a field keeps the SwiftUI
+      # facade, whose modifiers draw them.
+      def text_field_needs_swiftui_facade?(view : UI::TextField) : Bool
+        padding = view.padding
+        has_padding = padding.top != 0.0 || padding.leading != 0.0 || padding.bottom != 0.0 || padding.trailing != 0.0
+        has_border = view.border_width != 0.0
+        has_shadow = view.shadow_radius != 0.0 || view.shadow_offset_x != 0.0 || view.shadow_offset_y != 0.0
+        has_padding || has_border || has_shadow
+      end
+
+      # The SwiftUI `TextField` in an `NSHostingView`, for a field whose
+      # overrides only the facade draws (`text_field_needs_swiftui_facade?`).
+      private def visit_hosted_text_field(view : UI::TextField) : Nil
+        overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
+        sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
+        UI::Native::Populator.populate_text_field(overrides_ptr.address.to_s(16), view, sender)
+        control_binding = UI::Native::ActionWiring.text_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
+        ptr = LibSwiftKitBridge.apsk_make_text_field(view.placeholder.to_unsafe, view.text.to_unsafe, overrides_ptr, action_token)
         handle = ObjC.owned(ptr, label: "NSHostingView[TextField]")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
@@ -712,7 +912,10 @@
           if content_nv
             native.add_child(content_nv)
             if content_nv.handle.valid?
-              if view.scroll_horizontal && !view.scroll_vertical
+              if content_nv.row_mounter.is_a?(VisibleRows)
+                # A row list: placed by frame, as wide as the clip view.
+                LibVisibleRows.ap_row_list_become_document_view(ptr, content_nv.handle.ptr!)
+              elsif view.scroll_horizontal && !view.scroll_vertical
                 # Sideways only: the content keeps its own width.
                 LibObjCBridge.nsscrollview_set_horizontal_document_view(ptr, content_nv.handle.ptr!)
               else
@@ -752,14 +955,15 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Toggle -> NSSwitch (pill-shaped switch, macOS 10.15+)
+      # Visit: Toggle -> the drawn system-look switch
       #
-      # Phase 3 of the view-layer plan: the switch (or an NSButton checkbox
-      # for the checkbox style) is a plain AppKit control again
-      # (AppKitLeaves/AppKitToggle.swift); a toggle with the button style, a
-      # tint or a layout override keeps the SwiftUI facade. Before phase 3
-      # the facade drew the default style as macOS's default SwiftUI toggle,
-      # a checkbox.
+      # The switch style mounts a layer-drawn switch in the macOS 26 / 27
+      # system switch's look (AppKitLeaves/AppKitDrawnSwitch.swift): the
+      # system NSSwitch is SwiftUI-hosted there and lays out again on every
+      # scroll step, which stalls scrolling lists of toggles. The checkbox
+      # style is an NSButton checkbox; a toggle with the button style, a
+      # tint or a layout override keeps the SwiftUI facade
+      # (AppKitLeaves/AppKitToggle.swift decides).
       #
       # NSSwitch is the HIG-correct control for a binary on/off setting on
       # macOS. It renders as a pill-shaped track (green when on, gray when
@@ -787,10 +991,9 @@
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
-        # Phase 3 of the view-layer plan: a plain AppKit NSSwitch (or an
-        # NSButton checkbox for the checkbox style) when it draws every
-        # override the toggle sets, else the SwiftUI facade
-        # (AppKitLeaves/AppKitToggle.swift decides).
+        # The drawn switch (or an NSButton checkbox for the checkbox style)
+        # when it draws every override the toggle sets, else the SwiftUI
+        # facade (AppKitLeaves/AppKitToggle.swift decides).
         toggle_label = view.label
         ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_toggle(
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
@@ -3896,6 +4099,9 @@
         # the user can always type a custom value).
         LibObjCBridge.objc_send_bool(ptr, sel("setEditable:"), 1)
         LibObjCBridge.objc_send_bool(ptr, sel("setUsesDataSource:"), 0)
+        # Declare what the box holds, so AppKit's AutoFill heuristic stays
+        # off its focus (appkit/text_content.cr).
+        declare_text_content(ptr, view)
 
         # Populate the preset options list via an NSArray of NSStrings.
         unless view.options.empty?
@@ -4564,6 +4770,10 @@
       # Puts *child* into the stack *container* at *index* (moving it when
       # it is already there).
       def insert_arranged_child(container : NativeView, child : NativeView, index : Int32) : Nil
+        if container.handle.label == ROW_LINE_LABEL
+          LibSwiftKitAppKitLeaves.apsk_row_line_insert_child(container.handle.ptr!, child.handle.ptr!, index)
+          return
+        end
         LibObjCBridge.objc_send_id_long(container.handle.ptr!, sel("insertArrangedSubview:atIndex:"), child.handle.ptr!, index.to_i64)
       end
 
@@ -4571,7 +4781,9 @@
       # Takes *child* out of the stack *container* and out of the view tree.
       def remove_arranged_child(container : NativeView, child : NativeView) : Nil
         child_ptr = child.handle.ptr!
-        LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
+        unless container.handle.label == ROW_LINE_LABEL
+          LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
+        end
         LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
       end
 
@@ -4684,6 +4896,8 @@
   end
 {% end %}
 require "./appkit/surfaces"
+# What every text input declares for AutoFill
+require "./appkit/text_content"
 # C6c row 11: floating label field
 require "./appkit/floating_label_field"
 # C6c row 62: expressive slider

@@ -28,6 +28,9 @@
 #                    Simulator slices.
 #   test-latency-ios / test-latency-android — placeholders; see
 #                    spec/native_macos/latency/README.md.
+#   dependencies   — installs Mica and Beryl into lib/ from shard.lock with
+#                    `$(SHARDS) install --frozen` (default shards-alpha). Every
+#                    target that compiles Crystal depends on it.
 #   test-all       — runs `test-web` + `test-macos`.
 #   lint           — runs Phase 10A.0a's convention-rule runner
 #                    (`scripts/lint_conventions.cr`).
@@ -41,6 +44,19 @@
 
 CRYSTAL       ?= crystal
 ACRYSTAL      ?= acrystal
+SHARDS        ?= shards-alpha
+
+# Mica and Beryl, installed from shard.lock. The stamp lives in lib/, so
+# deleting lib/ installs them again, and so does a change to shard.yml or
+# shard.lock. --frozen installs exactly the locked commits; shards-alpha also
+# checks each checksum.
+LOCKED_SHARDS_STAMP := lib/.shards-installed
+
+$(LOCKED_SHARDS_STAMP): shard.yml shard.lock
+	$(SHARDS) install --frozen
+	touch $@
+
+dependencies: $(LOCKED_SHARDS_STAMP)
 
 # The bundled libgc.a of agent-crystal 1.22.3-incremental-6 targets macOS 26.0.
 MACOS_MINIMUM ?= 26.0
@@ -61,14 +77,14 @@ NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
 # not nest sandboxes, so SwiftPM's manifest sandbox would fail.
 SWIFT_BUILD_FLAGS ?=
 
-.PHONY: test-web test-macos test-ios test-android test-all lint clean-bridges \
+.PHONY: dependencies test-web test-macos test-ios test-android test-all lint clean-bridges \
 	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
 	test-latency-web test-latency-web-surfaces test-swift-motion
 
-test-web:
+test-web: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) spec spec/web/
 
-test-macos: $(NATIVE_LINK_FLAGS)
+test-macos: $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS)
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
 		--link-flags="$$(cat $(NATIVE_LINK_FLAGS))"
 
@@ -102,7 +118,7 @@ $(LATENCY_HELPER_OBJ): $(LATENCY_DIR)/tap_latency_probe_helper.m
 	mkdir -p $(LATENCY_BUILD_DIR)
 	clang -c $< -o $@ -fobjc-arc -mmacosx-version-min=$(MACOS_MINIMUM)
 
-$(LATENCY_PROBE): $(wildcard $(LATENCY_DIR)/*.cr) $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
+$(LATENCY_PROBE): $(LOCKED_SHARDS_STAMP) $(wildcard $(LATENCY_DIR)/*.cr) $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(LATENCY_CRYSTAL) build $(LATENCY_DIR)/tap_latency_probe.cr -o $@ -Dmacos \
 		--link-flags="$(abspath $(LATENCY_HELPER_OBJ)) $$(cat $(NATIVE_LINK_FLAGS))"
 
@@ -119,12 +135,12 @@ record-latency-baseline-macos: $(LATENCY_PROBE)
 # --- Web latency lane --------------------------------------------------
 WEB_LATENCY_FLAGS ?=
 
-test-latency-web:
+test-latency-web: $(LOCKED_SHARDS_STAMP)
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_web_latency_lane.rb $(WEB_LATENCY_FLAGS)
 
 # The surfaces catalog pages (BUILD_PLAN C5): per-frame main-thread time, fade
 # timing and Reduce Motion, gated by spec/web_latency/surfaces_thresholds.yml.
-test-latency-web-surfaces:
+test-latency-web-surfaces: $(LOCKED_SHARDS_STAMP)
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_surfaces_pages_lane.rb $(WEB_LATENCY_FLAGS)
 
 # --- Swift motion tokens -----------------------------------------------
@@ -147,7 +163,7 @@ test-all: test-web test-macos
 	@echo "[test-all] web + macOS lanes complete."
 	@echo "[test-all] iOS / Android lanes: see native-compile-matrix.md"
 
-lint:
+lint: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) run scripts/lint_conventions.cr
 
 $(NATIVE_LINK_FLAGS): $(NATIVE_SOURCES) scripts/build_native_bridge.rb

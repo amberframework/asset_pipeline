@@ -2,6 +2,7 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../declares_text_content"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -22,6 +23,8 @@ module UI
   # HIG: "Use an introductory label to let people know what types of items to
   # expect." — Combo boxes, Best practices.
   class ComboBox < View
+    include DeclaresTextContent
+
     # The current text value typed or selected by the user.
     property value : String
 
@@ -45,7 +48,7 @@ module UI
       @options : Array(String) = [] of String,
       @placeholder : String = "",
       @on_change : Proc(String, Void)? = nil,
-      @width : Float64? = nil
+      @width : Float64? = nil,
     )
     end
 

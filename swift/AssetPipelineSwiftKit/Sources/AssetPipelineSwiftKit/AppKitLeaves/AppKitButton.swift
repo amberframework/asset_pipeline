@@ -47,7 +47,8 @@ enum APSKAppKitButtonMetrics {
 }
 
 /// The `NSButton` itself. Its intrinsic size is the bezel's (measured once
-/// per style) plus the title's width; a button with an image asks AppKit.
+/// per style) plus the title's width (measured once per title and font); a
+/// button with an image asks AppKit.
 final class APSKAppKitButton: NSButton {
     var actionToken: UInt64 = 0
     weak var actionPhase: APSKActionPhaseState?
@@ -69,7 +70,20 @@ final class APSKAppKitButton: NSButton {
         let chrome = surfaceForeground == nil
             ? APSKAppKitButtonMetrics.chrome(for: bezelStyle, bordered: isBordered, font: font)
             : APSKAppKitButtonMetrics.chrome(for: .push, bordered: true, font: font)
-        return NSSize(width: chrome.width + APSKAppKitButtonMetrics.textWidth(plainTitle, font: font), height: chrome.height)
+        return NSSize(width: chrome.width + titleWidth(font: font), height: chrome.height)
+    }
+
+    /// The title and font the title's width was measured for. A list row
+    /// asks its controls for their size each time a patch measures the row
+    /// again (AppKitRowLine.swift), so the same title is typeset once, not
+    /// once per patch.
+    private var measuredTitle: (title: String, font: NSFont, width: CGFloat)?
+
+    private func titleWidth(font: NSFont) -> CGFloat {
+        if let measuredTitle, measuredTitle.title == plainTitle, measuredTitle.font == font { return measuredTitle.width }
+        let width = APSKAppKitButtonMetrics.textWidth(plainTitle, font: font)
+        measuredTitle = (plainTitle, font, width)
+        return width
     }
 
     /// The pointer down on the button: effects see `pressed` from AppKit's
@@ -178,10 +192,15 @@ final class APSKAppKitButtonView: NSView, APSKEffectSurfaceHost {
 
     override var isFlipped: Bool { true }
 
+    /// A move into or out of a row changes the room kept for the error line.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        invalidateIntrinsicContentSize()
+    }
+
     override var intrinsicContentSize: NSSize {
         let size = button.intrinsicContentSize
-        guard look.hasParts, !look.errorLine.isHidden else { return size }
-        let error = look.errorLine.intrinsicContentSize
+        guard let error = look.errorSlot(in: self) else { return size }
         return NSSize(width: max(size.width, error.width), height: size.height + 4 + error.height)
     }
 

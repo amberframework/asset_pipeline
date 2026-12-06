@@ -2,6 +2,62 @@
 
 ## Unreleased
 
+- **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
+  `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
+  its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
+  `NSSwitch` is SwiftUI-hosted and lays itself out again on every scroll step,
+  which stalled scrolling lists of toggles. The new `ToggleStyle::System` mounts
+  AppKit's `NSSwitch`; on the web and in the SwiftUI fallback it is `Switch`.
+- **A fixture line in the lane's own test no longer turns off "broken on
+  main" tracking for every pull request run.** `tap_latency_analysis_test.rb`
+  printed "re-run of r crossed taps_analyzed (99), which held in the first
+  run" into the lane log; the poster read `r` as a row the run did not run
+  and tracked no row for the run. The test now captures what the re-run step
+  prints, and the poster skips (and logs) a well-formed line about a row the
+  run did not run instead of tracking nothing. A line that names no row
+  still tracks nothing, and a crossed gate on any row still fails the lane.
+- **A button turning disabled or loading restyles only itself.** `.am-button`'s
+  disabled and loading rules set `cursor`, which every element inside the
+  button inherits, so each state change restyled the whole subtree (480
+  elements per frame when 40 premium glow borders turned `aria-disabled`
+  together, 8-9 ms). The cursor now sits in rules that also need `:hover`:
+  the pointer sees the same `not-allowed` and `progress` cursors, and the
+  dimmed look (opacity 0.56, no transform) is unchanged.
+- **The plain macOS slider mounts about 30 ms faster on a 40-row screen.**
+  On macOS 26 a stock `NSSlider` builds a SwiftUI slider host inside itself
+  (about 1.6 ms per slider to build, lay out and draw). `APSKAppKitSlider`
+  now uses `APSKAppKitSliderCell`, whose `drawKnob(_:)` override keeps AppKit
+  drawing the slider through its cell: the same track, knob, tick marks,
+  track fill, focus ring and pressed look at rest, with no hosting view. While
+  dragging, the knob shows AppKit's cell pressed look instead of the glass
+  lift. Row 72 (`effect_72_accent_color`) first mount on m4-mini-01: 104-116
+  ms before, 69-78 ms after.
+- **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
+  `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
+  committed shard.lock pins each by commit (mica `36badd67`, beryl
+  `d3c04cfb`) and checksum. The copies under
+  `src/asset_pipeline/vendor` (`AssetPipeline::Mica`, `AssetPipeline::Beryl`),
+  their `*_VENDORED.json` manifests, license files and the specs that checked
+  them are gone; the code requires `mica/brotli`, `mica/deflate` and Beryl's
+  SHA-256 file and calls `::Mica` and `::Beryl`, so an application holds one
+  Mica and one Beryl, shared with Amber and Grant.
+- **The lowest supported Crystal is 1.19.0** (was 1.10.1), the floor Mica
+  and Beryl declare. With it the Crystal-version gates are gone: SHA-256 is always
+  Beryl's (no OpenSSL digest), and the page cache always stores a Brotli
+  copy through Mica (`PageCache::Settings::BROTLI_IS_AVAILABLE` is removed;
+  `stores_brotli?` defaults to true). gzip still uses `Compress::Gzip`, and
+  Mica with `-Dwithout_zlib`.
+- `make dependencies` installs Mica and Beryl from shard.lock with
+  `$(SHARDS) install --frozen` (default `shards-alpha`), and every Makefile
+  target that compiles Crystal depends on it, so `make test-latency-macos`,
+  `make test-web` and the rest work from a fresh checkout.
+- CI installs every compiler from a release archive checked against its
+  sha256, installs dependencies with `shards install --frozen` (the locked
+  commits), adds a job that installs with Minecart pinned by sha256 (which
+  checks every lock checksum) and proves an altered checksum fails, tests at the
+  declared floor and at Crystal 1.22.3, and the linkage check also proves no
+  libbrotli is linked.
+
 - **The tap-latency lane leaves a tap that waited out a process pause out of
   the press and action-start gates.** A tap whose press window (click post
   to the pressed look, past mouse-up for a switch, or to the mouse-up's
@@ -79,7 +135,7 @@
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
   `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
   `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
-  `ToggleStyle::Expressive` (row 47), while `NSSwitch` stays the default.
+  `ToggleStyle::Expressive` (row 47); the default switch is drawn (see above).
   Every press has its own press-in curve (`spring-interactive`, started in
   the mouse-down's frame) and release curve (`spring-snappy`, colors on
   `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,

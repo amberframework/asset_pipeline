@@ -9,9 +9,13 @@
 import Foundation
 
 @objc(APSKTextFieldOverrides)
-public class TextFieldOverrides: ViewOverrides {
+public class TextFieldOverrides: TextInputOverrides {
     @objc public var secureEntry: NSNumber? = nil
     @objc public var keyboardType: String? = nil
+
+    /// NSNumber bool: the value is invalid, so the caret takes
+    /// `APSKThemeColors.caretError`. nil = valid.
+    @objc public var invalid: NSNumber? = nil
 
     @objc public override init() { super.init() }
 }

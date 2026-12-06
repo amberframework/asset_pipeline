@@ -513,6 +513,29 @@ enum APSKAppKitLabel {
         return (field, state)
     }
 
+    /// A drawn label (list rows, AppKitRowLine.swift) with the font, color,
+    /// alignment, line cap, strikethrough, opacity and accessibility names
+    /// *overrides* asks for, as `make` gives an `NSTextField` label.
+    static func makeDrawn(overrides: LabelOverrides) -> APSKDrawnLabel {
+        let size = overrides.fontSize.map { CGFloat($0.doubleValue) } ?? NSFont.systemFontSize
+        let alignment: NSTextAlignment
+        switch overrides.textAlignment {
+        case "center": alignment = .center
+        case "trailing": alignment = .right
+        default: alignment = .natural
+        }
+        let label = APSKDrawnLabel(
+            font: NSFont.systemFont(ofSize: size, weight: fontWeight(overrides.fontWeight)),
+            color: textColor(overrides),
+            alignment: alignment,
+            lineCap: overrides.numberOfLines?.intValue ?? 0,
+            strikethrough: overrides.strikethrough?.boolValue ?? false)
+        if let opacity = overrides.opacity { label.alphaValue = CGFloat(opacity.doubleValue) }
+        if let identifier = overrides.accessibilityIdentifier { label.setAccessibilityIdentifier(identifier) }
+        if let name = overrides.apskAccessibilityLabel { label.setAccessibilityLabel(name) }
+        return label
+    }
+    
     /// The semantic role colors track the appearance; an explicit color
     /// wins over a role, as in the SwiftUI facade.
     private static func textColor(_ overrides: LabelOverrides) -> NSColor {
@@ -569,7 +592,7 @@ public func apskMakeAppKitLabel(
 @_cdecl("apsk_view_is_appkit_leaf")
 public func apskViewIsAppKitLeaf(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
     let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
-    return (view is NSTextField || view is APSKAppKitButtonView || view is APSKAppKitToggleView
+    return (view is NSTextField || view is APSKDrawnLabel || view is APSKAppKitButtonView || view is APSKAppKitToggleView
         || view is APSKAppKitStepperView) ? 1 : 0
 }
 #endif

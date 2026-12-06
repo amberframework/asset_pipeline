@@ -2,11 +2,14 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../declares_text_content"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
   # SearchField — Single-line search input with platform-idiomatic clear and scope affordances.
   class SearchField < View
+    include DeclaresTextContent
+
     property text : String = ""
     property placeholder : String = "Search"
     property is_searching : Bool = false

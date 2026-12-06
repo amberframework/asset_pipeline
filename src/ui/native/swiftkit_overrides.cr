@@ -267,8 +267,18 @@ module UI
         end
       end
 
+      # What a text input holds (`UI::DeclaresTextContent`), as the Swift
+      # kit's `APSKTextContentKind` raw value. Plain text is the Swift
+      # default, so it sends nothing; the Swift side declares it anyway, which
+      # keeps AppKit's AutoFill heuristic off every field's focus.
+      def self.populate_text_content(target : String, view : UI::DeclaresTextContent, sender : Sender)
+        kind = view.resolved_text_content_type
+        sender.set_number(target, :setTextContentKind, kind.plain? ? nil : kind.value.to_f64)
+      end
+
       def self.populate_text_field(target : String, view : UI::TextField, sender : Sender)
         populate_view_common(target, view, sender)
+        populate_text_content(target, view, sender)
         # Placeholder + text are positional args on apsk_make_text_field;
         # only secure-entry needs to flow through overrides.
         sender.set_bool(target, :setSecureEntry, view.secure_entry ? true : nil)
@@ -280,12 +290,14 @@ module UI
 
       def self.populate_secure_field(target : String, view : UI::SecureField, sender : Sender)
         populate_view_common(target, view, sender)
-        # No widget-specific overrides today; the SwiftUI SecureField default
+        populate_text_content(target, view, sender)
+        # Beyond the content kind, the SwiftUI SecureField default
         # already handles obscured entry + accessibility traits.
       end
 
       def self.populate_search_field(target : String, view : UI::SearchField, sender : Sender)
         populate_view_common(target, view, sender)
+        populate_text_content(target, view, sender)
         # Default placeholder is "Search"; the Swift facade falls back to
         # localizedSystemSearchLabel when no override surfaces.
         unless view.shows_cancel_button
@@ -295,6 +307,7 @@ module UI
 
       def self.populate_text_area(target : String, view : UI::TextArea, sender : Sender)
         populate_view_common(target, view, sender)
+        populate_text_content(target, view, sender)
         sender.set_bool(target, :setEditable, view.is_editable ? nil : false)
         sender.set_bool(target, :setScrollable, view.is_scrollable ? nil : false)
         if ll = view.line_limit
@@ -304,6 +317,7 @@ module UI
 
       def self.populate_text_editor(target : String, view : UI::TextEditor, sender : Sender)
         populate_view_common(target, view, sender)
+        populate_text_content(target, view, sender)
         sender.set_bool(target, :setEditable, view.is_editable ? nil : false)
         if sh = view.syntax_highlighting
           sender.set_string(target, :setSyntaxHighlighting, sh.to_s)

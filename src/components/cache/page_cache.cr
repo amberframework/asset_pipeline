@@ -34,9 +34,6 @@ module Components
 
       # What the page cache derives and stores. Set through `Components::Cache.configure`.
       class Settings
-        # Mica, which encodes the Brotli copy, needs Crystal 1.21 or newer.
-        BROTLI_IS_AVAILABLE = {{ compare_versions(Crystal::VERSION, "1.21.0") >= 0 }}
-
         # Stores a gzip copy beside the HTML, so a hit spends no CPU compressing.
         property? stores_gzip : Bool = true
 
@@ -50,9 +47,9 @@ module Components
         # request rebuild it, so it stays off unless an application asks for it.
         property? rebuilds_after_write : Bool = false
 
-        # Stores a Brotli copy beside the HTML, encoded by the pinned Mica copy, so a hit spends no CPU
-        # compressing and the app links no libbrotlienc.
-        property? stores_brotli : Bool = BROTLI_IS_AVAILABLE
+        # Stores a Brotli copy beside the HTML, encoded by Mica, so a hit spends no CPU compressing
+        # and the app links no libbrotlienc.
+        property? stores_brotli : Bool = true
 
         def compresses? : Bool
           stores_gzip? || stores_brotli?
