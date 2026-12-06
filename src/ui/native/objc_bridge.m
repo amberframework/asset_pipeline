@@ -1724,3 +1724,41 @@ void register_crystal_action_dispatcher(void) {
 
     objc_registerClassPair(cls);
 }
+
+// ============================================================
+// Keyboard shortcut (UI::View#keyboard_shortcut)
+// ============================================================
+
+#if TARGET_OS_OSX
+// The first button in a view, the view itself included, in display order.
+static NSButton *ap_first_button_in(NSView *view) {
+    if ([view isKindOfClass:[NSButton class]]) return (NSButton *)view;
+    for (NSView *subview in view.subviews) {
+        NSButton *found = ap_first_button_in(subview);
+        if (found) return found;
+    }
+    return nil;
+}
+#endif
+
+// Sets the key equivalent of the button a view holds: `key` is the character
+// the key types (a return, an escape, a letter) and `modifier_mask` the
+// NSEventModifierFlags to hold with it. Returns 1 when a button took it, 0
+// for a view with no button.
+int ap_view_set_key_equivalent(void *view_pointer, const char *key, unsigned long long modifier_mask) {
+#if TARGET_OS_OSX
+    if (!view_pointer || !key) return 0;
+    NSString *key_equivalent = [NSString stringWithUTF8String:key];
+    if (!key_equivalent) return 0;
+    NSButton *button = ap_first_button_in((__bridge NSView *)view_pointer);
+    if (!button) return 0;
+    button.keyEquivalent = key_equivalent;
+    button.keyEquivalentModifierMask = (NSEventModifierFlags)modifier_mask;
+    return 1;
+#else
+    (void)view_pointer;
+    (void)key;
+    (void)modifier_mask;
+    return 0;
+#endif
+}
