@@ -58,8 +58,16 @@
 # status yet: just before the lane it checks again, posts a pending claim,
 # waits CLAIM_SETTLE_SECONDS, and runs the lane only if its claim is the
 # earliest fresh claim since the commit's last other status (claim_won?).
-# So two hosts never run the same commit, and whichever host is free takes
-# the next one. Only the host that won a commit posts its error status.
+# So two hosts never run the same commit. Only the host that won a commit
+# posts its error status.
+#
+# The lane host (m4-mini-02, or the first line of WORK/lane_host) takes the
+# lanes: another host leaves it every commit it can measure, and takes only
+# the commits it alone can (one that re-records baseline.json and not the
+# lane host's file). m4-mini-02 hosts no GitHub Actions runners, so its lanes
+# pause no CI job; on m4-mini-01 a lane paused Drafting Room's specs past
+# their time limit (2026-12-06). "any" in WORK/lane_host lets every host
+# take lanes again, whichever is free first.
 # Pardon history, investigations, logs and runs stay in each host's own
 # WORK, so each host counts a row's pardons in its own last ten runs.
 #
@@ -428,6 +436,12 @@ class CheckTapLatencyForOpenBranches
   # The host whose baseline is baseline.json; any other host's is
   # baseline.<host>.json beside it.
   DEFAULT_BASELINE_HOST = "m4-mini-01"
+  # The host that runs lanes by default: m4-mini-02 hosts no GitHub Actions
+  # runners, so a lane there pauses no CI job (m4-mini-01 runs the ci
+  # account's seven, Drafting Room's among them). WORK/lane_host names
+  # another; "any" lets every host take lanes.
+  DEFAULT_LANE_HOST = "m4-mini-02"
+  EVERY_HOST_TAKES_LANES = "any"
   LANE_BASELINE_DIR = "spec/native_macos/latency"
   HOST_LABEL_PATTERN = /\A[a-z0-9][a-z0-9-]{0,31}\z/
   CLAIM_TEXT = "claimed; starting the lane"
@@ -489,6 +503,7 @@ class CheckTapLatencyForOpenBranches
       options.on("--backfill-investigation ROW") { |row| @backfill_row = row }
     end.parse!(argv)
     @host_label ||= read_host_label
+    @lane_host = read_lane_host
     raise ArgumentError, "host label #{@host_label.inspect} must match #{HOST_LABEL_PATTERN.inspect}" unless @host_label.match?(HOST_LABEL_PATTERN)
     @token_file = File.join(@work_dir, "secrets", "github_token")
     @context = CONTEXT
@@ -541,6 +556,16 @@ class CheckTapLatencyForOpenBranches
   def read_host_label
     path = File.join(@work_dir, "host_label")
     File.file?(path) ? File.read(path).lines.first.to_s.strip : DEFAULT_BASELINE_HOST
+  end
+
+  # WORK/lane_host names the host that runs lanes (first line); a missing or
+  # unreadable file means DEFAULT_LANE_HOST.
+  def read_lane_host
+    path = File.join(@work_dir, "lane_host")
+    label = File.file?(path) ? File.read(path).lines.first.to_s.strip : ""
+    label.match?(HOST_LABEL_PATTERN) ? label : DEFAULT_LANE_HOST
+  rescue StandardError
+    DEFAULT_LANE_HOST
   end
 
   # WORK/unpausable_runners lists, one per line, the runners whose jobs
@@ -1218,8 +1243,40 @@ class CheckTapLatencyForOpenBranches
 
   # The baseline this host measures the commit against, as [the path for
   # LATENCY_BASELINE (nil keeps the Makefile's own), where it came from], or
-  # nil when this host cannot measure the commit and leaves it to another.
+  # nil when this host cannot measure the commit, or leaves it to the lane
+  # host, which can (@left_to names the host it is left to).
   def resolve_baseline(list_of_paths)
+    @left_to = DEFAULT_BASELINE_HOST
+    resolved = resolve_own_baseline(list_of_paths)
+    return resolved if resolved.nil? || takes_every_lane?
+    return resolved unless lane_host_can_measure?(list_of_paths)
+    @left_to = @lane_host
+    nil
+  end
+
+  # True on the lane host, or on every host when WORK/lane_host says "any".
+  def takes_every_lane?
+    @lane_host == EVERY_HOST_TAKES_LANES || @lane_host == @host_label
+  end
+
+  # Whether the lane host has a baseline for the commit, by the rules
+  # resolve_own_baseline applies on that host.
+  def lane_host_can_measure?(list_of_paths)
+    return true if @lane_host == DEFAULT_BASELINE_HOST
+    return false unless File.read(File.join(@checkout_dir, "Makefile")).include?("--baseline $(LATENCY_BASELINE)")
+    lane_host_file = File.join(LANE_BASELINE_DIR, "baseline.#{@lane_host}.json")
+    list_of_edited = list_of_paths || []
+    return false if list_of_edited.include?(File.join(LANE_BASELINE_DIR, "baseline.json")) && !list_of_edited.include?(lane_host_file)
+    File.file?(File.join(@checkout_dir, lane_host_file)) || main_has_baseline?(lane_host_file)
+  end
+
+  # Whether main has the baseline file at this path, from the bare repository.
+  def main_has_baseline?(path)
+    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", "main", exception: true)
+    system(*GIT_COMMAND, "-C", @repo_dir, "cat-file", "-e", "FETCH_HEAD:#{path}", err: File::NULL)
+  end
+
+  def resolve_own_baseline(list_of_paths)
     return [nil, "#{host_baseline_path} at this commit"] if @host_label == DEFAULT_BASELINE_HOST
     # A Makefile whose lane does not read LATENCY_BASELINE always reads
     # baseline.json, another host's.
@@ -1275,7 +1332,7 @@ class CheckTapLatencyForOpenBranches
     end
     @baseline_override, baseline_source = resolve_baseline(list_of_paths)
     unless baseline_source
-      log("#{sha}: no #{host_baseline_path} this host can use; left to #{DEFAULT_BASELINE_HOST}")
+      log("#{sha}: left to #{@left_to} (this host's #{host_baseline_path} does not apply, or #{@left_to} is the lane host)")
       return
     end
     # A listed job may have started during the checkout.
@@ -1476,6 +1533,8 @@ class CheckTapLatencyForOpenBranches
   # load, so a 10-core request would never be granted. --whole-mac holds the
   # whole Mac: the lane starts only once every pool job here has ended, and no
   # pool job starts here until it ends (dispatch sends them to another Mac).
+  # --priority merge-gate puts the lane ahead of normal jobs waiting here (it
+  # gates merges), without stopping a running one.
   # On 2026-12-04 a pool job admitted beside the 8-core reservation crossed
   # 84 gates of one run. Otherwise it runs make directly.
   #
@@ -1501,7 +1560,7 @@ class CheckTapLatencyForOpenBranches
     # Macs up over ssh, which this Mac's own session has no aliases for.
     sizes = pool_card_installed? ? ["--card", POOL_CARD] : ["--ram", "4"]
     [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})"] + sizes +
-      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--"] + make
+      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--priority", "merge-gate", "--"] + make
   end
 
   POOL_CARD = "job-tap-latency"

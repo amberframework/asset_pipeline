@@ -655,12 +655,22 @@ under `build/latency-macos/runs/<stamp>/`.
   that touches the native UI, posts the commit status `tap-latency (our
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
-  `cluster-pool run --whole-mac` on the mini: the lane starts once every pool
-  job there has ended, and no pool job starts there until it ends. It is a status check, not an
+  `cluster-pool run --whole-mac --priority merge-gate` on the mini: the lane
+  starts once every pool job there has ended, and no pool job starts there
+  until it ends. As a merge gate it goes ahead of normal jobs waiting there
+  (a normal job waiting past cluster-pool's starvation limit, 90 minutes by
+  default, keeps its place); a running job is never stopped for it. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
-- **Two hosts, one status.** Whichever host is free takes the next commit
-  that has no fresh status: right before the lane it checks the commit
+- **The lane host.** m4-mini-02 runs the lanes. It hosts no GitHub Actions
+  runners, so a lane there pauses no CI job; on m4-mini-01, which runs the
+  ci account's seven runners, lanes paused Drafting Room's specs past their
+  time limit (2026-12-06). m4-mini-01's poster leaves every commit
+  m4-mini-02 can measure, and takes only one that re-records
+  `baseline.json` and not `baseline.m4-mini-02.json`. The first line of
+  `~/build/tap-latency-ci/lane_host` names another lane host; `any` lets
+  whichever host is free take each commit, as before.
+- **Two hosts, one status.** A host takes a commit only when it has no fresh status: right before the lane it checks the commit
   again, posts a pending `claimed; starting the lane`, waits 20 s, and runs
   the lane only if its claim is the earliest fresh claim since the commit's
   last other status, so two hosts never run one commit. A host that loses
