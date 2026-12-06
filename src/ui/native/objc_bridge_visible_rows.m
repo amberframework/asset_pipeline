@@ -73,7 +73,25 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
 - (CGFloat)apRowHeightForWidth:(CGFloat)width;
 - (CGFloat)apRowNaturalWidth;
 - (void)apRowPlaceChildren;
+- (BOOL)apRowSizeMayHaveChanged;
+- (void)childFitChanged;
 @end
+
+// The row line class typesets its labels' new texts together, spread over
+// the cores, before the list asks each row about its size.
+@interface NSObject (APRowLineTypesetting)
++ (void)apTypesetNewTextsInRows:(NSArray<NSView *> *)rows;
+@end
+
+static Class ap_row_line_class(void) {
+    static Class rowLineClass = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class found = NSClassFromString(@"APSKRowLineView");
+        if ([found respondsToSelector:@selector(apTypesetNewTextsInRows:)]) rowLineClass = found;
+    });
+    return rowLineClass;
+}
 
 @interface APRowListView : NSView {
     NSMutableArray<NSView *> *_slots;
@@ -397,6 +415,10 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
         // A row line measures in arithmetic in this frame's layout pass;
         // any other row waits for idle time.
         if ([row respondsToSelector:@selector(apRowHeightForWidth:)]) {
+            // Something in the row asks for layout (a patched control
+            // title): the row is measured, not only checked for new label
+            // widths (childFitChanged queues it here).
+            [row childFitChanged];
             [self measureRowLineInLayout:row];
         } else {
             [self measureLater:row];
@@ -415,9 +437,10 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     }
 }
 
-// APSKRowLineView.childFitChanged() calls this by selector (AppKitRowLine.swift).
-// A row line in the list may need another size (a patched label's new
-// text): it is measured again in the list's next layout pass, once however
+// APSKRowLineView.childFitChanged() and labelTextChanged(_:) call this by
+// selector (AppKitRowLine.swift). A row line in the list may need another
+// size (a patched label's new text): it is checked in the list's next layout
+// pass and measured there when its size may have changed, once however
 // many of its labels changed, as AppKit sizes an NSTextField with new text in
 // the layout pass rather than when the text is set.
 - (void)apRowFitChanged:(NSView *)row {
@@ -431,16 +454,24 @@ static BOOL ap_view_tree_asks_for_layout(NSView *view) {
     self.needsLayout = YES;
 }
 
-// Measures the row lines waiting for it (each places its children again),
-// then places the rows. A row hidden as a spare since it was queued is
+// Measures the row lines waiting for it whose size may have changed (each
+// places its children again), then places the rows. A row hidden as a spare since it was queued is
 // measured too (arithmetic only), so it keeps its size when shown again.
 - (void)measureWaitingRowLines {
     if (_rowLinesToMeasure.count == 0) return;
     NSArray<NSView *> *rows = [[_rowLinesToMeasure copy] autorelease];
     [_rowLinesToMeasure removeAllObjects];
+    // The labels' new texts are typeset at once (each row's check below
+    // reads their widths, and drawing reuses the same lines).
+    [ap_row_line_class() apTypesetNewTextsInRows:rows];
     for (NSView *row in rows) {
         NSView *slot = [_slotByRow objectForKey:row];
-        if (slot) [self measureRow:row inSlot:slot laidOutFirst:NO];
+        if (!slot) continue;
+        // A row whose labels only took new text that fits their slots keeps its
+        // size and its children's frames: the labels draw again, nothing is
+        // measured or placed (PATTERN.md R2, R6).
+        if ([row respondsToSelector:@selector(apRowSizeMayHaveChanged)] && ![row apRowSizeMayHaveChanged]) continue;
+        [self measureRow:row inSlot:slot laidOutFirst:NO];
     }
     [self placeRows];
 }
