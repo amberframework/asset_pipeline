@@ -822,7 +822,6 @@
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
           action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
-        apply_accessibility_properties(ptr, view)
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
@@ -4759,8 +4758,8 @@
 
       # Hint, role, traits, named actions, focusable and hidden on a native
       # view. Stacks and plain views get here through `apply_common_properties`;
-      # a label, button, icon button, toggle, text field or image, which is
-      # built by its own facade, calls it on the view the facade returns. The
+      # a label, button, icon button, toggle or image, which is built by its
+      # own facade, calls it on the view the facade returns. The
       # identifier is set where the view is built (`apply_common_properties`,
       # or the facade through `Populator.populate_view_common`).
       private def apply_accessibility_properties(ptr : Void*, view : UI::View) : Nil
