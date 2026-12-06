@@ -300,6 +300,7 @@
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
               end
 
+        mark_horizontal_fill(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -382,6 +383,7 @@
         )
 
         # 4. Wrap and track.
+        mark_horizontal_fill(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -805,6 +807,7 @@
         UI::Native::Populator.populate_image(target_str, view, sender)
 
         ptr = LibSwiftKitBridge.apsk_make_image(view.source.to_unsafe, overrides_ptr)
+        mark_horizontal_fill(ptr, view)
         emit(ptr, "NSHostingView[Image]")
       end
 
@@ -834,6 +837,7 @@
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
           action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
+        mark_horizontal_fill(ptr, view)
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
@@ -1011,6 +1015,7 @@
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
+        mark_horizontal_fill(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -1376,6 +1381,7 @@
         ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
           view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
+        mark_horizontal_fill(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -4716,12 +4722,7 @@
           LibObjCBridge.objc_constrain_width(ptr, max_w)
         end
 
-        # fill_horizontal: the view gives way along a row, and in a column it
-        # takes the stack's width unless it has a width limit of its own.
-        if view.fill_horizontal
-          takes_stack_width = view.minimum_width.nil? && view.maximum_width.nil?
-          LibObjCBridge.ap_view_fill_horizontally(ptr, takes_stack_width ? 1 : 0)
-        end
+        mark_horizontal_fill(ptr, view)
 
         if min_h = view.minimum_height
           LibObjCBridge.objc_constrain_height(ptr, min_h)
@@ -4771,6 +4772,18 @@
           tid_str = LibObjCBridge.nsstring_from_cstr(tid.to_unsafe)
           LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), tid_str)
         end
+      end
+
+      # Marks a native view whose view fills horizontally: it gives way along
+      # a row, and in a column it takes the stack's width unless it has a
+      # width limit of its own. Stacks and plain views get here through
+      # `apply_common_properties`; a label, button, icon button, toggle, text
+      # field or image, which is built by its own facade, calls it on the
+      # view the facade returns.
+      private def mark_horizontal_fill(ptr : Void*, view : UI::View) : Nil
+        return unless view.fill_horizontal
+        takes_stack_width = view.minimum_width.nil? && view.maximum_width.nil?
+        LibObjCBridge.ap_view_fill_horizontally(ptr, takes_stack_width ? 1 : 0)
       end
 
       # -----------------------------------------------------------------
