@@ -20,7 +20,7 @@
     fun send_rect = objc_msgSend(receiver : Void*, selector : Void*) : Rect
   end
 
-  # A CGFloat from a no-argument message (`cornerRadius`). Crystal binds a C
+  # A CGFloat from a no-argument message (`cornerRadius`, `doubleValue`). Crystal binds a C
   # symbol once, so this calls objc_msgSend through its address.
   module ObjCDoubleMessage
     def self.send(receiver : Void*, selector : Void*) : Float64

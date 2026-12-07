@@ -1,15 +1,17 @@
-# Fails when a spec binds `objc_msgSend` outside the native specs' shared
-# support file. Crystal binds a C symbol once per program, and `make
-# test-macos` compiles every native spec into one program, so a second
-# binding with another return type stops the whole lane at compile time.
+# Fails when a Crystal file under src/ or spec/ binds `objc_msgSend`
+# outside the native specs' shared support file. Crystal binds a C symbol
+# once per program, and `make test-macos` compiles every native spec (and
+# the src/ it requires) into one program, so a second binding with another
+# return type stops the whole lane at compile time.
 #
 # Usage: crystal-alpha run scripts/check_objc_msgsend_bindings.cr
 
-SHARED_BINDING_FILE  = "spec/native_macos/support/objc_rect_message.cr"
-OBJC_MSGSEND_BINDING = /^\s*fun\s+(?:\w+\s*=\s*)?objc_msgSend\b/
+SHARED_BINDING_FILE = "spec/native_macos/support/objc_rect_message.cr"
+# `fun objc_msgSend(`, `fun alias = objc_msgSend(` and `fun alias = "objc_msgSend"(`.
+OBJC_MSGSEND_BINDING = /^\s*fun\s+(?:\w+\s*=\s*)?"?objc_msgSend\b/
 
 list_of_offending_lines = [] of String
-Dir.glob("spec/**/*.cr").sort.each do |path|
+Dir.glob(["src/**/*.cr", "spec/**/*.cr"]).sort.each do |path|
   next if path == SHARED_BINDING_FILE
   File.read_lines(path).each_with_index(offset: 1) do |line, number|
     list_of_offending_lines << "#{path}:#{number}: #{line.strip}" if OBJC_MSGSEND_BINDING.matches?(line)
