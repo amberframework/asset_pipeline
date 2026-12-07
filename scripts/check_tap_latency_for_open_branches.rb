@@ -781,18 +781,31 @@ class TapLatencyRowSelection
 
   # A tree of files for the selection: a folder on disk (the lane's
   # checkout) or a commit in a git repository (the merge base).
+  # A folder read as a tree. A symlink, or a path that leads outside the
+  # root, reads as missing, so a committed link cannot make the reader open
+  # a file elsewhere.
   class FolderTree
     def initialize(root)
       @root = root
+      @real_root = File.realpath(root)
     end
 
     def read(path)
       full = File.join(@root, path)
-      File.file?(full) ? File.read(full, encoding: "UTF-8").scrub("") : nil
+      inside?(full) ? File.read(full, encoding: "UTF-8").scrub("") : nil
     end
 
     def list(prefix)
-      Dir.glob(File.join(@root, prefix, "**", "*")).select { |path| File.file?(path) }.map { |path| path.delete_prefix("#{@root}/") }
+      Dir.glob(File.join(@root, prefix, "**", "*")).select { |path| inside?(path) }.map { |path| path.delete_prefix("#{@root}/") }
+    end
+
+    private
+
+    def inside?(full)
+      return false if File.symlink?(full) || !File.file?(full)
+      File.realpath(full).start_with?("#{@real_root}/")
+    rescue SystemCallError
+      false
     end
   end
 
@@ -2063,7 +2076,10 @@ class CheckTapLatencyForOpenBranches
   # The rows this commit runs. A failure to read the merge base selects
   # every row.
   def select_rows(sha, candidate, list_of_changed_paths)
-    head = TapLatencyRowSelection::FolderTree.new(@checkout_dir)
+    # The head is read from the bare repository at the commit, as the base
+    # is, never from the checkout: this process holds the token, and a file
+    # or link the branch committed must not steer what it opens.
+    head = TapLatencyRowSelection::CommitTree.new(GIT_COMMAND, @repo_dir, sha)
     merge_base = merge_base_with_main(sha)
     base = merge_base && TapLatencyRowSelection::CommitTree.new(GIT_COMMAND, @repo_dir, merge_base)
     selection = TapLatencyRowSelection.new(list_of_changed_paths, head: head, base: base, every_row: candidate[:pull_number].nil?).perform

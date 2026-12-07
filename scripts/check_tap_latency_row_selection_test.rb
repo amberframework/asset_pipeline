@@ -272,6 +272,56 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_equal registered.map { |number, slug| "effect_%02d_%s" % [number.to_i, slug] }.sort, entries.sort
   end
 
+  def test_a_folder_tree_reads_no_symlink_and_nothing_outside_its_root
+    Dir.mktmpdir do |dir|
+      root = File.join(dir, "checkout")
+      outside = File.join(dir, "secrets")
+      FileUtils.mkdir_p([File.join(root, "src/ui/views"), outside])
+      File.write(File.join(outside, "token"), "secret")
+      File.write(File.join(root, "src/ui/views/button.cr"), "class UI::Button\nend\n")
+      File.symlink(File.join(outside, "token"), File.join(root, "src/ui/views/link.cr"))
+      File.symlink(outside, File.join(root, "src/linked"))
+      tree = TapLatencyRowSelection::FolderTree.new(root)
+      assert_equal "class UI::Button\nend\n", tree.read("src/ui/views/button.cr")
+      assert_nil tree.read("src/ui/views/link.cr")
+      assert_nil tree.read("src/linked/token")
+      assert_nil tree.read("../secrets/token")
+      assert_equal ["src/ui/views/button.cr"], tree.list("src")
+    end
+  end
+
+  def test_the_poster_reads_the_head_from_the_commit_not_the_checkout
+    poster = new_poster
+    repo = File.join(@work, "repo")
+    checkout = File.join(@work, "checkout")
+    git = CheckTapLatencyForOpenBranches::GIT_COMMAND + ["-C", repo]
+    write = lambda do |root, files|
+      files.each do |path, text|
+        FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+        File.write(File.join(root, path), text)
+      end
+    end
+    FileUtils.mkdir_p(repo)
+    commit = lambda do |message|
+      system(*git, "add", "-A", out: File::NULL, exception: true)
+      system(*git, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", message, out: File::NULL, exception: true)
+      Open3.capture2(*git, "rev-parse", "HEAD").first.strip
+    end
+    system(*git, "init", "-q", out: File::NULL, exception: true)
+    write.call(repo, head_files)
+    base = commit.call("base")
+    write.call(repo, "src/ui/views/marquee.cr" => "require \"../view\"\nmodule UI\n  class Marquee < View\n    WIDTH = 2\n  end\nend\n")
+    head = commit.call("head")
+    # The checkout says something else: its marquee entry names another view.
+    write.call(checkout, head_files("spec/native_macos/latency/effect_rows.cr" => EFFECT_ROWS.sub("UI::Marquee.new([\"a\"], width: 1.0)", "UI::Accordion.new")))
+    poster.instance_variable_set(:@repo_dir, repo)
+    poster.instance_variable_set(:@checkout_dir, checkout)
+    poster.define_singleton_method(:merge_base_with_main) { |_sha| base }
+    selection = poster.send(:select_rows, head, { sha: head, pull_number: 7 }, ["src/ui/views/marquee.cr"])
+    refute selection.every_row?
+    assert_equal %w[press rerender effect_05_marquee], selection.rows_for(listing)
+  end
+
   # --- the poster: superseded heads, the build outside the hold, cache keys
 
   def new_poster
