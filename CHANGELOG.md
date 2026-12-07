@@ -2,20 +2,23 @@
 
 ## Unreleased
 
-- **Mica 0.10.1 and Beryl 0.2.9.** shard.yml moves from `mica` 0.4.0 and
-  `beryl` 0.2.6 to the versions Grant 0.31.0 and Amber v2-dev (to be released as
-  2.0.0-beta.19) pin, so an application resolves asset_pipeline, Grant and
-  Amber together.
-  shard.lock records mica 0.10.1 (`sha256-v2:f283dfc5…e6f8`) and beryl 0.2.9
-  (`sha256-v2:8d1b19dc…dd60`), the same checksums Grant and Amber lock. No
-  API asset_pipeline calls changed (`Mica::Gzip`, `Mica::Brotli`,
-  `Mica::Deflate::DecodeLimits`, `Mica::Error`, Beryl SHA-256); the releases
-  in between change HTTP/2, HPACK, startup tables, the XML composing-character
-  table and TLS, and add SHA-3, ML-DSA and ML-KEM-1024 to Beryl. `make
-  dependencies` removes its old stamp before reinstalling, since Minecart
-  refuses an unpinned file in lib/, and three web specs time with
-  `Time.measure` or `Time.instant` instead of the deprecated `Time.monotonic`, so the web suite
-  compiles with no warnings.
+- **Mica 0.10.1.** shard.yml moves from `mica` 0.4.0 to 0.10.1, the version
+  Grant 0.31.0 and Amber v2-dev (to be released as 2.0.0-beta.19) pin, so an
+  application resolves asset_pipeline, Grant and Amber together. shard.lock
+  records it by its sha256-v2 checksum (`f283dfc5…e6f8`), the same checksum
+  Grant and Amber lock. No Mica API asset_pipeline calls changed
+  (`Mica::Gzip`, `Mica::Brotli`, `Mica::Deflate::DecodeLimits`,
+  `Mica::Error`); the releases in between change HTTP/2, HPACK, startup
+  tables and the XML composing-character table. `make dependencies` removes
+  its old stamp before reinstalling, since Minecart refuses an unpinned file
+  in lib/, and three web specs time with `Time.measure` or `Time.instant`
+  instead of the deprecated `Time.monotonic`, so the web suite compiles with
+  no warnings.
+- **Beryl 0.2.9.** shard.yml names `beryl` 0.2.9, pinned in shard.lock by its
+  sha256-v2 checksum (`8d1b19dc`), the same release and checksum Amber v2-dev
+  pins (amberframework/amber#1578),
+  so an application with Amber, Grant and asset_pipeline resolves one Beryl.
+  asset_pipeline uses Beryl's SHA-256 only, which 0.2.7 to 0.2.9 leave unchanged.
 - **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
   a button that runs actions keeps room for its error line below its bezel,
   so the busy-look test read a pixel of that empty room instead of the
