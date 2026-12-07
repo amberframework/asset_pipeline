@@ -157,9 +157,9 @@
 #     final neutral status: success, "Superseded by a newer head", no verdict.
 #   * Cached verdicts are keyed by commit, probe sha256, row set, toolchain
 #     and machine class (state/verdict_cache.json).
-#   * --week-report prints lane-hours per day, the 2-of-3 failure rate with
-#     every row and with the narrowed rows, and the effect regressions first
-#     seen on main (state/*.jsonl).
+#   * --week-report prints measured hours per day, the pull requests' 2-of-3
+#     failure rate with every row and with the narrowed rows, the superseded
+#     lanes, and the effect regressions first seen on main (state/*.jsonl).
 #
 # Rows broken on main (Seth's ruling of 2026-12-02, pick A): a row with an
 # open investigation on this host in which main itself was pardoned
@@ -2290,12 +2290,13 @@ class CheckTapLatencyForOpenBranches
     @lane_rows ? "core+#{(@lane_rows - @row_selection.list_of_core_rows).size}" : "every"
   end
 
-  # One record per measured run, for the week report: how long it held the
-  # whole Mac (from the moment make ran in its tree) and its rows.
+  # One record per measured run, for the week report: how long it measured
+  # (measured_seconds, from the moment make ran in its tree; the whole-Mac
+  # lease may have been granted a little earlier) and its rows.
   def record_lane_run(sha, candidate, state)
-    held = @measure_started_at ? Process.clock_gettime(Process::CLOCK_MONOTONIC) - @measure_started_at : 0.0
+    measured = @measure_started_at ? Process.clock_gettime(Process::CLOCK_MONOTONIC) - @measure_started_at : 0.0
     append_record("lane_runs.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "pull" => candidate[:pull_number], "run" => @run_number,
-                                     "row_set" => row_set_name, "rows" => @lane_rows ? @lane_rows.size : nil, "held_seconds" => held.round(1),
+                                     "row_set" => row_set_name, "rows" => @lane_rows ? @lane_rows.size : nil, "measured_seconds" => measured.round(1),
                                      "state" => @superseded_by ? "superseded" : state, "host" => @host_label)
   end
 
@@ -2326,9 +2327,12 @@ class CheckTapLatencyForOpenBranches
     File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact.select { |record| Time.parse(record["at"].to_s) >= since rescue false }
   end
 
-  # --week-report: lane-hours per day, the 2-of-3 failure rate with every
-  # row and with the narrowed rows, and the effect regressions first seen on
-  # main, for the last --report-days days (7).
+  # --week-report: measured hours per day, the 2-of-3 failure rate of pull
+  # request verdicts with every row and with the narrowed rows (main runs
+  # once, so it has no 2-of-3 verdict), the superseded lanes (each commit
+  # once), and the effect regressions first seen on main, for the last
+  # --report-days days (7). Records from before measured_seconds carry
+  # held_seconds, which measured the same span.
   def print_week_report
     days = @report_days || 7
     since = Time.now.utc - days * 86_400
@@ -2336,19 +2340,21 @@ class CheckTapLatencyForOpenBranches
     verdicts = read_records("lane_verdicts.jsonl", since)
     regressions = read_records("effect_regressions_on_main.jsonl", since)
     puts "tap-latency lanes on #{@host_label}, the last #{days} days"
-    puts "lane-hours per day (whole Mac held while measuring):"
+    puts "measured hours per day (from the lane's first process to its end):"
     runs.group_by { |run| run["at"].to_s[0, 10] }.sort.each do |day, list|
-      puts "  #{day}: #{(list.sum { |run| run["held_seconds"].to_f } / 3600.0).round(1)} h, #{list.size} runs"
+      puts "  #{day}: #{(list.sum { |run| (run["measured_seconds"] || run["held_seconds"]).to_f } / 3600.0).round(1)} h, #{list.size} runs"
     end
-    puts "2-of-3 failure rate (verdicts that failed of verdicts with a result):"
-    { "every row" => verdicts.select { |verdict| verdict["row_set"] == "every" },
-      "core rows + changed effect rows" => verdicts.reject { |verdict| verdict["row_set"] == "every" } }.each do |name, list|
+    puts "2-of-3 failure rate of pull requests (verdicts that failed of verdicts with a result):"
+    pulls = verdicts.select { |verdict| verdict["pull"] }
+    { "every row" => pulls.select { |verdict| verdict["row_set"] == "every" },
+      "core rows + changed effect rows" => pulls.reject { |verdict| verdict["row_set"] == "every" } }.each do |name, list|
       judged = list.select { |verdict| %w[success failure].include?(verdict["state"]) }
       failed = judged.count { |verdict| verdict["state"] == "failure" }
       rate = judged.empty? ? "none judged" : "#{(100.0 * failed / judged.size).round(1)}% (#{failed} of #{judged.size})"
       puts "  #{name}: #{rate}"
     end
-    puts "superseded and stopped: #{verdicts.count { |verdict| verdict["state"] == "superseded" } + runs.count { |run| run["state"] == "superseded" }}"
+    superseded = (verdicts + runs).select { |record| record["state"] == "superseded" }.map { |record| record["sha"] }.uniq
+    puts "superseded and stopped: #{superseded.size}"
     puts "effect regressions first seen on main:"
     puts "  none" if regressions.empty?
     regressions.each { |entry| puts "  #{entry["at"]} #{entry["sha"].to_s[0, 12]} #{entry["gate"]}" }

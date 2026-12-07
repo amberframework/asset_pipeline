@@ -774,8 +774,10 @@ under `build/latency-macos/runs/<stamp>/`.
   `state/effect_regressions_on_main.jsonl` and the status log.
   `/usr/bin/ruby check_tap_latency_for_open_branches.rb --week-report` (in
   `~/build/tap-latency-ci`, `--report-days N` for another span) prints
-  lane-hours per day, the 2-of-3 failure rate with every row and with the
-  narrowed rows, and the effect regressions first seen on main.
+  measured hours per day (from the lane's first process to its end), the
+  pull requests' 2-of-3 failure rate with every row and with the narrowed
+  rows, the superseded lanes (each commit once), and the effect regressions
+  first seen on main.
 - **Owner of a failing main lane: the asset_pipeline lane** (the session
   that owns this folder and the poster). A main run that fails, and every
   effect regression first seen on main, goes to it to fix or to re-baseline

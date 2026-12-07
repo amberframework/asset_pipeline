@@ -748,11 +748,14 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@week_report, true)
     now = Time.now.utc.iso8601
     state = File.join(@work, "state")
-    File.write(File.join(state, "lane_runs.jsonl"), [{ "at" => now, "held_seconds" => 1800, "state" => "success" },
-                                                    { "at" => now, "held_seconds" => 900, "state" => "failure" }].map { |record| JSON.generate(record) }.join("\n") + "\n")
-    File.write(File.join(state, "lane_verdicts.jsonl"), [{ "at" => now, "row_set" => "every", "state" => "failure" },
-                                                        { "at" => now, "row_set" => "core+2", "state" => "success" },
-                                                        { "at" => now, "row_set" => "core+0", "state" => "failure" }].map { |record| JSON.generate(record) }.join("\n") + "\n")
+    # An older record still says held_seconds; a newer one measured_seconds.
+    File.write(File.join(state, "lane_runs.jsonl"), [{ "at" => now, "sha" => "1" * 40, "held_seconds" => 1800, "state" => "success" },
+                                                    { "at" => now, "sha" => "2" * 40, "measured_seconds" => 900, "state" => "failure" }].map { |record| JSON.generate(record) }.join("\n") + "\n")
+    # Main's single-run verdict (no pull) is not a 2-of-3 verdict.
+    File.write(File.join(state, "lane_verdicts.jsonl"), [{ "at" => now, "pull" => 7, "row_set" => "every", "state" => "failure" },
+                                                        { "at" => now, "pull" => nil, "row_set" => "every", "state" => "success" },
+                                                        { "at" => now, "pull" => 8, "row_set" => "core+2", "state" => "success" },
+                                                        { "at" => now, "pull" => 9, "row_set" => "core+0", "state" => "failure" }].map { |record| JSON.generate(record) }.join("\n") + "\n")
     File.write(File.join(state, "effect_regressions_on_main.jsonl"), JSON.generate("at" => now, "sha" => SHA, "row" => "effect_05_marquee",
                                                                                      "gate" => "effect_05_marquee / stall_count") + "\n")
     output, _error = capture_io { poster.send(:print_week_report) }
@@ -760,6 +763,20 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_includes output, "every row: 100.0% (1 of 1)"
     assert_includes output, "core rows + changed effect rows: 50.0% (1 of 2)"
     assert_includes output, "effect_05_marquee / stall_count"
+  end
+
+  def test_the_week_report_counts_each_superseded_lane_once_and_names_measured_hours
+    poster = new_poster
+    now = Time.now.utc.iso8601
+    state = File.join(@work, "state")
+    File.write(File.join(state, "lane_runs.jsonl"), [{ "at" => now, "sha" => "1" * 40, "measured_seconds" => 600, "state" => "superseded" },
+                                                    { "at" => now, "sha" => "2" * 40, "measured_seconds" => 600, "state" => "success" }].map { |record| JSON.generate(record) }.join("\n") + "\n")
+    File.write(File.join(state, "lane_verdicts.jsonl"), [{ "at" => now, "sha" => "1" * 40, "pull" => 7, "row_set" => "every", "state" => "superseded" },
+                                                        { "at" => now, "sha" => "3" * 40, "pull" => 8, "row_set" => "every", "state" => "superseded" }].map { |record| JSON.generate(record) }.join("\n") + "\n")
+    output, _error = capture_io { poster.send(:print_week_report) }
+    assert_includes output, "superseded and stopped: 2"
+    assert_includes output, "measured hours per day"
+    assert_includes output, "2-of-3 failure rate of pull requests"
   end
 
   def test_an_effect_gate_failing_on_main_is_noted_once
