@@ -154,6 +154,7 @@ final class APSKValueStepper: NSStepper {
     /// Called after the control gives up keyboard focus.
     var didResignFocus: (() -> Void)?
 
+    #if DEBUG
     /// Layout passes the control has taken (tests).
     private(set) var layoutPasses = 0
 
@@ -161,6 +162,7 @@ final class APSKValueStepper: NSStepper {
         layoutPasses &+= 1
         super.layout()
     }
+    #endif
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
@@ -306,6 +308,9 @@ struct APSKStepperFaceKey: Hashable {
     let windowState: Int
     let increaseContrast: Bool
     let reduceTransparency: Bool
+    /// -1 at a non-wrapping stepper's minimum, 1 at its maximum, else 0, in
+    /// case the control draws an arrow differently at a limit.
+    let limit: Int
 }
 
 /// An idle stepper: a picture of a real `NSStepper` taken in the same
@@ -322,7 +327,9 @@ struct APSKStepperFaceKey: Hashable {
 /// incrementor with the stepper's name and value text, whose increment and
 /// decrement step the value as the control would.
 final class APSKStepperFace: NSView {
-    unowned let owner: APSKAppKitStepperView
+    /// Weak: an accessibility client can hold this element after its
+    /// stepper view is gone.
+    weak var owner: APSKAppKitStepperView?
 
     init(owner: APSKAppKitStepperView) {
         self.owner = owner
@@ -350,40 +357,46 @@ final class APSKStepperFace: NSView {
     // MARK: - A person reaches for it
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        owner.stepper.acceptsFirstMouse(for: event)
+        owner?.stepper.acceptsFirstMouse(for: event) ?? false
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard let owner else { return }
         owner.engageLiveStepper()
         owner.stepper.mouseDown(with: event)
         owner.releaseLiveStepperWhenIdle()
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        guard let owner else { return super.rightMouseDown(with: event) }
         owner.engageLiveStepper()
         owner.stepper.rightMouseDown(with: event)
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard let owner else { return super.scrollWheel(with: event) }
         owner.engageLiveStepper()
         owner.stepper.scrollWheel(with: event)
     }
 
     override var acceptsFirstResponder: Bool {
-        !owner.keepsSpaceWhileHidden && owner.stepper.acceptsFirstResponder
+        guard let owner else { return false }
+        return !owner.keepsSpaceWhileHidden && owner.stepper.acceptsFirstResponder
     }
 
-    /// Keyboard focus passes straight to the live control.
+    /// Keyboard focus passes straight to the live control, on the next turn
+    /// of the run loop (any mode, a modal panel's included).
     override func becomeFirstResponder() -> Bool {
-        owner.engageLiveStepper()
-        RunLoop.main.perform(inModes: [.default]) { [weak self] in
-            guard let self, let window = self.owner.window, window.firstResponder === self else { return }
-            window.makeFirstResponder(self.owner.stepper)
+        owner?.engageLiveStepper()
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            guard let self, let owner = self.owner, let window = owner.window, window.firstResponder === self else { return }
+            window.makeFirstResponder(owner.stepper)
         }
         return true
     }
 
     override func keyDown(with event: NSEvent) {
+        guard let owner else { return super.keyDown(with: event) }
         owner.engageLiveStepper()
         window?.makeFirstResponder(owner.stepper)
         owner.stepper.keyDown(with: event)
@@ -391,22 +404,26 @@ final class APSKStepperFace: NSView {
 
     // MARK: - VoiceOver
 
-    override func isAccessibilityElement() -> Bool { !isHidden && !owner.keepsSpaceWhileHidden }
+    override func isAccessibilityElement() -> Bool {
+        guard let owner else { return false }
+        return !isHidden && !owner.keepsSpaceWhileHidden
+    }
     override func accessibilityRole() -> NSAccessibility.Role? { .incrementor }
-    override func accessibilityRoleDescription() -> String? { owner.stepper.accessibilityRoleDescription() }
-    override func accessibilityLabel() -> String? { owner.stepper.accessibilityLabel() }
-    override func accessibilityIdentifier() -> String { owner.stepper.accessibilityIdentifier() }
-    override func accessibilityValue() -> Any? { owner.stepper.valueText ?? owner.format(owner.stepper.doubleValue) }
-    override func isAccessibilityEnabled() -> Bool { owner.stepper.isEnabled }
+    override func accessibilityRoleDescription() -> String? { owner?.stepper.accessibilityRoleDescription() }
+    override func accessibilityLabel() -> String? { owner?.stepper.accessibilityLabel() }
+    override func accessibilityIdentifier() -> String { owner?.stepper.accessibilityIdentifier() ?? "" }
+    override func accessibilityValue() -> Any? {
+        guard let owner else { return nil }
+        return owner.stepper.valueText ?? owner.format(owner.stepper.doubleValue)
+    }
+    override func isAccessibilityEnabled() -> Bool { owner?.stepper.isEnabled ?? false }
 
     override func accessibilityPerformIncrement() -> Bool {
-        owner.stepFromAccessibility(up: true)
-        return true
+        owner?.stepFromAccessibility(up: true) ?? false
     }
 
     override func accessibilityPerformDecrement() -> Bool {
-        owner.stepFromAccessibility(up: false)
-        return true
+        owner?.stepFromAccessibility(up: false) ?? false
     }
 }
 
@@ -599,6 +616,7 @@ final class APSKAppKitStepperView: NSView {
     /// Shows `value`: Crystal set it, or the person stepped to it.
     func show(_ value: Double) {
         shownValue = value
+        if !isLive && shownFaceKey?.limit != limitState { refreshFace() }
         stepper.setValueFromApp(value)
         let text = format(value)
         stepper.valueText = text
@@ -610,8 +628,11 @@ final class APSKAppKitStepperView: NSView {
     }
 
     /// Steps the value as the control's own increment and decrement do,
-    /// for VoiceOver while the picture stands in for the control.
-    func stepFromAccessibility(up: Bool) {
+    /// for VoiceOver while the picture stands in for the control. False,
+    /// as from NSStepper, when the stepper is disabled or held at a limit.
+    @discardableResult
+    func stepFromAccessibility(up: Bool) -> Bool {
+        guard stepper.isEnabled else { return false }
         let step = stepper.increment
         var next = up ? shownValue + step : shownValue - step
         if next > stepper.maxValue {
@@ -619,11 +640,12 @@ final class APSKAppKitStepperView: NSView {
         } else if next < stepper.minValue {
             next = stepper.valueWraps ? stepper.maxValue : stepper.minValue
         }
-        guard next != shownValue else { return }
+        guard next != shownValue else { return false }
         roll.prepareNextRoll(changeGoesUp: up, side: up ? 1 : -1)
         show(next)
         CallbackBridge.fire(token: actionToken, value: next)
         NSAccessibility.post(element: face, notification: .valueChanged)
+        return true
     }
 
     // MARK: - The live control and its picture
@@ -633,6 +655,11 @@ final class APSKAppKitStepperView: NSView {
     /// Looks no picture could be taken of: those steppers stay live.
     private static var faceUnavailable: Set<APSKStepperFaceKey> = []
     private static var faceObservers: [NSObjectProtocol] = []
+    /// Every stepper view in a window, so a look change reaches the ones on
+    /// screen.
+    private static let steppersInWindows = NSHashTable<APSKAppKitStepperView>.weakObjects()
+    /// Counts the times the pictures were thrown away (tests).
+    static private(set) var faceGeneration = 0
 
     private(set) lazy var face = APSKStepperFace(owner: self)
     /// True while the live NSStepper is in the window.
@@ -640,6 +667,29 @@ final class APSKAppKitStepperView: NSView {
     private var shownFaceKey: APSKStepperFaceKey?
     private var windowObservers: [NSObjectProtocol] = []
     private var pointerArea: NSTrackingArea?
+
+    /// Posts accessibility notifications; tests replace it to watch them.
+    static var postAccessibility: (Any, NSAccessibility.Notification, [NSAccessibility.NotificationUserInfoKey: Any]?) -> Void = {
+        element, notification, info in
+        if let info {
+            NSAccessibility.post(element: element, notification: notification, userInfo: info)
+        } else {
+            NSAccessibility.post(element: element, notification: notification)
+        }
+    }
+
+    /// Whether VoiceOver is running; tests replace it. The app cannot see
+    /// where VoiceOver's cursor is, so while VoiceOver runs a live control
+    /// stays in once it has joined, and the pointer alone swaps nothing.
+    static var voiceOverIsRunning: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
+
+    /// Where the shown value sits in a non-wrapping range.
+    private var limitState: Int {
+        guard !stepper.valueWraps else { return 0 }
+        if shownValue <= stepper.minValue { return -1 }
+        if shownValue >= stepper.maxValue { return 1 }
+        return 0
+    }
 
     /// The look the picture depends on, in the stepper's current window.
     private func faceKey() -> APSKStepperFaceKey? {
@@ -651,7 +701,8 @@ final class APSKAppKitStepperView: NSView {
             controlSize: stepper.controlSize.rawValue, enabled: stepper.isEnabled,
             windowState: NSApp.isActive ? windowState : -1 - windowState,
             increaseContrast: workspace.accessibilityDisplayShouldIncreaseContrast,
-            reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency)
+            reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
+            limit: limitState)
     }
 
     /// Shows the picture for the stepper's current look, taking it first
@@ -668,11 +719,20 @@ final class APSKAppKitStepperView: NSView {
         }
     }
 
-    /// How the last picture was taken (tests and diagnostics).
+    #if DEBUG
+    /// How the last picture was taken (tests).
     static private(set) var lastFaceCapture = ""
+    #endif
+
+    private static func noteCapture(_ method: String) {
+        #if DEBUG
+        lastFaceCapture = method
+        #endif
+    }
 
     /// Takes the picture with a real NSStepper placed where this stepper's
-    /// control sits, so the window, appearance and scale are this one's.
+    /// control sits, so the window, appearance and scale are this one's. The
+    /// model shows the same limit as this stepper (see `limit`).
     private func takeFacePicture(for key: APSKStepperFaceKey) -> CGImage? {
         if Self.faceUnavailable.contains(key) { return nil }
         let model = NSStepper(frame: face.frame)
@@ -680,7 +740,8 @@ final class APSKAppKitStepperView: NSView {
         model.isEnabled = stepper.isEnabled
         model.minValue = 0
         model.maxValue = 2
-        model.doubleValue = 1
+        model.valueWraps = false
+        model.doubleValue = Double(1 + key.limit)
         addSubview(model, positioned: .below, relativeTo: face)
         model.layoutSubtreeIfNeeded()
         model.displayIfNeeded()
@@ -690,19 +751,19 @@ final class APSKAppKitStepperView: NSView {
             model.cacheDisplay(in: model.bounds, to: rep)
             if let drawn = rep.cgImage, Self.hasInk(drawn) {
                 image = drawn
-                Self.lastFaceCapture = "cacheDisplay"
+                Self.noteCapture("cacheDisplay")
             }
         }
         if image == nil, let layer = model.layer {
             image = Self.render(layer, size: model.bounds.size, scale: key.scale)
-            if image != nil { Self.lastFaceCapture = "layer.render" }
+            if image != nil { Self.noteCapture("layer.render") }
         }
         if let image {
             Self.faceImages[key] = image
             Self.observeLookChanges()
         } else {
             Self.faceUnavailable.insert(key)
-            Self.lastFaceCapture = "none"
+            Self.noteCapture("none")
         }
         return image
     }
@@ -735,14 +796,11 @@ final class APSKAppKitStepperView: NSView {
         return false
     }
 
-    /// A system color or accessibility display change redraws every
-    /// stepper's arrows: the pictures are taken again.
+    /// A system color or accessibility display change (Increase Contrast,
+    /// Reduce Transparency) can redraw every stepper's arrows.
     private static func observeLookChanges() {
         guard faceObservers.isEmpty else { return }
-        let forget: (Notification) -> Void = { _ in
-            faceImages.removeAll()
-            faceUnavailable.removeAll()
-        }
+        let forget: (Notification) -> Void = { _ in forgetFacePictures() }
         faceObservers = [
             NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main, using: forget),
             NSWorkspace.shared.notificationCenter.addObserver(
@@ -750,39 +808,72 @@ final class APSKAppKitStepperView: NSView {
         ]
     }
 
-    /// Puts the live NSStepper in the window, over its picture.
+    /// Throws every picture away and has each idle stepper in a window take
+    /// its picture again.
+    static func forgetFacePictures() {
+        faceImages.removeAll()
+        faceUnavailable.removeAll()
+        faceGeneration += 1
+        for view in steppersInWindows.allObjects {
+            view.shownFaceKey = nil
+            view.refreshFace()
+        }
+    }
+
+    /// Puts the live NSStepper in the window, over its picture, in the
+    /// picture's place in the key view loop.
     func engageLiveStepper() {
         guard !isLive else { return }
         isLive = true
+        stepper.takePendingValue()
         stepper.frame = face.frame
         addSubview(stepper, positioned: .above, relativeTo: face)
-        stepper.nextKeyView = face.nextKeyView
+        swapKeyViewLink(from: face, to: stepper)
         face.isHidden = true
         stepper.layoutSubtreeIfNeeded()
+        Self.postAccessibility(self, .layoutChanged, [.uiElements: [stepper]])
+    }
+
+    /// Hands *old*'s place in the key view loop to *new*: the view before
+    /// it now points at *new*, and *new* points at the view after it.
+    /// (Setting a view's next key view also sets that view's previous key
+    /// view, which is how Shift-Tab finds its way back.)
+    private func swapKeyViewLink(from old: NSView, to new: NSView) {
+        let previous = old.previousKeyView
+        let next = old.nextKeyView
+        old.nextKeyView = nil
+        new.nextKeyView = next
+        if let previous, previous !== new { previous.nextKeyView = new }
     }
 
     /// Takes the live NSStepper out of the window once the pointer has gone,
     /// no button is held and the control does not have focus.
     func releaseLiveStepperWhenIdle() {
-        RunLoop.main.perform(inModes: [.default]) { [weak self] in self?.releaseLiveStepperIfIdle() }
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in self?.releaseLiveStepperIfIdle() }
     }
 
     private func releaseLiveStepperIfIdle() {
-        guard isLive, let window, !keepsLiveStepper else { return }
+        guard isLive, let window, !keepsLiveStepper, !Self.voiceOverIsRunning() else { return }
         if window.firstResponder === stepper || NSEvent.pressedMouseButtons != 0 { return }
+        if stepper.isAccessibilityFocused() || (stepper.cell?.isAccessibilityFocused() ?? false) { return }
         let pointer = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         if bounds.contains(pointer) { return }
         guard let key = faceKey(), Self.faceImages[key] != nil || takeFacePicture(for: key) != nil else { return }
         isLive = false
         shownFaceKey = nil
         face.isHidden = false
-        face.nextKeyView = face.nextKeyView
+        swapKeyViewLink(from: stepper, to: face)
         stepper.removeFromSuperview()
         refreshFace()
+        Self.postAccessibility(self, .layoutChanged, [.uiElements: [face]])
     }
 
+    #if DEBUG
     /// Tests: keeps the live control from leaving the window.
     var keepsLiveStepper = false
+    #else
+    let keepsLiveStepper = false
+    #endif
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -795,7 +886,7 @@ final class APSKAppKitStepperView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        if !keepsSpaceWhileHidden { engageLiveStepper() }
+        if !keepsSpaceWhileHidden && !Self.voiceOverIsRunning() { engageLiveStepper() }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -807,7 +898,11 @@ final class APSKAppKitStepperView: NSView {
         for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
         windowObservers = []
         shownFaceKey = nil
-        guard let window else { return }
+        guard let window else {
+            Self.steppersInWindows.remove(self)
+            return
+        }
+        Self.steppersInWindows.add(self)
         let refresh: (Notification) -> Void = { [weak self] _ in self?.refreshFace() }
         let center = NotificationCenter.default
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,

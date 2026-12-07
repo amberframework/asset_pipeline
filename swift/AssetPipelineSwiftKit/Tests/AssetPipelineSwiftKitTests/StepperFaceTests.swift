@@ -83,6 +83,8 @@ final class StepperFaceTests: XCTestCase {
 
     // MARK: - (a) The picture is the live control's look
 
+    /// At 5 of 0...99, and at the minimum and the maximum (in case the
+    /// control draws an arrow differently at a limit), in light and dark.
     func testAnIdleStepperLooksExactlyLikeTheLiveControl() throws {
         let capture = try XCTUnwrap(windowServerCapture(), "CGWindowListCreateImage is not available")
         try requireCompositedScreen(capture)
@@ -92,48 +94,71 @@ final class StepperFaceTests: XCTestCase {
             addTeardownBlock { object_setClass(app, original) }
         }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let (window, content) = makeWindow(size: NSSize(width: 240, height: 120), appearance: appearance)
-            let view = makeStepper()
-            place(view, at: NSPoint(x: 20, y: 20), in: content)
-            content.layoutSubtreeIfNeeded()
-            pumpMainRunloop(0.5)
-            XCTAssertNil(view.stepper.superview, "\(appearance.rawValue): the idle stepper's control is out of the window")
-            XCTAssertNotNil(view.face.layer?.contents, "\(appearance.rawValue): the idle stepper shows its picture")
-            let faceRect = view.face.convert(view.face.bounds, to: nil)
-            // A stock NSStepper 50 points above, at the same pixel phase.
-            let stock = NSStepper(frame: faceRect.offsetBy(dx: 0, dy: 50))
-            stock.controlSize = view.stepper.controlSize
-            stock.minValue = 0; stock.maxValue = 99; stock.doubleValue = 5
-            content.addSubview(stock)
-            pumpMainRunloop(0.5)
-            let idleShot = try XCTUnwrap(capture(window))
-            saveCapture(idleShot, named: "stepper_face_idle_\(appearance.rawValue)")
+            for shown in [5.0, 0, 99] {
+                let name = "\(appearance.rawValue)_\(Int(shown))"
+                let (window, content) = makeWindow(size: NSSize(width: 240, height: 120), appearance: appearance)
+                let view = makeStepper(value: shown)
+                place(view, at: NSPoint(x: 20, y: 20), in: content)
+                content.layoutSubtreeIfNeeded()
+                pumpMainRunloop(0.5)
+                XCTAssertNil(view.stepper.superview, "\(name): the idle stepper's control is out of the window")
+                XCTAssertNotNil(view.face.layer?.contents, "\(name): the idle stepper shows its picture")
+                let faceRect = view.face.convert(view.face.bounds, to: nil)
+                // A stock NSStepper at the same value 50 points above, at the same pixel phase.
+                let stock = NSStepper(frame: faceRect.offsetBy(dx: 0, dy: 50))
+                stock.controlSize = view.stepper.controlSize
+                stock.minValue = 0; stock.maxValue = 99; stock.doubleValue = shown
+                content.addSubview(stock)
+                pumpMainRunloop(0.5)
+                let idleShot = try XCTUnwrap(capture(window))
+                saveCapture(idleShot, named: "stepper_face_idle_\(name)")
 
-            view.keepsLiveStepper = true
-            view.engageLiveStepper()
-            pumpMainRunloop(0.5)
-            let liveShot = try XCTUnwrap(capture(window))
-            saveCapture(liveShot, named: "stepper_face_live_\(appearance.rawValue)")
+                view.keepsLiveStepper = true
+                view.engageLiveStepper()
+                pumpMainRunloop(0.5)
+                let liveShot = try XCTUnwrap(capture(window))
+                saveCapture(liveShot, named: "stepper_face_live_\(name)")
 
-            let idle = NSBitmapImageRep(cgImage: idleShot), live = NSBitmapImageRep(cgImage: liveShot)
-            let scale = CGFloat(idle.pixelsWide) / window.frame.width
-            let swap = differingPixels(idle, faceRect, live, faceRect, in: window)
-            let stockDifference = differingPixels(idle, faceRect, idle, stock.frame, in: window)
-            print("StepperFaceTests \(appearance.rawValue) scale \(scale) capture \(APSKAppKitStepperView.lastFaceCapture): picture vs its live control \(swap.differing)/\(swap.total) px differ (max channel \(swap.maxChannel)); picture vs stock NSStepper \(stockDifference.differing)/\(stockDifference.total) (max channel \(stockDifference.maxChannel))")
-            XCTAssertEqual(swap.differing, 0, "\(appearance.rawValue) at \(scale)x: the picture and the live control differ in \(swap.differing) of \(swap.total) pixels (max channel \(swap.maxChannel))")
-            XCTAssertEqual(stockDifference.differing, 0, "\(appearance.rawValue) at \(scale)x: the picture and a stock NSStepper differ in \(stockDifference.differing) of \(stockDifference.total) pixels")
-            window.orderOut(nil)
+                let idle = NSBitmapImageRep(cgImage: idleShot), live = NSBitmapImageRep(cgImage: liveShot)
+                let scale = CGFloat(idle.pixelsWide) / window.frame.width
+                let swap = differingPixels(idle, faceRect, live, faceRect, in: window)
+                let stockDifference = differingPixels(idle, faceRect, idle, stock.frame, in: window)
+                print("StepperFaceTests \(name) scale \(scale) capture \(APSKAppKitStepperView.lastFaceCapture): picture vs its live control \(swap.differing)/\(swap.total) px differ (max channel \(swap.maxChannel)); picture vs stock NSStepper \(stockDifference.differing)/\(stockDifference.total) (max channel \(stockDifference.maxChannel))")
+                XCTAssertEqual(swap.differing, 0, "\(name) at \(scale)x: the picture and the live control differ in \(swap.differing) of \(swap.total) pixels (max channel \(swap.maxChannel))")
+                XCTAssertEqual(stockDifference.differing, 0, "\(name) at \(scale)x: the picture and a stock NSStepper differ in \(stockDifference.differing) of \(stockDifference.total) pixels")
+                window.orderOut(nil)
+            }
         }
+    }
+
+    /// A system color or accessibility display change throws the pictures
+    /// away; every idle stepper on screen takes its picture again.
+    func testALookChangeRetakesThePicturesOnScreen() throws {
+        let (_, content) = makeWindow(size: NSSize(width: 240, height: 90), onScreen: false)
+        let first = makeStepper("First"), second = makeStepper("Second")
+        place(first, at: NSPoint(x: 10, y: 50), in: content)
+        place(second, at: NSPoint(x: 10, y: 10), in: content)
+        content.layoutSubtreeIfNeeded()
+        let before = try XCTUnwrap(first.face.layer?.contents) as AnyObject
+        XCTAssertTrue((second.face.layer?.contents as AnyObject?) === before, "steppers of one look share one picture")
+        let generation = APSKAppKitStepperView.faceGeneration
+        APSKAppKitStepperView.forgetFacePictures()
+        XCTAssertEqual(APSKAppKitStepperView.faceGeneration, generation + 1)
+        let after = try XCTUnwrap(first.face.layer?.contents) as AnyObject
+        XCTAssertFalse(after === before, "the stepper on screen took a new picture")
+        XCTAssertTrue((second.face.layer?.contents as AnyObject?) === after, "and every other idle stepper shows it")
     }
 
     // MARK: - (b) Patches leave the live controls out of the window
 
     func testPatchingFortySteppersLaysOutNoLiveControl() throws {
-        let (window, content) = makeWindow(size: NSSize(width: 260, height: 40 * 26 + 20))
+        // Two columns of 20, so the window fits any screen and sits away
+        // from the pointer.
+        let (window, content) = makeWindow(size: NSSize(width: 420, height: 20 * 26 + 20))
         var views: [APSKAppKitStepperView] = []
         for index in 0..<40 {
             let view = makeStepper("Row \(index)", value: 0)
-            place(view, at: NSPoint(x: 10, y: 10 + CGFloat(index) * 26), in: content)
+            place(view, at: NSPoint(x: 10 + CGFloat(index / 20) * 200, y: 10 + CGFloat(index % 20) * 26), in: content)
             views.append(view)
         }
         content.layoutSubtreeIfNeeded()
@@ -226,10 +251,27 @@ final class StepperFaceTests: XCTestCase {
         return (raw as? NSNumber).map { APSKAppKitStepperView.format($0.doubleValue, decimals: 0) }
     }
 
-    private func increment(_ element: AnyObject) -> Bool { increment(element) }
-    private func decrement(_ element: AnyObject) -> Bool { decrement(element) }
+    private func increment(_ element: AnyObject) -> Bool { element.accessibilityPerformIncrement?() ?? false }
+    private func decrement(_ element: AnyObject) -> Bool { element.accessibilityPerformDecrement?() ?? false }
+
+    /// Watches the accessibility notifications the steppers post.
+    private func recordAccessibilityPosts() -> () -> [(AnyObject, NSAccessibility.Notification, [AnyObject])] {
+        var posts: [(AnyObject, NSAccessibility.Notification, [AnyObject])] = []
+        let original = APSKAppKitStepperView.postAccessibility
+        APSKAppKitStepperView.postAccessibility = { element, notification, info in
+            posts.append((element as AnyObject, notification, (info?[.uiElements] as? [AnyObject]) ?? []))
+        }
+        let running = APSKAppKitStepperView.voiceOverIsRunning
+        APSKAppKitStepperView.voiceOverIsRunning = { false }
+        addTeardownBlock {
+            APSKAppKitStepperView.postAccessibility = original
+            APSKAppKitStepperView.voiceOverIsRunning = running
+        }
+        return { posts }
+    }
 
     func testVoiceOverFindsOneIncrementorPerStepperBeforeAndAfterEngagement() throws {
+        let posts = recordAccessibilityPosts()
         let (_, content) = makeWindow(size: NSSize(width: 240, height: 120), onScreen: false)
         let views = (0..<3).map { makeStepper("Guests \($0)", value: Double($0 * 10)) }
         for (index, view) in views.enumerated() { place(view, at: NSPoint(x: 10, y: 10 + CGFloat(index) * 30), in: content) }
@@ -239,6 +281,7 @@ final class StepperFaceTests: XCTestCase {
         XCTAssertEqual(found.count, 3, "one incrementor per idle stepper")
         XCTAssertEqual(Set(found.compactMap(label)), ["Guests 0", "Guests 1", "Guests 2"])
         let second = try XCTUnwrap(found.first { label($0) == "Guests 1" })
+        XCTAssertTrue(second === views[1].face)
         XCTAssertEqual(value(second), "10")
         views[1].show(40)
         XCTAssertEqual(value(second), "40", "VoiceOver reads the app's latest value")
@@ -249,10 +292,18 @@ final class StepperFaceTests: XCTestCase {
         XCTAssertTrue(decrement(second))
         XCTAssertEqual(views[1].valueField.stringValue, "39")
         XCTAssertEqual(views[1].stepper.doubleValue, 39, "the control takes the value VoiceOver stepped to")
+        XCTAssertNil(views[1].stepper.superview, "VoiceOver's steps leave the live control out")
+        // At a limit the step is refused, as NSStepper refuses it.
+        views[1].show(99)
+        XCTAssertFalse(increment(second))
+        XCTAssertEqual(views[1].valueField.stringValue, "99")
 
-        // A person reaches for the first stepper: its live control joins.
-        views[0].keepsLiveStepper = true
+        // A person reaches for the first stepper: its live control joins,
+        // and VoiceOver is told which element took over.
         views[0].engageLiveStepper()
+        let joined = try XCTUnwrap(posts().last)
+        XCTAssertEqual(joined.1, .layoutChanged)
+        XCTAssertTrue(joined.2.first === views[0].stepper, "the layout change names the live control")
         found = incrementors(in: content)
         XCTAssertEqual(found.count, 3, "still one incrementor per stepper")
         let first = try XCTUnwrap(found.first { label($0) == "Guests 0" })
@@ -264,6 +315,41 @@ final class StepperFaceTests: XCTestCase {
         XCTAssertEqual(value(first), "8")
         _ = decrement(first)
         XCTAssertEqual(views[0].valueField.stringValue, "7")
+
+        // The pointer has gone: the picture takes over again, and VoiceOver
+        // is told so.
+        views[0].releaseLiveStepperWhenIdle()
+        pumpMainRunloop(0.05)
+        XCTAssertNil(views[0].stepper.superview, "the live control left")
+        let left = try XCTUnwrap(posts().last)
+        XCTAssertEqual(left.1, .layoutChanged)
+        XCTAssertTrue(left.2.first === views[0].face, "the layout change names the picture")
+        found = incrementors(in: content)
+        XCTAssertEqual(found.count, 3, "one incrementor per stepper after the swap back")
+        let back = try XCTUnwrap(found.first { label($0) == "Guests 0" })
+        XCTAssertTrue(back === views[0].face)
+        XCTAssertEqual(value(back), "7")
+
+        // While VoiceOver runs, a live control stays in.
+        APSKAppKitStepperView.voiceOverIsRunning = { true }
+        views[2].engageLiveStepper()
+        views[2].releaseLiveStepperWhenIdle()
+        pumpMainRunloop(0.05)
+        XCTAssertTrue(views[2].stepper.superview === views[2], "VoiceOver may be on the live control: it stays")
+        XCTAssertEqual(incrementors(in: content).count, 3)
+    }
+
+    func testVoiceOverStepsWrapLikeTheControl() {
+        let overrides = StepperOverrides()
+        overrides.wraps = NSNumber(value: true)
+        let view = APSKAppKitStepperFactory.make(label: "Wraps", value: 9, minimum: 0, maximum: 9, overrides: overrides, actionToken: 0)
+        XCTAssertTrue(view.face.accessibilityPerformIncrement())
+        XCTAssertEqual(view.valueField.stringValue, "0")
+        XCTAssertTrue(view.face.accessibilityPerformDecrement())
+        XCTAssertEqual(view.valueField.stringValue, "9")
+        let clamps = makeStepper(value: 0)
+        XCTAssertFalse(clamps.face.accessibilityPerformDecrement(), "a non-wrapping stepper at its minimum stays")
+        XCTAssertEqual(clamps.valueField.stringValue, "0")
     }
 
     // MARK: - (e) Tab reaches the stepper; the arrow keys step it
@@ -280,6 +366,7 @@ final class StepperFaceTests: XCTestCase {
         // Full keyboard access, as a person who tabs between controls sets it.
         UserDefaults.standard.setVolatileDomain(["AppleKeyboardUIMode": 2], forName: UserDefaults.argumentDomain)
         addTeardownBlock { UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain) }
+        _ = recordAccessibilityPosts()
         let (window, content) = makeWindow(size: NSSize(width: 240, height: 90), onScreen: false)
         let first = makeStepper("First", value: 5), second = makeStepper("Second", value: 20)
         // The key view loop runs top to bottom: the first stepper sits on top.
@@ -291,29 +378,41 @@ final class StepperFaceTests: XCTestCase {
         window.recalculateKeyViewLoop()
         window.makeFirstResponder(nil)
         first.show(42)
+        func focused() -> String { String(describing: window.firstResponder) }
 
         window.selectNextKeyView(nil)
         pumpMainRunloop(0.1)
-        let reached = window.firstResponder === first.stepper ? first : (window.firstResponder === second.stepper ? second : nil)
-        XCTAssertNotNil(reached, "Tab reaches a stepper's live control (first responder: \(String(describing: window.firstResponder)))")
-        XCTAssertTrue(window.firstResponder === first.stepper || window.firstResponder === second.stepper)
+        XCTAssertTrue(window.firstResponder === first.stepper, "Tab reaches the first stepper's live control (first responder: \(focused()))")
         window.sendEvent(key(.upArrow, in: window))
-        if window.firstResponder === first.stepper {
-            XCTAssertEqual(first.valueField.stringValue, "43", "the up arrow steps from the app's value")
-        }
+        XCTAssertEqual(first.valueField.stringValue, "43", "the up arrow steps from the app's value")
         window.sendEvent(key(.downArrow, in: window))
         window.sendEvent(key(.downArrow, in: window))
-        if window.firstResponder === first.stepper {
-            XCTAssertEqual(first.valueField.stringValue, "41")
-        }
-        // Tab moves on to the other stepper, and the first leaves the window.
+        XCTAssertEqual(first.valueField.stringValue, "41")
+
+        // Tab moves on to the second stepper, and the first leaves the window.
         window.selectNextKeyView(nil)
         pumpMainRunloop(0.1)
-        XCTAssertTrue(window.firstResponder === second.stepper, "the next Tab reaches the second stepper (first responder: \(String(describing: window.firstResponder)))")
+        XCTAssertTrue(window.firstResponder === second.stepper, "the next Tab reaches the second stepper (first responder: \(focused()))")
         window.sendEvent(key(.upArrow, in: window))
         XCTAssertEqual(second.valueField.stringValue, "21")
-        pumpMainRunloop(0.1)
         XCTAssertNil(first.stepper.superview, "the first stepper's control left the window once focus moved on")
+
+        // Shift-Tab from a focused live stepper goes back to the first.
+        window.selectPreviousKeyView(nil)
+        pumpMainRunloop(0.1)
+        XCTAssertTrue(window.firstResponder === first.stepper, "Shift-Tab reaches the first stepper (first responder: \(focused()))")
+        XCTAssertNil(second.stepper.superview, "the second stepper's control left the window")
+
+        // The pointer rests on the second stepper (live, not focused): Tab
+        // still stops there, and Shift-Tab leaves it again.
+        second.keepsLiveStepper = true
+        second.engageLiveStepper()
+        window.selectNextKeyView(nil)
+        pumpMainRunloop(0.1)
+        XCTAssertTrue(window.firstResponder === second.stepper, "Tab reaches a hovered stepper (first responder: \(focused()))")
+        window.selectPreviousKeyView(nil)
+        pumpMainRunloop(0.1)
+        XCTAssertTrue(window.firstResponder === first.stepper, "Shift-Tab leaves the hovered stepper (first responder: \(focused()))")
     }
 }
 
