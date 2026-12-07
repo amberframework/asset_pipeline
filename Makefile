@@ -1,12 +1,16 @@
 # Phase 10C.0 — Root Makefile for the asset_pipeline shard repo.
 #
 # Targets:
-#   test-web       — runs the default web spec lane with plain `crystal`.
+#   test-web       — runs the default web spec lane with `$(CRYSTAL)`
+#                    (default crystal-alpha; the CI jobs that check stock
+#                    Crystal pass CRYSTAL=crystal).
 #   test-macos     — runs the macOS native spec lane with `acrystal -Dmacos`,
 #                    linking the bridge archive and the SwiftKit archive that
 #                    scripts/build_native_bridge.rb builds. The frameworks
 #                    come from the `@[Link]` annotations on the bridge `lib`
 #                    blocks, so no framework list is passed.
+#                    It first runs check-objc-msgsend-bindings, before the
+#                    bridge build and the spec compile.
 #   test-ios       — placeholder; see docs/initiative-cross-platform-ui/native-compile-matrix.md
 #                    Currently `attempted-blocked` on cross-compiled libgc.
 #                    Implementation deferred to Phase 10D / native runner phase.
@@ -33,16 +37,22 @@
 #                    target that compiles Crystal depends on it.
 #   test-all       — runs `test-web` + `test-macos`.
 #   lint           — runs Phase 10A.0a's convention-rule runner
-#                    (`scripts/lint_conventions.cr`).
+#                    (`scripts/lint_conventions.cr`), after
+#                    check-objc-msgsend-bindings.
+#   check-objc-msgsend-bindings — fails if a Crystal file under src/ or
+#                    spec/ binds objc_msgSend outside
+#                    spec/native_macos/support/objc_rect_message.cr
+#                    (Crystal binds a C symbol once per program).
 #
 # Bridge archive lifecycle:
 #   `make test-macos` depends on build/native/macos/link_flags, which
 #   scripts/build_native_bridge.rb writes together with
 #   build/native/macos/libasset_pipeline_bridge.a (every objc_bridge*.m
-#   source plus swiftkit_bridge.m) and libAssetPipelineSwiftKit.a.
+#   source, the collection bridge objc_bridge_collections.m among them, plus
+#   swiftkit_bridge.m and app_host.m) and libAssetPipelineSwiftKit.a.
 #   build/ is .gitignored; never check the archives in.
 
-CRYSTAL       ?= crystal
+CRYSTAL       ?= crystal-alpha
 ACRYSTAL      ?= acrystal
 SHARDS        ?= shards-alpha
 
@@ -77,15 +87,19 @@ NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
 # not nest sandboxes, so SwiftPM's manifest sandbox would fail.
 SWIFT_BUILD_FLAGS ?=
 
-.PHONY: dependencies test-web test-macos test-ios test-android test-all lint clean-bridges \
+.PHONY: dependencies check-objc-msgsend-bindings test-web test-macos test-ios test-android test-all lint clean-bridges \
 	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
 	test-latency-web test-latency-web-surfaces test-swift-motion
 
 test-web: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) spec spec/web/
 
-test-macos: $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS)
-	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
+# The spec runner resizes the default execution context to CRYSTAL_WORKERS
+# when that is set (cluster-pool sets it to the job's cores). AppKit needs the
+# main fiber on the main thread, which UI::MainThread guarantees only while
+# the default context has one scheduler, so the lane runs without it.
+test-macos: check-objc-msgsend-bindings $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS)
+	env -u CRYSTAL_WORKERS MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
 		--link-flags="$$(cat $(NATIVE_LINK_FLAGS))"
 
 test-ios:
@@ -163,8 +177,11 @@ test-all: test-web test-macos
 	@echo "[test-all] web + macOS lanes complete."
 	@echo "[test-all] iOS / Android lanes: see native-compile-matrix.md"
 
-lint: $(LOCKED_SHARDS_STAMP)
+lint: check-objc-msgsend-bindings $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) run scripts/lint_conventions.cr
+
+check-objc-msgsend-bindings:
+	$(CRYSTAL) run scripts/check_objc_msgsend_bindings.cr
 
 $(NATIVE_LINK_FLAGS): $(NATIVE_SOURCES) scripts/build_native_bridge.rb
 	mkdir -p $(NATIVE_BUILD)

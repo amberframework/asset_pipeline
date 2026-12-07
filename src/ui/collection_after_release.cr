@@ -72,7 +72,9 @@ module UI
       end
     end
 
-    {% if flag?(:macos) && ::Fiber.has_constant?("ExecutionContext") && ::Time.has_constant?("Instant") %}
+    # The collector thread reads Boehm counters (`LibGC::ProfStats`), so a
+    # build with `-Dgc_none` (no collector, no `LibGC`) takes the empty branch.
+    {% if flag?(:macos) && !flag?(:gc_none) && ::Fiber.has_constant?("ExecutionContext") && ::Time.has_constant?("Instant") %}
       lib LibCollectorCounters
         fun GC_get_prof_stats_unsafe(stats : LibGC::ProfStats*, size : LibC::SizeT) : LibC::SizeT
       end
@@ -141,7 +143,8 @@ module UI
           LibMouseButtons.CGEventSourceButtonState(state, LibMouseButtons::RIGHT_MOUSE_BUTTON) != 0
       end
     {% else %}
-      # Without execution contexts (or off macOS) there is no collector thread.
+      # Without execution contexts, without the Boehm collector, or off macOS
+      # there is no collector thread.
       def self.note_control_activated : Nil
       end
 

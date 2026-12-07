@@ -91,7 +91,7 @@ jobs:
         run: make dependencies SHARDS=shards
 
       - name: Run the complete web suite
-        run: make test-web
+        run: make test-web CRYSTAL=crystal
 
       - name: Check that the default require links no PCRE2, OpenSSL SHA-256, libbrotli or libz
         env:
