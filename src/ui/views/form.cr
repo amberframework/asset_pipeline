@@ -2,6 +2,8 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../action"
+require "./button"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -81,7 +83,7 @@ module UI
       *,
       @action : String? = nil,
       @method : String = "POST",
-      @csrf_token : String? = nil
+      @csrf_token : String? = nil,
     )
       # Default container-query root so `@container form (...)` rules and
       # the per-element render output both pick up `container-type:
@@ -102,6 +104,20 @@ module UI
     def <<(child : View) : self
       @children << child
       self
+    end
+
+    # A prominent submit button for this form. Its tap copies *form_state*'s
+    # values on the main thread, and the block builds the action that saves
+    # them, which runs off the main thread; the button shows pressed, busy
+    # after 100 ms, then the outcome (see `UI::Button`). Place it in a
+    # section field or after the form: native forms render sections only.
+    #
+    # ```
+    # form.submit_button("Save", form_state) { |values| Drafts::SaveDraft.new(values) }
+    # ```
+    def submit_button(label : String, form_state : FormState, &build_action : Hash(String, String) -> Action) : Button
+      Button.new(label, action: SubmitForm.new(form_state, &build_action),
+        style: ButtonStyle::Prominent, type: Button::Type::Submit)
     end
 
     def field_count : Int32

@@ -19,9 +19,14 @@ module UI
     #   the standard cross-platform body, and a downstream SwiftUI consumer
     #   can substitute SF Dynamic Type if they want HIG-canonical 17pt.
     # - Font.Weight mapping is documented inline.
-    # - `ease_standard` → `UnitCurve.easeInOut`, `ease_emphasized` round-trips
-    #   the bezier 4-tuple. `spring` is dropped — SwiftUI manages its own
-    #   spring curves via `.spring()`.
+    # - Every curve becomes `UnitCurve.bezier` with the same four numbers as
+    #   the CSS `cubic-bezier()`, so native and web play one curve. Every
+    #   spring becomes SwiftUI's `.spring(response:dampingFraction:)`.
+    #
+    # `generate_motion` writes the richer motion file that the Swift package
+    # compiles (`Sources/AssetPipelineSwiftKit/Tokens/AssetPipelineMotion.swift`):
+    # each curve also as a `CAMediaTimingFunction`, each spring also as a
+    # `CASpringAnimation` factory and UIKit's `springDuration` / `bounce`.
     module AppleGenerator
       extend self
 
@@ -123,27 +128,187 @@ module UI
 
       private def emit_motion_enum(io : IO, scale : MotionScale) : Nil
         io << "    public enum Motion {\n"
-        io << "        public static let durationInstant: Double = #{format_seconds(scale.duration_instant_ms)}\n"
-        io << "        public static let durationFast: Double = #{format_seconds(scale.duration_fast_ms)}\n"
-        io << "        public static let durationBase: Double = #{format_seconds(scale.duration_base_ms)}\n"
-        io << "        public static let durationSlow: Double = #{format_seconds(scale.duration_slow_ms)}\n"
-        # `ease_standard` → SwiftUI's stock easeInOut curve. Brand can switch
-        # this by overriding `MotionScale.ease_standard` and regenerating; the
-        # generator round-trips the CSS literal as a Swift comment so it stays
-        # discoverable.
-        io << "        // ease_standard CSS: #{scale.ease_standard}\n"
-        io << "        public static let easeStandard = UnitCurve.easeInOut\n"
-        # `ease_emphasized` parses the cubic-bezier(a, b, c, d) form and round-
-        # trips the bezier 4-tuple as a Swift UnitCurve.
-        emphasized_bezier = parse_cubic_bezier(scale.ease_emphasized)
-        if emphasized_bezier
-          x1, y1, x2, y2 = emphasized_bezier
-          io << "        public static let easeEmphasized = UnitCurve.bezier(controlPoint1: CGPoint(x: #{format_cgfloat(x1)}, y: #{format_cgfloat(y1)}), controlPoint2: CGPoint(x: #{format_cgfloat(x2)}, y: #{format_cgfloat(y2)}))\n"
-        else
-          io << "        public static let easeEmphasized = UnitCurve.easeInOut // fallback — non-bezier source\n"
+        each_duration(scale) do |name, ms|
+          io << "        public static let #{name}: Double = #{format_seconds(ms)}\n"
         end
-        # `spring` is dropped — SwiftUI controls its own spring via `.spring()`.
+        each_curve(scale) do |name, curve|
+          io << "        // #{name} CSS: #{curve.to_css}\n"
+          io << "        @available(macOS 14.0, iOS 17.0, *)\n"
+          io << "        public static var #{name}: UnitCurve { #{unit_curve_literal(curve)} }\n"
+        end
+        each_spring(scale) do |name, spring|
+          io << "        public static let #{name} = Animation.spring(response: #{format_number(spring.response_seconds)}, dampingFraction: #{format_number(spring.damping_fraction)})\n"
+        end
         io << "    }\n"
+      end
+
+      # Emits the motion tokens as the Swift package's own source file,
+      # `Sources/AssetPipelineSwiftKit/Tokens/AssetPipelineMotion.swift`. The
+      # package's facades and effects read it; no SwiftUI-only API is needed
+      # to read a number, so layer code (QuartzCore) uses it on macOS and iOS.
+      def generate_motion(tokens : Tokens) : String
+        scale = tokens.motion
+        String.build do |io|
+          io << HEADER
+          io << "// Source: UI::DesignTokens::MotionScale (src/ui/design_tokens.cr).\n"
+          io << "import Foundation\n"
+          io << "import QuartzCore\n"
+          io << "import SwiftUI\n\n"
+          emit_motion_curve_type(io)
+          io << "\n"
+          emit_motion_spring_type(io)
+          io << "\n"
+          io << "/// The design guide's motion tokens (spec section 4).\n"
+          io << "public enum AssetPipelineMotion {\n"
+          each_duration(scale) do |name, ms|
+            io << "    public static let #{name}: TimeInterval = #{format_seconds(ms)}\n"
+          end
+          io << "\n"
+          each_curve(scale) do |name, curve|
+            x1, y1, x2, y2 = curve.control_points
+            io << "    /// CSS `#{curve.to_css}`.\n"
+            io << "    public static let #{name} = APSKMotionCurve(x1: #{format_number(x1)}, y1: #{format_number(y1)}, x2: #{format_number(x2)}, y2: #{format_number(y2)})\n"
+          end
+          io << "\n"
+          each_spring(scale) do |name, spring|
+            io << "    /// Response #{format_number(spring.response_seconds)} s, damping fraction #{format_number(spring.damping_fraction)}; settles within 0.1 % in #{spring.settle_ms} ms.\n"
+            io << "    public static let #{name} = APSKMotionSpring(\n"
+            io << "        response: #{format_number(spring.response_seconds)},\n"
+            io << "        dampingFraction: #{format_number(spring.damping_fraction)},\n"
+            io << "        stiffness: #{format_swift_double(spring.stiffness)},\n"
+            io << "        damping: #{format_swift_double(spring.damping)},\n"
+            io << "        settleDuration: #{format_seconds(spring.settle_ms)}\n"
+            io << "    )\n"
+          end
+          io << "}\n"
+        end
+      end
+
+      private def emit_motion_curve_type(io : IO) : Nil
+        io << <<-SWIFT
+        /// A cubic Bézier timing curve, the same four numbers as CSS `cubic-bezier()`.
+        public struct APSKMotionCurve: Sendable, Equatable {
+            public let x1: Double
+            public let y1: Double
+            public let x2: Double
+            public let y2: Double
+
+            public init(x1: Double, y1: Double, x2: Double, y2: Double) {
+                self.x1 = x1
+                self.y1 = y1
+                self.x2 = x2
+                self.y2 = y2
+            }
+
+            /// The curve for Core Animation layer animations.
+            public var timingFunction: CAMediaTimingFunction {
+                CAMediaTimingFunction(controlPoints: Float(x1), Float(y1), Float(x2), Float(y2))
+            }
+
+            /// The curve as a SwiftUI `UnitCurve`.
+            @available(macOS 14.0, iOS 17.0, *)
+            public var unitCurve: UnitCurve {
+                .bezier(startControlPoint: UnitPoint(x: x1, y: y1), endControlPoint: UnitPoint(x: x2, y: y2))
+            }
+
+            /// A SwiftUI animation that plays this curve over *duration* seconds.
+            public func animation(duration: TimeInterval) -> Animation {
+                .timingCurve(x1, y1, x2, y2, duration: duration)
+            }
+        }
+
+        SWIFT
+      end
+
+      private def emit_motion_spring_type(io : IO) : Nil
+        io << <<-SWIFT
+        /// A spring in Apple's form: response and damping fraction, mass 1,
+        /// stiffness (2π / response)², damping 4π × damping fraction / response.
+        public struct APSKMotionSpring: Sendable, Equatable {
+            public let response: TimeInterval
+            public let dampingFraction: Double
+            public let mass: Double = 1
+            public let stiffness: Double
+            public let damping: Double
+            /// The time the spring takes to stay within 0.1 % of its target
+            /// (the web's CSS duration for the same spring).
+            public let settleDuration: TimeInterval
+
+            public init(response: TimeInterval, dampingFraction: Double, stiffness: Double, damping: Double, settleDuration: TimeInterval) {
+                self.response = response
+                self.dampingFraction = dampingFraction
+                self.stiffness = stiffness
+                self.damping = damping
+                self.settleDuration = settleDuration
+            }
+
+            /// SwiftUI's `.spring(response:dampingFraction:)`.
+            public var animation: Animation {
+                .spring(response: response, dampingFraction: dampingFraction)
+            }
+
+            /// UIKit's `UIView.animate(springDuration:bounce:)` duration.
+            public var springDuration: TimeInterval { response }
+
+            /// UIKit's and SwiftUI's bounce: 1 − damping fraction.
+            public var bounce: Double { 1 - dampingFraction }
+
+            /// A Core Animation spring for *keyPath*, running until it settles.
+            public func makeAnimation(keyPath: String) -> CASpringAnimation {
+                let animation = CASpringAnimation(keyPath: keyPath)
+                animation.mass = CGFloat(mass)
+                animation.stiffness = CGFloat(stiffness)
+                animation.damping = CGFloat(damping)
+                animation.initialVelocity = 0
+                animation.duration = animation.settlingDuration
+                return animation
+            }
+        }
+
+        SWIFT
+      end
+
+      private def each_duration(scale : MotionScale, & : String, Int32 ->) : Nil
+        yield "durationInstant", scale.duration_instant_ms
+        yield "durationFast", scale.duration_fast_ms
+        yield "durationBase", scale.duration_base_ms
+        yield "durationSlow", scale.duration_slow_ms
+        yield "delayBusy", scale.delay_busy_ms
+        yield "holdBusyMin", scale.hold_busy_min_ms
+        yield "holdSuccess", scale.hold_success_ms
+        yield "staggerStep", scale.stagger_step_ms
+        yield "durationReducedMotion", scale.duration_reduced_motion_ms
+        yield "loopSpin", scale.loop_spin_ms
+        yield "loopShimmer", scale.loop_shimmer_ms
+        yield "loopPulse", scale.loop_pulse_ms
+        yield "loopFlow", scale.loop_flow_ms
+        yield "marqueePace", scale.marquee_pace_ms
+      end
+
+      private def each_curve(scale : MotionScale, & : String, CubicBezier ->) : Nil
+        yield "easeStandard", scale.ease_standard
+        yield "easeOut", scale.ease_out
+        yield "easeIn", scale.ease_in
+        yield "easeEmphasized", scale.ease_emphasized
+      end
+
+      private def each_spring(scale : MotionScale, & : String, Spring ->) : Nil
+        yield "springSmooth", scale.spring_smooth
+        yield "springSnappy", scale.spring_snappy
+        yield "springInteractive", scale.spring_interactive
+      end
+
+      private def unit_curve_literal(curve : CubicBezier) : String
+        x1, y1, x2, y2 = curve.control_points
+        ".bezier(startControlPoint: UnitPoint(x: #{format_number(x1)}, y: #{format_number(y1)}), endControlPoint: UnitPoint(x: #{format_number(x2)}, y: #{format_number(y2)}))"
+      end
+
+      private def format_number(value : Float64) : String
+        MotionFormat.number(value)
+      end
+
+      private def format_swift_double(value : Float64) : String
+        "%.6f" % value
       end
 
       private def rem_to_points(rem : Float64) : Float64
@@ -184,24 +349,16 @@ module UI
         # Map an integer CSS-style weight to the nearest SwiftUI Font.Weight.
         # Round-down by convention: 450 → .regular, 720 → .bold.
         case w
-        when ..149       then ".ultraLight"
-        when 150..249    then ".thin"
-        when 250..349    then ".light"
-        when 350..474    then ".regular"
-        when 475..549    then ".medium"
-        when 550..649    then ".semibold"
-        when 650..749    then ".bold"
-        when 750..849    then ".heavy"
-        else                  ".black"
+        when ..149    then ".ultraLight"
+        when 150..249 then ".thin"
+        when 250..349 then ".light"
+        when 350..474 then ".regular"
+        when 475..549 then ".medium"
+        when 550..649 then ".semibold"
+        when 650..749 then ".bold"
+        when 750..849 then ".heavy"
+        else               ".black"
         end
-      end
-
-      # Parse "cubic-bezier(x1, y1, x2, y2)" → {x1, y1, x2, y2}. Returns nil
-      # for non-bezier inputs.
-      private def parse_cubic_bezier(css : String) : Tuple(Float64, Float64, Float64, Float64)?
-        m = css.strip.match(/\Acubic-bezier\(\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*\)\z/i)
-        return nil unless m
-        {m[1].to_f, m[2].to_f, m[3].to_f, m[4].to_f}
       end
     end
   end

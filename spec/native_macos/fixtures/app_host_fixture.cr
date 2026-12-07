@@ -39,6 +39,14 @@
 #                     retry lands, then quits itself
 #   migration_abort   calls UI::AppHost.abort_unless_on_main_thread from a
 #                     thread other than the main one
+#   update_view       calls UI::App.update_view twice: the first patch changes the
+#                     label's text in place, the second changes the root stack's
+#                     spacing, so the root is mounted again and the host shows it;
+#                     writes what each patch did, then quits
+#   action_outcome    taps a UI::Button whose action: sleeps 300 ms on a ui-work
+#                     thread; writes where perform ran and where the outcome
+#                     landed (UI::MainQueue, drained by the host's run loop),
+#                     then quits
 require "../../../src/ui"
 
 # macOS only: the spec builds this file with -Dmacos.
@@ -66,6 +74,21 @@ require "../../../src/ui"
     @@queued_work = [] of Void*
 
     @@run_number = 0
+
+    # update_view: how many times the view block ran.
+    @@count_of_builds = 0
+
+    # action_outcome: the tapped button, reachable while its action runs.
+    @@kept_button : UI::Button? = nil
+
+    # action_outcome: records where perform runs.
+    class PerformOffTheMainThread < UI::Action
+      def perform : UI::ActionOutcome
+        sleep 300.milliseconds
+        AppHostFixture.mark("perform on the main thread: #{UI::MainThread.on_main_thread?}")
+        UI::ActionOutcome::Success.new("saved")
+      end
+    end
 
     # stale_stop: the modal session the first run begins, and the original
     # -[NSApplication abortModal] the fixture wraps.
@@ -196,12 +219,18 @@ require "../../../src/ui"
         mark("building 2")
         LibAppHostFixture.CFRunLoopRunInMode(LibAppHostFixture.kCFRunLoopDefaultMode, 0.2, 0)
         on_main_queue { act_once_running }
-      else
+      elsif MODE != "update_view" || @@count_of_builds == 0
+        # update_view builds the view again for each patch; only the first
+        # build schedules the mode.
         on_main_queue { act_once_running }
       end
+      @@count_of_builds += 1
 
-      stack = UI::VStack.new(spacing: 12.0)
-      stack << UI::Label.new("App host fixture")
+      # update_view: the second build changes the label, the third the spacing.
+      spacing = MODE == "update_view" && @@count_of_builds >= 3 ? 20.0 : 12.0
+      title = MODE == "update_view" && @@count_of_builds >= 2 ? "App host fixture, patched" : "App host fixture"
+      stack = UI::VStack.new(spacing: spacing)
+      stack << UI::Label.new(title)
       stack
     end
 
@@ -253,6 +282,26 @@ require "../../../src/ui"
         status = LibAppHostFixture.system("kill -TERM $$; echo 'child survived' >> '#{MARKERS}'")
         mark("child wait status #{status}")
         send_with_nil(shared_application, "terminate:")
+      when "action_outcome"
+        button = UI::Button.new("Save", action: PerformOffTheMainThread.new, on_outcome: ->(outcome : UI::ActionOutcome) {
+          AppHostFixture.mark("outcome #{outcome.message} on the main thread: #{UI::MainThread.on_main_thread?}")
+          AppHostFixture.send_with_nil(AppHostFixture.shared_application, "terminate:")
+          nil
+        })
+        @@kept_button = button
+        button.run_action_for_tap
+        mark("tap returned")
+      when "update_view"
+        root_before = shown_root_view
+        if first = UI::App.update_view
+          mark("patched #{first.patched_view_count} mounted #{first.mounted_view_count} root replaced #{first.root_replaced?}")
+        end
+        mark("same root shown: #{shown_root_view == root_before}")
+        if second = UI::App.update_view
+          mark("patched #{second.patched_view_count} mounted #{second.mounted_view_count} root replaced #{second.root_replaced?}")
+        end
+        mark("new root shown: #{shown_root_view != root_before && !shown_root_view.null?}")
+        send_with_nil(shared_application, "terminate:")
       when "root_fill"
         mark("root fill alpha #{root_fill_alpha}")
         send_with_nil(shared_application, "terminate:")
@@ -268,6 +317,12 @@ require "../../../src/ui"
           mark("modal open")
         end
       end
+    end
+
+    # The root view the host shows in the window's content view.
+    def self.shown_root_view : Void*
+      content_view = send(window_titled("App host fixture"), "contentView")
+      send(send(content_view, "subviews"), "firstObject")
     end
 
     # The background alpha of the root view the host put in the window.

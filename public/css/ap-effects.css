@@ -1,0 +1,1114 @@
+/*
+ * ap-effects.css: the motion of asset_pipeline's core effects on the web.
+ *
+ *   <link rel="stylesheet" href="/assets/web_tokens.css">
+ *   <link rel="stylesheet" href="/assets/ap-effects.css">
+ *   <script type="module" src="/assets/ap-controls.js"></script>
+ *
+ * Each effect keys off `[data-ap-effect~="name"]`, which the renderer writes
+ * from a `UI::Effect`. Every duration and curve is a motion token from
+ * web_tokens.css. Every loop animates `transform` or `opacity` only, so the
+ * compositor runs it and the main thread does no work per frame.
+ *
+ * Loops with `data-ap-loop-after="busy"` (or `-before`) run only while their control shows busy
+ * (`data-ap-state="busy"`, which ap-controls.js holds at least
+ * hold-busy-min). Under `prefers-reduced-motion: reduce`, the shimmer, the
+ * pulse, the flow and the marquee stop, a staggered entrance becomes one
+ * cross-fade, and the dot ring keeps turning, because a spinner carries
+ * meaning (design guide, section 1.6).
+ */
+
+:root {
+  --ap-shimmer-highlight: rgb(255 255 255 / 0.55);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-ap-theme="light"]) {
+    --ap-shimmer-highlight: rgb(255 255 255 / 0.10);
+  }
+}
+[data-ap-theme="dark"] {
+  --ap-shimmer-highlight: rgb(255 255 255 / 0.10);
+}
+
+/* ---- sweeping-shimmer (survey row 18): a light band crosses the view ---- */
+
+[data-ap-effect~="sweeping-shimmer"] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+[data-ap-effect~="sweeping-shimmer"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(90deg,
+    transparent calc(50% - var(--ap-shimmer-band, 30%) / 2),
+    var(--ap-shimmer-highlight) 50%,
+    transparent calc(50% + var(--ap-shimmer-band, 30%) / 2));
+  transform: translateX(-100%);
+  animation: ap-sweeping-shimmer var(--ap-motion-loop-shimmer) linear infinite;
+}
+@keyframes ap-sweeping-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+/* ---- flowing-gradient (survey row 66): the thinking bar ---- */
+
+[data-ap-effect~="flowing-gradient"] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+[data-ap-effect~="flowing-gradient"]::after {
+  /* Two tiles of the gradient, each three times the bar's width; sliding
+     one tile left brings the strip back to where it began. */
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 600%;
+  pointer-events: none;
+  background-image: var(--ap-flow-gradient);
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
+  animation: ap-flowing-gradient var(--ap-motion-loop-flow) linear infinite;
+}
+@keyframes ap-flowing-gradient {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* ---- pulse-ring (survey row 30): a ring grows out of the dot and fades ---- */
+
+[data-ap-effect~="pulse-ring"] {
+  position: relative;
+}
+[data-ap-effect~="pulse-ring"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  pointer-events: none;
+  opacity: 0;
+  animation: ap-pulse-ring var(--ap-motion-loop-pulse) var(--ap-motion-ease-out) infinite;
+}
+[data-ap-pulse-fill="color"]::before {
+  background: var(--ap-pulse-color);
+}
+@keyframes ap-pulse-ring {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(var(--ap-pulse-scale, 2.4)); opacity: 0; }
+}
+
+/* ---- dot-ring (survey row 49): dots light up in turn ---- */
+
+[data-ap-effect~="dot-ring"] {
+  position: relative;
+  display: inline-block;
+}
+[data-ap-effect~="dot-ring"] > .ap-dot-ring__dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--ap-dot-size);
+  height: var(--ap-dot-size);
+  margin: calc(var(--ap-dot-size) / -2);
+  border-radius: 50%;
+  background: var(--ap-dot-color);
+  opacity: 0.2;
+  transform: rotate(calc(var(--ap-dot-index) * 360deg / var(--ap-dot-count)))
+    translateY(calc(var(--ap-ring-size) / -2 + var(--ap-dot-size) / 2));
+  animation: ap-dot-ring var(--ap-motion-loop-spin) linear infinite;
+  /* Each dot starts one step after the one before; the negative offset
+     starts the ring mid-turn, so it never opens with every dot dim. */
+  animation-delay: calc(var(--ap-dot-index) * var(--ap-motion-loop-spin) / var(--ap-dot-count) - var(--ap-motion-loop-spin));
+}
+@keyframes ap-dot-ring {
+  from { opacity: 1; }
+  to { opacity: 0.2; }
+}
+
+/* ---- staggered-entrance (survey row 49): children arrive one by one ---- */
+
+[data-ap-effect~="staggered-entrance"] > * {
+  animation: ap-staggered-entrance var(--ap-motion-duration-base) var(--ap-motion-ease-out) backwards;
+  animation-delay: calc(var(--ap-stagger-index, 0) * var(--ap-motion-stagger-step));
+}
+@supports (animation-delay: calc(sibling-index() * 1ms)) {
+  [data-ap-effect~="staggered-entrance"] > * {
+    animation-delay: calc((sibling-index() - 1) * var(--ap-motion-stagger-step));
+  }
+}
+@keyframes ap-staggered-entrance {
+  from { opacity: 0; transform: translateY(var(--ap-stagger-offset, 8px)); }
+}
+@keyframes ap-staggered-fade {
+  from { opacity: 0; }
+}
+
+/* ---- marquee-scroll (survey row 05): a seamless sideways loop ---- */
+
+[data-ap-effect~="marquee-scroll"] {
+  display: flex;
+  flex: none;
+  width: max-content;
+  /* ap-controls.js sets the duration from the strip's width and the
+     marquee-pace token; until it runs, a typical strip's time. */
+  animation: ap-marquee-scroll var(--ap-marquee-duration, 20s) linear infinite;
+}
+[data-ap-effect~="marquee-scroll"]:hover {
+  animation-play-state: paused;
+}
+@keyframes ap-marquee-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* ---- loops that run only while their control is busy ---- */
+
+[data-ap-loop-after="busy"]:not([data-ap-state="busy"])::after,
+[data-ap-loop-before="busy"]:not([data-ap-state="busy"])::before {
+  animation: none;
+  opacity: 0;
+}
+
+/* ---- Reduce Motion (design guide, section 1.6) ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-effect~="sweeping-shimmer"]::after,
+  [data-ap-effect~="pulse-ring"]::before {
+    animation: none;
+    opacity: 0;
+  }
+  [data-ap-effect~="flowing-gradient"]::after,
+  [data-ap-effect~="marquee-scroll"] {
+    animation: none;
+    transform: none;
+  }
+  [data-ap-effect~="staggered-entrance"] > * {
+    animation: ap-staggered-fade var(--ap-motion-duration-reduced-motion) var(--ap-motion-ease-standard) backwards;
+    animation-delay: 0s;
+  }
+}
+
+/* ======================================================================
+ * Control shape and indicator motion (BUILD_PLAN C6b)
+ *
+ * Every press uses two curves: the press-in is declared on `:active`, so it
+ * starts in the frame of the pointer-down on `spring-interactive` (colors
+ * change with no transition, fully in that first frame); the release is the
+ * element's own transition, on `spring-snappy` for shape and size and
+ * `ease-out` over `duration-fast` for color. No script runs per frame: the
+ * browser runs each transition. Squeeze and sink use `scale` and `translate`
+ * (compositor); radii, the switch thumb's `left`, `width` and `height`, and
+ * the gliding indicator's anchored insets take one style and paint pass per
+ * frame on the main thread, measured by the web lane on each catalog page.
+ * ====================================================================== */
+
+/* ---- press-squeeze (survey row 56, control scale) ---- */
+
+[data-ap-effect~="press-squeeze"] {
+  transition:
+    scale var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    box-shadow var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-effect~="press-squeeze"]:active:not(:disabled) {
+  scale: var(--ap-squeeze-scale, 0.97);
+  transition: scale var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive);
+}
+
+/* ---- lit-button (survey row 36): four layers of light, flipped on press ---- */
+
+/* The gradient's two stops are registered colors, so the release fades them
+   back like the shadows (macOS cross-fades its gradient colors); the press
+   flips them at once. */
+@property --ap-lit-stop-top {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --ap-lit-stop-bottom {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+button[data-ap-effect~="lit-button"],
+[data-ap-effect~="lit-button"] {
+  --ap-lit-fill: var(--ap-lit-color, var(--ap-color-brand-primary));
+  --ap-lit-top: color-mix(in srgb, var(--ap-lit-fill), white 18%);
+  --ap-lit-stop-top: var(--ap-lit-top);
+  --ap-lit-stop-bottom: var(--ap-lit-fill);
+  background: linear-gradient(var(--ap-lit-stop-top), var(--ap-lit-stop-bottom));
+  color: #fff;
+  border: 0;
+  border-radius: var(--ap-lit-radius, 10px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    inset 0 -2px 0 rgb(0 0 0 / 0.2),
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 8px 24px -6px color-mix(in srgb, var(--ap-lit-fill) 60%, transparent);
+  transition:
+    box-shadow var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    --ap-lit-stop-top var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    --ap-lit-stop-bottom var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    translate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    scale var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+}
+button[data-ap-effect~="lit-button"]:active:not(:disabled),
+[data-ap-effect~="lit-button"]:active:not(:disabled) {
+  --ap-lit-stop-top: var(--ap-lit-fill);
+  --ap-lit-stop-bottom: var(--ap-lit-top);
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.27);
+  translate: 0 1px;
+  transition:
+    translate var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    scale var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive);
+}
+[data-ap-effect~="lit-button"]:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 3px;
+}
+
+/* ---- the expressive switch (survey row 47): three thumb sizes ---- */
+
+input[data-ap-toggle-style="expressive"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 52px;
+  height: 32px;
+  margin: 0;
+  border: 2px solid var(--ap-color-text-secondary);
+  border-radius: 16px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* The thumb: 16 off, 24 on, 28 while pressed, always visible. */
+input[data-ap-toggle-style="expressive"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ap-color-text-secondary);
+  translate: -50% -50%;
+  transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    height var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* The check mark inside the on thumb. */
+input[data-ap-toggle-style="expressive"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 34px;
+  width: 5px;
+  height: 10px;
+  border: solid var(--ap-color-brand-primary);
+  border-width: 0 2px 2px 0;
+  translate: -50% -62%;
+  rotate: 45deg;
+  opacity: 0;
+  scale: 0.4;
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    scale var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+}
+input[data-ap-toggle-style="expressive"]:checked {
+  border-color: var(--ap-color-brand-primary);
+  background: var(--ap-color-brand-primary);
+}
+input[data-ap-toggle-style="expressive"]:checked::before {
+  left: 34px;
+  width: 24px;
+  height: 24px;
+  background: #fff;
+}
+input[data-ap-toggle-style="expressive"]:checked::after {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    scale var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth);
+}
+input[data-ap-toggle-style="expressive"]:active:not(:disabled)::before {
+  width: 28px;
+  height: 28px;
+  transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    height var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+input[data-ap-toggle-style="expressive"]:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+input[data-ap-toggle-style="expressive"]:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* After a failed action the runtime moves the switch back (revert) and
+   marks the control in error: the track takes the error color. The thumb's
+   slide back uses spring-smooth, held to the duration-slow window. */
+[data-ap-state="error"] input[data-ap-toggle-style="expressive"],
+input[data-ap-toggle-style="expressive"][data-ap-state="error"] {
+  border-color: var(--ap-color-danger);
+  outline: 2px solid var(--ap-color-danger);
+  outline-offset: 1px;
+}
+[data-ap-state="error"] input[data-ap-toggle-style="expressive"]::before,
+input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
+  transition:
+    left var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    width var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    height var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+
+/* ---- segmented controls: connected (row 17) and gliding (row 55) ---- */
+
+[data-ap-segmented-style] {
+  /* The round radius is half the drawn height, so every radius transition
+     runs between two values the browser draws (a larger radius is clamped). */
+  --ap-control-round: calc(var(--ap-touch-target-min, 44px) / 2);
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  min-height: var(--ap-touch-target-min, 44px);
+  isolation: isolate;
+  font-size: 14px;
+}
+[data-ap-segmented-style] > [data-ap-segment] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--ap-color-text-primary);
+  transition: color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-segmented-style] > [data-ap-segment] > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+[data-ap-segmented-style] > [data-ap-segment]:has(:focus-visible) {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+
+/* Connected: pieces of one pill, 2px apart; outer corners round, inner 8px. */
+[data-ap-segmented-style="connected"] {
+  gap: 2px;
+}
+[data-ap-segmented-style="connected"] > [data-ap-segment] {
+  --ap-segment-inner: 8px;
+  --ap-segment-start: var(--ap-segment-inner);
+  --ap-segment-end: var(--ap-segment-inner);
+  background: color-mix(in srgb, var(--ap-color-text-primary) 8%, transparent);
+  border-radius: var(--ap-segment-start) var(--ap-segment-end) var(--ap-segment-end) var(--ap-segment-start);
+  transition:
+    border-radius var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-segmented-style="connected"] > [data-ap-segment]:first-of-type { --ap-segment-start: var(--ap-control-round); }
+[data-ap-segmented-style="connected"] > [data-ap-segment]:last-of-type { --ap-segment-end: var(--ap-control-round); }
+/* Selected: its own pill, in the brand color. */
+[data-ap-segmented-style="connected"] > [data-ap-segment]:has(:checked) {
+  --ap-segment-inner: var(--ap-control-round);
+  background: var(--ap-color-brand-primary);
+  color: var(--ap-color-text-inverse);
+}
+/* Pressed: inner corners tighten; the fill darkens in the first frame. */
+[data-ap-segmented-style="connected"] > [data-ap-segment]:active {
+  --ap-segment-inner: 4px;
+  background: color-mix(in srgb, var(--ap-color-text-primary) 16%, transparent);
+  transition:
+    border-radius var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-segmented-style="connected"] > [data-ap-segment]:has(:checked):active {
+  background: var(--ap-color-brand-primary-active);
+}
+
+/* Gliding: one indicator anchored to the checked segment glides between them. */
+[data-ap-segmented-style="gliding"] {
+  anchor-scope: --ap-segment;
+  padding: 2px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ap-color-text-primary) 6%, transparent);
+}
+[data-ap-segmented-style="gliding"] > [data-ap-segment] {
+  border-radius: 9999px;
+}
+[data-ap-segmented-style="gliding"] > [data-ap-segment]:has(:checked) {
+  anchor-name: --ap-segment;
+  color: var(--ap-color-text-inverse);
+}
+[data-ap-segmented-style="gliding"] > [data-ap-segment]:active:not(:has(:checked)) {
+  background: color-mix(in srgb, var(--ap-color-text-primary) 8%, transparent);
+}
+[data-ap-segmented-style="gliding"] > [data-ap-segment-indicator] {
+  position: absolute;
+  z-index: -1;
+  position-anchor: --ap-segment;
+  top: anchor(top);
+  left: anchor(left);
+  right: anchor(right);
+  bottom: anchor(bottom);
+  border-radius: 9999px;
+  background: var(--ap-color-brand-primary);
+  transition:
+    top var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    right var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    bottom var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+}
+/* A browser without anchor positioning fills the checked segment instead. */
+@supports not (anchor-name: --ap-segment) {
+  [data-ap-segmented-style="gliding"] > [data-ap-segment-indicator] { display: none; }
+  [data-ap-segmented-style="gliding"] > [data-ap-segment]:has(:checked) {
+    background: var(--ap-color-brand-primary);
+  }
+}
+
+/* ---- the split button (survey row 16) ---- */
+
+[data-component="split-button"] {
+  display: inline-block;
+}
+[data-ap-split] {
+  display: inline-flex;
+  gap: 2px;
+}
+[data-ap-split] > button {
+  --ap-split-inner: 4px;
+  --ap-control-round: calc(var(--ap-touch-target-min, 44px) / 2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 0;
+  margin: 0;
+  font: inherit;
+  color: var(--ap-color-text-inverse);
+  background: var(--ap-color-brand-primary);
+  cursor: pointer;
+  transition:
+    border-radius var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-split] > [data-ap-split-part="primary"] {
+  padding: 0 16px 0 20px;
+  border-radius: var(--ap-control-round) var(--ap-split-inner) var(--ap-split-inner) var(--ap-control-round);
+}
+[data-ap-split] > [data-ap-split-part="menu"] {
+  width: 44px;
+  padding: 0;
+  border-radius: var(--ap-split-inner) var(--ap-control-round) var(--ap-control-round) var(--ap-split-inner);
+}
+[data-ap-split] > button:active {
+  --ap-split-inner: 8px;
+  background: var(--ap-color-brand-primary-active);
+  transition: border-radius var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive);
+}
+[data-ap-split] > button:focus-visible {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+[data-ap-chevron] {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  translate: 0 -2px;
+  rotate: 45deg;
+  transition: rotate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    translate var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+}
+/* Open: the menu half becomes a circle and the chevron turns over. */
+[data-ap-split]:has(+ :popover-open) > [data-ap-split-part="menu"] {
+  --ap-split-inner: var(--ap-control-round);
+}
+[data-ap-split]:has(+ :popover-open) [data-ap-chevron] {
+  rotate: 225deg;
+  translate: 0 2px;
+}
+[data-ap-split-menu] {
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  margin: 4px 0 0;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  min-width: anchor-size(width);
+  padding: 4px;
+  border: 1px solid var(--ap-color-border-subtle);
+  border-radius: 8px 8px 20px 20px;
+  background: var(--ap-color-surface-elevated);
+  color: var(--ap-color-text-primary);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+[data-ap-split-menu] > button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+[data-ap-split-menu] > button:hover,
+[data-ap-split-menu] > button:focus-visible {
+  background: color-mix(in srgb, var(--ap-color-text-primary) 8%, transparent);
+}
+[data-ap-split-menu] > button[data-destructive] {
+  color: var(--ap-color-danger);
+}
+
+/* ---- Reduce Motion for the control shapes (design guide, section 1.6) ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-effect~="press-squeeze"],
+  [data-ap-effect~="press-squeeze"]:active:not(:disabled) {
+    transition: opacity var(--ap-motion-duration-reduced-motion) linear;
+  }
+  [data-ap-effect~="press-squeeze"]:active:not(:disabled) {
+    scale: none;
+    opacity: 0.85;
+  }
+  button[data-ap-effect~="lit-button"]:active:not(:disabled),
+  [data-ap-effect~="lit-button"]:active:not(:disabled) {
+    translate: none;
+  }
+}
+
+/* ======================================================================
+ * C6c row 79: transformations (catalog item, approved with gate)
+ *
+ * One button turns into a round busy pill, pops into a check on success
+ * (or takes the error color and mark), and opens back at rest. The button's
+ * own box keeps its width in every state: only its `clip-path` closes, from
+ * the full rounded rectangle (6px past the box, so a focus ring shows) to a
+ * circle as tall as the button (`--ap-morph-half`, written by the effect),
+ * on `spring-snappy`. The states are the `data-ap-state` values
+ * ap-controls.js writes: busy shows after `delay-busy` and holds at least
+ * `hold-busy-min`; success holds for `hold-success`, then rest.
+ *
+ *   rest -> busy     shape on spring-snappy; label fades out over
+ *                    duration-fast on ease-standard; the spinner fades in
+ *   busy -> success  the success color over duration-fast on ease-out, a
+ *                    0.92 -> 1 pop on spring-snappy, and the check drawing
+ *                    itself in on spring-smooth
+ *   busy -> error    the error color and mark over duration-fast on ease-out
+ *   success -> rest  shape on spring-snappy; label and fill back over
+ *                    duration-base on ease-standard
+ *   error -> rest    shape, label and fill back over duration-fast on
+ *                    ease-standard (the 200 ms maximum)
+ *
+ * The clip-path takes one paint pass per frame while it moves; the pop and
+ * the spinner run on the compositor. The web lane measures the page.
+ * ====================================================================== */
+
+[data-ap-effect~="shape-transformation"] {
+  position: relative;
+  clip-path: inset(-6px round calc(var(--ap-morph-radius, 8px) + 6px));
+  transition:
+    clip-path var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    color var(--ap-motion-duration-base) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-base) var(--ap-motion-ease-standard),
+    border-color var(--ap-motion-duration-base) var(--ap-motion-ease-standard);
+}
+/* Back to rest after an error (`data-ap-outcome`, written by ap-controls.js):
+ * the timing table's error -> rest row, ease-standard over duration-fast,
+ * the shape included, so it ends inside the 200 ms maximum. */
+[data-ap-effect~="shape-transformation"][data-ap-outcome="error"]:not([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
+  transition:
+    clip-path var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+[data-ap-effect~="shape-transformation"]:is([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
+  clip-path: inset(0 calc(50% - var(--ap-morph-half, 22px)) round var(--ap-morph-half, 22px));
+  color: transparent;
+  border-color: transparent;
+  transition:
+    clip-path var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    color var(--ap-motion-duration-fast) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    border-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="success"] {
+  background-color: var(--ap-color-success);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="error"] {
+  background-color: var(--ap-color-danger);
+}
+[data-ap-effect~="shape-transformation"][data-ap-morph-pop="pop"][data-ap-state="success"] {
+  animation: ap-shape-transformation-pop var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+}
+[data-ap-effect~="shape-transformation"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  color: #fff;
+  opacity: 0;
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 0% 100%;
+  pointer-events: none;
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="busy"]::after {
+  opacity: 1;
+  border: 2px solid var(--ap-color-border-default);
+  border-top-color: var(--ap-color-text-primary);
+  border-radius: 50%;
+  animation: ap-shape-transformation-spin var(--ap-motion-loop-spin) linear infinite;
+}
+/* The check is a stroked path used as a mask; a fill sweeps across it from
+ * the start of the stroke to its end on spring-smooth, so the check draws
+ * itself in (the timing table's success row). */
+[data-ap-effect~="shape-transformation"][data-ap-state="success"]::after {
+  opacity: 1;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 100% 100%;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  transition:
+    opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    background-size var(--ap-motion-spring-smooth-duration) var(--ap-motion-spring-smooth);
+}
+[data-ap-effect~="shape-transformation"][data-ap-state="error"]::after {
+  content: "!";
+  opacity: 1;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+@keyframes ap-shape-transformation-pop {
+  from { transform: scale(0.92); }
+  to { transform: scale(1); }
+}
+@keyframes ap-shape-transformation-spin {
+  to { transform: rotate(1turn); }
+}
+
+/* Reduce Motion (design guide 1.6): each shape change is the 100 ms
+ * cross-fade with no spring and no pop; the check shows whole in the same
+ * fade; the spinner keeps turning. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-effect~="shape-transformation"],
+  [data-ap-effect~="shape-transformation"][data-ap-outcome="error"]:not([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]),
+  [data-ap-effect~="shape-transformation"]:is([data-ap-state="busy"], [data-ap-state="success"], [data-ap-state="error"]) {
+    transition:
+      clip-path var(--ap-motion-duration-reduced-motion) linear,
+      color var(--ap-motion-duration-reduced-motion) linear,
+      background-color var(--ap-motion-duration-reduced-motion) linear,
+      border-color var(--ap-motion-duration-reduced-motion) linear;
+  }
+  [data-ap-effect~="shape-transformation"][data-ap-morph-pop="pop"][data-ap-state="success"] {
+    animation: none;
+  }
+  [data-ap-effect~="shape-transformation"]::after,
+  [data-ap-effect~="shape-transformation"]:is([data-ap-state="success"], [data-ap-state="error"])::after {
+    transition: opacity var(--ap-motion-duration-reduced-motion) linear;
+  }
+}
+
+/* ======================================================================
+ * C6c row 11: floating label field
+ *
+ * `UI::TextField` with `style: FloatingLabel`: an inset field with a soft
+ * tonal fill, rounded top corners and a 1px bottom rule. The label rests
+ * inside the field at body size; on focus it floats up and scales to 75 %
+ * while a 2px accent underline grows out from the center. The label stays
+ * up while the field holds text (`:not(:placeholder-shown)`; the input's
+ * placeholder is one space). Focus in runs on `ease-out` over
+ * `duration-fast`, focus out on `ease-standard` over `duration-instant`,
+ * the label's color with each (`--ap-floating-label-move` and
+ * `--ap-floating-label-color` name the change's timing for each state); the
+ * error color comes in on `ease-out` over `duration-fast`, and a disabled
+ * change cross-fades on `ease-standard` over `duration-fast`. The label moves by
+ * `translate` and `scale` and the underline by `scale`, which the
+ * compositor runs; only the colors repaint.
+ * ====================================================================== */
+
+[data-ap-text-field-style="floating-label"] {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+  vertical-align: top;
+  transition: opacity var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+}
+[data-ap-text-field-style="floating-label"] > [data-ap-field-box] {
+  position: relative;
+  height: 56px;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--ap-color-text-primary) 6%, transparent);
+  box-shadow: inset 0 -1px 0 var(--ap-color-text-secondary);
+  line-height: 1.25;
+}
+[data-ap-field-box] > input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 24px 16px 6px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+}
+[data-ap-field-box] > label {
+  position: absolute;
+  top: 18px;
+  left: 16px;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ap-color-text-secondary);
+  pointer-events: none;
+  transform-origin: left top;
+  /* At rest the timing is focus out's: ease-standard over duration-instant. */
+  --ap-floating-label-move: var(--ap-motion-duration-instant) var(--ap-motion-ease-standard);
+  --ap-floating-label-color: var(--ap-motion-duration-instant) var(--ap-motion-ease-standard);
+  transition:
+    translate var(--ap-floating-label-move),
+    scale var(--ap-floating-label-move),
+    color var(--ap-floating-label-color);
+}
+/* The underline: 2px, grown from the center. */
+[data-ap-field-box]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--ap-color-brand-primary);
+  scale: 0 1;
+  transform-origin: center;
+  pointer-events: none;
+  transition:
+    scale var(--ap-motion-duration-instant) var(--ap-motion-ease-standard),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Floated: on focus, and while the field holds text. */
+[data-ap-field-box]:focus-within > label,
+[data-ap-field-box]:has(> input:not(:placeholder-shown)) > label {
+  translate: 0 -11px;
+  scale: 0.75;
+}
+[data-ap-field-box]:focus-within > label {
+  color: var(--ap-color-brand-primary);
+  --ap-floating-label-move: var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+  --ap-floating-label-color: var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-field-box]:focus-within::after {
+  scale: 1 1;
+  transition:
+    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Error (the input's aria-invalid, from the renderer or ap-controls.js):
+   the underline and the label take the error color; the text is never
+   touched. */
+[data-ap-field-box]:has(> input[aria-invalid="true"]) > label {
+  color: var(--ap-color-danger);
+  --ap-floating-label-color: var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-field-box]:has(> input[aria-invalid="true"])::after {
+  scale: 1 1;
+  background: var(--ap-color-danger);
+  transition:
+    scale var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* The message line under the field keeps its height when empty, so an
+   error never moves the layout. */
+[data-ap-text-field-style="floating-label"] > .ap-control-message {
+  display: block;
+  min-height: 1lh;
+  margin: 0;
+  padding: 0 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ap-color-danger);
+}
+[data-ap-text-field-style="floating-label"] > .ap-control-message[hidden] {
+  visibility: hidden;
+}
+[data-ap-text-field-style="floating-label"]:has(input:disabled) {
+  opacity: 0.5;
+}
+
+/* Reduce Motion: the label and the underline reach their places through the
+   100 ms cross-fade (opacity) instead of the slide and the scale. Each
+   label state names its own fade, so a change of state restarts it. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-field-box] > label,
+  [data-ap-field-box]:focus-within > label {
+    transition: color var(--ap-floating-label-color);
+    animation: ap-floating-label-rest var(--ap-motion-duration-reduced-motion) linear;
+  }
+  [data-ap-field-box]:focus-within > label,
+  [data-ap-field-box]:has(> input:not(:placeholder-shown)) > label {
+    animation-name: ap-floating-label-up;
+  }
+  [data-ap-field-box]::after,
+  [data-ap-field-box]:focus-within::after,
+  [data-ap-field-box]:has(> input[aria-invalid="true"])::after {
+    scale: 1 1;
+    opacity: 0;
+    transition:
+      opacity var(--ap-motion-duration-reduced-motion) linear,
+      background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+  }
+  [data-ap-field-box]:focus-within::after,
+  [data-ap-field-box]:has(> input[aria-invalid="true"])::after {
+    opacity: 1;
+  }
+}
+@keyframes ap-floating-label-rest {
+  from { opacity: 0; }
+}
+@keyframes ap-floating-label-up {
+  from { opacity: 0; }
+}
+
+/* C6c row 62: expressive slider ==========================================
+ * The Material 3 Expressive slider (style: UI::SliderStyle::Expressive): a
+ * 16px active track from the start to 6px before the handle (radius 8 on its
+ * outer end, 2 on its inner end), a 4 x 44 handle with radius 2, a 6px gap,
+ * and the inactive track after it (radius 2 inner, 8 outer) with a 4px stop
+ * dot near its far end. All three are placed from one custom property,
+ * `--ap-slider-value` (a percentage), which ap-controls.js copies from the
+ * range input laid over them at opacity 0.
+ *
+ * - Press: the handle narrows to 2px on spring-interactive (declared on
+ *   `:active`, so it starts in the pointer-down's frame); release widens it
+ *   on ease-out over duration-fast.
+ * - Drag: while the input is held, the handle and tracks have no transition
+ *   on their place, so they follow the pointer one to one. A stepped slider
+ *   keeps spring-snappy while held, so each step it lands on snaps.
+ * - Keyboard steps and release onto a step: spring-snappy.
+ * - Error (the runtime put the old value back after a failed action): the
+ *   handle and tracks spring back on spring-smooth over duration-slow, the
+ *   active track takes the error color, and the message shows underneath.
+ * - Reduce Motion (spec 1.6): nothing slides. The press narrow and the
+ *   revert show their end state through a 100 ms cross-fade (opacity); a
+ *   keyboard step lands at once.
+ * The tracks' and handle's left and width take one layout and paint pass
+ * per frame on the main thread while they move; the web lane measures it.
+ * ====================================================================== */
+
+[data-ap-slider-style="expressive"] {
+  --ap-slider-place-transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    right var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy);
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 240px;
+  height: 44px;
+  color: var(--ap-color-brand-primary);
+}
+/* The tracks and the handle sit on a rail inset by half the handle's width,
+   so 0 % and 100 % keep the handle inside the control, as the range input's
+   own 4px thumb does; percentages below are of the rail. */
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] {
+  position: absolute;
+  inset: 0 2px;
+  pointer-events: none;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > * {
+  position: absolute;
+  pointer-events: none;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track] {
+  top: 14px;
+  height: 16px;
+  transition: var(--ap-slider-place-transition), background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="active"] {
+  left: -2px;
+  width: max(0px, calc(var(--ap-slider-value) - 6px));
+  border-radius: 8px 2px 2px 8px;
+  background: currentColor;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="inactive"] {
+  left: calc(var(--ap-slider-value) + 8px);
+  right: -2px;
+  border-radius: 2px 8px 8px 2px;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+}
+/* The stop dot, 8px from the far end. */
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track="inactive"]::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+[data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  top: 0;
+  left: var(--ap-slider-value);
+  width: 4px;
+  height: 44px;
+  border-radius: 2px;
+  background: currentColor;
+  translate: -50% 0;
+  transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* The real input: on top, invisible, with a 4px thumb so its value maps to
+   the same rail as the handle. */
+[data-ap-slider-style="expressive"] > input[type="range"] {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+[data-ap-slider-style="expressive"] > input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 4px;
+  height: 44px;
+}
+[data-ap-slider-style="expressive"] > input[type="range"]::-moz-range-thumb {
+  width: 4px;
+  height: 44px;
+  border: 0;
+}
+/* Press: the handle narrows to 2px. */
+[data-ap-slider-style="expressive"]:has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  width: 2px;
+  transition:
+    width var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Drag: one to one, no curve on the place (a continuous slider). */
+[data-ap-slider-style="expressive"]:not([data-ap-slider-stepped]):has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-track] {
+  transition: background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* A stepped slider snaps onto each step it lands on, even while held. */
+[data-ap-slider-style="expressive"][data-ap-slider-stepped]:has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  transition:
+    left var(--ap-motion-spring-snappy-duration) var(--ap-motion-spring-snappy),
+    width var(--ap-motion-spring-interactive-duration) var(--ap-motion-spring-interactive),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+/* Focus: a ring around the handle. */
+[data-ap-slider-style="expressive"]:has(> input:focus-visible) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  outline: 2px solid var(--ap-color-border-focus);
+  outline-offset: 2px;
+}
+/* Disabled: half opacity. */
+[data-ap-slider-style="expressive"]:has(> input:disabled) {
+  opacity: 0.5;
+}
+[data-ap-slider-style="expressive"] > input:disabled {
+  cursor: default;
+}
+/* Error: the runtime has put the old value back; the handle and tracks
+   spring back on spring-smooth, held to duration-slow, and the active track
+   takes the error color until the next change. */
+[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-track] {
+  transition:
+    left var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    right var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    width var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+  transition:
+    left var(--ap-motion-duration-slow) var(--ap-motion-spring-smooth),
+    width var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+    outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+}
+[data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-track="active"] {
+  background: var(--ap-color-danger);
+}
+/* The runtime's message goes under the slider. */
+[data-ap-slider-style="expressive"] > .ap-control-message {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin: 2px 0 0;
+  white-space: nowrap;
+  color: var(--ap-color-danger);
+  font-size: 0.8125rem;
+}
+/* Reduce Motion: no slide; the press narrow and the revert cross-fade over
+   100 ms. Each state names its own fade, so entering it restarts it. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-track],
+  [data-ap-slider-style="expressive"] > [data-ap-slider-rail] > [data-ap-slider-handle],
+  [data-ap-slider-style="expressive"]:has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-handle],
+  [data-ap-slider-style="expressive"][data-ap-slider-stepped]:has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-handle],
+  [data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-track],
+  [data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+    transition:
+      background-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out),
+      outline-color var(--ap-motion-duration-fast) var(--ap-motion-ease-out);
+  }
+  [data-ap-slider-style="expressive"]:has(> input:active:not(:disabled)) > [data-ap-slider-rail] > [data-ap-slider-handle] {
+    animation: ap-slider-press-fade var(--ap-motion-duration-reduced-motion) linear;
+  }
+  [data-ap-slider-style="expressive"]:has(> input[data-ap-state="error"]) > [data-ap-slider-rail] {
+    animation: ap-slider-revert-fade var(--ap-motion-duration-reduced-motion) linear;
+  }
+}
+@keyframes ap-slider-press-fade {
+  from { opacity: 0; }
+}
+@keyframes ap-slider-revert-fade {
+  from { opacity: 0; }
+}

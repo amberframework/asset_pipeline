@@ -4,6 +4,7 @@
 {% if flag?(:macos) || flag?(:ios) %}
   require "../renderers/appkit_renderer"
   require "../renderers/uikit_renderer"
+  require "../mounted_screen"
 
   module UI
     # :nodoc:
@@ -40,6 +41,9 @@
         # main thread.
         fun ap_app_host_log_failure(message : LibC::Char*) : Nil
 
+        # Shows new_root where old_root is (a patch mounted the root again).
+        fun ap_app_host_replace_root_view(old_root : Void*, new_root : Void*) : Nil
+
         # Non-zero on the process's main thread (libSystem).
         fun pthread_main_np : LibC::Int
       end
@@ -66,6 +70,7 @@
         end
 
         @@running_host = host
+        UI::MainQueue.install_run_loop_turns
         begin
           exit_code = LibAppHost.ap_app_host_run(
             ARGC_UNSAFE, ARGV_UNSAFE,
@@ -110,12 +115,8 @@
         LibAppHost.ap_app_host_log_failure(detail)
       end
 
-      {% if flag?(:ios) %}
-        @renderer : UI::UIKit::Renderer? = nil
-      {% else %}
-        @renderer : UI::AppKit::Renderer? = nil
-      {% end %}
-      @root_view : UI::NativeView? = nil
+      # The window's screen, kept between updates (`update_view`).
+      @mounted_screen : UI::MountedScreen? = nil
       @finished = false
 
       def initialize(@build_view : -> UI::View, @will_terminate : -> Nil)
@@ -131,21 +132,48 @@
       # crimson-knight/crystal#119 is fixed, the rescue below catches it as a
       # malformed Crystal exception and the process crashes.
       def render_root_view : Void*
-        if existing_root_view = @root_view
-          return existing_root_view.handle.ptr!
+        if mounted_screen = @mounted_screen
+          return mounted_screen.native_view.handle.ptr!
         end
 
         view = @build_view.call
         # Before the renderer's AppKit work, so a migrated fiber never lays out views.
         AppHost.abort_unless_on_main_thread("running the view block")
-        renderer = new_renderer
-        root_view = renderer.render(view)
-        @renderer = renderer
-        @root_view = root_view
-        root_view.handle.ptr!
+        mounted_screen = UI::MountedScreen.new(new_renderer, view)
+        @mounted_screen = mounted_screen
+        mounted_screen.native_view.handle.ptr!
       rescue error
         AppHost.report_failure("Could not render the root view", error)
         Pointer(Void).null
+      end
+
+      # Runs the app's view block again and patches the window to match
+      # (`UI::MountedScreen#update`). Nil when no host runs or its window
+      # has no screen yet. Main thread.
+      def self.update_running_view : UI::MountedScreen::PatchSummary?
+        if host = @@running_host
+          host.update_view
+        end
+      end
+
+      # :nodoc:
+      def update_view : UI::MountedScreen::PatchSummary?
+        mounted_screen = @mounted_screen
+        return nil unless mounted_screen
+        AppHost.abort_unless_on_main_thread("UI::App.update_view")
+        previous_root = mounted_screen.native_view.handle.ptr!
+        view = @build_view.call
+        AppHost.abort_unless_on_main_thread("running the view block")
+        summary = mounted_screen.update(view)
+        if summary.root_replaced?
+          LibAppHost.ap_app_host_replace_root_view(previous_root, mounted_screen.native_view.handle.ptr!)
+        end
+        summary
+      rescue error
+        # The caller is a tap or an outcome on the main thread; an exception
+        # must not unwind into the native frames below it.
+        AppHost.report_failure("Could not update the view", error)
+        nil
       end
 
       # Called by the native host on a logout, restart or shutdown (macOS) or

@@ -4,9 +4,17 @@ version: 0.41.0
 authors:
   - Seth Tucker <crimsonknightstudios@gmail.com>
 
-crystal: '>= 1.10.1'
+crystal: '>= 1.19.0'
 
 license: MIT
+
+dependencies:
+  mica:
+    github: amberframework/mica
+    version: "0.4.0"
+  beryl:
+    github: amberframework/beryl
+    version: "0.2.6"
 
 # Assistant docs Minecart installs into an application. The two Apple reference
 # corpora hold 515 MB of images, so they stay in this repository and are read here.

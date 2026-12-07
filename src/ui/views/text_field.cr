@@ -2,14 +2,35 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "../declares_text_content"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
+  # How a `UI::TextField` draws itself.
+  #
+  # ```
+  # field = UI::TextField.new("Email")
+  # field.style = UI::TextFieldStyle::FloatingLabel
+  # ```
+  enum TextFieldStyle
+    # The platform's own text field, with its placeholder inside it.
+    Automatic
+    # The floating label field (survey row 11): an inset field with a soft
+    # tonal fill, rounded top corners and a 1-point bottom rule. The
+    # placeholder is the label: it rests inside the field at body size, and
+    # on focus it floats up and scales to 75 % while a 2-point accent
+    # underline grows out from the center. The label stays up while the
+    # field holds text. Drawn with layers on macOS and with CSS on the web.
+    FloatingLabel
+  end
+
   # An editable single-line text input field.
   #
   # Provides placeholder text, secure entry mode for passwords,
   # keyboard type hints, and a change callback.
   class TextField < View
+    include DeclaresTextContent
+
     # Current text value
     property text : String = ""
 
@@ -35,6 +56,25 @@ module UI
     # Keyboard type hint for platform input method
     property keyboard_type : KeyboardType = KeyboardType::Default
 
+    # How the field draws itself; `TextFieldStyle::Automatic` by default.
+    # With `TextFieldStyle::FloatingLabel` the placeholder is the label.
+    property style : TextFieldStyle = TextFieldStyle::Automatic
+
+    # The validation message the floating label field shows under itself,
+    # or nil while the text is valid. While it is set, the underline and the
+    # label take the error color; the message is the input's
+    # `aria-describedby` on the web and its accessibility help on macOS.
+    # It never changes what the person typed.
+    #
+    # ```
+    # field.error_message = "Enter an email address, like name@example.com"
+    # ```
+    property error_message : String? = nil
+
+    # Whether the field refuses input. A disabled field draws at half
+    # opacity.
+    property? disabled : Bool = false
+
     # Callback invoked when the text value changes.
     # Receives the new text string.
     property on_change : Proc(String, Nil)? = nil
@@ -48,6 +88,20 @@ module UI
     # Convenience constructor with a change handler block.
     def initialize(@placeholder : String = "", *, @name : String? = nil, @text : String = "", &block : String -> Nil)
       @on_change = block
+    end
+
+    # An email, URL or phone keyboard says what the field holds; a secure
+    # field and anything else is plain text. A declared password turns on
+    # AppKit's password AutoFill panel (a new window on every focus-in), so
+    # it is something the app asks for with `text_content_type`.
+    private def implied_text_content_type : TextContentType
+      return TextContentType::Plain if secure_entry
+      case keyboard_type
+      when .email_address? then TextContentType::EmailAddress
+      when .url?           then TextContentType::URL
+      when .phone_pad?     then TextContentType::TelephoneNumber
+      else                      TextContentType::Plain
+      end
     end
 
     def accept(visitor : PlatformVisitor)

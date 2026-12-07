@@ -87,6 +87,8 @@ struct SliderDoubleHost: View {
                 }
                 CallbackBridge.fire(token: storage.token, value: newValue)
             }
+            // The filled track: the view's tint_color, else the brand accent.
+            .apskControlAccent(explicit: overrides.foregroundColor)
         )
         return CommonModifiers.apply(content, overrides: overrides)
     }

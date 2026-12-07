@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>light-dark() themes</title>
+<link rel="stylesheet" href="../../../../src/ui/design_tokens/dist/web_tokens.css">
+<style>
+body { margin: 0; background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary); font-family: var(--ap-font-sans); }
+main { width: min(100% - 32px, 75vw); margin: 0 auto; padding: 32px 0 64px; }
+.summary { max-width: 70ch; line-height: 1.5; }
+.schemes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.scheme { background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary); border: 1px solid var(--ap-color-border-subtle); border-radius: 12px; padding: 16px 20px 24px; display: grid; gap: 14px; align-content: start; }
+.scheme h2 { margin: 0; font-size: 0.875rem; color: var(--ap-color-text-secondary); }
+.demo-field { display: grid; gap: 4px; padding: 8px 10px; }
+.demo-field input { border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
+.demo-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.demo-option { padding: 10px 12px; }
+.demo-stack { display: grid; gap: 4px; }
+.demo-stack input, .demo-text { font: inherit; color: inherit; background: var(--ap-color-surface-panel); border: 1px solid var(--ap-color-border-default); border-radius: 8px; padding: 8px 10px; }
+.demo-grid { display: grid; gap: 8px; }
+.demo-fill-row { display: grid; grid-template-columns: 9rem repeat(3, 1fr); gap: 6px; }
+.demo-button, .demo-chip { border: 0; border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer; }
+.demo-swatch { border-radius: 6px; padding: 8px; font-size: 0.8125rem; text-align: center; }
+.demo-swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 8px; }
+.entry { display: grid; grid-template-columns: 10rem 1fr; gap: 8px 16px; margin-top: 24px; }
+.entry dt { font-weight: 600; }
+.entry dd { margin: 0; max-width: 70ch; line-height: 1.5; }
+@media (max-width: 640px) { main { width: calc(100% - 32px); } .entry { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>light-dark() themes</h1>
+<p class="summary">Every color token is one <code>light-dark()</code> pair, so it follows the <code>color-scheme</code> of the element that uses it: the system appearance by default, <code>data-ap-theme</code> for a part of the page.</p>
+<section class="schemes" data-ap-effect="light-dark">
+<div class="scheme" data-ap-theme="light"><h2>Light</h2>
+<div class="demo-swatches"><span class="demo-swatch" style="background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary)">surface-canvas</span><span class="demo-swatch" style="background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary)">surface-panel</span><span class="demo-swatch" style="background: var(--ap-color-text-primary); color: var(--ap-color-surface-canvas)">text-primary</span><span class="demo-swatch" style="background: var(--ap-color-brand-secondary); color: var(--ap-color-text-primary)">brand-secondary</span><span class="demo-swatch" style="background: var(--ap-color-success); color: var(--ap-color-text-primary)">success</span><span class="demo-swatch" style="background: var(--ap-color-danger); color: var(--ap-color-text-primary)">danger</span></div>
+</div>
+<div class="scheme" data-ap-theme="dark"><h2>Dark</h2>
+<div class="demo-swatches"><span class="demo-swatch" style="background: var(--ap-color-surface-canvas); color: var(--ap-color-text-primary)">surface-canvas</span><span class="demo-swatch" style="background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary)">surface-panel</span><span class="demo-swatch" style="background: var(--ap-color-text-primary); color: var(--ap-color-surface-canvas)">text-primary</span><span class="demo-swatch" style="background: var(--ap-color-brand-secondary); color: var(--ap-color-text-primary)">brand-secondary</span><span class="demo-swatch" style="background: var(--ap-color-success); color: var(--ap-color-text-primary)">success</span><span class="demo-swatch" style="background: var(--ap-color-danger); color: var(--ap-color-text-primary)">danger</span></div>
+</div>
+</section>
+<dl class="entry">
+<dt>Timing</dt><dd>Static: the page repaints on an appearance change.</dd>
+<dt>Reduce Motion</dt><dd>Unchanged.</dd>
+<dt>Web only</dt><dd>None.</dd>
+<dt>macOS and iOS</dt><dd>macOS: <code>NSColor(name:dynamicProvider:)</code>. iOS: <code>UIColor { traits in ... }</code>. Both re-resolve when the appearance changes.</dd>
+<dt>Linux</dt><dd>libadwaita&#39;s <code>AdwStyleManager</code> follows the system scheme.</dd>
+<dt>Gates</dt><dd>Static: nothing runs per frame on any platform. Tap-latency row <code>effect_76_light_dark</code> proves no regression on the press screen.</dd>
+</dl>
+</main>
+</body>
+</html>

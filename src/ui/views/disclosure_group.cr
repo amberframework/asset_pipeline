@@ -42,6 +42,16 @@ module UI
     # Defaults to title + state if not set explicitly.
     property accessibility_label : String?
 
+    # The group this section belongs to: sections that share a name keep one
+    # open at a time (`<details name>` on the web). `UI::Accordion` sets it
+    # for its sections; nil leaves the section on its own.
+    property group_name : String? = nil
+
+    # Called with the new `expanded` value after a click on the header, on
+    # the main thread, by the native renderers. A section inside a
+    # `UI::Accordion` reports through the accordion's `on_open_change`.
+    property on_toggle : Proc(Bool, Nil)? = nil
+
     def initialize(@title : String, @expanded : Bool = false, @content : Array(View) = [] of View)
     end
 

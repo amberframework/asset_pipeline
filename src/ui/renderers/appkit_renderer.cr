@@ -3,12 +3,17 @@
 
 {% if flag?(:macos) %}
   require "../platform_visitor"
+  require "../native/main_thread"
   require "../native/native_handle"
   require "../native/native_view"
   require "../native/callback_registry"
+  require "../native/action_wiring"
   require "../native/swiftkit_bridge"
   require "../native/swiftkit_overrides"
   require "../design_tokens"
+  require "../native/surfaces_bridge"
+  require "../main_queue"
+  require "./appkit/visible_rows"
 
   module UI::AppKit
     # ObjC bridge function bindings for the type-safe ARM64 wrappers
@@ -86,6 +91,9 @@
       fun objc_constrain_minimum_width(view : Void*, min_w : Float64) : Void
       fun objc_constrain_height(view : Void*, h : Float64) : Void
       fun nsscrollview_set_document_view(scroll_view : Void*, doc_view : Void*) : Void
+      fun nsscrollview_set_horizontal_document_view(scroll_view : Void*, doc_view : Void*) : Void
+      fun objc_embed_marquee_strip(window : Void*, strip : Void*) : Void
+      fun objc_fitting_width(view : Void*) : Float64
       fun nsbutton_set_colored_title(button : Void*, title : Void*, color : Void*, font : Void*) : Void
       fun nsslider_set_track_fill_color(slider : Void*, color : Void*) : Void
       fun nsimageview_make_symbol(symbol_name : UInt8*, tint_color : Void*, size_pts : Float64) : Void*
@@ -231,6 +239,7 @@
 
       # Convenience: visit a view and return its NativeView.
       def render(view : UI::View) : NativeView
+        UI::MainThread.assert!("UI::AppKit::Renderer#render")
         # Initialise the SwiftKit runtime and propagate the active brand
         # tint before traversing the tree. Re-applying the brand tint on
         # every render entry is what makes
@@ -239,6 +248,8 @@
         # cascade contract surfaced by the Architect handoff
         # `phase-03-stopped-early-2026-05-20.md`.
         ensure_swiftkit_runtime!
+        UI::Native::LibSwiftKitSurfaces.apsk_set_corner_shape(@design_tokens.corner_shape.value)
+        reset_traversal
 
         view.accept(self)
         nv = result
@@ -255,10 +266,16 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Label -> NSTextField (non-editable)
+      # Visit: Label -> NSTextField label (phase 3 of the view-layer plan)
+      #
+      # An AppKit label mounts in about a tenth of the main-thread time of
+      # a hosted SwiftUI `Text` and lays out in AppKit's own pass. A label
+      # that sets a background, padding, border, shadow, corner radius or
+      # frame keeps the SwiftUI facade (`apsk_make_appkit_label` decides),
+      # so its look stays the one SwiftUI's modifiers draw. Both answer
+      # `apsk_label_set_text`, so `UI::Label#text=` and the patch work the
+      # same for either.
       # -----------------------------------------------------------------
-      # Visit: Label -> SwiftUI Text hosted in NSHostingView.
-      # See Button visit comment for the Phase 3 migration rationale.
       def visit(view : UI::Label)
         overrides_ptr = LibSwiftKitBridge.apsk_label_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
@@ -270,11 +287,15 @@
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
         text = view.text
-        ptr = LibSwiftKitBridge.apsk_make_label_reactive(
-          text.to_unsafe, overrides_ptr, state_box,
-        )
+        # A label in a list row draws its own text at the size its row gives
+        # it (AppKitRowLine.swift); any other label is an NSTextField.
+        ptr = if in_row_line?
+                LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
+              else
+                LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
+              end
 
-        handle = ObjC.owned(ptr, label: "NSHostingView[Label]")
+        handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
@@ -284,7 +305,15 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Button -> SwiftUI Button hosted in NSHostingController
+      # Visit: Button -> plain AppKit NSButton, or the SwiftUI facade
+      #
+      # Phase 3 of the view-layer plan: a button whose style is default,
+      # bordered or borderless, with the default role and no color, corner
+      # radius, padding, border, shadow, frame or font weight, mounts as a
+      # plain AppKit NSButton (AppKitLeaves/AppKitButton.swift): AppKit
+      # draws hover, pressed and focus, and the action contract draws busy,
+      # success and error with AppKit views. Every other button keeps the
+      # SwiftUI facade described below.
       #
       # Phase 3a migration (Option B — SwiftUI Default Supremacy):
       #
@@ -328,33 +357,34 @@
         #    APSKRuntime invokes `ap_swiftkit_invoke_action(token, 0.0)` on
         #    tap; the trampoline routes via `CallbackRegistry.invoke_swiftkit`
         #    back to the original Crystal Proc.
-        action_token = 0_u64
-        if tap_handler = view.on_tap
-          action_token = UI::CallbackRegistry.register_action(&tap_handler)
-        end
+        control_binding = UI::Native::ActionWiring.tap_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
 
-        # 3. Build the SwiftUI Button and hand the underlying NSView back.
-        #    Reactive entry so Crystal-side property mutations (background,
-        #    foreground_color, corner_radius) re-render through SwiftUI.
+        # 3. Build the button and hand its NSView back. Phase 3 of the
+        #    view-layer plan: a plain AppKit NSButton when it draws every
+        #    override the button sets (default, bordered or borderless style,
+        #    default role), else the reactive SwiftUI facade
+        #    (AppKitLeaves/AppKitButton.swift decides). Both states answer the
+        #    same mutators and the action contract; a color or radius patch
+        #    on an AppKit button mounts the facade (`MountedScreen#patch_button`).
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
         # Pin `label` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
         button_label = view.label
-        ptr = LibSwiftKitBridge.apsk_make_button_reactive(
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_button(
           button_label.to_unsafe, overrides_ptr, action_token, state_box,
         )
 
-        # 4. Wrap and track. The NSHostingController is associated with the
-        #    NSView via objc_setAssociatedObject inside HostingHelpers.host,
-        #    so the controller's lifetime tracks the view's.
-        handle = ObjC.owned(ptr, label: "NSHostingController[Button]")
+        # 4. Wrap and track.
+        handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
+          UI::Native::ActionWiring.enable_phases(view, state_slot)
         end
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
 
         push_native(native)
       end
@@ -363,38 +393,11 @@
       # Visit: VStack -> NSStackView (vertical, orientation = 1)
       # -----------------------------------------------------------------
       def visit(view : UI::VStack)
-        ptr = alloc_init("NSStackView")
-
-        # NSUserInterfaceLayoutOrientationVertical = 1
-        LibObjCBridge.objc_send_long(ptr, sel("setOrientation:"), 1_i64)
-
-        # Spacing
-        LibObjCBridge.objc_send_1d(ptr, sel("setSpacing:"), view.spacing)
-
-        # NSStackView alignment for vertical orientation uses NSLayoutAttribute.
-        # NSLayoutAttributeLeading=5, NSLayoutAttributeCenterX=9, NSLayoutAttributeTrailing=6
-        # Alignment::Fill -> Leading (5). For a VStack, "fill" means children stretch
-        # to fill the VStack's WIDTH (the cross-axis). NSLayoutAttributeLeading pins
-        # children to the leading edge. The default GravityAreas distribution controls
-        # height (main-axis) so each child keeps its intrinsic height -- which is what
-        # we want for a page VStack (top_bar ~50pt, divider ~1pt, body fills rest).
-        # Do NOT set setDistribution:0 on VStack -- that would distribute HEIGHT
-        # equally among all children, breaking the page layout.
-        alignment_val = case view.alignment
-                        when Alignment::Leading  then 5_i64
-                        when Alignment::Center   then 9_i64
-                        when Alignment::Trailing then 6_i64
-                        when Alignment::Fill     then 5_i64 # Leading edge; GravityAreas keeps intrinsic heights
-                        else                          9_i64
-                        end
-        LibObjCBridge.objc_send_long(ptr, sel("setAlignment:"), alignment_val)
-
-        # Padding via NSStackView.edgeInsets (NSEdgeInsets = 4 doubles, same ABI as CGRect)
-        p = view.padding
-        if p.top > 0 || p.leading > 0 || p.bottom > 0 || p.trailing > 0
-          insets = LibObjCBridge::CGRect.new(x: p.top, y: p.leading, width: p.bottom, height: p.trailing)
-          LibObjCBridge.objc_send_rect_void(ptr, sel("setEdgeInsets:"), insets)
-        end
+        request = @visible_rows_request
+        # The content of a vertical scroll view that mounts only the rows on
+        # screen (VisibleRows) is a frame-laid row list, not a stack.
+        lists_visible_rows = !request.nil? && request.stack.same?(view)
+        ptr = lists_visible_rows ? new_row_list(view) : new_vertical_stack(view)
 
         # Common properties
         apply_common_properties(ptr, view)
@@ -464,15 +467,22 @@
           end
         end
 
-        handle = ObjC.owned(ptr, label: "NSStackView[v]")
+        handle = ObjC.owned(ptr, label: lists_visible_rows ? "NSView[row-list]" : "NSStackView[v]")
         native = NativeView.new(handle)
 
-        # Push onto stack, visit children, pop
-        push_stack(native, is_nsstack: true)
-        view.children.each do |child|
-          child.accept(self)
+        if request && lists_visible_rows
+          # The content of a vertical scroll view: only the rows on screen
+          # are mounted (VisibleRows).
+          @visible_rows_request = nil
+          native.row_mounter = VisibleRows.new(self, native, request.scroll_pointer, view.children, view.spacing)
+        else
+          # Push onto stack, visit children, pop
+          push_stack(native, is_nsstack: true)
+          view.children.each do |child|
+            child.accept(self)
+          end
+          pop_stack
         end
-        pop_stack
 
         # Each child NativeView was added to native.children and its raw
         # ptr was added as an arranged subview during push_native.
@@ -480,10 +490,67 @@
         push_native(native)
       end
 
+      # A vertical NSStackView for *view*: orientation, spacing, alignment
+      # and padding.
+      private def new_vertical_stack(view : UI::VStack) : Void*
+        ptr = alloc_init("NSStackView")
+
+        # NSUserInterfaceLayoutOrientationVertical = 1
+        LibObjCBridge.objc_send_long(ptr, sel("setOrientation:"), 1_i64)
+
+        # Spacing
+        LibObjCBridge.objc_send_1d(ptr, sel("setSpacing:"), view.spacing)
+
+        # NSStackView alignment for vertical orientation uses NSLayoutAttribute.
+        # NSLayoutAttributeLeading=5, NSLayoutAttributeCenterX=9, NSLayoutAttributeTrailing=6
+        # Alignment::Fill -> Leading (5). For a VStack, "fill" means children stretch
+        # to fill the VStack's WIDTH (the cross-axis). NSLayoutAttributeLeading pins
+        # children to the leading edge. The default GravityAreas distribution controls
+        # height (main-axis) so each child keeps its intrinsic height -- which is what
+        # we want for a page VStack (top_bar ~50pt, divider ~1pt, body fills rest).
+        # Do NOT set setDistribution:0 on VStack -- that would distribute HEIGHT
+        # equally among all children, breaking the page layout.
+        alignment_val = case view.alignment
+                        when Alignment::Leading  then 5_i64
+                        when Alignment::Center   then 9_i64
+                        when Alignment::Trailing then 6_i64
+                        when Alignment::Fill     then 5_i64 # Leading edge; GravityAreas keeps intrinsic heights
+                        else                          9_i64
+                        end
+        LibObjCBridge.objc_send_long(ptr, sel("setAlignment:"), alignment_val)
+
+        # Padding via NSStackView.edgeInsets (NSEdgeInsets = 4 doubles, same ABI as CGRect)
+        p = view.padding
+        if p.top > 0 || p.leading > 0 || p.bottom > 0 || p.trailing > 0
+          insets = LibObjCBridge::CGRect.new(x: p.top, y: p.leading, width: p.bottom, height: p.trailing)
+          LibObjCBridge.objc_send_rect_void(ptr, sel("setEdgeInsets:"), insets)
+        end
+        ptr
+      end
+
+      # A row list for the rows of *view*, the content of a vertical scroll
+      # view that mounts only the rows on screen (VisibleRows): placed by
+      # frame in a flipped document view, with the stack's spacing, padding
+      # and alignment (a row narrower than the list sits where the stack's
+      # alignment puts it, as in `new_vertical_stack`).
+      private def new_row_list(view : UI::VStack) : Void*
+        list_padding = view.padding
+        row_alignment = case view.alignment
+                        when Alignment::Leading, Alignment::Fill then 0_i64
+                        when Alignment::Trailing                 then 2_i64
+                        else                                          1_i64
+                        end
+        LibVisibleRows.ap_row_list_new(view.spacing, list_padding.top, list_padding.leading, list_padding.bottom, list_padding.trailing, row_alignment)
+      end
+
       # -----------------------------------------------------------------
       # Visit: HStack -> NSStackView (horizontal, orientation = 0)
       # -----------------------------------------------------------------
       def visit(view : UI::HStack)
+        if @list_row_pending.try(&.same?(view))
+          @list_row_pending = nil
+          return visit_row_line(view) if row_line_holds?(view)
+        end
         ptr = alloc_init("NSStackView")
 
         # NSUserInterfaceLayoutOrientationHorizontal = 0
@@ -537,6 +604,145 @@
         push_native(native)
       end
 
+      # A row of a list that mounts only its visible rows: a row line, which
+      # places its children by frame (AppKitRowLine.swift). Its labels draw
+      # their own text in the width left after the row's controls.
+      private def visit_row_line(view : UI::HStack) : Nil
+        row_padding = view.padding
+        vertical_alignment = case view.alignment
+                             when Alignment::Top, Alignment::Fill then 0
+                             when Alignment::Bottom               then 2
+                             else                                      1
+                             end
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_row_line(view.spacing, vertical_alignment,
+          row_padding.top, row_padding.leading, row_padding.bottom, row_padding.trailing)
+        apply_common_properties(ptr, view)
+        native = NativeView.new(ObjC.owned(ptr, label: ROW_LINE_LABEL))
+        push_stack(native, is_nsstack: false)
+        view.children.each(&.accept(self))
+        pop_stack
+        push_native(native)
+      end
+
+      # The handle label of a row line.
+      ROW_LINE_LABEL = "NSView[row-line]"
+
+      # Whether the view being visited goes straight into a row line.
+      private def in_row_line? : Bool
+        parent = @stack.last?
+        return @renders_into_row_line if parent.nil?
+        parent.handle.label == ROW_LINE_LABEL
+      end
+
+      # Whether a row line can lay out *view*'s children by frame: labels,
+      # buttons, toggles and spacers, which have a size of their own, and any
+      # view whose design fixes its size (`fixed_size?`). Any other row stays
+      # an NSStackView.
+      private def row_line_holds?(view : UI::HStack) : Bool
+        # A row with size limits of its own keeps them as constraints on an
+        # NSStackView; a row line is sized by its children.
+        return false unless view.minimum_width.nil? && view.maximum_width.nil? && view.minimum_height.nil?
+        view.children.all? do |child|
+          case child
+          when UI::Label
+            drawn_label?(child)
+          when UI::Button, UI::Toggle, UI::Spacer
+            true
+          else
+            fixed_size?(child)
+          end
+        end
+      end
+
+      # Whether the design fixes *view*'s size: an exact width (minimum and
+      # maximum the same) and an exact height (a minimum, which
+      # `apply_common_properties` pins, and no other maximum). A row line
+      # reads that size from the view's pins (AppKitRowLine.swift `ownSize`),
+      # so the view keeps it whatever its content does (native-baseline
+      # PATTERN.md R2). Only views whose AppKit view carries those two pins
+      # and no other size pin qualify (stacks and the async image); a
+      # SwiftUI-hosted view sizes itself inside its hosting view.
+      private def fixed_size?(view : UI::View) : Bool
+        return false unless view.is_a?(UI::VStack) || view.is_a?(UI::ZStack) || view.is_a?(UI::AsyncImage)
+        width = view.minimum_width
+        height = view.minimum_height
+        return false unless width && height
+        return false unless view.maximum_width == width
+        maximum_height = view.maximum_height
+        maximum_height.nil? || maximum_height == height
+      end
+
+      # Whether *label* draws its own text in a row line: shown, with no
+      # box of its own (background, corners, padding, border, shadow) and
+      # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
+      # requires.
+      private def drawn_label?(label : UI::Label) : Bool
+        padding = label.padding
+        !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
+          padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
+          label.border_width == 0.0 && label.border_color.nil? &&
+          label.shadow_radius == 0.0 && label.shadow_color.nil? &&
+          label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
+          label.minimum_width.nil? && label.minimum_height.nil? &&
+          label.maximum_width.nil? && label.maximum_height.nil?
+      end
+
+      # :nodoc:
+      # Whether *native* can take *view*'s children in a patch. A row line
+      # holds only the children `row_line_holds?` accepts; a patch that
+      # brings any other child mounts the row again (as an NSStackView).
+      def holds_children?(native : NativeView, view : UI::View) : Bool
+        return true unless native.handle.label == ROW_LINE_LABEL
+        view.is_a?(UI::HStack) && row_line_holds?(view)
+      end
+
+      # Set while a view mounted straight into a row line is rendered
+      # (`render_child_of`, `render_replacement`).
+      @renders_into_row_line = false
+
+      # :nodoc:
+      # Renders *view* to go into *container* (a keyed patch added it): in a
+      # row line, a label draws its own text as the row's other labels do.
+      def render_child_of(container : NativeView, view : UI::View) : NativeView
+        return render_into_row_line(view) if container.handle.label == ROW_LINE_LABEL
+        render_subtree(view)
+      end
+
+      # :nodoc:
+      # Renders *view* to replace *replaced* (a patch could not reuse it), the
+      # way *replaced* was rendered: a list row as a list row, and a view in a
+      # row line for the row line.
+      def render_replacement(view : UI::View, replaced : NativeView) : NativeView
+        return render_subtree(view) unless replaced.handle.valid?
+        return render_list_row(view) if replaced.handle.label == ROW_LINE_LABEL
+        superview = LibObjCBridge.objc_send(replaced.handle.ptr!, sel("superview"))
+        if !superview.null? && LibSwiftKitAppKitLeaves.apsk_view_is_row_line(superview) == 1
+          return render_into_row_line(view)
+        end
+        render_subtree(view)
+      end
+
+      private def render_into_row_line(view : UI::View) : NativeView
+        @renders_into_row_line = true
+        render_subtree(view)
+      ensure
+        @renders_into_row_line = false
+      end
+
+      # The row a list that mounts only its visible rows is about to render
+      # (`render_list_row`): an HStack is mounted as a row line.
+      @list_row_pending : UI::View? = nil
+
+      # :nodoc:
+      # Renders *view*, a row of a list that mounts only its visible rows
+      # (VisibleRows): a `UI::HStack` row is laid out by frame.
+      def render_list_row(view : UI::View) : NativeView
+        @list_row_pending = view if view.is_a?(UI::HStack)
+        render_subtree(view)
+      ensure
+        @list_row_pending = nil
+      end
+
       # -----------------------------------------------------------------
       # Visit: ZStack -> NSView (overlay container)
       #
@@ -584,43 +790,61 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: TextField -> SwiftUI TextField hosted in NSHostingView.
-      # When `secure_entry == true` the facade emits SwiftUI.SecureField.
-      # The action token carries a value-changed dispatch through
-      # CallbackBridge; the Crystal-side proc receives a String — Phase 3
-      # ships an action-only stub (token value channel is the new length),
-      # richer string-bound dispatch is a Phase 5 follow-up.
+      # Visit: TextField -> a plain NSTextField (NSSecureTextField for secure
+      # entry), as a hand-written AppKit form builds it: the rounded bezel,
+      # the system font and focus ring, and the declared content type
+      # (appkit/text_content.cr). It mounts in a fraction of the time a
+      # SwiftUI hosting view takes. Each edit reports the new text through the
+      # field's `ActionWiring.text_binding` (its on_change and, for a named
+      # field, the current `UI::FormState`).
       # -----------------------------------------------------------------
       def visit(view : UI::TextField)
+        # C6c row 11: floating label field
+        if view.style.floating_label?
+          visit_floating_label_field(view)
+          return
+        end
+        if text_field_needs_swiftui_facade?(view)
+          visit_hosted_text_field(view)
+          return
+        end
+        control_binding = UI::Native::ActionWiring.text_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
+        accessibility_name = view.accessibility_label || ""
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_text_field(
+          view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
+          action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
+        )
+        handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
+        native = NativeView.new(handle)
+        native.attach_control_binding(control_binding)
+        apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      # Whether a text field asks for padding, a border or a shadow, which
+      # the plain AppKit field does not draw; such a field keeps the SwiftUI
+      # facade, whose modifiers draw them.
+      def text_field_needs_swiftui_facade?(view : UI::TextField) : Bool
+        padding = view.padding
+        has_padding = padding.top != 0.0 || padding.leading != 0.0 || padding.bottom != 0.0 || padding.trailing != 0.0
+        has_border = view.border_width != 0.0
+        has_shadow = view.shadow_radius != 0.0 || view.shadow_offset_x != 0.0 || view.shadow_offset_y != 0.0
+        has_padding || has_border || has_shadow
+      end
+
+      # The SwiftUI `TextField` in an `NSHostingView`, for a field whose
+      # overrides only the facade draws (`text_field_needs_swiftui_facade?`).
+      private def visit_hosted_text_field(view : UI::TextField) : Nil
         overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
-        target_str = overrides_ptr.address.to_s(16)
-        UI::Native::Populator.populate_text_field(target_str, view, sender)
-
-        # Phase 6.10 Rem 4 (Item 1) — string-typed on_change channel.
-        # See the matching uikit_renderer.cr fix for the rationale; the
-        # cross-platform TextFieldFacade fires both the legacy numeric
-        # length signal and the new `fireString` trampoline.
-        #
-        # Phase 8B iter 3 (Item 4) — FormState wiring. If the TextField
-        # has a non-empty `name` property, wrap the user's on_change so
-        # it ALSO calls `form_state.update(name, new_value)`. The
-        # wrapper captures the current FormState reference AND its
-        # mount token at wire-time; stale callbacks (fired after
-        # navigation away from this screen) are no-ops.
-        wrapped_handler = UI::FormStateRendererHook.wrap_text_handler(view)
-        action_token = 0_u64
-        if wrapped_handler
-          action_token = UI::CallbackRegistry.register_string(wrapped_handler)
-        end
-
-        ptr = LibSwiftKitBridge.apsk_make_text_field(
-          view.placeholder.to_unsafe, view.text.to_unsafe,
-          overrides_ptr, action_token,
-        )
+        UI::Native::Populator.populate_text_field(overrides_ptr.address.to_s(16), view, sender)
+        control_binding = UI::Native::ActionWiring.text_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
+        ptr = LibSwiftKitBridge.apsk_make_text_field(view.placeholder.to_unsafe, view.text.to_unsafe, overrides_ptr, action_token)
         handle = ObjC.owned(ptr, label: "NSHostingView[TextField]")
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
         push_native(native)
       end
 
@@ -667,10 +891,26 @@
         # can grow vertically.  Without the width constraint the NSStackView has
         # no reference width and collapses to zero.
         if content = view.content
-          if content_nv = render_detached(content)
+          if content.is_a?(UI::VStack) && mounts_only_visible_rows? && view.scroll_vertical && !view.scroll_horizontal
+            @visible_rows_request = VisibleRowsRequest.new(content, ptr)
+          end
+          content_nv = begin
+            render_detached(content)
+          ensure
+            @visible_rows_request = nil
+          end
+          if content_nv
             native.add_child(content_nv)
             if content_nv.handle.valid?
-              LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
+              if content_nv.row_mounter.is_a?(VisibleRows)
+                # A row list: placed by frame, as wide as the clip view.
+                LibVisibleRows.ap_row_list_become_document_view(ptr, content_nv.handle.ptr!)
+              elsif view.scroll_horizontal && !view.scroll_vertical
+                # Sideways only: the content keeps its own width.
+                LibObjCBridge.nsscrollview_set_horizontal_document_view(ptr, content_nv.handle.ptr!)
+              else
+                LibObjCBridge.nsscrollview_set_document_view(ptr, content_nv.handle.ptr!)
+              end
             end
           end
         end
@@ -705,7 +945,15 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Toggle -> NSSwitch (pill-shaped switch, macOS 10.15+)
+      # Visit: Toggle -> the drawn system-look switch
+      #
+      # The switch style mounts a layer-drawn switch in the macOS 26 / 27
+      # system switch's look (AppKitLeaves/AppKitDrawnSwitch.swift): the
+      # system NSSwitch is SwiftUI-hosted there and lays out again on every
+      # scroll step, which stalls scrolling lists of toggles. The checkbox
+      # style is an NSButton checkbox; a toggle with the button style, a
+      # tint or a layout override keeps the SwiftUI facade
+      # (AppKitLeaves/AppKitToggle.swift decides).
       #
       # NSSwitch is the HIG-correct control for a binary on/off setting on
       # macOS. It renders as a pill-shaped track (green when on, gray when
@@ -728,31 +976,32 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_toggle(target_str, view, sender)
 
-        action_token = 0_u64
-        if change_handler = view.on_change
-          action_token = UI::CallbackRegistry.register_action_with_value do |v|
-            change_handler.call(v != 0.0)
-          end
-        end
+        control_binding = UI::Native::ActionWiring.change_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
-        ptr = LibSwiftKitBridge.apsk_make_toggle_reactive(
-          view.label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
+        # The drawn switch (or an NSButton checkbox for the checkbox style)
+        # when it draws every override the toggle sets, else the SwiftUI
+        # facade (AppKitLeaves/AppKitToggle.swift decides).
+        toggle_label = view.label
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_toggle(
+          toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Toggle]")
+        handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
+          UI::Native::ActionWiring.enable_phases(view, state_slot)
         end
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
         push_native(native)
       end
 
       # -----------------------------------------------------------------
-      # Visit: Checkbox -> NSButton (checkbox style)
+      # Visit: Checkbox -> NSButton (checkbox style), plain AppKit
       # -----------------------------------------------------------------
       def visit(view : UI::Checkbox)
         overrides_ptr = LibSwiftKitBridge.apsk_checkbox_overrides_new
@@ -767,10 +1016,16 @@
           end
         end
 
-        ptr = LibSwiftKitBridge.apsk_make_checkbox(
+        # A plain AppKit checkbox, the toggle view of the checkbox style
+        # (AppKitLeaves/AppKitCheckboxEntry.swift); an override it cannot
+        # draw keeps the SwiftUI facade, which writes no state.
+        state_slot = Pointer(Void).null.as(Void*)
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_checkbox(
           view.label.to_unsafe, view.is_checked ? 1 : 0, overrides_ptr, action_token,
+          pointerof(state_slot),
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Checkbox]")
+        handle = ObjC.owned(ptr, label: "NSView[Checkbox]")
+        handle.state_handle = state_slot unless state_slot.null?
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
         push_native(native)
@@ -810,9 +1065,14 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Slider -> SwiftUI Slider(value:in:).
+      # Visit: Slider -> NSSlider, plain AppKit.
       # -----------------------------------------------------------------
       def visit(view : UI::Slider)
+        # C6c row 62: the expressive slider (renderers/appkit/expressive_slider.cr).
+        if view.style.expressive?
+          visit_expressive_slider(view)
+          return
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_slider_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -827,11 +1087,14 @@
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
-        ptr = LibSwiftKitBridge.apsk_make_slider_reactive(
+        # A plain AppKit NSSlider (AppKitLeaves/AppKitSlider.swift); an
+        # override it cannot draw keeps the SwiftUI facade. Either state
+        # answers `apsk_slider_set_value`.
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_slider(
           view.value, view.minimum, view.maximum, overrides_ptr,
           action_token, state_box,
         )
-        handle = ObjC.owned(ptr, label: "NSHostingView[Slider]")
+        handle = ObjC.owned(ptr, label: "NSView[Slider]")
         unless state_slot.null?
           handle.state_handle = state_slot
           view.swiftkit_state_handle = state_slot
@@ -1083,17 +1346,22 @@
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_icon_button(target_str, view, sender)
 
-        action_token = 0_u64
-        if tap_handler = view.on_tap
-          action_token = UI::CallbackRegistry.register_action(&tap_handler)
-        end
+        control_binding = UI::Native::ActionWiring.tap_binding(view)
+        action_token = control_binding ? control_binding.token : 0_u64
 
-        ptr = LibSwiftKitBridge.apsk_make_icon_button(
-          view.icon.to_unsafe, overrides_ptr, action_token,
+        state_slot = Pointer(Void).null.as(Void*)
+        state_box = pointerof(state_slot)
+        ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
+          view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
+        unless state_slot.null?
+          handle.state_handle = state_slot
+          view.swiftkit_state_handle = state_slot
+          UI::Native::ActionWiring.enable_phases(view, state_slot)
+        end
         native = NativeView.new(handle)
-        native.track_callback_id(action_token) unless action_token == 0_u64
+        native.attach_control_binding(control_binding)
         push_native(native)
       end
 
@@ -1245,7 +1513,7 @@
                   LibObjCBridge.objc_send_void_id(card_layer, sel("setBackgroundColor:"), cg_card_bg) unless cg_card_bg.null?
                 end
                 # token_radius(:card) (~10pt) matching HIG InsetGrouped card radius.
-                LibObjCBridge.objc_send_1d(card_layer, sel("setCornerRadius:"), token_radius(:card))
+                set_rounded_corner(card_layer, token_radius(:card))
                 # Hairline border.
                 sep_gray : Float64 = dark_mode ? 0.35 : 0.78
                 border_color = LibObjCBridge.nscolor_rgba(sep_gray, sep_gray, sep_gray, 1.0)
@@ -1285,6 +1553,52 @@
 
         pop_stack
 
+        push_native(native)
+      end
+
+      # -----------------------------------------------------------------
+      # Visit: Marquee -> a plain NSView that clips, holding the strip
+      #
+      # The window is the marquee's width and height. The strip inside keeps
+      # its own width, pinned to the window's leading edge and centered
+      # vertically; the marquee scroll on it slides it by one period (one
+      # copy and its gap). It holds enough copies to cover the window across
+      # the whole loop (`UI::Marquee#copy_count_to_cover`), counted from the
+      # first copy's measured width. Each copy is one line of text drawn over
+      # its whole bounds (`APSKMarqueeCopyView`): AppKit draws a plain view
+      # only inside the window, and the slide, a Core Animation transform,
+      # would bring in text that was never drawn. A swipe does not scroll it.
+      # -----------------------------------------------------------------
+      def visit(view : UI::Marquee)
+        ptr = alloc_init("NSView")
+        LibObjCBridge.objc_constrain_size(ptr, view.width, view.height)
+        LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
+        apply_common_properties(ptr, view)
+        # A container: assistive technology reaches the first copy inside.
+        LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+
+        handle = ObjC.owned(ptr, label: "NSView[marquee]")
+        native = NativeView.new(handle)
+        items = view.copy_items_separated
+        first_copy_ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_marquee_copy(items.to_unsafe, view.item_spacing, 0)
+        list_of_copies = [NativeView.new(ObjC.owned(first_copy_ptr, label: "NSView[marquee copy]"))]
+        period = LibObjCBridge.objc_fitting_width(first_copy_ptr) + view.item_spacing
+        copy_count = view.copy_count_to_cover(period)
+        (1...copy_count).each do |copy_index|
+          copy_ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_marquee_copy(items.to_unsafe, view.item_spacing, copy_index)
+          list_of_copies << NativeView.new(ObjC.owned(copy_ptr, label: "NSView[marquee copy]"))
+        end
+
+        strip_native = render_detached(view.copy_strip(copy_count))
+        if strip_native && strip_native.handle.valid?
+          strip_ptr = strip_native.handle.ptr!
+          list_of_copies.each do |copy|
+            LibObjCBridge.objc_send_id(strip_ptr, sel("addArrangedSubview:"), copy.handle.ptr!)
+            strip_native.add_child(copy)
+          end
+          native.add_child(strip_native)
+          LibObjCBridge.objc_embed_marquee_strip(ptr, strip_ptr)
+        end
         push_native(native)
       end
 
@@ -1368,6 +1682,10 @@
       # Visit: SegmentedControl -> SwiftUI Picker(.segmented).
       # -----------------------------------------------------------------
       def visit(view : UI::SegmentedControl)
+        unless view.style.automatic?
+          visit_drawn_segmented_control(view)
+          return
+        end
         overrides_ptr = LibSwiftKitBridge.apsk_segmented_control_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1391,6 +1709,74 @@
         handle = ObjC.owned(ptr, label: "NSHostingView[SegmentedControl]")
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
+        push_native(native)
+      end
+
+      # The connected and gliding segmented controls (BUILD_PLAN C6b, survey
+      # rows 17 and 55): an AppKit view drawn with layers, whose shape morph
+      # and indicator glide run on Core Animation's render server.
+      private def visit_drawn_segmented_control(view : UI::SegmentedControl) : Nil
+        action_token = 0_u64
+        if change_handler = view.on_change
+          action_token = UI::CallbackRegistry.register_action_with_value do |value|
+            change_handler.call(value.to_i32)
+          end
+        end
+        list_of_segments = view.segments
+        segments_buffer = Pointer(UInt8*).malloc({list_of_segments.size, 1}.max.to_u64)
+        list_of_segments.each_with_index { |segment, index| segments_buffer[index] = segment.to_unsafe }
+        style_code = view.style.connected? ? 1 : 2
+        name = view.accessibility_label || ""
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_segmented_control(
+          segments_buffer, list_of_segments.size.to_i32, view.selected_index.to_i32, style_code,
+          action_token, name.to_unsafe,
+        )
+        handle = ObjC.owned(ptr, label: "NSView[SegmentedControl]")
+        native = NativeView.new(handle)
+        native.track_callback_id(action_token) unless action_token == 0_u64
+        apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      # -----------------------------------------------------------------
+      # Visit: SplitButton -> an AppKit view drawn with layers, with a native
+      # NSMenu (BUILD_PLAN C6b, survey row 16).
+      # -----------------------------------------------------------------
+      def visit(view : UI::SplitButton)
+        list_of_callback_ids = [] of UInt64
+        primary_token = 0_u64
+        if tap_handler = view.on_tap
+          primary_token = UI::CallbackRegistry.register_action(&tap_handler)
+          list_of_callback_ids << primary_token
+        end
+        list_of_items = view.list_of_items
+        labels_buffer = Pointer(UInt8*).malloc({list_of_items.size, 1}.max.to_u64)
+        tokens_buffer = Pointer(UInt64).malloc({list_of_items.size, 1}.max.to_u64)
+        symbols_buffer = Pointer(UInt8*).malloc({list_of_items.size, 1}.max.to_u64)
+        destructive_buffer = Pointer(Int32).malloc({list_of_items.size, 1}.max.to_u64)
+        list_of_items.each_with_index do |item, index|
+          labels_buffer[index] = item.label.to_unsafe
+          symbol_name = item.icon
+          symbols_buffer[index] = symbol_name ? symbol_name.to_unsafe : Pointer(UInt8).null
+          destructive_buffer[index] = item.is_destructive ? 1 : 0
+          token = 0_u64
+          if item_action = item.action
+            token = UI::CallbackRegistry.register_action(&item_action)
+            list_of_callback_ids << token
+          end
+          tokens_buffer[index] = token
+        end
+        split_label = view.label
+        name = view.accessibility_label || ""
+        ptr = LibSwiftKitAppKitLeaves.apsk_make_appkit_split_button(
+          split_label.to_unsafe, labels_buffer, list_of_items.size.to_i32, tokens_buffer,
+          symbols_buffer, destructive_buffer,
+          primary_token, name.to_unsafe,
+        )
+        handle = ObjC.owned(ptr, label: "NSView[SplitButton]")
+        native = NativeView.new(handle)
+        list_of_callback_ids.each { |id| native.track_callback_id(id) }
+        apply_common_properties(ptr, view)
         push_native(native)
       end
 
@@ -1742,6 +2128,9 @@
       # Corner radius ~10pt matching NSVisualEffectMaterialPopover default.
       # -----------------------------------------------------------------
       def visit(view : UI::Popover)
+        if trigger_label = view.trigger_label
+          return emit_popover_trigger(view, trigger_label)
+        end
         # SwiftUI .popover(isPresented:) facade.
         overrides_ptr = LibSwiftKitBridge.apsk_popover_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
@@ -1810,25 +2199,134 @@
       end
 
       # -----------------------------------------------------------------
-      # Visit: Snackbar -> NSView (toast-style overlay)
+      # Wave C6a: Accordion -> one Swift view that owns the open section
+      # (AppKitLeaves/AppKitAccordion.swift, UIKitLeaves/UIKitAccordion.swift).
+      # A header click opens that section and closes the open one at once,
+      # moves on `spring-smooth` on the render server, and reports the new
+      # index through `on_open_change`.
       # -----------------------------------------------------------------
-      def visit(view : UI::Snackbar)
-        ptr = alloc_init("NSTextField")
-
-        msg_str = LibObjCBridge.nsstring_from_cstr(view.message.to_unsafe)
-        LibObjCBridge.objc_send_id(ptr, sel("setStringValue:"), msg_str)
-        LibObjCBridge.objc_send_bool(ptr, sel("setEditable:"), 0)
-        LibObjCBridge.objc_send_bool(ptr, sel("setBezeled:"), 0)
-
-        if view.is_presented
-          LibObjCBridge.objc_send_bool(ptr, sel("setHidden:"), 0)
-        else
-          LibObjCBridge.objc_send_bool(ptr, sel("setHidden:"), 1)
+      def visit(view : UI::Accordion) : Nil
+        callback_ids = [] of UInt64
+        change_token = UI::CallbackRegistry.register_action_with_value do |value|
+          index = value < 0 ? nil : value.to_i
+          view.open_index = index
+          view.on_open_change.try &.call(index)
         end
+        callback_ids << change_token
+        sections = view.list_of_sections
+        emit_accordion(view, sections.map(&.title), sections.map(&.content), view.open_index,
+          change_token, 0_u64, callback_ids, "NSView[Accordion]")
+      end
 
+      # A standalone disclosure group is a one-section accordion that
+      # reports through `on_toggle`.
+      def visit(view : UI::DisclosureGroup) : Nil
+        callback_ids = [] of UInt64
+        toggle_token = UI::CallbackRegistry.register_action_with_value do |value|
+          is_expanded = value > 0
+          view.expanded = is_expanded
+          view.on_toggle.try &.call(is_expanded)
+        end
+        callback_ids << toggle_token
+        emit_accordion(view, [view.title], [view.content], view.expanded ? 0 : nil,
+          0_u64, toggle_token, callback_ids, "NSView[DisclosureGroup]")
+      end
+
+      private def emit_accordion(source_view : UI::View, titles : Array(String), contents : Array(Array(UI::View)), open_index : Int32?,
+                                 change_token : UInt64, toggle_token : UInt64, callback_ids : Array(UInt64),
+                                 label : String) : Nil
+        children = [] of NativeView
+        content_buffer = Pointer(Void*).malloc({contents.size, 1}.max)
+        contents.each_with_index do |list_of_views, index|
+          next if list_of_views.empty?
+          stack = UI::VStack.new(spacing: 6.0, alignment: UI::Alignment::Leading)
+          list_of_views.each { |child| stack << child }
+          if rendered = render_detached(stack)
+            children << rendered
+            content_buffer[index] = rendered.handle.ptr!
+          end
+        end
+        title_buffer = Pointer(UInt8*).malloc({titles.size, 1}.max)
+        titles.each_with_index { |title, index| title_buffer[index] = title.to_unsafe }
+        ptr = LibSwiftKitOverlays.apsk_make_accordion(title_buffer, content_buffer, titles.size.to_i32,
+          open_index || -1, change_token, toggle_token)
+        native = NativeView.new(ObjC.owned(ptr, label: label))
+        callback_ids.each { |id| native.track_callback_id(id) }
+        children.each { |child| native.add_child(child) }
+        apply_common_properties(ptr, source_view)
+        push_native(native)
+      end
+
+      # -----------------------------------------------------------------
+      # Wave C6a: ShareButton -> a Swift button with the shipped `share`
+      # icon. A click shows the system share picker from the button, which
+      # gets `title` as its sheet title; a picked service shows
+      # `shared_label` for `hold-success`.
+      # -----------------------------------------------------------------
+      def visit(view : UI::ShareButton) : Nil
+        title = view.title
+        text = view.text
+        ptr = LibSwiftKitOverlays.apsk_make_share_button(view.label.to_unsafe, view.shared_label.to_unsafe,
+          view.url.to_unsafe, title ? title.to_unsafe : Pointer(UInt8).null, text ? text.to_unsafe : Pointer(UInt8).null)
         apply_common_properties(ptr, view)
+        push_native(NativeView.new(ObjC.owned(ptr, label: "NSView[ShareButton]")))
+      end
 
-        emit(ptr, "NSTextField[snackbar]")
+      # -----------------------------------------------------------------
+      # Wave C6a: Snackbar -> a Swift toast: inverse surface, message,
+      # optional action, an X close button with a 44-point hit area. It
+      # enters on `spring-snappy`, leaves on `ease-in` over `duration-fast`,
+      # and closes itself after `dismiss_after` (paused while the pointer or
+      # focus is inside).
+      # -----------------------------------------------------------------
+      def visit(view : UI::Snackbar) : Nil
+        callback_ids = [] of UInt64
+        close_token = register_optional_action(view.on_close, callback_ids)
+        action_token = register_optional_action(view.on_action, callback_ids)
+        dismiss_token = UI::CallbackRegistry.register_action do
+          view.is_presented = false
+          view.on_dismiss.try &.call
+        end
+        callback_ids << dismiss_token
+        action_label = view.action_label
+        close_label = view.has_close_button? ? view.close_button_label.to_unsafe : Pointer(UInt8).null
+        ptr = LibSwiftKitOverlays.apsk_make_toast(view.message.to_unsafe,
+          action_label ? action_label.to_unsafe : Pointer(UInt8).null, close_label,
+          view.duration, view.pauses_on_hover? ? 1 : 0, view.is_presented ? 1 : 0,
+          close_token, action_token, dismiss_token)
+        native = NativeView.new(ObjC.owned(ptr, label: "NSView[Snackbar]"))
+        callback_ids.each { |id| native.track_callback_id(id) }
+        apply_common_properties(ptr, view)
+        push_native(native)
+      end
+
+      private def register_optional_action(callback : Proc(Nil)?, callback_ids : Array(UInt64)) : UInt64
+        return 0_u64 unless callback
+        token = UI::CallbackRegistry.register_action { callback.call }
+        callback_ids << token
+        token
+      end
+
+      # Wave C6a: a popover with a `trigger_label` renders the trigger
+      # button, which shows the popover anchored to itself.
+      private def emit_popover_trigger(view : UI::Popover, trigger_label : String) : Nil
+        callback_ids = [] of UInt64
+        dismiss_token = register_optional_action(view.on_dismiss, callback_ids)
+        content_native = view.content.try { |content| render_detached(content) }
+        content_ptr = content_native ? content_native.handle.ptr! : Pointer(Void).null
+        edge = case view.arrow_edge
+               when :top      then 0
+               when :leading  then 2
+               when :trailing then 3
+               else                1
+               end
+        ptr = LibSwiftKitOverlays.apsk_make_popover_trigger(trigger_label.to_unsafe, content_ptr, edge,
+          view.preferred_width || 0.0, view.preferred_height || 0.0, dismiss_token)
+        native = NativeView.new(ObjC.owned(ptr, label: "NSView[PopoverTrigger]"))
+        callback_ids.each { |id| native.track_callback_id(id) }
+        native.add_child(content_native) if content_native
+        apply_common_properties(ptr, view)
+        push_native(native)
       end
 
       # -----------------------------------------------------------------
@@ -1902,7 +2400,7 @@
         layer = LibObjCBridge.objc_send(ptr, sel("layer"))
         unless layer.null?
           # token_radius(:card) (~10pt) -- matches HIG grouped-container default.
-          LibObjCBridge.objc_send_1d(layer, sel("setCornerRadius:"), token_radius(:card))
+          set_rounded_corner(layer, token_radius(:card))
 
           # Background fill. layer.backgroundColor requires a baked CGColor.
           # Dynamic NSColor -> CGColor bakes the color at call time, before the
@@ -2228,7 +2726,7 @@
         effect_layer = LibObjCBridge.objc_send(effect, sel("layer"))
         unless effect_layer.null?
           # token_radius(:sheet) (14pt) — menu / sheet glass card corner.
-          LibObjCBridge.objc_send_1d(effect_layer, sel("setCornerRadius:"), token_radius(:sheet))
+          set_rounded_corner(effect_layer, token_radius(:sheet))
           LibObjCBridge.objc_send_bool(effect_layer, sel("setMasksToBounds:"), 1)
           sep_color = LibObjCBridge.nscolor_separator
           unless sep_color.null?
@@ -2783,7 +3281,7 @@
               LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
             end
             # token_radius(:lg) (8pt) — bar chart plot background corner.
-            LibObjCBridge.objc_send_1d(plot_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(plot_layer, token_radius(:lg))
           end
           LibObjCBridge.objc_constrain_size(plot_stack, chart_w - 16.0, plot_h + label_h + 4.0)
 
@@ -2829,7 +3327,7 @@
                 LibObjCBridge.objc_send_void_id(bar_layer, sel("setBackgroundColor:"), bar_cg) unless bar_cg.null?
               end
               # token_radius(:xs) (4pt) — individual bar corner.
-              LibObjCBridge.objc_send_1d(bar_layer, sel("setCornerRadius:"), token_radius(:xs))
+              set_rounded_corner(bar_layer, token_radius(:xs))
             end
             LibObjCBridge.objc_send_id(col, sel("addArrangedSubview:"), bar_v)
 
@@ -2871,7 +3369,7 @@
               LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
             end
             # token_radius(:lg) (8pt) — line chart plot background corner.
-            LibObjCBridge.objc_send_1d(plot_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(plot_layer, token_radius(:lg))
           end
           LibObjCBridge.objc_constrain_size(plot_stack, chart_w - 16.0, plot_h + label_h + 4.0)
 
@@ -3165,7 +3663,7 @@
         effect_layer = LibObjCBridge.objc_send(effect, sel("layer"))
         unless effect_layer.null?
           # token_radius(:x2l) (16pt) — large glass card (ActivityView) corner.
-          LibObjCBridge.objc_send_1d(effect_layer, sel("setCornerRadius:"), token_radius(:x2l))
+          set_rounded_corner(effect_layer, token_radius(:x2l))
           LibObjCBridge.objc_send_bool(effect_layer, sel("setMasksToBounds:"), 1)
         end
 
@@ -3203,7 +3701,7 @@
           tl = LibObjCBridge.objc_send(thumb_view, sel("layer"))
           unless tl.null?
             # token_radius(:lg) (8pt) — thumbnail image corner.
-            LibObjCBridge.objc_send_1d(tl, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(tl, token_radius(:lg))
             LibObjCBridge.objc_send_bool(tl, sel("setMasksToBounds:"), 1)
           end
           LibObjCBridge.objc_send_id(header_stack, sel("addArrangedSubview:"), thumb_view)
@@ -3287,7 +3785,7 @@
             amber_cg = LibObjCBridge.objc_send(amber_gold, sel("CGColor"))
             LibObjCBridge.objc_send_id(tile_layer, sel("setBackgroundColor:"), amber_cg) unless amber_cg.null?
             # token_radius(:lg) (8pt) — action tile corner.
-            LibObjCBridge.objc_send_1d(tile_layer, sel("setCornerRadius:"), token_radius(:lg))
+            set_rounded_corner(tile_layer, token_radius(:lg))
             LibObjCBridge.objc_send_bool(tile_layer, sel("setMasksToBounds:"), 1)
           end
 
@@ -3362,7 +3860,7 @@
             tl2 = LibObjCBridge.objc_send(tile_stack, sel("layer"))
             unless tl2.null?
               # token_radius(:card) (10pt) — action tile corner.
-              LibObjCBridge.objc_send_1d(tl2, sel("setCornerRadius:"), token_radius(:card))
+              set_rounded_corner(tl2, token_radius(:card))
             end
 
             # Action icon: NSImageView with SF Symbol + contentTintColor amber gold.
@@ -3466,93 +3964,6 @@
           share_text_ptr,
           share_url_ptr
         )
-      end
-
-      # -----------------------------------------------------------------
-      # Visit: DisclosureGroup -> NSStackView (vertical) containing:
-      #   (1) header row: NSButton (bezelStyle=disclosure, value=5) +
-      #       NSTextField label, horizontal NSStackView
-      #   (2) optional content NSStackView when expanded = true
-      #
-      # HIG: "A disclosure triangle points inward from the leading edge
-      # when its content is hidden and down when its content is visible."
-      # (disclosure-controls / Disclosure triangles)
-      #
-      # NSButton.BezelStyle.disclosure = 5. NSButton buttonType for a
-      # stateful toggle is NSButtonTypePushOnPushOff = 1 which tracks
-      # pressed state; for a static render we use NSButtonTypeToggle = 6
-      # and set state = 1 (on = expanded, pointing down) or 0 (off =
-      # collapsed, pointing inward/right).
-      # -----------------------------------------------------------------
-      def visit(view : UI::DisclosureGroup)
-        # Outer VStack: header row + optional content
-        outer = alloc_init("NSStackView")
-        LibObjCBridge.objc_send_long(outer, sel("setOrientation:"), 1_i64) # vertical
-        LibObjCBridge.objc_send_1d(outer, sel("setSpacing:"), 0.0)
-        LibObjCBridge.objc_send_long(outer, sel("setAlignment:"), 5_i64) # leading
-
-        # --- Header row (horizontal NSStackView) ---
-        header_row = alloc_init("NSStackView")
-        LibObjCBridge.objc_send_long(header_row, sel("setOrientation:"), 0_i64) # horizontal
-        LibObjCBridge.objc_send_1d(header_row, sel("setSpacing:"), 4.0)
-        LibObjCBridge.objc_send_long(header_row, sel("setAlignment:"), 8_i64) # centerY=8
-
-        # Disclosure triangle button: NSButtonTypeToggle=6, bezelStyle=disclosure=5
-        disc_btn = alloc_init("NSButton")
-        LibObjCBridge.objc_send_long(disc_btn, sel("setButtonType:"), 6_i64) # toggle
-        LibObjCBridge.objc_send_long(disc_btn, sel("setBezelStyle:"), 5_i64) # disclosure
-        # Title must be empty string (disclosure buttons show only the triangle)
-        empty_str = LibObjCBridge.nsstring_from_cstr("".to_unsafe)
-        LibObjCBridge.objc_send_id(disc_btn, sel("setTitle:"), empty_str)
-        # State: 1 = on = expanded (pointing down), 0 = off = collapsed
-        LibObjCBridge.objc_send_long(disc_btn, sel("setState:"), view.expanded ? 1_i64 : 0_i64)
-        # Accessibility label on button
-        acc_text = view.accessibility_label || "#{view.title}, #{view.expanded ? "expanded" : "collapsed"}"
-        acc_str = LibObjCBridge.nsstring_from_cstr(acc_text.to_unsafe)
-        LibObjCBridge.objc_send_id(disc_btn, sel("setAccessibilityLabel:"), acc_str)
-        LibObjCBridge.objc_send_id(header_row, sel("addArrangedSubview:"), disc_btn)
-
-        # Header title label
-        title_field = alloc_init("NSTextField")
-        LibObjCBridge.objc_send_bool(title_field, sel("setBezeled:"), 0)
-        LibObjCBridge.objc_send_bool(title_field, sel("setDrawsBackground:"), 0)
-        LibObjCBridge.objc_send_bool(title_field, sel("setEditable:"), 0)
-        LibObjCBridge.objc_send_bool(title_field, sel("setSelectable:"), 0)
-        title_ns = LibObjCBridge.nsstring_from_cstr(view.title.to_unsafe)
-        LibObjCBridge.objc_send_id(title_field, sel("setStringValue:"), title_ns)
-        # Tier 2 platform default: 13pt = NSFont.systemFontSize.
-        title_font = LibObjCBridge.nsfont_system(13.0)
-        LibObjCBridge.objc_send_id(title_field, sel("setFont:"), title_font) unless title_font.null?
-        lbl_color = LibObjCBridge.nscolor_label_primary
-        LibObjCBridge.objc_send_id(title_field, sel("setTextColor:"), lbl_color) unless lbl_color.null?
-        LibObjCBridge.objc_send_id(header_row, sel("addArrangedSubview:"), title_field)
-
-        LibObjCBridge.objc_send_id(outer, sel("addArrangedSubview:"), header_row)
-
-        # --- Content block (shown only when expanded) ---
-        if view.expanded && !view.content.empty?
-          content_stack = alloc_init("NSStackView")
-          LibObjCBridge.objc_send_long(content_stack, sel("setOrientation:"), 1_i64) # vertical
-          LibObjCBridge.objc_send_1d(content_stack, sel("setSpacing:"), 4.0)
-          LibObjCBridge.objc_send_long(content_stack, sel("setAlignment:"), 5_i64) # leading
-          # Indent content 20pt to align with text after triangle
-          insets = LibObjCBridge::CGRect.new(x: 0.0, y: 20.0, width: 0.0, height: 0.0)
-          LibObjCBridge.objc_send_rect_void(content_stack, sel("setEdgeInsets:"), insets)
-
-          content_handle = ObjC.owned(content_stack, label: "NSStackView[disclosure-content]")
-          content_native = NativeView.new(content_handle)
-
-          push_stack(content_native, is_nsstack: true)
-          view.content.each do |child|
-            child.accept(self)
-          end
-          pop_stack
-
-          LibObjCBridge.objc_send_id(outer, sel("addArrangedSubview:"), content_stack)
-        end
-
-        apply_common_properties(outer, view)
-        emit(outer, "NSStackView[disclosure-group]")
       end
 
       # -----------------------------------------------------------------
@@ -3680,6 +4091,9 @@
         # the user can always type a custom value).
         LibObjCBridge.objc_send_bool(ptr, sel("setEditable:"), 1)
         LibObjCBridge.objc_send_bool(ptr, sel("setUsesDataSource:"), 0)
+        # Declare what the box holds, so AppKit's AutoFill heuristic stays
+        # off its focus (appkit/text_content.cr).
+        declare_text_content(ptr, view)
 
         # Populate the preset options list via an NSArray of NSStrings.
         unless view.options.empty?
@@ -4032,6 +4446,18 @@
       # of baking the offscreen-capture fill.
       property? renders_for_a_live_window : Bool = false
 
+      # Whether a vertical `UI::ScrollView` whose content is a `UI::VStack`
+      # mounts only the rows on screen (phase 3 of the view-layer plan,
+      # `VisibleRows`): rows scrolled into view are mounted then, and rows
+      # far out of view are taken out again. A renderer that must mount
+      # every row (an offscreen capture of the whole list) turns it off.
+      property? mounts_only_visible_rows : Bool = true
+
+      # The VStack a scroll view is mounting as its content, and the scroll
+      # view (set for the length of that one render).
+      record VisibleRowsRequest, stack : UI::VStack, scroll_pointer : Void*
+      @visible_rows_request : VisibleRowsRequest? = nil
+
       # Current appearance (light / dark) resolved from HIG_APPEARANCE — the
       # same env var the validation capture harness sets before launching the
       # host binary. Production apps should substitute their own runtime
@@ -4215,6 +4641,7 @@
       #   - hidden  -> setHidden:
       #   - opacity -> setAlphaValue:
       #   - background -> setWantsLayer: + layer.setBackgroundColor:
+      #   - clip_to_bounds -> setClipsToBounds:
       #   - accessibility_label -> setAccessibilityLabel:
       #   - minimum_width / minimum_height -> NSLayoutConstraint (width/height >= x)
       #   - maximum_width / maximum_height -> NSLayoutConstraint (width/height <= x)
@@ -4241,6 +4668,13 @@
             LibObjCBridge.objc_send_id(layer, sel("setBackgroundColor:"), cg_color)
           end
         end
+
+        # Clipping (NSView.clipsToBounds, macOS 14 and later; the deployment
+        # target is 26).
+        if view.clip_to_bounds
+          LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
+        end
+        apply_corner_shape(ptr, view)
 
         # Size constraints via Auto Layout.
         # When minimum_width == maximum_width: exact-width pin via equality constraint
@@ -4310,6 +4744,41 @@
         end
       end
 
+      # -----------------------------------------------------------------
+      # Patch primitives for `UI::MountedScreen` (phase 2 of the view-layer
+      # plan): mount one subtree on its own, and move native children of a
+      # stack (NSStackView) without rebuilding it.
+      # -----------------------------------------------------------------
+
+      # :nodoc:
+      # Renders *view* outside any container and returns its native view.
+      def render_subtree(view : UI::View) : NativeView
+        UI::MainThread.assert!("UI::AppKit::Renderer#render_subtree")
+        ensure_swiftkit_runtime!
+        render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+      end
+
+      # :nodoc:
+      # Puts *child* into the stack *container* at *index* (moving it when
+      # it is already there).
+      def insert_arranged_child(container : NativeView, child : NativeView, index : Int32) : Nil
+        if container.handle.label == ROW_LINE_LABEL
+          LibSwiftKitAppKitLeaves.apsk_row_line_insert_child(container.handle.ptr!, child.handle.ptr!, index)
+          return
+        end
+        LibObjCBridge.objc_send_id_long(container.handle.ptr!, sel("insertArrangedSubview:atIndex:"), child.handle.ptr!, index.to_i64)
+      end
+
+      # :nodoc:
+      # Takes *child* out of the stack *container* and out of the view tree.
+      def remove_arranged_child(container : NativeView, child : NativeView) : Nil
+        child_ptr = child.handle.ptr!
+        unless container.handle.label == ROW_LINE_LABEL
+          LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
+        end
+        LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
+      end
+
       # Push a container NativeView onto the nesting stack.
       private def push_stack(native : NativeView, is_nsstack : Bool) : Nil
         @stack.push(native)
@@ -4340,6 +4809,14 @@
       # to obtain the documentView NativeView pointer before wiring it with
       # setDocumentView:, avoiding the double-placement that occurs when both
       # addSubview: (via push_native) and setDocumentView: target the same view.
+      # Starts a render with an empty parent stack: a render that raised
+      # partway leaves its containers on it.
+      private def reset_traversal : Nil
+        @stack = [] of NativeView
+        @stack_is_nsstack = [] of Bool
+        @result = nil
+      end
+
       private def render_detached(view : UI::View) : NativeView?
         saved_stack = @stack.dup
         saved_is_nsstack = @stack_is_nsstack.dup
@@ -4348,11 +4825,12 @@
         @stack_is_nsstack = [] of Bool
         @result = nil
         view.accept(self)
-        detached = @result
-        @stack = saved_stack
-        @stack_is_nsstack = saved_is_nsstack
+        @result
+      ensure
+        # Also when the subtree raised, so the renderer can render again.
+        @stack = saved_stack || [] of NativeView
+        @stack_is_nsstack = saved_is_nsstack || [] of Bool
         @result = saved_result
-        detached
       end
 
       # Wrap a raw pointer in NativeHandle + NativeView and register it
@@ -4409,3 +4887,10 @@
     end
   end
 {% end %}
+require "./appkit/surfaces"
+# What every text input declares for AutoFill
+require "./appkit/text_content"
+# C6c row 11: floating label field
+require "./appkit/floating_label_field"
+# C6c row 62: expressive slider
+require "./appkit/expressive_slider"

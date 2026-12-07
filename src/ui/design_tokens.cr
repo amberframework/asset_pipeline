@@ -3,6 +3,9 @@
 
 require "./design_tokens/conversion"
 require "./design_tokens/material"
+require "./design_tokens/motion"
+require "./design_tokens/corner_shape"
+require "./design_tokens/theme_colors"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -622,14 +625,58 @@ module UI
       end
     end
 
+    # The motion scale: durations, holds and delays in milliseconds, the
+    # cubic Bézier curves, and the springs. The design guide's timing table
+    # (spec section 1.3) names which token each transition uses, and the
+    # experience contract reads `delay_busy_ms`, `hold_busy_min_ms` and
+    # `hold_success_ms` for its timers. Override it through
+    # `Brand#override_motion`; read it as `Time::Span` values through
+    # `UI::Motion`.
     record MotionScale,
+      # Focus out and other one-frame-plus changes.
       duration_instant_ms : Int32,
+      # Hover, press out, focus in, disabled and cross-fades.
       duration_fast_ms : Int32,
+      # Success, error, and success back to rest.
       duration_base_ms : Int32,
+      # The revert window of a value control after a failure.
       duration_slow_ms : Int32,
-      ease_standard : String,
-      ease_emphasized : String,
-      spring : String
+      # How long an action runs before the control shows busy.
+      delay_busy_ms : Int32,
+      # Once busy shows, it stays at least this long.
+      hold_busy_min_ms : Int32,
+      # How long the success look holds before the control rests.
+      hold_success_ms : Int32,
+      # Apple's system default curve (Core Animation `default`).
+      ease_standard : CubicBezier,
+      # Core Animation `easeOut`: entrances and hover in.
+      ease_out : CubicBezier,
+      # Core Animation `easeIn`: exits.
+      ease_in : CubicBezier,
+      # The long-tail curve for larger entrances.
+      ease_emphasized : CubicBezier,
+      # No bounce: success, error messages and reverts.
+      spring_smooth : Spring,
+      # A small bounce: a toggle knob, a step snap.
+      spring_snappy : Spring,
+      # Follows the hand: press scale and gesture-driven moves.
+      spring_interactive : Spring,
+      # The delay between siblings in a staggered entrance.
+      stagger_step_ms : Int32,
+      # With Reduce Motion on, every move, scale and spring becomes a
+      # cross-fade of this length (spec section 1.6).
+      duration_reduced_motion_ms : Int32,
+      # One turn of a loading spinner, such as the dot ring. A spinner keeps
+      # turning under Reduce Motion, because it carries meaning.
+      loop_spin_ms : Int32,
+      # One sweep of the skeleton placeholder shimmer.
+      loop_shimmer_ms : Int32,
+      # One ring of a pulsing status dot.
+      loop_pulse_ms : Int32,
+      # One pass of the flowing gradient in a thinking bar.
+      loop_flow_ms : Int32,
+      # The time a marquee strip takes to move 100 points (its speed).
+      marquee_pace_ms : Int32
 
     record Breakpoints,
       sm : Float64,
@@ -662,6 +709,15 @@ module UI
       # WCAG / Apple HIG.
       getter touch_target_minimum_px : Float64
 
+      # How rounded corners meet their edges, app-wide (survey rows 14 and
+      # 57). `Squircle` by default: the continuous corner Apple platforms
+      # draw. A view overrides it with `UI::View#corner_shape`.
+      getter corner_shape : CornerShape
+
+      # How far hover, pressed, disabled and text selection move a fill
+      # (BUILD_PLAN C1). The derived colors are `ThemeColors.for(self, scheme)`.
+      getter state_tint : StateTint
+
       def initialize(
         @colors_light : ColorPalette,
         @colors_dark : ColorPalette,
@@ -673,6 +729,8 @@ module UI
         @breakpoints : Breakpoints,
         @material : Material = Defaults.material,
         @touch_target_minimum_px : Float64 = 44.0,
+        @corner_shape : CornerShape = CornerShape::Squircle,
+        @state_tint : StateTint = StateTint.new,
       )
       end
 
@@ -690,6 +748,8 @@ module UI
         breakpoints : Breakpoints = @breakpoints,
         material : Material = @material,
         touch_target_minimum_px : Float64 = @touch_target_minimum_px,
+        corner_shape : CornerShape = @corner_shape,
+        state_tint : StateTint = @state_tint,
       ) : Tokens
         Tokens.new(
           colors_light: colors_light,
@@ -702,6 +762,8 @@ module UI
           breakpoints: breakpoints,
           material: material,
           touch_target_minimum_px: touch_target_minimum_px,
+          corner_shape: corner_shape,
+          state_tint: state_tint,
         )
       end
 
@@ -750,14 +812,28 @@ module UI
         when "motion"
           return nil unless parts.size == 2
           case parts[1]
-          when "duration_instant_ms" then @motion.duration_instant_ms
-          when "duration_fast_ms"    then @motion.duration_fast_ms
-          when "duration_base_ms"    then @motion.duration_base_ms
-          when "duration_slow_ms"    then @motion.duration_slow_ms
-          when "ease_standard"       then @motion.ease_standard
-          when "ease_emphasized"     then @motion.ease_emphasized
-          when "spring"              then @motion.spring
-          else                            nil
+          when "duration_instant_ms"        then @motion.duration_instant_ms
+          when "duration_fast_ms"           then @motion.duration_fast_ms
+          when "duration_base_ms"           then @motion.duration_base_ms
+          when "duration_slow_ms"           then @motion.duration_slow_ms
+          when "delay_busy_ms"              then @motion.delay_busy_ms
+          when "hold_busy_min_ms"           then @motion.hold_busy_min_ms
+          when "hold_success_ms"            then @motion.hold_success_ms
+          when "stagger_step_ms"            then @motion.stagger_step_ms
+          when "duration_reduced_motion_ms" then @motion.duration_reduced_motion_ms
+          when "loop_spin_ms"               then @motion.loop_spin_ms
+          when "loop_shimmer_ms"            then @motion.loop_shimmer_ms
+          when "loop_pulse_ms"              then @motion.loop_pulse_ms
+          when "loop_flow_ms"               then @motion.loop_flow_ms
+          when "marquee_pace_ms"            then @motion.marquee_pace_ms
+          when "ease_standard"              then @motion.ease_standard.to_css
+          when "ease_out"                   then @motion.ease_out.to_css
+          when "ease_in"                    then @motion.ease_in.to_css
+          when "ease_emphasized"            then @motion.ease_emphasized.to_css
+          when "spring_smooth"              then @motion.spring_smooth.css_linear
+          when "spring_snappy"              then @motion.spring_snappy.css_linear
+          when "spring_interactive"         then @motion.spring_interactive.css_linear
+          else                                   nil
           end
         when "breakpoints"
           return nil unless parts.size == 2
@@ -771,6 +847,8 @@ module UI
           end
         when "touch_target_minimum_px"
           @touch_target_minimum_px
+        when "corner_shape"
+          @corner_shape.css_keyword
         else
           nil
         end
@@ -870,6 +948,8 @@ module UI
           breakpoints: override_breakpoints(base.breakpoints),
           material: override_material(base.material),
           touch_target_minimum_px: override_touch_target_minimum_px(base.touch_target_minimum_px),
+          corner_shape: override_corner_shape(base.corner_shape),
+          state_tint: override_state_tint(base.state_tint),
         )
       end
 
@@ -915,6 +995,19 @@ module UI
 
       protected def override_touch_target_minimum_px(value : Float64) : Float64
         value
+      end
+
+      # Changes how rounded corners meet their edges across the app, for
+      # example `UI::CornerShape::Round` for a brand that wants quarter
+      # circles everywhere.
+      protected def override_corner_shape(shape : CornerShape) : CornerShape
+        shape
+      end
+
+      # Changes how far hover, pressed, disabled and selection move a fill,
+      # for example `tint.copy_with(pressed_fraction: 0.2)`.
+      protected def override_state_tint(tint : StateTint) : StateTint
+        tint
       end
     end
 
@@ -1054,12 +1147,12 @@ module UI
           family_sans: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
           family_display: "Newsreader, Georgia, ui-serif, serif",
           family_mono: "ui-monospace, SFMono-Regular, \"SF Mono\", Consolas, monospace",
-          caption: TypeStep.new(size: 0.78125, line_height: 1.4, weight: 450, tracking: 0.0),  # 12.5px
-          body: TypeStep.new(size: 1.0, line_height: 1.55, weight: 450, tracking: 0.0),         # 16px
-          body_emph: TypeStep.new(size: 1.0, line_height: 1.55, weight: 600, tracking: 0.0),    # 16px semibold
-          title: TypeStep.new(size: 1.375, line_height: 1.3, weight: 600, tracking: 0.0),       # 22px
-          headline: TypeStep.new(size: 2.125, line_height: 1.2, weight: 720, tracking: 0.0),    # 34px
-          display: TypeStep.new(size: 3.0, line_height: 1.05, weight: 720, tracking: -0.01),    # 48px
+          caption: TypeStep.new(size: 0.78125, line_height: 1.4, weight: 450, tracking: 0.0), # 12.5px
+          body: TypeStep.new(size: 1.0, line_height: 1.55, weight: 450, tracking: 0.0),       # 16px
+          body_emph: TypeStep.new(size: 1.0, line_height: 1.55, weight: 600, tracking: 0.0),  # 16px semibold
+          title: TypeStep.new(size: 1.375, line_height: 1.3, weight: 600, tracking: 0.0),     # 22px
+          headline: TypeStep.new(size: 2.125, line_height: 1.2, weight: 720, tracking: 0.0),  # 34px
+          display: TypeStep.new(size: 3.0, line_height: 1.05, weight: 720, tracking: -0.01),  # 48px
         )
       end
 
@@ -1068,17 +1161,17 @@ module UI
       def radius_scale : RadiusScale
         RadiusScale.new(
           none: 0.0,
-          xs: 0.25,            # 4pt — small bar / chip / micro chart corner
-          sm: 0.125,           # 2pt — small inline element
-          md: 0.375,           # 6pt — default control corner (button, field)
-          lg: 0.5,             # 8pt — thumbnail / plot background
-          xl: 0.75,            # 12pt — alert card
-          x2l: 1.0,            # 16pt — action sheet / large glass surface
-          card: 0.625,         # 10pt — inset-grouped card, popover, snackbar, tile
-          sheet: 0.875,        # 14pt — sheet / glass card (slightly tighter than x2l)
-          avatar: 1.875,       # 30pt — 60pt circular destination icon
-          avatar_lg: 3.75,     # 60pt — 120pt circular hero (pie chart, large avatar)
-          pill: 624.9375,      # 9999 / 16 — the canonical "pill" sentinel in rem.
+          xs: 0.25,        # 4pt — small bar / chip / micro chart corner
+          sm: 0.125,       # 2pt — small inline element
+          md: 0.375,       # 6pt — default control corner (button, field)
+          lg: 0.5,         # 8pt — thumbnail / plot background
+          xl: 0.75,        # 12pt — alert card
+          x2l: 1.0,        # 16pt — action sheet / large glass surface
+          card: 0.625,     # 10pt — inset-grouped card, popover, snackbar, tile
+          sheet: 0.875,    # 14pt — sheet / glass card (slightly tighter than x2l)
+          avatar: 1.875,   # 30pt — 60pt circular destination icon
+          avatar_lg: 3.75, # 60pt — 120pt circular hero (pie chart, large avatar)
+          pill: 624.9375,  # 9999 / 16 — the canonical "pill" sentinel in rem.
         )
       end
 
@@ -1115,15 +1208,37 @@ module UI
         )
       end
 
+      # The design guide's motion tokens (spec section 4). The curves are
+      # Apple's Core Animation curves; the springs use Apple's response and
+      # damping-fraction form (decision log, 2026-11-29T15:20:39Z).
       def motion_scale : MotionScale
         MotionScale.new(
           duration_instant_ms: 80,
           duration_fast_ms: 150,
           duration_base_ms: 240,
           duration_slow_ms: 420,
-          ease_standard: "cubic-bezier(0.2, 0, 0, 1)",
-          ease_emphasized: "cubic-bezier(0.16, 1, 0.3, 1)",
-          spring: "linear(0, 0.35 25%, 1.08 70%, 1)",
+          delay_busy_ms: 80,
+          hold_busy_min_ms: 300,
+          hold_success_ms: 1000,
+          ease_standard: CubicBezier.new(0.25, 0.1, 0.25, 1.0),
+          ease_out: CubicBezier.new(0.0, 0.0, 0.58, 1.0),
+          ease_in: CubicBezier.new(0.42, 0.0, 1.0, 1.0),
+          ease_emphasized: CubicBezier.new(0.16, 1.0, 0.3, 1.0),
+          # SwiftUI `.smooth`, `Spring(duration: 0.5, bounce: 0)`.
+          spring_smooth: Spring.new(response_seconds: 0.5, damping_fraction: 1.0),
+          # Ours: duration 0.3, bounce 0.15 (Apple does not publish `.snappy`'s).
+          spring_snappy: Spring.new(response_seconds: 0.3, damping_fraction: 0.85),
+          # SwiftUI `interactiveSpring` defaults.
+          spring_interactive: Spring.new(response_seconds: 0.15, damping_fraction: 0.86),
+          stagger_step_ms: 30,
+          duration_reduced_motion_ms: 100,
+          # Busy-indicator loops (BUILD_PLAN C4), from the survey videos.
+          loop_spin_ms: 1000,
+          loop_shimmer_ms: 1200,
+          loop_pulse_ms: 1800,
+          loop_flow_ms: 2000,
+          # 40 points a second.
+          marquee_pace_ms: 2500,
         )
       end
 
@@ -1139,6 +1254,10 @@ module UI
 
       # Phase 5 — glass material defaults.
       #
+      # `luminance` is the backdrop lift the web adds with `brightness()`
+      # (1 + luminance; survey row 61): thinner glass lifts more, so it
+      # still reads as a surface over a dark backdrop.
+      #
       # Per-step values calibrated to preserve every renderer's existing
       # visual behavior at `intensity == 1.0`. Brands override these via
       # `Brand#override_material(material)` returning a new `Material` (use
@@ -1146,11 +1265,11 @@ module UI
       # brand cares about).
       def material : Material
         Material.new(
-          ultra_thin: MaterialStep.new(blur_radius: 10.0, opacity: 0.20, saturation: 1.05, luminance: 0.0),
-          thin: MaterialStep.new(blur_radius: 20.0, opacity: 0.40, saturation: 1.10, luminance: 0.0),
-          regular: MaterialStep.new(blur_radius: 30.0, opacity: 0.60, saturation: 1.15, luminance: 0.0),
-          thick: MaterialStep.new(blur_radius: 40.0, opacity: 0.73, saturation: 1.20, luminance: 0.0),
-          chrome: MaterialStep.new(blur_radius: 50.0, opacity: 0.87, saturation: 1.25, luminance: 0.0),
+          ultra_thin: MaterialStep.new(blur_radius: 10.0, opacity: 0.20, saturation: 1.05, luminance: 0.10),
+          thin: MaterialStep.new(blur_radius: 20.0, opacity: 0.40, saturation: 1.10, luminance: 0.08),
+          regular: MaterialStep.new(blur_radius: 30.0, opacity: 0.60, saturation: 1.15, luminance: 0.06),
+          thick: MaterialStep.new(blur_radius: 40.0, opacity: 0.73, saturation: 1.20, luminance: 0.04),
+          chrome: MaterialStep.new(blur_radius: 50.0, opacity: 0.87, saturation: 1.25, luminance: 0.02),
           intensity: 1.0,
         )
       end
@@ -1203,6 +1322,7 @@ module UI
       def self.reset_provider : Nil
         Device.reset_provider
       end
+
       # The content rectangle (frame minus safe-area insets). Use this
       # when laying out a sticky header / bottom action bar that must
       # respect the Dynamic Island + home indicator.
@@ -1277,7 +1397,7 @@ module UI
       # The provider is a `Proc(DeviceMetrics)` so each call gets a
       # fresh snapshot — important on macOS where the user can resize
       # the window between renders.
-      @@provider : Proc(DeviceMetrics) = ->{
+      @@provider : Proc(DeviceMetrics) = -> {
         # Spec-time / web-SSR fallback: iPhone-portrait-ish bounds with
         # ZERO safe-area insets. This is the path the web renderer hits
         # before per-renderer provider installation (and the path
@@ -1315,7 +1435,7 @@ module UI
       # Reset to the spec-time fallback. Used by specs that need to
       # restore deterministic metrics after a renderer install.
       def reset_provider : Nil
-        @@provider = ->{
+        @@provider = -> {
           DeviceMetrics.new(
             screen_width_pt: 390.0,
             screen_height_pt: 844.0,

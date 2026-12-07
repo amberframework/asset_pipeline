@@ -36,6 +36,14 @@ module CDPProbes
 
   class DevTools
     @id = 0
+    # CDP events (messages with a "method" and no "id") that arrived while a
+    # call waited for its reply. `call` used to drop them; the web latency
+    # lane reads Tracing events, so they are kept for `wait_for_event`.
+    @events = [] of JSON::Any
+
+    # The most events kept; the oldest go first, so a long audit that never
+    # reads events stays bounded.
+    EVENT_LIMIT = 20_000
 
     def initialize(websocket_url : String)
       @messages = Channel(JSON::Any).new(256)
@@ -68,6 +76,39 @@ module CDPProbes
             raise "#{method} failed: #{error.to_json}"
           end
           return message
+        end
+        keep_event(message) if message["method"]?
+      end
+    end
+
+    private def keep_event(message : JSON::Any) : Nil
+      @events << message
+      @events.shift if @events.size > EVENT_LIMIT
+    end
+
+    # Returns and forgets every kept event named *method*.
+    def take_events(method : String) : Array(JSON::Any)
+      taken, @events = @events.partition { |event| event["method"]?.try(&.as_s?) == method }
+      taken
+    end
+
+    # Reads incoming messages until an event named *method* arrives, keeping
+    # every other event, and returns it. Raises after *timeout*.
+    def wait_for_event(method : String, timeout : Time::Span = 30.seconds) : JSON::Any
+      if index = @events.index { |event| event["method"]?.try(&.as_s?) == method }
+        return @events.delete_at(index)
+      end
+      deadline = Time.instant + timeout
+      loop do
+        remaining = deadline - Time.instant
+        raise "timed out after #{timeout} waiting for #{method}" if remaining <= Time::Span.zero
+        select
+        when message = @messages.receive
+          next unless message["method"]?
+          return message if message["method"]?.try(&.as_s?) == method
+          keep_event(message)
+        when timeout(remaining)
+          raise "timed out after #{timeout} waiting for #{method}"
         end
       end
     end

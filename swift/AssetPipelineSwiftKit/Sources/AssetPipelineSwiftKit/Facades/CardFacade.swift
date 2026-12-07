@@ -36,7 +36,7 @@ public class CardFacade: NSObject {
                 body
                     .background(Color.clear)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
+                        RoundedRectangle(cornerRadius: 10, style: APSKCornerShape.style)
                             .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
                     )
             )
@@ -44,7 +44,7 @@ public class CardFacade: NSObject {
             body = AnyView(
                 body
                     .background(materialFor(overrides.material))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: APSKCornerShape.style))
             )
         }
 

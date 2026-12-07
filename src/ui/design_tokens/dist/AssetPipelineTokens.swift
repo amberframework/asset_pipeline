@@ -133,9 +133,31 @@ public enum AssetPipelineTokens {
         public static let durationFast: Double = 0.150
         public static let durationBase: Double = 0.240
         public static let durationSlow: Double = 0.420
-        // ease_standard CSS: cubic-bezier(0.2, 0, 0, 1)
-        public static let easeStandard = UnitCurve.easeInOut
-        public static let easeEmphasized = UnitCurve.bezier(controlPoint1: CGPoint(x: 0.16, y: 1), controlPoint2: CGPoint(x: 0.3, y: 1))
+        public static let delayBusy: Double = 0.080
+        public static let holdBusyMin: Double = 0.300
+        public static let holdSuccess: Double = 1.000
+        public static let staggerStep: Double = 0.030
+        public static let durationReducedMotion: Double = 0.100
+        public static let loopSpin: Double = 1.000
+        public static let loopShimmer: Double = 1.200
+        public static let loopPulse: Double = 1.800
+        public static let loopFlow: Double = 2.000
+        public static let marqueePace: Double = 2.500
+        // easeStandard CSS: cubic-bezier(0.25, 0.1, 0.25, 1)
+        @available(macOS 14.0, iOS 17.0, *)
+        public static var easeStandard: UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0.25, y: 0.1), endControlPoint: UnitPoint(x: 0.25, y: 1)) }
+        // easeOut CSS: cubic-bezier(0, 0, 0.58, 1)
+        @available(macOS 14.0, iOS 17.0, *)
+        public static var easeOut: UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0, y: 0), endControlPoint: UnitPoint(x: 0.58, y: 1)) }
+        // easeIn CSS: cubic-bezier(0.42, 0, 1, 1)
+        @available(macOS 14.0, iOS 17.0, *)
+        public static var easeIn: UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0.42, y: 0), endControlPoint: UnitPoint(x: 1, y: 1)) }
+        // easeEmphasized CSS: cubic-bezier(0.16, 1, 0.3, 1)
+        @available(macOS 14.0, iOS 17.0, *)
+        public static var easeEmphasized: UnitCurve { .bezier(startControlPoint: UnitPoint(x: 0.16, y: 1), endControlPoint: UnitPoint(x: 0.3, y: 1)) }
+        public static let springSmooth = Animation.spring(response: 0.5, dampingFraction: 1)
+        public static let springSnappy = Animation.spring(response: 0.3, dampingFraction: 0.85)
+        public static let springInteractive = Animation.spring(response: 0.15, dampingFraction: 0.86)
     }
 
     public static let touchTargetMinimumPoints: CGFloat = 44

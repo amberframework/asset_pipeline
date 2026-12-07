@@ -262,6 +262,8 @@
                                   action_token : UInt64, out_state : Void**) : Void*
     fun apsk_make_toggle_reactive(label : UInt8*, is_on : Int32, overrides : Void*,
                                   action_token : UInt64, out_state : Void**) : Void*
+    fun apsk_make_icon_button_reactive(icon : UInt8*, overrides : Void*,
+                                       action_token : UInt64, out_state : Void**) : Void*
     fun apsk_make_slider_reactive(value : Float64, minimum : Float64, maximum : Float64,
                                   overrides : Void*, action_token : UInt64,
                                   out_state : Void**) : Void*
@@ -296,6 +298,8 @@
     # set_text). Crystal-side `UI::Button#disabled=` setter calls this
     # when the SwiftKit state handle has been captured.
     fun apsk_button_set_disabled(state : Void*, disabled : Int32)
+    # Phase 2 of the view-layer plan: the title of a patched button.
+    fun apsk_button_set_label(state : Void*, label : UInt8*)
     fun apsk_toggle_set_value(state : Void*, is_on : Int32)
     fun apsk_slider_set_value(state : Void*, value : Float64)
     # Phase 3 Remediation 10 — Sheet presentation mutator.
@@ -305,5 +309,115 @@
     # state object inside the matching `apsk_make_*_reactive` call. Safe
     # to call with NULL.
     fun apsk_state_release(state : Void*)
+
+    # Phase 1 of the view-layer plan: the action contract
+    # (Facades/ActionPhase.swift). `state` is the handle of a Button,
+    # IconButton or Toggle. `enable` turns pending/busy/success/error on for
+    # that control and returns 0 when the state carries no action phase;
+    # `finish` applies an outcome (`kind` is `UI::ActionOutcome#native_kind`,
+    # `message` may be NULL); `phase` reads the current phase (main thread).
+    # `retain` keeps a state alive while its action runs; balance it with
+    # `apsk_state_release`.
+    fun apsk_action_enable(state : Void*) : Int32
+    fun apsk_action_finish(state : Void*, kind : Int32, message : UInt8*)
+    # Shows *fraction* (0 to 1) of a long action as a progress bar under the
+    # control while it is busy.
+    # Puts a control rendered while its action runs straight into busy.
+    fun apsk_action_resume(state : Void*)
+    fun apsk_action_progress(state : Void*, fraction : Float64)
+    fun apsk_action_phase(state : Void*) : Int32
+    fun apsk_state_retain(state : Void*)
   end
+
+# Wave C6a: the accordion (and standalone disclosure group), the toast,
+# the share button and the popover trigger, Swift-owned on both
+# platforms (AppKitLeaves/ and UIKitLeaves/ export the same symbols).
+# Each `make` returns a +1 retained view. `titles` and `contents` hold
+# `count` entries; a NULL content is an empty section; an open index of
+# -1 closes every section. The `*_click_header`, `*_present`, `*_leave`
+# and `*_show_*` entry points act as the person would, for specs and
+# validation captures. Each returns 1 when it acted, 0 when the view is not
+# of that kind, and -1 when the call changed nothing (`APSKDriveStatus`).
+lib LibSwiftKitOverlays
+  fun apsk_make_accordion(titles : UInt8**, contents : Void**, count : Int32, open_index : Int32,
+                          open_change_token : UInt64, toggle_token : UInt64) : Void*
+  fun apsk_accordion_click_header(view : Void*, index : Int32) : Int32
+  fun apsk_accordion_open_index(view : Void*) : Int32
+  fun apsk_make_toast(message : UInt8*, action_label : UInt8*, close_label : UInt8*, dismiss_after : Float64,
+                      pauses_on_hover : Int32, is_presented : Int32, close_token : UInt64,
+                      action_token : UInt64, dismiss_token : UInt64) : Void*
+  fun apsk_toast_present(view : Void*) : Int32
+  fun apsk_toast_leave(view : Void*, reason : Int32) : Int32
+  fun apsk_make_share_button(label : UInt8*, shared_label : UInt8*, url : UInt8*, title : UInt8*, text : UInt8*) : Void*
+  fun apsk_share_button_show_shared(view : Void*)
+  fun apsk_make_popover_trigger(label : UInt8*, content : Void*, arrow_edge : Int32, width : Float64,
+                                height : Float64, dismiss_token : UInt64) : Void*
+end
+
+{% if flag?(:macos) %}
+  # Phase 3 of the view-layer plan: plain AppKit leaf controls
+  # (swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/).
+  # Each `make` returns a +1 retained view (an AppKit control, or the
+  # SwiftUI facade when the AppKit control cannot draw an override the
+  # view sets) and writes a +1 retained state through `out_state`; the
+  # state answers the same `apsk_*_set_*` mutators as the SwiftUI one.
+  @[Link(framework: "AppKit")]
+  lib LibSwiftKitAppKitLeaves
+    fun apsk_make_appkit_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
+    fun apsk_make_appkit_button(label : UInt8*, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    fun apsk_make_appkit_toggle(label : UInt8*, is_on : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # `UI::Checkbox`: the toggle view of the checkbox style (AppKitLeaves/AppKitCheckboxEntry.swift).
+    fun apsk_make_appkit_checkbox(label : UInt8*, is_checked : Int32, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # `UI::Slider`: an `NSSlider` (AppKitLeaves/AppKitSlider.swift); its state answers `apsk_slider_set_value`.
+    fun apsk_make_appkit_slider(value : Float64, minimum : Float64, maximum : Float64, overrides : Void*, action_token : UInt64, out_state : Void**) : Void*
+    # The connected (style 1) and gliding (style 2) segmented controls
+    # (AppKitLeaves/AppKitSegmentedControl.swift). *segments* is a C array
+    # of UTF-8 strings; the change fires *action_token* with the new index.
+    fun apsk_make_appkit_segmented_control(segments : UInt8**, count : Int32, selected : Int32, style : Int32, action_token : UInt64, accessibility_label : UInt8*) : Void*
+    # The split button (AppKitLeaves/AppKitSplitButton.swift): one token per
+    # menu item (0 for none) and one for the primary half.
+    # *item_symbols* holds each item's SF Symbol name (NULL or "" for none);
+    # *item_destructive* is 1 for each destructive item. Either may be NULL.
+    fun apsk_make_appkit_split_button(label : UInt8*, item_labels : UInt8**, item_count : Int32, item_tokens : UInt64*,
+                                      item_symbols : UInt8**, item_destructive : Int32*,
+                                      primary_token : UInt64, accessibility_label : UInt8*) : Void*
+    # The text field (AppKitLeaves/AppKitTextField.swift): a plain
+    # NSTextField, or NSSecureTextField when *is_secure* is 1. Each edit fires
+    # *action_token* (0 for none) with the new text; *content_kind* is a
+    # `UI::TextContentType` value.
+    fun apsk_make_appkit_text_field(placeholder : UInt8*, text : UInt8*, is_secure : Int32, is_disabled : Int32,
+                                    action_token : UInt64, accessibility_label : UInt8*, content_kind : Int32) : Void*
+    # 1 when *view* is an AppKit leaf control, 0 for a SwiftUI hosting view.
+    fun apsk_view_is_appkit_leaf(view : Void*) : Int32
+    # A list row laid out by frame (AppKitRowLine.swift): a +1 row line;
+    # whether a view is one; a child put at an index of it; a label inside
+    # it (a drawn label, or what `apsk_make_appkit_label` builds).
+    fun apsk_make_row_line(spacing : Float64, vertical_alignment : Int32, top : Float64, leading : Float64, bottom : Float64, trailing : Float64) : Void*
+    fun apsk_view_is_row_line(view : Void*) : Int32
+    fun apsk_row_line_insert_child(row : Void*, child : Void*, index : LibC::Long) : Void
+    fun apsk_make_row_line_label(text : UInt8*, overrides : Void*, out_state : Void**) : Void*
+
+    # One copy of a marquee's *items* (separated by U+001F) as one view,
+    # *gap* points between items, drawn over its whole bounds. A *copy_index*
+    # past 0 is a repeat assistive technology skips. Returns a +1 NSView.
+    fun apsk_make_appkit_marquee_copy(items : UInt8*, gap : Float64, copy_index : Int32) : Void*
+  end
+
+  # Wave C6a, macOS only: the toast X hover look, and the popover frames
+  # (popover window then the visible frame of its screen, x/y/width/height
+  # each; returns 1 when shown).
+  lib LibSwiftKitOverlaysAppKit
+    fun apsk_toast_show_close_hover(view : Void*)
+    fun apsk_popover_trigger_show(view : Void*)
+    fun apsk_popover_trigger_frames(view : Void*, out_frames : Float64*) : Int32
+    fun apsk_popover_trigger_close(view : Void*)
+  end
+{% end %}
+
+{% if flag?(:ios) %}
+  lib LibSwiftKitOverlaysUIKit
+    # Adds a UIToolTipInteraction with *text* to *view*.
+    fun apsk_uikit_add_tooltip(view : Void*, text : UInt8*)
+  end
+{% end %}
 {% end %}

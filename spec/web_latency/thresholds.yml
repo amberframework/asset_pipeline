@@ -1,0 +1,296 @@
+# Gates of the web latency lane (make test-latency-web). Sources: the design
+# guide's timing table (spec 1.3), its gates (spec 3.2) and BUILD_PLAN 2.5.
+# Each gate names a metric in the probe's JSON (dots reach into objects) and
+# one bound: max, min or equals. "all_true" means every entry must be true.
+gates:
+  # Hover, press and focus: CSS draws them, so the look changes in the next
+  # frame (spec 1.3 counts "the next frame" as 16 ms). In the first frame
+  # after each hover in, press in and focus in, the plain button's computed
+  # look (background, transform, outline, or a transition on one of them)
+  # must differ from its rest look: every one, no exceptions.
+  - metric: input_changed_in_next_frame_percent
+    min: 100
+  # No input may wait past that frame: a frame carrying the change that
+  # begins more than one and a half frames after the input counts as a
+  # skipped frame.
+  - metric: input_frames_skipped
+    max: 0
+  # The same sampling on a copy of the page without its hover, press and
+  # focus rules: no input may read as changed, so the gate above can fail.
+  - metric: input_changed_on_unstyled_page
+    max: 0
+  - metric: input_samples_on_unstyled_page
+    min: 13
+  # 30 hovers, 30 presses and 10 focus moves are compared.
+  - metric: input_first_paint_samples
+    min: 70
+  # Busy shows by 120 ms after the tap (timer at delay-busy, 80 ms).
+  - metric: busy_first_paint_max_ms
+    max: 120
+  # Success or error on screen within 50 ms of the work ending (or of the
+  # busy hold ending, when busy showed).
+  - metric: result_first_paint_max_ms
+    max: 50
+  # Once busy shows it stays at least hold-busy-min.
+  - metric: busy_min_hold_ms
+    min: 300
+  - metric: busy_hold_samples
+    min: 4
+  # Timers and transitions run their token's length within one frame.
+  - metric: motion_duration_error_ms.delay_busy
+    max: 16.7
+  - metric: motion_duration_error_ms.hold_success
+    max: 16.7
+  # The catalog's duration-fast transition, median of seven: within one
+  # frame of the token, in frames of the measured interval (transition
+  # events land on frame boundaries, so one frame of error is built in;
+  # 0.05 covers the browser's timestamp clamping).
+  - metric: transition_duration_error_frames
+    max: 1.05
+  # No long frames while controls move; main-thread work per refresh
+  # interval stays at most 4 ms at p95 (the effect gate). No stretch of
+  # main-thread work (tasks less than 1 ms apart) runs longer than one
+  # refresh interval of the display under test, measured from
+  # requestAnimationFrame (refresh_interval_ms). That rule replaces the old
+# fixed 16 ms limit on the busiest bin: main_thread.max_ms is recorded in
+# result.json, not gated, since a bin one interval long can hold up to a
+# whole interval of work and still make its refresh.
+  - metric: long_animation_frames
+    max: 0
+  - metric: main_thread.frames_over_refresh
+    max: 0
+  - metric: main_thread.p95_ms
+    max: 4
+  # Interaction to Next Paint for the catalog page (spec S20, "good").
+  - metric: inp_ms
+    max: 200
+  # A tap while pending or busy is dropped.
+  - metric: controls_with_undropped_taps
+    max: 0
+  # Every lifecycle state and the effect registry behave as specified.
+  - metric: states
+    all_true: true
+  - metric: effect_registry
+    all_true: true
+  # The debug checker reports a breach it is shown.
+  - metric: debug_checker_reports_breach
+    equals: true
+  # Reduce Motion: the deadlines hold, and the lifecycle still runs.
+  - metric: reduced_motion_busy_first_paint_ms
+    max: 120
+
+  # Effect pages (BUILD_PLAN 2.5, from C4 on): each page under
+  # docs/web-design-system/catalog/effects/ is traced for 3 s while its
+  # effects run. Main-thread work per refresh interval stays at 4 ms or less
+  # at p95, and no stretch of main-thread work runs longer than one measured
+  # refresh interval (the rule above; each page's main_thread.max_ms is
+  # recorded, not gated); no long animation frame; every loop runs its
+  # motion token's length within one frame; under Reduce Motion every loop
+  # but the spinner stops; and each page's own checks hold.
+  - metric: effects.05-scrolling-marquee.main_thread.p95_ms
+    max: 4
+  - metric: effects.05-scrolling-marquee.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.05-scrolling-marquee.long_animation_frames
+    max: 0
+  - metric: effects.05-scrolling-marquee.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.05-scrolling-marquee.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.05-scrolling-marquee.checks
+    all_true: true
+  - metric: effects.18-skeleton-shimmer.main_thread.p95_ms
+    max: 4
+  - metric: effects.18-skeleton-shimmer.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.18-skeleton-shimmer.long_animation_frames
+    max: 0
+  - metric: effects.18-skeleton-shimmer.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.18-skeleton-shimmer.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.18-skeleton-shimmer.checks
+    all_true: true
+  - metric: effects.30-pulsating-dot.main_thread.p95_ms
+    max: 4
+  - metric: effects.30-pulsating-dot.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.30-pulsating-dot.long_animation_frames
+    max: 0
+  - metric: effects.30-pulsating-dot.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.30-pulsating-dot.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.30-pulsating-dot.checks
+    all_true: true
+  - metric: effects.49-stagger-and-dot-ring.main_thread.p95_ms
+    max: 4
+  - metric: effects.49-stagger-and-dot-ring.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.49-stagger-and-dot-ring.long_animation_frames
+    max: 0
+  - metric: effects.49-stagger-and-dot-ring.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.49-stagger-and-dot-ring.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.49-stagger-and-dot-ring.checks
+    all_true: true
+  - metric: effects.66-thinking-bar.main_thread.p95_ms
+    max: 4
+  - metric: effects.66-thinking-bar.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.66-thinking-bar.long_animation_frames
+    max: 0
+  - metric: effects.66-thinking-bar.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.66-thinking-bar.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.66-thinking-bar.checks
+    all_true: true
+  # Control-shape pages (BUILD_PLAN C6b): presses, holds and selections
+  # driven by real input. The press shows in the first frame; every
+  # transition runs its motion token within one frame (press-in on
+  # spring-interactive, release on spring-snappy, color on duration-fast);
+  # main-thread work per refresh interval stays at 4 ms or less at p95, no
+  # stretch of work runs longer than one measured refresh interval, and no
+  # long animation frame; under Reduce Motion nothing moves
+  # longer than the 100 ms fade; and each page's end states hold.
+  - metric: effects.16-split-button.main_thread.p95_ms
+    max: 4
+  - metric: effects.16-split-button.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.16-split-button.long_animation_frames
+    max: 0
+  - metric: effects.16-split-button.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.16-split-button.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.16-split-button.checks
+    all_true: true
+  - metric: effects.17-connected-buttons.main_thread.p95_ms
+    max: 4
+  - metric: effects.17-connected-buttons.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.17-connected-buttons.long_animation_frames
+    max: 0
+  - metric: effects.17-connected-buttons.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.17-connected-buttons.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.17-connected-buttons.checks
+    all_true: true
+  - metric: effects.36-lit-button.main_thread.p95_ms
+    max: 4
+  - metric: effects.36-lit-button.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.36-lit-button.long_animation_frames
+    max: 0
+  - metric: effects.36-lit-button.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.36-lit-button.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.36-lit-button.checks
+    all_true: true
+  - metric: effects.47-expressive-switch.main_thread.p95_ms
+    max: 4
+  - metric: effects.47-expressive-switch.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.47-expressive-switch.long_animation_frames
+    max: 0
+  - metric: effects.47-expressive-switch.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.47-expressive-switch.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.47-expressive-switch.checks
+    all_true: true
+  - metric: effects.55-gliding-indicator.main_thread.p95_ms
+    max: 4
+  - metric: effects.55-gliding-indicator.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.55-gliding-indicator.long_animation_frames
+    max: 0
+  - metric: effects.55-gliding-indicator.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.55-gliding-indicator.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.55-gliding-indicator.checks
+    all_true: true
+  - metric: effects.56-press-squeeze.main_thread.p95_ms
+    max: 4
+  - metric: effects.56-press-squeeze.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.56-press-squeeze.long_animation_frames
+    max: 0
+  - metric: effects.56-press-squeeze.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.56-press-squeeze.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.56-press-squeeze.checks
+    all_true: true
+  # The shimmer page's busy-trigger loop: busy holds at least hold-busy-min.
+  - metric: effects.18-skeleton-shimmer.busy_loop_hold_ms
+    min: 300
+  # C6c row 79: transformations (catalog item, approved with gate). The demo
+  # buttons close to the busy pill and pop into the check or take the error
+  # color: the button's box keeps its width while the clip-path closes; the
+  # shape runs spring-snappy and the label duration-fast out and
+  # duration-base back, each within one frame; main-thread work per refresh
+  # interval stays at 4 ms or less at p95 with no stretch over one refresh
+  # interval and no long animation frame; under Reduce Motion nothing runs
+  # longer than the 100 ms fade and success shows no pop.
+  - metric: effects.79-transformations.main_thread.p95_ms
+    max: 4
+  - metric: effects.79-transformations.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.79-transformations.long_animation_frames
+    max: 0
+  - metric: effects.79-transformations.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.79-transformations.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.79-transformations.checks
+    all_true: true
+  # Busy first paint at most 120 ms after pointer-up; success or error first
+  # paint at most 50 ms after the action response arrives (BUILD_PLAN 2.5).
+  # The min of 0 fails an unmeasured page (-1).
+  - metric: effects.79-transformations.busy_first_paint_ms
+    max: 120
+  - metric: effects.79-transformations.busy_first_paint_ms
+    min: 0
+  - metric: effects.79-transformations.result_first_paint_ms
+    max: 50
+  - metric: effects.79-transformations.result_first_paint_ms
+    min: 0
+  # C6c row 11: floating label field
+  - metric: effects.11-floating-label-field.main_thread.p95_ms
+    max: 4
+  - metric: effects.11-floating-label-field.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.11-floating-label-field.long_animation_frames
+    max: 0
+  - metric: effects.11-floating-label-field.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.11-floating-label-field.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.11-floating-label-field.checks
+    all_true: true
+  # C6c row 62: expressive slider. Press, drag and release with real input:
+  # the press narrow shows in the first frame, the handle stays under the
+  # pointer at every drag step, each transition runs its token within one
+  # frame (press on spring-interactive, release on duration-fast, the revert
+  # on duration-slow), the failing slider springs back to its old place in
+  # the error color with the message underneath; main-thread p95 at most
+  # 4 ms, no frame over the refresh interval, no long animation frame; under
+  # Reduce Motion nothing moves longer than the 100 ms fade.
+  - metric: effects.62-expressive-slider.main_thread.p95_ms
+    max: 4
+  - metric: effects.62-expressive-slider.main_thread.frames_over_refresh
+    max: 0
+  - metric: effects.62-expressive-slider.long_animation_frames
+    max: 0
+  - metric: effects.62-expressive-slider.motion_duration_error_ms
+    max: 16.7
+  - metric: effects.62-expressive-slider.reduced_motion_loops_stopped
+    equals: true
+  - metric: effects.62-expressive-slider.checks
+    all_true: true

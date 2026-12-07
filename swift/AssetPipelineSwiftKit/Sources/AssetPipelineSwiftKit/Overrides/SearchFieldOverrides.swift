@@ -8,8 +8,12 @@
 import Foundation
 
 @objc(APSKSearchFieldOverrides)
-public class SearchFieldOverrides: ViewOverrides {
+public class SearchFieldOverrides: TextInputOverrides {
     @objc public var showsCancelButton: NSNumber? = nil
+
+    /// NSNumber bool: the value is invalid, so the caret takes
+    /// `APSKThemeColors.caretError`. nil = valid.
+    @objc public var invalid: NSNumber? = nil
 
     @objc public override init() { super.init() }
 }

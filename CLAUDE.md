@@ -1,6 +1,6 @@
 # Asset Pipeline
 
-A front-end library written in pure Crystal that provides type-safe HTML generation, utility-first CSS, JavaScript/Stimulus management, and reactive server-side components. Ships as a single shard with zero runtime dependencies.
+A front-end library written in pure Crystal that provides type-safe HTML generation, utility-first CSS, JavaScript/Stimulus management, and reactive server-side components. Ships as a single shard whose only dependencies are Mica (Brotli and DEFLATE, written in Crystal) and Beryl (SHA-256, written in Crystal), pinned in the committed shard.lock.
 
 ## Architecture
 
@@ -291,7 +291,7 @@ Without the flag, the build will silently use the Web renderer even on macOS.
 
 **ObjC bridge compilation (required for macOS/iOS):**
 
-The AppKit and UIKit renderers use typed C wrappers for ARM64-safe `objc_msgSend` calls. The bridge is split by feature (`objc_bridge.m` for the core views, `objc_bridge_web_view.m`, `_map_view`, `_video_player`, `_notifications`, `_app_shell`). Build all of it for one platform into a static archive:
+The AppKit and UIKit renderers use typed C wrappers for ARM64-safe `objc_msgSend` calls. The bridge is split by feature (`objc_bridge.m` for the core views, `objc_bridge_web_view.m`, `_map_view`, `_video_player`, `_notifications`, `_app_shell`, `_collections`). Build all of it for one platform into a static archive:
 ```bash
 /usr/bin/ruby lib/asset_pipeline/scripts/build_native_bridge.rb \
   --platform macos --minimum-os 26.0 --output build/native/macos --swiftkit

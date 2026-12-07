@@ -1,12 +1,15 @@
 /lib/
 /bin/
 /.shards/
+
+# What Minecart (shards-alpha) writes on install: the assistant docs it copies
+# from dependencies and its audit log. The skills this repository ships stay tracked.
+.claude/.ai-docs-info.yml
+.claude/skills/*--docs/
+.minecart/
 *.dwarf
 .editorconfig
 
-# Libraries don't need dependency lock
-# Dependencies will be locked in applications that use them
-/shard.lock
 .claude/settings.local.json
 
 # macOS metadata

@@ -6,9 +6,11 @@
 import SwiftUI
 import Foundation
 
-final class BoolStorage: ObservableObject {
+final class BoolStorage: ObservableObject, APSKActionPhaseCarrier {
     @Published var value: Bool
     let token: UInt64
+    /// The action contract for a toggle with an `action:` (ActionPhase.swift).
+    let actionPhase = APSKActionPhaseState()
     /// When true, `setProgrammatically(_:)` is updating `value` from a
     /// Crystal-side `apsk_toggle_set_value` call. The facade's `.onChange`
     /// callback uses this flag to suppress an outbound CallbackBridge.fire
@@ -23,6 +25,9 @@ final class BoolStorage: ObservableObject {
     /// while flagging the change so the facade's `.onChange` observer
     /// skips its callback fire.
     func setProgrammatically(_ newValue: Bool) {
+        // An equal value changes nothing, so `.onChange` would not run to
+        // clear the flag, and the person's next flip would be swallowed.
+        guard value != newValue else { return }
         suppressNextFire = true
         value = newValue
     }
@@ -48,6 +53,8 @@ final class DoubleStorage: ObservableObject {
         self.token = token
     }
     func setProgrammatically(_ newValue: Double) {
+        // As for BoolStorage: an equal value would leave the flag set.
+        guard value != newValue else { return }
         suppressNextFire = true
         value = newValue
     }

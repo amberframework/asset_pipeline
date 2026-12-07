@@ -30,6 +30,24 @@ import UIKit
 
 @objc(APSKToggleFacade)
 public class ToggleFacade: NSObject {
+    /// The SwiftUI toggle style the facade draws for a `toggleStyle` override.
+    enum SwiftUIStyle: Equatable {
+        case automatic, button, `switch`, checkbox
+    }
+
+    /// The drawn and expressive switches are drawn by the AppKit toggle
+    /// only; this fallback (an override they cannot draw, or iOS) and the
+    /// "system" style show the system switch.
+    static func swiftUIStyle(for name: String?) -> SwiftUIStyle {
+        switch name {
+        case "button": return .button
+        // nil is UI::ToggleStyle::Switch, which Crystal sends as no override.
+        case nil, "switch", "expressive", "system": return .switch
+        case "checkbox": return .checkbox
+        default: return .automatic
+        }
+    }
+
     @objc public static func makeToggle(
         label: String,
         isOn: Bool,
@@ -79,6 +97,10 @@ private struct ToggleHost: View {
     let actionToken: UInt64
 
     var body: some View {
+        APSKToggleActionPhase(actionPhase: storage.actionPhase, name: overrides.apskAccessibilityLabel ?? label) { toggleBody }
+    }
+
+    private var toggleBody: AnyView {
         #if canImport(UIKit)
         // ----- iOS path: UIViewRepresentable wrapping UISwitch -----
         var content: AnyView = AnyView(
@@ -108,6 +130,12 @@ private struct ToggleHost: View {
                         storage.suppressNextFire = false
                         return
                     }
+                    // One action at a time: a flip while the last one is
+                    // pending or busy is put back without telling Crystal.
+                    guard storage.actionPhase.begin() else {
+                        storage.setProgrammatically(!newValue)
+                        return
+                    }
                     CallbackBridge.fire(
                         token: storage.token,
                         value: newValue ? 1.0 : 0.0
@@ -116,12 +144,14 @@ private struct ToggleHost: View {
                 .contentShape(Rectangle())
         )
 
-        switch overrides.toggleStyle {
-        case "button":   content = AnyView(content.toggleStyle(.button))
-        case "switch":   content = AnyView(content.toggleStyle(.switch))
-        case "checkbox": content = AnyView(content.toggleStyle(.checkbox))
-        default: break
+        switch ToggleFacade.swiftUIStyle(for: overrides.toggleStyle) {
+        case .button: content = AnyView(content.toggleStyle(.button))
+        case .switch: content = AnyView(content.toggleStyle(.switch))
+        case .checkbox: content = AnyView(content.toggleStyle(.checkbox))
+        case .automatic: break
         }
+        // The on color: the view's tint_color, else the brand accent.
+        content = content.apskControlAccent(explicit: overrides.foregroundColor)
 
         if let disabled = overrides.disabled, disabled.boolValue {
             content = AnyView(content.disabled(true))
@@ -191,8 +221,17 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
         // foregroundColor field as the tint hint (callers that want a
         // brand-tinted switch should set it via the existing populator
         // path). nil = system default tint.
-        if let onColor = overrides.foregroundColor {
-            sw.onTintColor = onColor
+        // The on color comes from ControlAccent: the view's tint_color
+        // (`foregroundColor`), else the brand accent, else the system
+        // default (nil). A light on color is darkened until the system's
+        // white knob reaches 3:1 on it (ControlAccent.switchTrack), so the
+        // knob stays visible on and off and keeps its system color.
+        // The brand track is stored once per tint; only a view's own
+        // tint_color is worked out here.
+        if let explicit = overrides.foregroundColor {
+            sw.onTintColor = ControlAccent.switchTrack(on: explicit)
+        } else {
+            sw.onTintColor = APSKThemeMountColors.current.controlAccentSwitchTrack
         }
     }
 
@@ -219,6 +258,10 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
             // here. The equality check in `updateUIView` is what
             // prevents the Crystal→storage→updateUIView→UISwitch.setOn
             // loop from re-firing this callback.
+            guard storage.actionPhase.begin() else {
+                sender.setOn(storage.value, animated: true)
+                return
+            }
             storage.value = sender.isOn
             CallbackBridge.fire(
                 token: actionToken,
@@ -228,3 +271,36 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
     }
 }
 #endif
+
+/// A toggle running an action: a small spinner in a slot beside it while
+/// busy (the slot is there in every phase, so the toggle keeps its size),
+/// and the shared busy and error treatment (ActionPhase.swift). A toggle
+/// without an action renders exactly as before.
+private struct APSKToggleActionPhase<Content: View>: View {
+    @ObservedObject var actionPhase: APSKActionPhaseState
+    let name: String
+    let content: Content
+
+    init(actionPhase: APSKActionPhaseState, name: String, @ViewBuilder content: () -> Content) {
+        self.actionPhase = actionPhase
+        self.name = name
+        self.content = content()
+    }
+
+    var body: some View {
+        if actionPhase.runsActions {
+            HStack(spacing: 6) {
+                content
+                ZStack {
+                    if actionPhase.phase == .busy {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                    }
+                }
+                .frame(width: 16, height: 16)
+            }
+            .apskActionPhase(actionPhase, name: name.isEmpty ? nil : name)
+        } else {
+            content
+        }
+    }
+}

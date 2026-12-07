@@ -47,9 +47,156 @@
 #                                      that holds clicks for part of every
 #                                      frame raises it while the p50 may not move
 #   stall_count / stall_p95_ms         main-thread passes longer than 16 ms, and
-#                                      their p95 length (0 when there are none)
+#                                      their p95 length (0 when there are none);
+#                                      process pauses are left out
+#   process_pause_count                passes over 16 ms in which the display
+#                                      link's own thread stopped too: no tick
+#                                      for more than two refresh intervals
+#                                      inside the pass, at most 16 ms of the
+#                                      pass with ticks, and under 1 ms of the
+#                                      app's own work. The process, or the
+#                                      display it draws to, stopped, as during
+#                                      a burst of process launches. In 2875
+#                                      row runs on m4-mini-01 since #48
+#                                      (2026-11-29 to 12-01), 31 had one and
+#                                      one had four, so at most 1 per row
+#   taps_in_process_pause              taps that waited out a process pause:
+#                                      the press window (click post to the
+#                                      pressed look, past mouse-up for a
+#                                      switch, or to the mouse-up's
+#                                      dispatch when none showed) or the
+#                                      action window (mouse-up post to the
+#                                      action) overlaps one, and what is left
+#                                      after it fits in 16 ms (any overlap
+#                                      when no pressed look showed; a mouse-up
+#                                      posted before a paused press showed,
+#                                      its action within 32 ms of the pressed
+#                                      look, is caught too). The pressed and
+#                                      input-queue gates, or the action-start
+#                                      gates, leave them out
+#                                      (pressed_missing_taps still counts every
+#                                      tap); at most 1 per row, as for the pauses
 #   collection_pause_p95_ms            p95 garbage-collection pause; Boehm stops
 #                                      the world, so this is a main-thread pause
+#   unsettled_cycles                   rows with `settle: true` (probe_flag:
+#                                      settle): cycles whose main run loop
+#                                      still turned after the 1.5 s settle cap,
+#                                      so their click was posted in motion
+#
+# Action rows (rows: lists), where the button runs an `action:` off the main
+# thread (phase 1 of the view-layer plan):
+#
+#   busy_within_120ms_percent          share of taps whose busy look (spinner in
+#                                      place of the label) was committed within
+#                                      120 ms of the mouse-up post
+#   busy_missing_taps                  taps whose busy look never appeared
+#   result_within_50ms_percent         share of taps whose result label changed
+#                                      within 50 ms of the work finishing
+#
+# Update rows (rows: lists), where a tap changes the screen and the mounted
+# screen is patched (phase 2 of the view-layer plan, `UI::MountedScreen`):
+#
+#   apply_p95_ms                       p95 main-thread time to apply a tap's
+#                                      change (the patch, after the app built
+#                                      its view tree)
+#   view_on_glass_p95_ms               p95, mouse-up post to the display refresh
+#                                      after the pass whose result label
+#                                      changed (the view after the tap on glass)
+#   view_missing_taps                  taps whose changed view never appeared
+#
+# Mount gates (phase 3 of the view-layer plan: plain AppKit leaf controls and
+# visible-row mounting):
+#
+#   first_mount_ms                     the screen's first mount, from the
+#                                      start of its render to the end of its
+#                                      first layout and draw (forced at once);
+#                                      the probe mounts a one-row screen
+#                                      first, so AppKit's and SwiftUI's
+#                                      one-time start-up is not in it
+#   render_to_commit_p95_ms            p95, the start of a tap's render to the
+#                                      end of the main-thread pass that
+#                                      commits it; on the `remount` row each
+#                                      tap mounts the whole screen again
+#                                      (PROBE_UPDATE=rebuild), so this is the
+#                                      full re-mount
+#
+# Revert gates (the toggle_failure row; design guide sections 1.3 and 2.2):
+# a switch whose action fails takes the error color and slides back to its
+# old value. Times run from the end of the action's work to the display
+# refresh after the pass that showed the change:
+#
+#   error_visible_p95_ms               p95, until the error mark (the red
+#                                      ring and tint) is on glass; the
+#                                      guide's "error, 50 ms after the work"
+#   error_missing_taps                 failed taps that never showed it
+#   revert_visible_p95_ms              p95, until the knob has left its place
+#                                      (read from the knob's position on the
+#                                      switch alone). The guide asks for
+#                                      100 ms. AppKit's own slide eases in, so
+#                                      the knob moves under a point in the
+#                                      first passes (about 1 pt by 63 ms in
+#                                      a trace); the record reads 118 ms, a
+#                                      known failure of toggle_failure
+#   revert_settled_p95_ms              p95, until the last pass that moved
+#                                      the knob (the motion settled)
+#   revert_motion_min_ms               the shortest revert, first knob move
+#                                      to settled: a knob that jumps fails
+#                                      it. The guide asks for 300 ms; AppKit's
+#                                      own switch slide is a fixed length near
+#                                      290 ms on macOS 26, so the floor is
+#                                      200 ms, which only a jump misses
+#   revert_missing_taps                failed taps whose knob never moved
+#
+# Effect gates (BUILD_PLAN section 2.5; the effect rows come from the
+# probe's registered effects, effect_row_registry.cr, not from this file):
+#
+#   hover_first_change_p95_ms          p95, the pointer's arrival on the
+#                                      control (an enter event posted for the
+#                                      effect's tracking area) to the pass
+#                                      whose pixels changed; rows whose effect
+#                                      changes on hover (probe_flag: hover)
+#   hover_missing_taps                 taps whose hover look never appeared
+#   undriven_taps                      taps that did not act on the added view
+#                                      the row drives (`drive:`): the probe
+#                                      marks each tap whose entry point
+#                                      changed the view, so a row that finds
+#                                      the wrong view or changes nothing
+#                                      crosses (probe_flag: drives_added_view)
+#   busy_min_hold_ms                   the shortest time busy stayed on screen:
+#                                      the pass that sent busy to the tapped
+#                                      control's effects to the pass that sent
+#                                      the next state; the quick row's 90 ms
+#                                      action ends 10 ms into busy, so this is
+#                                      the `hold-busy-min` floor
+#   motion_duration_error_ms           each animation an effect starts for a
+#                                      state, against the nearest motion token
+#                                      (durations, springs' settle times, the
+#                                      Reduce Motion fade); the worst distance.
+#                                      Only rows whose effect starts a motion
+#                                      (when_measured). It takes the nearest
+#                                      token: an effect does not declare which
+#                                      token each motion plays
+#   effect_state_missing_taps          taps whose tapped control's effects
+#                                      were not sent pressed (rows whose tapped
+#                                      control carries an effect, and quick)
+#
+# The lane also adds two gates per effect row (effect_frame_cost.rb): the
+# main-thread time per refresh interval the effect adds over its baseline
+# row, at p95 (at most 4 ms), and stretches of main-thread work longer than
+# one measured refresh interval beyond the baseline row's (frame_gate.rb).
+#
+# An effect row takes its baseline row's gates (`rows:` lists name the base
+# row), known failures and baseline values. `effect_rows:` at the end adds
+# known failures for one effect row, as `rows:` does for the others.
+#
+# Rows marked `reference_only` run only when an effect row is built on them.
+#
+# Row gates the lane adds itself: `extra_actions_started` (a row with
+# second_tap_ms clicks again while busy; no second tap may start an action)
+# and `runs_completed` (a row with `repeat: N` must finish N runs in a row).
+#
+# Stalls are counted from 100 ms before the first click; the probe's start-up
+# (first window layout) belongs to the mount gates above.
 
 tolerance:
   # Contract known failures regress when worse than
@@ -63,7 +210,33 @@ tolerance:
   input_queue_mean_ms: { relative: 0.15, absolute: 2.0 }
   stall_count: { relative: 0.15, absolute: 2 }
   stall_p95_ms: { relative: 0.25, absolute: 8.0 }
+  process_pause_count: { relative: 0.0, absolute: 1 }
+  taps_in_process_pause: { relative: 0.0, absolute: 1 }
   collection_pause_p95_ms: { relative: 0.25, absolute: 5.0 }
+  busy_missing_taps: { relative: 0.25, absolute: 1 }
+  # Percent of taps; 10 points is one tap in a 10-tap row.
+  busy_within_120ms_percent: { relative: 0.0, absolute: 10.0 }
+  result_within_50ms_percent: { relative: 0.0, absolute: 10.0 }
+  apply_p95_ms: { relative: 0.25, absolute: 1.0 }
+  view_on_glass_p95_ms: { relative: 0.25, absolute: 8.0 }
+  view_missing_taps: { relative: 0.25, absolute: 1 }
+  first_mount_ms: { relative: 0.25, absolute: 10.0 }
+  render_to_commit_p95_ms: { relative: 0.25, absolute: 4.0 }
+  error_visible_p95_ms: { relative: 0.25, absolute: 8.0 }
+  error_missing_taps: { relative: 0.25, absolute: 1 }
+  revert_visible_p95_ms: { relative: 0.25, absolute: 8.0 }
+  revert_settled_p95_ms: { relative: 0.25, absolute: 16.0 }
+  revert_motion_min_ms: { relative: 0.25, absolute: 16.0 }
+  revert_missing_taps: { relative: 0.25, absolute: 1 }
+  hover_first_change_p95_ms: { relative: 0.25, absolute: 4.0 }
+  hover_missing_taps: { relative: 0.25, absolute: 1 }
+  busy_min_hold_ms: { relative: 0.0, absolute: 16.0 }
+  motion_duration_error_ms: { relative: 0.0, absolute: 16.7 }
+  effect_state_missing_taps: { relative: 0.0, absolute: 1 }
+  unsettled_cycles: { relative: 0.0, absolute: 1 }
+  # The frame-cost gate a scroll row holds as a known failure (effect_rows:
+  # below): a run-to-run spread of up to 0.7 ms was measured on the minis.
+  effect_added_p95_ms: { relative: 0.0, absolute: 0.5 }
 
 gates:
   pressed_within_16ms_percent: { at_least: 100.0, report_while_known: true }
@@ -76,26 +249,341 @@ gates:
   input_queue_mean_ms: { regression: true }
   stall_count: { at_most: 0 }
   stall_p95_ms: { at_most: 16.0 }
+  process_pause_count: { at_most: 1 }
+  taps_in_process_pause: { at_most: 1 }
   collection_pause_p95_ms: { at_most: 16.0 }
+  busy_within_120ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap, quick] }
+  busy_missing_taps: { at_most: 0, rows: [slow, slow_failure, double_tap, quick] }
+  result_within_50ms_percent: { at_least: 100.0, rows: [slow, slow_failure, double_tap] }
+  apply_p95_ms: { at_most: 4.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
+  view_on_glass_p95_ms: { at_most: 33.0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
+  view_missing_taps: { at_most: 0, rows: [rerender, rerender_rapid, rerender_one_row, rerender_120, rerender_rapid_120, rerender_one_row_120, persist] }
+  first_mount_ms: { at_most: 50.0, rows: [press, rerender] }
+  render_to_commit_p95_ms: { at_most: 16.0, rows: [remount] }
+  error_visible_p95_ms: { at_most: 50.0, rows: [toggle_failure] }
+  error_missing_taps: { at_most: 0, rows: [toggle_failure] }
+  revert_visible_p95_ms: { at_most: 100.0, rows: [toggle_failure] }
+  revert_settled_p95_ms: { at_most: 500.0, rows: [toggle_failure] }
+  revert_motion_min_ms: { at_least: 200.0, rows: [toggle_failure] }
+  revert_missing_taps: { at_most: 0, rows: [toggle_failure] }
+  hover_first_change_p95_ms: { at_most: 16.0, probe_flag: hover }
+  hover_missing_taps: { at_most: 0, probe_flag: hover }
+  undriven_taps: { at_most: 0, probe_flag: drives_added_view }
+  busy_min_hold_ms: { at_least: 300.0, rows: [quick] }
+  motion_duration_error_ms: { at_most: 16.7, when_measured: true }
+  effect_state_missing_taps: { at_most: 0, probe_flag: watches_effect_states }
+  unsettled_cycles: { at_most: 0, probe_flag: settle }
 
 rows:
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
+    # The files this row's screen mounts: its buttons, switches and labels.
+    # The CI poster uses them only while the row is broken on main; press_120
+    # takes this list too.
+    sources: [src/ui/views/button.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift,
+              src/ui/views/toggle.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToggle.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ToggleFacade.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ToggleOverrides.swift, src/ui/views/label.cr, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift, swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift,
+              swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift]
+    # Phase 3 with AppKit buttons and switches: the 40-row first mount is 81 ms
+    # (record of 2026-11-29 on m4-mini-01, worst of three; 121 ms with hosted
+    # controls). Goal 50 ms.
+    known_failures: [first_mount_ms]
   rerender:
-    description: "Tap rebuilds the 40-row screen"
+    description: "Tap changes every row of the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 30, interval_ms: 600 }
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
+    # Phase 3 with AppKit buttons and switches: the patch applies in about 1 ms,
+    # then AppKit's layout and display pass for the visible switches and buttons
+    # (SwiftUI inside NSSwitch and NSButton on macOS 26) runs 25 to 30 ms after
+    # 26 to 28 of 30 taps on m4-mini-01; on glass at 39 ms p95. The pressed look
+    # waits behind that pass on some clicks (96.7 % within 16 ms).
+    known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms, view_on_glass_p95_ms, first_mount_ms]
   rerender_rapid:
-    description: "Taps every 0.35 s on the 40-row screen"
+    description: "Taps every 0.35 s, each changing every row of the 40-row screen"
     probe: { scenario: rerender, rows: 40, taps: 40, interval_ms: 350 }
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, pressed_missing_taps, stall_count, stall_p95_ms]
+    # Phase 3, as `rerender`. The pressed look now commits on every tap.
+    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms]
+  rerender_one_row:
+    description: "Tap changes one row and the counter of the 40-row screen"
+    probe: { scenario: rerender, rows: 40, changed_rows: 1, taps: 30, interval_ms: 600 }
+    # One or two passes of about 20 ms in each recorded run; the pressed look
+    # waits behind them (83 % within 16 ms, 20 ms p95).
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms]
+  rerender_120:
+    description: "Tap changes every row of the 120-row screen"
+    probe: { scenario: rerender, rows: 120, taps: 30, interval_ms: 600 }
+    # Phase 3, as `rerender` (rows off screen are placeholders, so the cost is the
+    # visible rows').
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
+  rerender_rapid_120:
+    description: "Taps every 0.35 s, each changing every row of the 120-row screen"
+    probe: { scenario: rerender, rows: 120, taps: 40, interval_ms: 350 }
+    # Phase 3, as `rerender_120`.
+    known_failures: [stall_count, stall_p95_ms, view_on_glass_p95_ms]
+  rerender_one_row_120:
+    description: "Tap changes one row and the counter of the 120-row screen"
+    probe: { scenario: rerender, rows: 120, changed_rows: 1, taps: 30, interval_ms: 600 }
+    # Phase 3: one or two passes of about 20 ms per run; the pressed look waits
+    # behind them (73 % within 16 ms, 20 ms p95).
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms]
+  remount:
+    description: "Each tap mounts the whole 40-row screen again (a navigation)"
+    probe: { scenario: rerender, rows: 40, taps: 20, interval_ms: 800, update: rebuild }
+    # Phase 3: a full mount of the 40-row screen with an AppKit button and switch
+    # per row: 162 ms from render start to the end of its commit at p95 (183 ms
+    # with hosted controls); the goal is 16 ms per 40 rows (phase3-evidence).
+    known_failures: [stall_count, stall_p95_ms, render_to_commit_p95_ms]
   slow:
-    description: "Action makes a 1 s blocking call, then rebuilds"
-    probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000 }
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms]
+    description: "action: makes a 1 s blocking call off the main thread; the outcome patches a label"
+    probe: { scenario: slow, rows: 40, taps: 20, interval_ms: 2000, settle: true }
+    # Busy shows 96 to 108 ms after touch-up in every run (gate: 120 ms).
+    known_failures: []
   gc:
     description: "No rebuild; 230 MB retained, a background thread allocates"
     probe: { scenario: gc, rows: 40, taps: 100, interval_ms: 300, retain: 40000 }
-    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, collection_pause_p95_ms]
+    # Phase 4 (collection that never stalls a frame): stop-the-world pauses of
+    # 20 to 30 ms; Boehm's incremental mode hung this probe. A press that lands
+    # in a pause waits it out (98 % within 16 ms in the lane at 65ddb90f, two
+    # taps at 19.8 and 24.6 ms beside a 24.1 ms collection), as on main; the
+    # three recorded runs had no tap land in one.
+    known_failures: [pressed_within_16ms_percent, stall_count, stall_p95_ms, collection_pause_p95_ms]
+  quick:
+    description: "action: ends 90 ms after touch-up (10 ms into busy); busy holds for hold-busy-min"
+    probe: { scenario: quick, rows: 40, taps: 30, interval_ms: 700, watches_effect_states: true }
+    # The tapped button carries the lane's seam probe effect (draws nothing),
+    # so the probe sees the states it receives. The outcome waits out the
+    # 300 ms busy floor, so result_within_50ms does not apply here.
+    # On m4-mini-01 (3c931053: three recordings, the lane run and its re-run)
+    # 21 of 150 presses waited over 5 ms between the post and AppKit's
+    # dispatch, worst 16.7 ms, while the main thread slept; from dispatch the
+    # pressed look is 4.0 ms at p95, with no stall. press, slow, effect_00 and
+    # press_120 had none in 420 taps: the waits come while the control shows an
+    # action look (double_tap too). Cause tracked in asset_pipeline#62; the
+    # from-dispatch and input-queue regression gates still hold this row.
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms]
+  press_120:
+    description: "UI::Button, handler does nothing, 120-row screen (the base of effects used in lists)"
+    probe: { scenario: press, rows: 120, taps: 100, interval_ms: 300 }
+    reference_only: true
+    known_failures: []
+  slow_failure:
+    description: "The same action fails; the button shows the error"
+    probe: { scenario: slow_failure, rows: 40, taps: 10, interval_ms: 2000, settle: true }
+    # Phase 3: one pass of about 19 ms in 10 taps at the outcome (18 before
+    # phase 3); 20.2 ms in 1 of the 5 runs recorded at ba276303.
+    known_failures: [stall_count, stall_p95_ms]
+  toggle_failure:
+    description: "A switch whose action fails after 600 ms slides back and takes the error color"
+    probe: { scenario: toggle_failure, rows: 40, taps: 10, interval_ms: 2500, settle: true }
+    # Taps 2.5 s apart, so each click lands 1.65 to 1.8 s after the previous
+    # action's work ended. On macOS 26 an NSSwitch keeps its motion running
+    # for about 1.2 s after each state change (the main run loop turns every
+    # frame until then; the knob looks still after about 0.37 s), and while
+    # it runs AppKit's update cycle holds a queued click until the next frame.
+    # At 2 s apart the clicks landed 1.15 to 1.3 s after the work, on the edge
+    # of that motion, and the input-queue gates split between runs (p50 0.35
+    # to 12.7 ms, mostly under 1.6 ms or above 4.5 ms). README, "The revert
+    # after a failed action".
+    # Ranges are the 5 runs at ba276303, with main's earlier record in
+    # parentheses. The error color shows 18 to 28 ms (35) after the work at p95,
+    # and the knob slides back over 264 ms or more. The knob leaves its place
+    # 117 ms after the work at p95: AppKit's switch motion starts slowly, so it
+    # moves too little to read in the first passes; the error color is the first
+    # visible change. A held NSSwitch draws its pressed knob as glass, which the
+    # probe's layer read does not see, so the pressed gates read the flip (65 to
+    # 72 ms; 66) and are reported. The action starts 15 to 18 ms (17.2) after
+    # touch-up at p95 but 1.2 to 2.1 ms (2.8) after AppKit dispatches the
+    # mouse-up: the mouse-up waits about 14 ms in NSSwitch's own tracking loop
+    # (SwiftUI inside it on macOS 26) before it is dispatched, before any of our
+    # code runs. The 0 or 1 stalls of 16 to 19 ms (2, 22.6 ms p95) are the
+    # switch's display pass after the flip, as in the rerender rows.
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, action_start_p95_ms, stall_count, stall_p95_ms, revert_visible_p95_ms]
+  double_tap:
+    description: "A second tap 400 ms into each 1 s action"
+    probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, second_tap_ms: 400, settle: true }
+    # Phase 3: the second tap is dropped while busy. One run of three had one
+    # tap whose busy look showed at 121 ms and an action start of 16.4 ms p95;
+    # the other two were 100 % and 4 to 6 ms. All 5 runs recorded at ba276303
+    # were 100 % and 3.6 ms at most: both known failures may be stale; clear
+    # them after 20 lane runs in a row meet both gates.
+    known_failures: [action_start_p95_ms, busy_within_120ms_percent]
+  double_tap_pending:
+    description: "A second click 30 ms after the first one's mouse-up, while it is still pending (before busy)"
+    probe: { scenario: double_tap, rows: 40, taps: 20, interval_ms: 2000, hold_ms: 30, second_tap_ms: 60, settle: true }
+    # Click-relative noise (the 0 to 17 ms idle dispatch wait): the worst of three
+    # runs came within 2 ms of the gate or crossed it; the action starts about 3 ms
+    # after dispatch at p95. The stalls of phase 1 are gone.
+    known_failures: []
+  persist:
+    description: "Each tap writes the app state to disk on the main thread, then patches the screen; 20 runs in a row"
+    probe: { scenario: persist, rows: 40, taps: 20, interval_ms: 600 }
+    repeat: 20
+    # Phase 3, as `rerender` (each tap changes every row after the write).
+    known_failures: [pressed_within_16ms_percent, pressed_p95_ms, stall_count, stall_p95_ms, view_on_glass_p95_ms]
+
+# Known failures for single effect rows, beyond the ones each inherits from
+# its baseline row, for example:
+#   effect_23_holographic_ticket:
+#     known_failures: [stall_count]
+#
+# The visible-rows scroll rows add more than 4 ms per frame at p95, and so
+# does a hand-written AppKit list of labels and buttons under the same
+# frame-cost code (4.9-5.6 ms on m4-mini-01, 7.7 ms on m4-mini-02). Seth's
+# pick, 2026-12-01 (option A): 4.0 ms stays the target, and these rows hold
+# effect_added_p95_ms as a known failure at today's level on each mini (the
+# rows' effect_added_p95_ms in baseline.json and baseline.m4-mini-02.json),
+# failing when they get worse.
+#
+# Seth's pick, 2026-12-02 (option A): on these two rows only, stall_count and
+# effect_frames_over_refresh are also held at today's measured level on each
+# mini, and stall_p95_ms with them (the coordinator's call within that pick,
+# 2026-12-02: a stall is over 16 ms by definition, so the stall length moves
+# with the count). They band with no slack: any rise past the held value
+# fails. A hand-written AppKit list of labels and buttons stalls on the same
+# 120-row scroll (26-28 stalls on m4-mini-01). Every other row keeps
+# stall_count and stretches at 0 and stall_p95_ms at 16 ms.
+#
+# Seth's floor rule ("whatever a Mac app already does, we have to at least
+# match"), 2026-12-02: on these two rows only, the press gates
+# (pressed_within_16ms_percent, pressed_p95_ms) and the click wait
+# (input_queue_mean_ms) are held at today's level on each mini with no
+# slack. During the scroll AppKit dispatches a click on the next frame tick.
+# A hand-written AppKit list on the same scroll drive, run the poster's way
+# on m4-mini-01, waits longer: 65-75 % of presses within 16 ms, pressed p95
+# 19.4-21.0 ms, click wait mean 8.6-10.0 ms (visible-rows-evidence
+# session8-apply/native-poster-setting-m4-mini-01).
+#
+# Seth's pick, 2026-12-02 (option A): on these two rows only,
+# pressed_from_dispatch_p95_ms is held the same way at today's measured
+# level on each mini. A click that lands in a scroll frame shows its press
+# when that frame's work ends (mostly Core Animation's commit redrawing the
+# newly shown rows); bringing that work under the press budget is the next
+# scroll speed task.
+#
+# A held gate fails only when it is worse than both its own limit (or, for
+# a regression gate, its base row's band) and the held value, so a held
+# value inside the limit (m4-mini-02's press gates and click waits) leaves
+# the gate as it was. A run there reports NOW PASSES for the two press gates
+# (known failures), which stay listed for the mini that needs them, and PASS
+# for the two regression gates.
+#
+# `sources:` lists the files an effect row measures: the view, its AppKit
+# leaf and the per-control look and theme files that leaf mounts (the action
+# look, the control accent, the text-entry theme and the theme runtime), never
+# the shared renderer or bridge. The CI poster uses them only for
+# a row that is broken on main (an open investigation on its host in which
+# main itself was pardoned 3 times within 10 of its own runs): a pull
+# request that touches none of them, none of probe_screen_sources below, nor
+# the lane and probe code, and does not measure worse than main's pardoned
+# runs, is not failed by that row. A row without the list counts as touched
+# by every pull request.
+effect_rows:
+  effect_00_visible_rows_scroll:
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
+    known_failure_tolerance:
+      pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
+      pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
+      input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_from_dispatch_p95_ms: { relative: 0.0, absolute: 0.0 }
+      stall_count: { relative: 0.0, absolute: 0 }
+      stall_p95_ms: { relative: 0.0, absolute: 0.0 }
+      effect_frames_over_refresh: { relative: 0.0, absolute: 0 }
+  effect_00_visible_rows_scroll_120:
+    known_failures: [effect_added_p95_ms, stall_count, stall_p95_ms, effect_frames_over_refresh, pressed_within_16ms_percent, pressed_p95_ms]
+    known_failure_tolerance:
+      # Seth's pick 2026-12-03 12:14Z (option A): the held effect_added_p95_ms
+      # fails on any rise. Seth's pick 2026-12-06 (option A) re-recorded the
+      # m4-mini-02 level from main ce076cf9 (worst of three: 8.913 ms).
+      # m4-mini-01 holds 10.0 ms and measures 8.8-8.9.
+      effect_added_p95_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
+      pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
+      input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
+      pressed_from_dispatch_p95_ms: { relative: 0.0, absolute: 0.0 }
+      stall_count: { relative: 0.0, absolute: 0 }
+      stall_p95_ms: { relative: 0.0, absolute: 0.0 }
+      effect_frames_over_refresh: { relative: 0.0, absolute: 0 }
+  effect_11_floating_label_field:
+    sources:
+      - src/ui/views/text_field.cr
+      - src/ui/renderers/appkit/floating_label_field.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitFloatingLabelField.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/TextFieldFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/TextFieldOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/TextEntryTheme.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
+  effect_17_connected_buttons:
+    sources:
+      - src/ui/views/segmented_control.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitShapeControls.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
+  effect_55_gliding_indicator:
+    sources:
+      - src/ui/views/segmented_control.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSegmentedControl.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SegmentedControlFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SegmentedControlOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitShapeControls.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/GlidingIndicator.swift
+  effect_62_slider_failure_screen_cost:
+    sources:
+      - src/ui/views/slider.cr
+      - src/ui/renderers/appkit/expressive_slider.cr
+      - src/ui/native/expressive_slider_bridge.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitExpressiveSlider.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitSlider.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/SliderFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/SliderOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
+  effect_79_transformations_failure:
+    sources:
+      - src/ui/effects/shape_transformation.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeTransformation.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Effects/ShapeMorph.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift
+      - src/ui/views/button.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+  effect_80_toast_close:
+    sources:
+      - src/ui/views/snackbar.cr
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToast.swift
+      - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overlays/APSKOverlayRules.swift
+
+# The probe screen's own views (its buttons, switches, labels, stacks,
+# scroll view and the scroll view's visible-row mounting), which every row mounts and every row's press gates time: a pull request that
+# touches one of them changes every row (CI poster, rows broken on main).
+probe_screen_sources:
+  - src/ui/views/button.cr
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitButton.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ButtonFacade.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ButtonOverrides.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/APSKBrandProminentButtonStyle.swift
+  - src/ui/views/toggle.cr
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitToggle.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/ToggleFacade.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/ToggleOverrides.swift
+  - src/ui/views/label.cr
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitLabel.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Facades/LabelFacade.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Overrides/LabelOverrides.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/AppKitLeaves/AppKitActionLook.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Modifiers/ControlAccent.swift
+  - swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Tokens/APSKThemeRuntime.swift
+  - src/ui/views/vstack.cr
+  - src/ui/views/hstack.cr
+  - src/ui/views/scroll_view.cr
+  - src/ui/renderers/appkit/visible_rows.cr
+  - src/ui/native/objc_bridge_visible_rows.m

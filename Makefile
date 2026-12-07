@@ -1,12 +1,16 @@
 # Phase 10C.0 — Root Makefile for the asset_pipeline shard repo.
 #
 # Targets:
-#   test-web       — runs the default web spec lane with plain `crystal`.
+#   test-web       — runs the default web spec lane with `$(CRYSTAL)`
+#                    (default crystal-alpha; the CI jobs that check stock
+#                    Crystal pass CRYSTAL=crystal).
 #   test-macos     — runs the macOS native spec lane with `acrystal -Dmacos`,
 #                    linking the bridge archive and the SwiftKit archive that
 #                    scripts/build_native_bridge.rb builds. The frameworks
 #                    come from the `@[Link]` annotations on the bridge `lib`
 #                    blocks, so no framework list is passed.
+#                    It first runs check-objc-msgsend-bindings, before the
+#                    bridge build and the spec compile.
 #   test-ios       — placeholder; see docs/initiative-cross-platform-ui/native-compile-matrix.md
 #                    Currently `attempted-blocked` on cross-compiled libgc.
 #                    Implementation deferred to Phase 10D / native runner phase.
@@ -18,21 +22,51 @@
 #                    measurements table and exits nonzero when a gate in
 #                    thresholds.yml is crossed. Needs a logged-in GUI session.
 #   record-latency-baseline-macos — reruns the lane and rewrites baseline.json.
+#   test-latency-web — runs the web latency lane (spec/web_latency/): pins and
+#                    verifies Chrome for Testing, drives the control lifecycle
+#                    catalog page over the repo's CDP harness, and exits
+#                    nonzero when a gate in spec/web_latency/thresholds.yml
+#                    is crossed.
+#   test-swift-motion — builds AssetPipelineSwiftKit (with the generated
+#                    Tokens/AssetPipelineMotion.swift) for the macOS and iOS
+#                    Simulator slices.
 #   test-latency-ios / test-latency-android — placeholders; see
 #                    spec/native_macos/latency/README.md.
+#   dependencies   — installs Mica and Beryl into lib/ from shard.lock with
+#                    `$(SHARDS) install --frozen` (default shards-alpha). Every
+#                    target that compiles Crystal depends on it.
 #   test-all       — runs `test-web` + `test-macos`.
 #   lint           — runs Phase 10A.0a's convention-rule runner
-#                    (`scripts/lint_conventions.cr`).
+#                    (`scripts/lint_conventions.cr`), after
+#                    check-objc-msgsend-bindings.
+#   check-objc-msgsend-bindings — fails if a Crystal file under src/ or
+#                    spec/ binds objc_msgSend outside
+#                    spec/native_macos/support/objc_rect_message.cr
+#                    (Crystal binds a C symbol once per program).
 #
 # Bridge archive lifecycle:
 #   `make test-macos` depends on build/native/macos/link_flags, which
 #   scripts/build_native_bridge.rb writes together with
 #   build/native/macos/libasset_pipeline_bridge.a (every objc_bridge*.m
-#   source plus swiftkit_bridge.m) and libAssetPipelineSwiftKit.a.
+#   source, the collection bridge objc_bridge_collections.m among them, plus
+#   swiftkit_bridge.m and app_host.m) and libAssetPipelineSwiftKit.a.
 #   build/ is .gitignored; never check the archives in.
 
-CRYSTAL       ?= crystal
+CRYSTAL       ?= crystal-alpha
 ACRYSTAL      ?= acrystal
+SHARDS        ?= shards-alpha
+
+# Mica and Beryl, installed from shard.lock. The stamp lives in lib/, so
+# deleting lib/ installs them again, and so does a change to shard.yml or
+# shard.lock. --frozen installs exactly the locked commits; shards-alpha also
+# checks each checksum.
+LOCKED_SHARDS_STAMP := lib/.shards-installed
+
+$(LOCKED_SHARDS_STAMP): shard.yml shard.lock
+	$(SHARDS) install --frozen
+	touch $@
+
+dependencies: $(LOCKED_SHARDS_STAMP)
 
 # The bundled libgc.a of agent-crystal 1.22.3-incremental-6 targets macOS 26.0.
 MACOS_MINIMUM ?= 26.0
@@ -53,14 +87,19 @@ NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
 # not nest sandboxes, so SwiftPM's manifest sandbox would fail.
 SWIFT_BUILD_FLAGS ?=
 
-.PHONY: test-web test-macos test-ios test-android test-all lint clean-bridges \
-	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android
+.PHONY: dependencies check-objc-msgsend-bindings test-web test-macos test-ios test-android test-all lint clean-bridges \
+	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
+	test-latency-web test-latency-web-surfaces test-swift-motion
 
-test-web:
+test-web: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) spec spec/web/
 
-test-macos: $(NATIVE_LINK_FLAGS)
-	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
+# The spec runner resizes the default execution context to CRYSTAL_WORKERS
+# when that is set (cluster-pool sets it to the job's cores). AppKit needs the
+# main fiber on the main thread, which UI::MainThread guarantees only while
+# the default context has one scheduler, so the lane runs without it.
+test-macos: check-objc-msgsend-bindings $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS)
+	env -u CRYSTAL_WORKERS MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
 		--link-flags="$$(cat $(NATIVE_LINK_FLAGS))"
 
 test-ios:
@@ -93,18 +132,38 @@ $(LATENCY_HELPER_OBJ): $(LATENCY_DIR)/tap_latency_probe_helper.m
 	mkdir -p $(LATENCY_BUILD_DIR)
 	clang -c $< -o $@ -fobjc-arc -mmacosx-version-min=$(MACOS_MINIMUM)
 
-$(LATENCY_PROBE): $(LATENCY_DIR)/tap_latency_probe.cr $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
+$(LATENCY_PROBE): $(LOCKED_SHARDS_STAMP) $(wildcard $(LATENCY_DIR)/*.cr) $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(LATENCY_CRYSTAL) build $(LATENCY_DIR)/tap_latency_probe.cr -o $@ -Dmacos \
 		--link-flags="$(abspath $(LATENCY_HELPER_OBJ)) $$(cat $(NATIVE_LINK_FLAGS))"
 
 test-latency-macos: $(LATENCY_PROBE)
 	/usr/bin/ruby $(LATENCY_DIR)/tap_latency_analysis_test.rb
+	/usr/bin/ruby $(LATENCY_DIR)/effect_rows_test.rb
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \
 		--probe $(LATENCY_PROBE) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) $(LATENCY_FLAGS)
 
 record-latency-baseline-macos: $(LATENCY_PROBE)
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \
 		--probe $(LATENCY_PROBE) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) --record-baseline
+
+# --- Web latency lane --------------------------------------------------
+WEB_LATENCY_FLAGS ?=
+
+test-latency-web: $(LOCKED_SHARDS_STAMP)
+	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_web_latency_lane.rb $(WEB_LATENCY_FLAGS)
+
+# The surfaces catalog pages (BUILD_PLAN C5): per-frame main-thread time, fade
+# timing and Reduce Motion, gated by spec/web_latency/surfaces_thresholds.yml.
+test-latency-web-surfaces: $(LOCKED_SHARDS_STAMP)
+	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby spec/web_latency/run_surfaces_pages_lane.rb $(WEB_LATENCY_FLAGS)
+
+# --- Swift motion tokens -----------------------------------------------
+SWIFTKIT_DIR := swift/AssetPipelineSwiftKit
+
+test-swift-motion:
+	cd $(SWIFTKIT_DIR) && swift build -c release --product AssetPipelineSwiftKit $(SWIFT_BUILD_FLAGS)
+	cd $(SWIFTKIT_DIR) && swift build -c release --product AssetPipelineSwiftKit $(SWIFT_BUILD_FLAGS) \
+		--triple arm64-apple-ios16.0-simulator --sdk "$$(xcrun --sdk iphonesimulator --show-sdk-path)"
 
 test-latency-ios:
 	@echo "[test-latency-ios] not built yet; see $(LATENCY_DIR)/README.md (iOS Simulator lane)."
@@ -118,8 +177,11 @@ test-all: test-web test-macos
 	@echo "[test-all] web + macOS lanes complete."
 	@echo "[test-all] iOS / Android lanes: see native-compile-matrix.md"
 
-lint:
+lint: check-objc-msgsend-bindings $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) run scripts/lint_conventions.cr
+
+check-objc-msgsend-bindings:
+	$(CRYSTAL) run scripts/check_objc_msgsend_bindings.cr
 
 $(NATIVE_LINK_FLAGS): $(NATIVE_SOURCES) scripts/build_native_bridge.rb
 	mkdir -p $(NATIVE_BUILD)

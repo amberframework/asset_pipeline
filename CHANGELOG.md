@@ -2,28 +2,467 @@
 
 ## Unreleased
 
-## 0.41.0 (2026-11-29)
+- **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
+  a button that runs actions keeps room for its error line below its bezel,
+  so the busy-look test read a pixel of that empty room instead of the
+  circle. It now probes rows of the bezel (`effectSurfaceFrame`). Test only;
+  the busy look itself did not change.
+- **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
+  `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
+  its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
+  `NSSwitch` is SwiftUI-hosted and lays itself out again on every scroll step,
+  which stalled scrolling lists of toggles. The new `ToggleStyle::System` mounts
+  AppKit's `NSSwitch`; on the web and in the SwiftUI fallback it is `Switch`.
+- **A fixture line in the lane's own test no longer turns off "broken on
+  main" tracking for every pull request run.** `tap_latency_analysis_test.rb`
+  printed "re-run of r crossed taps_analyzed (99), which held in the first
+  run" into the lane log; the poster read `r` as a row the run did not run
+  and tracked no row for the run. The test now captures what the re-run step
+  prints, and the poster skips (and logs) a well-formed line about a row the
+  run did not run instead of tracking nothing. A line that names no row,
+  or a row the lane ran that the poster does not keep (past its 200-row
+  limit, or not a row name), still tracks nothing, and a `gate crossed:`
+  line on a row the run did not run keeps the lane's FAIL from turning green.
+- **A button turning disabled or loading restyles only itself.** `.am-button`'s
+  disabled and loading rules set `cursor`, which every element inside the
+  button inherits, so each state change restyled the whole subtree (480
+  elements per frame when 40 premium glow borders turned `aria-disabled`
+  together, 8-9 ms). The cursor now sits in rules that also need `:hover`:
+  the pointer sees the same `not-allowed` and `progress` cursors, and the
+  dimmed look (opacity 0.56, no transform) is unchanged.
+- **The plain macOS slider mounts about 30 ms faster on a 40-row screen.**
+  On macOS 26 a stock `NSSlider` builds a SwiftUI slider host inside itself
+  (about 1.6 ms per slider to build, lay out and draw). `APSKAppKitSlider`
+  now uses `APSKAppKitSliderCell`, whose `drawKnob(_:)` override keeps AppKit
+  drawing the slider through its cell: the same track, knob, tick marks,
+  track fill, focus ring and pressed look at rest, with no hosting view. While
+  dragging, the knob shows AppKit's cell pressed look instead of the glass
+  lift. Row 72 (`effect_72_accent_color`) first mount on m4-mini-01: 104-116
+  ms before, 69-78 ms after.
+- **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
+  `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
+  committed shard.lock pins each by commit (mica `36badd67`, beryl
+  `d3c04cfb`) and checksum. The copies under
+  `src/asset_pipeline/vendor` (`AssetPipeline::Mica`, `AssetPipeline::Beryl`),
+  their `*_VENDORED.json` manifests, license files and the specs that checked
+  them are gone; the code requires `mica/brotli`, `mica/deflate` and Beryl's
+  SHA-256 file and calls `::Mica` and `::Beryl`, so an application holds one
+  Mica and one Beryl, shared with Amber and Grant.
+- **The lowest supported Crystal is 1.19.0** (was 1.10.1), the floor Mica
+  and Beryl declare. With it the Crystal-version gates are gone: SHA-256 is always
+  Beryl's (no OpenSSL digest), and the page cache always stores a Brotli
+  copy through Mica (`PageCache::Settings::BROTLI_IS_AVAILABLE` is removed;
+  `stores_brotli?` defaults to true). gzip still uses `Compress::Gzip`, and
+  Mica with `-Dwithout_zlib`.
+- `make dependencies` installs Mica and Beryl from shard.lock with
+  `$(SHARDS) install --frozen` (default `shards-alpha`), and every Makefile
+  target that compiles Crystal depends on it, so `make test-latency-macos`,
+  `make test-web` and the rest work from a fresh checkout.
+- CI installs every compiler from a release archive checked against its
+  sha256, installs dependencies with `shards install --frozen` (the locked
+  commits), adds a job that installs with Minecart pinned by sha256 (which
+  checks every lock checksum) and proves an altered checksum fails, tests at the
+  declared floor and at Crystal 1.22.3, and the linkage check also proves no
+  libbrotli is linked.
 
-asset_pipeline 0.41.0 stores Brotli in the page cache by default, written in
-Crystal by Mica, and removes the `-Dasset_pipeline_brotli` build flag, so
-this is a minor release. The page cache now guards its compressed copies
-against BREACH with the same rule as Amber's compression pipe. On Apple
-platforms, `UI::App.run` is a native app host for macOS and iOS, and the
-Apple bridge carries its own link requirements.
+- **The tap-latency lane leaves a tap that waited out a process pause out of
+  the press and action-start gates.** A tap whose press window (click post
+  to the pressed look, past mouse-up for a switch, or to the mouse-up's
+  dispatch when none showed) overlaps a process pause, with what is left
+  after the pause within 16 ms (any overlap when no pressed look showed), is
+  marked `in_process_pause` and left out of `pressed_within_16ms_percent`,
+  `pressed_p95_ms`, `pressed_from_dispatch_p95_ms`, `input_queue_p50_ms` and
+  `input_queue_mean_ms`; one whose action window (mouse-up post to the
+  action) does so, or that was posted before a paused press showed (its
+  action within 32 ms of the pressed look), is left out of
+  `action_start_p95_ms` and `action_start_from_dispatch_p95_ms`. The new
+  `taps_in_process_pause` counts them, at most 1 per row, re-run as one
+  event like the pauses. `pressed_missing_taps` still counts every tap, and
+  `press_taps` gives the press share's denominator.
 
-- **`UI::App.run`, a native app host for macOS and iOS.**
-  `UI::App.run(title:, width:, height:, will_terminate:) { view }` opens the
-  window, renders the root view with the platform renderer and runs the
-  main run loop: an `NSApplication` with standard menus on macOS, a
-  `UIWindowScene` host on iOS. On macOS it returns once the window closes
-  or the user quits (window close, Cmd-Q, a Dock quit, SIGTERM, SIGINT or
-  SIGHUP); `will_terminate` runs exactly once for a run that started. The
-  host is `src/ui/native/app_host.m`, built into
-  `libasset_pipeline_bridge.a`; off Apple targets the call is a compile
-  error that names the build flag. A live AppKit window no longer paints a
-  light root fill: a root `VStack` with no background of its own stays
-  transparent, so the window's background follows the system appearance
-  (#40, #42).
+- **Transformations (catalog item 79, wave C6c).** `UI::Effects::ShapeTransformation`
+  turns a button into a round busy pill, pops it into a check on success or
+  gives it the error color and mark on failure, and opens it back at rest,
+  while the view's frame holds. Swift: `APSKShapeTransformation` (a mask
+  path morph on `APSKShapeMorph`, a cap layer that pops, and read-backs of
+  the shape, mask width, glyph and token timings). Web: the C6c row 79 block
+  of `public/css/ap-effects.css` (a `clip-path` close on `spring-snappy`).
+  Catalog page 79, tap-latency rows `effect_79_transformations` and
+  `effect_79_transformations_failure`, and the web lane's
+  `effects.79-transformations` gates.
+- **C6c row 11: floating label field.** `UI::TextFieldStyle` (`Automatic`,
+  `FloatingLabel`) and `TextField#style`, plus `TextField#error_message`
+  and `TextField#disabled?`. The floating label field is an inset box whose
+  label floats up and scales to 75 % on focus while a 2-point accent
+  underline grows from the center; focus in on `ease-out` over
+  `duration-fast`, focus out on `ease-standard` over `duration-instant`,
+  error colors on `ease-out` over `duration-fast`, and the 100 ms cross-fade
+  under Reduce Motion. Web: `UI::Web::Renderer` writes an `<input>` with a
+  one-space placeholder and its `<label for>`, and the C6c row 11 block of
+  `public/css/ap-effects.css` animates `translate` and `scale`. macOS:
+  `APSKFloatingLabelField` (AppKitLeaves), with timings passed from
+  Crystal and the C entry points `apsk_floating_label_field_drive_focus`,
+  `_set_error`, `_state` and `_timing`; a mounted screen shows a new error
+  message in place. Catalog page 11, the web lane's
+  `effects.11-floating-label-field.*` gates and the tap-latency row
+  `effect_11_floating_label_field`.
+- **C6c row 62: the expressive slider.** `UI::SliderStyle` (`:automatic`,
+  `:expressive`) and `UI::Slider#style`: the Material 3 Expressive slider,
+  a 16-point track cut by a 4 × 44 handle with 6-point gaps and a stop dot.
+  The handle narrows to 2 points while pressed (`spring-interactive`),
+  follows a drag one to one, snaps onto a step on `spring-snappy`, and after
+  a failed action springs back on `spring-smooth` held to `duration-slow`
+  with the active track in the error color. `UI::Slider` now runs actions
+  (`action_builder:`, `on_outcome:`, `disabled`), once per release, with
+  the native action phases. Actions run on the expressive style: a slider
+  given an `action_builder` is drawn expressive, and setting
+  `SliderStyle::Automatic` on it raises `ArgumentError`. A `UI::MountedScreen`
+  patch keeps an expressive slider (and its running action) in place. Swift: `APSKExpressiveSlider` and its view and
+  state, the `apsk_make_expressive_slider` and `apsk_expressive_slider_*`
+  entry points, and `APSKSliderValueCarrier` behind `apsk_slider_set_value`.
+  Web: `--ap-slider-value` on a drawn slider over a real range input (C6c
+  row 62 blocks in `ap-effects.css` and `ap-controls.js`). Catalog page 62,
+  web lane gates, and tap-latency rows `effect_62_expressive_slider`,
+  `effect_62_slider_failure` (the slider's revert on the `toggle_failure`
+  revert gates, through `EffectRows.add_reverting_view`; the helper reads
+  the slider's handle layer) and `effect_62_slider_failure_screen_cost`
+  (the screen's cost while a slider's action fails and reverts; the lane
+  takes a per-row `interval_ms:`).
+- **Collections start right after a control is activated (macOS).**
+  `UI::CollectionAfterRelease` starts the garbage collection an app is about
+  to need on a background thread 4 ms after a control activation, when the
+  allocation since the last collection reaches 60 % of the trigger and no
+  mouse button is held. The collector still stops every thread, but the stop
+  lands while the main thread sleeps between inputs, not inside the next
+  press. It adds collections (32 to 47 per run in the tap-latency gc row).
+  Turn it off with `UI::CollectionAfterRelease.enabled = false`.
+
+- **Control shape and indicator motion (BUILD_PLAN C6b).** Two effects,
+  `UI::Effects::PressSqueeze` (survey row 56) and `UI::Effects::LitButton`
+  (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
+  `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
+  `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
+  `ToggleStyle::Expressive` (row 47); the default switch is drawn (see above).
+  Every press has its own press-in curve (`spring-interactive`, started in
+  the mouse-down's frame) and release curve (`spring-snappy`, colors on
+  `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,
+  `APSKLitButton`, `APSKEffectSurfaceHost` (an AppKit button gives up its
+  bezel to an effect that draws its surface), `APSKShapeMorph`,
+  `APSKGlidingIndicator`, `APSKExpressiveSwitch`,
+  `APSKAppKitSegmentedControl` and `APSKAppKitSplitButton`. Web: the C6b
+  section of `public/css/ap-effects.css` and `UI::Web::Renderer`'s drawn
+  segmented control, split button (a `popover` placed by CSS anchor
+  positioning) and expressive switch. Six catalog pages, the native
+  `UI::ValidationScenes::ControlShapesScene` with its capture tool, six
+  tap-latency rows and the web lane's `effects.*` gates for each page.
+- **The tap-latency lane gates `unsettled_cycles` at 0 on the settle rows,
+  and loop effects click through their loop.** A settle row whose main run
+  loop still turns after the 1.5 s cap now fails, instead of posting the
+  click in motion unseen. An effect row built on a settle row keeps
+  `settle: true` unless its effect loops: a loop never lets the main run
+  loop settle, so its row clicks through it on the fixed clock.
+
+- **Disclosure, overlays and toasts (wave C6a).** New `UI::Accordion` (one
+  section open at a time), `UI::ShareButton` and the
+  `UI::Effects::StateCursor` effect; `UI::Snackbar` gains an X close button,
+  `dismiss_after` (paused on hover and focus) and an exit motion;
+  `Popover#trigger_label` renders a trigger that opens it. On the web,
+  tooltips, menus and popovers are anchored with CSS anchor positioning and
+  stay inside the window (`ap-overlays.js` places them where anchor
+  positioning is missing). Native AppKit and UIKit views for each. The
+  overlay pages' web gate `main_thread.frames_over_refresh` (max 0) counts
+  stretches of main-thread work longer than one measured refresh interval
+  inside the motions; `main_thread.max_ms` is recorded, not gated.
+  **Breaking for web pages:** the Sheet, Popover, Snackbar, MenuButton,
+  Tooltip and DisclosureGroup web visits no longer write inline styles; they
+  emit classes styled by `public/css/ap-overlays.css` and behavior from
+  `public/js/ap-overlays.js`. Link both on any page that renders them (see
+  `docs/web-design-system/README.md`).
+- **Reduce Motion: owners of a reduced-motion form keep a 100 ms change.**
+  The utility CSS base layer's kill switch (`0.01ms !important` under
+  `prefers-reduced-motion: reduce`) still stops every other element. Controls
+  (`data-ap-control`) and what is inside them, effect elements
+  (`data-ap-effect`) and drawing icons (`data-ap-icon-draw`) now run each
+  transition and animation once, in `--ap-motion-duration-reduced-motion`
+  (100 ms), instead of 0.01 ms. A busy control's own spinner and elements
+  marked `data-ap-reduced-motion="continue"` (not their contents) keep turning; `UI::Effect::WebHost`
+  writes that mark when every effect on a view is `ReducedMotionForm::Continue`.
+- **Busy indicators (BUILD_PLAN C4).** Five views, `UI::Skeleton` (with
+  `UI::Skeleton.text_block`), `UI::StatusDot`, `UI::ThinkingBar`,
+  `UI::DotRingLoader` and `UI::Marquee`, and six effects:
+  `UI::Effects::SweepingShimmer`, `FlowingGradient`, `PulseRing`, `DotRing`,
+  `StaggeredEntrance` and `MarqueeScroll`. Every one runs on the render
+  server (Core Animation natively; `transform` and `opacity` only on the
+  web, in the new `public/css/ap-effects.css`). The three loops take
+  `trigger: :while_busy`, which runs them only while their control is busy
+  and at least `hold-busy-min`. Reduce Motion stops every loop except the
+  dot ring spinner, and turns the staggered entrance into one cross-fade.
+  New motion tokens: `loop-spin`, `loop-shimmer`, `loop-pulse`, `loop-flow`
+  and `marquee-pace`. `UI::Effect::WebAttributes` takes `data-ap-*` option
+  attributes (`UI::Effect::DataAttribute`), and `UI::Effect::WebHost.apply_effect`
+  writes one effect on one element. Swift: `APSKBusyLoop` (the shared loop
+  with its Reduce Motion stop and busy hold), and `LoopingGradient.swift`,
+  `PulseRing.swift`, `Stagger.swift` and `Marquee.swift` in `Effects/`;
+  `APSKEffectLayerFollower.onResize`. The effect catalog pages
+  (`docs/web-design-system/catalog/effects/`), the native
+  `UI::ValidationScenes::EffectsScene` with its 2x capture tool, and the web
+  lane's `effects.*` gates (per page: 4 ms p95 per refresh interval, and
+  `main_thread.frames_over_refresh` max 0, stretches of main-thread work
+  longer than one measured refresh interval; `main_thread.max_ms` is
+  recorded, not gated). On the web, effects that cannot all show on one
+  element (two on one pseudo-element, or a pulse ring with a shimmer or flow
+  that clips it) raise `UI::Effect::ConflictingWebEffectsError`
+  (`UI::Effect::PseudoElement`, `WebAttributes#clips_host?`,
+  `#draws_past_host?`, `WebHost.check_pseudo_elements`). `PulseRing` takes
+  `color:` for a view with no fill of its own. See
+  `docs/web-design-system/effects.md`.
+- **Fixed: a sideways-only `UI::ScrollView` squeezed its content to the
+  viewport width** on AppKit and UIKit, so it never scrolled. Its content now
+  keeps its own width and is at least the viewport's height (`UI::ColumnView`,
+  and the marquee strip on renderers with no marquee view of their own).
+- **`UI::Marquee` mounts as a plain clipping view on AppKit and UIKit.** Its
+  window is a view of the marquee's width and height that clips, holding the
+  strip at its own width, in place of a sideways scroll view, so a swipe no
+  longer scrolls it. On AppKit each copy is one view (`APSKMarqueeCopyView`)
+  that draws its whole bounds into its layer, so text the slide brings in
+  from outside the window is always drawn; its items are isolated (U+2068 to
+  U+2069) on the strip's writing direction, so right-to-left items keep their
+  order, and its joins are widened to `item_spacing`. A strip mounts 4 native
+  views in place of 13, and 40 strips mount in about a quarter of the time.
+- **`UI::Marquee` shows text across the whole loop at any window width.**
+  A strip of two copies slid by one copy left the window past the strip's
+  end late in each loop whenever one copy and its gap (one period) was
+  narrower than the window. AppKit and UIKit now measure the first copy at
+  mount and hold `UI::Marquee#copy_count_to_cover` copies, enough that the
+  window slid by one period still ends inside the strip;
+  `UI::Effects::MarqueeScroll` takes `copy_count:` and slides by the strip's
+  width over that count (`APSKMarqueeScroll(pace:copyCount:)`), still 100
+  points per `marquee-pace`. **The web output changes:** each of the two
+  copies repeats the items `UI::Marquee#item_rounds_per_copy` times, until
+  their gaps alone cover the marquee's `width`, so `translateX(-50%)` stays
+  exact without measuring text; every repeat after the first round is
+  `aria-hidden`. The fallback strip repeats its items the same way. On
+  UIKit every copy after the first is now hidden from assistive technology.
+- **AppKit honors `UI::View#clip_to_bounds`** (`NSView.clipsToBounds`), as
+  UIKit, Android and the web already did.
+- **A dropped frame is work longer than one measured refresh interval.** The
+  macOS tap-latency lane and the web latency lane used to count frames whose
+  bin held more than a fixed 16 ms of main-thread work. A bin can hold up to
+  one full interval, so 16.1 to 16.4 ms of work in a 16.67 ms refresh failed
+  that limit while still making its refresh, and unchanged code failed it at
+  random. Both lanes now count stretches of main-thread work longer than one
+  refresh interval of the display under test; a stretch is work run back to
+  back (run-loop passes or tasks less than 1 ms apart count as one). The
+  interval is measured, never assumed: on macOS the median gap between the
+  probe's display-link ticks in each row, on the web the median gap between
+  120 `requestAnimationFrame` callbacks. Each run records it as
+  `refresh_interval_ms`. The effect rows' gate is now
+  `effect_frames_over_refresh` (still no more than the base row's, 0 for
+  `press`) and the web gate `main_thread.frames_over_refresh` (max 0); the
+  macOS `Dropped frames` column follows the same rule (`frame_gate.rb`). The
+  4 ms p95 budget stays a p95 of main-thread time per refresh interval and
+  the stall gates still count single run-loop passes over 16 ms. The web
+  lane's busiest bin (`main_thread.max_ms`, which was held to 16 ms) is now
+  recorded, not gated: the dropped-frame rule replaces it. A process pause
+  (the analysis's `list_of_process_pauses`, below) is left out of the effect
+  rows' stretches. No other limit changed.
+
+- **The tap-latency lane counts process pauses apart from main-thread
+  stalls.** A pass over 16 ms in which the display link's own thread stopped
+  for more than two frames, with at most 16 ms of the pass still ticking and
+  no app work in it, is the process or the display stopping (at #68's
+  refused pardon, a burst of process launches). `stall_count` and
+  `stall_p95_ms` now count main-thread stalls only, and
+  `process_pause_count` is gated at 1 per row (31 of 2875 row runs since #48
+  had one, one had four).
+- **The tap-latency lane's far-apart rows wait for the main run loop to
+  settle, `toggle_failure` taps every 2.5 s, and a switch's press is read
+  from its knob.** On macOS 26, AppKit's update cycle holds a queued click
+  until the next frame while a display update is pending, and an `NSSwitch`
+  keeps one pending for about 1.2 s after each state change (about 2.3 s
+  after its revert on macOS 27). At 2 s apart the row's clicks landed on the
+  edge of that motion, and its input-queue gates split between runs on
+  identical code (p50 0.35 to 12.7 ms); at 2.5 s they were 0.32 to 0.42 ms
+  in 6 of 6 runs. On the rows that tap seconds apart (`settle: true`), the
+  probe now starts each cycle, one interval after the previous one, once the
+  main run loop has slept 25 ms, keeps that wait out of the input latency,
+  and records it (`settle_wait_ms`, `unsettled_cycles`). The rows that tap
+  every few hundred milliseconds keep the fixed clock, and a second click
+  meant to land in motion does not wait. On macOS 27 a held switch's knob
+  fades while the toggle's mean luma barely moves, so the probe also reads
+  the knob for a switch's pressed look. No limit or baseline changed.
+- **Effects follow their control's state, and every effect gets a lane row
+  (effect seam F2b).** An effect on a control is sent each state change
+  (`APSKEffect.apply(state:)`, `UI::Effect::ControlState`): on macOS, hover
+  from one tracking area per control view, pressed from AppKit's highlight,
+  focus, disabled and the switch's revert; on macOS and iOS, the action phases;
+  resolved to one state (`APSKEffectControlState`) and sent in the control's
+  own Core Animation transaction (`APSKEffectStateObservers`,
+  StateCarriers.swift). `ActionPhase.swift` reads `delay-busy` and
+  `hold-success` from the generated motion tokens and holds busy on screen for
+  at least `hold-busy-min` (300 ms). The macOS tap-latency lane gains effect
+  rows, `effect_<NN>_<slug>`, registered with one line each
+  (`TapLatencyProbe::EffectRows`, also from another shard's own probe), with
+  a per-frame cost gate (at most 4 ms added at p95), hover, busy-floor and
+  motion-against-token gates, and the `quick` and `press_120` rows.
+
+- **Surfaces: frosted material, squircle corners, background patterns and a
+  face-aware avatar** (BUILD_PLAN C5, survey rows 08, 61, 14, 57, 43, 45).
+  `UI::Effects::FrostedMaterial` is one material layer: `backdrop-filter`
+  blur, saturation and brightness on the web (new
+  `--ap-material-brightness-<step>` tokens), `NSVisualEffectView` /
+  `UIVisualEffectView` natively, with Liquid Glass on 26; `GlassBackground`
+  now renders through it on the web. `UI::CornerShape` is a design token
+  (`Tokens#corner_shape`, default squircle, overridable by a `Brand`) and a
+  per-view `corner_shape`: `corner-shape: squircle` on the web with the plain
+  radius as the fallback, `cornerCurve = .continuous` and continuous SwiftUI
+  rounded rectangles natively. `UI::Effects::BackgroundPattern` tiles a
+  grid, dots, stripes or a checkerboard (CSS gradients and `.ap-bg-*`
+  utilities; one `CGPattern` layer natively). `UI::Avatar` crops a photo to
+  the largest face with Apple Vision on a `ui-work` worker, once per photo
+  and cached; the web uses a crop found ahead of time
+  (`AssetPipeline::Images::FaceCropManifest`, `scripts/find_face_crops.cr`).
+  Each Linux fallback is documented in `docs/web-design-system/effects.md`.
+  New web lane: `make test-latency-web-surfaces` (frame gate
+  `worst_frames_over_refresh`, max 0: stretches of main-thread work longer
+  than one measured refresh interval).
+- **asset_pipeline ships its own icon set** (60 icons, replacing emoji
+  icons). `public/icons/ap-icons.svg` is one SVG sprite on a 24-unit grid with
+  a 1.75 stroke and one accent dot on object and state icons; `ap-icons.css`
+  adds the filled variant (`data-ap-icon-filled`) and stroke draw-in on the
+  motion tokens, with Reduce Motion handled. `UI::Icons::Generator`
+  (`crystal run scripts/regenerate_icons.cr`) turns the sprite into
+  `APSKIcons.swift`, Core Graphics paths for macOS and iOS drawn by
+  `APSKIconLayer`, and into the `UI::Icon::Glyph` enum, so
+  `UI::Icon.named(:typo)` fails the build. The catalog page is
+  `output/icons.html`; `scripts/icon_outline_check.rb` checks that web and
+  macOS edges agree within 1 pt, in y-up and flipped hosts. See `docs/web-design-system/icons.md`.
+- **The effect seam: `UI::Effect` and `UI::View#with_effect`.** An effect is a
+  typed struct that declares where it runs (`runs_on :render_server` or
+  `runs_on :main_thread`; the build fails without one) and draws itself on
+  each platform: `web_attributes` (its `data-ap-effect` name and `--ap-*`
+  custom properties), `attach_native(layer)` (its own `@_cdecl` Swift entry
+  point), `reduced_motion_form` and `linux_fallback`. The web renderer writes
+  the attributes; the AppKit and UIKit renderers attach every view's effects
+  to the layer behind its native view after each visit, so an effect from
+  another shard needs no renderer change; Android keeps the static look. The
+  Swift side is a new `Effects/` folder (Foundation and QuartzCore only, for
+  macOS and iOS): the `APSKEffect` protocol, `APSKEffectHost` (one effect per
+  name on a layer, kept alive by the layer), Reduce Motion with change
+  notifications, gradient, shape and replicator layer builders, a bounds
+  follower, a spring builder in the design guide's response and damping form,
+  and a probe effect for specs. `UI::Effect::StructuralCheck` lists per-frame
+  APIs in an effect folder for the performance gate. See
+  `docs/web-design-system/effects.md`.
+- **Breaking (Crystal): `MotionScale` curves are typed and `spring` is
+  gone.** `ease_standard` and `ease_emphasized` are now
+  `UI::DesignTokens::CubicBezier`, not `String`; `MotionScale#spring` is
+  removed, and `Tokens#lookup("motion.spring")` returns nil. Migrate a brand
+  override from `ease_standard: "cubic-bezier(a, b, c, d)"` to
+  `ease_standard: UI::DesignTokens::CubicBezier.new(a, b, c, d)`, and read
+  a curve's CSS with `#to_css`; use `spring_snappy` (or `spring_smooth`,
+  `spring_interactive`) for the old spring.
+- **Motion tokens everywhere, from one source.** `UI::DesignTokens::MotionScale`
+  now holds the design guide's 16 motion tokens: four durations, the busy
+  delay, the busy and success holds, the stagger step, the Reduce Motion
+  cross-fade, four Apple Core Animation curves (`UI::DesignTokens::CubicBezier`)
+  and three springs in Apple's response and damping-fraction form
+  (`UI::DesignTokens::Spring`). `ease-standard` is now Core Animation's
+  default `cubic-bezier(0.25, 0.1, 0.25, 1)` (was Material's `(0.2, 0, 0, 1)`).
+  The web CSS gains every token, each spring as a `linear()` curve plus its
+  duration, and a `prefers-reduced-motion` block; the springs' `linear()`
+  math runs in Crystal and is checked against `scripts/spring_linear.rb`.
+  `--ap-motion-spring` is kept for one release as an alias of
+  `--ap-motion-spring-snappy`; the `MotionScale#spring` field is gone.
+  Swift: the package now compiles the motion tokens
+  (`Sources/AssetPipelineSwiftKit/Tokens/AssetPipelineMotion.swift`), with
+  each curve as `CAMediaTimingFunction` and `UnitCurve.bezier` and each
+  spring as SwiftUI `.spring(response:dampingFraction:)`, a
+  `CASpringAnimation` factory and UIKit `springDuration`/`bounce`. Parity
+  fix: `easeStandard` is `UnitCurve.bezier` with the CSS numbers, not
+  `UnitCurve.easeInOut`. Crystal: `UI::Motion` returns the tokens as
+  `Time::Span` values. See `docs/web-design-system/motion-tokens.md`.
+- **`public/js/ap-controls.js`, the control lifecycle runtime.** One ES
+  module, no build step: runs every `data-ap-control` with a
+  `data-ap-action` through pending, busy, success or error and back to rest
+  (with the revert of a value control), writes `data-ap-state`,
+  `aria-busy`, `aria-invalid` and `aria-describedby`, dispatches the `ap:*`
+  events, reads its timers from the motion tokens, keeps the effect
+  registry (`data-ap-effect`, `registerEffect`), and with
+  `<html data-ap-debug>` checks each transition against the timing
+  contract. It loads `design-system.js`. **Breaking:**
+  `public/js/amber-design-system.js` is now a one-line re-export of
+  `ap-controls.js` for one release; load it with `type="module"`.
+- **`make test-latency-web`, the web latency lane.** It drives the control
+  lifecycle catalog page (`docs/web-design-system/catalog/control-lifecycle.html`)
+  in Chrome for Testing 158.0.8127.36, pinned and hash-checked before every
+  run, over the repo's CDP harness, and gates first paint, busy, results,
+  holds, per-frame main-thread time, INP and Reduce Motion
+  (`spec/web_latency/thresholds.yml`). `make test-swift-motion` builds the
+  Swift package for the macOS and iOS Simulator slices.
+- `CDPProbes::DevTools` keeps CDP events instead of dropping them
+  (`take_events`, `wait_for_event`).
+
+- **A state change patches the screen instead of rebuilding it.**
+  `UI::MountedScreen` keeps a screen mounted on the AppKit or UIKit renderer;
+  `update(view)` matches the new `UI::View` tree against the mounted one by
+  identity (a view's `id`, or else its position among its siblings) and
+  changes only what differs: a label's text, a button's title, disabled
+  state and colors, and a toggle's value are set on the mounted native
+  control; a control's tap, flip or typing callback is pointed at the new
+  view; `VStack` and `HStack` children are inserted, removed or moved; any
+  other difference mounts that subtree alone again. Matching views keep
+  their hosting views. A text field keeps what the person typed unless the
+  screen sets a different text, and a toggle keeps a flip the screen does
+  not override. `UI::App.run` keeps its window's screen mounted, and
+  `UI::App.update_view` runs the view block again and patches the window
+  (call it from a `UI::ActionOutcome::Changed` block or an `on_outcome`
+  hook). New:
+  `UI::Button#label=` (reactive), `UI::View#native_inputs_match?`,
+  `UI::View#adopt_native_state_from` and the `@[UI::RuntimeState]`
+  annotation for instance variables a patch never compares.
+- **The macOS app window sets explicit full-screen content limits**
+  (200x150 to 100000x100000). Without them, every size change inside the
+  window ran a second, window-wide constraint solve in a later frame (about
+  13 ms on a 40-row screen); with them, that pass is gone. Full screen and
+  tiling work as before.
+- **A programmatic toggle or slider value equal to the current one no longer
+  swallows the person's next change** (`BoolStorage` / `DoubleStorage`
+  `setProgrammatically` left their suppress flag set).
+- **Native controls answer a tap at once and run real work off the main
+  thread.** `UI::Button`, `UI::IconButton` and `UI::Toggle` take an
+  `action:` (a `UI::Action`, whose `perform` runs in the new `ui-work`
+  execution context, `UI::ActionWorkers`); `UI::Form#submit_button` copies
+  the typed values on the main thread and submits them the same way. The
+  SwiftUI facades own the phases after touch-up (`Facades/ActionPhase.swift`):
+  pending at once (further taps are dropped), busy about 100 ms after
+  touch-up (an 80 ms timer, then SwiftUI's next frame; a spinner in place
+  of the label, the control keeps its size and is disabled, VoiceOver hears
+  "Busy"), then the outcome the action returns
+  (`UI::ActionOutcome::Success` shows a check mark, `::Failure` shows its
+  message under the control, `::Changed` runs its main-thread patch). A long
+  action can call `report_progress(fraction)` from `perform`; the control
+  then shows a thin progress bar along its bottom edge while busy.
+  `UI::Toggle` takes an `action_builder:` that builds the action from the
+  new value. `UI::MainQueue.post` hands work from any thread back to the
+  main thread (libdispatch on macOS and iOS, drained by the `UI::App.run`
+  run loop), and `UI::App.run` gives the default context's ready fibers
+  (the `Log` writer, plain `spawn`s) a turn at the end of every run-loop
+  pass (`UI::MainQueue.install_run_loop_turns`).
+  `on_tap` and `on_change` keep working for instant main-thread changes.
+- **The main fiber stays on the main thread.** `UI::MainThread`
+  (`src/ui/native/main_thread.cr`) keeps the main thread's scheduler out of
+  Crystal's syscall handoff, so a blocking call on the main thread no longer
+  moves the main fiber to a pool thread (crimson-knight/crystal#118), and
+  native entry points raise `UI::MainThread::OffMainThreadError` off the main
+  thread.
+- **The tap-latency lane measures the busy and result looks.** New rows
+  `slow` (a 1 s `action:`), `slow_failure`, `double_tap` and `persist` (20
+  runs in a row), with gates for busy within 120 ms of touch-up, the result
+  within 50 ms of the work, and no second action from a tap while busy. The
+  probe's display link moved to its own thread: on the main run loop it held
+  every click until the next frame, the 0 to 17 ms "click waits for the
+  app" the phase 0 baseline carried.
 
 - **The Apple bridge carries its own link requirements.** `objc_bridge.m` is
   split by framework into the core views plus `objc_bridge_web_view.m`
@@ -43,6 +482,13 @@ Apple bridge carries its own link requirements.
   and the script builds with `--force-resolved-versions`. Build scripts that compiled
   `objc_bridge.m` alone must compile every `objc_bridge*.m` source or use the
   script.
+
+## 0.41.0 (2026-11-29)
+
+asset_pipeline 0.41.0 stores Brotli in the page cache by default, written in
+Crystal by Mica, and removes the `-Dasset_pipeline_brotli` build flag, so
+this is a minor release. The page cache now guards its compressed copies
+against BREACH with the same rule as Amber's compression pipe.
 
 - **The page cache stores Brotli by default, with no build flag.** A stored
   page gets its Brotli copy (quality 5, window 22) from Mica, written in
@@ -67,14 +513,6 @@ Apple bridge carries its own link requirements.
   fetch metadata whose `Referer` names another host or port, get the
   uncompressed copy. Page-cache answers now carry `Vary: Accept-Encoding,
   Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest`.
-
-- **A macOS tap-latency lane gates native taps** (`make test-latency-macos`,
-  `spec/native_macos/latency/`). It checks that a button's pressed look is
-  committed within about one frame of the click, that main-thread stalls
-  and collection pauses stay near one frame at the 95th percentile, and that
-  every planned tap reaches its handler. The timing gate runs on our own Mac and posts the commit status
-  `tap-latency (m4-mini-01, our runner)`; GitHub's hosted macOS runner runs
-  the lane report-only (#39, #45).
 
 ## 0.40.1 (2026-11-25)
 

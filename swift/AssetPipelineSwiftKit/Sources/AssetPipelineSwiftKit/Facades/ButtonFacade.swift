@@ -55,7 +55,8 @@ public class ButtonFacade: NSObject {
             backgroundColor: overrides.backgroundColor,
             foregroundColor: overrides.foregroundColor,
             cornerRadius: overrides.cornerRadius,
-            isDisabled: overrides.disabled?.boolValue ?? false
+            isDisabled: overrides.disabled?.boolValue ?? false,
+            label: label
         )
 
         if let outState = outState {
@@ -63,23 +64,29 @@ public class ButtonFacade: NSObject {
         }
 
         let body = APSKButtonHost(
-            label: label,
             overrides: overrides,
             actionToken: actionToken,
-            state: state
+            state: state,
+            actionPhase: state.actionPhase
         )
         return HostingHelpers.host(body)
     }
 }
 
 private struct APSKButtonHost: View {
-    let label: String
+    // The title lives on the reactive state, so a patch can change it.
+    private var label: String { state.label }
     let overrides: ButtonOverrides
     let actionToken: UInt64
     @ObservedObject var state: APSKButtonState
+    // The action contract (ActionPhase.swift). `begin()` runs at touch-up,
+    // before Crystal hears of the tap, and drops it while an action is
+    // pending or busy; for a plain `on_tap` button it always passes.
+    @ObservedObject var actionPhase: APSKActionPhaseState
 
     var body: some View {
-        let action: () -> Void = { [actionToken] in
+        let action: () -> Void = { [actionToken, actionPhase] in
+            guard actionPhase.begin() else { return }
             CallbackBridge.fire(token: actionToken, value: 0.0)
         }
 
@@ -105,14 +112,14 @@ private struct APSKButtonHost: View {
             if let symbol = overrides.symbolName {
                 base = AnyView(
                     Button(role: .destructive, action: action) {
-                        Label(label, systemImage: symbol)
+                        APSKPhasedLabel(actionPhase) { Label(label, systemImage: symbol) }
                             .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
                     }
                 )
             } else {
                 base = AnyView(
                     Button(role: .destructive, action: action) {
-                        Text(label)
+                        APSKPhasedLabel(actionPhase) { Text(label) }
                             .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
                     }
                 )
@@ -120,18 +127,18 @@ private struct APSKButtonHost: View {
         } else if let symbol = overrides.symbolName {
             base = AnyView(
                 Button(action: action) {
-                    Label(label, systemImage: symbol)
+                    APSKPhasedLabel(actionPhase) { Label(label, systemImage: symbol) }
                         .frame(maxWidth: wantsStretchedProminent ? .infinity : nil)
                 }
             )
         } else if wantsStretchedProminent {
             base = AnyView(
                 Button(action: action) {
-                    Text(label).frame(maxWidth: .infinity)
+                    APSKPhasedLabel(actionPhase) { Text(label) }.frame(maxWidth: .infinity)
                 }
             )
         } else {
-            base = AnyView(Button(label, action: action))
+            base = AnyView(Button(action: action) { APSKPhasedLabel(actionPhase) { Text(label) } })
         }
 
         // BX6 / BX9: apply minHeight/minWidth as exact frame() pins
@@ -314,7 +321,7 @@ private struct APSKButtonHost: View {
 
         if let cr = state.cornerRadius {
             content = AnyView(
-                content.clipShape(RoundedRectangle(cornerRadius: CGFloat(cr.doubleValue)))
+                content.clipShape(RoundedRectangle(cornerRadius: CGFloat(cr.doubleValue), style: APSKCornerShape.style))
             )
         }
 
@@ -338,7 +345,8 @@ private struct APSKButtonHost: View {
         shadowed.disabled = overrides.disabled
         shadowed.symbolName = overrides.symbolName
         content = CommonModifiers.apply(content, overrides: shadowed)
-        return content
+        // Busy disables the control and error adds its message under it.
+        return AnyView(content.apskActionPhase(actionPhase, name: overrides.apskAccessibilityLabel ?? label))
     }
 }
 
