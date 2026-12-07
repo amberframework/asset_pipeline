@@ -386,11 +386,16 @@ final class APSKStepperFace: NSView {
 
     /// Keyboard focus passes straight to the live control, on the next turn
     /// of the run loop (any mode, a modal panel's included).
+    /// The picture stays shown until the live control has focus: hiding the
+    /// first responder would make the window take focus itself.
     override func becomeFirstResponder() -> Bool {
-        owner?.engageLiveStepper()
+        owner?.engageLiveStepper(hidingFace: false)
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            guard let self, let owner = self.owner, let window = owner.window, window.firstResponder === self else { return }
-            window.makeFirstResponder(owner.stepper)
+            guard let self, let owner = self.owner else { return }
+            if let window = owner.window, window.firstResponder === self {
+                window.makeFirstResponder(owner.stepper)
+            }
+            if owner.isLive { self.isHidden = true }
         }
         return true
     }
@@ -822,14 +827,14 @@ final class APSKAppKitStepperView: NSView {
 
     /// Puts the live NSStepper in the window, over its picture, in the
     /// picture's place in the key view loop.
-    func engageLiveStepper() {
+    func engageLiveStepper(hidingFace: Bool = true) {
         guard !isLive else { return }
         isLive = true
         stepper.takePendingValue()
         stepper.frame = face.frame
         addSubview(stepper, positioned: .above, relativeTo: face)
         swapKeyViewLink(from: face, to: stepper)
-        face.isHidden = true
+        if hidingFace { face.isHidden = true }
         stepper.layoutSubtreeIfNeeded()
         Self.postAccessibility(self, .layoutChanged, [.uiElements: [stepper]])
     }

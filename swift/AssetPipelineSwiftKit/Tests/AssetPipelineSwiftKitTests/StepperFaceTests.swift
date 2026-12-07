@@ -139,6 +139,22 @@ final class StepperFaceTests: XCTestCase {
                 pumpMainRunloop(0.5)
                 let liveShot = try XCTUnwrap(capture(window))
                 saveCapture(liveShot, named: "stepper_face_live_\(name)")
+                // A second control in the exact state of our live control (the
+                // stock stepper at a limit does not take the limit look in a
+                // test window): the live control itself drawn by Core Graphics,
+                // shown 60 points to its right.
+                let liveRep = try XCTUnwrap(view.stepper.bitmapImageRepForCachingDisplay(in: view.stepper.bounds))
+                view.stepper.cacheDisplay(in: view.stepper.bounds, to: liveRep)
+                let liveControl = NSView(frame: content.convert(view.stepper.bounds, from: view.stepper).offsetBy(dx: 60, dy: 0))
+                liveControl.wantsLayer = true
+                liveControl.layer?.contentsScale = window.backingScaleFactor
+                liveControl.layer?.contents = liveRep.cgImage
+                content.addSubview(liveControl)
+                pumpMainRunloop(0.3)
+                let liveControlShot = NSBitmapImageRep(cgImage: try XCTUnwrap(capture(window)))
+                let liveFloor = differingPixels(liveControlShot, liveControl.convert(liveControl.bounds, to: nil),
+                                                liveControlShot, faceRect, in: window)
+                print("StepperFaceTests \(name): live floor (our live control drawn by Core Graphics vs by the window server) \(liveFloor)")
 
                 let idle = NSBitmapImageRep(cgImage: idleShot), live = NSBitmapImageRep(cgImage: liveShot)
                 let scale = CGFloat(idle.pixelsWide) / window.frame.width
@@ -166,10 +182,13 @@ final class StepperFaceTests: XCTestCase {
                     XCTAssertEqual(pictureVsControl.differing, 0, "\(name): the picture and the stock stepper's own picture differ: \(pictureVsControl)")
                     XCTAssertEqual(liveVsStock.differing, 0, "\(name): the live control and a stock NSStepper differ: \(liveVsStock)")
                 }
-                // The bound is the larger of this floor, measured with the stock
-                // stepper at the same value (redrawn into the limit look), and
-                // the mid-range floor of this appearance.
+                // The bound is the largest of three floors of the same two
+                // drawing paths: the stock stepper at this value, the stock
+                // stepper mid-range, and our live control in its exact state.
                 var bound = floor
+                bound.overTwo = max(bound.overTwo, liveFloor.overTwo)
+                bound.maxChannel = max(bound.maxChannel, liveFloor.maxChannel)
+                bound.sum = max(bound.sum, liveFloor.sum)
                 if let mid = floors[appearance] {
                     bound.overTwo = max(bound.overTwo, mid.overTwo)
                     bound.maxChannel = max(bound.maxChannel, mid.maxChannel)
