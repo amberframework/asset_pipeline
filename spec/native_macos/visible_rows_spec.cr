@@ -12,6 +12,12 @@ require "./support/objc_rect_message"
     fun object_getClassName(object : Void*) : UInt8*
   end
 
+  # How many delayed idle-work requests were scheduled
+  # (objc_bridge_visible_rows.m).
+  lib LibIdleWorkSpecCounts
+    fun ap_idle_work_delayed_request_count : LibC::Long
+  end
+
   # How many times a list asked its row lines to typeset new texts
   # (AppKitRowLine.swift).
   lib LibRowLineSpecCounts
@@ -327,6 +333,37 @@ require "./support/objc_rect_message"
       rows.mounted_row_count.should be > mounted_on_screen
     end
 
+    it "asks once for the work a busy pass left, and not at all once stopped" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      rows.idle_work_left?.should be_true
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+
+      # A busy turn schedules one delayed request; a second busy turn while
+      # that one waits adds none.
+      rows.do_idle_work_in_a_pass_with_room
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      rows.do_idle_work_in_a_pass_with_room
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+
+      # A turn that ran out of room after its measuring asks the same way
+      # (the request above still waits, so the count stays).
+      list_of_readings = [0.0]
+      rows.ms_into_pass = -> { list_of_readings.shift? || UI::AppKit::VisibleRows::BUSY_PASS_MS }
+      mounted_before = rows.mounted_row_count
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should eq(mounted_before)
+      rows.idle_work_left?.should be_true
+
+      # A stopped mounter asks for nothing.
+      rows.stop!
+      rows.do_idle_work_in_a_pass_with_room
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+    end
+
     it "stops an idle turn after the row that takes the pass past its room" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
@@ -334,8 +371,8 @@ require "./support/objc_rect_message"
       rows.show_rows_in_view
       mounted_on_screen = rows.mounted_row_count
 
-      # Room when the turn starts, none once it has mounted one row.
-      list_of_readings = [0.0]
+      # Room when the turn starts and before its first row, none after it.
+      list_of_readings = [0.0, 0.0]
       rows.ms_into_pass = -> { list_of_readings.shift? || UI::AppKit::VisibleRows::BUSY_PASS_MS }
       rows.do_idle_work_in_a_pass_with_room
       rows.mounted_row_count.should eq(mounted_on_screen + 1)

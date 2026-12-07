@@ -811,16 +811,24 @@ void ap_idle_work_request(void *token) {
 }
 
 // Requests the idle work once more *delay_ms* from now (the run loop has
-// waited by then, so the work starts a pass of its own). Requests made while
+// usually waited by then; a turn that still meets a busy pass asks again). Requests made while
 // one waits coalesce into it. The block keeps *token* alive; after
 // `ap_idle_work_stop` its request reaches no observer.
 static char kAPIdleWorkRequestWaits;
+
+// How many delayed requests were scheduled (specs read it).
+static long ap_idle_work_delayed_requests = 0;
+
+long ap_idle_work_delayed_request_count(void) {
+    return ap_idle_work_delayed_requests;
+}
 
 void ap_idle_work_request_after(void *token, double delay_ms) {
     NSArray *list = (NSArray *)token;
     NSObject *sender = list[1];
     if (objc_getAssociatedObject(sender, &kAPIdleWorkRequestWaits)) return;
     objc_setAssociatedObject(sender, &kAPIdleWorkRequestWaits, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    ap_idle_work_delayed_requests += 1;
     [list retain];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(delay_ms, 0) * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
         objc_setAssociatedObject(sender, &kAPIdleWorkRequestWaits, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

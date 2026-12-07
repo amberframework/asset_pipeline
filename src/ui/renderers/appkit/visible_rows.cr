@@ -107,8 +107,8 @@
       KEPT_SCREENS = 0.25
 
       # Main-thread time one idle turn may spend mounting and taking out
-      # rows before it leaves the rest for the next idle turn (it always
-      # does one row).
+      # rows before it leaves the rest for the next idle turn (a turn
+      # the run loop asks for in a busy pass does none, see `BUSY_PASS_MS`).
       IDLE_BUDGET_MS = 4.0
 
       # Main-thread time the run-loop pass of an idle turn may have used
@@ -361,8 +361,7 @@
       def do_idle_work_in_a_pass_with_room : Nil
         return if @stopped || @showing_rows
         if pass_is_busy?
-          idle_work = @idle_work
-          LibVisibleRows.ap_idle_work_request_after(idle_work, RETRY_AFTER_MS) unless idle_work.null?
+          ask_for_idle_work_after_a_rest
           return
         end
         do_idle_work(stops_when_the_pass_is_busy: true)
@@ -379,13 +378,31 @@
         # Rows a patch changed are measured first (their height may have
         # changed), within the same budget.
         LibVisibleRows.ap_row_list_measure_waiting_rows(@list.handle.ptr!, IDLE_BUDGET_MS)
+        left_for_a_later_pass = false
         loop do
+          # Asked before each row, the first one too: the measuring above
+          # may have used what room the pass had.
+          if stops_when_the_pass_is_busy && pass_is_busy?
+            left_for_a_later_pass = true
+            break
+          end
           break unless do_one_idle_step
           break if monotonic_ms - started >= IDLE_BUDGET_MS
-          break if stops_when_the_pass_is_busy && pass_is_busy?
         end
         order_rows
-        request_idle_work if idle_work_left?
+        return unless idle_work_left?
+        if left_for_a_later_pass
+          ask_for_idle_work_after_a_rest
+        else
+          request_idle_work
+        end
+      end
+
+      # Asks for the idle work again `RETRY_AFTER_MS` from now (requests
+      # made while one waits are one request).
+      private def ask_for_idle_work_after_a_rest : Nil
+        idle_work = @idle_work
+        LibVisibleRows.ap_idle_work_request_after(idle_work, RETRY_AFTER_MS) unless idle_work.null?
       end
 
       # Notes the rows to mount ahead of the visible rows *first* to *last*
