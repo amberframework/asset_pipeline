@@ -97,6 +97,7 @@ final class StepperFaceTests: XCTestCase {
             object_setClass(app, FrontmostTestApplication.self)
             addTeardownBlock { object_setClass(app, original) }
         }
+        var floors: [NSAppearance.Name: PixelDifference] = [:]
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             for shown in [5.0, 0, 99] {
                 let name = "\(appearance.rawValue)_\(Int(shown))"
@@ -114,6 +115,17 @@ final class StepperFaceTests: XCTestCase {
                 stock.minValue = 0; stock.maxValue = 99; stock.doubleValue = shown
                 content.addSubview(stock)
                 pumpMainRunloop(0.5)
+                // The control: the same stock stepper drawn by Core Graphics
+                // (cacheDisplay, the path the picture takes) and shown as a
+                // layer's contents 60 points to its right.
+                let stockRep = try XCTUnwrap(stock.bitmapImageRepForCachingDisplay(in: stock.bounds))
+                stock.cacheDisplay(in: stock.bounds, to: stockRep)
+                let control = NSView(frame: stock.frame.offsetBy(dx: 60, dy: 0))
+                control.wantsLayer = true
+                control.layer?.contentsScale = window.backingScaleFactor
+                control.layer?.contents = stockRep.cgImage
+                content.addSubview(control)
+                pumpMainRunloop(0.3)
                 let idleShot = try XCTUnwrap(capture(window))
                 saveCapture(idleShot, named: "stepper_face_idle_\(name)")
 
@@ -130,23 +142,32 @@ final class StepperFaceTests: XCTestCase {
                 let liveVsStock = differingPixels(live, faceRect, live, stockRect, in: window)
                 saveDiff(idle, live, faceRect, in: window, named: "stepper_face_diff_\(name)")
                 print("StepperFaceTests \(name) scale \(scale) capture \(APSKAppKitStepperView.lastFaceCapture): picture vs its live control \(swap); live control vs stock NSStepper \(liveVsStock)")
-                // The picture is drawn by Core Graphics on the CPU and the live
-                // control by the window server's GPU path: the fill rounds one
-                // level differently and a few antialiased chevron-tip pixels
-                // differ (m4-mini-01, macOS 26.5, 1x: at most 36 of 520 pixels
-                // by more than 2 levels, at most 25 levels, mean under 1 level).
-                // Anything past that is a different look.
-                XCTAssertLessThanOrEqual(swap.overTwo * 100, swap.total * 10, "\(name) at \(scale)x: \(swap)")
-                XCTAssertLessThanOrEqual(swap.maxChannel, 32, "\(name) at \(scale)x: \(swap)")
-                XCTAssertLessThan(swap.mean, 1.0, "\(name) at \(scale)x: \(swap)")
+                let controlRect = control.convert(control.bounds, to: nil)
+                let floor = differingPixels(idle, controlRect, idle, stockRect, in: window)
+                print("StepperFaceTests \(name): platform floor (a stock stepper drawn by Core Graphics vs by the window server) \(floor)")
+                // What a person sees: the picture is no further from the live
+                // control than AppKit's own Core Graphics drawing of a stock
+                // stepper is from the window server's drawing of the same
+                // stepper. Both pictures go through the same CPU path, so the
+                // two paths' round-off (fill a level or so apart, antialiased
+                // chevron edges further) is the platform's noise floor, not a
+                // number chosen to pass. Mid-range, where the stock stepper
+                // has the same look as ours, the picture must also be the very
+                // pixels of the control's picture, and the live control the
+                // very pixels of the stock stepper.
                 if shown == 5 {
-                    // Mid-range, the live control and a stock NSStepper are the
-                    // same pixels: the capture itself adds no noise. (A stock
-                    // stepper given its value before it is drawn does not show
-                    // the limit look, so the limits are checked against the
-                    // live control only.)
+                    floors[appearance] = floor
+                    let pictureVsControl = differingPixels(idle, faceRect, idle, controlRect, in: window)
+                    XCTAssertEqual(pictureVsControl.differing, 0, "\(name): the picture and the stock stepper's own picture differ: \(pictureVsControl)")
                     XCTAssertEqual(liveVsStock.differing, 0, "\(name): the live control and a stock NSStepper differ: \(liveVsStock)")
                 }
+                // At a limit the stock stepper (given its value before its first
+                // draw) lacks the limit look, so the floor measured mid-range
+                // is the bound.
+                let bound = floors[appearance] ?? floor
+                XCTAssertLessThanOrEqual(swap.overTwo, bound.overTwo, "\(name) at \(scale)x: picture vs live \(swap); floor \(bound)")
+                XCTAssertLessThanOrEqual(swap.maxChannel, bound.maxChannel, "\(name) at \(scale)x: picture vs live \(swap); floor \(bound)")
+                XCTAssertLessThanOrEqual(swap.sum, bound.sum, "\(name) at \(scale)x: picture vs live \(swap); floor \(bound)")
                 window.orderOut(nil)
             }
         }
@@ -395,7 +416,26 @@ final class StepperFaceTests: XCTestCase {
             addTeardownBlock { object_setClass(app, original) }
         }
         _ = recordAccessibilityPosts()
-        let (window, content) = makeWindow(size: NSSize(width: 240, height: 90), onScreen: false)
+
+        // The control: stock AppKit controls in the same kind of window.
+        // If Tab cannot reach these, the harness is at fault, not the stepper.
+        let (stockWindow, stockContent) = makeWindow(size: NSSize(width: 240, height: 90))
+        let field = NSTextField(frame: NSRect(x: 10, y: 50, width: 120, height: 22))
+        let stockStepper = NSStepper(frame: NSRect(x: 10, y: 10, width: 19, height: 28))
+        stockContent.addSubview(field)
+        stockContent.addSubview(stockStepper)
+        stockWindow.recalculateKeyViewLoop()
+        stockWindow.makeFirstResponder(nil)
+        var reachedStock = false
+        for _ in 0..<3 where !reachedStock {
+            stockWindow.selectNextKeyView(nil)
+            pumpMainRunloop(0.05)
+            reachedStock = stockWindow.firstResponder === stockStepper
+        }
+        XCTAssertTrue(reachedStock, "control: Tab reaches a stock NSStepper in this harness (first responder: \(String(describing: stockWindow.firstResponder)), stock accepts focus: \(stockStepper.acceptsFirstResponder), can become key view: \(stockStepper.canBecomeKeyView))")
+        stockWindow.orderOut(nil)
+
+        let (window, content) = makeWindow(size: NSSize(width: 240, height: 90))
         let first = makeStepper("First", value: 5), second = makeStepper("Second", value: 20)
         // The key view loop runs top to bottom: the first stepper sits on top.
         place(first, at: NSPoint(x: 10, y: 50), in: content)
