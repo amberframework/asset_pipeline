@@ -25,6 +25,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     pool_words = command.take_while { |word| word != "--" }
     assert_equal [pool, "run"], pool_words.first(2)
     assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--priority merge-gate], pool_words[pool_words.index("--priority"), 2]
     assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
     assert_equal %w[--ram 4], pool_words[pool_words.index("--ram"), 2]
     refute_includes pool_words, "--card"
@@ -52,6 +53,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     assert_equal %w[--card job-tap-latency], pool_words[pool_words.index("--card"), 2]
     refute_includes pool_words, "--ram"
     assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--priority merge-gate], pool_words[pool_words.index("--priority"), 2]
     assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
   ensure
     ENV["HOME"] = saved_home
