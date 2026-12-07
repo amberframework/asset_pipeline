@@ -1,6 +1,5 @@
 require "spec"
 require "../../src/ui"
-require "./support/objc_rect_message"
 
 # `fill_horizontal`, `fill_equally` and `fill_vertical` on the AppKit
 # renderer: a filling child of a column is as wide as the column inside its
@@ -26,8 +25,10 @@ require "./support/objc_rect_message"
       Bridge.objc_send(pointer, sel("layoutSubtreeIfNeeded"))
     end
 
+    # The width the stack gave *native*: its alignment rectangle. A label's
+    # frame is wider than that by the text field's alignment insets.
     def self.width(native : UI::NativeView) : Float64
-      LibObjCRectMessage.send_rect(native.handle.ptr!, sel("frame")).width
+      Bridge.ap_view_alignment_width(native.handle.ptr!)
     end
 
     def self.distribution(native : UI::NativeView) : Int64

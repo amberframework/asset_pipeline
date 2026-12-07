@@ -1772,6 +1772,19 @@ int ap_view_takes_stack_width(void *view_pointer) {
 #endif
 }
 
+// The width of a view as its stack lays it out: its alignment rectangle, which
+// for a text field is the frame less the field's alignment insets.
+double ap_view_alignment_width(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return 0.0;
+    NSView *view = (__bridge NSView *)view_pointer;
+    return [view alignmentRectForFrame:view.frame].size.width;
+#else
+    (void)view_pointer;
+    return 0.0;
+#endif
+}
+
 // Lets a view take the height its stack has left: the weakest vertical
 // hugging and compression resistance, so the stack stretches it to absorb
 // leftover height and may shrink it when the window is small.

@@ -57,6 +57,7 @@
 
       # --- Layout fill ---
       fun ap_view_fill_horizontally(view : Void*, takes_stack_width : Int32) : Void
+      fun ap_view_alignment_width(view : Void*) : Float64
       fun ap_view_fill_vertically(view : Void*) : Void
       fun ap_stack_place_filling_children(stack : Void*) : Void
 
