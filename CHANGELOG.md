@@ -3,16 +3,18 @@
 ## Unreleased
 
 - **Mica 0.10.1 and Beryl 0.2.9.** shard.yml moves from `mica` 0.4.0 and
-  `beryl` 0.2.6 to the versions Grant 0.31.0 and Amber 2.0.0-beta.19 pin, so
-  an application resolves asset_pipeline, Grant and Amber together.
+  `beryl` 0.2.6 to the versions Grant 0.31.0 and Amber v2-dev (to be released as
+  2.0.0-beta.19) pin, so an application resolves asset_pipeline, Grant and
+  Amber together.
   shard.lock records mica 0.10.1 (`sha256-v2:f283dfc5…e6f8`) and beryl 0.2.9
   (`sha256-v2:8d1b19dc…dd60`), the same checksums Grant and Amber lock. No
   API asset_pipeline calls changed (`Mica::Gzip`, `Mica::Brotli`,
   `Mica::Deflate::DecodeLimits`, `Mica::Error`, Beryl SHA-256); the releases
-  in between change HTTP/2, HPACK, startup tables and TLS. `make
+  in between change HTTP/2, HPACK, startup tables, the XML composing-character
+  table and TLS, and add SHA-3, ML-DSA and ML-KEM-1024 to Beryl. `make
   dependencies` removes its old stamp before reinstalling, since Minecart
   refuses an unpinned file in lib/, and three web specs time with
-  `Time.measure` instead of the deprecated `Time.monotonic`, so the web suite
+  `Time.measure` or `Time.instant` instead of the deprecated `Time.monotonic`, so the web suite
   compiles with no warnings.
 - **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
   a button that runs actions keeps room for its error line below its bezel,
