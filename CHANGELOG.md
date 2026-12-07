@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Beryl 0.2.9.** shard.yml names `beryl` 0.2.9, pinned in shard.lock by its
+  sha256-v2 checksum (`8d1b19dc`), the same release and checksum Amber v2-dev
+  pins (amberframework/amber#1578),
+  so an application with Amber, Grant and asset_pipeline resolves one Beryl.
+  asset_pipeline uses Beryl's SHA-256 only, which 0.2.7 to 0.2.9 leave unchanged.
 - **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
   a button that runs actions keeps room for its error line below its bezel,
   so the busy-look test read a pixel of that empty room instead of the
