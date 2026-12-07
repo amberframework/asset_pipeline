@@ -307,6 +307,40 @@ require "./support/objc_rect_message"
       rows.mounted?(119).should be_false
     end
 
+    it "leaves a busy run-loop pass alone and mounts the rows ahead in a pass with room" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      mounted_on_screen = rows.mounted_row_count
+      rows.idle_work_left?.should be_true
+
+      # The pass has used more than BUSY_PASS_MS (a scrolled frame that drew much).
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should eq(mounted_on_screen)
+      rows.idle_work_left?.should be_true
+
+      # A pass with room: the turn mounts a row.
+      rows.ms_into_pass = -> { 0.0 }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should be > mounted_on_screen
+    end
+
+    it "stops an idle turn after the row that takes the pass past its room" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      mounted_on_screen = rows.mounted_row_count
+
+      # Room when the turn starts, none once it has mounted one row.
+      list_of_readings = [0.0]
+      rows.ms_into_pass = -> { list_of_readings.shift? || UI::AppKit::VisibleRows::BUSY_PASS_MS }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should eq(mounted_on_screen + 1)
+    end
+
     it "leaves the other rows where they were when it mounts or takes out a row" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
