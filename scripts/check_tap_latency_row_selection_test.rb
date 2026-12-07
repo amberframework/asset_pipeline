@@ -434,19 +434,23 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert poster.send(:claim_won?, [narrowed, own], own)
   end
 
-  def test_cache_keys_name_commit_probe_rows_toolchain_and_machine_class
+  def test_cache_keys_name_commit_probe_rows_toolchain_machine_class_run_kind_and_baseline
     poster = new_poster
     poster.define_singleton_method(:toolchain_id) { @fake_toolchain || "t" * 64 }
     poster.define_singleton_method(:machine_class) { @fake_machine || "Mac16,10 / Apple M4 / 10 / 17179869184" }
     poster.instance_variable_set(:@probe_sha256, "p" * 64)
+    poster.instance_variable_set(:@baseline_sha256, "b" * 64)
     full = poster.send(:verdict_cache_key, SHA)
-    assert_equal [SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), full
+    assert_equal [SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184", "pull", "b" * 64].join("|"), full
+    poster.instance_variable_set(:@every_row_needed, true)
+    refute_equal full, poster.send(:verdict_cache_key, SHA), "main and a pull request never share a key"
+    poster.instance_variable_set(:@every_row_needed, nil)
     poster.instance_variable_set(:@row_selection, select(["src/ui/views/marquee.cr"]))
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
     narrowed = poster.send(:verdict_cache_key, SHA)
     refute_equal full, narrowed
     poster.send(:cache_verdict, SHA, "success", "tap-latency lane: PASS")
-    # The same commit on every row (main) finds no cached verdict.
+    # The same commit on every row finds no cached verdict.
     poster.instance_variable_set(:@lane_rows, nil)
     refute poster.send(:post_cached_verdict, SHA, "")
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
@@ -454,7 +458,7 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.define_singleton_method(:post_status) { |sha, state, description, note = ""| statuses << [sha, state, description, note] }
     assert poster.send(:post_cached_verdict, SHA, " (core rows + 1 effect row)")
     assert_equal ["success", "tap-latency lane: PASS (cached)", " (core rows + 1 effect row)"], statuses.last[1..3]
-    # Another probe, toolchain or kind of Mac finds nothing.
+    # Another probe, toolchain, kind of Mac or baseline finds nothing.
     poster.instance_variable_set(:@probe_sha256, "q" * 64)
     refute poster.send(:post_cached_verdict, SHA, "")
     poster.instance_variable_set(:@probe_sha256, "p" * 64)
@@ -463,6 +467,63 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@fake_toolchain, nil)
     poster.instance_variable_set(:@fake_machine, "Mac14,3 / Apple M2 / 8 / 8589934592")
     refute poster.send(:post_cached_verdict, SHA, "")
+    poster.instance_variable_set(:@fake_machine, nil)
+    poster.instance_variable_set(:@baseline_sha256, "c" * 64)
+    refute poster.send(:post_cached_verdict, SHA, "")
+  end
+
+  def test_main_neither_caches_nor_takes_a_cached_verdict
+    poster = new_poster
+    poster.define_singleton_method(:toolchain_id) { "t" * 64 }
+    poster.define_singleton_method(:machine_class) { "Mac16,10 / Apple M4 / 10 / 17179869184" }
+    poster.instance_variable_set(:@probe_sha256, "p" * 64)
+    poster.instance_variable_set(:@every_row_needed, true)
+    poster.send(:cache_verdict, SHA, "failure", "tap-latency lane: FAIL 1")
+    refute File.exist?(poster.send(:verdict_cache_path)), "main writes no cached verdict"
+    poster.instance_variable_set(:@every_row_needed, nil)
+    poster.send(:cache_verdict, SHA, "failure", "tap-latency lane: FAIL 1")
+    poster.instance_variable_set(:@every_row_needed, true)
+    poster.define_singleton_method(:post_status) { |*_arguments| raise "main posted a cached verdict" }
+    refute poster.send(:post_cached_verdict, SHA, "")
+  end
+
+  def test_a_baseline_hash_names_the_resolved_copy_or_the_hosts_file
+    poster = new_poster
+    checkout = File.join(@work, "checkout")
+    poster.instance_variable_set(:@checkout_dir, checkout)
+    assert_nil poster.send(:baseline_sha256)
+    own = File.join(checkout, poster.send(:host_baseline_path))
+    FileUtils.mkdir_p(File.dirname(own))
+    File.write(own, "own baseline")
+    assert_equal Digest::SHA256.hexdigest("own baseline"), poster.send(:baseline_sha256)
+    copy = File.join(@work, "copy.json")
+    File.write(copy, "main baseline")
+    poster.instance_variable_set(:@baseline_override, copy)
+    assert_equal Digest::SHA256.hexdigest("main baseline"), poster.send(:baseline_sha256)
+  end
+
+  def test_a_cached_verdict_keeps_the_gate_files_note
+    poster = new_poster
+    checkout = File.join(@work, "checkout")
+    statuses = []
+    poster.define_singleton_method(:already_reported?) { |_sha| false }
+    poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["spec/native_macos/latency/thresholds.yml"] }
+    poster.define_singleton_method(:lane_waits_for_unpausable_job) { false }
+    poster.define_singleton_method(:toolchain_id) { "f" * 64 }
+    poster.define_singleton_method(:start_run) { |label| @run_id = label; @checkout_dir = checkout }
+    poster.define_singleton_method(:finish_run) { @run_id = nil }
+    poster.define_singleton_method(:prepare_checkout) do |_sha, fetch: true|
+      FileUtils.mkdir_p(File.join(checkout, "spec/native_macos/latency"))
+      File.write(File.join(checkout, "spec/native_macos/latency/thresholds.yml"), "rows: {}\n")
+    end
+    poster.define_singleton_method(:resolve_baseline) { |_paths| [nil, "baseline.json"] }
+    poster.define_singleton_method(:claim) { |_sha| true }
+    poster.define_singleton_method(:select_rows) { |_sha, _candidate, _paths| TapLatencyRowSelection.new(nil, head: nil, base: nil).perform }
+    poster.define_singleton_method(:prepare_probe) { |_sha| nil }
+    poster.define_singleton_method(:post_cached_verdict) { |_sha, note| statuses << note; true }
+    poster.define_singleton_method(:post_status) { |*_arguments| nil }
+    poster.send(:check_and_report, { sha: SHA, pull_number: 7, base_ref: "main" })
+    assert_equal [CheckTapLatencyForOpenBranches::GATE_FILES_NOTE], statuses
   end
 
   def test_only_the_measured_section_holds_the_whole_mac

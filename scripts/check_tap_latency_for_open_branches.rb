@@ -1848,6 +1848,7 @@ class CheckTapLatencyForOpenBranches
       return
     end
     @baseline_override, baseline_source = resolve_baseline(list_of_paths)
+    @baseline_sha256 = baseline_sha256
     unless baseline_source
       reason = @left_to == @lane_host ? "the lane host, which can measure it" : "this host has no #{host_baseline_path} that applies"
       log("#{sha}: left to #{@left_to} (#{reason})")
@@ -1875,7 +1876,7 @@ class CheckTapLatencyForOpenBranches
     end
     @lane_rows = @row_selection.rows_for(@effect_row_listing)
     row_note = row_set_note
-    return if post_cached_verdict(sha, row_note)
+    return if post_cached_verdict(sha, "#{row_note}#{gate_files.empty? ? "" : GATE_FILES_NOTE}")
     # Fresh again for the measured section's own wait (STALE_PENDING_SECONDS).
     measured = @lane_rows ? "the core rows and #{(@lane_rows - @row_selection.list_of_core_rows).size} effect rows" : "every row"
     post_status(sha, "pending", "Probe built; measuring #{measured}")
@@ -1937,6 +1938,7 @@ class CheckTapLatencyForOpenBranches
     @effect_row_listing = nil
     @probe_sha256 = nil
     @every_row_needed = nil
+    @baseline_sha256 = nil
     @superseded_head_again = nil
     @candidate = nil
   end
@@ -2168,11 +2170,19 @@ class CheckTapLatencyForOpenBranches
     @lane_rows ? Digest::SHA256.hexdigest(@lane_rows.sort.join(","))[0, 16] : "every-row"
   end
 
-  # A verdict holds only for the same commit, probe bytes, rows, toolchain
-  # and kind of Mac, so a pull request's verdict on fewer rows never stands
-  # in for main's full one.
+  # A verdict holds only for the same commit, probe bytes, rows, toolchain,
+  # kind of Mac, run kind and baseline bytes, so a pull request's verdict
+  # never stands in for main's, and a verdict against another baseline (a
+  # copy from main that moved on) is not reused.
   def verdict_cache_key(sha)
-    [sha, @probe_sha256, rows_digest, toolchain_id, machine_class].join("|")
+    [sha, @probe_sha256, rows_digest, toolchain_id, machine_class, @every_row_needed ? "main" : "pull", @baseline_sha256 || "no-baseline"].join("|")
+  end
+
+  # The sha256 of the baseline the lane reads: the resolved copy, or this
+  # host's file in the checkout.
+  def baseline_sha256
+    path = @baseline_override || File.join(@checkout_dir, host_baseline_path)
+    File.file?(path) ? Digest::SHA256.file(path).hexdigest : nil
   end
 
   def verdict_cache_path
@@ -2187,6 +2197,7 @@ class CheckTapLatencyForOpenBranches
   end
 
   def cache_verdict(sha, state, verdict)
+    return if @every_row_needed
     return unless @probe_sha256 && %w[success failure].include?(state)
     cache = read_verdict_cache.reject { |_key, entry| Time.now - Time.parse(entry["recorded_at"].to_s) > RETENTION_SECONDS rescue true }
     cache[verdict_cache_key(sha)] = { "state" => state, "verdict" => verdict, "recorded_at" => Time.now.utc.iso8601 }
@@ -2194,13 +2205,16 @@ class CheckTapLatencyForOpenBranches
     File.rename("#{verdict_cache_path}.tmp", verdict_cache_path)
   end
 
-  # Posts the cached verdict for exactly this commit, probe, rows, toolchain
-  # and kind of Mac, if there is one, and returns whether it did.
-  def post_cached_verdict(sha, row_note)
+  # Posts the cached verdict for exactly this commit, probe, rows, toolchain,
+  # kind of Mac, run kind and baseline, if there is one, and returns whether
+  # it did. Main never uses the cache: it runs once anyway, and its run feeds
+  # the pardon history and the investigations, which a cached post skips.
+  def post_cached_verdict(sha, note)
+    return false if @every_row_needed
     return false unless @probe_sha256
     entry = read_verdict_cache[verdict_cache_key(sha)]
     return false unless entry
-    post_status(sha, entry["state"], "#{entry["verdict"]} (cached)", row_note)
+    post_status(sha, entry["state"], "#{entry["verdict"]} (cached)", note)
     log("#{sha}: posted the cached verdict for #{verdict_cache_key(sha)}")
     true
   end

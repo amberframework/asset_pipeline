@@ -758,10 +758,12 @@ under `build/latency-macos/runs/<stamp>/`.
   a newer head (<sha>); the lane was stopped, no verdict for this commit`,
   so the required check reaches an end. Such a status never counts as a
   result: a commit that is a head again is measured. Main is never stopped.
-- **Cached verdicts.** Each verdict is kept in `state/verdict_cache.json`
-  under its commit, the probe's sha256, the row set, the toolchain and the
-  machine class (model, chip, cores, memory), so a pull request head's
-  verdict on fewer rows never stands in for main's full verdict.
+- **Cached verdicts.** Each pull request verdict is kept in
+  `state/verdict_cache.json` under its commit, the probe's sha256, the row
+  set, the toolchain, the machine class (model, chip, cores, memory), the
+  run kind and the baseline's sha256, so a verdict never stands in for one
+  on other rows or against another baseline. Main neither keeps nor takes a
+  cached verdict: it runs once, and its run feeds the pardon history.
 - **Week report.** Each measured run is recorded in `state/lane_runs.jsonl`,
   each verdict in `state/lane_verdicts.jsonl`, and each effect gate that
   first fails on main (an effect regression a pull request head skipped) in
