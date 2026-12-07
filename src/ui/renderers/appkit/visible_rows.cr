@@ -39,7 +39,7 @@
       fun ap_view_holds_first_responder(view : Void*) : Int32
       fun ap_idle_work_new(tag : UInt64) : Void*
       fun ap_idle_work_request(token : Void*) : Void
-      fun ap_idle_work_request_after(token : Void*, delay_ms : Float64) : Void
+      fun ap_idle_work_request_after(token : Void*, delay_ms : Float64) : Int32
       fun ap_idle_work_ms_into_pass : Float64
       fun ap_idle_work_stop(token : Void*) : Void
     end
@@ -174,6 +174,10 @@
       # Milliseconds of main-thread time the run-loop pass has used so far
       # (specs put their own clock here).
       property ms_into_pass : Proc(Float64) = ->{ LibVisibleRows.ap_idle_work_ms_into_pass }
+      # :nodoc:
+      # How many delayed requests this list scheduled; a request made while
+      # one waits is not counted (specs read it).
+      getter delayed_request_count = 0
       # The first and last row that met the visible rect at that look, which
       # the idle work mounts outward from.
       @first_in_view = 0
@@ -402,7 +406,8 @@
       # made while one waits are one request).
       private def ask_for_idle_work_after_a_rest : Nil
         idle_work = @idle_work
-        LibVisibleRows.ap_idle_work_request_after(idle_work, RETRY_AFTER_MS) unless idle_work.null?
+        return if idle_work.null?
+        @delayed_request_count += 1 if LibVisibleRows.ap_idle_work_request_after(idle_work, RETRY_AFTER_MS) == 1
       end
 
       # Notes the rows to mount ahead of the visible rows *first* to *last*

@@ -810,31 +810,26 @@ void ap_idle_work_request(void *token) {
                                                    forModes:@[NSRunLoopCommonModes]];
 }
 
-// Requests the idle work once more *delay_ms* from now (the run loop has
-// usually waited by then; a turn that still meets a busy pass asks again). Requests made while
-// one waits coalesce into it. The block keeps *token* alive; after
-// `ap_idle_work_stop` its request reaches no observer.
+// Set on a list's sender while its delayed request waits.
 static char kAPIdleWorkRequestWaits;
 
-// How many delayed requests were scheduled (specs read it).
-static long ap_idle_work_delayed_requests = 0;
-
-long ap_idle_work_delayed_request_count(void) {
-    return ap_idle_work_delayed_requests;
-}
-
-void ap_idle_work_request_after(void *token, double delay_ms) {
+// Requests the idle work once more *delay_ms* from now (the run loop has
+// usually waited by then; a turn that still meets a busy pass asks again).
+// Requests made while one waits coalesce into it. Returns 1 when it
+// scheduled a request, 0 when one already waits. The block keeps *token*
+// alive; after `ap_idle_work_stop` its request reaches no observer.
+int ap_idle_work_request_after(void *token, double delay_ms) {
     NSArray *list = (NSArray *)token;
     NSObject *sender = list[1];
-    if (objc_getAssociatedObject(sender, &kAPIdleWorkRequestWaits)) return;
+    if (objc_getAssociatedObject(sender, &kAPIdleWorkRequestWaits)) return 0;
     objc_setAssociatedObject(sender, &kAPIdleWorkRequestWaits, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    ap_idle_work_delayed_requests += 1;
     [list retain];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(delay_ms, 0) * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
         objc_setAssociatedObject(sender, &kAPIdleWorkRequestWaits, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         ap_idle_work_request(list);
         [list release];
     });
+    return 1;
 }
 
 // Stops the idle work *token* started (a queued request is dropped) and

@@ -12,12 +12,6 @@ require "./support/objc_rect_message"
     fun object_getClassName(object : Void*) : UInt8*
   end
 
-  # How many delayed idle-work requests were scheduled
-  # (objc_bridge_visible_rows.m).
-  lib LibIdleWorkSpecCounts
-    fun ap_idle_work_delayed_request_count : LibC::Long
-  end
-
   # How many times a list asked its row lines to typeset new texts
   # (AppKitRowLine.swift).
   lib LibRowLineSpecCounts
@@ -362,13 +356,13 @@ require "./support/objc_rect_message"
       rows.show_rows_in_view
       rows.idle_work_left?.should be_true
       rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
-      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      before = rows.delayed_request_count
 
       rows.do_idle_work_in_a_pass_with_room
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      rows.delayed_request_count.should eq(before + 1)
       # A second busy turn while that request waits adds none.
       rows.do_idle_work_in_a_pass_with_room
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      rows.delayed_request_count.should eq(before + 1)
       mounted.teardown!
     end
 
@@ -378,7 +372,7 @@ require "./support/objc_rect_message"
       rows = VisibleRowsSpec.visible_rows(mounted)
       rows.show_rows_in_view
       rows.idle_work_left?.should be_true
-      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      before = rows.delayed_request_count
       mounted_before = rows.mounted_row_count
 
       # Room when the turn starts, none once it has measured: no row is
@@ -388,7 +382,7 @@ require "./support/objc_rect_message"
       rows.do_idle_work_in_a_pass_with_room
       rows.mounted_row_count.should eq(mounted_before)
       rows.idle_work_left?.should be_true
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      rows.delayed_request_count.should eq(before + 1)
       mounted.teardown!
     end
 
@@ -399,12 +393,12 @@ require "./support/objc_rect_message"
       rows.show_rows_in_view
       mounted_on_screen = rows.mounted_row_count
       rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
-      asked_before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      asked_before = rows.delayed_request_count
       # The idle request show_rows_in_view queued runs a turn in a busy pass,
       # which leaves the work and asks for it after a rest.
       VisibleRowsSpec.run_main_loop_for(0.05)
       rows.mounted_row_count.should eq(mounted_on_screen)
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(asked_before + 1)
+      rows.delayed_request_count.should eq(asked_before + 1)
 
       # Only the delayed request can bring the next turn.
       rows.ms_into_pass = -> { 0.0 }
@@ -413,9 +407,9 @@ require "./support/objc_rect_message"
 
       # The waiting request is over: a later busy turn schedules a new one.
       rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
-      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      before = rows.delayed_request_count
       rows.do_idle_work_in_a_pass_with_room
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      rows.delayed_request_count.should eq(before + 1)
       mounted.teardown!
     end
 
@@ -426,11 +420,11 @@ require "./support/objc_rect_message"
       rows.show_rows_in_view
       rows.idle_work_left?.should be_true
       rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
-      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      before = rows.delayed_request_count
 
       rows.stop!
       rows.do_idle_work_in_a_pass_with_room
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before)
+      rows.delayed_request_count.should eq(before)
       mounted.teardown!
     end
 
