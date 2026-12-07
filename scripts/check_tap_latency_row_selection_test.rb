@@ -586,8 +586,11 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@sandbox_profile, File.join(dir, "lane.sb"))
     poster.instance_variable_set(:@run_id, "aaaaaaaaaaaa-1")
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
+    File.write(File.join(dir, "Makefile"), File.read(File.join(REPO_ROOT, "Makefile")))
     build = poster.send(:build_command, SHA)
     measure = poster.send(:lane_command, SHA)
+    assert_includes measure, CheckTapLatencyForOpenBranches::MEASURE_TARGET
+    refute_includes measure, "test-latency-macos", "the measured section runs no unit tests"
     if build.first.end_with?("cluster-pool")
       refute_includes build, "--whole-mac"
       assert_includes measure, "--whole-mac"
@@ -603,6 +606,34 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_includes measure, "LATENCY_FLAGS=--only press,rerender,effect_05_marquee"
   ensure
     FileUtils.rm_rf(dir) if dir
+  end
+
+  def test_a_makefile_older_than_the_measure_target_runs_test_latency_macos
+    poster = new_poster
+    dir = Dir.mktmpdir
+    poster.instance_variable_set(:@checkout_dir, dir)
+    File.write(File.join(dir, "Makefile"), "test-latency-macos: $(LATENCY_PROBE)\n\techo lane\n")
+    assert_equal "test-latency-macos", poster.send(:measure_target)
+    File.write(File.join(dir, "Makefile"), "# measure-latency-macos: in a comment only\ntest-latency-macos:\n")
+    assert_equal "test-latency-macos", poster.send(:measure_target)
+    File.write(File.join(dir, "Makefile"), "measure-latency-macos: $(LATENCY_PROBE)\n\techo lane\n")
+    assert_equal CheckTapLatencyForOpenBranches::MEASURE_TARGET, poster.send(:measure_target)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  # A dry run (make -n) only prints the recipe: the measure target runs the
+  # lane and neither unit-test file, with the variables the poster passes.
+  def test_the_measure_target_runs_only_the_lane
+    output, status = Open3.capture2e("make", "-n", "-C", REPO_ROOT, "-o", CheckTapLatencyForOpenBranches::PROBE_TARGET,
+                                     CheckTapLatencyForOpenBranches::MEASURE_TARGET, "LATENCY_OUT=/nonexistent/out",
+                                     "LATENCY_BASELINE=/nonexistent/baseline.json", "LATENCY_FLAGS=--only press")
+    assert status.success?, output
+    commands = output.lines.map(&:strip).reject { |line| line.empty? || line.start_with?("make") }
+    assert_equal 1, commands.size, output
+    assert_includes commands.first, "run_tap_latency_lane.rb --probe build/latency-macos/tap_latency_probe --out /nonexistent/out " \
+                                    "--baseline /nonexistent/baseline.json --only press"
+    refute_match(/_test\.rb/, output)
   end
 
   def test_a_kept_probe_is_keyed_by_commit_and_toolchain_and_checked_by_hash

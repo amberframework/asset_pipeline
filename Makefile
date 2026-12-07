@@ -17,6 +17,9 @@
 #                    tap-latency lane (spec/native_macos/latency/): prints the
 #                    measurements table and exits nonzero when a gate in
 #                    thresholds.yml is crossed. Needs a logged-in GUI session.
+#   measure-latency-macos — the lane alone, without the unit tests: what the
+#                    tap-latency poster runs as its whole-Mac job, after its
+#                    build job built the probe and ran the tests.
 #   record-latency-baseline-macos — reruns the lane and rewrites baseline.json.
 #   test-latency-web — runs the web latency lane (spec/web_latency/): pins and
 #                    verifies Chrome for Testing, drives the control lifecycle
@@ -78,7 +81,7 @@ NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
 SWIFT_BUILD_FLAGS ?=
 
 .PHONY: dependencies test-web test-macos test-ios test-android test-all lint clean-bridges \
-	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
+	test-latency-macos measure-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
 	test-latency-web test-latency-web-surfaces test-swift-motion
 
 test-web: $(LOCKED_SHARDS_STAMP)
@@ -122,11 +125,18 @@ $(LATENCY_PROBE): $(LOCKED_SHARDS_STAMP) $(wildcard $(LATENCY_DIR)/*.cr) $(LATEN
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(LATENCY_CRYSTAL) build $(LATENCY_DIR)/tap_latency_probe.cr -o $@ -Dmacos \
 		--link-flags="$(abspath $(LATENCY_HELPER_OBJ)) $$(cat $(NATIVE_LINK_FLAGS))"
 
+LATENCY_LANE = LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \
+	--probe $(LATENCY_PROBE) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) $(LATENCY_FLAGS)
+
 test-latency-macos: $(LATENCY_PROBE)
 	/usr/bin/ruby $(LATENCY_DIR)/tap_latency_analysis_test.rb
 	/usr/bin/ruby $(LATENCY_DIR)/effect_rows_test.rb
-	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \
-		--probe $(LATENCY_PROBE) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) $(LATENCY_FLAGS)
+	$(LATENCY_LANE)
+
+# The lane alone. The poster's whole-Mac job runs this with
+# -o $(LATENCY_PROBE), so make builds nothing inside the measured section.
+measure-latency-macos: $(LATENCY_PROBE)
+	$(LATENCY_LANE)
 
 record-latency-baseline-macos: $(LATENCY_PROBE)
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \

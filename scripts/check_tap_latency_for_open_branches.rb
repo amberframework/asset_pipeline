@@ -148,7 +148,7 @@
 #   * Build: run 1 builds the probe, runs the lane's unit tests and lists the
 #     effect rows as an ordinary pool job (no --whole-mac), and keeps the
 #     probe in WORK/probes.noindex/<commit>-<toolchain> with its sha256; the
-#     whole-Mac job runs only `make -o PROBE test-latency-macos`. Runs 2 and
+#     whole-Mac job runs only `make -o PROBE measure-latency-macos`. Runs 2 and
 #     3 copy the kept probe back.
 #   * Superseded heads: while a pull request's build or lane runs, its head
 #     is read every HEAD_POLL_SECONDS; once it moved, cluster-pool's runner
@@ -864,6 +864,8 @@ class CheckTapLatencyForOpenBranches
   # LATENCY_PROBE), and the build job's limits: an ordinary pool job, so it
   # never holds the whole Mac.
   PROBE_TARGET = "build/latency-macos/tap_latency_probe"
+  # The Makefile target the whole-Mac job runs: the lane alone.
+  MEASURE_TARGET = "measure-latency-macos"
   LIST_OF_LANE_UNIT_TESTS = %w[spec/native_macos/latency/tap_latency_analysis_test.rb spec/native_macos/latency/effect_rows_test.rb].freeze
   BUILD_DEADLINE_SECONDS = (120 + 30 + 10) * 60
   THRESHOLDS_PATH = "spec/native_macos/latency/thresholds.yml"
@@ -2431,13 +2433,22 @@ class CheckTapLatencyForOpenBranches
   # matches what the lane uses; a Mac without it asks for 4 GB as before.
   # Cores, storage, time and the whole Mac stay explicit: they keep the Mac
   # quiet and the deadline arithmetic above whatever the card says.
+  # MEASURE_TARGET, or test-latency-macos for a commit whose Makefile is
+  # older than that target (a branch not yet rebased onto it).
+  def measure_target
+    makefile = @checkout_dir && File.join(@checkout_dir, "Makefile")
+    text = makefile && File.file?(makefile) ? File.read(makefile) : ""
+    text.match?(/^#{Regexp.escape(MEASURE_TARGET)}:/) ? MEASURE_TARGET : "test-latency-macos"
+  end
+
   def lane_command(sha)
     # TMPDIR is set inside the sandboxed command: cluster-pool points it at
     # its own scratch folder, which the sandbox denies.
     # The build job made the probe already: -o keeps make from building it
-    # (or anything it depends on) again inside the measured section.
+    # (or anything it depends on) again inside the measured section, and the
+    # build job ran the unit tests, so the measured section runs the lane only.
     make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}",
-            "make", "-C", @checkout_dir, "-o", PROBE_TARGET, "test-latency-macos", "LATENCY_OUT=#{@lane_output}",
+            "make", "-C", @checkout_dir, "-o", PROBE_TARGET, measure_target, "LATENCY_OUT=#{@lane_output}",
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
     make << "LATENCY_FLAGS=--only #{@lane_rows.join(",")}" if @lane_rows

@@ -744,9 +744,11 @@ under `build/latency-macos/runs/<stamp>/`.
   `--whole-mac`. The probe is kept in
   `~/build/tap-latency-ci/probes.noindex/<commit>-<toolchain>/` with its
   sha256 (toolchain: the compiler, Swift, clang and macOS build), out of
-  every lane's reach, for 14 days. The measured section then runs
-  `make -o build/latency-macos/tap_latency_probe test-latency-macos` as the
-  whole-Mac job, so make builds nothing there. Runs 2 and 3 copy the kept
+  every lane's reach, for 14 days. The build job runs the unit tests, so
+  the measured section runs only the lane:
+  `make -o build/latency-macos/tap_latency_probe measure-latency-macos` as
+  the whole-Mac job, so make builds nothing there (a commit whose Makefile
+  has no `measure-latency-macos` target yet runs `test-latency-macos`). Runs 2 and 3 copy the kept
   probe back (after checking its hash) into a fresh tree at the same path,
   since the probe names its fixtures by the path it was built at.
 - **A newer head stops the lane.** While a pull request's build or lane
