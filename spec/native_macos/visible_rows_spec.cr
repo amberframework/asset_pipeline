@@ -331,9 +331,10 @@ require "./support/objc_rect_message"
       rows.ms_into_pass = -> { 0.0 }
       rows.do_idle_work_in_a_pass_with_room
       rows.mounted_row_count.should be > mounted_on_screen
+      mounted.teardown!
     end
 
-    it "asks once for the work a busy pass left, and not at all once stopped" do
+    it "asks once, after a rest, for the work a busy pass left" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
       VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
       rows = VisibleRowsSpec.visible_rows(mounted)
@@ -342,26 +343,47 @@ require "./support/objc_rect_message"
       rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
       before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
 
-      # A busy turn schedules one delayed request; a second busy turn while
-      # that one waits adds none.
       rows.do_idle_work_in_a_pass_with_room
       LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      # A second busy turn while that request waits adds none.
       rows.do_idle_work_in_a_pass_with_room
       LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      mounted.teardown!
+    end
 
-      # A turn that ran out of room after its measuring asks the same way
-      # (the request above still waits, so the count stays).
+    it "asks again after a rest for the work a turn left when the pass ran out of room" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      rows.idle_work_left?.should be_true
+      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      mounted_before = rows.mounted_row_count
+
+      # Room when the turn starts, none once it has measured: no row is
+      # mounted, and the work is asked for after a rest.
       list_of_readings = [0.0]
       rows.ms_into_pass = -> { list_of_readings.shift? || UI::AppKit::VisibleRows::BUSY_PASS_MS }
-      mounted_before = rows.mounted_row_count
       rows.do_idle_work_in_a_pass_with_room
       rows.mounted_row_count.should eq(mounted_before)
       rows.idle_work_left?.should be_true
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      mounted.teardown!
+    end
 
-      # A stopped mounter asks for nothing.
+    it "asks for nothing once stopped" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      rows.idle_work_left?.should be_true
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+
       rows.stop!
       rows.do_idle_work_in_a_pass_with_room
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before)
+      mounted.teardown!
     end
 
     it "stops an idle turn after the row that takes the pass past its room" do
@@ -376,6 +398,7 @@ require "./support/objc_rect_message"
       rows.ms_into_pass = -> { list_of_readings.shift? || UI::AppKit::VisibleRows::BUSY_PASS_MS }
       rows.do_idle_work_in_a_pass_with_room
       rows.mounted_row_count.should eq(mounted_on_screen + 1)
+      mounted.teardown!
     end
 
     it "leaves the other rows where they were when it mounts or takes out a row" do
