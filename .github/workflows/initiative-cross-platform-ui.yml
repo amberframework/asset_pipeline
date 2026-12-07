@@ -143,7 +143,8 @@ jobs:
 
   test-macos:
     name: Spec lane (macOS native)
-    runs-on: macos-14
+    # The bridge and the bundled libgc target macOS 26.
+    runs-on: macos-26
     timeout-minutes: 25
     # The C collection bridge (src/ui/native/objc_bridge_collections.m) is
     # in the bridge archive, so the lane links and is expected to pass.

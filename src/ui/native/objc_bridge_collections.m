@@ -10,8 +10,8 @@
 // bridges). Ownership follows objc_collections.cr:
 //   - factories (`*_create*`) return autoreleased (+0) objects; the caller does
 //     not own them, and they live until the enclosing autorelease pool drains;
-//   - accessors (`*_object_at`, `*_get`, `*_all_keys`) return borrowed (+0)
-//     pointers owned by their container.
+//   - accessors (`*_object_at`, `*_get`) return borrowed (+0) pointers owned
+//     by their container; `*_all_keys` returns a new autoreleased (+0) array.
 
 #import <Foundation/Foundation.h>
 #import <TargetConditionals.h>
@@ -137,13 +137,20 @@ unsigned long long nsdictionary_count(void *dict) {
 }
 
 // ------------------------------------------------- Batch view operations
+// Replaces the stack's views. *gravity* is a raw NSStackViewGravity value
+// (1 top/leading, 2 center, 3 bottom/trailing); UI::ObjC.stack_set_views
+// converts its own 0..2 numbering before calling.
 void nsstack_set_views(void *stack_view, void **views, unsigned long long count, long long gravity) {
 #if TARGET_OS_OSX
     NSArray *list_of_views = [NSArray arrayWithObjects:(const id *)views count:(NSUInteger)count];
     [(NSStackView *)stack_view setViews:list_of_views inGravity:(NSStackViewGravity)gravity];
 #else
-    // UIStackView has no gravity: the views are appended as arranged subviews.
+    // UIStackView has no gravity: the arranged subviews are replaced in order.
     UIStackView *stack = (UIStackView *)stack_view;
+    for (UIView *old_view in [[stack.arrangedSubviews copy] autorelease]) {
+        [stack removeArrangedSubview:old_view];
+        [old_view removeFromSuperview];
+    }
     for (unsigned long long i = 0; i < count; i++) {
         [stack addArrangedSubview:(UIView *)views[i]];
     }

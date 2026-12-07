@@ -480,7 +480,17 @@
       # ```
       def self.stack_set_views(stack_view : Void*, views : Array(Void*), gravity : Int64 = 1_i64)
         LibCollectionBridge.nsstack_set_views(
-          stack_view, views.to_unsafe, views.size.to_u64, gravity)
+          stack_view, views.to_unsafe, views.size.to_u64, stack_view_gravity_value(gravity))
+      end
+
+      # Returns the raw `NSStackViewGravity` value (top/leading 1, center 2,
+      # bottom/trailing 3) for this module's gravity numbering (0, 1, 2).
+      # Raises `ArgumentError` for any other gravity.
+      def self.stack_view_gravity_value(gravity : Int64) : Int64
+        unless 0 <= gravity <= 2
+          raise ArgumentError.new("gravity must be 0 (top/leading), 1 (center) or 2 (bottom/trailing), got #{gravity}")
+        end
+        gravity + 1
       end
 
       # Add multiple subviews to any NSView/UIView at once.
