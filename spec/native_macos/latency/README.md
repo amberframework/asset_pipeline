@@ -769,8 +769,10 @@ under `build/latency-macos/runs/<stamp>/`.
   on other rows or against another baseline. Main neither keeps nor takes a
   cached verdict: it runs once, and its run feeds the pardon history.
 - **Week report.** Each measured run is recorded in `state/lane_runs.jsonl`,
-  each verdict in `state/lane_verdicts.jsonl`, and each effect gate that
-  first fails on main (an effect regression a pull request head skipped) in
+  each verdict in `state/lane_verdicts.jsonl` (with the gates it failed),
+  and each effect gate that fails on main and did not fail in main's
+  previous verdict (an effect regression a pull request head skipped; one
+  that recurs after a fix is noted again) in
   `state/effect_regressions_on_main.jsonl` and the status log.
   `/usr/bin/ruby check_tap_latency_for_open_branches.rb --week-report` (in
   `~/build/tap-latency-ci`, `--report-days N` for another span) prints

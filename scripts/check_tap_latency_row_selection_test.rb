@@ -779,6 +779,26 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_includes output, "2-of-3 failure rate of pull requests"
   end
 
+  def test_an_effect_regression_that_recurs_on_main_is_noted_again
+    poster = new_poster
+    gate = "effect_05_marquee / stall_count"
+    main = { pull_number: nil }
+    record = lambda do |sha, failing|
+      runs = [{ failing: failing }]
+      poster.send(:record_lane_verdict, sha, main, failing.empty? ? "success" : "failure", runs)
+      poster.send(:note_effect_regressions_on_main, sha, runs)
+    end
+    record.call("1" * 40, [gate])
+    record.call("2" * 40, [gate])          # still failing: not new
+    record.call("3" * 40, [])              # fixed
+    # A pull request's verdict between main's two does not count as main's.
+    poster.send(:record_lane_verdict, "4" * 40, { pull_number: 7 }, "success", [{ failing: [] }])
+    record.call("5" * 40, [gate])          # regressed again
+    lines = File.readlines(File.join(@work, "state", "effect_regressions_on_main.jsonl")).map { |line| JSON.parse(line) }
+    assert_equal ["1" * 40, "5" * 40], lines.map { |entry| entry["sha"] }
+    assert_equal [gate, gate], lines.map { |entry| entry["gate"] }
+  end
+
   def test_an_effect_gate_failing_on_main_is_noted_once
     poster = new_poster
     runs = [{ failing: ["effect_05_marquee / stall_count", "press / pressed_p95_ms"] }]

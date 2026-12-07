@@ -2303,19 +2303,21 @@ class CheckTapLatencyForOpenBranches
   def record_lane_verdict(sha, candidate, state, list_of_runs)
     append_record("lane_verdicts.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "pull" => candidate[:pull_number],
                                          "row_set" => row_set_name, "state" => @head_moved ? "superseded" : state, "runs" => list_of_runs.size,
-                                         "host" => @host_label)
+                                         "failing" => list_of_runs.flat_map { |run| run[:failing] }.uniq, "host" => @host_label)
   end
 
-  # An effect row's gate that fails on main and was not failing on main
-  # before is an effect regression first seen on main: a pull request head
-  # skipped the row. It is logged and kept for the week report.
+  # An effect row's gate that fails on main and did not fail in main's
+  # previous verdict is an effect regression first seen on main: a pull
+  # request head skipped the row. It is logged and kept for the week report,
+  # so a gate that regressed, was fixed and regresses again is noted again.
   def note_effect_regressions_on_main(sha, list_of_runs)
+    previous = previous_main_failing_gates(sha)
     path = File.join(@state_dir, "effect_regressions_on_main.jsonl")
-    known = File.file?(path) ? File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact : []
+    known = previous ? [] : (File.file?(path) ? File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact : [])
     list_of_runs.flat_map { |run| run[:failing] }.uniq.each do |gate|
       row = gate.split(" / ").first
       next unless row.start_with?("effect_")
-      next if known.any? { |entry| entry["gate"] == gate }
+      next if previous ? previous.include?(gate) : known.any? { |entry| entry["gate"] == gate }
       append_record("effect_regressions_on_main.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "row" => row, "gate" => gate)
       log("#{sha}: effect regression first seen on main: #{gate}")
     end
@@ -2333,6 +2335,18 @@ class CheckTapLatencyForOpenBranches
   # once), and the effect regressions first seen on main, for the last
   # --report-days days (7). Records from before measured_seconds carry
   # held_seconds, which measured the same span.
+  # The gates main's previous verdict (another commit) failed, from
+  # lane_verdicts.jsonl, or nil when that verdict is unknown or predates the
+  # failing list; then every gate ever noted counts as known instead.
+  def previous_main_failing_gates(sha)
+    path = File.join(@state_dir, "lane_verdicts.jsonl")
+    return nil unless File.file?(path)
+    previous = File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact.reverse.find do |verdict|
+      verdict["pull"].nil? && verdict["sha"] != sha && %w[success failure].include?(verdict["state"])
+    end
+    previous && previous["failing"].is_a?(Array) ? previous["failing"] : nil
+  end
+
   def print_week_report
     days = @report_days || 7
     since = Time.now.utc - days * 86_400
