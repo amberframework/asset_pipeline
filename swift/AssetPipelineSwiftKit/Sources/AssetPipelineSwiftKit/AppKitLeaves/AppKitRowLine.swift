@@ -81,6 +81,8 @@ final class APSKDrawnLabelLayer: CALayer {
     }
 
     override func display() {
+        // With no picture, nothing drawn earlier is left to keep.
+        if contents == nil { drawnRect = .null }
         super.display()
         labelAskedForDisplay = false
     }

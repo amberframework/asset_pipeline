@@ -42,7 +42,9 @@ final class DrawnLabelLayerTests: XCTestCase {
 
     /// Draws only *rect* of the label, as a display limited to the part of
     /// a view in its visible rect does: the layer draws into a context
-    /// clipped to that part and keeps the result as its picture.
+    /// clipped to that part and keeps the result as its picture. Core
+    /// Animation's own pending display (from `setText`) is left as it was,
+    /// so a test reads the gate's answer through `pictureIsMissing(in:)`.
     private func drawOnly(_ rect: CGRect) {
         let context = bitmapContext(for: layer.bounds)
         context.clip(to: rect)
@@ -146,8 +148,19 @@ final class DrawnLabelLayerTests: XCTestCase {
     func testRequestOutsideTheDrawnPartIsKept() {
         let half = layer.bounds.width / 2
         drawOnly(CGRect(x: 0, y: 0, width: half, height: layer.bounds.height))
-        layer.setNeedsDisplay(CGRect(x: half, y: 0, width: half, height: layer.bounds.height))
-        XCTAssertTrue(layer.needsDisplay())
+        XCTAssertTrue(layer.pictureIsMissing(in: CGRect(x: half, y: 0, width: half, height: layer.bounds.height)))
+        XCTAssertFalse(layer.pictureIsMissing(in: CGRect(x: 0, y: 0, width: half, height: layer.bounds.height)))
+    }
+
+    func testNewTextForgetsThePartDrawnBefore() {
+        drawOnce()
+        // New text while the label is half scrolled out: only the visible
+        // top half is drawn with it.
+        label.setText("Row 4 · item 22")
+        let half = layer.bounds.height / 2
+        drawOnly(CGRect(x: 0, y: 0, width: layer.bounds.width, height: half))
+        // Scrolled fully in: the bottom half still shows the old text.
+        XCTAssertTrue(layer.pictureIsMissing(in: CGRect(x: 0, y: half, width: layer.bounds.width, height: half)))
     }
 
     func testClippedFirstDrawFillsInWhenScrolledIn() {
@@ -159,8 +172,8 @@ final class DrawnLabelLayerTests: XCTestCase {
         XCTAssertEqual(inkedPixelCount(columns: half..<width), 0)
 
         // Scrolled fully into view: the request for the whole label draws it.
+        XCTAssertTrue(layer.pictureIsMissing(in: layer.bounds))
         layer.setNeedsDisplay(layer.bounds)
-        XCTAssertTrue(layer.needsDisplay())
         layer.displayIfNeeded()
         XCTAssertGreaterThan(inkedPixelCount(columns: half..<width), 0)
         XCTAssertTrue(layer.drawnRect.contains(layer.bounds))
