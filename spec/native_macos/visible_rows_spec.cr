@@ -392,9 +392,11 @@ require "./support/objc_rect_message"
       asked_before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
       # The idle request show_rows_in_view queued runs a turn in a busy pass,
       # which leaves the work and asks for it after a rest.
+      # (The count is the process's: lists earlier examples left alive ask
+      # in the same run, so it grows by one or more.)
       VisibleRowsSpec.run_main_loop_for(0.05)
       rows.mounted_row_count.should eq(mounted_on_screen)
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(asked_before + 1)
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should be > asked_before
 
       # Only the delayed request can bring the next turn.
       rows.ms_into_pass = -> { 0.0 }
