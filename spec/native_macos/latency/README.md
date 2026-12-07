@@ -761,7 +761,9 @@ under `build/latency-macos/runs/<stamp>/`.
   neutral status for the replaced commit: success, described `Superseded by
   a newer head (<sha>); the lane was stopped, no verdict for this commit`,
   so the required check reaches an end. Such a status never counts as a
-  result: a commit that is a head again is measured. Main is never stopped.
+  result: a commit that is a head again goes pending (`Head again; waiting
+  for the lane`) at once, so its check is not green while it waits, and is
+  measured. Main is never stopped.
 - **Cached verdicts.** Each pull request verdict is kept in
   `state/verdict_cache.json` under its commit, the probe's sha256, the row
   set, the toolchain, the machine class (model, chip, cores, memory), the

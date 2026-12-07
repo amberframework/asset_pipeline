@@ -155,8 +155,9 @@
 #     gets TERM (it stops the job and drops its lease), the lane's groups
 #     are killed after CANCEL_GRACE_SECONDS, and the replaced commit gets a
 #     final neutral status: success, "Superseded by a newer head", no verdict.
-#   * Cached verdicts are keyed by commit, probe sha256, row set, toolchain
-#     and machine class (state/verdict_cache.json).
+#   * Cached verdicts are keyed by commit, probe sha256, row set, toolchain,
+#     machine class, run kind and baseline sha256 (state/verdict_cache.json);
+#     main neither keeps nor takes one.
 #   * --week-report prints measured hours per day, the pull requests' 2-of-3
 #     failure rate with every row and with the narrowed rows, the superseded
 #     lanes, and the effect regressions first seen on main (state/*.jsonl).
