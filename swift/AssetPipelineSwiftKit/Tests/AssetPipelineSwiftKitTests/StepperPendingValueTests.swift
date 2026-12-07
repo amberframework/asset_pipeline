@@ -73,6 +73,9 @@ final class StepperPendingValueTests: XCTestCase {
     /// AppKit tracks the press until the mouse-up already queued.
     private func click(_ view: APSKAppKitStepperView, up: Bool) throws {
         let window = try XCTUnwrap(self.window)
+        // A person's pointer reaches the stepper before it clicks: the live
+        // control joins the window (APSKStepperFace).
+        view.engageLiveStepper()
         let point = arrowPoint(view, up: up)
         let hit = window.contentView?.hitTest(window.contentView!.convert(point, from: nil))
         XCTAssertTrue(hit === view.stepper, "the click lands on the NSStepper itself (got \(String(describing: hit)))")
@@ -173,6 +176,7 @@ final class StepperPendingValueTests: XCTestCase {
         let view = makeStepper(value: 5)
         let window = try XCTUnwrap(self.window)
         view.show(42)
+        view.engageLiveStepper()
         XCTAssertTrue(window.makeFirstResponder(view.stepper))
         XCTAssertNil(view.stepper.pendingValue, "taking focus hands the value over")
         window.sendEvent(key(.upArrow))
