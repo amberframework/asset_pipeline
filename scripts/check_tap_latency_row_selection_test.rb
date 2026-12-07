@@ -573,6 +573,49 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     refute File.exist?(kept), "a kept probe that no longer matches its hash is removed"
   end
 
+  def test_a_probe_changed_in_the_shared_checkout_fails_the_run_before_the_measured_job
+    poster = new_poster
+    checkout = File.join(@work, "checkout")
+    target = File.join(checkout, CheckTapLatencyForOpenBranches::PROBE_TARGET)
+    FileUtils.mkdir_p(File.dirname(target))
+    File.write(target, "probe bytes")
+    poster.instance_variable_set(:@checkout_dir, checkout)
+    poster.instance_variable_set(:@probe_sha256, Digest::SHA256.hexdigest("probe bytes"))
+    poster.instance_variable_set(:@lane_deadline_seconds, 60)
+    measured = []
+    poster.define_singleton_method(:sweep_lane_processes) { [] }
+    poster.define_singleton_method(:lane_command) { |_sha| ["/usr/bin/true"] }
+    poster.define_singleton_method(:lane_environment) { |_sha| {} }
+    poster.define_singleton_method(:capture_lane) do |*_arguments, **_options|
+      measured << true
+      ["tap-latency lane: PASS\n", Struct.new(:success?).new(true)]
+    end
+    assert_equal "success", poster.send(:run_lane, SHA).first
+    assert_equal 1, measured.size
+    # A process left from an earlier run of this commit rewrote the probe.
+    File.write(target, "rewritten bytes")
+    state, verdict, = poster.send(:run_lane, SHA)
+    assert_equal "error", state
+    assert_includes verdict, "the probe in the checkout changed before the measured job"
+    assert_equal 1, measured.size, "the measured job did not run"
+    File.delete(target)
+    state, verdict, = poster.send(:run_lane, SHA)
+    assert_equal "error", state
+    assert_includes verdict, "the probe is missing from the checkout"
+    assert_equal 1, measured.size
+  end
+
+  def test_the_sandbox_proof_covers_the_kept_probes_and_another_commits_checkout
+    poster = new_poster
+    poster.define_singleton_method(:darwin_user_dir) { |_name| File.join(@work_dir, "user-cache") }
+    lanes = poster.instance_variable_get(:@lanes_dir)
+    other_checkout = File.join(lanes, "checkout-other-abcd")
+    list = poster.send(:list_of_unwritable_canaries, File.join(lanes, "other-1"), other_checkout)
+    assert_includes list, File.join(@work, "probes.noindex", "canary")
+    assert_includes list, File.join(other_checkout, "checkout", "canary")
+    assert_includes list, File.join(lanes, "other-1", "checkout", "canary")
+  end
+
   def test_the_week_report_splits_failure_rates_by_row_set_and_names_main_regressions
     poster = new_poster
     poster.instance_variable_set(:@week_report, true)

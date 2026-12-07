@@ -1070,8 +1070,9 @@ class CheckTapLatencyForOpenBranches
   # toolchain (@probe_key) gets a fresh tree at the same path, because the
   # probe names files of its tree by the path it was built at (the fixtures),
   # so the probe kept from run 1 (WORK/probes.noindex) measures runs 2 and 3.
-  # Only that commit's own runs share the path, and the tree is unpacked
-  # again for each run.
+  # Only that commit's own runs share the path, the tree is unpacked again
+  # for each run, and run_lane re-checks the probe's hash there before the
+  # measured job.
   def start_run(label)
     @run_id = "#{label}-#{SecureRandom.hex(8)}"
     root = File.join(@lanes_dir, @run_id)
@@ -1188,21 +1189,16 @@ class CheckTapLatencyForOpenBranches
       _output, status = sandboxed("/bin/cat", target)
       raise CheckRefused, "the lane sandbox can read #{target}; refusing to run branch code" if status.success?
     end
-    # Another run's folders, the kept output and the pardon history stand for
-    # the next run: a process this run leaves behind must not reach them.
     other_run = File.join(@lanes_dir, "other-#{SecureRandom.hex(8)}")
-    writable = [File.join(other_run, "checkout", "canary"), File.join(other_run, "cache", "canary"), File.join(@runs_dir, "canary"),
-                File.join(@state_dir, "canary"), File.join(@investigations_dir, "canary"),
-                File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
-                File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary"), "/Users/Shared/tap-latency-canary"] +
-               ["/opt/homebrew/bin", "/usr/local/bin", "/Applications"].select { |dir| File.directory?(dir) }.map { |dir| File.join(dir, ".tap-latency-canary") }
-    writable.each do |target|
+    other_checkout = File.join(@lanes_dir, "checkout-other-#{SecureRandom.hex(4)}")
+    list_of_unwritable_canaries(other_run, other_checkout).each do |target|
       FileUtils.mkdir_p(File.dirname(target)) # so a denied write means the sandbox, not a missing folder
       _output, status = sandboxed("/usr/bin/touch", target)
       File.delete(target) if File.exist?(target)
       raise CheckRefused, "the lane sandbox can write #{target}; refusing to run branch code" if status.success?
     end
     FileUtils.rm_rf(other_run)
+    FileUtils.rm_rf(other_checkout)
     File.delete(home_canary)
     prove_preferences_closed
     prove_open_denied
@@ -1210,6 +1206,20 @@ class CheckTapLatencyForOpenBranches
     prove_keychain_closed
     prove_sweep_kills_leftovers
     prove_signals_closed
+  end
+
+  # The files a lane must not be able to write. Another run's folders, the
+  # kept output and the pardon history stand for the next run: a process
+  # this run leaves behind must not reach them. The kept probes and another
+  # commit's checkout (runs of one commit share theirs,
+  # lanes.noindex/checkout-<key>/) are out of reach too.
+  def list_of_unwritable_canaries(other_run, other_checkout)
+    [File.join(other_run, "checkout", "canary"), File.join(other_run, "cache", "canary"), File.join(@runs_dir, "canary"),
+     File.join(@probes_dir, "canary"), File.join(other_checkout, "checkout", "canary"),
+     File.join(@state_dir, "canary"), File.join(@investigations_dir, "canary"),
+     File.join(@repo_dir, "canary"), File.join(Dir.home, ".cache", "tap-latency-canary"), "/private/tmp/tap-latency-canary",
+     File.join(darwin_user_dir("DARWIN_USER_CACHE_DIR"), "tap-latency-canary"), "/Users/Shared/tap-latency-canary"] +
+      ["/opt/homebrew/bin", "/usr/local/bin", "/Applications"].select { |dir| File.directory?(dir) }.map { |dir| File.join(dir, ".tap-latency-canary") }
   end
 
   # A sandboxed kill of a process outside the sandbox (this user's own) must
@@ -2129,6 +2139,18 @@ class CheckTapLatencyForOpenBranches
     true
   end
 
+  # Why the probe in the checkout is not the one this run built or restored
+  # (its bytes changed, or it is gone), or nil when it still matches
+  # @probe_sha256.
+  def probe_changed_in_checkout
+    return nil unless @probe_sha256
+    target = File.join(@checkout_dir, PROBE_TARGET)
+    return "the probe is missing from the checkout before the measured job" unless File.file?(target)
+    actual = Digest::SHA256.file(target).hexdigest
+    return nil if actual == @probe_sha256
+    "the probe in the checkout changed before the measured job (sha256 #{actual[0, 16]}, expected #{@probe_sha256[0, 16]})"
+  end
+
   def listing_path
     File.join(@lane_tmp, "effect_rows.json")
   end
@@ -2511,12 +2533,21 @@ class CheckTapLatencyForOpenBranches
   # no verdict line (a pool timeout, a build failure) is an error, not a
   # failure of the gates.
   #
-  # Each run starts after a sweep, in its own folders (start_run), so nothing
-  # an earlier branch left behind can change this commit's result.
+  # Each run starts after a sweep, with its own cache, output and temp
+  # folders (start_run). The runs of one commit share its checkout path, so
+  # a process an earlier run of the same commit left behind could rewrite
+  # that tree; the probe there is checked against its recorded sha256 after
+  # the sweep and before the measured job, and a run whose probe changed is
+  # an error. Another commit's runs never share the path.
   def run_lane(sha)
     log_name = lane_log_name(sha, @run_number)
     log_path = File.join(@log_dir, log_name)
     sweep_lane_processes
+    changed = probe_changed_in_checkout
+    if changed
+      File.write(log_path, "poster: #{changed}\n")
+      return ["error", "#{changed}; see logs/#{log_name}", "", ""]
+    end
     command = lane_command(sha)
     @quiet_started = false
     @quiet_closed = false
