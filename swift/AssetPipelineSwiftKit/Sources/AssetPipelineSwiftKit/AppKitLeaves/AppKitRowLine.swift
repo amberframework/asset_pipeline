@@ -11,8 +11,10 @@
 //
 // A read-only label in a row line is an `APSKDrawnLabel`: a fixed-size view
 // that draws its text itself. It typesets a text once (a cached `CTLine`)
-// and keeps one backing store (`.onSetNeedsDisplay`); it has no constraint
-// (R1). A new text is recorded and marked for display: in a row at its
+// and keeps one backing store (`.onSetNeedsDisplay`) in its own layer
+// (`APSKDrawnLabelLayer`), which keeps the drawn text through a scroll
+// instead of drawing it again for each visible-rect change; it has no
+// constraint (R1). A new text is recorded and marked for display: in a row at its
 // children's own width the new text starts typesetting on a background
 // queue, the list's next layout pass adopts the finished line (or typesets
 // the rest together), and only a text that outgrows the label's slot
@@ -28,20 +30,54 @@ import Foundation
 /// The backing layer of a drawn label: it keeps the picture of the text
 /// until the label asks for a new one (a new text, size, scale or
 /// appearance). AppKit also marks a view's layer for display each time a
-/// scroll moves the view's visible rect; for a label that request draws the
-/// same text again, on every frame of the scroll, so the layer leaves it out.
+/// scroll moves the view's visible rect; once the whole label is drawn,
+/// that request would draw the same text again on every frame of the
+/// scroll, so the layer leaves it out. A request the current picture cannot
+/// answer still goes through: the layer has no picture (`contents` is nil,
+/// as after the system discarded it), or the requested rect reaches past
+/// the part drawn so far (a label first drawn while only partly in view).
+///
+/// The label's own `needsDisplay` and `setNeedsDisplay(_:)` are the only way
+/// to ask for a new picture; a request made on the layer itself is
+/// answered only when the picture cannot satisfy it. Unlike the
+/// `NSViewBackingLayer` AppKit would make, this layer keeps the default
+/// `contentsFormat` (no extended range for an EDR window); the label draws
+/// sRGB text, which the default format holds.
 final class APSKDrawnLabelLayer: CALayer {
     /// Set by the label when what it draws changed; cleared once drawn.
-    var labelAskedForDisplay = true
+    var labelAskedForDisplay = true {
+        didSet { if labelAskedForDisplay { drawnRect = .null } }
+    }
+
+    /// The part of the layer drawn since the label last asked for a new
+    /// picture, in the layer's coordinates (`.null`: nothing drawn yet).
+    private(set) var drawnRect = CGRect.null
+
+    /// Whether a request for *rect* needs a new picture: the label asked
+    /// for one, the layer has none, or *rect* is not all drawn yet.
+    func pictureIsMissing(in rect: CGRect) -> Bool {
+        if labelAskedForDisplay || contents == nil { return true }
+        let wanted = rect.intersection(bounds)
+        if wanted.isNull || wanted.isEmpty { return false }
+        return !drawnRect.contains(wanted)
+    }
 
     override func setNeedsDisplay() {
-        guard labelAskedForDisplay else { return }
+        guard pictureIsMissing(in: bounds) else { return }
         super.setNeedsDisplay()
     }
 
     override func setNeedsDisplay(_ rect: CGRect) {
-        guard labelAskedForDisplay else { return }
+        guard pictureIsMissing(in: rect) else { return }
         super.setNeedsDisplay(rect)
+    }
+
+    /// Records the part drawn: the context's clip is the area a display
+    /// redraws (all of the layer, or the rects asked for).
+    override func draw(in context: CGContext) {
+        let clip = context.boundingBoxOfClipPath.intersection(bounds)
+        if !clip.isNull { drawnRect = drawnRect.union(clip) }
+        super.draw(in: context)
     }
 
     override func display() {
@@ -106,8 +142,10 @@ public final class APSKDrawnLabel: NSView {
         return backing
     }
 
-    /// Lets the layer draw again: every change to what the label shows
-    /// goes through here.
+    /// Lets the layer draw again. Every change to what the label shows goes
+    /// through here; that holds because font, color, alignment, line cap and
+    /// strikethrough are fixed at init. A property that can change later
+    /// must call this (through `needsDisplay`) when it does.
     private func askLayerForDisplay() {
         (layer as? APSKDrawnLabelLayer)?.labelAskedForDisplay = true
     }
