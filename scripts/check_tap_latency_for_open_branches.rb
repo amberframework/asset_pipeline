@@ -659,7 +659,7 @@ class TapLatencyRowSelection
   end
 
   # effect_rows.cr in top-level blocks: a block starts at a line in column 0
-  # that is not a comment, a blank line or `end`, and takes the comments
+  # that is not a comment, a blank line, `end` or `}`, and takes the comments
   # just above it. A block that registers a row (`add_effect NN, "slug"`, and
   # the other add_ calls) is that row's entry, keyed by its row name; the
   # rest is support code.
@@ -674,7 +674,7 @@ class TapLatencyRowSelection
         comments << line
       elsif line.strip.empty?
         comments = +""
-      elsif line.match?(/\A\S/) && !line.match?(/\A(end|\})\b/)
+      elsif line.match?(/\A\S/) && !line.match?(/\A(end\b|\})/)
         blocks << (comments + line)
         comments = +""
       else

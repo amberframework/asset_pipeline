@@ -200,6 +200,14 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_equal %w[press rerender effect_40_color_mix_tints effect_40_color_mix_tints_120], selection.rows_for(listing)
   end
 
+  def test_a_closing_brace_in_column_0_stays_in_its_entry
+    added = EFFECT_ROWS + "TapLatencyProbe::EffectRows.add_view 66, \"thinking_bar\", motion: :loop {\n  UI::ThinkingBar.new\n}\n"
+    selection = select(["spec/native_macos/latency/effect_rows.cr"], head: { "spec/native_macos/latency/effect_rows.cr" => added })
+    refute selection.every_row?, "a lone `}` closing an entry is not support code"
+    rows = selection.rows_for(listing + [{ "row_name" => "effect_66_thinking_bar", "used_in_lists" => false }])
+    assert_equal %w[press rerender effect_66_thinking_bar], rows
+  end
+
   def test_support_code_no_entry_names_runs_every_row
     changed = EFFECT_ROWS + "\nmodule TapLatencyProbe\n  UNUSED_STEP = 4.0\nend\n"
     selection = select(["spec/native_macos/latency/effect_rows.cr"], head: { "spec/native_macos/latency/effect_rows.cr" => changed })
