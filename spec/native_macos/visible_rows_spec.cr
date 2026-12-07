@@ -389,10 +389,14 @@ require "./support/objc_rect_message"
       rows.show_rows_in_view
       mounted_on_screen = rows.mounted_row_count
       rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
-      rows.do_idle_work_in_a_pass_with_room
+      asked_before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      # The idle request show_rows_in_view queued runs a turn in a busy pass,
+      # which leaves the work and asks for it after a rest.
+      VisibleRowsSpec.run_main_loop_for(0.05)
       rows.mounted_row_count.should eq(mounted_on_screen)
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(asked_before + 1)
 
-      # The pass has room once the rest is over: the delayed request runs a turn.
+      # Only the delayed request can bring the next turn.
       rows.ms_into_pass = -> { 0.0 }
       VisibleRowsSpec.run_main_loop_for(UI::AppKit::VisibleRows::RETRY_AFTER_MS / 1000.0 + 0.1)
       rows.mounted_row_count.should be > mounted_on_screen
