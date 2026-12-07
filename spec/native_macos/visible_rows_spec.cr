@@ -62,7 +62,18 @@ require "./support/objc_rect_message"
     def self.visible_rows(mounted : UI::MountedScreen) : UI::AppKit::VisibleRows
       row_mounter = row_stack(mounted).row_mounter
       raise "the row stack has no row mounter" unless row_mounter.is_a?(UI::AppKit::VisibleRows)
+      # A spec process never rests its run loop, so the real clock reads
+      # every pass as busy: the specs' passes have room unless a spec says
+      # otherwise.
+      row_mounter.ms_into_pass = -> { 0.0 }
       row_mounter
+    end
+
+    # Runs the main run loop for *seconds* (timers and delayed blocks fire).
+    def self.run_main_loop_for(seconds : Float64) : Nil
+      run_loop = Bridge.objc_send(Bridge.objc_getClass("NSRunLoop".to_unsafe), sel("currentRunLoop"))
+      until_date = Bridge.objc_send_1d_ret_id(Bridge.objc_getClass("NSDate".to_unsafe), sel("dateWithTimeIntervalSinceNow:"), seconds)
+      Bridge.objc_send_void_id(run_loop, sel("runUntilDate:"), until_date)
     end
 
     # Sizes the scroll view and lays it out, as a window would.
@@ -367,6 +378,29 @@ require "./support/objc_rect_message"
       rows.do_idle_work_in_a_pass_with_room
       rows.mounted_row_count.should eq(mounted_before)
       rows.idle_work_left?.should be_true
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
+      mounted.teardown!
+    end
+
+    it "runs the idle work a busy pass left once the rest is over, and can ask again" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      mounted_on_screen = rows.mounted_row_count
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should eq(mounted_on_screen)
+
+      # The pass has room once the rest is over: the delayed request runs a turn.
+      rows.ms_into_pass = -> { 0.0 }
+      VisibleRowsSpec.run_main_loop_for(UI::AppKit::VisibleRows::RETRY_AFTER_MS / 1000.0 + 0.1)
+      rows.mounted_row_count.should be > mounted_on_screen
+
+      # The waiting request is over: a later busy turn schedules a new one.
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
+      rows.do_idle_work_in_a_pass_with_room
       LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(before + 1)
       mounted.teardown!
     end
