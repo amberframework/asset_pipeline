@@ -838,6 +838,10 @@ class CheckTapLatencyForOpenBranches
   # before the poster kills what is left.
   CANCEL_GRACE_SECONDS = 30
   SUPERSEDED_TEXT = "Superseded by a newer head"
+  # A superseded commit that is a pull request head again shows this pending
+  # status until a pass measures it, so its required check is not green
+  # meanwhile. Like a superseded status, it leaves the commit open.
+  HEAD_AGAIN_TEXT = "Head again; waiting for the lane"
   # A pull request head that runs fewer rows says so at the end of its
   # status, so main never takes such a verdict for its own.
   ROW_SET_NOTE_PATTERN = /\(core rows \+ \d+ effect rows?\)/
@@ -1563,13 +1567,16 @@ class CheckTapLatencyForOpenBranches
   # context gets that result under this context, with no second run.
   #
   # Two results do not count: one that says the commit was superseded (it
-  # is a head again, so it is measured), and, for a commit that needs every
+  # is a head again, so it is measured; @superseded_head_again says so, and
+  # the pending HEAD_AGAIN_TEXT status that check_and_report posts for it
+  # leaves the commit open too), and, for a commit that needs every
   # row (main, @every_row_needed), a pull request's verdict on fewer rows.
   def already_reported?(sha)
     list_of_statuses = github_get("repos/#{@repo}/commits/#{sha}/status").fetch("statuses", [])
     latest = list_of_statuses.find { |status| status["context"] == @context }
+    @superseded_head_again = latest ? superseded_status?(latest) : false
     return carry_legacy_status(sha, list_of_statuses) unless latest
-    return false if superseded_status?(latest) || (@every_row_needed && narrowed_status?(latest))
+    return false if superseded_status?(latest) || head_again_status?(latest) || (@every_row_needed && narrowed_status?(latest))
     return true unless latest["state"] == "pending"
     Time.now - Time.parse(latest["updated_at"] || latest["created_at"]) < STALE_PENDING_SECONDS
   end
@@ -1613,6 +1620,10 @@ class CheckTapLatencyForOpenBranches
     status["state"] == "success" && status["description"].to_s.include?(SUPERSEDED_TEXT)
   end
 
+  def head_again_status?(status)
+    status["state"] == "pending" && status["description"].to_s.include?(HEAD_AGAIN_TEXT)
+  end
+
   def narrowed_status?(status)
     status["state"] != "pending" && status["description"].to_s.match?(ROW_SET_NOTE_PATTERN)
   end
@@ -1650,7 +1661,7 @@ class CheckTapLatencyForOpenBranches
       last_other = list_of_before[last_other_index]
       # A superseded result, and a pull request's verdict on fewer rows when
       # this commit needs every row, leave the commit open like a stale claim.
-      open = superseded_status?(last_other) || (@every_row_needed && narrowed_status?(last_other))
+      open = superseded_status?(last_other) || head_again_status?(last_other) || (@every_row_needed && narrowed_status?(last_other))
       return false unless open || (last_other["state"] == "pending" && own_at - status_time(last_other) >= STALE_PENDING_SECONDS)
     end
     list_of_round = list_of_before[(last_other_index ? last_other_index + 1 : 0)..-1]
@@ -1820,6 +1831,9 @@ class CheckTapLatencyForOpenBranches
     @every_row_needed = candidate[:pull_number].nil?
     @candidate = candidate
     return if already_reported?(sha)
+    # Before any early return below: a superseded commit that is a head
+    # again must not keep its green "Superseded" check while it waits.
+    post_status(sha, "pending", HEAD_AGAIN_TEXT) if @superseded_head_again
     list_of_paths = list_of_changed_paths(candidate)
     unless touches_native_ui?(list_of_paths)
       post_status(sha, "success", "Native UI unchanged; the lane is not needed")
@@ -1923,6 +1937,7 @@ class CheckTapLatencyForOpenBranches
     @effect_row_listing = nil
     @probe_sha256 = nil
     @every_row_needed = nil
+    @superseded_head_again = nil
     @candidate = nil
   end
 

@@ -356,6 +356,33 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     refute poster.send(:already_reported?, SHA)
   end
 
+  def test_a_superseded_commit_that_is_a_head_again_goes_pending_before_waiting
+    poster = new_poster
+    superseded = { "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => "success",
+                   "description" => "m4-mini-02: Superseded by a newer head (bbbbbbbbbbbb); the lane was stopped, no verdict for this commit" }
+    latest = [superseded]
+    statuses = []
+    poster.define_singleton_method(:github_get) { |_path| { "statuses" => latest } }
+    poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/views/accordion.cr"] }
+    # The pass returns early: the lane waits for an unpausable job.
+    poster.define_singleton_method(:lane_waits_for_unpausable_job) { true }
+    poster.define_singleton_method(:post_status) do |sha, state, description, note = ""|
+      statuses << [sha, state, description, note]
+      latest.replace([{ "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => state, "description" => "m4-mini-02: #{description}",
+                        "created_at" => Time.now.utc.iso8601 }])
+    end
+    poster.send(:check_and_report, { sha: SHA, pull_number: 7, base_ref: "main" })
+    assert_equal [[SHA, "pending", CheckTapLatencyForOpenBranches::HEAD_AGAIN_TEXT, ""]], statuses
+    # The pending status leaves the commit open for the next pass, which posts it once only.
+    refute poster.send(:already_reported?, SHA)
+    poster.send(:check_and_report, { sha: SHA, pull_number: 7, base_ref: "main" })
+    assert_equal 1, statuses.size
+    own = { "id" => 2, "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => "pending", "created_at" => Time.now.utc.iso8601,
+            "description" => "m4-mini-02: #{CheckTapLatencyForOpenBranches::CLAIM_TEXT}" }
+    waiting = latest.first.merge("id" => 1)
+    assert poster.send(:claim_won?, [waiting, own], own), "a claim after the head-again status wins"
+  end
+
   def test_main_does_not_take_a_pull_requests_verdict_on_fewer_rows
     poster = new_poster
     narrowed = { "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => "success",
