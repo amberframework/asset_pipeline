@@ -112,9 +112,14 @@ final class StepperFaceTests: XCTestCase {
                 // A stock NSStepper at the same value 50 points above, at the same pixel phase.
                 let stock = NSStepper(frame: faceRect.offsetBy(dx: 0, dy: 50))
                 stock.controlSize = view.stepper.controlSize
-                stock.minValue = 0; stock.maxValue = 99; stock.doubleValue = shown
+                stock.minValue = 0; stock.maxValue = 99; stock.doubleValue = 5
                 content.addSubview(stock)
-                pumpMainRunloop(0.5)
+                pumpMainRunloop(0.3)
+                // Set after the first draw and redrawn, so a stepper at a limit
+                // shows the limit look.
+                stock.doubleValue = shown
+                stock.needsDisplay = true
+                pumpMainRunloop(0.3)
                 // The control: the same stock stepper drawn by Core Graphics
                 // (cacheDisplay, the path the picture takes) and shown as a
                 // layer's contents 60 points to its right.
@@ -161,10 +166,15 @@ final class StepperFaceTests: XCTestCase {
                     XCTAssertEqual(pictureVsControl.differing, 0, "\(name): the picture and the stock stepper's own picture differ: \(pictureVsControl)")
                     XCTAssertEqual(liveVsStock.differing, 0, "\(name): the live control and a stock NSStepper differ: \(liveVsStock)")
                 }
-                // At a limit the stock stepper (given its value before its first
-                // draw) lacks the limit look, so the floor measured mid-range
-                // is the bound.
-                let bound = floors[appearance] ?? floor
+                // The bound is the larger of this floor, measured with the stock
+                // stepper at the same value (redrawn into the limit look), and
+                // the mid-range floor of this appearance.
+                var bound = floor
+                if let mid = floors[appearance] {
+                    bound.overTwo = max(bound.overTwo, mid.overTwo)
+                    bound.maxChannel = max(bound.maxChannel, mid.maxChannel)
+                    bound.sum = max(bound.sum, mid.sum)
+                }
                 XCTAssertLessThanOrEqual(swap.overTwo, bound.overTwo, "\(name) at \(scale)x: picture vs live \(swap); floor \(bound)")
                 XCTAssertLessThanOrEqual(swap.maxChannel, bound.maxChannel, "\(name) at \(scale)x: picture vs live \(swap); floor \(bound)")
                 XCTAssertLessThanOrEqual(swap.sum, bound.sum, "\(name) at \(scale)x: picture vs live \(swap); floor \(bound)")
@@ -406,6 +416,30 @@ final class StepperFaceTests: XCTestCase {
                                 isARepeat: false, keyCode: special == .upArrow ? 126 : 125)!
     }
 
+    /// Tab as AppKit's key view loop runs it, from the first responder:
+    /// the next (or previous) view in the loop that is in the window and
+    /// shown becomes first responder. AppKit's own `selectNextKeyView` also
+    /// asks `canBecomeKeyView`, which in a test process answers false even
+    /// for a stock NSStepper that accepts focus (x3, m4-mini-01), so the
+    /// harness walks the same loop itself.
+    private func tab(_ window: NSWindow, forward: Bool = true) {
+        var current = window.firstResponder as? NSView
+        if let editor = current as? NSTextView, editor.isFieldEditor, let owner = editor.delegate as? NSView { current = owner }
+        var target = forward ? current?.nextKeyView : current?.previousKeyView
+        var steps = 0
+        while let view = target, view.window !== window || view.isHiddenOrHasHiddenAncestor || !view.acceptsFirstResponder, steps < 20 {
+            target = forward ? view.nextKeyView : view.previousKeyView
+            steps += 1
+        }
+        if let target { window.makeFirstResponder(target) }
+        pumpMainRunloop(0.1)
+    }
+
+    /// An arrow key, as the first responder receives it.
+    private func press(_ special: NSEvent.SpecialKey, in window: NSWindow) {
+        window.firstResponder?.keyDown(with: key(special, in: window))
+    }
+
     func testTabReachesTheStepperAndTheArrowKeysStepIt() throws {
         // Full keyboard access, as a person who tabs between controls sets it.
         // A test process does not read a volatile AppleKeyboardUIMode, so
@@ -417,57 +451,50 @@ final class StepperFaceTests: XCTestCase {
         }
         _ = recordAccessibilityPosts()
 
-        // The control: stock AppKit controls in the same kind of window.
-        // If Tab cannot reach these, the harness is at fault, not the stepper.
+        // The control: stock AppKit controls in the same harness. If Tab
+        // cannot reach these, the harness is at fault, not the stepper.
         let (stockWindow, stockContent) = makeWindow(size: NSSize(width: 240, height: 90))
-        let field = NSTextField(frame: NSRect(x: 10, y: 50, width: 120, height: 22))
+        let stockField = NSTextField(frame: NSRect(x: 10, y: 50, width: 120, height: 22))
         let stockStepper = NSStepper(frame: NSRect(x: 10, y: 10, width: 19, height: 28))
-        stockContent.addSubview(field)
+        stockContent.addSubview(stockField)
         stockContent.addSubview(stockStepper)
         stockWindow.recalculateKeyViewLoop()
-        stockWindow.makeFirstResponder(nil)
-        var reachedStock = false
-        for _ in 0..<3 where !reachedStock {
-            stockWindow.selectNextKeyView(nil)
-            pumpMainRunloop(0.05)
-            reachedStock = stockWindow.firstResponder === stockStepper
-        }
-        XCTAssertTrue(reachedStock, "control: Tab reaches a stock NSStepper in this harness (first responder: \(String(describing: stockWindow.firstResponder)), stock accepts focus: \(stockStepper.acceptsFirstResponder), can become key view: \(stockStepper.canBecomeKeyView))")
+        XCTAssertTrue(stockWindow.makeFirstResponder(stockField))
+        tab(stockWindow)
+        XCTAssertTrue(stockWindow.firstResponder === stockStepper, "control: Tab reaches a stock NSStepper in this harness (first responder: \(String(describing: stockWindow.firstResponder)))")
         stockWindow.orderOut(nil)
 
-        let (window, content) = makeWindow(size: NSSize(width: 240, height: 90))
+        let (window, content) = makeWindow(size: NSSize(width: 240, height: 120))
+        let field = NSTextField(frame: NSRect(x: 10, y: 88, width: 120, height: 22))
+        content.addSubview(field)
         let first = makeStepper("First", value: 5), second = makeStepper("Second", value: 20)
-        // The key view loop runs top to bottom: the first stepper sits on top.
+        // The key view loop runs top to bottom: the field, then the first
+        // stepper, then the second.
         place(first, at: NSPoint(x: 10, y: 50), in: content)
         place(second, at: NSPoint(x: 10, y: 10), in: content)
         content.layoutSubtreeIfNeeded()
-        let stock = NSStepper()
-        XCTAssertTrue(stock.acceptsFirstResponder, "full keyboard access is on (a stock NSStepper takes focus); NSApp says \(NSApp.isFullKeyboardAccessEnabled)")
         window.recalculateKeyViewLoop()
-        window.makeFirstResponder(nil)
+        XCTAssertTrue(window.makeFirstResponder(field))
         first.show(42)
         func focused() -> String { String(describing: window.firstResponder) }
 
-        window.selectNextKeyView(nil)
-        pumpMainRunloop(0.1)
+        tab(window)
         XCTAssertTrue(window.firstResponder === first.stepper, "Tab reaches the first stepper's live control (first responder: \(focused()))")
-        window.sendEvent(key(.upArrow, in: window))
+        press(.upArrow, in: window)
         XCTAssertEqual(first.valueField.stringValue, "43", "the up arrow steps from the app's value")
-        window.sendEvent(key(.downArrow, in: window))
-        window.sendEvent(key(.downArrow, in: window))
+        press(.downArrow, in: window)
+        press(.downArrow, in: window)
         XCTAssertEqual(first.valueField.stringValue, "41")
 
         // Tab moves on to the second stepper, and the first leaves the window.
-        window.selectNextKeyView(nil)
-        pumpMainRunloop(0.1)
+        tab(window)
         XCTAssertTrue(window.firstResponder === second.stepper, "the next Tab reaches the second stepper (first responder: \(focused()))")
-        window.sendEvent(key(.upArrow, in: window))
+        press(.upArrow, in: window)
         XCTAssertEqual(second.valueField.stringValue, "21")
         XCTAssertNil(first.stepper.superview, "the first stepper's control left the window once focus moved on")
 
         // Shift-Tab from a focused live stepper goes back to the first.
-        window.selectPreviousKeyView(nil)
-        pumpMainRunloop(0.1)
+        tab(window, forward: false)
         XCTAssertTrue(window.firstResponder === first.stepper, "Shift-Tab reaches the first stepper (first responder: \(focused()))")
         XCTAssertNil(second.stepper.superview, "the second stepper's control left the window")
 
@@ -475,11 +502,9 @@ final class StepperFaceTests: XCTestCase {
         // still stops there, and Shift-Tab leaves it again.
         second.keepsLiveStepper = true
         second.engageLiveStepper()
-        window.selectNextKeyView(nil)
-        pumpMainRunloop(0.1)
+        tab(window)
         XCTAssertTrue(window.firstResponder === second.stepper, "Tab reaches a hovered stepper (first responder: \(focused()))")
-        window.selectPreviousKeyView(nil)
-        pumpMainRunloop(0.1)
+        tab(window, forward: false)
         XCTAssertTrue(window.firstResponder === first.stepper, "Shift-Tab leaves the hovered stepper (first responder: \(focused()))")
     }
 }
