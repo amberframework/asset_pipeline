@@ -519,6 +519,26 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_equal "5" * 40, poster.send(:last_reported_main_sha)
   end
 
+  # An error is no verdict: a main commit whose check or lane errored was
+  # never measured, so the next main commit diffs past it.
+  def test_main_diffs_past_a_commit_whose_lane_errored
+    poster = new_poster
+    status = lambda do |state, description|
+      { "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => state, "description" => "m4-mini-02: #{description}" }
+    end
+    statuses_by_sha = {
+      "1" * 40 => [status.call("error", "The check itself failed (RuntimeError)")],
+      "2" * 40 => [status.call("error", "tap-latency lane: no verdict line")],
+      "3" * 40 => [status.call("success", "tap-latency lane: PASS")],
+    }
+    commits = [{ "sha" => "0" * 40 }] + statuses_by_sha.keys.map { |sha| { "sha" => sha } }
+    poster.define_singleton_method(:github_get) do |path|
+      next commits if path.include?("/commits?sha=main")
+      { "statuses" => statuses_by_sha.fetch(path[%r{/commits/(\h{40})/status}, 1], []) }
+    end
+    assert_equal "3" * 40, poster.send(:last_reported_main_sha)
+  end
+
   def test_a_claim_after_a_narrowed_verdict_wins_only_for_main
     poster = new_poster
     narrowed = { "id" => 1, "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => "success", "created_at" => "2026-12-06T10:00:00Z",
@@ -632,7 +652,16 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@sandbox_profile, File.join(dir, "lane.sb"))
     poster.instance_variable_set(:@run_id, "aaaaaaaaaaaa-1")
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
-    File.write(File.join(dir, "Makefile"), File.read(File.join(REPO_ROOT, "Makefile")))
+    # The lane's target comes from the commit's Makefile (this tree's).
+    repo = File.join(dir, "repo")
+    FileUtils.mkdir_p(repo)
+    File.write(File.join(repo, "Makefile"), File.read(File.join(REPO_ROOT, "Makefile")))
+    system("git", "-C", repo, "init", "-q", out: File::NULL, exception: true)
+    system("git", "-C", repo, "add", "Makefile", out: File::NULL, exception: true)
+    system("git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "m", out: File::NULL, exception: true)
+    poster.instance_variable_set(:@repo_dir, repo)
+    commit = Open3.capture2("git", "-C", repo, "rev-parse", "HEAD").first.strip
+    poster.define_singleton_method(:measure_target) { |sha| super(sha == SHA ? commit : sha) }
     build = poster.send(:build_command, SHA)
     measure = poster.send(:lane_command, SHA)
     assert_includes measure, CheckTapLatencyForOpenBranches::MEASURE_TARGET
@@ -654,16 +683,36 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     FileUtils.rm_rf(dir) if dir
   end
 
+  # The target comes from the commit's Makefile, never from the checkout: a
+  # committed symlink is not followed, and the checkout cannot disagree.
   def test_a_makefile_older_than_the_measure_target_runs_test_latency_macos
     poster = new_poster
     dir = Dir.mktmpdir
-    poster.instance_variable_set(:@checkout_dir, dir)
-    File.write(File.join(dir, "Makefile"), "test-latency-macos: $(LATENCY_PROBE)\n\techo lane\n")
-    assert_equal "test-latency-macos", poster.send(:measure_target)
-    File.write(File.join(dir, "Makefile"), "# measure-latency-macos: in a comment only\ntest-latency-macos:\n")
-    assert_equal "test-latency-macos", poster.send(:measure_target)
-    File.write(File.join(dir, "Makefile"), "measure-latency-macos: $(LATENCY_PROBE)\n\techo lane\n")
-    assert_equal CheckTapLatencyForOpenBranches::MEASURE_TARGET, poster.send(:measure_target)
+    repo = File.join(dir, "repo")
+    checkout = File.join(dir, "checkout")
+    FileUtils.mkdir_p([repo, checkout])
+    git = ["git", "-C", repo]
+    system(*git, "init", "-q", out: File::NULL, exception: true)
+    commit = lambda do |makefile|
+      File.delete(File.join(repo, "Makefile")) if File.symlink?(File.join(repo, "Makefile")) || File.file?(File.join(repo, "Makefile"))
+      makefile.call(File.join(repo, "Makefile"))
+      system(*git, "add", "-A", out: File::NULL, exception: true)
+      system(*git, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "m", out: File::NULL, exception: true)
+      Open3.capture2(*git, "rev-parse", "HEAD").first.strip
+    end
+    older = commit.call(->(file) { File.write(file, "test-latency-macos: $(LATENCY_PROBE)\n\techo lane\n") })
+    commented = commit.call(->(file) { File.write(file, "# measure-latency-macos: in a comment only\ntest-latency-macos:\n") })
+    newer = commit.call(->(file) { File.write(file, "measure-latency-macos: $(LATENCY_PROBE)\n\techo lane\n") })
+    File.write(File.join(dir, "outside"), "measure-latency-macos: $(LATENCY_PROBE)\n")
+    linked = commit.call(->(file) { File.symlink(File.join(dir, "outside"), file) })
+    poster.instance_variable_set(:@repo_dir, repo)
+    # The checkout says the newer target; only the commit counts.
+    File.write(File.join(checkout, "Makefile"), "measure-latency-macos: $(LATENCY_PROBE)\n")
+    poster.instance_variable_set(:@checkout_dir, checkout)
+    assert_equal "test-latency-macos", poster.send(:measure_target, older)
+    assert_equal "test-latency-macos", poster.send(:measure_target, commented)
+    assert_equal CheckTapLatencyForOpenBranches::MEASURE_TARGET, poster.send(:measure_target, newer)
+    assert_equal "test-latency-macos", poster.send(:measure_target, linked), "a symlinked Makefile is not followed"
   ensure
     FileUtils.rm_rf(dir) if dir
   end

@@ -97,7 +97,7 @@
 # overlapping) lists the open pull requests and the head of main, skips any
 # commit that already has the status and any fork branch, and posts
 # `tap-latency (our runner)`: success at once for a commit that does
-# not touch the native UI; otherwise pending, then `make test-latency-macos`
+# not touch the native UI; otherwise pending, then the tap-latency lane
 # at that commit, then success or failure with the lane's verdict line (error
 # when the check itself broke; success with a note for a commit that predates
 # the lane). On a pull request it also comments the two
@@ -1756,14 +1756,15 @@ class CheckTapLatencyForOpenBranches
   end
 
   # The newest main commit before the head with a verdict on every row. A
-  # superseded status or a pull request head's verdict on fewer rows is
-  # not one: main's diff base must be a commit it measured in full.
+  # superseded status, an error (the check or the lane gave no verdict) or a
+  # pull request head's verdict on fewer rows is not one: main's diff base
+  # must be a commit it measured in full.
   def last_reported_main_sha
     commits = github_get("repos/#{@repo}/commits?sha=main&per_page=30")
     commits.drop(1).map { |commit| commit["sha"] }.find do |sha|
       combined = github_get("repos/#{@repo}/commits/#{sha}/status")
       combined.fetch("statuses", []).any? do |status|
-        [@context, LEGACY_CONTEXT].include?(status["context"]) && status["state"] != "pending" &&
+        [@context, LEGACY_CONTEXT].include?(status["context"]) && !%w[pending error].include?(status["state"]) &&
           !superseded_status?(status) && !narrowed_status?(status)
       end
     end
@@ -1905,7 +1906,7 @@ class CheckTapLatencyForOpenBranches
     return if lane_waits_for_unpausable_job
     return unless claim(sha)
     claimed = true
-    post_status(sha, "pending", "Running make test-latency-macos")
+    post_status(sha, "pending", "Running the tap-latency lane")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect}) against #{baseline_source}")
     gate_files = (list_of_paths || []).select do |changed|
       LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
@@ -2330,12 +2331,6 @@ class CheckTapLatencyForOpenBranches
     File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact.select { |record| Time.parse(record["at"].to_s) >= since rescue false }
   end
 
-  # --week-report: measured hours per day, the 2-of-3 failure rate of pull
-  # request verdicts with every row and with the narrowed rows (main runs
-  # once, so it has no 2-of-3 verdict), the superseded lanes (each commit
-  # once), and the effect regressions first seen on main, for the last
-  # --report-days days (7). Records from before measured_seconds carry
-  # held_seconds, which measured the same span.
   # The gates main's previous verdict (another commit) failed, from
   # lane_verdicts.jsonl, or nil when that verdict is unknown or predates the
   # failing list; then every gate ever noted counts as known instead.
@@ -2348,6 +2343,12 @@ class CheckTapLatencyForOpenBranches
     previous && previous["failing"].is_a?(Array) ? previous["failing"] : nil
   end
 
+  # --week-report: measured hours per day, the 2-of-3 failure rate of pull
+  # request verdicts with every row and with the narrowed rows (main runs
+  # once, so it has no 2-of-3 verdict), the superseded lanes (each commit
+  # once), and the effect regressions first seen on main, for the last
+  # --report-days days (7). Records from before measured_seconds carry
+  # held_seconds, which measured the same span.
   def print_week_report
     days = @report_days || 7
     since = Time.now.utc - days * 86_400
@@ -2459,6 +2460,15 @@ class CheckTapLatencyForOpenBranches
     environment
   end
 
+  # MEASURE_TARGET, or test-latency-macos for a commit whose Makefile is
+  # older than that target (a branch not yet rebased onto it). The Makefile
+  # is read from the commit, not the checkout, so a committed symlink is
+  # never followed on this host.
+  def measure_target(sha)
+    text = TapLatencyRowSelection::CommitTree.new(GIT_COMMAND, @repo_dir, sha).read("Makefile").to_s
+    text.match?(/^#{Regexp.escape(MEASURE_TARGET)}:/) ? MEASURE_TARGET : "test-latency-macos"
+  end
+
   # Runs the lane through cluster-pool when this user has it, so the run is
   # accounted on this Mac. It asks for eight of the ten cores, so the load
   # outside the pool (about 1-3 cores) still fits; cluster-pool counts that
@@ -2475,14 +2485,6 @@ class CheckTapLatencyForOpenBranches
   # matches what the lane uses; a Mac without it asks for 4 GB as before.
   # Cores, storage, time and the whole Mac stay explicit: they keep the Mac
   # quiet and the deadline arithmetic above whatever the card says.
-  # MEASURE_TARGET, or test-latency-macos for a commit whose Makefile is
-  # older than that target (a branch not yet rebased onto it).
-  def measure_target
-    makefile = @checkout_dir && File.join(@checkout_dir, "Makefile")
-    text = makefile && File.file?(makefile) ? File.read(makefile) : ""
-    text.match?(/^#{Regexp.escape(MEASURE_TARGET)}:/) ? MEASURE_TARGET : "test-latency-macos"
-  end
-
   def lane_command(sha)
     # TMPDIR is set inside the sandboxed command: cluster-pool points it at
     # its own scratch folder, which the sandbox denies.
@@ -2490,7 +2492,7 @@ class CheckTapLatencyForOpenBranches
     # (or anything it depends on) again inside the measured section, and the
     # build job ran the unit tests, so the measured section runs the lane only.
     make = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}",
-            "make", "-C", @checkout_dir, "-o", PROBE_TARGET, measure_target, "LATENCY_OUT=#{@lane_output}",
+            "make", "-C", @checkout_dir, "-o", PROBE_TARGET, measure_target(sha), "LATENCY_OUT=#{@lane_output}",
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
     make << "LATENCY_FLAGS=--only #{@lane_rows.join(",")}" if @lane_rows
