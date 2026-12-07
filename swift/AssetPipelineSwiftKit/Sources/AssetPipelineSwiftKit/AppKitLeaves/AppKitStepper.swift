@@ -966,9 +966,17 @@ enum APSKAppKitStepperFactory {
             direction: direction)
         view.actionToken = actionToken
         let name = overrides.apskAccessibilityLabel ?? label
-        if !name.isEmpty { view.stepper.setAccessibilityLabel(name) }
+        // VoiceOver lands on the stepper's cell (an incrementor): it carries the
+        // name too.
+        if !name.isEmpty {
+            view.stepper.setAccessibilityLabel(name)
+            view.stepper.cell?.setAccessibilityLabel(name)
+        }
         view.stepper.valueText = view.format(value)
-        if let identifier = overrides.accessibilityIdentifier { view.stepper.setAccessibilityIdentifier(identifier) }
+        if let identifier = overrides.accessibilityIdentifier {
+            view.stepper.setAccessibilityIdentifier(identifier)
+            view.stepper.cell?.setAccessibilityIdentifier(identifier)
+        }
         if let opacity = overrides.opacity { view.alphaValue = CGFloat(opacity.doubleValue) }
         if let hidden = overrides.hidden, hidden.boolValue { view.keepsSpaceWhileHidden = true }
         return view
