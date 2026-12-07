@@ -25,6 +25,31 @@ import AppKit
 import CoreText
 import Foundation
 
+/// The backing layer of a drawn label: it keeps the picture of the text
+/// until the label asks for a new one (a new text, size, scale or
+/// appearance). AppKit also marks a view's layer for display each time a
+/// scroll moves the view's visible rect; for a label that request draws the
+/// same text again, on every frame of the scroll, so the layer leaves it out.
+final class APSKDrawnLabelLayer: CALayer {
+    /// Set by the label when what it draws changed; cleared once drawn.
+    var labelAskedForDisplay = true
+
+    override func setNeedsDisplay() {
+        guard labelAskedForDisplay else { return }
+        super.setNeedsDisplay()
+    }
+
+    override func setNeedsDisplay(_ rect: CGRect) {
+        guard labelAskedForDisplay else { return }
+        super.setNeedsDisplay(rect)
+    }
+
+    override func display() {
+        super.display()
+        labelAskedForDisplay = false
+    }
+}
+
 /// A read-only label that draws its text at a fixed size.
 @objc(APSKDrawnLabel)
 public final class APSKDrawnLabel: NSView {
@@ -65,6 +90,7 @@ public final class APSKDrawnLabel: NSView {
         self.lineCap = lineCap
         self.strikethrough = strikethrough
         super.init(frame: .zero)
+        wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
@@ -73,6 +99,48 @@ public final class APSKDrawnLabel: NSView {
     }
 
     public override var isFlipped: Bool { true }
+
+    public override func makeBackingLayer() -> CALayer {
+        let backing = APSKDrawnLabelLayer()
+        backing.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        return backing
+    }
+
+    /// Lets the layer draw again: every change to what the label shows
+    /// goes through here.
+    private func askLayerForDisplay() {
+        (layer as? APSKDrawnLabelLayer)?.labelAskedForDisplay = true
+    }
+
+    public override var needsDisplay: Bool {
+        get { super.needsDisplay }
+        set {
+            if newValue { askLayerForDisplay() }
+            super.needsDisplay = newValue
+        }
+    }
+
+    public override func setNeedsDisplay(_ invalidRect: NSRect) {
+        askLayerForDisplay()
+        super.setNeedsDisplay(invalidRect)
+    }
+
+    /// A new size draws the text again (the layer would stretch the old
+    /// picture otherwise).
+    public override func setFrameSize(_ newSize: NSSize) {
+        let sizeChanged = newSize != frame.size
+        super.setFrameSize(newSize)
+        if sizeChanged { needsDisplay = true }
+    }
+
+    /// A screen with another scale draws the text again at that scale.
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if let scale = window?.backingScaleFactor, layer?.contentsScale != scale {
+            layer?.contentsScale = scale
+        }
+        needsDisplay = true
+    }
 
     /// The text the label shows (the same name an `NSTextField` uses).
     @objc public var stringValue: String {
