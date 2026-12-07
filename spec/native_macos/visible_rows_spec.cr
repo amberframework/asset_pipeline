@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/ui"
+require "./support/objc_rect_message"
 
 # Phase 3 of the view-layer plan: plain AppKit labels (`NSTextField`) and a
 # scrolling `UI::VStack` that mounts only the rows on screen
@@ -7,9 +8,7 @@ require "../../src/ui"
 # renderer and SwiftKit, in-process, and lay the scroll view out detached
 # from any window.
 {% if flag?(:macos) %}
-  # A view's frame (objc_msgSend returns a CGRect in registers on arm64).
   lib LibVisibleRowsSpecFrame
-    fun objc_msgSend_frame = objc_msgSend(receiver : Void*, selector : Void*) : UI::AppKit::LibObjCBridge::CGRect
     fun object_getClassName(object : Void*) : UInt8*
   end
 
@@ -73,7 +72,7 @@ require "../../src/ui"
     # to the slot's frame.
     def self.scroll_to_row(mounted : UI::MountedScreen, index : Int32) : Nil
       list_pointer = row_stack(mounted).handle.ptr!
-      slot_frame = LibVisibleRowsSpecFrame.objc_msgSend_frame(arranged_views(mounted)[index], sel("frame"))
+      slot_frame = LibObjCRectMessage.send_rect(arranged_views(mounted)[index], sel("frame"))
       target = Bridge::CGRect.new(x: slot_frame.x, y: slot_frame.y, width: 1.0, height: 1.0)
       VisibleRowsSpec::Bridge.objc_send_rect_void(list_pointer, sel("scrollRectToVisible:"), target)
       VisibleRowsSpec::Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("layoutSubtreeIfNeeded"))
@@ -128,7 +127,7 @@ require "../../src/ui"
 
     # The frame of *view* (x, y, width, height).
     def self.frame(view : Void*) : {Float64, Float64, Float64, Float64}
-      rect = LibVisibleRowsSpecFrame.objc_msgSend_frame(view, sel("frame"))
+      rect = LibObjCRectMessage.send_rect(view, sel("frame"))
       {rect.x, rect.y, rect.width, rect.height}
     end
 

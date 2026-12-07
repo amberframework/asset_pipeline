@@ -7,6 +7,9 @@
 #                    scripts/build_native_bridge.rb builds. The frameworks
 #                    come from the `@[Link]` annotations on the bridge `lib`
 #                    blocks, so no framework list is passed.
+#                    Before compiling, scripts/check_objc_msgsend_bindings.cr
+#                    fails if a spec binds objc_msgSend outside
+#                    spec/native_macos/support/objc_rect_message.cr.
 #   test-ios       — placeholder; see docs/initiative-cross-platform-ui/native-compile-matrix.md
 #                    Currently `attempted-blocked` on cross-compiled libgc.
 #                    Implementation deferred to Phase 10D / native runner phase.
@@ -85,6 +88,7 @@ test-web: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) spec spec/web/
 
 test-macos: $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS)
+	$(CRYSTAL) run scripts/check_objc_msgsend_bindings.cr
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
 		--link-flags="$$(cat $(NATIVE_LINK_FLAGS))"
 
@@ -165,6 +169,7 @@ test-all: test-web test-macos
 
 lint: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) run scripts/lint_conventions.cr
+	$(CRYSTAL) run scripts/check_objc_msgsend_bindings.cr
 
 $(NATIVE_LINK_FLAGS): $(NATIVE_SOURCES) scripts/build_native_bridge.rb
 	mkdir -p $(NATIVE_BUILD)

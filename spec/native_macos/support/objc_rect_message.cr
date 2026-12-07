@@ -1,6 +1,13 @@
+# The one home of the native specs' objc_msgSend binding. Crystal binds a C
+# symbol once per program, and every native spec compiles into one program,
+# so a second `fun ... = objc_msgSend(...)` with another return type fails
+# with "fun redefinition with different signature". The rect send below is
+# the binding; any other return type calls objc_msgSend through its address,
+# as ObjCDoubleMessage does. scripts/check_objc_msgsend_bindings.cr fails
+# `make lint` and `make test-macos` when a spec binds the symbol elsewhere.
+#
 # An NSRect or a CGFloat from a no-argument Objective-C message (`frame`,
-# `bounds`, `cornerRadius`), returned in registers on arm64. Shared by the native specs that
-# measure laid-out views.
+# `bounds`, `cornerRadius`, `doubleValue`), returned in registers on arm64.
 {% if flag?(:macos) %}
   lib LibObjCRectMessage
     struct Rect
