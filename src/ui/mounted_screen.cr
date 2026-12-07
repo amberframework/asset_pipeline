@@ -155,9 +155,6 @@
         end
         hand_row_mounters_the_patcher if summary.mounted_view_count > 0
         release_retired_views_later
-        # The rolls this patch gave its labels start here, in the transaction
-        # that carries the patch, so the tap commits once.
-        UI::Effects::DigitRoll.start_pending_rolls
         summary
       end
 

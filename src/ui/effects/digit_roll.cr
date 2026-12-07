@@ -65,19 +65,6 @@ module UI
         {% end %}
       end
 
-      # Starts every roll whose label or stepper value changed since the
-      # last start, now, inside the Core Animation transaction that carries
-      # the caller's own changes. `MountedScreen#update` calls it at the end
-      # of a patch, so each label rolls once, to the last text the patch
-      # gave it, and a tap commits the patch and its rolls together. A
-      # change made outside a patch rolls from SwiftKit's run-loop observer.
-      # Main thread only.
-      def self.start_pending_rolls : Nil
-        {% if flag?(:macos) || flag?(:ios) %}
-          LibSwiftKitValueMotion.apsk_value_motion_start_pending_rolls
-        {% end %}
-      end
-
       def web_attributes : UI::Effect::WebAttributes
         UI::Effect::WebAttributes.new("digit-roll", [
           UI::Effect::CustomProperty.new("--ap-roll-direction", direction.css_keyword),
@@ -117,9 +104,6 @@ module UI
         # Stretches nest.
         fun apsk_value_motion_begin_showing_changes_at_once
         fun apsk_value_motion_end_showing_changes_at_once
-        # Starts the rolls whose text changed since the last start, in the
-        # current Core Animation transaction.
-        fun apsk_value_motion_start_pending_rolls
       end
     {% end %}
   end
