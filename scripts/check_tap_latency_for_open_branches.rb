@@ -58,8 +58,19 @@
 # status yet: just before the lane it checks again, posts a pending claim,
 # waits CLAIM_SETTLE_SECONDS, and runs the lane only if its claim is the
 # earliest fresh claim since the commit's last other status (claim_won?).
-# So two hosts never run the same commit, and whichever host is free takes
-# the next one. Only the host that won a commit posts its error status.
+# So two hosts never run the same commit. Only the host that won a commit
+# posts its error status.
+#
+# The lane host (m4-mini-02, or the first line of WORK/lane_host) takes the
+# lanes: another host leaves it every commit it can measure, and takes only
+# the commits the lane host cannot (one that re-records baseline.json and
+# not the lane host's file, one whose Makefile reads only baseline.json, or
+# one with no lane-host baseline at the commit or on main). m4-mini-02 hosts no GitHub Actions runners, so its lanes
+# pause no CI job; on m4-mini-01 a lane paused Drafting Room's specs past
+# their time limit (2026-12-06). "any" in WORK/lane_host lets every host
+# take lanes again, whichever is free first: write it on m4-mini-01 while
+# m4-mini-02 is down, since commits it would measure otherwise wait with no
+# status. Both hosts' files must name the same lane host.
 # Pardon history, investigations, logs and runs stay in each host's own
 # WORK, so each host counts a row's pardons in its own last ten runs.
 #
@@ -105,6 +116,26 @@
 # open issues; the pull request comment names the note). A branch that edits
 # the lane can print its own pardon lines, as it can its own verdict; the
 # history records each run's commit.
+#
+# Up to three runs, 2 of 3 to fail (Seth's ruling of 2026-12-05, pick A):
+# a pull request's head runs the lane up to MAXIMUM_SAME_TREE_RUNS (3) times
+# on the host that won it, each run in fresh folders, on the same tree and
+# against the same baseline. Run 2 starts only when run 1 fails; run 3 only
+# when runs 1 and 2 disagree on a gate (a gate failed in one and not the
+# other) and no gate failed in both. A gate fails the commit only when it failed in
+# RUNS_A_GATE_MUST_FAIL (2) runs, so a real slowdown, which fails every run,
+# still fails it. A gate here is a "ROW / GATE" crossing that the run did not
+# track as broken on main, or a row's refused pardon ("ROW / pardon
+# refused"); a failed run with no such line counts as one failed entry. A
+# run that breaks (error) ends the series with an error status, and a head
+# replaced between runs ends it with an error (no verdict). Each run is a run of its own
+# for the pardon history (its entries carry "run" from run 2 on) and the
+# investigations, which count individual runs exactly as before. Every
+# limit, held value and baseline stays the same. Runs of main run once. The
+# pending status of runs 2 and 3 names the run and the results so far; the
+# comment lists each run's crossings and the 2-of-3 tally. Run 1's lane log
+# is logs/<sha>.lane.log, run 2's and run 3's logs/<sha>.run2.lane.log and
+# logs/<sha>.run3.lane.log.
 #
 # Rows broken on main (Seth's ruling of 2026-12-02, pick A): a row with an
 # open investigation on this host in which main itself was pardoned
@@ -394,6 +425,10 @@ class CheckTapLatencyForOpenBranches
   RETENTION_SECONDS = 14 * 24 * 3600
   PARDON_WINDOW_RUNS = 10
   PARDON_LIMIT = 3
+  # The 2-of-3 rule (Seth, 2026-12-05): a pull request head runs the lane up
+  # to this many times, and a gate fails it only when it failed in this many.
+  MAXIMUM_SAME_TREE_RUNS = 3
+  RUNS_A_GATE_MUST_FAIL = 2
   # Row names come from the branch's output: only plain names are recorded.
   ROW_NAME_PATTERN = /\A[a-z0-9_]{1,64}\z/
   MAXIMUM_ROWS_PER_RUN = 200
@@ -404,6 +439,12 @@ class CheckTapLatencyForOpenBranches
   # The host whose baseline is baseline.json; any other host's is
   # baseline.<host>.json beside it.
   DEFAULT_BASELINE_HOST = "m4-mini-01"
+  # The host that runs lanes by default: m4-mini-02 hosts no GitHub Actions
+  # runners, so a lane there pauses no CI job (m4-mini-01 runs the ci
+  # account's seven, Drafting Room's among them). WORK/lane_host names
+  # another; "any" lets every host take lanes.
+  DEFAULT_LANE_HOST = "m4-mini-02"
+  EVERY_HOST_TAKES_LANES = "any"
   LANE_BASELINE_DIR = "spec/native_macos/latency"
   HOST_LABEL_PATTERN = /\A[a-z0-9][a-z0-9-]{0,31}\z/
   CLAIM_TEXT = "claimed; starting the lane"
@@ -481,6 +522,8 @@ class CheckTapLatencyForOpenBranches
                                                                                list_of_unpausable_runners: read_unpausable_runners)
     @quiet_mutex = Mutex.new
     @count_of_lane_runs = 0
+    # Read once the log folder is known, so a bad lane_host line is logged.
+    @lane_host = read_lane_host
   end
 
   def perform
@@ -517,6 +560,20 @@ class CheckTapLatencyForOpenBranches
   def read_host_label
     path = File.join(@work_dir, "host_label")
     File.file?(path) ? File.read(path).lines.first.to_s.strip : DEFAULT_BASELINE_HOST
+  end
+
+  # WORK/lane_host names the host that runs lanes (first line); a missing or
+  # unreadable file means DEFAULT_LANE_HOST.
+  def read_lane_host
+    path = File.join(@work_dir, "lane_host")
+    return DEFAULT_LANE_HOST unless File.file?(path)
+    label = File.read(path).lines.first.to_s.strip
+    return label if label.match?(HOST_LABEL_PATTERN)
+    log("lane_host #{label.inspect} is not a host label or any; the lane host is #{DEFAULT_LANE_HOST}") rescue nil
+    DEFAULT_LANE_HOST
+  rescue StandardError => error
+    log("lane_host unreadable (#{error.class}: #{error.message}); the lane host is #{DEFAULT_LANE_HOST}") rescue nil
+    DEFAULT_LANE_HOST
   end
 
   # WORK/unpausable_runners lists, one per line, the runners whose jobs
@@ -1194,8 +1251,40 @@ class CheckTapLatencyForOpenBranches
 
   # The baseline this host measures the commit against, as [the path for
   # LATENCY_BASELINE (nil keeps the Makefile's own), where it came from], or
-  # nil when this host cannot measure the commit and leaves it to another.
+  # nil when this host cannot measure the commit, or leaves it to the lane
+  # host, which can (@left_to names the host it is left to).
   def resolve_baseline(list_of_paths)
+    @left_to = DEFAULT_BASELINE_HOST
+    resolved = resolve_own_baseline(list_of_paths)
+    return resolved if resolved.nil? || takes_every_lane?
+    return resolved unless lane_host_can_measure?(list_of_paths)
+    @left_to = @lane_host
+    nil
+  end
+
+  # True on the lane host, or on every host when WORK/lane_host says "any".
+  def takes_every_lane?
+    @lane_host == EVERY_HOST_TAKES_LANES || @lane_host == @host_label
+  end
+
+  # Whether the lane host has a baseline for the commit, by the rules
+  # resolve_own_baseline applies on that host.
+  def lane_host_can_measure?(list_of_paths)
+    return true if @lane_host == DEFAULT_BASELINE_HOST
+    return false unless File.read(File.join(@checkout_dir, "Makefile")).include?("--baseline $(LATENCY_BASELINE)")
+    lane_host_file = File.join(LANE_BASELINE_DIR, "baseline.#{@lane_host}.json")
+    list_of_edited = list_of_paths || []
+    return false if list_of_edited.include?(File.join(LANE_BASELINE_DIR, "baseline.json")) && !list_of_edited.include?(lane_host_file)
+    File.file?(File.join(@checkout_dir, lane_host_file)) || main_has_baseline?(lane_host_file)
+  end
+
+  # Whether main has the baseline file at this path, from the bare repository.
+  def main_has_baseline?(path)
+    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", "main", exception: true)
+    system(*GIT_COMMAND, "-C", @repo_dir, "cat-file", "-e", "FETCH_HEAD:#{path}", err: File::NULL)
+  end
+
+  def resolve_own_baseline(list_of_paths)
     return [nil, "#{host_baseline_path} at this commit"] if @host_label == DEFAULT_BASELINE_HOST
     # A Makefile whose lane does not read LATENCY_BASELINE always reads
     # baseline.json, another host's.
@@ -1227,6 +1316,12 @@ class CheckTapLatencyForOpenBranches
   # One candidate; a failure after this host won the commit is reported on
   # it (before that, it is only logged and the next pass tries again), and
   # the pass moves on to the next candidate.
+  #
+  # A pull request's head runs the lane up to MAXIMUM_SAME_TREE_RUNS times
+  # (the 2-of-3 rule in the header): run 2 only after run 1 fails, run 3 only
+  # when runs 1 and 2 disagree on a gate, and a gate fails the commit only
+  # when it failed in RUNS_A_GATE_MUST_FAIL runs. Each run is a run of its own
+  # for the pardon history and the investigations. Main runs once.
   def check_and_report(candidate)
     sha = candidate[:sha]
     claimed = false
@@ -1245,7 +1340,8 @@ class CheckTapLatencyForOpenBranches
     end
     @baseline_override, baseline_source = resolve_baseline(list_of_paths)
     unless baseline_source
-      log("#{sha}: no #{host_baseline_path} this host can use; left to #{DEFAULT_BASELINE_HOST}")
+      reason = @left_to == @lane_host ? "the lane host, which can measure it" : "this host has no #{host_baseline_path} that applies"
+      log("#{sha}: left to #{@left_to} (#{reason})")
       return
     end
     # A listed job may have started during the checkout.
@@ -1254,19 +1350,40 @@ class CheckTapLatencyForOpenBranches
     claimed = true
     post_status(sha, "pending", "Running make test-latency-macos")
     log("testing #{sha} (pull #{candidate[:pull_number].inspect}) against #{baseline_source}")
-    @count_of_lane_runs += 1
-    state, verdict, tables, output = run_lane(sha)
-    tables = "baseline: #{baseline_source}\n#{tables}"
     gate_files = (list_of_paths || []).select do |changed|
       LIST_OF_GATE_PATHS.any? { |prefix| prefix.end_with?("/") ? changed.start_with?(prefix) : changed == prefix }
     end
-    state, verdict, list_of_tracked = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s,
-                                                          edits_its_gates: !gate_files.empty?, list_of_changed_paths: paths_against_main(candidate, list_of_paths),
-                                                          lane_rules: read_lane_rules(File.join(@checkout_dir, THRESHOLDS_PATH)))
+    list_of_changed_against_main = paths_against_main(candidate, list_of_paths)
+    lane_rules = read_lane_rules(File.join(@checkout_dir, THRESHOLDS_PATH))
+    list_of_runs = []
+    loop do
+      @run_number = list_of_runs.size + 1
+      if @run_number > 1
+        break unless prepare_another_run(sha, candidate, list_of_runs)
+      end
+      @count_of_lane_runs += 1
+      state, verdict, tables, output = run_lane(sha)
+      tables = "baseline: #{baseline_source}\n#{tables}"
+      state, verdict, list_of_tracked, list_of_refused = apply_pardon_history(sha, candidate[:pull_number], state, verdict, output.to_s,
+                                                                             edits_its_gates: !gate_files.empty?, list_of_changed_paths: list_of_changed_against_main,
+                                                                             lane_rules: lane_rules, run_number: @run_number)
+      list_of_tracked ||= []
+      list_of_runs << { number: @run_number, state: state, verdict: verdict, tables: tables, tracked: list_of_tracked,
+                        failing: list_of_failing_gates(state, output.to_s, list_of_tracked, list_of_refused || []) }
+      break unless candidate[:pull_number] && another_run_needed?(list_of_runs)
+    end
     note = gate_files.empty? ? "" : GATE_FILES_NOTE
-    post_status(sha, state, verdict, note)
-    verdict = "#{verdict}#{note}"
-    comment_tables(candidate[:pull_number], sha, verdict, tables, gate_files, list_of_tracked || []) if candidate[:pull_number]
+    if list_of_runs.size == 1 && !@head_moved
+      run = list_of_runs.first
+      post_status(sha, run[:state], run[:verdict], note)
+      verdict = "#{run[:verdict]}#{note}"
+      comment_tables(candidate[:pull_number], sha, verdict, run[:tables], gate_files, run[:tracked]) if candidate[:pull_number]
+    else
+      state, verdict = two_of_three_verdict(list_of_runs)
+      post_status(sha, state, verdict, note)
+      verdict = "#{verdict}#{note}"
+      comment_runs(candidate[:pull_number], sha, verdict, list_of_runs, gate_files)
+    end
     log("#{sha}: #{verdict}")
   rescue StandardError => error
     log("#{sha}: check failed: #{error.class}: #{error.message}")
@@ -1277,18 +1394,118 @@ class CheckTapLatencyForOpenBranches
       log("#{sha}: could not post the error status: #{post_error.message}")
     end
   ensure
+    @run_number = nil
+    @head_moved = nil
     finish_run if @run_id && @run_id.start_with?(sha[0, 12])
+  end
+
+  # The gates a run failed the commit on, as "ROW / GATE" (a refused pardon
+  # is "ROW / pardon refused"). Gates on rows tracked as broken on main do
+  # not fail it. A failed run with no line naming a gate (the probe did not
+  # finish) counts as one failed entry of its own.
+  def list_of_failing_gates(state, output, list_of_tracked, list_of_refused)
+    return [] unless state == "failure"
+    list_of_tracked_rows = list_of_tracked.map { |judged| judged[:row] }
+    list = output.lines.map { |line| line[/\Agate crossed: (\S+ \/ \S+): /, 1] }.compact
+    list.reject! { |gate| list_of_tracked_rows.include?(gate.split(" / ").first) }
+    list.concat(list_of_refused.map { |row| "#{row} / pardon refused" })
+    list = [NO_GATE_LINE] if list.empty?
+    list.uniq
+  end
+
+  NO_GATE_LINE = "(lane) / failed with no gate line"
+
+  # Run 2 only when run 1 failed; run 3 only when runs 1 and 2 disagree on a
+  # gate and no gate already failed in both (then the commit fails whatever
+  # run 3 measures). A run that broke (error) ends the series.
+  def another_run_needed?(list_of_runs)
+    return false if list_of_runs.size >= MAXIMUM_SAME_TREE_RUNS
+    return false unless list_of_runs.all? { |run| %w[success failure].include?(run[:state]) }
+    return list_of_runs.first[:state] == "failure" if list_of_runs.size == 1
+    return false unless (list_of_runs[0][:failing] & list_of_runs[1][:failing]).empty?
+    list_of_runs[0][:failing].sort != list_of_runs[1][:failing].sort
+  end
+
+  # Fresh folders, the same tree and the same baseline for the next run.
+  # Returns false (and the series ends) when the pull request's head moved
+  # meanwhile: its new head gets runs of its own.
+  def prepare_another_run(sha, candidate, list_of_runs)
+    unless still_the_head?(candidate)
+      log("#{sha}: pull #{candidate[:pull_number]} has a new head; no run #{@run_number}")
+      @head_moved = true
+      return false
+    end
+    # The pending status first, before any git work, so it is fresh for the
+    # whole run that follows (STALE_PENDING_SECONDS).
+    summary = list_of_runs.map { |run| "run #{run[:number]} #{run_summary(run)}" }.join(", ")
+    post_status(sha, "pending", "Run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (a gate fails only in #{RUNS_A_GATE_MUST_FAIL} runs); #{summary}")
+    log("#{sha}: run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (#{summary})")
+    baseline_copy = @baseline_override && !@baseline_override.start_with?(@checkout_dir) ? File.read(@baseline_override) : nil
+    finish_run
+    start_run(sha[0, 12])
+    prepare_checkout(sha, fetch: false)
+    if baseline_copy
+      @baseline_override = File.join(@lane_tmp, File.basename(@baseline_override))
+      File.write(@baseline_override, baseline_copy)
+    elsif @baseline_override
+      @baseline_override = File.join(@checkout_dir, host_baseline_path)
+    end
+    true
+  end
+
+  def still_the_head?(candidate)
+    github_get("repos/#{@repo}/pulls/#{candidate[:pull_number]}").dig("head", "sha") == candidate[:sha]
+  rescue StandardError => error
+    # The head cannot be read: keep running the same tree.
+    log("#{candidate[:sha]}: reading pull #{candidate[:pull_number]} failed (#{error.class}); running on")
+    true
+  end
+
+  def run_summary(run)
+    case run[:state]
+    when "success" then "PASS"
+    when "failure" then "FAIL #{run[:failing].size}"
+    else "ERROR"
+    end
+  end
+
+  # How many runs failed each gate, in the order the gates first failed.
+  def failing_gate_tally(list_of_runs)
+    list_of_runs.each_with_object({}) do |run, tally|
+      run[:failing].each { |gate| tally[gate] = (tally[gate] || 0) + 1 }
+    end
+  end
+
+  # The commit's state and verdict over its runs: a gate fails it only when
+  # it failed in RUNS_A_GATE_MUST_FAIL runs. A run that broke makes the
+  # verdict an error; a series cut short by a new head gets no verdict
+  # (an error: no gate failed in 2 runs, and none passed in 2).
+  def two_of_three_verdict(list_of_runs)
+    runs_text = list_of_runs.map { |run| "run #{run[:number]} #{run_summary(run)}" }.join(", ")
+    broken = list_of_runs.find { |run| !%w[success failure].include?(run[:state]) }
+    return ["error", "run #{broken[:number]}: #{broken[:verdict]} (#{runs_text})"] if broken
+    list_of_failed = failing_gate_tally(list_of_runs).select { |_gate, count| count >= RUNS_A_GATE_MUST_FAIL }.keys
+    if @head_moved
+      return ["error", "No verdict: the pull request has a new head, so run #{list_of_runs.size + 1} did not run (#{runs_text})"]
+    end
+    if list_of_failed.empty?
+      ["success", "tap-latency lane: PASS by the 2-of-3 rule (#{runs_text}; no gate failed in #{RUNS_A_GATE_MUST_FAIL} runs)"]
+    else
+      ["failure", "tap-latency lane: FAIL by the 2-of-3 rule (#{list_of_failed.size} #{list_of_failed.size == 1 ? "gate" : "gates"} failed in " \
+                  "#{RUNS_A_GATE_MUST_FAIL} of #{list_of_runs.size} runs: #{list_of_failed.join(", ")}; #{runs_text})"]
+    end
   end
 
   # The repository stays in WORK/repo, out of the lane's reach; the lane gets
   # a fresh tree of the commit with no .git. Hooks, fsmonitor and credential
   # helpers are off for every git command (the repository is public).
-  def prepare_checkout(sha)
+  # fetch: false (runs 2 and 3) uses the commit run 1 already fetched.
+  def prepare_checkout(sha, fetch: true)
     unless Dir.exist?(File.join(@repo_dir, "objects"))
       FileUtils.rm_rf(@repo_dir)
       system(*GIT_COMMAND, "clone", "--quiet", "--bare", "https://github.com/#{@repo}.git", @repo_dir, exception: true)
     end
-    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true)
+    system(*GIT_COMMAND, "-C", @repo_dir, "fetch", "--quiet", "origin", sha, exception: true) if fetch
     FileUtils.rm_rf(@checkout_dir)
     FileUtils.mkdir_p(@checkout_dir)
     archive, status = Open3.capture2(*GIT_COMMAND, "-C", @repo_dir, "archive", "--format=tar", sha, binmode: true)
@@ -1325,8 +1542,16 @@ class CheckTapLatencyForOpenBranches
   # load, so a 10-core request would never be granted. --whole-mac holds the
   # whole Mac: the lane starts only once every pool job here has ended, and no
   # pool job starts here until it ends (dispatch sends them to another Mac).
+  # --priority merge-gate puts the lane ahead of normal jobs waiting here (it
+  # gates merges), without stopping a running one.
   # On 2026-12-04 a pool job admitted beside the 8-core reservation crossed
   # 84 gates of one run. Otherwise it runs make directly.
+  #
+  # RAM comes from cluster-pool's resource card for this lane (measured peak
+  # under 0.5 GB) when the Mac has that card installed, so the reservation
+  # matches what the lane uses; a Mac without it asks for 4 GB as before.
+  # Cores, storage, time and the whole Mac stay explicit: they keep the Mac
+  # quiet and the deadline arithmetic above whatever the card says.
   def lane_command(sha)
     # TMPDIR is set inside the sandboxed command: cluster-pool points it at
     # its own scratch folder, which the sandbox denies.
@@ -1342,8 +1567,20 @@ class CheckTapLatencyForOpenBranches
     @lane_deadline_seconds = POOLED_LANE_DEADLINE_SECONDS
     # `run` queues and reserves on this Mac itself; `dispatch` would look the
     # Macs up over ssh, which this Mac's own session has no aliases for.
-    [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})",
-     "--cores", "8", "--ram", "4", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--"] + make
+    sizes = pool_card_installed? ? ["--card", POOL_CARD] : ["--ram", "4"]
+    [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})"] + sizes +
+      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--priority", "merge-gate", "--"] + make
+  end
+
+  POOL_CARD = "job-tap-latency"
+
+  # True when this Mac's cluster-pool card file has the lane's card. A missing
+  # or unreadable file means no: the lane then sizes its RAM itself.
+  def pool_card_installed?
+    card_file = File.expand_path("~/.config/cluster-pool/resource_cards.json")
+    JSON.parse(File.read(card_file)).fetch("list_of_cards", []).any? { |card| card["card_name"] == POOL_CARD }
+  rescue StandardError
+    false
   end
 
   # SwiftPM's own sandbox cannot nest inside this one, and its keychain,
@@ -1418,7 +1655,8 @@ class CheckTapLatencyForOpenBranches
   # Each run starts after a sweep, in its own folders (start_run), so nothing
   # an earlier branch left behind can change this commit's result.
   def run_lane(sha)
-    log_path = File.join(@log_dir, "#{sha}.lane.log")
+    log_name = lane_log_name(sha, @run_number)
+    log_path = File.join(@log_dir, log_name)
     sweep_lane_processes
     command = lane_command(sha)
     @quiet_started = false
@@ -1436,15 +1674,21 @@ class CheckTapLatencyForOpenBranches
     end
     # The poster's own line, after the lane's output: whether this run was quiet.
     File.write(log_path, output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n")
-    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see logs/#{sha}.lane.log", "", output] if status.nil?
+    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see logs/#{log_name}", "", output] if status.nil?
     verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
     tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join
-    return ["error", "the lane did not finish; see logs/#{sha}.lane.log", tables, output] if verdict.empty?
+    return ["error", "the lane did not finish; see logs/#{log_name}", tables, output] if verdict.empty?
     state = if status.success? && verdict.start_with?("tap-latency lane: PASS") then "success"
             elsif verdict.start_with?("tap-latency lane: FAIL") then "failure"
             else "error"
             end
     [state, verdict, tables, output]
+  end
+
+  # Run 1 keeps the name it always had; runs 2 and 3 of the same commit get
+  # their own (still *.lane.log, so they age out with the rest).
+  def lane_log_name(sha, run_number)
+    run_number.to_i > 1 ? "#{sha}.run#{run_number}.lane.log" : "#{sha}.lane.log"
   end
 
   # Records, for every row the lane ran, whether this run pardoned it, keeping
@@ -1458,12 +1702,18 @@ class CheckTapLatencyForOpenBranches
   # On a pull request, a row with an open investigation that the pull request
   # neither changes nor makes worse (the header's "Rows broken on main") does
   # not fail it: neither its refused pardon nor its crossed gates. Returns
-  # [state, verdict, list of those rows as { row:, crossings:, worst: }].
-  def apply_pardon_history(sha, pull_number, state, verdict, output, edits_its_gates: false, list_of_changed_paths: nil, lane_rules: {})
+  # [state, verdict, list of those rows as { row:, crossings:, worst: },
+  # list of rows whose pardon was refused]. run_number is the run of the
+  # same commit (the 2-of-3 rule); each run counts as a run of its own.
+  def apply_pardon_history(sha, pull_number, state, verdict, output, edits_its_gates: false, list_of_changed_paths: nil, lane_rules: {}, run_number: 1)
     rows_line = output.lines.find { |line| line.start_with?("rows run:") }
-    return [state, verdict, []] unless rows_line && %w[success failure].include?(state)
-    list_of_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).grep(ROW_NAME_PATTERN).uniq.first(MAXIMUM_ROWS_PER_RUN)
+    return [state, verdict, [], []] unless rows_line && %w[success failure].include?(state)
+    list_of_named_rows = rows_line.delete_prefix("rows run:").split(",").map(&:strip).reject(&:empty?).uniq
+    list_of_rows = list_of_named_rows.grep(ROW_NAME_PATTERN).first(MAXIMUM_ROWS_PER_RUN)
     list_of_rows_run = list_of_rows.dup
+    # Rows the lane ran that the poster does not keep (past the row cap, or
+    # not a row name). A pardon on one could never reach the history.
+    list_of_dropped_rows = list_of_named_rows - list_of_rows_run
     list_of_pardoned_rows = output.lines.map { |line| line[/\Apardoned: (\S+) \//, 1] }.compact.uniq & list_of_rows
     list_of_rows &= list_of_pardoned_rows if edits_its_gates
     history = read_pardon_history
@@ -1473,7 +1723,9 @@ class CheckTapLatencyForOpenBranches
     list_of_rows_over_limit = []
     list_of_rows.each do |row|
       entries = (history[row] ||= [])
-      entries << { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "pardoned" => list_of_pardoned_rows.include?(row) }
+      entry = { "sha" => sha, "pull" => pull_number, "at" => recorded_at, "pardoned" => list_of_pardoned_rows.include?(row) }
+      entry["run"] = run_number if run_number.to_i > 1
+      entries << entry
       entries.shift while entries.size > PARDON_WINDOW_RUNS
       pardons = entries.count { |entry| entry["pardoned"] }
       list_of_rows_over_limit << [row, pardons, entries.size] if list_of_pardoned_rows.include?(row) && pardons >= PARDON_LIMIT
@@ -1485,8 +1737,12 @@ class CheckTapLatencyForOpenBranches
     with_investigations do |investigations|
       list_of_cleared_rows.each { |row| investigations.delete(row) }
       list_of_open_rows = list_of_rows_run.select { |row| investigation_open?(row, investigations) }
-      if pull_number && unreadable_lane_line?(output, list_of_rows_run)
-        log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE; no row is tracked for this run")
+      list_of_unknown_rows = pull_number ? rows_named_but_not_run(output, list_of_named_rows) : []
+      unless list_of_unknown_rows.empty?
+        log("#{sha}: lane lines name rows this run did not run (#{list_of_unknown_rows.join(", ")}); they are ignored, as they judge no row of this run")
+      end
+      if pull_number && unreadable_lane_line?(output, list_of_dropped_rows)
+        log("#{sha}: a pardon or crossing line names no row in the form ROW / GATE, or a row the lane ran that the poster does not keep (past its row limit, or not a row name); no row is tracked for this run")
       elsif pull_number
         # Only a row that would fail the commit today is judged.
         list_of_failing_rows = (list_of_rows_over_limit.map(&:first) + list_of_lane_crossed_rows) & list_of_open_rows
@@ -1509,7 +1765,7 @@ class CheckTapLatencyForOpenBranches
       list_of_tracked_rows = list_of_tracked.map { |judged| judged[:row] }
       list_of_rows_over_limit.reject! { |row, _pardons, _runs| list_of_tracked_rows.include?(row) }
       list_of_rows_over_limit.each do |row, _pardons, _runs|
-        open_investigation(row, history[row], sha, pull_number: pull_number, output: output, investigations: investigations)
+        open_investigation(row, history[row], sha, pull_number: pull_number, output: output, investigations: investigations, run_number: run_number)
       end
       list_of_tracked.each { |judged| note_tracked_run(judged, sha, pull_number) }
       list_of_worsened.each { |judged| note_worsened_run(judged, sha, pull_number) unless judged[:main_pardons] }
@@ -1547,7 +1803,7 @@ class CheckTapLatencyForOpenBranches
       log("#{sha}: broken on main, tracked, not failing pull #{pull_number}: #{list_of_tracked_rows.join(", ")}")
       verdict = "#{verdict}; broken on main, tracked: #{list_of_tracked_rows.join(", ")}"
     end
-    [state, verdict, list_of_tracked]
+    [state, verdict, list_of_tracked, list_of_rows_over_limit.map(&:first)]
   end
 
   def pardon_history_path
@@ -1682,15 +1938,37 @@ class CheckTapLatencyForOpenBranches
     crossing[:values].any? { |value| value.nil? || (crossing[:higher_is_better] ? value < worst : value > worst) }
   end
 
-  # True when a line that starts like a pardon or a crossed gate does not name
-  # a row the run ran in the lane's "ROW / GATE" form. Such a line belongs to
-  # no row, so no row can be shown no worse: the run tracks nothing.
-  def unreadable_lane_line?(output, list_of_rows_run)
+  # The row a line that starts like a pardon, a crossed gate or a re-run
+  # crossing names in the lane's "ROW / GATE" form; nil when it names none.
+  def row_named_by_lane_line(line)
+    line[/\A(?:pardoned: |gate crossed: )(\S+) \/ \S+: /, 1] || line[/\Are-run of (\S+) crossed \S+ \(/, 1]
+  end
+
+  def lane_shaped_line?(line)
+    line.match?(/\A\s*(?:pardoned|gate crossed|re-run of)/i)
+  end
+
+  # True when a line that starts like a pardon or a crossed gate names no row
+  # in the lane's "ROW / GATE" form. Such a line could belong to any row, so
+  # no row can be shown no worse: the run tracks nothing. The same holds for
+  # a line about a row the lane ran but the poster dropped from "rows run:"
+  # (list_of_dropped_rows): its pardon never reaches the history.
+  def unreadable_lane_line?(output, list_of_dropped_rows = [])
     output.lines.any? do |line|
-      next false unless line.match?(/\A\s*(?:pardoned|gate crossed|re-run of)/i)
-      named = line[/\A(?:pardoned: |gate crossed: )(\S+) \/ \S+: /, 1] || line[/\Are-run of (\S+) crossed \S+ \(/, 1]
-      named.nil? || !list_of_rows_run.include?(named)
+      next false unless lane_shaped_line?(line)
+      row = row_named_by_lane_line(line)
+      row.nil? || list_of_dropped_rows.include?(row)
     end
+  end
+
+  # Rows that well-formed lane lines name but the lane's "rows run:" line
+  # does not, such as the analysis test's fixture row `r`. A line about a row
+  # the run did not run judges no row of this run, so it is skipped rather
+  # than turning off tracking; a `gate crossed:` line on such a row keeps the
+  # lane's FAIL from turning green.
+  def rows_named_but_not_run(output, list_of_named_rows)
+    output.lines.select { |line| lane_shaped_line?(line) }.map { |line| row_named_by_lane_line(line) }.compact
+          .uniq.reject { |row| list_of_named_rows.include?(row) }
   end
 
   def judge_row_broken_on_main(row, investigation, pull_number, output, lane_rules)
@@ -1798,11 +2076,11 @@ class CheckTapLatencyForOpenBranches
 
   # The values of a pardoned run: from the output of this run, or from the
   # run's lane log. A run whose log is gone is kept with no values.
-  def run_values(row, sha, current_sha, output)
-    if sha == current_sha
+  def run_values(row, sha, current_sha, output, run_number: nil, current_run_number: 1)
+    if sha == current_sha && run_number.to_i.clamp(1, MAXIMUM_SAME_TREE_RUNS) == current_run_number.to_i.clamp(1, MAXIMUM_SAME_TREE_RUNS)
       pardoned_values(output, row)
     else
-      log_path = File.join(@log_dir, "#{sha}.lane.log")
+      log_path = File.join(@log_dir, lane_log_name(sha, run_number.to_i.clamp(1, MAXIMUM_SAME_TREE_RUNS)))
       begin
         File.file?(log_path) ? pardoned_values(File.read(log_path, encoding: "UTF-8").scrub(""), row) : {}
       rescue SystemCallError
@@ -1846,7 +2124,7 @@ class CheckTapLatencyForOpenBranches
   # A new investigation records its offset in the note and the values of the
   # pardoned runs in the row's window; an open one keeps its record (only
   # main's runs add to it, in apply_pardon_history).
-  def open_investigation(row, entries, sha, pull_number: nil, output: "", investigations: nil)
+  def open_investigation(row, entries, sha, pull_number: nil, output: "", investigations: nil, run_number: 1)
     path = investigation_note_path(row)
     offset = File.exist?(path) ? File.size(path) : 0
     if investigations && !investigation_open?(row, investigations)
@@ -1854,7 +2132,7 @@ class CheckTapLatencyForOpenBranches
       # record can tell how often main itself was pardoned.
       runs = entries.select { |entry| entry["pardoned"] || entry["pull"].nil? }.map do |entry|
         { "sha" => entry["sha"], "pull" => entry["pull"], "at" => entry["at"], "pardoned" => entry["pardoned"] ? true : false,
-          "values" => entry["pardoned"] ? run_values(row, entry["sha"], sha, output) : {} }
+          "values" => entry["pardoned"] ? run_values(row, entry["sha"], sha, output, run_number: entry["run"], current_run_number: run_number) : {} }
       end
       investigations[row] = { "note_offset" => offset, "opened_at" => Time.now.utc.iso8601, "opened_sha" => sha, "runs" => runs }
     end
@@ -1972,6 +2250,44 @@ class CheckTapLatencyForOpenBranches
                   lines.join("\n")
               end
     body = "**#{@context}** on #{@host_label} at #{sha[0, 12]}: #{verdict}#{pardon_line}#{notice}#{tracked}\n\n<details><summary>Measurements and gates</summary>\n\n#{tables}\n</details>\n"
+    github_post("repos/#{@repo}/issues/#{pull_number}/comments", "body" => body)
+  end
+
+  # The comment for a head that ran more than once: the verdict, the 2-of-3
+  # tally per gate, each run's verdict with its crossed and pardoned gates
+  # and its tracked rows, and the last run's full tables (earlier runs'
+  # tables stay in this host's lane logs).
+  def comment_runs(pull_number, sha, verdict, list_of_runs, gate_files)
+    notice = gate_files.empty? ? "" : "\n\n> [!WARNING]\n> This branch changes its own gate files (#{gate_files.join(", ")}); review those diffs before trusting the verdict."
+    rule = "\n\n**2-of-3 rule** (Seth's ruling of 2026-12-05): this head ran the lane #{list_of_runs.size} times on #{@host_label}. " \
+           "A gate fails it only when it failed in #{RUNS_A_GATE_MUST_FAIL} runs. Run 2 runs only after run 1 fails; run 3 only when runs 1 and 2 " \
+           "disagree on a gate. Every limit, held value and baseline is unchanged, and each run counts on its own for pardons and investigations."
+    tally = failing_gate_tally(list_of_runs)
+    table = if tally.empty?
+              ""
+            else
+              header = "| Gate | " + list_of_runs.map { |run| "Run #{run[:number]}" }.join(" | ") + " | Failed in |"
+              divider = "|---|" + list_of_runs.map { "---" }.join("|") + "|---|"
+              rows = tally.map do |gate, count|
+                cells = list_of_runs.map { |run| run[:failing].include?(gate) ? "failed" : (%w[success failure].include?(run[:state]) ? "held" : "no result") }
+                "| `#{gate}` | #{cells.join(" | ")} | #{count} of #{list_of_runs.size}#{count >= RUNS_A_GATE_MUST_FAIL ? " (fails)" : ""} |"
+              end
+              "\n\n" + ([header, divider] + rows).join("\n")
+            end
+    sections = list_of_runs.map do |run|
+      list_of_tracked_rows = run[:tracked].map { |judged| judged[:row] }
+      lines = run[:tables].lines.select { |line| line.start_with?("gate crossed:", "pardoned:") }
+                          .reject { |line| line.start_with?("gate crossed:") && list_of_tracked_rows.include?(line[/\Agate crossed: (\S+) \//, 1]) }
+                          .map { |line| "- #{line.chomp}" }
+      tracked = run[:tracked].map do |judged|
+        "- broken on main (tracked, not failing this PR): `#{judged[:row]}`: " + judged[:crossings].map { |crossing| crossing_text(crossing, judged[:worst]) }.join("; ")
+      end
+      "**Run #{run[:number]}** (log `logs/#{lane_log_name(sha, run[:number])}` on #{@host_label}): #{run[:verdict]}" +
+        ((lines + tracked).empty? ? "" : "\n\n" + (lines + tracked).join("\n"))
+    end
+    last = list_of_runs.last
+    details = "<details><summary>Run #{last[:number]}: measurements and gates</summary>\n\n#{last[:tables]}\n</details>\n"
+    body = "**#{@context}** on #{@host_label} at #{sha[0, 12]}: #{verdict}#{notice}#{rule}#{table}\n\n#{sections.join("\n\n")}\n\n#{details}"
     github_post("repos/#{@repo}/issues/#{pull_number}/comments", "body" => body)
   end
 end

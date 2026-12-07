@@ -25,6 +25,35 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     pool_words = command.take_while { |word| word != "--" }
     assert_equal [pool, "run"], pool_words.first(2)
     assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--priority merge-gate], pool_words[pool_words.index("--priority"), 2]
+    assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
+    assert_equal %w[--ram 4], pool_words[pool_words.index("--ram"), 2]
+    refute_includes pool_words, "--card"
+  ensure
+    ENV["HOME"] = saved_home
+    FileUtils.rm_rf(home) if home
+  end
+
+  # A Mac with the lane's resource card sizes the lane's RAM from it, and still
+  # keeps the eight cores and the whole Mac.
+  def test_the_pooled_lane_uses_its_resource_card_when_installed
+    home = Dir.mktmpdir
+    pool = File.join(home, ".local", "bin", "cluster-pool")
+    FileUtils.mkdir_p(File.dirname(pool))
+    File.write(pool, "#!/bin/sh\n")
+    File.chmod(0o755, pool)
+    card_file = File.join(home, ".config", "cluster-pool", "resource_cards.json")
+    FileUtils.mkdir_p(File.dirname(card_file))
+    File.write(card_file, JSON.generate("list_of_cards" => [{ "card_name" => "job-tap-latency", "ram_gib" => 1.0 }]))
+    saved_home = ENV["HOME"]
+    ENV["HOME"] = home
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
+    pool_words = poster.send(:lane_command, "0123456789abcdef").take_while { |word| word != "--" }
+    assert_equal %w[--card job-tap-latency], pool_words[pool_words.index("--card"), 2]
+    refute_includes pool_words, "--ram"
+    assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--priority merge-gate], pool_words[pool_words.index("--priority"), 2]
     assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
   ensure
     ENV["HOME"] = saved_home

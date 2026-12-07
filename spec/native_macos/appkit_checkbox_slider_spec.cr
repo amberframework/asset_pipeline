@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/ui"
+require "./support/objc_rect_message"
 
 # `UI::Checkbox` and `UI::Slider` mount as plain AppKit controls on macOS
 # (an NSButton checkbox in the toggle's view, an NSSlider), not SwiftUI
@@ -9,8 +10,6 @@ require "../../src/ui"
 {% if flag?(:macos) %}
   lib LibAppKitCheckboxSliderSpecRuntime
     fun object_getClassName(object : Void*) : UInt8*
-    # objc_msgSend for a method returning a double (arm64 returns it in d0).
-    fun objc_send_returning_double = objc_msgSend(object : Void*, selector : Void*) : Float64
   end
 
   module AppKitCheckboxSliderSpec
@@ -21,7 +20,7 @@ require "../../src/ui"
     end
 
     def self.double_value(native : UI::NativeView) : Float64
-      LibAppKitCheckboxSliderSpecRuntime.objc_send_returning_double(native.handle.ptr!, Bridge.sel_registerName("doubleValue"))
+      ObjCDoubleMessage.send(native.handle.ptr!, Bridge.sel_registerName("doubleValue"))
     end
 
     # Runs the main run loop briefly, so the main-queue blocks the Swift

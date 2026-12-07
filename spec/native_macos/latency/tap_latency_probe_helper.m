@@ -67,6 +67,13 @@ enum {
   // 20..39 reserved for Crystal marks
   K_SETTLE = 40,       // v = the settle wait in microseconds; negative (-wait - 1) when it hit SETTLE_CAP_MS
   K_REVERT_LATE_READ = 41, // v = how long after this tap's work end the knob's place was read, microseconds
+  // The visible-rows scroll drive (probe_scroll_list_step), offsets from the
+  // top of the list in thousandths of a point:
+  K_SCROLL_START = 42,     // v = where the list was when the tap drove it
+  K_SCROLL_TARGET = 43,    // v = where this tap's scroll ends
+  K_SCROLL_IN_FLIGHT = 44, // v = frames the previous tap's scroll still had to run (it stops here)
+  K_SCROLL_END = 45,       // v = where the list was after the scroll's last frame
+  K_SCROLL_RETARGET = 46,  // v = the walk's target, which was where the list already was
   K_MD_QUEUED = 47,    // a mouse-down is in AppKit's event queue (its postEvent returned)
   K_MU_QUEUED = 48,    // the same for a mouse-up
 };
@@ -332,10 +339,12 @@ static int knob_look_changed(KnobLook now, KnobLook rest) {
 
 // The knob's middle, as the revert watch reads it.
 static double knob_center(void) {
-  // The expressive switch draws its thumb with Core Animation, which a
-  // render of the view's layers shows at its end point at once: read where
-  // the thumb's presentation layer is instead, in pixels from the leading edge.
-  CALayer *thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-switch.thumb");
+  // The drawn switches (the default drawn switch and the expressive one)
+  // move their knob with Core Animation, which a render of the view's layers
+  // shows at its end point at once: read where the knob's presentation layer
+  // is instead, in pixels from the leading edge.
+  CALayer *thumb = named_sublayer([g_revert_switch layer], @"apsk.drawn-switch.knob")
+                       ?: named_sublayer([g_revert_switch layer], @"apsk.expressive-switch.thumb");
   // C6c row 62: the expressive slider's handle, read the same way.
   if (!thumb) thumb = named_sublayer([g_revert_switch layer], @"apsk.expressive-slider.handle");
   if (thumb) {
@@ -549,11 +558,13 @@ void probe_watch_revert_slider(int on) { g_revert_slider = on; }
 
 static NSView *first_switch(NSView *view) {
   if ([view isKindOfClass:[NSSwitch class]]) return view;
-  // The expressive switch style draws its own switch (an NSControl).
-  if ([NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSwitch"]) return view;
+  // The default (drawn) and expressive switch styles draw their own switch
+  // (an NSControl each).
+  NSString *name = NSStringFromClass([view class]);
+  if ([name hasSuffix:@"APSKDrawnSwitch"] || [name hasSuffix:@"APSKExpressiveSwitch"]) return view;
   // C6c row 62: the expressive slider (its handle is the knob the revert
   // watch reads; its well, the slider view, shows the error color).
-  if (g_revert_slider && [NSStringFromClass([view class]) hasSuffix:@"APSKExpressiveSlider"]) return view;
+  if (g_revert_slider && [name hasSuffix:@"APSKExpressiveSlider"]) return view;
   for (NSView *subview in [view subviews]) {
     NSView *found = first_switch(subview);
     if (found) return found;
@@ -945,3 +956,106 @@ void probe_dump(const char *path) {
 }
 
 void probe_run_app(void) { [NSApp run]; }
+
+// --- Visible-rows scroll drive ----------------------------------------------
+// The visible-rows row's tap: moves the scroll view enclosing *view* (the
+// probe screen's own list) one *step* of a walk to the end of its content
+// and back (0, 1, ..., n, n-1, ..., 0), in 8 steps on successive display
+// frames (about 133 ms, ease out), so visible-row mounting runs on each
+// frame of the scroll and the scroll ends well before the next click (taps
+// are 300 ms apart). Lane code only: the library holds no display link.
+// A tap whose walk target is where the list already is (the 40-row poster
+// runs met this on the tap after a turnaround) scrolls one step on from
+// there instead (down the list, or up from its end), so every tap scrolls.
+// A scroll still running from the previous tap stops where it is first, so
+// two never move the list at once. Each drive marks its start and target,
+// and either case above.
+// Returns 1 (drove) when the tap scrolls, -1 when the list has nowhere to
+// move, and 0 when *view* is not inside a scroll view (`EffectRow::DriveStatus`).
+
+static const int kProbeScrollSteps = 8;          // 8 frames, about 133 ms at 60 Hz
+
+// The offset of the visible rect from the top of the document view.
+static double probe_scroll_offset_from_top(NSScrollView *scroll) {
+    NSClipView *clip = scroll.contentView;
+    NSView *document = scroll.documentView;
+    if (document.isFlipped) return clip.bounds.origin.y;
+    return NSHeight(document.frame) - NSHeight(clip.bounds) - clip.bounds.origin.y;
+}
+
+static void probe_scroll_to_offset_from_top(NSScrollView *scroll, double offset) {
+    NSClipView *clip = scroll.contentView;
+    NSView *document = scroll.documentView;
+    double y = document.isFlipped ? offset : NSHeight(document.frame) - NSHeight(clip.bounds) - offset;
+    [clip scrollToPoint:NSMakePoint(clip.bounds.origin.x, y)];
+    [scroll reflectScrolledClipView:clip];
+}
+
+// Steps the running scroll on the window's display frames, on the main run
+// loop in its common modes: an NSTimer in the default mode fired only 1-3 of
+// its 8 steps in 300 ms on m4-mini-01's poster runs (marks 44), so the list
+// barely moved there.
+@interface ProbeScrollStepper : NSObject
+@property (nonatomic, weak) NSScrollView *scroll;
+@property (nonatomic) double start;
+@property (nonatomic) double target;
+@property (nonatomic) int frame;
+@property (nonatomic, strong) id link;
+- (void)step:(id)link;
+- (void)stop;
+@end
+
+static ProbeScrollStepper *g_scroll_stepper = nil;   // the running scroll, main thread only
+
+@implementation ProbeScrollStepper
+- (void)step:(id)link {
+    NSScrollView *scroll = self.scroll;
+    if (scroll == nil) { [self stop]; return; }
+    self.frame += 1;
+    double t = (double)self.frame / kProbeScrollSteps;
+    double eased = 1.0 - (1.0 - t) * (1.0 - t);   // ease out
+    probe_scroll_to_offset_from_top(scroll, self.start + (self.target - self.start) * eased);
+    if (self.frame >= kProbeScrollSteps) {
+        probe_mark(K_SCROLL_END, (int64_t)llround(probe_scroll_offset_from_top(scroll) * 1000.0));
+        [self stop];
+    }
+}
+- (void)stop {
+    [self.link invalidate];
+    self.link = nil;
+    if (g_scroll_stepper == self) g_scroll_stepper = nil;
+}
+@end
+
+static int64_t thousandths(double offset) { return (int64_t)llround(offset * 1000.0); }
+
+int32_t probe_scroll_list_step(void *view, int32_t tap_number, double step) {
+    NSScrollView *scroll = ((__bridge NSView *)view).enclosingScrollView;
+    if (scroll == nil || scroll.documentView == nil || step <= 0) return 0;
+    if (g_scroll_stepper != nil) {
+        probe_mark(K_SCROLL_IN_FLIGHT, kProbeScrollSteps - g_scroll_stepper.frame);
+        [g_scroll_stepper stop];
+    }
+    double range = MAX(NSHeight(scroll.documentView.frame) - NSHeight(scroll.contentView.bounds), 0);
+    int steps_each_way = MAX((int)(range / step), 1);
+    int period = steps_each_way * 2;
+    int phase = ((tap_number % period) + period) % period;
+    int walk = phase <= period / 2 ? phase : period - phase;
+    double target = MIN(walk * step, range);
+    double start = probe_scroll_offset_from_top(scroll);
+    probe_mark(K_SCROLL_START, thousandths(start));
+    if (fabs(target - start) < 0.5) {
+        probe_mark(K_SCROLL_RETARGET, thousandths(target));
+        target = start + step <= range + 0.5 ? MIN(start + step, range) : MAX(start - step, 0);
+        if (fabs(target - start) < 0.5) return -1;
+    }
+    probe_mark(K_SCROLL_TARGET, thousandths(target));
+    ProbeScrollStepper *stepper = [ProbeScrollStepper new];
+    stepper.scroll = scroll;
+    stepper.start = start;
+    stepper.target = target;
+    stepper.link = [scroll.window displayLinkWithTarget:stepper selector:@selector(step:)];
+    [stepper.link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    g_scroll_stepper = stepper;
+    return 1;
+}

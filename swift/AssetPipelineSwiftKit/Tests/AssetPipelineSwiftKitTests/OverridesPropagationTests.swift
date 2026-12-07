@@ -127,6 +127,16 @@ final class OverridesPropagationTests: XCTestCase {
         XCTAssertEqual(overrides.toggleStyle, "switch")
     }
 
+    func testToggleFacadeDrawsEverySwitchStyleAsTheSystemSwitch() {
+        XCTAssertEqual(ToggleFacade.swiftUIStyle(for: "system"), .switch, "the system style is the SwiftUI switch")
+        XCTAssertEqual(ToggleFacade.swiftUIStyle(for: "switch"), .switch)
+        XCTAssertEqual(ToggleFacade.swiftUIStyle(for: "expressive"), .switch)
+        XCTAssertEqual(ToggleFacade.swiftUIStyle(for: "checkbox"), .checkbox)
+        XCTAssertEqual(ToggleFacade.swiftUIStyle(for: "button"), .button)
+        XCTAssertEqual(ToggleFacade.swiftUIStyle(for: nil), .switch, "no override is the default Switch style, not macOS's automatic checkbox")
+        XCTAssertEqual(ToggleFacade.swiftUIStyle(for: "unknown"), .automatic)
+    }
+
     func testToggleFacadeDisabledRenders() {
         let overrides = ToggleOverrides()
         overrides.disabled = NSNumber(value: true)

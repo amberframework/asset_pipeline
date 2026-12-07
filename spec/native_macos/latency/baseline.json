@@ -294,6 +294,26 @@
       "stall_p95_ms": 0.0,
       "collection_pause_p95_ms": 0.0,
       "motion_duration_error_ms": null
+    },
+    "effect_00_visible_rows_scroll": {
+      "effect_added_p95_ms": 6.1,
+      "stall_count": 2,
+      "stall_p95_ms": 24.97,
+      "effect_frames_over_refresh": 4,
+      "pressed_within_16ms_percent": 90.0,
+      "pressed_p95_ms": 18.67,
+      "input_queue_mean_ms": 3.06,
+      "pressed_from_dispatch_p95_ms": 9.68
+    },
+    "effect_00_visible_rows_scroll_120": {
+      "effect_added_p95_ms": 10.0,
+      "stall_count": 10,
+      "stall_p95_ms": 23.03,
+      "effect_frames_over_refresh": 40,
+      "pressed_within_16ms_percent": 87.0,
+      "pressed_p95_ms": 19.58,
+      "input_queue_mean_ms": 3.39,
+      "pressed_from_dispatch_p95_ms": 9.74
     }
   },
   "rows_recorded_at": {
@@ -336,6 +356,18 @@
       "recorded_on": "2026-12-01T07:45:49Z",
       "asset_pipeline_commit": "ba27630335eee3b47ead70a34043d391aff383b3",
       "runs": 5
+    },
+    "effect_00_visible_rows_scroll": {
+      "recorded_on": "2026-12-01T22:50:00Z",
+      "source": "m4-mini-01 (macOS 26.5) lane runs with the drawn switch at a3bdbcce and 7dd5a3e7 (2026-12-01): 40-row 5.5 / 4.9 ms, 120-row 7.4 / 7.4 ms; the worst of each",
+      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target",
+      "held_2026_12_02": "stall_count, stall_p95_ms, effect_frames_over_refresh, effect_added_p95_ms (Seth's pick 2026-12-02, option A), pressed_within_16ms_percent, pressed_p95_ms, input_queue_mean_ms (Seth's floor rule; a hand-written AppKit list waits longer on the same scroll) and pressed_from_dispatch_p95_ms (Seth's pick 2026-12-02 13:00Z, option A): the worst of the m4-mini-01 (macOS 26.5) poster lanes at db2c9234 and 75b075bd (re-runs included) and the lane run at 311d08d3 (same list code), 2026-12-02; held with no slack."
+    },
+    "effect_00_visible_rows_scroll_120": {
+      "recorded_on": "2026-12-01T22:50:00Z",
+      "source": "m4-mini-01 (macOS 26.5) lane runs with the drawn switch at a3bdbcce and 7dd5a3e7 (2026-12-01): 40-row 5.5 / 4.9 ms, 120-row 7.4 / 7.4 ms; the worst of each",
+      "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target",
+      "held_2026_12_02": "stall_count, stall_p95_ms, effect_frames_over_refresh, effect_added_p95_ms (Seth's pick 2026-12-02, option A), pressed_within_16ms_percent, pressed_p95_ms, input_queue_mean_ms (Seth's floor rule; a hand-written AppKit list waits longer on the same scroll) and pressed_from_dispatch_p95_ms (Seth's pick 2026-12-02 13:00Z, option A): the worst of the m4-mini-01 (macOS 26.5) poster lanes at db2c9234 and 75b075bd (re-runs included) and the lane run at 311d08d3 (same list code), 2026-12-02; held with no slack."
     }
   }
 }

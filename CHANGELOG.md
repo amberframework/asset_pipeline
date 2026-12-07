@@ -2,15 +2,52 @@
 
 ## Unreleased
 
-- **Beryl 0.2.7.** shard.yml names `beryl` 0.2.7, pinned in shard.lock by
-  commit `3565fd84` and checksum. asset_pipeline uses Beryl's SHA-256 only,
-  which 0.2.7 leaves unchanged; the move keeps one Beryl in an application
-  with Amber and Grant.
-
+- **Beryl 0.2.9.** shard.yml names `beryl` 0.2.9, pinned in shard.lock by its
+  sha256-v2 checksum (`8d1b19dc`), the same release and checksum Amber v2-dev
+  pins (amberframework/amber#1578),
+  so an application with Amber, Grant and asset_pipeline resolves one Beryl.
+  asset_pipeline uses Beryl's SHA-256 only, which 0.2.7 to 0.2.9 leave unchanged.
+- **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
+  a button that runs actions keeps room for its error line below its bezel,
+  so the busy-look test read a pixel of that empty room instead of the
+  circle. It now probes rows of the bezel (`effectSurfaceFrame`). Test only;
+  the busy look itself did not change.
+- **The macOS switch is drawn.** `UI::Toggle`'s default `Switch` style mounts
+  `APSKDrawnSwitch` on macOS: the macOS 26 / 27 system switch's look, read from
+  its own layer tree, drawn with Core Animation layers. macOS 26 and 27's
+  `NSSwitch` is SwiftUI-hosted and lays itself out again on every scroll step,
+  which stalled scrolling lists of toggles. The new `ToggleStyle::System` mounts
+  AppKit's `NSSwitch`; on the web and in the SwiftUI fallback it is `Switch`.
+- **A fixture line in the lane's own test no longer turns off "broken on
+  main" tracking for every pull request run.** `tap_latency_analysis_test.rb`
+  printed "re-run of r crossed taps_analyzed (99), which held in the first
+  run" into the lane log; the poster read `r` as a row the run did not run
+  and tracked no row for the run. The test now captures what the re-run step
+  prints, and the poster skips (and logs) a well-formed line about a row the
+  run did not run instead of tracking nothing. A line that names no row,
+  or a row the lane ran that the poster does not keep (past its 200-row
+  limit, or not a row name), still tracks nothing, and a `gate crossed:`
+  line on a row the run did not run keeps the lane's FAIL from turning green.
+- **A button turning disabled or loading restyles only itself.** `.am-button`'s
+  disabled and loading rules set `cursor`, which every element inside the
+  button inherits, so each state change restyled the whole subtree (480
+  elements per frame when 40 premium glow borders turned `aria-disabled`
+  together, 8-9 ms). The cursor now sits in rules that also need `:hover`:
+  the pointer sees the same `not-allowed` and `progress` cursors, and the
+  dimmed look (opacity 0.56, no transform) is unchanged.
+- **The plain macOS slider mounts about 30 ms faster on a 40-row screen.**
+  On macOS 26 a stock `NSSlider` builds a SwiftUI slider host inside itself
+  (about 1.6 ms per slider to build, lay out and draw). `APSKAppKitSlider`
+  now uses `APSKAppKitSliderCell`, whose `drawKnob(_:)` override keeps AppKit
+  drawing the slider through its cell: the same track, knob, tick marks,
+  track fill, focus ring and pressed look at rest, with no hosting view. While
+  dragging, the knob shows AppKit's cell pressed look instead of the glass
+  lift. Row 72 (`effect_72_accent_color`) first mount on m4-mini-01: 104-116
+  ms before, 69-78 ms after.
 - **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
-  `mica` 0.4.0 and `beryl` 0.2.7 from github.com/amberframework, and the
+  `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
   committed shard.lock pins each by commit (mica `36badd67`, beryl
-  `3565fd84`) and checksum. The copies under
+  `d3c04cfb`) and checksum. The copies under
   `src/asset_pipeline/vendor` (`AssetPipeline::Mica`, `AssetPipeline::Beryl`),
   their `*_VENDORED.json` manifests, license files and the specs that checked
   them are gone; the code requires `mica/brotli`, `mica/deflate` and Beryl's
@@ -110,7 +147,7 @@
   (row 36); a new view, `UI::SplitButton` (row 16), with a menu of
   `MenuButton::MenuItem`s; `SegmentedControl#style` (`UI::SegmentedControlStyle`
   `:automatic`, `:connected` for row 17, `:gliding` for row 55); and
-  `ToggleStyle::Expressive` (row 47), while `NSSwitch` stays the default.
+  `ToggleStyle::Expressive` (row 47); the default switch is drawn (see above).
   Every press has its own press-in curve (`spring-interactive`, started in
   the mouse-down's frame) and release curve (`spring-snappy`, colors on
   `ease-out` over `duration-fast`). Swift: `APSKPressSqueeze`,

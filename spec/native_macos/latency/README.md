@@ -41,7 +41,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `double_tap` | the `slow` action, with a second click 400 ms into each one (while busy and disabled), 20 cycles every 2 s |
 | `double_tap_pending` | the same with 30 ms clicks, the second 30 ms after the first one's mouse-up: while the button is pending, still enabled, before busy; only the second-click gate and the pressed and stall gates apply |
 | `remount` | each tap mounts the whole 40-row screen again (`PROBE_UPDATE=rebuild`, a navigation), 20 taps every 800 ms |
-| `toggle_failure` | the probe control is a `UI::Toggle` (an AppKit `NSSwitch`, clicked on the switch) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
+| `toggle_failure` | the probe control is a `UI::Toggle` (the drawn switch, `APSKDrawnSwitch`, clicked on the switch; style `system` mounts AppKit's `NSSwitch`) whose `action:` fails after 600 ms; the toggle slides back to off and takes the error color; 10 taps every 2.5 s |
 | `persist` | each tap writes the app state to disk on the main thread, then patches the screen (Happy Coach's `persist!`), 20 taps every 600 ms, run 20 times in a row |
 | `quick` | the button's `action:` ends 90 ms after touch-up, 10 ms into busy, so busy holds for `hold-busy-min` (300 ms); the button carries the lane's seam probe effect (draws nothing), so the probe sees each state it receives; 30 taps every 700 ms |
 | `press_120` | `press` on the 120-row screen; `reference_only`: it runs only when an effect used in lists is built on it |
@@ -525,6 +525,16 @@ lane gives such a gate one re-run of its row before it fails:
   opened before the record existed is recorded with
   `/usr/bin/ruby ~/build/tap-latency-ci/check_tap_latency_for_open_branches.rb --backfill-investigation ROW`.
   Tests: `/usr/bin/ruby scripts/check_tap_latency_broken_on_main_test.rb`.
+- The poster reads the lane log's `pardoned:`, `gate crossed:` and
+  `re-run of` lines. A line that names no row in the `ROW / GATE` form
+  could belong to any row, so the run tracks nothing; so does a line about
+  a row the lane ran but the poster does not keep (past its 200-row limit,
+  or not a row name), since that row's pardon never reaches the history. A
+  well-formed line about a row the run did not run (one not in `rows run:`)
+  judges no row of this run: it is logged and skipped, and a `gate crossed:`
+  line on such a row keeps the lane's FAIL from turning green. The lane's
+  own tests keep fixture output of these shapes out of the log (`tap_latency_analysis_test.rb` captures what the
+  re-run step prints).
 
 ## Effect rows
 
@@ -566,10 +576,20 @@ gets:
 
 - `effect_added_p95_ms`: the main-thread time per refresh interval it adds over
   its base row in the same run, at p95, at most 4 ms (`effect_frame_cost.rb`);
+  a row may hold this gate as a known failure (`effect_rows:` in
+  `thresholds.yml`): it then stays green while it is no worse than the row's
+  own `effect_added_p95_ms` in the host's baseline file plus the tolerance,
+  and fails past that. The visible-rows scroll rows do (Seth's pick,
+  2026-12-01: 4.0 ms stays the target; a hand-written AppKit list adds
+  4.9-7.7 ms under the same code);
 - `effect_frames_over_refresh`: stretches of main-thread work longer than one
   measured refresh interval (see "The dropped-frame rule"), no more than its
   base row had (none, for `press`); a process pause (see "Process pauses")
-  is left out of the stretches;
+  is left out of the stretches. A row may hold it as a known failure the same
+  way. The visible-rows scroll rows hold it, with `stall_count` and
+  `stall_p95_ms`, at the worst of the drawn-switch runs on each mini, with no
+  slack (`known_failure_tolerance:` under the row in `effect_rows:`), so any
+  rise fails (Seth's pick, 2026-12-02); every other row keeps them strict;
 - `motion_duration_error_ms`: each animation its effects start for a state,
   against the nearest motion token in `web_tokens.css` (durations, each
   spring's settle time within 0.1 %, the Reduce Motion fade), within one
@@ -635,12 +655,26 @@ under `build/latency-macos/runs/<stamp>/`.
   that touches the native UI, posts the commit status `tap-latency (our
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
-  `cluster-pool run --whole-mac` on the mini: the lane starts once every pool
-  job there has ended, and no pool job starts there until it ends. It is a status check, not an
+  `cluster-pool run --whole-mac --priority merge-gate` on the mini: the lane
+  starts once every pool job there has ended, and no pool job starts there
+  until it ends. As a merge gate it goes ahead of normal jobs waiting there
+  (a normal job waiting past cluster-pool's starvation limit, which each
+  Mac sets in `~/.config/cluster-pool/settings.json`, keeps its place); a running job is never stopped for it. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
-- **Two hosts, one status.** Whichever host is free takes the next commit
-  that has no fresh status: right before the lane it checks the commit
+- **The lane host.** m4-mini-02 runs the lanes. It hosts no GitHub Actions
+  runners, so a lane there pauses no CI job; on m4-mini-01, which runs the
+  ci account's seven runners, lanes paused Drafting Room's specs past their
+  time limit (2026-12-06). m4-mini-01's poster leaves every commit
+  m4-mini-02 can measure. It takes only a commit that re-records
+  `baseline.json` and not `baseline.m4-mini-02.json`, one whose Makefile
+  reads only `baseline.json`, or one with no m4-mini-02 baseline at the
+  commit or on main. The first line of `~/build/tap-latency-ci/lane_host`
+  names another lane host (both hosts' files must agree); `any` lets
+  whichever host is free take each commit, as before. **While m4-mini-02
+  is down**, write `any` there on m4-mini-01: commits m4-mini-02 would
+  measure otherwise wait with no status. Remove it when m4-mini-02 is back.
+- **Two hosts, one status.** A host takes a commit only when it has no fresh status: right before the lane it checks the commit
   again, posts a pending `claimed; starting the lane`, waits 20 s, and runs
   the lane only if its claim is the earliest fresh claim since the commit's
   last other status, so two hosts never run one commit. A host that loses
@@ -656,6 +690,22 @@ under `build/latency-macos/runs/<stamp>/`.
   starts. Until then it runs no lane on a commit without its own copy of
   that file (m4-mini-01 takes those); it still posts the statuses that need
   no lane (native UI unchanged, no lane at the commit, a carried result).
+- **Up to three runs, 2 of 3 to fail** (Seth's ruling of 2026-12-05). A
+  pull request's head runs the lane up to three times on the host that won
+  it, each run in fresh folders, on the same tree and against the same
+  baseline. Run 2 starts only when run 1 fails; run 3 only when runs 1 and 2
+  disagree on a gate and no gate failed in both. A gate (a `ROW / GATE` crossing not tracked as broken
+  on main, or a row's refused pardon) fails the commit only when it failed
+  in 2 runs, so a real slowdown, which fails every run, still fails it.
+  Every limit, held value and baseline stays the same, and each run counts
+  on its own in the pardon history and the investigations. A run that
+  breaks ends the series with an error, and so does a head replaced between
+  runs (no verdict). The pending status of runs 2 and 3 names the run and the
+  results so far; the comment lists each run's crossings and the 2-of-3
+  tally, with the last run's tables. Run 1 logs to `logs/<sha>.lane.log`,
+  runs 2 and 3 to `logs/<sha>.run2.lane.log` and `.run3.lane.log`.
+  Runs of main run once. This replaces pushing a same-tree re-test commit.
+  Tests: `/usr/bin/ruby scripts/check_tap_latency_two_of_three_test.rb`.
 - **Queue order.** Each pass takes the open pull requests labeled
   `lane-priority` first, then the rest, highest number first in each group,
   then the head of main. The label orders the queue only: every commit runs

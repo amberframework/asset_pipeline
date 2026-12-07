@@ -14,7 +14,7 @@ dependencies:
     version: "0.4.0"
   beryl:
     github: amberframework/beryl
-    version: "0.2.7"
+    version: "0.2.9"
 
 # Assistant docs Minecart installs into an application. The two Apple reference
 # corpora hold 515 MB of images, so they stay in this repository and are read here.

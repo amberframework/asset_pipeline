@@ -1,5 +1,9 @@
-// AppKitToggle — `UI::Toggle` as a plain AppKit `NSSwitch` on macOS (phase 3
-// of the view-layer plan), or an `NSButton` checkbox for the checkbox style.
+// AppKitToggle — `UI::Toggle` on macOS: the drawn system-look switch
+// (AppKitDrawnSwitch.swift) by default, AppKit's own `NSSwitch` for the
+// `system` style, or an `NSButton` checkbox for the checkbox style. On
+// macOS 26 and 27 `NSSwitch` is SwiftUI-hosted and lays out again on every
+// scroll step, which stalls scrolling lists of toggles
+// (visible-rows-evidence, session 4), so it is opt-in.
 //
 // The control draws its own hover, pressed and focus looks. The label sits
 // before the control, as SwiftUI's `Toggle` lays it out; with an `action:`
@@ -321,10 +325,20 @@ final class APSKAppKitToggleView: NSView {
     /// The label's drawn size. On macOS 26 a label's intrinsic width is its
     /// text alone, without the cell's 2-point padding on each side; a
     /// layer-backed label laid out at that width cuts off its last letter.
+    /// Measured once per text and font: a list row asks for the toggle's
+    /// size each time a patch measures the row again (AppKitRowLine.swift).
     private func labelSize(_ field: NSTextField) -> NSSize {
+        let text = field.stringValue
+        let font = field.font
+        if let measuredLabel, measuredLabel.text == text, measuredLabel.font == font { return measuredLabel.size }
         let cell = field.cell?.cellSize ?? field.intrinsicContentSize
-        return NSSize(width: ceil(cell.width), height: ceil(cell.height))
+        let size = NSSize(width: ceil(cell.width), height: ceil(cell.height))
+        measuredLabel = (text, font, size)
+        return size
     }
+
+    /// The text and font the label's size was measured for.
+    private var measuredLabel: (text: String, font: NSFont?, size: NSSize)?
 
     private var rowSize: NSSize {
         var width = controlSize.width
@@ -477,7 +491,7 @@ public final class APSKAppKitToggleState: NSObject, APSKActionPhaseCarrier, APSK
 enum APSKAppKitToggleFactory {
     static func supports(_ overrides: ToggleOverrides) -> Bool {
         let style = overrides.toggleStyle
-        return (style == nil || style == "switch" || style == "checkbox" || style == "expressive")
+        return (style == nil || style == "switch" || style == "system" || style == "checkbox" || style == "expressive")
             && overrides.foregroundColor == nil
             // NSSwitch has no public tint; a brand accent keeps the SwiftUI
             // facade, which takes it through `.tint` (ControlAccent).
@@ -513,21 +527,26 @@ enum APSKAppKitToggleFactory {
             toggle.effectStates = state.actionPhase.effectStates
             control = toggle
             size = APSKExpressiveSwitch.trackSize
-        } else {
+        } else if overrides.toggleStyle == "system" {
             let toggle = APSKAppKitSwitch(frame: .zero)
             toggle.effectStates = state.actionPhase.effectStates
             control = toggle
             size = APSKAppKitToggleMetrics.switchSize
+        } else {
+            let toggle = APSKDrawnSwitch(isOn: isOn)
+            toggle.effectStates = state.actionPhase.effectStates
+            control = toggle
+            size = APSKDrawnSwitch.trackSize
         }
         control.translatesAutoresizingMaskIntoConstraints = true
         let name = overrides.apskAccessibilityLabel ?? label
         let view = APSKAppKitToggleView(control: control, controlSize: size, label: isCheckbox ? "" : label, isOn: isOn,
                                         look: APSKAppKitActionLook(state.actionPhase), name: name)
         view.actionToken = actionToken
-        if let expressive = control as? APSKExpressiveSwitch {
-            // One Reduce Motion seam (the view's) for the switch's own flips too.
-            expressive.reducesMotion = { [weak view] in view?.reducesMotion() ?? APSKEffectEnvironment.isReduceMotionOn }
-        }
+        // One Reduce Motion seam (the view's) for the switch's own flips too.
+        let viewReducesMotion: () -> Bool = { [weak view] in view?.reducesMotion() ?? APSKEffectEnvironment.isReduceMotionOn }
+        if let expressive = control as? APSKExpressiveSwitch { expressive.reducesMotion = viewReducesMotion }
+        if let drawn = control as? APSKDrawnSwitch { drawn.reducesMotion = viewReducesMotion }
         control.target = view
         control.action = #selector(APSKAppKitToggleView.flipped(_:))
         if !name.isEmpty { control.setAccessibilityLabel(name) }

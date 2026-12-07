@@ -855,6 +855,56 @@ class TapLatencyGateTest < Minitest::Test
     assert_equal ["PASS"], statuses(lane(BASELINE), summary).values.uniq
   end
 
+  def test_a_row_may_hold_a_known_stall_count_with_no_slack
+    # Baseline 3 stalls; the shared band would allow 5, the row's own allows 3.
+    tight = row(["stall_count"]).merge("known_failure_tolerance" => { "stall_count" => { "relative" => 0.0, "absolute" => 0 } })
+    status = ->(count, r) { lane(BASELINE).send(:evaluate_gates, { "r" => r }, { "r" => summary("stall_count" => count) }).find { |e| e[:gate] == "stall_count" }[:status] }
+    assert_equal "KNOWN FAIL", status.(3, tight)
+    assert_equal "FAIL", status.(4, tight)
+    assert_equal "KNOWN FAIL", status.(5, row(["stall_count"]))
+  end
+
+  def test_a_row_may_hold_a_press_gate_with_no_slack
+    # Baseline 60 % within 16 ms and pressed p95 20 ms: shared, these gates
+    # only report while known; held with the row's own tolerance, any drop
+    # in the share or rise in the p95 fails.
+    zero = { "relative" => 0.0, "absolute" => 0.0 }
+    known = %w[pressed_within_16ms_percent pressed_p95_ms]
+    held = row(known).merge("known_failure_tolerance" => known.to_h { |gate| [gate, zero] })
+    status = lambda do |gate, measured, gated_row|
+      lane(BASELINE).send(:evaluate_gates, { "r" => gated_row }, { "r" => summary(gate => measured) })
+        .find { |result| result[:gate] == gate }[:status]
+    end
+    assert_equal "KNOWN FAIL", status.("pressed_within_16ms_percent", 60.0, held)
+    assert_equal "FAIL", status.("pressed_within_16ms_percent", 59.0, held)
+    assert_equal "KNOWN FAIL", status.("pressed_within_16ms_percent", 10.0, row(known))
+    assert_equal "KNOWN FAIL", status.("pressed_p95_ms", 20.0, held)
+    assert_equal "FAIL", status.("pressed_p95_ms", 20.1, held)
+    assert_equal "KNOWN FAIL", status.("pressed_p95_ms", 40.0, row(known))
+  end
+
+  def test_a_row_may_hold_a_regression_gate_at_its_own_value
+    # The row's base row waits 8 ms (band 2 ms); the row itself is held at
+    # 11 ms with no slack.
+    baseline = { "base" => BASELINE.fetch("r"), "r" => BASELINE.fetch("r").merge("input_queue_mean_ms" => 11.0) }
+    gated = lane(baseline)
+    gated.instance_variable_get(:@thresholds).fetch("rows")["r"] = { "baseline_row" => "base" }
+    held = row.merge("known_failure_tolerance" => { "input_queue_mean_ms" => { "relative" => 0.0, "absolute" => 0.0 } })
+    status = lambda do |measured, gated_row|
+      gated.send(:evaluate_gates, { "r" => gated_row }, { "r" => summary("input_queue_mean_ms" => measured) })
+        .find { |result| result[:gate] == "input_queue_mean_ms" }[:status]
+    end
+    assert_equal "PASS", status.(11.0, held)
+    assert_equal "FAIL", status.(11.1, held)
+    assert_equal "FAIL", status.(11.0, row), "unheld, the row is compared with its base row"
+    # A held value under the base row's band leaves the band in force.
+    gated.instance_variable_get(:@baseline).fetch("rows")["r"] = BASELINE.fetch("r").merge("input_queue_mean_ms" => 1.0)
+    assert_equal "PASS", status.(10.0, held)
+    assert_equal "FAIL", status.(10.1, held)
+    gated.instance_variable_get(:@baseline).fetch("rows").delete("r")
+    assert_equal "FAIL", status.(1.0, held), "a held gate needs the row's own value"
+  end
+
   def test_one_tap_in_a_process_pause_passes_and_two_fail
     status = ->(count) { statuses(lane(BASELINE), summary("taps_in_process_pause" => count))["taps_in_process_pause"] }
     assert_equal "PASS", status.(1)
@@ -1039,11 +1089,18 @@ class TapLatencyPardonTest < Minitest::Test
     { "r" => { "probe" => { "taps" => 100 }, "known_failures" => [] } }
   end
 
+  # Runs the pardon step and keeps what it prints ("re-running r: ...",
+  # "re-run of r crossed ...") out of the test's output: the lane log holds
+  # this test's output, and the poster reads lines of that shape as the lane's.
+  def pardon(lane, first, results)
+    @printed, = capture_io { lane.send(:pardon_single_event_misses, rows, { "r" => first }, results) }
+  end
+
   # Runs the gates and the pardon step; returns gate => status and the lane.
   def judge(first, rerun)
     lane = lane(rerun)
     results = lane.send(:evaluate_gates, rows, { "r" => first })
-    lane.send(:pardon_single_event_misses, rows, { "r" => first }, results)
+    pardon(lane, first, results)
     [results.to_h { |result| [result[:gate], result[:status]] }, lane]
   end
 
@@ -1125,6 +1182,7 @@ class TapLatencyPardonTest < Minitest::Test
     statuses, = judge(one_stall, summary("taps" => 99))
     assert_equal "FAIL", statuses["stall_count"]
     assert_equal "FAIL", statuses["stall_p95_ms"]
+    assert_includes @printed, "re-run of r crossed taps_analyzed (99), which held in the first run"
   end
 
   # The dropped-frame gate of an effect row (effect_frame_cost.rb) counts
@@ -1138,7 +1196,7 @@ class TapLatencyPardonTest < Minitest::Test
     lane = lane(summary)
     lane.rerun_frame_results = rerun_count ? [frame_gate(rerun_count)] : []
     results = lane.send(:evaluate_gates, rows, { "r" => summary }) + [frame_gate(first_count)]
-    lane.send(:pardon_single_event_misses, rows, { "r" => summary }, results)
+    pardon(lane, summary, results)
     [results.find { |result| result[:gate] == "effect_frames_over_refresh" }, lane]
   end
 

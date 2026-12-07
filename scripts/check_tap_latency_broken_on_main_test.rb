@@ -573,11 +573,37 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     end
   end
 
-  def test_a_pardon_line_for_a_row_the_run_did_not_run_tracks_nothing
+  # The analysis test's fixture row, as it once reached the lane log.
+  FIXTURE_LINE = "re-run of r crossed taps_analyzed (99), which held in the first run\n"
+
+  def test_a_pardon_line_for_a_row_the_run_did_not_run_is_ignored
     open_on_main
-    state, _verdict, tracked = judge(84, [pardon_line(ROW, 99.0), pardon_line("effect_99_other", 1.0)])
+    state, verdict, tracked = judge(84, [pardon_line(ROW, 99.0), pardon_line("effect_99_other", 1.0)])
+    assert_equal "success", state
+    assert_includes verdict, "broken on main, tracked: #{ROW}"
+    assert_equal [ROW], tracked.map { |judged| judged[:row] }
+  end
+
+  def test_the_analysis_test_s_fixture_line_leaves_tracking_on
+    open_on_main
+    logged = []
+    @poster.define_singleton_method(:log) { |message| logged << message }
+    state, verdict, tracked = judge(84, [FIXTURE_LINE, pardon_line(ROW, 99.0)])
+    assert_equal "success", state
+    assert_includes verdict, "broken on main, tracked: #{ROW}"
+    assert_equal [ROW], tracked.map { |judged| judged[:row] }
+    assert(logged.any? { |message| message.include?("rows this run did not run (r)") }, logged.inspect)
+    assert(logged.none? { |message| message.include?("no row is tracked for this run") }, logged.inspect)
+  end
+
+  def test_a_crossed_gate_on_a_row_the_run_did_not_run_keeps_the_lane_s_fail
+    open_on_main
+    crossed = "gate crossed: #{ROW} / #{GATE}: measured 98.0, gate is >= 100.0; not pardoned: crossed again in the re-run (99.0)\n" \
+              "gate crossed: effect_99_other / stall_count: measured 1, gate is <= 0\n"
+    state, verdict, tracked = judge(84, [FIXTURE_LINE, crossed], verdict: "tap-latency lane: FAIL (2 of 10 gates crossed)", state: "failure")
     assert_equal "failure", state
-    assert_empty tracked
+    assert verdict.start_with?("tap-latency lane: FAIL (2 of 10 gates crossed)"), verdict
+    assert_equal [ROW], tracked.map { |judged| judged[:row] }
   end
 
   def test_an_unreadable_re_run_line_for_the_row_counts_as_worse
@@ -586,5 +612,22 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     state, _verdict, tracked = judge(84, [pardon_line(ROW, 99.0), odd])
     assert_equal "failure", state
     assert_empty tracked
+  end
+
+  # A row the lane ran past the poster's row limit: its pardon never reaches
+  # the history, so the run tracks nothing rather than skipping the line.
+  def test_a_pardon_on_a_row_past_the_row_limit_tracks_nothing
+    open_on_main
+    logged = []
+    @poster.define_singleton_method(:log) { |message| logged << message }
+    list_of_filler_rows = (1..CheckTapLatencyForOpenBranches::MAXIMUM_ROWS_PER_RUN).map { |number| "effect_filler_#{number}" }
+    text = "#{pardon_line(ROW, 99.0)}#{pardon_line("effect_99_past_limit", 1.0)}" \
+           "rows run: #{ROW},#{list_of_filler_rows.join(",")},effect_99_past_limit\n#{PASS}\n"
+    state, _verdict, tracked = @poster.send(:apply_pardon_history, next_sha, 84, "success", PASS, text,
+                                            list_of_changed_paths: ["src/ui/views/accordion.cr"], lane_rules: RULES)
+    assert_equal "failure", state
+    assert_empty tracked
+    assert(logged.any? { |message| message.include?("no row is tracked for this run") }, logged.inspect)
+    assert(logged.none? { |message| message.include?("rows this run did not run") }, logged.inspect)
   end
 end
