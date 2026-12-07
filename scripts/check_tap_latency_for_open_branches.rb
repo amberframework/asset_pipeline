@@ -497,6 +497,7 @@ class TapLatencyRowSelection
     @reason = nil
     return every_row("a commit on main runs every row") if @every_row
     return every_row("the diff is unknown") if @list_of_changed_paths.nil?
+    return every_row("the merge base with main is unknown") if @base.nil?
     @list_of_changed_paths.each do |path|
       next if path.match?(NO_ROW_PATTERN)
       reason = every_row_reason(path)
@@ -597,7 +598,9 @@ class TapLatencyRowSelection
 
   # Each row's own `sources:` (a _120 row without a list uses its base
   # row's), and, for an effect row without a list, the files defining the
-  # views and effects its entry names.
+  # views and effects its entry names; each list grown by every Crystal file
+  # its Crystal files reach through relative requires, so a change to an
+  # imported file selects the row too.
   def all_row_sources
     @all_row_sources ||= begin
       declared = row_sources(head_thresholds)
@@ -606,7 +609,7 @@ class TapLatencyRowSelection
         list = defining_files(text)
         sources[name] = list unless list.empty?
       end
-      merged = derived.merge(declared)
+      merged = derived.merge(declared).transform_values { |list| (list + require_closure(list.grep(/\.cr\z/))).uniq }
       twins = merged.each_with_object({}) { |(name, list), out| out["#{name}_120"] = list unless merged.key?("#{name}_120") }
       merged.merge(twins)
     end
@@ -710,19 +713,25 @@ class TapLatencyRowSelection
 
   # Every file a list of Crystal files reaches through relative requires.
   def require_closure(list_of_paths)
-    seen = []
+    seen = {}
     queue = list_of_paths.dup
     until queue.empty?
       path = queue.shift
-      next if seen.include?(path)
-      text = @head.read(path)
-      next unless text
-      seen << path
-      text.scan(/^\s*require\s+"(\.{1,2}\/[^"]+)"/).flatten.each do |target|
-        queue.concat(resolve_require(path, target))
-      end
+      next if seen.key?(path)
+      list_of_targets = requires_of(path)
+      next unless list_of_targets
+      seen[path] = true
+      queue.concat(list_of_targets)
     end
-    seen
+    seen.keys
+  end
+
+  # The files one Crystal file requires (resolved), or nil when it is absent.
+  def requires_of(path)
+    @requires_of ||= {}
+    return @requires_of[path] if @requires_of.key?(path)
+    text = @head.read(path)
+    @requires_of[path] = text && text.scan(/^\s*require\s+"(\.{1,2}\/[^"]+)"/).flatten.flat_map { |target| resolve_require(path, target) }
   end
 
   def resolve_require(from, target)
@@ -2020,7 +2029,8 @@ class CheckTapLatencyForOpenBranches
   # every row.
   def select_rows(sha, candidate, list_of_changed_paths)
     head = TapLatencyRowSelection::FolderTree.new(@checkout_dir)
-    base = TapLatencyRowSelection::CommitTree.new(GIT_COMMAND, @repo_dir, merge_base_with_main(sha) || sha)
+    merge_base = merge_base_with_main(sha)
+    base = merge_base && TapLatencyRowSelection::CommitTree.new(GIT_COMMAND, @repo_dir, merge_base)
     selection = TapLatencyRowSelection.new(list_of_changed_paths, head: head, base: base, every_row: candidate[:pull_number].nil?).perform
     log("#{sha}: rows: #{selection.every_row? ? "every row (#{selection.reason})" : "core rows + #{selection.list_of_selected_rows.join(",")}"}")
     selection

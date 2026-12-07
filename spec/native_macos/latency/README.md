@@ -723,10 +723,12 @@ under `build/latency-macos/runs/<stamp>/`.
     import (worked out from their `require`s at that commit) and
     `probe_screen_sources:`; or a top-level key of `thresholds.yml` other
     than `rows:` and `effect_rows:`; or a part of `effect_rows.cr` outside
-    the rows' entries that no entry names; or a diff the poster cannot list;
+    the rows' entries that no entry names; or a diff the poster cannot list,
+    or a commit whose merge base with main it cannot read;
   - **the core rows plus that row** when the diff touches a row's own
     `sources:` (an effect row without a list: the files that define the
-    views and effects its entry names), its entry in `effect_rows.cr`, its
+    views and effects its entry names), any Crystal file those reach
+    through relative `require`s, its entry in `effect_rows.cr`, its
     entry in `thresholds.yml`, or its entry in a baseline file;
   - **no row** for `README.md` and the `*_test.rb` files here (the hosted
     workflow runs those tests); a diff of only those needs no lane.

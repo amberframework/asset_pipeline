@@ -150,6 +150,27 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert_equal %w[press rerender effect_05_marquee], selection.rows_for(listing)
   end
 
+  def test_an_unknown_merge_base_runs_every_row
+    thresholds = THRESHOLDS.sub("rerender: {}", "rerender: { taps: 40 }")
+    selection = TapLatencyRowSelection.new(["spec/native_macos/latency/thresholds.yml"],
+                                           head: HashTree.new(head_files("spec/native_macos/latency/thresholds.yml" => thresholds)), base: nil).perform
+    assert selection.every_row?
+    assert_nil selection.rows_for(listing)
+  end
+
+  def test_a_file_a_rows_sources_import_selects_that_row
+    # marquee.cr now requires a helper no other row imports; changing the
+    # helper selects the marquee row, as changing marquee.cr itself does.
+    head = { "src/ui/views/marquee.cr" => "require \"../view\"\nrequire \"../ticker\"\nmodule UI\n  class Marquee < View\n  end\nend\n",
+             "src/ui/ticker.cr" => "require \"./clock\"\nmodule UI::Ticker\nend\n",
+             "src/ui/clock.cr" => "module UI::Clock\nend\n" }
+    %w[src/ui/ticker.cr src/ui/clock.cr].each do |path|
+      selection = select([path], head: head, base: head)
+      refute selection.every_row?, path
+      assert_equal %w[press rerender effect_05_marquee], selection.rows_for(listing), path
+    end
+  end
+
   def test_a_core_rows_sources_select_no_effect_row
     assert_equal %w[press rerender], select(["src/ui/views/button.cr"]).rows_for(listing)
   end
