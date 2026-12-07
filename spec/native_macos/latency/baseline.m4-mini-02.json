@@ -306,7 +306,7 @@
     },
     "effect_00_visible_rows_scroll_120": {
       "effect_added_p95_ms": 8.913,
-      "stall_count": 1,
+      "stall_count": 3,
       "stall_p95_ms": 18.52,
       "effect_frames_over_refresh": 10,
       "pressed_within_16ms_percent": 100.0,
@@ -339,7 +339,8 @@
       "why": "Seth's pick 2026-12-01 (option A): effect_added_p95_ms held as a known failure at today's level; 4.0 ms stays the target",
       "held_2026_12_02": "stall_count, stall_p95_ms, effect_frames_over_refresh, effect_added_p95_ms (Seth's pick 2026-12-02, option A), pressed_within_16ms_percent, pressed_p95_ms, input_queue_mean_ms (Seth's floor rule; a hand-written AppKit list waits longer on the same scroll) and pressed_from_dispatch_p95_ms (Seth's pick 2026-12-02 13:00Z, option A): the worst of the m4-mini-02 (macOS 27.2.1) lane run at 311d08d3 and three 40-row and one 120-row runs at 0aefeb35 (same list code) under the poster's sandbox shape, 2026-12-02. The poster runs each commit on one mini, and its runs of this PR's heads went to m4-mini-01. Held with no slack.",
       "held_2026_12_03": "effect_added_p95_ms 8.6 ms (Seth's pick on the Decision Desk 2026-12-03 12:14Z, option A): the worst the m4-mini-02 lane measured on the frozen code, 8.4-8.6 ms at f88cae52 and 297b6c5f (visible-rows-evidence/round8-ab-m4-mini-02); no slack, so any rise fails. Every other held value stays.",
-      "held_2026_12_06": "Seth's pick on the Decision Desk 2026-12-06 (ask amber-83-scroll-baseline-1206, option A): effect_added_p95_ms re-recorded on m4-mini-02 (macOS 27.2.1) at main ce076cf93f8b64028e6e5338e3969572094a6d0b with run_tap_latency_lane.rb --record-baseline --baseline-runs 3 --only effect_00_visible_rows_scroll,effect_00_visible_rows_scroll_120, measured by effect_frame_cost.rb against press and press_120 in the same runs; the worst of three: 8.913 ms (runs 8.296, 8.913, 8.121); replaces the 8.6 ms of 2026-12-03, still with no slack. Every other held value stays."
+      "held_2026_12_06": "Seth's pick on the Decision Desk 2026-12-06 (ask amber-83-scroll-baseline-1206, option A): effect_added_p95_ms re-recorded on m4-mini-02 (macOS 27.2.1) at main ce076cf93f8b64028e6e5338e3969572094a6d0b with run_tap_latency_lane.rb --record-baseline --baseline-runs 3 --only effect_00_visible_rows_scroll,effect_00_visible_rows_scroll_120, measured by effect_frame_cost.rb against press and press_120 in the same runs; the worst of three: 8.913 ms (runs 8.296, 8.913, 8.121); replaces the 8.6 ms of 2026-12-03, still with no slack. Every other held value stays.",
+      "held_2026_12_07": "Seth's pick on the Decision Desk 2026-12-07 (ask amber-scroll120-stall-rerecord-1206, option A): stall_count re-recorded on m4-mini-02 (macOS 27.2.1) at main 660be1435fcb1581d5f5cd5ca65cecf88847baff with run_tap_latency_lane.rb --record-baseline --baseline-runs 3 --only effect_00_visible_rows_scroll_120, read from each run's main-thread stall count; the worst of three: 3 (runs 3, 3, 2); replaces the 1 of 2026-12-02, still with no slack. Every other held value stays."
     }
   }
 }

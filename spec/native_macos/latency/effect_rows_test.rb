@@ -344,6 +344,13 @@ class EffectRowsTest < Minitest::Test
     assert_equal 8.913, rows.fetch("effect_00_visible_rows_scroll_120").fetch("effect_added_p95_ms")
   end
 
+  # Seth's pick 2026-12-07 (option A): the m4-mini-02 120-row stall_count
+  # re-recorded from main 660be143, the worst of three runs.
+  def test_m4_mini_02_holds_the_120_row_stall_count_at_the_2026_12_07_recording
+    rows = JSON.parse(File.read(File.join(RunTapLatencyLane::LANE_DIR, "baseline.m4-mini-02.json"))).fetch("rows")
+    assert_equal 3, rows.fetch("effect_00_visible_rows_scroll_120").fetch("stall_count")
+  end
+
   def test_the_visible_rows_rows_hold_stalls_stretches_and_presses_with_no_slack
     lane = RunTapLatencyLane.allocate
     lane.instance_variable_set(:@thresholds, YAML.safe_load(File.read(File.join(RunTapLatencyLane::LANE_DIR, "thresholds.yml"))))

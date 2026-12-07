@@ -500,6 +500,8 @@ effect_rows:
       # m4-mini-02 level from main ce076cf9 (worst of three: 8.913 ms).
       # m4-mini-01 holds 10.0 ms and measures 8.8-8.9.
       effect_added_p95_ms: { relative: 0.0, absolute: 0.0 }
+      # Seth's pick 2026-12-07 (option A): the m4-mini-02 stall_count was
+      # re-recorded from main 660be143 (worst of three: 3); still no slack.
       pressed_within_16ms_percent: { relative: 0.0, absolute: 0.0 }
       pressed_p95_ms: { relative: 0.0, absolute: 0.0 }
       input_queue_mean_ms: { relative: 0.0, absolute: 0.0 }
