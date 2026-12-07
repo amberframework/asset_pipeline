@@ -841,6 +841,8 @@ class CheckTapLatencyForOpenBranches
   # A pull request head that runs fewer rows says so at the end of its
   # status, so main never takes such a verdict for its own.
   ROW_SET_NOTE_PATTERN = /\(core rows \+ \d+ effect rows?\)/
+  # How much of the toolchain id keys a run's checkout and a kept probe.
+  TOOLCHAIN_KEY_LENGTH = 16
   # The probe the build job makes, relative to the checkout (the Makefile's
   # LATENCY_PROBE), and the build job's limits: an ordinary pool job, so it
   # never holds the whole Mac.
@@ -950,7 +952,7 @@ class CheckTapLatencyForOpenBranches
     @investigations_dir = File.join(@work_dir, "investigations")
     # Built probes, kept per commit and toolchain, out of every lane's reach.
     @probes_dir = File.join(@work_dir, "probes.noindex")
-    @quiet =TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log),
+    @quiet = TapLatencyQuietMac.new(File.join(@state_dir, "quiet_pause.json"), log: method(:log),
                                                                                list_of_unpausable_runners: read_unpausable_runners)
     @quiet_mutex = Mutex.new
     @count_of_lane_runs = 0
@@ -1818,7 +1820,7 @@ class CheckTapLatencyForOpenBranches
       return
     end
     return if lane_waits_for_unpausable_job
-    @probe_key = "#{sha[0, 12]}-#{toolchain_id[0, 12]}"
+    @probe_key = "#{sha[0, 12]}-#{toolchain_id[0, TOOLCHAIN_KEY_LENGTH]}"
     start_run(sha[0, 12])
     prepare_checkout(sha)
     unless File.exist?(File.join(@checkout_dir, "spec/native_macos/latency/thresholds.yml"))
@@ -2046,7 +2048,7 @@ class CheckTapLatencyForOpenBranches
   end
 
   def kept_probe_dir(sha)
-    File.join(@probes_dir, "#{sha}-#{toolchain_id[0, 16]}")
+    File.join(@probes_dir, "#{sha}-#{toolchain_id[0, TOOLCHAIN_KEY_LENGTH]}")
   end
 
   # Puts the probe in the checkout: run 1 of a commit builds it as an
