@@ -17,8 +17,9 @@
   # the spec-time `LibObjCBridge` / `LibSwiftKitBridge` shims live in
   # `spec/support/fake_lib_objc_bridge.cr`.
   #
-  # These wrap the C functions defined in collection_bridge.c (Section 1:
-  # Objective-C Collection Bridge). All returned ObjC objects follow standard
+  # These wrap the C functions defined in src/ui/native/objc_bridge_collections.m,
+  # which scripts/build_native_bridge.rb archives with the other bridge sources.
+  # All returned ObjC objects follow standard
   # Cocoa memory management conventions:
   #
   # - **AUTORELEASED (+0)**: Most factory methods return autoreleased objects.
@@ -49,7 +50,7 @@
   module UI
     module ObjC
       # Low-level lib bindings for the C collection bridge functions.
-      # These mirror the function signatures in collection_bridge.c exactly.
+      # These mirror the function signatures in objc_bridge_collections.m exactly.
       @[Link(framework: "Foundation")]
       lib LibCollectionBridge
         # -- NSString --

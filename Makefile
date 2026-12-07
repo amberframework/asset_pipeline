@@ -1,7 +1,9 @@
 # Phase 10C.0 — Root Makefile for the asset_pipeline shard repo.
 #
 # Targets:
-#   test-web       — runs the default web spec lane with plain `crystal`.
+#   test-web       — runs the default web spec lane with `$(CRYSTAL)`
+#                    (default crystal-alpha; the CI jobs that check stock
+#                    Crystal pass CRYSTAL=crystal).
 #   test-macos     — runs the macOS native spec lane with `acrystal -Dmacos`,
 #                    linking the bridge archive and the SwiftKit archive that
 #                    scripts/build_native_bridge.rb builds. The frameworks
@@ -46,10 +48,11 @@
 #   `make test-macos` depends on build/native/macos/link_flags, which
 #   scripts/build_native_bridge.rb writes together with
 #   build/native/macos/libasset_pipeline_bridge.a (every objc_bridge*.m
-#   source plus swiftkit_bridge.m) and libAssetPipelineSwiftKit.a.
+#   source, the collection bridge objc_bridge_collections.m among them, plus
+#   swiftkit_bridge.m and app_host.m) and libAssetPipelineSwiftKit.a.
 #   build/ is .gitignored; never check the archives in.
 
-CRYSTAL       ?= crystal
+CRYSTAL       ?= crystal-alpha
 ACRYSTAL      ?= acrystal
 SHARDS        ?= shards-alpha
 
@@ -91,8 +94,12 @@ SWIFT_BUILD_FLAGS ?=
 test-web: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) spec spec/web/
 
+# The spec runner resizes the default execution context to CRYSTAL_WORKERS
+# when that is set (cluster-pool sets it to the job's cores). AppKit needs the
+# main fiber on the main thread, which UI::MainThread guarantees only while
+# the default context has one scheduler, so the lane runs without it.
 test-macos: check-objc-msgsend-bindings $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS)
-	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
+	env -u CRYSTAL_WORKERS MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
 		--link-flags="$$(cat $(NATIVE_LINK_FLAGS))"
 
 test-ios:

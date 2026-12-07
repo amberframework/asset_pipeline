@@ -79,7 +79,7 @@ jobs:
         uses: crystal-lang/install-crystal@d8ef131ecec0352ce0e39b81b0a6d95def58fe2f  # v1
 
       - name: make lint
-        run: make lint
+        run: make lint CRYSTAL=crystal
 
   test-web-linux:
     name: Spec lane (web, Linux)
@@ -111,7 +111,7 @@ jobs:
           shards install --frozen
 
       - name: make test-web
-        run: make test-web
+        run: make test-web CRYSTAL=crystal
 
   test-web-macos:
     name: Spec lane (web, macOS)
@@ -145,12 +145,8 @@ jobs:
     name: Spec lane (macOS native)
     runs-on: macos-14
     timeout-minutes: 25
-    # Phase 10C.0 native compile matrix reports macOS test-macos as
-    # `attempted-blocked` (two distinct blockers — see
-    # native-compile-matrix.md). Until the C collection bridge is
-    # implemented and the spec-entry require pattern is settled in
-    # downstream tooling, this job must not fail the workflow.
-    continue-on-error: true
+    # The C collection bridge (src/ui/native/objc_bridge_collections.m) is
+    # in the bridge archive, so the lane links and is expected to pass.
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
