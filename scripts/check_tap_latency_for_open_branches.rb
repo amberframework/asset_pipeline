@@ -1614,7 +1614,7 @@ class CheckTapLatencyForOpenBranches
   end
 
   def narrowed_status?(status)
-    %w[success failure].include?(status["state"]) && status["description"].to_s.match?(ROW_SET_NOTE_PATTERN)
+    status["state"] != "pending" && status["description"].to_s.match?(ROW_SET_NOTE_PATTERN)
   end
 
   def claim_status?(status)
@@ -1697,11 +1697,17 @@ class CheckTapLatencyForOpenBranches
     [file["filename"], file["previous_filename"]].compact.uniq
   end
 
+  # The newest main commit before the head with a verdict on every row. A
+  # superseded status or a pull request head's verdict on fewer rows is
+  # not one: main's diff base must be a commit it measured in full.
   def last_reported_main_sha
     commits = github_get("repos/#{@repo}/commits?sha=main&per_page=30")
     commits.drop(1).map { |commit| commit["sha"] }.find do |sha|
       combined = github_get("repos/#{@repo}/commits/#{sha}/status")
-      combined.fetch("statuses", []).any? { |status| [@context, LEGACY_CONTEXT].include?(status["context"]) && status["state"] != "pending" }
+      combined.fetch("statuses", []).any? do |status|
+        [@context, LEGACY_CONTEXT].include?(status["context"]) && status["state"] != "pending" &&
+          !superseded_status?(status) && !narrowed_status?(status)
+      end
     end
   end
 

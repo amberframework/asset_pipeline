@@ -366,6 +366,36 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     refute poster.send(:already_reported?, SHA), "main needs its own verdict on every row"
   end
 
+  def test_main_does_not_take_a_pull_requests_narrowed_error
+    poster = new_poster
+    narrowed = { "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => "error",
+                 "description" => "m4-mini-02: tap-latency lane: the probe did not start (core rows + 1 effect row)" }
+    poster.define_singleton_method(:github_get) { |_path| { "statuses" => [narrowed] } }
+    assert poster.send(:already_reported?, SHA), "a pull request head keeps its own narrowed error"
+    poster.instance_variable_set(:@every_row_needed, true)
+    refute poster.send(:already_reported?, SHA), "main needs its own verdict on every row"
+  end
+
+  def test_main_diffs_against_the_last_commit_it_measured_on_every_row
+    poster = new_poster
+    status = lambda do |state, description|
+      { "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => state, "description" => "m4-mini-02: #{description}" }
+    end
+    statuses_by_sha = {
+      "1" * 40 => [status.call("success", "tap-latency lane: PASS (core rows + 2 effect rows)")],
+      "2" * 40 => [status.call("success", "Superseded by a newer head (bbbbbbbbbbbb); the lane was stopped, no verdict for this commit")],
+      "3" * 40 => [status.call("error", "tap-latency lane: the probe did not start (core rows + 1 effect row)")],
+      "4" * 40 => [status.call("pending", "running")],
+      "5" * 40 => [status.call("failure", "tap-latency lane: FAIL 2")],
+    }
+    commits = [{ "sha" => "0" * 40 }] + statuses_by_sha.keys.map { |sha| { "sha" => sha } }
+    poster.define_singleton_method(:github_get) do |path|
+      next commits if path.include?("/commits?sha=main")
+      { "statuses" => statuses_by_sha.fetch(path[%r{/commits/(\h{40})/status}, 1], []) }
+    end
+    assert_equal "5" * 40, poster.send(:last_reported_main_sha)
+  end
+
   def test_a_claim_after_a_narrowed_verdict_wins_only_for_main
     poster = new_poster
     narrowed = { "id" => 1, "context" => CheckTapLatencyForOpenBranches::CONTEXT, "state" => "success", "created_at" => "2026-12-06T10:00:00Z",
