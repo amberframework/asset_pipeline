@@ -850,6 +850,9 @@ class CheckTapLatencyForOpenBranches
   # How long cluster-pool gets to stop a canceled job and drop its lease
   # before the poster kills what is left.
   CANCEL_GRACE_SECONDS = 30
+  # How much longer a pool runner still inside its TERM trap gets, after the
+  # job's other groups are killed, before it is KILLed too.
+  CANCEL_RUNNER_GRACE_SECONDS = 120
   SUPERSEDED_TEXT = "Superseded by a newer head"
   # A superseded commit that is a pull request head again shows this pending
   # status until a pass measures it, so its required check is not green
@@ -1333,15 +1336,33 @@ class CheckTapLatencyForOpenBranches
   # TERM to the job's own runner (cluster-pool cancels the job and removes
   # its lease, or make's group when there is no pool), then, past the grace,
   # STOP and KILL every group the job ran in.
+  #
+  # A pool runner still alive past the grace may still be releasing its
+  # lease: the job's other groups are killed, and the runner gets
+  # CANCEL_RUNNER_GRACE_SECONDS more to exit. A runner that has to be KILLed
+  # is logged as a warning, since its lease (the whole-Mac one included) may
+  # be left behind.
   def stop_superseded_job(wait_thread, lane_groups, pooled:)
     begin
       Process.kill("TERM", pooled ? wait_thread.pid : -wait_thread.pid)
     rescue Errno::ESRCH, Errno::EPERM
       nil
     end
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + CANCEL_GRACE_SECONDS
-    sleep 1 while wait_thread.alive? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+    wait_for_exit(wait_thread, CANCEL_GRACE_SECONDS)
+    if pooled && wait_thread.alive?
+      kill_process_groups(lane_groups.uniq - [wait_thread.pid])
+      wait_for_exit(wait_thread, CANCEL_RUNNER_GRACE_SECONDS)
+      if wait_thread.alive?
+        log("warning: cluster-pool run (pid #{wait_thread.pid}) did not exit #{CANCEL_GRACE_SECONDS + CANCEL_RUNNER_GRACE_SECONDS} s after TERM; " \
+            "KILLed it, so its lease may be left behind (#{@run_id})")
+      end
+    end
     kill_process_groups(lane_groups.uniq)
+  end
+
+  def wait_for_exit(wait_thread, seconds)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+    sleep 1 while wait_thread.alive? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
   end
 
   def kill_process_groups(list_of_groups)

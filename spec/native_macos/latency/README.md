@@ -755,7 +755,9 @@ under `build/latency-macos/runs/<stamp>/`.
   runs, the poster reads the pull request's head every 30 seconds. Once it
   moved, the poster sends TERM to the job's `cluster-pool run`, which stops
   the job's processes and drops its lease (the whole-Mac one included),
-  kills the lane's process groups after 30 seconds, and posts a final
+  kills the lane's process groups after 30 seconds (a runner still
+  releasing its lease gets 120 seconds more, and a warning is logged if it
+  has to be killed), and posts a final
   neutral status for the replaced commit: success, described `Superseded by
   a newer head (<sha>); the lane was stopped, no verdict for this commit`,
   so the required check reaches an end. Such a status never counts as a

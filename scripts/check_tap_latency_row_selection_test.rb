@@ -360,6 +360,52 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     FileUtils.rm_rf(dir) if dir
   end
 
+  def test_a_pool_runner_still_releasing_its_lease_gets_a_longer_wait
+    poster = new_poster
+    dir = Dir.mktmpdir
+    marker = File.join(dir, "lease_released")
+    logged = []
+    poster.define_singleton_method(:log) { |line| logged << line }
+    # A runner whose TERM trap outlasts the first grace, then drops its lease.
+    runner = Process.spawn("/usr/bin/ruby", "-e", "Signal.trap('TERM') { sleep 2; File.write(#{marker.inspect}, 'released'); exit 143 }; sleep 60",
+                           pgroup: true)
+    other = Process.spawn("/bin/sleep", "60", pgroup: true)
+    wait_thread = Process.detach(runner)
+    other_thread = Process.detach(other)
+    sleep 0.5 # the trap is set
+    stub_const(:CANCEL_GRACE_SECONDS, 1) do
+      stub_const(:CANCEL_RUNNER_GRACE_SECONDS, 10) do
+        poster.send(:stop_superseded_job, wait_thread, [runner, other], pooled: true)
+      end
+    end
+    assert_equal "released", File.read(marker), "the runner was not KILLed while it released its lease"
+    other_thread.join(5)
+    refute other_thread.alive?, "the job's other groups are killed"
+    assert_empty logged.grep(/warning/)
+  ensure
+    [runner, other].compact.each { |pid| Process.kill("KILL", -pid) rescue nil }
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  def test_a_pool_runner_that_never_exits_is_killed_with_a_warning
+    poster = new_poster
+    logged = []
+    poster.define_singleton_method(:log) { |line| logged << line }
+    runner = Process.spawn("/usr/bin/ruby", "-e", "Signal.trap('TERM') {}; sleep 60", pgroup: true)
+    wait_thread = Process.detach(runner)
+    sleep 0.5
+    stub_const(:CANCEL_GRACE_SECONDS, 1) do
+      stub_const(:CANCEL_RUNNER_GRACE_SECONDS, 1) do
+        poster.send(:stop_superseded_job, wait_thread, [runner], pooled: true)
+      end
+    end
+    wait_thread.join(5)
+    refute wait_thread.alive?
+    assert_equal 1, logged.grep(/warning: cluster-pool run \(pid #{runner}\) did not exit .* lease may be left behind/).size, logged.inspect
+  ensure
+    Process.kill("KILL", -runner) rescue nil if runner
+  end
+
   def test_main_is_never_stopped_for_a_newer_head
     poster = new_poster
     poster.define_singleton_method(:github_get) { |_path| raise "main has no pull request to read" }
