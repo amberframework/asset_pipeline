@@ -146,10 +146,11 @@ final class DrawnLabelLayerTests: XCTestCase {
     }
 
     func testRequestOutsideTheDrawnPartIsKept() {
-        let half = layer.bounds.width / 2
-        drawOnly(CGRect(x: 0, y: 0, width: half, height: layer.bounds.height))
-        XCTAssertTrue(layer.pictureIsMissing(in: CGRect(x: half, y: 0, width: half, height: layer.bounds.height)))
-        XCTAssertFalse(layer.pictureIsMissing(in: CGRect(x: 0, y: 0, width: half, height: layer.bounds.height)))
+        // The top half drawn, as for a label at the bottom edge of a list.
+        let half = layer.bounds.height / 2
+        drawOnly(CGRect(x: 0, y: 0, width: layer.bounds.width, height: half))
+        XCTAssertTrue(layer.pictureIsMissing(in: CGRect(x: 0, y: half, width: layer.bounds.width, height: half)))
+        XCTAssertFalse(layer.pictureIsMissing(in: CGRect(x: 0, y: 0, width: layer.bounds.width, height: half)))
     }
 
     func testNewTextForgetsThePartDrawnBefore() {
@@ -167,6 +168,7 @@ final class DrawnLabelLayerTests: XCTestCase {
         let width = Int(layer.bounds.width)
         let half = width / 2
         // First drawn with only its left half in view: the right half is blank.
+        // (Split by columns: the ink of one line of text lies along it.)
         drawOnly(CGRect(x: 0, y: 0, width: CGFloat(half), height: layer.bounds.height))
         XCTAssertGreaterThan(inkedPixelCount(columns: 0..<half), 0)
         XCTAssertEqual(inkedPixelCount(columns: half..<width), 0)
