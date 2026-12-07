@@ -144,22 +144,26 @@ public final class APSKDrawnLabel: NSView {
         return backing
     }
 
-    /// Lets the layer draw again. Every change to what the label shows goes
-    /// through here; that holds because font, color, alignment, line cap and
-    /// strikethrough are fixed at init. A property that can change later
-    /// must call this (through `needsDisplay`) when it does.
+    /// Asks for a new picture of the text. Every change to what the label
+    /// shows goes through here; that holds because font, color, alignment,
+    /// line cap and strikethrough are fixed at init. A property that can
+    /// change later must call this when it does.
+    private func drawAgain() {
+        askLayerForDisplay()
+        needsDisplay = true
+    }
+
+    /// Lets the layer draw again.
     private func askLayerForDisplay() {
         (layer as? APSKDrawnLabelLayer)?.labelAskedForDisplay = true
     }
 
-    public override var needsDisplay: Bool {
-        get { super.needsDisplay }
-        set {
-            if newValue { askLayerForDisplay() }
-            super.needsDisplay = newValue
-        }
-    }
-
+    /// A request made on the label by anyone draws again, `needsDisplay =
+    /// true` included: AppKit sends it here. `needsDisplay` itself keeps
+    /// AppKit's own getter and setter. In a window holding a view that
+    /// overrides the getter, AppKit walks the view tree on every display
+    /// pass to ask it, which added about 1 ms to each press beside a
+    /// 40-row list (effect_36_lit_button, m4-mini-02).
     public override func setNeedsDisplay(_ invalidRect: NSRect) {
         askLayerForDisplay()
         super.setNeedsDisplay(invalidRect)
@@ -170,7 +174,7 @@ public final class APSKDrawnLabel: NSView {
     public override func setFrameSize(_ newSize: NSSize) {
         let sizeChanged = newSize != frame.size
         super.setFrameSize(newSize)
-        if sizeChanged { needsDisplay = true }
+        if sizeChanged { drawAgain() }
     }
 
     /// A screen with another scale draws the text again at that scale.
@@ -179,7 +183,7 @@ public final class APSKDrawnLabel: NSView {
         if let scale = window?.backingScaleFactor, layer?.contentsScale != scale {
             layer?.contentsScale = scale
         }
-        needsDisplay = true
+        drawAgain()
     }
 
     /// The text the label shows (the same name an `NSTextField` uses).
@@ -233,7 +237,7 @@ public final class APSKDrawnLabel: NSView {
         lineInProgress = nil
         cachedOneLineWidth = nil
         cachedHeight = nil
-        needsDisplay = true
+        drawAgain()
         // VoiceOver hears the new value, as it does for an NSTextField
         // label. Only while an assistive app listens: a tap changes 25
         // labels, and 25 posts cost about 0.3 ms of the patch (m4-mini-02,
@@ -409,7 +413,7 @@ public final class APSKDrawnLabel: NSView {
 
     public override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        drawAgain()
     }
 
     // Accessibility: a static text whose value is the label's text, as an

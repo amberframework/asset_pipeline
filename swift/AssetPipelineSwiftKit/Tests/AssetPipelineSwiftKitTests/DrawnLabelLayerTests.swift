@@ -135,6 +135,22 @@ final class DrawnLabelLayerTests: XCTestCase {
         XCTAssertTrue(layer.needsDisplay())
     }
 
+    func testNeedsDisplaySetFromOutsideAsksForANewPicture() {
+        drawOnce()
+        label.needsDisplay = true
+        XCTAssertTrue(layer.needsDisplay())
+    }
+
+    /// One view that overrides `needsDisplay` makes AppKit walk the whole
+    /// view tree on every display pass of its window, presses included.
+    func testLabelKeepsAppKitsNeedsDisplay() {
+        for selector in [#selector(getter: NSView.needsDisplay), #selector(setter: NSView.needsDisplay)] {
+            XCTAssertEqual(
+                APSKDrawnLabel.instanceMethod(for: selector), NSView.instanceMethod(for: selector),
+                "the drawn label overrides \(selector)")
+        }
+    }
+
     func testDiscardedPictureIsDrawnAgain() {
         drawOnce()
         layer.contents = nil
