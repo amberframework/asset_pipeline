@@ -59,10 +59,12 @@ SHARDS        ?= shards-alpha
 # Mica and Beryl, installed from shard.lock. The stamp lives in lib/, so
 # deleting lib/ installs them again, and so does a change to shard.yml or
 # shard.lock. --frozen installs exactly the locked commits; shards-alpha also
-# checks each checksum.
+# checks each checksum. Minecart refuses a file in lib/ that shard.lock does not
+# pin, so the old stamp is removed before a reinstall (a dependency bump).
 LOCKED_SHARDS_STAMP := lib/.shards-installed
 
 $(LOCKED_SHARDS_STAMP): shard.yml shard.lock
+	rm -f $@
 	$(SHARDS) install --frozen
 	touch $@
 

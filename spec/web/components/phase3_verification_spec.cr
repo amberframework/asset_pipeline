@@ -85,14 +85,12 @@ describe "Phase 3 Verification - Caching System" do
     product = CachedProductCard.new(name: "Widget", price: "99.99")
     
     # First render - should take time
-    start = Time.monotonic
-    result1 = product.render
-    duration1 = Time.monotonic - start
+    result1 = ""
+    duration1 = Time.measure { result1 = product.render }
     
     # Second render - should be instant (cached)
-    start = Time.monotonic
-    result2 = product.render
-    duration2 = Time.monotonic - start
+    result2 = ""
+    duration2 = Time.measure { result2 = product.render }
     
     # Results should be identical
     result1.should eq(result2)
@@ -114,14 +112,12 @@ describe "Phase 3 Verification - Caching System" do
     list.add_product(CachedProductCard.new(name: "Item 3", price: "30"))
     
     # First render
-    start = Time.monotonic
-    result1 = list.render
-    duration1 = Time.monotonic - start
+    result1 = ""
+    duration1 = Time.measure { result1 = list.render }
     
     # Second render - should use cache
-    start = Time.monotonic
-    result2 = list.render
-    duration2 = Time.monotonic - start
+    result2 = ""
+    duration2 = Time.measure { result2 = list.render }
     
     result1.should eq(result2)
     duration2.should be < (duration1 / 3)

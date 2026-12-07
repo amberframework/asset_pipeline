@@ -110,9 +110,7 @@ describe Components::Cache::CacheWarmer do
       components = (1..20).map { |i| WarmableComponent.new(id: i.to_s) }
       warmer.register_all(components)
       
-      start_time = Time.monotonic
-      warmer.warm_all_concurrent(batch_size: 5)
-      duration = Time.monotonic - start_time
+      duration = Time.measure { warmer.warm_all_concurrent(batch_size: 5) }
       
       # All components should be warmed
       components.all? { |c| cache_store.exists?(c.cache_key) }.should be_true

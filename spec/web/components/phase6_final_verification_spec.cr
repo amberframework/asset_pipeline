@@ -81,14 +81,12 @@ describe "Phase 6 Final Verification - Complete System Integration" do
     cache_key = cached_dashboard.cache_key
     
     # First render
-    start = Time.monotonic
-    result1 = cached_dashboard.cache { cached_dashboard.render_content }
-    duration1 = Time.monotonic - start
+    result1 = ""
+    duration1 = Time.measure { result1 = cached_dashboard.cache { cached_dashboard.render_content } }
     
     # Cached render should be faster
-    start = Time.monotonic
-    result2 = cached_dashboard.cache { cached_dashboard.render_content }
-    duration2 = Time.monotonic - start
+    result2 = ""
+    duration2 = Time.measure { result2 = cached_dashboard.cache { cached_dashboard.render_content } }
     
     result1.should eq(result2)
     duration2.should be < (duration1 / 2)
