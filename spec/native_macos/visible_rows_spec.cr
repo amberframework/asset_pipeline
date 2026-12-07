@@ -185,6 +185,7 @@ require "./support/objc_rect_message"
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
       rows.mounted?(0).should be_true
       rows.mounted?(119).should be_false
+      mounted.teardown!
     end
 
     it "places the rows by frame in a list as wide as the clip view and as tall as its rows, centered as the stack aligns them" do
@@ -206,6 +207,7 @@ require "./support/objc_rect_message"
       # The next row starts one spacing (6 pt) below the first.
       second_row[1].should eq(first_row[3] + 6.0)
       list_frame[3].should eq(VisibleRowsSpec.row_heights(mounted).sum + 6.0 * 119)
+      mounted.teardown!
     end
 
     it "measures a row wider than the list at the list's width, so its label wraps" do
@@ -222,6 +224,7 @@ require "./support/objc_rect_message"
       one_line_height = VisibleRowsSpec.row_heights(mounted)[1]
       long_frame[2].should eq(clip_width)
       long_frame[3].should be > one_line_height * 2
+      mounted.teardown!
     end
 
     it "changes no frame when the list scrolls" do
@@ -241,6 +244,7 @@ require "./support/objc_rect_message"
       list_of_row_pointers.map { |row| VisibleRowsSpec.frame(row) }.should eq(frames_before)
       VisibleRowsSpec.frame(list_pointer).should eq(list_frame_before)
       VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
+      mounted.teardown!
     end
 
     it "places the rows again when the list gets narrower" do
@@ -252,6 +256,7 @@ require "./support/objc_rect_message"
       VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).handle.ptr!)[2].should eq(clip_width)
       row = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[0].handle.ptr!)
       (row[0] + row[2]).should be <= clip_width
+      mounted.teardown!
     end
 
     it "mounts every row when the renderer is told to" do
@@ -261,6 +266,7 @@ require "./support/objc_rect_message"
 
       VisibleRowsSpec.row_stack(mounted).row_mounter.should be_nil
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(30)
+      mounted.teardown!
     end
 
     it "patches the mounted rows in place and mounts no row that is off screen" do
@@ -276,6 +282,7 @@ require "./support/objc_rect_message"
       rows.mounted_row_count.should eq(mounted_before)
       VisibleRowsSpec.row_stack(mounted).children[0].should be(first_row)
       VisibleRowsSpec.label_text(first_row.children[0]).should eq("Row 0 tap 1")
+      mounted.teardown!
     end
 
     it "mounts a row scrolled into view from the newest screen" do
@@ -291,6 +298,7 @@ require "./support/objc_rect_message"
       rows.mounted?(60).should be_true
       row = VisibleRowsSpec.row_stack(mounted).children[60]
       VisibleRowsSpec.label_text(row.children[0]).should eq("Row 60 tap 7")
+      mounted.teardown!
     end
 
     it "takes rows far out of view out again" do
@@ -306,6 +314,7 @@ require "./support/objc_rect_message"
       rows.mounted?(0).should be_false
       rows.mounted_row_count.should be < 30
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
+      mounted.teardown!
     end
 
     it "mounts the rows ahead of the visible rect in idle time, not on the scrolled frame" do
@@ -322,6 +331,7 @@ require "./support/objc_rect_message"
       rows.mounted_row_count.should be > mounted_on_screen
       rows.mounted?(mounted_on_screen).should be_true
       rows.mounted?(119).should be_false
+      mounted.teardown!
     end
 
     it "leaves a busy run-loop pass alone and mounts the rows ahead in a pass with room" do
@@ -392,11 +402,9 @@ require "./support/objc_rect_message"
       asked_before = LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count
       # The idle request show_rows_in_view queued runs a turn in a busy pass,
       # which leaves the work and asks for it after a rest.
-      # (The count is the process's: lists earlier examples left alive ask
-      # in the same run, so it grows by one or more.)
       VisibleRowsSpec.run_main_loop_for(0.05)
       rows.mounted_row_count.should eq(mounted_on_screen)
-      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should be > asked_before
+      LibIdleWorkSpecCounts.ap_idle_work_delayed_request_count.should eq(asked_before + 1)
 
       # Only the delayed request can bring the next turn.
       rows.ms_into_pass = -> { 0.0 }
