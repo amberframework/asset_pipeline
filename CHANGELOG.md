@@ -500,6 +500,13 @@
   `objc_bridge.m` alone must compile every `objc_bridge*.m` source or use the
   script.
 
+## 0.41.0 (2026-11-29)
+
+asset_pipeline 0.41.0 stores Brotli in the page cache by default, written in
+Crystal by Mica, and removes the `-Dasset_pipeline_brotli` build flag, so
+this is a minor release. The page cache now guards its compressed copies
+against BREACH with the same rule as Amber's compression pipe.
+
 - **The page cache stores Brotli by default, with no build flag.** A stored
   page gets its Brotli copy (quality 5, window 22) from Mica, written in
   Crystal, beside its gzip copy, so `Accept-Encoding: br` gets `br` on every
@@ -507,8 +514,12 @@
   `-Dasset_pipeline_brotli` flag and the libbrotlienc binding are removed;
   `PageCache::Settings#stores_brotli = false` turns Brotli off. The vendored
   Mica moves from 37e8b019 (`deflate`) to v0.3.0, 68e5c22c (`compression`:
-  DEFLATE plus Brotli), the copy Amber carries. Crystal older than 1.21,
-  which cannot build Mica, stores no Brotli copy, as before.
+  DEFLATE plus Brotli), the copy Amber carries. Crystal older than 1.21
+  cannot build Mica, so there the page cache stores no Brotli copy and
+  `stores_brotli = true` is accepted but stores nothing. Upgrading: drop
+  `-Dasset_pipeline_brotli` from your build; an app on Crystal 1.10 to 1.20
+  that used the flag to serve `br` moves to Crystal 1.21 or newer to keep
+  serving it.
 
 - **BREACH guard for the page cache (CVE-2013-3587).** `PageCache#answer_from`
   serves a stored gzip or Brotli copy only when
