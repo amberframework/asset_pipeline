@@ -2,23 +2,23 @@
 
 ## Unreleased
 
-- **Mica 0.10.1.** shard.yml moves from `mica` 0.4.0 to 0.10.1, the version
-  Grant 0.31.0 and Amber v2-dev (to be released as 2.0.0-beta.19) pin, so an
-  application resolves asset_pipeline, Grant and Amber together. shard.lock
-  records it by its sha256-v2 checksum (`f283dfc5…e6f8`), the same checksum
-  Grant and Amber lock. No Mica API asset_pipeline calls changed
-  (`Mica::Gzip`, `Mica::Brotli`, `Mica::Deflate::DecodeLimits`,
+- **Mica 0.10.2.** shard.yml moves from `mica` 0.4.0 to 0.10.2, the version
+  the coming Grant 0.31.1 and Amber 2.0.0-beta.20 pin, so an application
+  resolves asset_pipeline, Grant and Amber together. shard.lock records it by
+  its sha256-v2 checksum (`113e9cc6…73f9`). No Mica API asset_pipeline calls
+  changed (`Mica::Gzip`, `Mica::Brotli`, `Mica::Deflate::DecodeLimits`,
   `Mica::Error`); the releases in between change HTTP/2, HPACK, startup
   tables and the XML composing-character table. `make dependencies` removes
   its old stamp before reinstalling, since Minecart refuses an unpinned file
   in lib/, and three web specs time with `Time.measure` or `Time.instant`
   instead of the deprecated `Time.monotonic`, so the web suite compiles with
   no warnings.
-- **Beryl 0.2.9.** shard.yml names `beryl` 0.2.9, pinned in shard.lock by its
-  sha256-v2 checksum (`8d1b19dc`), the same release and checksum Amber v2-dev
-  pins (amberframework/amber#1578),
-  so an application with Amber, Grant and asset_pipeline resolves one Beryl.
-  asset_pipeline uses Beryl's SHA-256 only, which 0.2.7 to 0.2.9 leave unchanged.
+- **Beryl 0.2.10.** shard.yml names `beryl` 0.2.10
+  ([release notes](https://github.com/amberframework/beryl/releases/tag/v0.2.10)),
+  pinned in shard.lock by its sha256-v2 checksum (`f7edf663…11ad`), the release
+  Grant 0.31.1 and Amber 2.0.0-beta.20 move to, so an application with Amber,
+  Grant and asset_pipeline resolves one Beryl. asset_pipeline uses Beryl's
+  SHA-256 only, which 0.2.7 to 0.2.10 leave unchanged.
 - **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
   a button that runs actions keeps room for its error line below its bezel,
   so the busy-look test read a pixel of that empty room instead of the
