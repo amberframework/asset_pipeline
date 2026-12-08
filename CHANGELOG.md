@@ -53,12 +53,14 @@ Web:
 
 Web and native looks:
 
-- **Corners.** Old: circular. New: `Tokens#corner_shape` defaults to
+- **Corners.** Old: circular on the web and native layers. New: `Tokens#corner_shape` defaults to
   squircle: `corner-shape` on the web (the plain radius where a browser has
   none), continuous corners on native layers and SwiftUI shapes.
 - **Glass brightness.** `MaterialStep#luminance` in the default material.
   Old: 0.0 on every step. New: 0.10 (ultra thin), 0.08, 0.06, 0.04 and 0.02
   (chrome).
+- **`UI::GlassBackground` on the web.** Old: blur, saturation and fill. New:
+  the frosted material effect, which adds a 1-pixel edge and a fade-in.
 
 Views:
 
@@ -77,11 +79,14 @@ Views:
   click. The drawn default switch and the expressive switch act on it.
 - **`UI::TextField` on macOS.** Old: a SwiftUI hosting view. New: a plain
   AppKit field, unless it sets padding, a border or a shadow.
-- **AutoFill in macOS text inputs.** Old: macOS guessed what a field holds.
+- **AutoFill in macOS text inputs.** Old: no input declared what it holds.
   New: an input that sets no `text_content_type` has AutoFill off, secure
-  fields included; email, URL and phone keyboards still imply their type. A
-  login form sets `UI::TextContentType::Username` and `::Password` to get
-  password AutoFill.
+  fields included, unless its keyboard is email, URL or phone, which now
+  declares that type (on iOS too). A login form sets
+  `UI::TextContentType::Username` and `::Password` to get password AutoFill.
+- **`UI::DisclosureGroup` on macOS and iOS.** Old: drawn open or closed from
+  `expanded`. New: it opens and closes on a click or tap, sets `expanded` and
+  calls `on_toggle`.
 - **`UI::Slider` width on macOS with no width set.** Old: 1 point in a row
   that gave it no frame. New: 200 points.
 - **A vertical `UI::ScrollView` holding a `UI::VStack` on macOS.** Old: every
@@ -89,9 +94,11 @@ Views:
   `Renderer#mounts_only_visible_rows = false` mounts every row.
 - **macOS controls that run actions.** New: an AppKit-drawn control that
   stands outside a row keeps room for one error line below it, so a one-line
-  failure leaves the views after it in place. A control in a row, and one
-  drawn by SwiftUI (a prominent, destructive or colored button, an icon
-  button, `Form#submit_button`), grows while its message shows.
+  failure leaves the views after it in place. So does one in a visible-row
+  list's row of labels, buttons, toggles and fixed-size views, which makes
+  that control taller at rest. A control in any other `HStack`, and one drawn
+  by SwiftUI (a prominent, destructive or colored button, an icon button,
+  `Form#submit_button`), grows while its message shows.
 - **`UI::View#corner_radius` on AppKit views the renderer draws, such as
   stacks.** Old: ignored. New: honored.
 - **`UI::View#clip_to_bounds` on AppKit.** Old: ignored. New: honored.
