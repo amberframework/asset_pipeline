@@ -11,10 +11,10 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.4.0"
+    version: "0.10.2"
   beryl:
     github: amberframework/beryl
-    version: "0.2.9"
+    version: "0.2.10"
 
 # Assistant docs Minecart installs into an application. The two Apple reference
 # corpora hold 515 MB of images, so they stay in this repository and are read here.
