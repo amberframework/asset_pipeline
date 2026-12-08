@@ -13,7 +13,9 @@ and defaults, so this is a minor release.
 
 Builds and dependencies:
 
-- **Lowest Crystal.** Old: 1.10.1. New: 1.19.0.
+- **Lowest Crystal.** Old: 1.10.1. New: 1.19.0. Native `UI::Action`s need
+  execution contexts, which Crystal 1.21 turns on by default; in a native
+  build without them, each tap shows a failure.
 - **Mica and Beryl.** Old: vendored as `AssetPipeline::Mica` and
   `AssetPipeline::Beryl`. New: the `mica` 0.10.2 and `beryl` 0.2.10 shards,
   called as `::Mica` and `::Beryl`.
@@ -36,36 +38,62 @@ Web:
   re-export of `ap-controls.js`, loaded with `type="module"`.
 - **Motion tokens.** `MotionScale#ease_standard` and `#ease_emphasized`: old
   `String`, new `UI::DesignTokens::CubicBezier`. `MotionScale#spring` is
-  removed; use `spring_snappy`. The standard curve: old
+  removed; use `spring_snappy`. `MotionScale.new` takes 21 fields (was 7), and
+  `AmberTheme`'s `MotionScale` takes 3 more; change one field with
+  `copy_with`. The standard curve: old
   `cubic-bezier(0.2, 0, 0, 1)`, new `cubic-bezier(0.25, 0.1, 0.25, 1)`.
   `--ap-motion-spring`: old a hand-drawn curve, new an alias of
   `--ap-motion-spring-snappy` for one release.
-- **Corners.** Old: circular. New: `Tokens#corner_shape` defaults to
-  squircle, with the plain radius where a browser has no `corner-shape`.
+- **Page-wide colors.** Old: the browser's own accent, caret and selection
+  colors. New: `web_tokens.css` sets `accent-color`, `caret-color` and
+  `::selection` from the brand for the whole page.
 - **Reduce Motion.** Old: every transition and animation ran 0.01 ms. New:
   controls, effects and drawing icons keep one 100 ms change, and busy
   spinners keep turning.
 
+Web and native looks:
+
+- **Corners.** Old: circular. New: `Tokens#corner_shape` defaults to
+  squircle: `corner-shape` on the web (the plain radius where a browser has
+  none), continuous corners on native layers and SwiftUI shapes.
+- **Glass brightness.** `MaterialStep#luminance` in the default material.
+  Old: 0.0 on every step. New: 0.10 (ultra thin), 0.08, 0.06, 0.04 and 0.02
+  (chrome).
+
 Views:
 
-- **`UI::Snackbar`.** Old: `duration`, a stored `Float64`, and no close
-  button. New: `dismiss_after` (`Time::Span?`, 4 seconds; nil stays until
-  closed), an X close button by default (`has_close_button = false` removes
+- **`UI::Snackbar`.** Old: it stayed until the app hid it (`duration` closed
+  nothing) and had no close button. New: on the web, macOS and iOS it closes
+  itself after `dismiss_after` (`Time::Span?`, 4 seconds; nil stays until
+  closed), with an X close button by default (`has_close_button = false` removes
   it) and a countdown that pauses on hover and focus. `duration` still reads
   and writes the countdown in seconds.
 - **`UI::Toggle` on macOS.** Old: the default `Switch` style drew a SwiftUI
   checkbox. New: it draws a switch; `ToggleStyle::System` mounts `NSSwitch`.
 - **`UI::Label`, `UI::Button`, `UI::Toggle`, `UI::Checkbox` and `UI::Slider`
   on macOS.** Old: SwiftUI hosting views. New: plain AppKit views, unless the
-  view sets a look AppKit cannot draw. An AppKit button or switch in a
-  background window takes the first click as activation only.
+  view sets a look AppKit cannot draw. An AppKit button in a background
+  window takes the first click as activation only; before, it acted on that
+  click. The drawn default switch and the expressive switch act on it.
+- **`UI::TextField` on macOS.** Old: a SwiftUI hosting view. New: a plain
+  AppKit field, unless it sets padding, a border or a shadow.
+- **AutoFill in macOS text inputs.** Old: macOS guessed what a field holds.
+  New: an input that sets no `text_content_type` has AutoFill off, secure
+  fields included; email, URL and phone keyboards still imply their type. A
+  login form sets `UI::TextContentType::Username` and `::Password` to get
+  password AutoFill.
 - **`UI::Slider` width on macOS with no width set.** Old: 1 point in a row
   that gave it no frame. New: 200 points.
 - **A vertical `UI::ScrollView` holding a `UI::VStack` on macOS.** Old: every
   row mounted. New: only rows near the screen;
   `Renderer#mounts_only_visible_rows = false` mounts every row.
-- **macOS controls that run actions** keep room for one error line below
-  them, so a failure moves nothing on the screen.
+- **macOS controls that run actions.** New: an AppKit-drawn control that
+  stands outside a row keeps room for one error line below it, so a one-line
+  failure leaves the views after it in place. A control in a row, and one
+  drawn by SwiftUI (a prominent, destructive or colored button, an icon
+  button, `Form#submit_button`), grows while its message shows.
+- **`UI::View#corner_radius` on AppKit views the renderer draws, such as
+  stacks.** Old: ignored. New: honored.
 - **`UI::View#clip_to_bounds` on AppKit.** Old: ignored. New: honored.
 - **Native entry points called off the main thread.** Old: unchecked. New:
   `UI::MainThread::OffMainThreadError`.
@@ -95,7 +123,11 @@ Views:
 - **Checkboxes and sliders mount as plain AppKit controls** (#89), and **a
   floating label field prepares AppKit's editing path before its first
   focus** (#92), so the first tap takes about 12 ms where it took 17 to 19.
-- **The native macOS spec lane passes again** (#122).
+- **The native macOS spec lane passes again** (#122). `UI::ObjC`'s collection
+  functions now have their bridge (`objc_bridge_collections.m`).
+  `UI::ObjC.stack_set_views` maps gravity 0, 1 and 2 to AppKit's 1, 2 and 3
+  (it passed the number through before) and raises `ArgumentError` for any
+  other.
 - **Mica 0.10.2.** shard.yml moves from `mica` 0.4.0 to 0.10.2, the version
   Grant 0.31.1 and Amber 2.0.0-beta.20 pin, so an application
   resolves asset_pipeline, Grant and Amber together. shard.lock records it by
