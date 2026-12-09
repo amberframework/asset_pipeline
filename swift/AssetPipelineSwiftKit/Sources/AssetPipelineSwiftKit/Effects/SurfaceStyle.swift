@@ -94,20 +94,20 @@ public final class APSKSurfaceStyle: NSObject {
         layer.actions?["backgroundColor"] = NSNull()
     }
 
-/// Takes every piece off, for a patch that sets new surface values on
-/// the mounted view. The container stays, so the view keeps its place.
-public func clear() {
-    fill.isHidden = true
-    fill.backgroundColor = nil
-    gradient?.removeFromSuperlayer()
-    gradient = nil
-    listOfDropShadows.forEach { $0.layer.removeFromSuperlayer() }
-    listOfDropShadows = []
-    listOfInnerShadows.forEach { $0.layer.removeFromSuperlayer() }
-    listOfInnerShadows = []
-}
+    /// Takes every piece off, for a patch that sets new surface values on
+    /// the mounted view. The container stays, so the view keeps its place.
+    public func clear() {
+        fill.isHidden = true
+        fill.backgroundColor = nil
+        gradient?.removeFromSuperlayer()
+        gradient = nil
+        listOfDropShadows.forEach { $0.layer.removeFromSuperlayer() }
+        listOfDropShadows = []
+        listOfInnerShadows.forEach { $0.layer.removeFromSuperlayer() }
+        listOfInnerShadows = []
+    }
 
-public func setFill(_ color: CGColor) {
+    public func setFill(_ color: CGColor) {
         fill.backgroundColor = color
         fill.isHidden = false
         layout()

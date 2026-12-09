@@ -46,23 +46,23 @@ public enum APSKSurfaceDrawing {
         return (CGPoint(x: 0.5 - across, y: 0.5 - up), CGPoint(x: 0.5 + across, y: 0.5 + up))
     }
 
-/// The shadow path whose shadow is an inner shadow: the rectangle `reach`
-/// points past the surface, traced against the rounded surface inside it,
-/// so the non-zero rule a layer's `shadowPath` is filled with leaves the
-/// surface itself out. Clipped to the surface, the ring's shadow is the
-/// inner shadow; Core Animation draws it from the path alone, at any size,
-/// with no image.
-public static func innerShadowCaster(in local: CGRect, radius: CGFloat, reach: CGFloat) -> CGPath {
-    let outer = local.insetBy(dx: -reach, dy: -reach)
-    let ring = CGMutablePath()
-    ring.move(to: CGPoint(x: outer.minX, y: outer.minY))
-    ring.addLine(to: CGPoint(x: outer.minX, y: outer.maxY))
-    ring.addLine(to: CGPoint(x: outer.maxX, y: outer.maxY))
-    ring.addLine(to: CGPoint(x: outer.maxX, y: outer.minY))
-    ring.closeSubpath()
-    ring.addPath(shapePath(in: local, radius: radius))
-    return ring
-}
+    /// The shadow path whose shadow is an inner shadow: the rectangle `reach`
+    /// points past the surface, traced against the rounded surface inside it,
+    /// so the non-zero rule a layer's `shadowPath` is filled with leaves the
+    /// surface itself out. Clipped to the surface, the ring's shadow is the
+    /// inner shadow; Core Animation draws it from the path alone, at any size,
+    /// with no image.
+    public static func innerShadowCaster(in local: CGRect, radius: CGFloat, reach: CGFloat) -> CGPath {
+        let outer = local.insetBy(dx: -reach, dy: -reach)
+        let ring = CGMutablePath()
+        ring.move(to: CGPoint(x: outer.minX, y: outer.minY))
+        ring.addLine(to: CGPoint(x: outer.minX, y: outer.maxY))
+        ring.addLine(to: CGPoint(x: outer.maxX, y: outer.maxY))
+        ring.addLine(to: CGPoint(x: outer.maxX, y: outer.minY))
+        ring.closeSubpath()
+        ring.addPath(shapePath(in: local, radius: radius))
+        return ring
+    }
 
 /// What one rendered inner shadow depends on.
     public struct InnerShadowKey: Hashable {

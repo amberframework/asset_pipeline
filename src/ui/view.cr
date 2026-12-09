@@ -188,7 +188,7 @@ module UI
     leading : Float64 = 0.0
 
   # Raised when a surface value is built outside its range.
-  class SurfaceCraftError < Exception
+  class SurfaceCraftError < ArgumentError
   end
 
   # A color named by its job in the theme (`UI::DesignTokens`), in an app's

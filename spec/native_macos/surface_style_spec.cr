@@ -87,6 +87,19 @@ require "../../src/ui"
       UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(filled.handle.ptr!).should eq(1)
       SurfaceStyleSpec.drawn_layer_count(filled).should eq(1)
     end
+
+    it "draws no surface over a text field, which draws its own content" do
+      field = UI::TextField.new("Name")
+      field.background_fill_color = UI::ColorRole::SurfacePanel
+      SurfaceStyleSpec.drawn_layer_count(field).should eq(0)
+    end
+
+    it "draws a stack's surface under a text field inside it" do
+      row = UI::HStack.new
+      row.background_fill_color = UI::ColorRole::SurfacePanel
+      row << UI::TextField.new("Name")
+      SurfaceStyleSpec.drawn_layer_count(row).should eq(1)
+    end
   end
 
   describe UI::MountedScreen, "surface style" do

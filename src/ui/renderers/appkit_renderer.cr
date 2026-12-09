@@ -179,6 +179,8 @@
     # via `ObjC.owned`. Call `NativeView#teardown!` on the root result to
     # release the entire tree.
     class Renderer < UI::PlatformVisitor
+      Log = ::Log.for(self)
+
       # The root NativeView produced by visiting the top-level view.
       @result : NativeView? = nil
 
@@ -289,7 +291,10 @@
         text = view.text
         # A label in a list row draws its own text at the size its row gives
         # it (AppKitRowLine.swift); any other label is an NSTextField.
-        ptr = if in_row_line?
+        # A label with a surface style takes a backing view, which a row line
+        # cannot lay out as one of its drawn labels; it mounts as any other
+        # label, as a label with a background or padding already does.
+        ptr = if in_row_line? && !view.has_surface_style?
                 LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
               else
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
@@ -4680,7 +4685,7 @@
           LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
         end
         apply_corner_shape(ptr, view)
-        apply_surface_style(ptr, view)
+        apply_contained_surface_style(ptr, view)
 
         # Size constraints via Auto Layout.
         # When minimum_width == maximum_width: exact-width pin via equality constraint
@@ -4764,6 +4769,24 @@
         host
       end
 
+      # The surface style of a view that reaches `apply_common_properties`.
+      # A view that holds other views and draws nothing itself (a stack, a
+      # plain view, a row line) takes it under its children. A control that
+      # draws its own content here (a text field, a segmented control, a
+      # progress bar) would have its surface drawn over that content, so it
+      # draws none; the warning names the fix: set the surface on a stack
+      # around the control. Label, button, toggle, icon button and image get
+      # a backing view instead (`mount_surface_host`).
+      private def apply_contained_surface_style(ptr : Void*, view : UI::View) : Nil
+        return unless view.has_surface_style?
+        if UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(ptr) == 1
+          apply_surface_style(ptr, view)
+        else
+          Log.warn { "#{view.class} draws its own content, so its surface style is not drawn on AppKit; set the surface on a stack around it" }
+        end
+      end
+
+      # :nodoc:
       # Whether a patch can set new surface values on *native* in place: its
       # view draws nothing of its own (a stack, a plain view, a backing
       # view). Otherwise the view is mounted again, and gets a backing view.
@@ -4773,6 +4796,7 @@
         UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(handle.ptr!) == 1
       end
 
+      # :nodoc:
       # A patch's new surface values on a mounted view: the pieces of the old
       # style come off and the new ones go on the same container layer. The
       # view, its children and its size are untouched.
@@ -4787,10 +4811,10 @@
       # drop shadows, as layers under the view's content that are sized from
       # the view's frame (`SurfaceStyle.swift`). Set when the view is mounted,
       # and again by `restyle_surface` when a patch changes a surface value; a
-      # view with no surface value adds no layer. Stacks and plain views get
-      # here through `apply_common_properties`; a label, button, icon button,
-      # toggle or image, which is built by its own facade, gets here through
-      # `mount_surface_host`.
+      # view with no surface value adds no layer. Stacks, plain views and row
+      # lines get here through `apply_contained_surface_style`; a label,
+      # button, icon button, toggle or image, which is built by its own
+      # facade, gets here through `mount_surface_host`.
       private def apply_surface_style(ptr : Void*, view : UI::View) : Nil
         return unless view.has_surface_style?
         LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
