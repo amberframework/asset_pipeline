@@ -189,7 +189,7 @@ puts notifications.export_swift_scaffold
 - Native UI source: `src/ui`
 - macOS host showcase: `samples/cross_platform/macos_host/hig_showcase.cr`
 - iOS host showcase: `samples/cross_platform/ios_host/hig_bridge.cr`
-- Validation dashboard: `docs/apple-native-validation/index.html`
+- Validation dashboard: generated locally by `.claude/skills/apple-platform-guide/validation/build_index.py`
 - Apple native status overview: `docs/APPLE_NATIVE_UI_STATUS.md`
 - design-system web proof: `docs/web-design-system/README.md`
 - Web/frontloader docs: `docs/FRAMEWORK_INTEGRATION.md`,
@@ -208,13 +208,12 @@ That folder contains:
 
 - per-component reports
 - evidence manifests
-- generated screenshot pairs
-- the current HTML dashboard and historical snapshots
+- an index of the screenshot pairs (`../image_index.json`); fetch one with
+  `crystal-alpha run scripts/fetch_skill_image.cr -- apple-platform-guide validation/screenshots/<file>`
 
-For a browser-friendly stable path, open:
-
-- `docs/apple-native-validation/index.html`
-- `docs/apple-native-validation/history.html`
+The screenshots, backdrops and HTML dashboards are not tracked. A capture run
+writes the screenshots on the machine that takes them, and `build_index.py` in
+that folder then writes the dashboard (`index.html`) and its history pages.
 
 ## Legacy FrontLoader Notes
 

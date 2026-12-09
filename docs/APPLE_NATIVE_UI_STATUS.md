@@ -12,9 +12,9 @@ As of April 17, 2026, the validation ledger reports:
 - `16` skipped studies that are intentionally system-owned or platform-owned
 - `0` pending or invalid evidence rows
 
-The latest generated dashboard lives at:
-
-- `docs/apple-native-validation/index.html`
+The dashboard is generated locally: after a capture run,
+`python3 .claude/skills/apple-platform-guide/validation/build_index.py` writes
+`.claude/skills/apple-platform-guide/validation/index.html`.
 
 ## What Is Done
 

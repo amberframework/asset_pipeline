@@ -16,6 +16,9 @@
 #   crystal-alpha run scripts/fetch_skill_image.cr -- --write-index <skill> <version> <folder>...
 require "./skill_images/skill_images"
 
+# Standard output carries only the image path, so log lines go to standard error.
+Log.setup(:info, Log::IOBackend.new(STDERR))
+
 USAGE = <<-TEXT
   usage: crystal-alpha run scripts/fetch_skill_image.cr -- <skill> <image>
          crystal-alpha run scripts/fetch_skill_image.cr -- --write-index <skill> <version> <folder>...

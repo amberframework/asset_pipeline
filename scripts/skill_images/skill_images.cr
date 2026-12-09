@@ -140,8 +140,13 @@ module SkillImages
     getter entry : ImageEntry
     getter source : Source
     getter cache_root : String
+    # How long to wait for the source to accept the connection.
+    getter connect_timeout : Time::Span
+    # How long to wait for each read from the source before giving up.
+    getter read_timeout : Time::Span
 
-    def initialize(@index : ImageIndex, @entry : ImageEntry, @source : Source, @cache_root : String)
+    def initialize(@index : ImageIndex, @entry : ImageEntry, @source : Source, @cache_root : String,
+                   @connect_timeout : Time::Span = 10.seconds, @read_timeout : Time::Span = 30.seconds)
     end
 
     def cached_path : String
@@ -175,19 +180,31 @@ module SkillImages
     end
 
     private def download(url : URI, destination : String) : Nil
-      HTTP::Client.get(url) do |response|
-        unless response.status_code == 200
-          raise DownloadFailed.new("#{url} answered HTTP #{response.status_code}")
-        end
-        File.open(destination, "wb") do |file|
-          copied_bytes = IO.copy(response.body_io, file, entry.bytes + 1)
-          if copied_bytes > entry.bytes
-            raise VerificationFailed.new("#{url} sent more than the #{entry.bytes} bytes the index records")
+      client = HTTP::Client.new(url)
+      client.connect_timeout = connect_timeout
+      client.read_timeout = read_timeout
+      begin
+        client.get(url.request_target) do |response|
+          unless response.status_code == 200
+            raise DownloadFailed.new("#{url} answered HTTP #{response.status_code}")
+          end
+          File.open(destination, "wb") do |file|
+            copied_bytes = IO.copy(response.body_io, file, entry.bytes + 1)
+            if copied_bytes > entry.bytes
+              raise VerificationFailed.new("#{url} sent more than the #{entry.bytes} bytes the index records")
+            end
           end
         end
+      ensure
+        client.close
       end
+    rescue error : IO::TimeoutError
+      raise DownloadFailed.new("#{url} did not answer in time: #{error.message}")
     rescue error : IO::Error | Socket::Error
       raise DownloadFailed.new("could not download #{url}: #{error.message}")
+    rescue error : Exception
+      raise error unless SkillImages.tls_error?(error)
+      raise DownloadFailed.new("could not set up a secure connection to #{url}: #{error.message}")
     end
 
     private def verify(path : String, origin : String) : Nil
@@ -227,6 +244,20 @@ module SkillImages
           ImageEntry.new(relative_path, SkillImages.sha256_of(path), File.size(path).to_i64)
         end
     end
+  end
+
+  # Answers whether `error` is a TLS failure. The TLS library differs by
+  # toolchain: stock Crystal raises `OpenSSL::SSL::Error`, and the crystal-alpha
+  # HTTP client raises `Crystal::Beryl::TLS::Error` unless the program
+  # requires `openssl`.
+  def self.tls_error?(error : Exception) : Bool
+    {% if @top_level.has_constant?("OpenSSL") %}
+      return true if error.is_a?(OpenSSL::SSL::Error)
+    {% end %}
+    {% if Crystal.has_constant?("Beryl") %}
+      return true if error.is_a?(Crystal::Beryl::TLS::Error)
+    {% end %}
+    false
   end
 
   def self.sha256_of(path : String) : String

@@ -141,6 +141,26 @@ describe SkillImages::FetchOneImage do
     end
   end
 
+  it "gives up on a source that accepts the connection and never answers" do
+    with_cache_root do |cache_root|
+      silent_server = TCPServer.new("127.0.0.1", 0)
+      list_of_held_clients = [] of TCPSocket
+      spawn do
+        while client = silent_server.accept?
+          list_of_held_clients << client
+        end
+      end
+      begin
+        source = SkillImages::Source.new("http://127.0.0.1:#{silent_server.local_address.port}")
+        fetch = SkillImages::FetchOneImage.new(image_index, image_entry, source, cache_root, read_timeout: 200.milliseconds)
+        expect_raises(SkillImages::DownloadFailed, /did not answer in time/) { fetch.perform }
+      ensure
+        list_of_held_clients.each(&.close)
+        silent_server.close
+      end
+    end
+  end
+
   it "reports a source that does not have the image" do
     with_cache_root do |cache_root|
       with_image_server("missing", status_code: 404) do |base_url, _list_of_requested_paths|
@@ -189,5 +209,35 @@ describe SkillImages::WriteImageIndex do
       written.image_set_version.should eq("2027-01-01")
       written.list_of_images.size.should eq(2)
     end
+  end
+end
+
+describe "scripts/fetch_skill_image.cr" do
+  script = File.expand_path("../../../scripts/fetch_skill_image.cr", __DIR__)
+  compiler = ENV["CRYSTAL"]? || "crystal"
+
+  it "exits 1 with the reason on standard error and nothing on standard output while no source is configured" do
+    with_cache_root do |cache_root|
+      output = IO::Memory.new
+      error = IO::Memory.new
+      status = Process.run(compiler, ["run", script, "--", "apple-hig", "buttons-roles-alert.png"],
+        env: {"SKILL_IMAGES_CACHE_ROOT" => cache_root}, output: output, error: error)
+      status.exit_code.should eq(1)
+      output.to_s.should be_empty
+      error.to_s.should contain("No image source is configured yet")
+    end
+  end
+
+  it "exits 2 with the usage for unexpected arguments" do
+    error = IO::Memory.new
+    status = Process.run(compiler, ["run", script, "--", "apple-hig"], output: Process::Redirect::Close, error: error)
+    status.exit_code.should eq(2)
+    error.to_s.should contain("usage:")
+  end
+end
+
+describe "SkillImages.tls_error?" do
+  it "answers false for an error that is not a TLS failure" do
+    SkillImages.tls_error?(ArgumentError.new("not tls")).should be_false
   end
 end

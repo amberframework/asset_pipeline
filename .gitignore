@@ -47,6 +47,7 @@ samples/initiative-cross-platform-ui-demo/macos/bin/
 .claude/skills/apple-hig/images/
 .claude/skills/apple-platform-guide/validation/screenshots/
 .claude/skills/apple-platform-guide/validation/backdrops/*.png
+.claude/skills/apple-platform-guide/validation/index.html
 .claude/skills/apple-platform-guide/validation/history.html
 .claude/skills/apple-platform-guide/validation/index-*.html
 
