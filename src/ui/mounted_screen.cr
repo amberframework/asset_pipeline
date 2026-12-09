@@ -66,6 +66,9 @@
       # running action) across a patch.
       SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome"}
       # C6c row 11: a floating label field shows a new error message in place.
+      # `style`, `placeholder` and `placeholder_color` stay compared inputs:
+      # the AppKit field builds its colored placeholder from the placeholder
+      # text and the font once, at mount, so a change mounts the field again.
       TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message"}
       STACK_CHILDREN             = {"children"}
       SCROLL_CONTENT             = {"content"}

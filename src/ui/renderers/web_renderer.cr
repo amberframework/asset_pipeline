@@ -313,9 +313,10 @@ module UI
         apply_font_styles(el, view.font)
         el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}") # secret-scan-gate:allow
 
-        # Plain: the browser's field with no chrome of its own.
+        # Plain: the browser's field with no border or background of its
+        # own. The focus outline stays, so a keyboard user sees the focus.
         if view.style.plain?
-          el.add_style("border: none; background: transparent; outline: none")
+          el.add_style("border: none; background: transparent")
         end
         # Placeholder color: a custom property the `::placeholder` rule in
         # ap-effects.css reads (a pseudo-element takes no inline style).

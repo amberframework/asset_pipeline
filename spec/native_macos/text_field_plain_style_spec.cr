@@ -22,7 +22,14 @@ require "../../src/ui"
     it "takes the border, bezel and background off a plain field" do
       field = UI::TextField.new("Name")
       field.style = UI::TextFieldStyle::Plain
-      UI::AppKit::LibObjCBridge.ap_text_field_is_plain(TextFieldPlainStyleSpec.field_pointer(field)).should eq(1)
+      pointer = TextFieldPlainStyleSpec.field_pointer(field)
+      UI::AppKit::LibObjCBridge.ap_text_field_is_plain(pointer).should eq(1)
+    end
+
+    it "keeps the system focus ring on a plain field" do
+      field = UI::TextField.new("Name")
+      field.style = UI::TextFieldStyle::Plain
+      UI::AppKit::LibObjCBridge.ap_text_field_shows_focus_ring(TextFieldPlainStyleSpec.field_pointer(field)).should eq(1)
     end
 
     it "colors the placeholder" do

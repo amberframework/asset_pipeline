@@ -1729,8 +1729,9 @@ void register_crystal_action_dispatcher(void) {
 // Text field style (UI::TextFieldStyle::Plain, UI::TextField#placeholder_color)
 // ============================================================
 
-// Takes the border, bezel, background and focus ring off a text field, so
-// the app's own surface shows around the platform's text.
+// Takes the border, bezel and background off a text field, so the app's own
+// surface shows around the platform's text. The system focus ring stays: AppKit
+// draws it around the field's bounds when the field has keyboard focus.
 void ap_text_field_use_plain_style(void *field_pointer) {
 #if TARGET_OS_OSX
     if (!field_pointer) return;
@@ -1739,7 +1740,6 @@ void ap_text_field_use_plain_style(void *field_pointer) {
     field.bordered = NO;
     field.bezeled = NO;
     field.drawsBackground = NO;
-    field.focusRingType = NSFocusRingTypeNone;
 #else
     (void)field_pointer;
 #endif
@@ -1774,6 +1774,19 @@ int ap_text_field_is_plain(void *field_pointer) {
     NSTextField *field = (__bridge NSTextField *)field_pointer;
     if (![field isKindOfClass:[NSTextField class]]) return 0;
     return (!field.isBordered && !field.isBezeled && !field.drawsBackground) ? 1 : 0;
+#else
+    (void)field_pointer;
+    return 0;
+#endif
+}
+
+// 1 when a text field draws the system focus ring when it has focus. For specs.
+int ap_text_field_shows_focus_ring(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return 0;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return 0;
+    return field.focusRingType == NSFocusRingTypeNone ? 0 : 1;
 #else
     (void)field_pointer;
     return 0;

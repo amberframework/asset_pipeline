@@ -22,9 +22,10 @@ module UI
     # underline grows out from the center. The label stays up while the
     # field holds text. Drawn with layers on macOS and with CSS on the web.
     FloatingLabel
-    # The platform's field with no border, bezel, background or focus ring
-    # of its own, for an app that draws the field's surface around it. The
-    # text, the caret, the selection and the placeholder are the platform's.
+    # The platform's field with no border, bezel or background of its own,
+    # for an app that draws the field's surface around it. The text, the
+    # caret, the selection, the placeholder and the keyboard focus ring are
+    # the platform's.
     Plain
   end
 
@@ -42,7 +43,10 @@ module UI
     property placeholder : String = ""
 
     # The color of the placeholder text; nil keeps the platform's own. Pick
-    # one that holds at least 3:1 contrast against the field's surface.
+    # one that holds at least 3:1 contrast against the field's surface. On
+    # the web the color reaches the placeholder through the
+    # `[data-ap-placeholder-color]::placeholder` rule in
+    # `public/css/ap-effects.css`, so the page loads that stylesheet.
     property placeholder_color : Color? = nil
 
     # Name attribute for web POST submission. When non-nil and the

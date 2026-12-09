@@ -59,6 +59,7 @@
       fun ap_text_field_use_plain_style(field : Void*) : Void
       fun ap_text_field_set_placeholder_color(field : Void*, color : Void*) : Void
       fun ap_text_field_is_plain(field : Void*) : Int32
+      fun ap_text_field_shows_focus_ring(field : Void*) : Int32
       fun ap_text_field_has_placeholder_color(field : Void*) : Int32
 
       # --- Section 2: Double/float register sends ---
@@ -829,9 +830,6 @@
         push_native(native)
       end
 
-      # Whether a text field asks for padding, a border or a shadow, which
-      # the plain AppKit field does not draw; such a field keeps the SwiftUI
-      # facade, whose modifiers draw them.
       # The plain style and the placeholder color on an AppKit text field,
       # set once when the field is mounted.
       private def apply_text_field_style(ptr : Void*, view : UI::TextField) : Nil
@@ -841,6 +839,9 @@
         end
       end
 
+      # Whether a text field asks for padding, a border or a shadow, which
+      # the plain AppKit field does not draw; such a field keeps the SwiftUI
+      # facade, whose modifiers draw them.
       def text_field_needs_swiftui_facade?(view : UI::TextField) : Bool
         padding = view.padding
         has_padding = padding.top != 0.0 || padding.leading != 0.0 || padding.bottom != 0.0 || padding.trailing != 0.0

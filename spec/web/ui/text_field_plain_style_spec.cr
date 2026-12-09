@@ -33,7 +33,9 @@ describe UI::Web::Renderer, "plain text field" do
   it "takes the chrome off a plain field" do
     field = UI::TextField.new("Name")
     field.style = UI::TextFieldStyle::Plain
-    UI::Web::Renderer.new.render(field).should contain("border: none; background: transparent; outline: none")
+    html = UI::Web::Renderer.new.render(field)
+    html.should contain("border: none; background: transparent")
+    html.should_not contain("outline: none")
   end
 
   it "hands the placeholder color to the stylesheet's placeholder rule" do
