@@ -17,5 +17,12 @@ public class TextFieldOverrides: TextInputOverrides {
     /// `APSKThemeColors.caretError`. nil = valid.
     @objc public var invalid: NSNumber? = nil
 
+    /// NSNumber bool: the field draws no border or background of its own
+    /// (`UI::TextFieldStyle::Plain`). nil = the rounded border style.
+    @objc public var plainStyle: NSNumber? = nil
+
+    /// The placeholder's color. nil = primary at half opacity.
+    @objc public var placeholderColor: APSKPlatformColor? = nil
+
     @objc public override init() { super.init() }
 }
