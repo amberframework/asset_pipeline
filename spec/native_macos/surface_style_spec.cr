@@ -120,6 +120,23 @@ require "../../src/ui"
       SurfaceStyleSpec.drawn_layer_count(native.children[0]).should eq(1)
     end
 
+    it "draws a surface on a shape, a plain view that draws nothing itself" do
+      knob = UI::Circle.new
+      knob.list_of_inner_shadows = [UI::InnerShadow.new(UI::Color.new(r: 1.0, g: 1.0, b: 1.0, a: 0.4), offset_y: 1.0, blur_radius: 2.0)]
+      SurfaceStyleSpec.drawn_layer_count(knob).should eq(1)
+    end
+
+    it "sets a shape's new surface in place" do
+      knob = UI::Circle.new
+      knob.background_fill_color = UI::ColorRole::SurfacePanel
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, knob)
+      pressed = UI::Circle.new
+      pressed.background_fill_color = UI::ColorRole::SurfaceSunken
+      pressed.list_of_inner_shadows = [UI::InnerShadow.new(UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.3), offset_y: 1.0)]
+      mounted.update(pressed).mounted_view_count.should eq(0)
+      SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(2)
+    end
+
     it "draws a stack's surface under a text field inside it" do
       row = UI::HStack.new
       row.background_fill_color = UI::ColorRole::SurfacePanel

@@ -294,9 +294,8 @@
         text = view.text
         # A label in a list row draws its own text at the size its row gives
         # it (AppKitRowLine.swift); any other label is an NSTextField.
-        # A label with a surface style takes a backing view, which a row line
-        # cannot lay out as one of its drawn labels; it mounts as any other
-        # label, as a label with a background or padding already does.
+        # A label with a surface style is never in a row line (`drawn_label?`
+        # turns its row into a stack); the check keeps that true here too.
         ptr = if in_row_line? && !view.has_surface_style?
                 LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
               else
@@ -4776,17 +4775,18 @@
       end
 
       # The surface style of a view that reaches `apply_common_properties`.
-      # A stack (VStack, HStack, a row line, ZStack) holds other views and
-      # draws nothing itself, so it takes the surface under its children.
-      # Any other view here draws its own content (a text field, a progress
-      # bar, a map) and would have its surface drawn over it, so it draws
-      # none; the warning, once per kind of view, names the fix: set the
+      # A view that draws nothing itself (a stack, a row line, a row list, a
+      # plain view such as a shape or a ZStack) takes the surface under its
+      # children; `apsk_surface_can_host` decides, the same test a patch uses
+      # (`surface_restylable?`). Any other view here draws its own content (a
+      # text field, a progress bar, a map) and would have its surface drawn
+      # over it, so it draws none; the warning, once per kind of view, names the fix: set the
       # surface on a stack around the control. Label, button, toggle, icon
       # button, picker and image get a backing view instead
       # (`mount_surface_host`).
       private def apply_contained_surface_style(ptr : Void*, view : UI::View) : Nil
         return unless view.has_surface_style?
-        if view.is_a?(UI::VStack) || view.is_a?(UI::HStack) || view.is_a?(UI::ZStack)
+        if UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(ptr) == 1
           apply_surface_style(ptr, view)
         else
           kind = view.class.name
@@ -4799,7 +4799,8 @@
       # :nodoc:
       # Whether a patch can set new surface values on *native* in place: its
       # view draws nothing of its own (a stack, a plain view, a backing
-      # view). Otherwise the view is mounted again, and gets a backing view.
+      # view), the same test the first mount uses. Otherwise the view is
+      # mounted again.
       def surface_restylable?(native : NativeView) : Bool
         handle = native.handle
         return false unless handle.valid?
@@ -4821,8 +4822,8 @@
       # drop shadows, as layers under the view's content that are sized from
       # the view's frame (`SurfaceStyle.swift`). Set when the view is mounted,
       # and again by `restyle_surface` when a patch changes a surface value; a
-      # view with no surface value adds no layer. Stacks, plain views and row
-      # lines get here through `apply_contained_surface_style`; a label,
+      # view with no surface value adds no layer. Stacks, row lines and plain
+      # views get here through `apply_contained_surface_style`; a label,
       # button, icon button, toggle, picker or image, which is built by its
       # own facade, gets here through `mount_surface_host`.
       private def apply_surface_style(ptr : Void*, view : UI::View) : Nil

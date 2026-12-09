@@ -353,8 +353,9 @@ public func apskSurfaceHostForView(_ viewPointer: UnsafeMutableRawPointer) -> Un
     return Unmanaged.passRetained(APSKSurfaceBackingView(content: view)).toOpaque()
 }
 
-/// 1 when a surface style can be drawn on the view itself (a stack, a
-/// plain view, a backing view), so a patch can set new surface values on
+/// 1 when a surface style can be drawn on the view itself (a stack, a row
+/// line, a row list, a plain view, a backing view): the renderer draws a
+/// surface on such a view at mount, and a patch sets new surface values on
 /// it in place. Main thread only.
 @_cdecl("apsk_surface_can_host")
 public func apskSurfaceCanHost(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
