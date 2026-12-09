@@ -57,7 +57,11 @@
 
       # --- Layout fill ---
       fun ap_view_fill_horizontally(view : Void*, takes_stack_width : Int32) : Void
+      # :nodoc:
+      # The width a stack gives a view (its alignment rectangle), for specs
+      # that measure layout.
       fun ap_view_alignment_width(view : Void*) : Float64
+      fun ap_view_forget_fill_width(view : Void*) : Void
       fun ap_view_fill_vertically(view : Void*) : Void
       fun ap_stack_place_filling_children(stack : Void*) : Void
 
@@ -4822,6 +4826,8 @@
           LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
         end
         LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
+        # The child lets go of its width constraint on the stack it left.
+        LibObjCBridge.ap_view_forget_fill_width(child_ptr)
         # A row whose last filling child left goes back to its own distribution.
         unless container.handle.label == ROW_LINE_LABEL
           LibObjCBridge.ap_stack_place_filling_children(container.handle.ptr!)

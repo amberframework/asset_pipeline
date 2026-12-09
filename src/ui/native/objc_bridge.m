@@ -1743,8 +1743,10 @@ static NSInteger ap_fill_mode(NSView *view) {
 #endif
 
 // Marks a view as one that fills its stack's width. It hugs its content
-// weakly and never shrinks below it, so a row stretches it and not its
-// siblings. `takes_stack_width` is 0 for a view with a width limit of its own:
+// weakly, so a row stretches it and not its siblings, and it resists
+// compression one step less than a control does by default, so text wider
+// than the space given truncates inside that space: its siblings keep their
+// widths, the row keeps its width, and a column's width constraint holds. `takes_stack_width` is 0 for a view with a width limit of its own:
 // that view still gives way along a row, and keeps its limit in a column.
 // ap_stack_place_filling_children does the part that needs the stack.
 void ap_view_fill_horizontally(void *view_pointer, int takes_stack_width) {
@@ -1752,7 +1754,7 @@ void ap_view_fill_horizontally(void *view_pointer, int takes_stack_width) {
     if (!view_pointer) return;
     NSView *view = (__bridge NSView *)view_pointer;
     [view setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [view setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [view setContentCompressionResistancePriority:(NSLayoutPriorityDefaultHigh - 1) forOrientation:NSLayoutConstraintOrientationHorizontal];
     objc_setAssociatedObject(view, &kAPFillsHorizontallyKey, @(takes_stack_width ? 2 : 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 #else
     (void)view_pointer;
@@ -1782,6 +1784,18 @@ double ap_view_alignment_width(void *view_pointer) {
 #else
     (void)view_pointer;
     return 0.0;
+#endif
+}
+
+// Releases the width constraint a filling child of a column holds, once the
+// child has left that column (removing it already deactivated the constraint).
+void ap_view_forget_fill_width(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return;
+    NSView *view = (__bridge NSView *)view_pointer;
+    objc_setAssociatedObject(view, &kAPFillWidthConstraintKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+#else
+    (void)view_pointer;
 #endif
 }
 

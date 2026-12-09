@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/ui"
+require "./support/objc_rect_message"
 
 # `fill_horizontal`, `fill_equally` and `fill_vertical` on the AppKit
 # renderer: a filling child of a column is as wide as the column inside its
@@ -29,6 +30,24 @@ require "../../src/ui"
     # frame is wider than that by the text field's alignment insets.
     def self.width(native : UI::NativeView) : Float64
       Bridge.ap_view_alignment_width(native.handle.ptr!)
+    end
+
+    def self.frame(native : UI::NativeView) : LibObjCRectMessage::Rect
+      LibObjCRectMessage.send_rect(native.handle.ptr!, sel("frame"))
+    end
+
+    # The left and right alignment insets of *native* (NSEdgeInsets is four
+    # doubles, returned the way an NSRect is: top, left, bottom, right).
+    def self.horizontal_insets(native : UI::NativeView) : {Float64, Float64}
+      insets = LibObjCRectMessage.send_rect(native.handle.ptr!, sel("alignmentRectInsets"))
+      {insets.y, insets.height}
+    end
+
+    # The left and right edges of *native*'s alignment rectangle.
+    def self.alignment_edges(native : UI::NativeView) : {Float64, Float64}
+      frame = frame(native)
+      left, right = horizontal_insets(native)
+      {frame.x + left, frame.x + frame.width - right}
     end
 
     def self.distribution(native : UI::NativeView) : Int64
@@ -77,6 +96,44 @@ require "../../src/ui"
       sibling_width = LayoutFillSpec.width(native.children[1])
       sibling_width.should be < 100.0
       LayoutFillSpec.width(native.children[0]).should be_close(400.0 - sibling_width, 0.5)
+
+      # The frame is wider than the alignment rectangle by the label's own
+      # insets, and by nothing more.
+      left, right = LayoutFillSpec.horizontal_insets(native.children[0])
+      (LayoutFillSpec.frame(native.children[0]).width - LayoutFillSpec.width(native.children[0])).should be_close(left + right, 0.01)
+      # The sibling starts where the filling child ends.
+      _, filling_right_edge = LayoutFillSpec.alignment_edges(native.children[0])
+      sibling_left_edge, _ = LayoutFillSpec.alignment_edges(native.children[1])
+      sibling_left_edge.should be >= filling_right_edge - 0.5
+      # The row keeps the width it was given.
+      LayoutFillSpec.frame(native).width.should be_close(400.0, 0.5)
+    end
+
+    it "truncates a filling child whose text is wider than its row, and leaves the sibling and the row alone" do
+      build_row = ->(text : String) do
+        row = UI::HStack.new(spacing: 0.0)
+        row << UI::Label.new(text).grow!
+        row << UI::Label.new("Go")
+        row
+      end
+      short_row = UI::AppKit::Renderer.new.render(build_row.call("Search"))
+      LayoutFillSpec.lay_out(short_row, 400.0)
+      sibling_width = LayoutFillSpec.width(short_row.children[1])
+
+      long_row = UI::AppKit::Renderer.new.render(build_row.call("A subject line far wider than the row it sits in " * 6))
+      LayoutFillSpec.lay_out(long_row, 400.0)
+      LayoutFillSpec.width(long_row.children[1]).should be_close(sibling_width, 0.5)
+      LayoutFillSpec.frame(long_row).width.should be_close(400.0, 0.5)
+      LayoutFillSpec.width(long_row.children[0]).should be_close(400.0 - sibling_width, 0.5)
+    end
+
+    it "holds a column's width when a filling child's text is wider than the column" do
+      column = UI::VStack.new
+      column << UI::Label.new("A footer line far wider than the column it sits in " * 6).grow!
+      native = UI::AppKit::Renderer.new.render(column)
+      LayoutFillSpec.lay_out(native, 400.0)
+      LayoutFillSpec.frame(native).width.should be_close(400.0, 0.5)
+      LayoutFillSpec.width(native.children[0]).should be_close(400.0, 0.5)
     end
 
     it "leaves a row with no filling child on its own distribution" do

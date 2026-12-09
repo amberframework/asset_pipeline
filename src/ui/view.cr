@@ -295,7 +295,16 @@ module UI
     # in a row, `align-self: stretch` in a column.
     property fill_horizontal : Bool = false
 
+    # Whether this view takes the width its stack has to give. See
+    # `fill_horizontal`.
+    def fill_horizontal? : Bool
+      @fill_horizontal
+    end
+
     # Chainable shortcut for `self.fill_horizontal = true`. Returns self.
+    #
+    # The name keeps the one apps already call; it sets an input and never
+    # raises, unlike most `!` methods.
     def grow! : self
       @fill_horizontal = true
       self
