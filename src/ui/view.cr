@@ -197,8 +197,13 @@ module UI
   # The key is one character, or a named key: `:return`, `:escape`, `:tab`,
   # `:space`, `:delete`. Modifiers: `:command`, `:shift`, `:option`, `:control`.
   #
-  # AppKit: the key equivalent of the view's button. Web:
-  # `data-keyboard-shortcut`, and `accesskey` for a one-character key.
+  # `:cmd` and `:alt` are accepted as other names for `:command` and
+  # `:option`; any other symbol is ignored.
+  #
+  # AppKit: honored on a `UI::Button`, as the key equivalent of a plain
+  # button or SwiftUI's `.keyboardShortcut` on the facade; on any other view
+  # it is logged and left out. Web: `data-keyboard-shortcut` on any view, and
+  # `accesskey` for a one-character key.
   struct KeyboardShortcut
     getter key : String
     getter modifiers : Array(Symbol)
@@ -275,11 +280,6 @@ module UI
       @keyboard_shortcut = KeyboardShortcut.new(key, modifiers)
       self
     end
-
-    # Whether pointer and touch input passes through this view and everything
-    # inside it to what lies behind, for decoration laid over controls. Web:
-    # `pointer-events: none`. AppKit does not act on it yet.
-    property touch_passthrough : Bool = false
 
     # Padding around the view content
     property padding : EdgeInsets = EdgeInsets.new

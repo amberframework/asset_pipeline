@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/ui"
+require "log/spec"
 
 # A button's `keyboard_shortcut` becomes the key equivalent of its native
 # button. Nothing here opens a window.
@@ -70,6 +71,30 @@ require "../../src/ui"
       native = UI::AppKit::Renderer.new.render(button)
       KeyboardShortcutSpec.key_equivalent(native).should eq("w")
       (KeyboardShortcutSpec.modifier_mask(native) & (1_u64 << 20)).should eq(1_u64 << 20)
+    end
+
+    it "builds a styled button, which SwiftUI draws, with its shortcut" do
+      tapped = [] of Bool
+      button = UI::Button.new("Save") { tapped << true }
+      button.corner_radius = 8.0
+      button.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
+      native = UI::AppKit::Renderer.new.render(button)
+      # The facade has no NSButton: the key reaches SwiftUI's
+      # `.keyboardShortcut` through the overrides (see
+      # spec/web/ui/renderers/swiftkit/button_overrides_spec.cr), not a
+      # search for a button inside the view.
+      KeyboardShortcutSpec.first_button(native.handle.ptr!).null?.should be_true
+      tapped.should be_empty
+    end
+
+    it "logs a shortcut on a view that is not a button, and leaves it out" do
+      column = UI::VStack.new
+      column << UI::Button.new("Save") { }
+      column.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
+      Log.capture do |logs|
+        UI::AppKit::Renderer.new.render(column)
+        logs.check(:warn, /UI::VStack: keyboard_shortcut return is honored on UI::Button only/)
+      end
     end
   end
 {% end %}

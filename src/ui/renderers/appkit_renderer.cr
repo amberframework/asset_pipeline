@@ -55,9 +55,6 @@
       fun objc_send_sel(obj : Void*, sel : Void*, arg : Void*) : Void
       fun objc_send_id_long(obj : Void*, sel : Void*, arg1 : Void*, arg2 : Int64) : Void*
 
-      # --- Keyboard shortcut ---
-      fun ap_view_set_key_equivalent(view : Void*, key : UInt8*, modifier_mask : UInt64) : Int32
-
       # --- Section 2: Double/float register sends ---
       fun objc_send_1d(obj : Void*, sel : Void*, d0 : Float64) : Void
       fun objc_send_1d_ret_id(obj : Void*, sel : Void*, d0 : Float64) : Void*
@@ -182,6 +179,8 @@
     # via `ObjC.owned`. Call `NativeView#teardown!` on the root result to
     # release the entire tree.
     class Renderer < UI::PlatformVisitor
+      Log = ::Log.for(self)
+
       # The root NativeView produced by visiting the top-level view.
       @result : NativeView? = nil
 
@@ -380,7 +379,6 @@
         )
 
         # 4. Wrap and track.
-        apply_keyboard_shortcut(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -4747,15 +4745,16 @@
           LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), tid_str)
         end
 
-        apply_keyboard_shortcut(ptr, view)
+        warn_of_an_unpressable_shortcut(view)
       end
 
-      # Gives the button in a native view its key equivalent. A view with no
-      # button in it has nothing to press and is left alone.
-      private def apply_keyboard_shortcut(ptr : Void*, view : UI::View) : Nil
-        shortcut = view.keyboard_shortcut
-        return unless shortcut
-        LibObjCBridge.ap_view_set_key_equivalent(ptr, shortcut.appkit_key_equivalent.to_unsafe, shortcut.appkit_modifier_mask)
+      # A keyboard shortcut presses a `UI::Button` (its overrides carry the
+      # key to the AppKit button or the SwiftUI facade). Any other view that
+      # reaches here has nothing the key could press, so the shortcut is
+      # logged and left out.
+      private def warn_of_an_unpressable_shortcut(view : UI::View) : Nil
+        return unless shortcut = view.keyboard_shortcut
+        Log.warn { "#{view.class}: keyboard_shortcut #{shortcut.canonical} is honored on UI::Button only on AppKit; ignored" }
       end
 
       # -----------------------------------------------------------------

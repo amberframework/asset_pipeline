@@ -2422,9 +2422,6 @@ module UI
           el.add_style("container-name: #{cq_name}")
         end
 
-        # Decoration over controls lets pointer input through.
-        el.add_style("pointer-events: none") if view.touch_passthrough
-
         # Keyboard shortcut: the written-out shortcut for a script to bind,
         # and the browser's own access key for a one-character key.
         if shortcut = view.keyboard_shortcut

@@ -1,8 +1,7 @@
 require "spec"
 require "../../../src/ui"
 
-# `UI::KeyboardShortcut`, `UI::View#touch_passthrough` and
-# `UI::FontRegistry`: the inputs and what the web renderer emits. The AppKit
+# `UI::KeyboardShortcut` and `UI::FontRegistry`: the inputs and what the web renderer emits. The AppKit
 # side is in spec/native_macos/keyboard_shortcut_spec.cr.
 describe UI::KeyboardShortcut do
   it "takes a symbol or a string as its key" do
@@ -46,7 +45,7 @@ describe UI::KeyboardShortcut do
   end
 end
 
-describe UI::Web::Renderer, "keyboard shortcut and touch passthrough" do
+describe UI::Web::Renderer, "keyboard shortcut" do
   it "emits the shortcut, and an access key for a one-character key" do
     button = UI::Button.new("Close") { }
     button.keyboard_shortcut = UI::KeyboardShortcut.new("w", [:command])
@@ -61,13 +60,6 @@ describe UI::Web::Renderer, "keyboard shortcut and touch passthrough" do
     html = UI::Web::Renderer.new.render(button)
     html.should contain("data-keyboard-shortcut=\"return\"")
     html.should_not contain("accesskey")
-  end
-
-  it "lets pointer input through a passthrough view" do
-    badge = UI::Label.new("New")
-    badge.touch_passthrough = true
-    UI::Web::Renderer.new.render(badge).should contain("pointer-events: none")
-    UI::Web::Renderer.new.render(UI::Label.new("New")).should_not contain("pointer-events: none")
   end
 end
 

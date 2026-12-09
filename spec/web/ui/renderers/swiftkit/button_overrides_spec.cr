@@ -265,3 +265,29 @@ describe UI::Native::Populator, "#populate_button" do
     end
   end
 end
+
+describe UI::Native::Populator, "#populate_button keyboard shortcut" do
+  it "sends no key equivalent for a button with no shortcut" do
+    target = FakeLibObjCBridge.next_sentinel_pointer
+    UI::Native::Populator.populate_button(target, UI::Button.new("Save"), RecordingSender.new)
+    FakeLibObjCBridge.refute_sent(:setKeyEquivalent)
+    FakeLibObjCBridge.refute_sent(:setKeyEquivalentModifierMask)
+  end
+
+  it "sends the key and the modifier flags of a shortcut" do
+    view = UI::Button.new("Close")
+    view.keyboard_shortcut = UI::KeyboardShortcut.new("w", [:command, :shift])
+    target = FakeLibObjCBridge.next_sentinel_pointer
+    UI::Native::Populator.populate_button(target, view, RecordingSender.new)
+    FakeLibObjCBridge.assert_sent(:setKeyEquivalent, times: 1, args: [target, "w"])
+    FakeLibObjCBridge.assert_sent(:setKeyEquivalentModifierMask, times: 1, args: [target, ((1_u64 << 20) | (1_u64 << 17)).to_f64.to_s])
+  end
+
+  it "sends a return for the named key" do
+    view = UI::Button.new("Save")
+    view.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
+    target = FakeLibObjCBridge.next_sentinel_pointer
+    UI::Native::Populator.populate_button(target, view, RecordingSender.new)
+    FakeLibObjCBridge.assert_sent(:setKeyEquivalent, times: 1, args: [target, "\r"])
+  end
+end

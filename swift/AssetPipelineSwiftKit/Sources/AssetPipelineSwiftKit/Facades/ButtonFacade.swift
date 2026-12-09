@@ -345,6 +345,11 @@ private struct APSKButtonHost: View {
         shadowed.disabled = overrides.disabled
         shadowed.symbolName = overrides.symbolName
         content = CommonModifiers.apply(content, overrides: shadowed)
+        // The key that presses the button, as SwiftUI binds it.
+        if let key = overrides.keyEquivalent?.first {
+            content = AnyView(content.keyboardShortcut(KeyEquivalent(key),
+                                                       modifiers: APSKKeyModifiers.eventModifiers(overrides.keyEquivalentModifierMask)))
+        }
         // Busy disables the control and error adds its message under it.
         return AnyView(content.apskActionPhase(actionPhase, name: overrides.apskAccessibilityLabel ?? label))
     }
@@ -401,5 +406,19 @@ private extension Font.Weight {
         case 5: self = .black
         default: return nil
         }
+    }
+}
+
+/// Turns a modifier mask numbered as `NSEvent.ModifierFlags` (which UIKit's
+/// `UIKeyModifierFlags` numbers alike) into SwiftUI's `EventModifiers`.
+enum APSKKeyModifiers {
+    static func eventModifiers(_ mask: NSNumber?) -> EventModifiers {
+        let value = mask?.uint64Value ?? 0
+        var modifiers: EventModifiers = []
+        if value & (1 << 17) != 0 { modifiers.insert(.shift) }
+        if value & (1 << 18) != 0 { modifiers.insert(.control) }
+        if value & (1 << 19) != 0 { modifiers.insert(.option) }
+        if value & (1 << 20) != 0 { modifiers.insert(.command) }
+        return modifiers
     }
 }
