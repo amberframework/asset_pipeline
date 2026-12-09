@@ -702,7 +702,8 @@
       private def keeps_line_breaks?(label : UI::Label) : Bool
         rule = label.whitespace
         return true if rule && (rule.preserve? || rule.preserve_breaks?)
-        label.displayed_text.includes?('\n') || label.displayed_text.includes?('\r')
+        text = label.displayed_text
+        text.includes?('\n') || text.includes?('\r')
       end
 
       # :nodoc:
@@ -4350,8 +4351,6 @@
       # Private helpers
       # ================================================================
 
-      # Allocate and init an ObjC class by name.
-      # Returns the raw Void* pointer to the initialized object.
       # The `NSImageScaling` for an async image's content mode. AppKit has no
       # aspect fill, so `Fill` scales proportionally, as `Fit` does.
       private def async_image_scaling(mode : UI::ContentMode) : Int64
@@ -4361,6 +4360,8 @@
         end
       end
 
+      # Allocate and init an ObjC class by name.
+      # Returns the raw Void* pointer to the initialized object.
       private def alloc_init(class_name : String) : Void*
         cls = LibObjCBridge.objc_getClass(class_name.to_unsafe)
         obj = LibObjCBridge.objc_send(cls, sel("alloc"))

@@ -4104,8 +4104,6 @@
       # Private helpers
       # ================================================================
 
-      # Allocate and init a UIKit class by name.
-      # Returns the raw Void* pointer to the initialized object.
       # The `UIViewContentMode` for an async image's content mode.
       private def async_image_content_mode(mode : UI::ContentMode) : Int64
         case mode
@@ -4115,6 +4113,8 @@
         end
       end
 
+      # Allocate and init a UIKit class by name.
+      # Returns the raw Void* pointer to the initialized object.
       private def alloc_init(class_name : String) : Void*
         cls = LibObjCBridge.objc_getClass(class_name.to_unsafe)
         obj = LibObjCBridge.objc_send(cls, sel("alloc"))

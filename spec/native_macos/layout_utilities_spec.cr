@@ -19,7 +19,6 @@ require "../../src/ui"
     end
 
     fun sel_registerName(name : UInt8*) : Void*
-    fun objc_msgSend(object : Void*, selector : Void*) : Void*
     fun dlsym(handle : Void*, name : UInt8*) : Void*
     fun apsk_label_text(state : Void*) : UInt8*
     fun free(pointer : Void*)
@@ -41,7 +40,9 @@ require "../../src/ui"
       Layout.apsk_layout_passes_hits_through(native.handle.ptr!) == 1
     end
 
-    # `objc_msgSend` with the frame-shaped signatures (`frame`, `setFrame:`).
+    # `objc_msgSend` through its address (the frame-shaped `frame` and
+    # `setFrame:`, and `layoutSubtreeIfNeeded`): spec/native_macos/support/
+    # objc_rect_message.cr holds the one `fun` binding of the symbol.
     OBJC_MSG_SEND = LibLayoutSpecObjC.dlsym(Pointer(Void).new(-2_i64.to_u64!), "objc_msgSend")
 
     def self.frame_of(native : UI::NativeView) : LibLayoutSpecObjC::Frame
@@ -55,7 +56,8 @@ require "../../src/ui"
       Proc(Void*, Void*, LibLayoutSpecObjC::Frame, Nil).new(OBJC_MSG_SEND, Pointer(Void).null)
         .call(root_pointer, LibLayoutSpecObjC.sel_registerName("setFrame:"),
           LibLayoutSpecObjC::Frame.new(x: 0.0, y: 0.0, width: 800.0, height: 600.0))
-      LibLayoutSpecObjC.objc_msgSend(root_pointer, LibLayoutSpecObjC.sel_registerName("layoutSubtreeIfNeeded"))
+      Proc(Void*, Void*, Void*).new(OBJC_MSG_SEND, Pointer(Void).null)
+        .call(root_pointer, LibLayoutSpecObjC.sel_registerName("layoutSubtreeIfNeeded"))
     end
 
     # A ZStack pinned at *width* x *height*, inside a leading VStack, laid

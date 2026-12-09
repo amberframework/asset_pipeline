@@ -294,7 +294,9 @@ module UI
     end
 
     # Chainable: lets taps and clicks pass through this view and everything in
-    # it to the view beneath, for a decorative overlay. Returns self.
+    # it to the view beneath, for a decorative overlay. On macOS this takes
+    # effect when the view is a direct child of a `UI::ZStack` (see
+    # `UI::HitTesting`). Returns self.
     def pass_hits_through : self
       @hit_testing = UI::HitTesting::PassThrough
       self
