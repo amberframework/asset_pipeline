@@ -200,9 +200,9 @@ module UI
   # `:cmd` and `:alt` are accepted as other names for `:command` and
   # `:option`; any other symbol is ignored.
   #
-  # AppKit: honored on a `UI::Button`, as the key equivalent of a plain
-  # button or SwiftUI's `.keyboardShortcut` on the facade; on any other view
-  # it is logged and left out. Web: `data-keyboard-shortcut` on any view, and
+  # AppKit: honored on a `UI::Button` only, as the key equivalent of a
+  # plain button or SwiftUI's `.keyboardShortcut` on the facade; a stack or
+  # plain view logs it as ignored, and other controls ignore it. Web: `data-keyboard-shortcut` on any view, and
   # `accesskey` for a one-character key.
   struct KeyboardShortcut
     getter key : String
