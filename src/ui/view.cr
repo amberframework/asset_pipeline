@@ -196,6 +196,12 @@ module UI
   #
   # AppKit: an `NSAccessibilityCustomAction` on the native view. Web: the
   # action names in `data-ax-actions`, and the element takes keyboard focus.
+  #
+  # The block runs on the main thread, as AppKit calls it, and should only
+  # change state (post a message, mark a row). Slow work, such as a database
+  # write, belongs in a fiber or worker the block starts, so the screen
+  # never waits on it. A mounted screen that rebuilds the view with a new
+  # block keeps the native action and runs the new block.
   class AccessibilityAction
     getter name : String
     getter callback : Proc(Nil)
@@ -218,6 +224,12 @@ module UI
     # mounted view.
     def ==(other : AccessibilityAction) : Bool
       name == other.name && callback == other.callback
+    end
+
+    # Hashes what `==` compares.
+    def hash(hasher)
+      hasher = name.hash(hasher)
+      callback.hash(hasher)
     end
   end
 
@@ -249,6 +261,12 @@ module UI
     # tree, for decoration a screen reader should pass over. `:none` as a
     # role removes only the view's own role; this removes the subtree.
     property accessibility_hidden : Bool = false
+
+    # Whether this view and everything inside it are out of the
+    # accessibility tree. See `accessibility_hidden`.
+    def accessibility_hidden? : Bool
+      @accessibility_hidden
+    end
 
     # States an assistive technology reports: `:selected`, `:not_enabled`
     # (which also disables a native control), and on the web

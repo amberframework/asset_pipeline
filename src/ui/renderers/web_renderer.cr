@@ -2444,6 +2444,9 @@ module UI
         UI::Effect::WebHost.apply_effects(el, view)
       end
 
+      # The elements HTML gives a `disabled` attribute.
+      WEB_DISABLABLE_TAGS = {"button", "input", "select", "textarea", "fieldset", "optgroup", "option"}
+
       # Hint, role, hidden, traits, identifier, named actions and focus as
       # ARIA and data attributes.
       private def apply_accessibility_attributes(el : Components::Elements::HTMLElement, view : UI::View) : Nil
@@ -2463,7 +2466,8 @@ module UI
             el.set_attribute("aria-selected", "true")
           when :not_enabled
             el.set_attribute("aria-disabled", "true")
-            el.set_attribute("disabled", "disabled")
+            # Only a form control has a `disabled` state of its own.
+            el.set_attribute("disabled", "disabled") if WEB_DISABLABLE_TAGS.includes?(el.tag_name)
           when :updates_frequently
             el.set_attribute("aria-live", "polite")
           when :is_busy

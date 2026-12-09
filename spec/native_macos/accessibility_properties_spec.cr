@@ -159,5 +159,80 @@ require "../../src/ui"
       summary.mounted_view_count.should eq(1)
       mounted.teardown!
     end
+
+    it "keeps every view when rows are rebuilt with fresh action blocks, and runs the newest block" do
+      list_of_archived = [] of String
+      build_screen = ->(generation : String) do
+        screen = UI::VStack.new
+        3.times do |index|
+          row = UI::HStack.new
+          row << UI::Label.new("Message #{index}")
+          row.accessibility_actions = [UI::AccessibilityAction.new("Archive") { list_of_archived << "#{generation} #{index}" }]
+          row.accessibility_traits = index == 0 ? [:selected] : [] of Symbol
+          screen << row
+        end
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("first"))
+      summary = mounted.update(build_screen.call("second"))
+      summary.mounted_view_count.should eq(0)
+      summary.root_replaced?.should be_false
+
+      first_row = mounted.native_view.children[0]
+      binding = first_row.accessibility_action_binding.should_not be_nil
+      UI::CallbackRegistry.call(binding.list_of_tokens[0])
+      list_of_archived.should eq(["second 0"])
+      AccessibilityPropertiesSpec.count(first_row, "accessibilityCustomActions").should eq(1)
+      mounted.teardown!
+    end
+
+    it "sets a changed selected trait in place" do
+      build_screen = ->(selected_index : Int32) do
+        screen = UI::VStack.new
+        2.times do |index|
+          row = UI::HStack.new
+          row << UI::Label.new("Message #{index}")
+          row.accessibility_traits = index == selected_index ? [:selected] : [] of Symbol
+          screen << row
+        end
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call(0))
+      summary = mounted.update(build_screen.call(1))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(2)
+      AccessibilityPropertiesSpec.flag?(mounted.native_view.children[0], "isAccessibilitySelected").should be_false
+      AccessibilityPropertiesSpec.flag?(mounted.native_view.children[1], "isAccessibilitySelected").should be_true
+      mounted.teardown!
+    end
+
+    it "mounts a view again when its action names change" do
+      build_screen = ->(action_name : String) do
+        screen = UI::VStack.new
+        row = UI::HStack.new
+        row << UI::Label.new("Message")
+        row.accessibility_actions = [UI::AccessibilityAction.new(action_name) { }]
+        screen << row
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("Archive"))
+      summary = mounted.update(build_screen.call("Delete"))
+      summary.mounted_view_count.should eq(1)
+      mounted.teardown!
+    end
+
+    it "unregisters the action blocks when the view is torn down" do
+      registered_before = UI::CallbackRegistry.size
+      row = UI::HStack.new
+      row << UI::Label.new("Message")
+      row.accessibility_actions = [
+        UI::AccessibilityAction.new("Archive") { },
+        UI::AccessibilityAction.new("Delete") { },
+      ]
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, row)
+      UI::CallbackRegistry.size.should eq(registered_before + 2)
+      mounted.teardown!
+      UI::CallbackRegistry.size.should eq(registered_before)
+    end
   end
 {% end %}

@@ -257,6 +257,7 @@
 
         view.accept(self)
         nv = result
+        hand_unclaimed_accessibility_action_bindings_to(nv)
         # Wire tab order for editable text fields
         fields = [] of Void*
         collect_text_fields(nv, fields)
@@ -4787,11 +4788,11 @@
           end
         end
 
-        # Named actions, each an NSAccessibilityCustomAction that runs its block.
-        view.accessibility_actions.each do |action|
-          token = UI::CallbackRegistry.register(action.callback)
-          LibObjCBridge.ap_view_add_accessibility_custom_action(ptr, action.name.to_unsafe, token)
-        end
+        # Named actions, each an NSAccessibilityCustomAction that runs its block
+        # through one binding. `push_native` hands the binding to the view's
+        # `NativeView`, whose teardown unregisters the tokens, and a patch points
+        # them at a newer view's blocks.
+        add_accessibility_actions(ptr, view.accessibility_actions)
 
         # An explicit focusable choice, where it differs from the view's default.
         is_focusable = view.focusable
@@ -4805,6 +4806,71 @@
         # accessibility element still hands its children to its parent, so
         # the children are cleared too.
         hide_from_accessibility(ptr) if view.accessibility_hidden
+      end
+
+      # :nodoc:
+      # Sets the selected and not-enabled traits of *view* on *native*, which
+      # showed *previous* (`UI::MountedScreen`). A view that keeps `:not_enabled`
+      # is disabled again, since its own patch may have enabled it. Returns
+      # whether a trait changed.
+      def patch_accessibility_traits(native : NativeView, previous : UI::View, view : UI::View) : Bool
+        return false unless native.handle.valid?
+        ptr = native.handle.ptr!
+        was_selected = previous.accessibility_traits.includes?(:selected)
+        is_selected = view.accessibility_traits.includes?(:selected)
+        if is_selected != was_selected
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), is_selected ? 1 : 0)
+        end
+        was_not_enabled = previous.accessibility_traits.includes?(:not_enabled)
+        is_not_enabled = view.accessibility_traits.includes?(:not_enabled)
+        if is_not_enabled
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
+        elsif was_not_enabled
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, disabled_by_its_own_input?(view) ? 0 : 1)
+        end
+        is_selected != was_selected || is_not_enabled != was_not_enabled
+      end
+
+      # Whether *view* is disabled by its own `disabled` input.
+      private def disabled_by_its_own_input?(view : UI::View) : Bool
+        if view.responds_to?(:disabled)
+          view.disabled == true
+        else
+          false
+        end
+      end
+
+      # Bindings of named accessibility actions whose native view has not been
+      # pushed yet, by the address of that native view.
+      @pending_accessibility_action_bindings = {} of UInt64 => AccessibilityActionBinding
+
+      private def add_accessibility_actions(ptr : Void*, list_of_actions : Array(UI::AccessibilityAction)) : Nil
+        return if list_of_actions.empty?
+        binding = AccessibilityActionBinding.new(list_of_actions)
+        list_of_actions.each_with_index do |action, index|
+          LibObjCBridge.ap_view_add_accessibility_custom_action(ptr, action.name.to_unsafe, binding.list_of_tokens[index])
+        end
+        @pending_accessibility_action_bindings[ptr.address] = binding
+      end
+
+      # Hands *native* the accessibility action binding made for its native view.
+      private def claim_accessibility_action_binding(native : NativeView) : Nil
+        return if @pending_accessibility_action_bindings.empty?
+        return unless native.handle.valid?
+        if binding = @pending_accessibility_action_bindings.delete(native.handle.ptr!.address)
+          native.attach_accessibility_action_binding(binding)
+        end
+      end
+
+      # Hands *root* any binding whose native view was never pushed (a view a
+      # visit wraps in another), so its teardown still unregisters the tokens.
+      private def hand_unclaimed_accessibility_action_bindings_to(root : NativeView) : Nil
+        return if @pending_accessibility_action_bindings.empty?
+        # Such a view has no binding a patch can find, so a patch mounts it again.
+        @pending_accessibility_action_bindings.each_value do |binding|
+          binding.list_of_tokens.each { |token| root.track_callback_id(token) }
+        end
+        @pending_accessibility_action_bindings.clear
       end
 
       # The AppKit role name for a role symbol, or nil where AppKit has none.
@@ -4865,7 +4931,9 @@
       def render_subtree(view : UI::View) : NativeView
         UI::MainThread.assert!("UI::AppKit::Renderer#render_subtree")
         ensure_swiftkit_runtime!
-        render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+        native = render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+        hand_unclaimed_accessibility_action_bindings_to(native)
+        native
       end
 
       # :nodoc:
@@ -4922,6 +4990,9 @@
       # Starts a render with an empty parent stack: a render that raised
       # partway leaves its containers on it.
       private def reset_traversal : Nil
+        # Bindings a render that raised left behind belong to no view.
+        @pending_accessibility_action_bindings.each_value { |binding| UI::CallbackRegistry.unregister(binding.list_of_tokens) }
+        @pending_accessibility_action_bindings.clear
         @stack = [] of NativeView
         @stack_is_nsstack = [] of Bool
         @result = nil
@@ -4963,6 +5034,7 @@
       #      - NSStackView parents use addArrangedSubview: (preserves stack ordering)
       #      - Plain NSView parents use addSubview: (ZStack, ScrollView content)
       private def push_native(native : NativeView) : Nil
+        claim_accessibility_action_binding(native)
         if parent = @stack.last?
           parent.add_child(native)
 

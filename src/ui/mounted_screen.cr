@@ -57,18 +57,23 @@
         alias NativeRenderer = AppKit::Renderer
       {% end %}
 
+      # Inputs a patch sets on any mounted view instead of mounting it again: a
+      # rebuilt action block is pointed at through the view's binding, and the
+      # selected and not-enabled traits are set in place.
+      ACCESSIBILITY_PATCHED_INPUTS = {"accessibility_actions", "accessibility_traits"}
+
       # Inputs a patch sets on a mounted control instead of mounting it again.
-      LABEL_PATCHED_INPUTS       = {"text"}
-      BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome"}
-      ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome"}
-      TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome"}
+      LABEL_PATCHED_INPUTS       = {"text", *ACCESSIBILITY_PATCHED_INPUTS}
+      BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
+      ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
+      TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       # C6c row 62: an expressive slider keeps its native control (and a
       # running action) across a patch.
-      SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome"}
+      SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       # C6c row 11: a floating label field shows a new error message in place.
-      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message"}
-      STACK_CHILDREN             = {"children"}
-      SCROLL_CONTENT             = {"content"}
+      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message", *ACCESSIBILITY_PATCHED_INPUTS}
+      STACK_CHILDREN             = {"children", *ACCESSIBILITY_PATCHED_INPUTS}
+      SCROLL_CONTENT             = {"content", *ACCESSIBILITY_PATCHED_INPUTS}
 
       # What one `update` changed.
       class PatchSummary
@@ -211,6 +216,36 @@
       # it must be mounted again; then nothing of *native* has changed.
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
+        return false unless accessibility_actions_rebind?(native, view)
+        return false unless patch_by_kind(previous, native, view, summary)
+        patch_accessibility(previous, native, view, summary)
+        true
+      end
+
+      # Whether *native*'s named actions can run *view*'s blocks: both have
+      # none, or they carry the same names.
+      private def accessibility_actions_rebind?(native : NativeView, view : View) : Bool
+        binding = native.accessibility_action_binding
+        return view.accessibility_actions.empty? unless binding
+        binding.offers_the_same_names?(view.accessibility_actions)
+      end
+
+      # Points *native*'s named actions at *view*'s blocks and sets a changed
+      # selected or not-enabled trait. Runs after the kind's own patch, so a
+      # button patch that re-applied `disabled` cannot leave a `:not_enabled`
+      # view enabled.
+      private def patch_accessibility(previous : View, native : NativeView, view : View, summary : PatchSummary) : Nil
+        if binding = native.accessibility_action_binding
+          binding.rebind(view.accessibility_actions)
+        end
+        {% if flag?(:macos) %}
+          if @renderer.patch_accessibility_traits(native, previous, view)
+            summary.count_patched_view
+          end
+        {% end %}
+      end
+
+      private def patch_by_kind(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         if view.is_a?(UI::VStack) && previous.is_a?(UI::VStack)
           patch_stack(previous, native, view, summary)
         elsif view.is_a?(UI::HStack) && previous.is_a?(UI::HStack)
@@ -240,7 +275,7 @@
       # Any other view: kept when nothing about it differs, callbacks
       # included; otherwise mounted again.
       private def keep_if_unchanged(previous : View, view : View) : Bool
-        return false unless view.native_inputs_match?(previous)
+        return false unless view.native_inputs_match?(previous, except: ACCESSIBILITY_PATCHED_INPUTS)
         view.adopt_native_state_from(previous)
         true
       end

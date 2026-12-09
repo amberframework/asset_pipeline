@@ -124,6 +124,22 @@ describe UI::Web::Renderer, "accessibility attributes" do
     html.should contain("aria-busy=\"true\"")
     html.should contain("aria-required=\"true\"")
     html.should contain("aria-invalid=\"true\"")
+    html.should_not contain(" disabled=\"disabled\"")
+  end
+
+  it "disables a form control that is not enabled" do
+    button = UI::Button.new("Send")
+    button.accessibility_traits = [:not_enabled]
+    html = UI::Web::Renderer.new.render(button)
+    html.should contain("aria-disabled=\"true\"")
+    html.should contain(" disabled=\"disabled\"")
+  end
+
+  it "answers accessibility_hidden? as accessibility_hidden" do
+    label = UI::Label.new("Divider")
+    label.accessibility_hidden?.should be_false
+    label.accessibility_hidden = true
+    label.accessibility_hidden?.should be_true
   end
 
   it "names the actions and makes their view reachable by keyboard" do
