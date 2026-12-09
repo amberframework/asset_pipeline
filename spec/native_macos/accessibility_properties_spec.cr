@@ -221,6 +221,29 @@ require "../../src/ui"
       mounted.teardown!
     end
 
+    it "keeps the actions of a scroll view and its list when the list mounts its first rows" do
+      build_screen = ->(generation : String) do
+        list = UI::VStack.new
+        list.accessibility_actions = [UI::AccessibilityAction.new("Refresh") { }]
+        3.times do |index|
+          row = UI::HStack.new
+          row << UI::Label.new("Message #{index}")
+          row.accessibility_actions = [UI::AccessibilityAction.new("Archive") { }]
+          list << row
+        end
+        scroll = UI::ScrollView.new(list)
+        scroll.accessibility_actions = [UI::AccessibilityAction.new("Jump to top") { }]
+        scroll.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("first"))
+      scroll_binding = mounted.native_view.accessibility_action_binding.should_not be_nil
+      scroll_binding.list_of_tokens.size.should eq(1)
+      summary = mounted.update(build_screen.call("second"))
+      summary.mounted_view_count.should eq(0)
+      summary.root_replaced?.should be_false
+      mounted.teardown!
+    end
+
     it "unregisters the action blocks when the view is torn down" do
       registered_before = UI::CallbackRegistry.size
       row = UI::HStack.new

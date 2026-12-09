@@ -4823,7 +4823,10 @@
         end
         was_not_enabled = previous.accessibility_traits.includes?(:not_enabled)
         is_not_enabled = view.accessibility_traits.includes?(:not_enabled)
-        if is_not_enabled
+        # A button's own patch may have enabled it again (`disabled`), so a
+        # button that keeps `:not_enabled` is disabled again; any other view
+        # only when the trait arrives.
+        if is_not_enabled && (!was_not_enabled || view.is_a?(UI::Button))
           LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
         elsif was_not_enabled
           LibObjCBridge.ap_set_enabled_if_responds(ptr, disabled_by_its_own_input?(view) ? 0 : 1)
@@ -4931,9 +4934,20 @@
       def render_subtree(view : UI::View) : NativeView
         UI::MainThread.assert!("UI::AppKit::Renderer#render_subtree")
         ensure_swiftkit_runtime!
-        native = render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
-        hand_unclaimed_accessibility_action_bindings_to(native)
-        native
+        # A subtree can be rendered while a parent's visit is under way (a
+        # list mounts its first visible rows before its stack is pushed), so
+        # it keeps its own waiting bindings and leaves the parent's alone.
+        saved_bindings = @pending_accessibility_action_bindings
+        @pending_accessibility_action_bindings = {} of UInt64 => AccessibilityActionBinding
+        begin
+          native = render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+          hand_unclaimed_accessibility_action_bindings_to(native)
+          native
+        ensure
+          # Bindings of a subtree that raised belong to no view.
+          @pending_accessibility_action_bindings.each_value { |binding| UI::CallbackRegistry.unregister(binding.list_of_tokens) }
+          @pending_accessibility_action_bindings = saved_bindings
+        end
       end
 
       # :nodoc:
