@@ -14,6 +14,7 @@ import QuartzCore
 import Metal
 import ImageIO
 import UniformTypeIdentifiers
+import AppKit
 @testable import AssetPipelineSwiftKit
 
 final class SurfaceStylePixelTests: XCTestCase {
@@ -124,6 +125,65 @@ final class SurfaceStylePixelTests: XCTestCase {
         let below = pixel(shadowed, x: x, row: Int(card.maxY) + 4), belowExpected = pixel(unshadowed, x: x, row: Int(card.maxY) + 4)
         let darkening = max(aboveExpected[1] - above[1], belowExpected[1] - below[1])
         XCTAssertGreaterThan(darkening, 20, "the shadow shows outside the card")
+    }
+
+    func testAnInnerShadowShadesTheEdgeItIsOffsetFromAndLeavesTheMiddle() throws {
+        let root = CALayer()
+        root.frame = CGRect(origin: .zero, size: canvas)
+        root.isGeometryFlipped = true
+        root.backgroundColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        let host = CALayer()
+        host.frame = card
+        host.cornerRadius = 12
+        root.addSublayer(host)
+        let style = APSKSurfaceStyle.style(on: host, creating: true)!
+        style.setFill(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        // A positive y offset shades the top edge, as a CSS inset shadow does.
+        style.addInnerShadow(.init(color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.8),
+                                   offset: CGSize(width: 0, height: 4), radius: 2))
+        let frame = try render(root)
+        let x = Int(card.midX)
+        // Find which way up the frame is: the top edge is the shaded one.
+        let nearMinY = pixel(frame, x: x, row: Int(card.minY) + 1)
+        let nearMaxY = pixel(frame, x: x, row: Int(card.maxY) - 2)
+        let middle = pixel(frame, x: x, row: Int(card.midY))
+        XCTAssertEqual(middle, [255, 255, 255], "the middle of the card is untouched")
+        let darkest = min(nearMinY[1], nearMaxY[1])
+        let lightest = max(nearMinY[1], nearMaxY[1])
+        XCTAssertLessThan(darkest, 200, "one edge is shaded")
+        XCTAssertGreaterThan(lightest, 240, "the other edge is not")
+        // Outside the card nothing is drawn.
+        XCTAssertEqual(pixel(frame, x: x, row: Int(card.minY) - 6), [255, 255, 255])
+        XCTAssertEqual(pixel(frame, x: x, row: Int(card.maxY) + 6), [255, 255, 255])
+    }
+
+    /// A label's text stays on top of its surface: the label mounts in a
+    /// backing view that holds the surface layers, so the text field's own
+    /// layer (where it draws its text) is above them.
+    func testALabelOnABackingViewDrawsItsTextOverTheFill() throws {
+        let field = NSTextField(labelWithString: "MMMMMMMM")
+        field.font = NSFont.systemFont(ofSize: 28, weight: .black)
+        field.textColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+        field.wantsLayer = true
+        let backing = Unmanaged<NSView>.fromOpaque(
+            apskSurfaceHostForView(Unmanaged.passRetained(field).toOpaque())).takeRetainedValue()
+        XCTAssertTrue(backing is APSKSurfaceBackingView)
+        backing.frame = CGRect(origin: .zero, size: canvas)
+        backing.layoutSubtreeIfNeeded()
+        let layer = try XCTUnwrap(backing.layer)
+        let style = APSKSurfaceStyle.style(on: layer, creating: true)!
+        style.setFill(CGColor(srgbRed: 1, green: 0.9, blue: 0.5, alpha: 1))
+        field.layer?.setNeedsDisplay()
+        field.layer?.displayIfNeeded()
+        guard field.layer?.contents != nil else { throw XCTSkip("the text field drew nothing without a window") }
+        let frame = try render(layer)
+        var inked = 0
+        for row in stride(from: 0, to: Int(canvas.height), by: 2) {
+            for x in stride(from: 0, to: Int(canvas.width), by: 2) where pixel(frame, x: x, row: row)[1] < 80 {
+                inked += 1
+            }
+        }
+        XCTAssertGreaterThan(inked, 20, "the label's text shows over the fill")
     }
 
     func testAnOpaqueCardTakesNoMaskAndHidesTheShadowUnderIt() throws {

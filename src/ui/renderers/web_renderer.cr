@@ -2523,7 +2523,6 @@ module UI
         end
       end
 
-      # Convert a 0.0-1.0 color component to a 0-255 integer.
       # Surface fill and shadows as CSS: `background-color`, a
       # `linear-gradient()` image, and one `box-shadow` list (inner shadows
       # as `inset`, then drop shadows), which replaces the single-shadow rule.
@@ -2566,6 +2565,7 @@ module UI
         value == value.to_i ? value.to_i.to_s : value.round(3).to_s
       end
 
+      # Convert a 0.0-1.0 color component to a 0-255 integer.
       private def to_rgb_int(value : Float64) : Int32
         (value * 255).round.to_i.clamp(0, 255)
       end

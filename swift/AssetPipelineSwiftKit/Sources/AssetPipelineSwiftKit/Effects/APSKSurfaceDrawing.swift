@@ -5,8 +5,10 @@
 //
 //   - a gradient layer along a line on screen;
 //   - a shadow outside a rounded shape, as a shadow path on a layer;
-//   - a shadow inside a rounded shape, rendered once into an image and shown
-//     as a layer's contents.
+//   - a shadow inside a rounded shape: for a surface style, the layer shadow
+//     of a ring around the shape (`innerShadowCaster`), which Core Animation
+//     renders with no bitmap of ours; for the lit button's small fixed
+//     sizes, an image rendered once (`innerShadowImage`).
 //
 // Each piece is sized from its host's frame and drawn once for that size. A
 // change of state then assigns colors, opacity or contents; nothing here is
@@ -44,7 +46,25 @@ public enum APSKSurfaceDrawing {
         return (CGPoint(x: 0.5 - across, y: 0.5 - up), CGPoint(x: 0.5 + across, y: 0.5 + up))
     }
 
-    /// What one rendered inner shadow depends on.
+/// The shadow path whose shadow is an inner shadow: the rectangle `reach`
+/// points past the surface, traced against the rounded surface inside it,
+/// so the non-zero rule a layer's `shadowPath` is filled with leaves the
+/// surface itself out. Clipped to the surface, the ring's shadow is the
+/// inner shadow; Core Animation draws it from the path alone, at any size,
+/// with no image.
+public static func innerShadowCaster(in local: CGRect, radius: CGFloat, reach: CGFloat) -> CGPath {
+    let outer = local.insetBy(dx: -reach, dy: -reach)
+    let ring = CGMutablePath()
+    ring.move(to: CGPoint(x: outer.minX, y: outer.minY))
+    ring.addLine(to: CGPoint(x: outer.minX, y: outer.maxY))
+    ring.addLine(to: CGPoint(x: outer.maxX, y: outer.maxY))
+    ring.addLine(to: CGPoint(x: outer.maxX, y: outer.minY))
+    ring.closeSubpath()
+    ring.addPath(shapePath(in: local, radius: radius))
+    return ring
+}
+
+/// What one rendered inner shadow depends on.
     public struct InnerShadowKey: Hashable {
         public let width: CGFloat
         public let height: CGFloat
@@ -56,7 +76,7 @@ public enum APSKSurfaceDrawing {
         public let colorComponents: [CGFloat]
     }
 
-    /// Rendered inner shadows. Main thread only.
+    /// Rendered inner shadows (the lit button's). Main thread only.
     public static var innerShadowCache: [InnerShadowKey: CGImage] = [:]
 
     /// The inner shadow alone (not the ring that casts it) for a surface of

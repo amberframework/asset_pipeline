@@ -67,24 +67,51 @@ final class SurfaceStyleTests: XCTestCase {
         XCTAssertEqual(drop.shadowOffset, CGSize(width: 1, height: -2))
         let inner = style.listOfInnerShadows[0].layer
         XCTAssertEqual(inner.frame, local)
-        XCTAssertNotNil(inner.contents)
+        // A layer shadow of the ring around the shape: no image of ours.
+        XCTAssertNil(inner.contents)
+        XCTAssertNotNil(inner.shadowPath)
+        XCTAssertEqual(inner.shadowPath?.contains(CGPoint(x: 100, y: 40)), false)
+        XCTAssertEqual(inner.shadowPath?.contains(CGPoint(x: -4, y: 40)), true)
+        XCTAssertEqual(inner.shadowOffset, CGSize(width: 0, height: -1))
         XCTAssertTrue(style.innerClip.masksToBounds)
     }
 
-    func testAResizeLaysThePiecesOutAgainAndAnUnchangedFrameKeepsTheImage() {
+    func testAResizeGivesThePiecesNewPathsAndRendersNoImage() {
+        APSKSurfaceDrawing.innerShadowCache = [:]
         let layer = host()
         let style = APSKSurfaceStyle.style(on: layer, creating: true)!
+        style.setFill(CGColor(gray: 1, alpha: 0.5))
         style.addDropShadow(.init(color: black, offset: .zero, radius: 3))
         style.addInnerShadow(.init(color: white, offset: CGSize(width: 0, height: 1), radius: 1))
         let inner = style.listOfInnerShadows[0].layer
-        let firstImage = inner.contents as AnyObject
-        // The same size again: the rendered shadow is reused.
-        layer.bounds = CGRect(x: 0, y: 0, width: 200, height: 80)
-        XCTAssertTrue((inner.contents as AnyObject) === firstImage)
-        layer.bounds = CGRect(x: 0, y: 0, width: 300, height: 100)
-        XCTAssertEqual(style.listOfDropShadows[0].layer.shadowPath?.boundingBox, CGRect(x: 0, y: 0, width: 300, height: 100))
-        XCTAssertEqual(inner.frame.size, CGSize(width: 300, height: 100))
-        XCTAssertFalse((inner.contents as AnyObject) === firstImage)
+        let mask = style.listOfDropShadows[0].layer.mask
+        XCTAssertNotNil(mask)
+        // Every step of a live resize: new paths, the same layers and mask,
+        // and no bitmap drawn on the main thread.
+        for step in 0..<50 {
+            layer.bounds = CGRect(x: 0, y: 0, width: 200 + CGFloat(step) * 7, height: 80 + CGFloat(step) * 3)
+        }
+        XCTAssertEqual(APSKSurfaceDrawing.innerShadowCache.count, 0)
+        XCTAssertNil(inner.contents)
+        XCTAssertTrue(style.listOfDropShadows[0].layer.mask === mask)
+        let last = CGRect(x: 0, y: 0, width: 200 + 49 * 7, height: 80 + 49 * 3)
+        XCTAssertEqual(style.listOfDropShadows[0].layer.shadowPath?.boundingBox, last)
+        XCTAssertEqual(inner.frame.size, last.size)
+        XCTAssertEqual(inner.shadowPath?.contains(CGPoint(x: last.midX, y: last.midY)), false)
+    }
+
+    func testClearTakesEveryPieceOffAndKeepsTheContainer() {
+        let layer = host()
+        let style = APSKSurfaceStyle.style(on: layer, creating: true)!
+        style.setFill(black)
+        style.setGradient(colors: [white, black], locations: [0, 1], angleDegrees: 180)
+        style.addDropShadow(.init(color: black, offset: .zero, radius: 3))
+        style.addInnerShadow(.init(color: white, offset: CGSize(width: 0, height: 1), radius: 1))
+        style.clear()
+        XCTAssertEqual(style.drawnLayerCount, 0)
+        XCTAssertTrue(layer.sublayers?.first === style.surface)
+        style.setFill(white)
+        XCTAssertEqual(style.drawnLayerCount, 1)
     }
 
     func testADropShadowIsCutOutUnderATranslucentFillOnly() {

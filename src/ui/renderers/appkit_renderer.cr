@@ -295,7 +295,7 @@
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
               end
 
-        apply_surface_style(ptr, view)
+        ptr = mount_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -378,7 +378,7 @@
         )
 
         # 4. Wrap and track.
-        apply_surface_style(ptr, view)
+        ptr = mount_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -788,7 +788,7 @@
         UI::Native::Populator.populate_image(target_str, view, sender)
 
         ptr = LibSwiftKitBridge.apsk_make_image(view.source.to_unsafe, overrides_ptr)
-        apply_surface_style(ptr, view)
+        ptr = mount_surface_host(ptr, view)
         emit(ptr, "NSHostingView[Image]")
       end
 
@@ -992,7 +992,7 @@
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
-        apply_surface_style(ptr, view)
+        ptr = mount_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -1358,7 +1358,7 @@
         ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
           view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
-        apply_surface_style(ptr, view)
+        ptr = mount_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -4750,13 +4750,47 @@
         end
       end
 
+      # The view a label, button, icon button, toggle or image mounts as when
+      # it has a surface style: the control itself when it holds other views
+      # and draws nothing of its own (the AppKit button and toggle views),
+      # else a backing view that holds the control, so the surface layers sit
+      # under the control's own drawing (`SurfaceStyle.swift`). Takes the +1
+      # view the facade returned and returns a +1 view. A view with no
+      # surface value is returned as it is.
+      private def mount_surface_host(ptr : Void*, view : UI::View) : Void*
+        return ptr unless view.has_surface_style?
+        host = UI::Effects::LibSwiftKitSurface.apsk_surface_host_for_view(ptr)
+        apply_surface_style(host, view)
+        host
+      end
+
+      # Whether a patch can set new surface values on *native* in place: its
+      # view draws nothing of its own (a stack, a plain view, a backing
+      # view). Otherwise the view is mounted again, and gets a backing view.
+      def surface_restylable?(native : NativeView) : Bool
+        handle = native.handle
+        return false unless handle.valid?
+        UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(handle.ptr!) == 1
+      end
+
+      # A patch's new surface values on a mounted view: the pieces of the old
+      # style come off and the new ones go on the same container layer. The
+      # view, its children and its size are untouched.
+      def restyle_surface(native : NativeView, view : UI::View) : Nil
+        ptr = native.handle.ptr!
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        UI::Effects::LibSwiftKitSurface.apsk_surface_clear(layer) unless layer.null?
+        apply_surface_style(ptr, view)
+      end
+
       # Draws a view's surface style: fill color, gradient, inner shadows and
       # drop shadows, as layers under the view's content that are sized from
-      # the view's frame (`SurfaceStyle.swift`). Set once when the view is
-      # mounted; a view with no surface value adds no layer. Stacks and plain
-      # views get here through `apply_common_properties`; a label, button,
-      # icon button, toggle or image, which is built by its own facade, calls
-      # it on the view the facade returns.
+      # the view's frame (`SurfaceStyle.swift`). Set when the view is mounted,
+      # and again by `restyle_surface` when a patch changes a surface value; a
+      # view with no surface value adds no layer. Stacks and plain views get
+      # here through `apply_common_properties`; a label, button, icon button,
+      # toggle or image, which is built by its own facade, gets here through
+      # `mount_surface_host`.
       private def apply_surface_style(ptr : Void*, view : UI::View) : Nil
         return unless view.has_surface_style?
         LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)

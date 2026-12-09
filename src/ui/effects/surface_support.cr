@@ -25,6 +25,18 @@ module UI
         # How many layers the surface style on *layer* draws with (fill,
         # gradient, one per shadow); 0 when it has none. Specs use it.
         fun apsk_surface_drawn_layer_count(layer : Void*) : Int32
+        # Takes every piece of the surface style on *layer* off, for a patch
+        # that sets new surface values.
+        fun apsk_surface_clear(layer : Void*)
+        {% if flag?(:macos) %}
+          # The view to draw a surface on for a control (+1, consumed): the
+          # control itself when it draws nothing of its own, else a backing
+          # view that holds it. Returns +1.
+          fun apsk_surface_host_for_view(view : Void*) : Void*
+          # 1 when a surface can be drawn on the view itself, so a patch can
+          # set new surface values on it in place.
+          fun apsk_surface_can_host(view : Void*) : Int32
+        {% end %}
       end
     {% end %}
 

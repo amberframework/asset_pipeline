@@ -191,8 +191,11 @@ module UI
   class SurfaceCraftError < Exception
   end
 
-  # A color named by its job in the theme. It follows light and dark
-  # appearance and an app's own palette (`UI::DesignTokens`).
+  # A color named by its job in the theme (`UI::DesignTokens`), in an app's
+  # own palette. On the web it follows light and dark appearance through the
+  # token's CSS variable. On AppKit it is resolved for the appearance in
+  # effect when the view is mounted; a screen built again after an
+  # appearance change picks up the new color.
   enum ColorRole
     BrandPrimary
     BrandAccent
@@ -315,9 +318,18 @@ module UI
     def surface_style=(style : SurfaceStyle) : SurfaceStyle
       @background_fill_color = style.background_fill_color
       @linear_gradient = style.linear_gradient
-      @list_of_inner_shadows = style.list_of_inner_shadows
-      @list_of_drop_shadows = style.list_of_drop_shadows
+      # Copies: one style set on several views shares no list with them.
+      @list_of_inner_shadows = style.list_of_inner_shadows.dup
+      @list_of_drop_shadows = style.list_of_drop_shadows.dup
       style
+    end
+
+    # Whether *other* sets the same surface fill, gradient and shadows.
+    def surface_style_matches?(other : View) : Bool
+      @background_fill_color == other.background_fill_color &&
+        @linear_gradient == other.linear_gradient &&
+        @list_of_inner_shadows == other.list_of_inner_shadows &&
+        @list_of_drop_shadows == other.list_of_drop_shadows
     end
 
     # Whether the view sets any surface fill or shadow.

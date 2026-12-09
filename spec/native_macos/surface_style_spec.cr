@@ -14,6 +14,32 @@ require "../../src/ui"
       return 0 if layer.null?
       UI::Effects::LibSwiftKitSurface.apsk_surface_drawn_layer_count(layer)
     end
+
+    def self.drawn_layer_count(native : UI::NativeView) : Int32
+      layer = Bridge.objc_send(native.handle.ptr!, Bridge.sel_registerName("layer"))
+      return 0 if layer.null?
+      UI::Effects::LibSwiftKitSurface.apsk_surface_drawn_layer_count(layer)
+    end
+
+    def self.panel(fill : UI::SurfaceColor, with_gradient : Bool = false) : UI::VStack
+      panel = UI::VStack.new
+      panel.corner_radius = 8.0
+      panel.background_fill_color = fill
+      if with_gradient
+        panel.linear_gradient = UI::LinearGradient.new([
+          UI::GradientStop.new(UI::Color.new(r: 1.0, g: 1.0, b: 1.0, a: 0.2), 0.0),
+          UI::GradientStop.new(UI::Color.new(r: 1.0, g: 1.0, b: 1.0, a: 0.0), 1.0),
+        ], gradient_angle: 180.0)
+      end
+      panel << UI::Label.new("Inbox")
+      panel
+    end
+
+    def self.filled_label(fill : UI::SurfaceColor?) : UI::Label
+      label = UI::Label.new("Saved")
+      label.background_fill_color = fill
+      label
+    end
   end
 
   describe UI::AppKit::Renderer, "surface style" do
@@ -49,6 +75,59 @@ require "../../src/ui"
       button = UI::Button.new("Save") { }
       button.background_fill_color = UI::ColorRole::BrandPrimary
       SurfaceStyleSpec.drawn_layer_count(button).should eq(1)
+    end
+
+    it "draws a label's surface on a backing view that holds the label, under the label's text" do
+      plain = UI::AppKit::Renderer.new.render(UI::Label.new("Saved"))
+      LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(plain.handle.ptr!).should eq(1)
+
+      filled = UI::AppKit::Renderer.new.render(SurfaceStyleSpec.filled_label(UI::ColorRole::SurfacePanel))
+      # The handle is the backing view, not the text field that draws the text.
+      LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(filled.handle.ptr!).should eq(0)
+      UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(filled.handle.ptr!).should eq(1)
+      SurfaceStyleSpec.drawn_layer_count(filled).should eq(1)
+    end
+  end
+
+  describe UI::MountedScreen, "surface style" do
+    it "sets a stack's new fill on the mounted stack, mounting nothing" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, SurfaceStyleSpec.panel(UI::ColorRole::SurfacePanel))
+      before = mounted.native_view
+      summary = mounted.update(SurfaceStyleSpec.panel(UI::ColorRole::SurfaceElevated))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(1)
+      mounted.native_view.should be(before)
+      SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(1)
+    end
+
+    it "adds and takes off a gradient on the mounted stack" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, SurfaceStyleSpec.panel(UI::ColorRole::SurfacePanel))
+      mounted.update(SurfaceStyleSpec.panel(UI::ColorRole::SurfacePanel, with_gradient: true)).mounted_view_count.should eq(0)
+      SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(2)
+      mounted.update(SurfaceStyleSpec.panel(UI::ColorRole::SurfacePanel)).mounted_view_count.should eq(0)
+      SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(1)
+    end
+
+    it "keeps a stack whose surface did not change" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, SurfaceStyleSpec.panel(UI::ColorRole::SurfacePanel))
+      summary = mounted.update(SurfaceStyleSpec.panel(UI::ColorRole::SurfacePanel))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(0)
+    end
+
+    it "sets a filled label's new fill on its backing view" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, SurfaceStyleSpec.filled_label(UI::ColorRole::SurfacePanel))
+      before = mounted.native_view
+      summary = mounted.update(SurfaceStyleSpec.filled_label(UI::ColorRole::Warning))
+      summary.mounted_view_count.should eq(0)
+      mounted.native_view.should be(before)
+    end
+
+    it "mounts a label again when it gains its first fill, so it gets a backing view" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, SurfaceStyleSpec.filled_label(nil))
+      summary = mounted.update(SurfaceStyleSpec.filled_label(UI::ColorRole::SurfacePanel))
+      summary.mounted_view_count.should eq(1)
+      SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(1)
     end
   end
 {% end %}

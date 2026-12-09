@@ -4,7 +4,15 @@
 // `#list_of_inner_shadows` and `#list_of_drop_shadows` draw here, with the
 // pieces in `APSKSurfaceDrawing`. One container layer sits under the view's
 // content and holds, back to front: the drop shadows (a shadow path each),
-// the fill, the gradient, and the inner shadows (a rendered image each).
+// the fill, the gradient, and the inner shadows (the shadow of a ring around
+// the shape each, clipped to the shape). No piece is a bitmap of ours, so a
+// resize costs new paths only, and Core Animation renders the shadows.
+//
+// The container is a sublayer of the host, and a layer draws its own
+// contents under its sublayers. So the host must be a view that holds other
+// views and draws nothing itself: a stack, a plain view, or the backing view
+// `apsk_surface_host_for_view` puts behind a control that draws its own
+// content (a label, a SwiftUI hosted leaf).
 //
 // A drop shadow falls outside the shape only, as a CSS box-shadow does: when
 // the fill does not fully cover it (no fill, or a fill or gradient stop with
@@ -20,6 +28,10 @@ import CoreGraphics
 import Foundation
 import ObjectiveC
 import QuartzCore
+#if os(macOS)
+import AppKit
+import SwiftUI
+#endif
 
 public final class APSKSurfaceStyle: NSObject {
     /// One shadow: its color, its offset on screen in points (+y down) and
@@ -34,7 +46,7 @@ public final class APSKSurfaceStyle: NSObject {
     public let fill = CALayer()
     public private(set) var gradient: CAGradientLayer?
     public private(set) var gradientAngleDegrees: Double = 0
-    public private(set) var listOfDropShadows: [(layer: CALayer, shadow: Shadow)] = []
+    public private(set) var listOfDropShadows: [(layer: CALayer, shadow: Shadow, mask: CAShapeLayer)] = []
     public private(set) var listOfInnerShadows: [(layer: CALayer, shadow: Shadow)] = []
     /// Clips the inner shadows to the host's shape.
     public let innerClip = CALayer()
@@ -82,7 +94,20 @@ public final class APSKSurfaceStyle: NSObject {
         layer.actions?["backgroundColor"] = NSNull()
     }
 
-    public func setFill(_ color: CGColor) {
+/// Takes every piece off, for a patch that sets new surface values on
+/// the mounted view. The container stays, so the view keeps its place.
+public func clear() {
+    fill.isHidden = true
+    fill.backgroundColor = nil
+    gradient?.removeFromSuperlayer()
+    gradient = nil
+    listOfDropShadows.forEach { $0.layer.removeFromSuperlayer() }
+    listOfDropShadows = []
+    listOfInnerShadows.forEach { $0.layer.removeFromSuperlayer() }
+    listOfInnerShadows = []
+}
+
+public func setFill(_ color: CGColor) {
         fill.backgroundColor = color
         fill.isHidden = false
         layout()
@@ -106,8 +131,11 @@ public final class APSKSurfaceStyle: NSObject {
         layer.shadowColor = shadow.color
         layer.shadowOpacity = 1
         layer.shadowRadius = shadow.radius
+        let mask = CAShapeLayer()
+        Self.quiet(mask)
+        mask.fillRule = .evenOdd
         surface.insertSublayer(layer, at: 0)
-        listOfDropShadows.append((layer, shadow))
+        listOfDropShadows.append((layer, shadow, mask))
         layout()
     }
 
@@ -115,6 +143,9 @@ public final class APSKSurfaceStyle: NSObject {
     public func addInnerShadow(_ shadow: Shadow) {
         let layer = CALayer()
         Self.quiet(layer)
+        layer.shadowColor = shadow.color
+        layer.shadowOpacity = 1
+        layer.shadowRadius = shadow.radius
         innerClip.insertSublayer(layer, at: 0)
         listOfInnerShadows.append((layer, shadow))
         layout()
@@ -130,18 +161,15 @@ public final class APSKSurfaceStyle: NSObject {
         return false
     }
 
-    /// The mask that keeps a drop shadow outside the shape: a rectangle that
-    /// reaches past the shadow, with the shape cut out (even-odd).
-    static func cutoutMask(local: CGRect, radius: CGFloat, shadow: Shadow) -> CAShapeLayer {
-        let mask = CAShapeLayer()
+    /// The path of the mask that keeps a drop shadow outside the shape: a
+    /// rectangle that reaches past the shadow, with the shape cut out
+    /// (even-odd).
+    static func cutoutPath(local: CGRect, radius: CGFloat, shadow: Shadow) -> CGPath {
         let outset = 3 * shadow.radius + abs(shadow.offset.width) + abs(shadow.offset.height) + 2
         let path = CGMutablePath()
         path.addRect(local.insetBy(dx: -outset, dy: -outset))
         path.addPath(APSKSurfaceDrawing.shapePath(in: local, radius: radius))
-        mask.frame = local
-        mask.path = path
-        mask.fillRule = .evenOdd
-        return mask
+        return path
     }
 
     /// How many layers the style draws with: the fill when set, the
@@ -156,7 +184,6 @@ public final class APSKSurfaceStyle: NSObject {
         let local = CGRect(origin: .zero, size: bounds.size)
         let radius = max(0, min(host.cornerRadius, min(local.width, local.height) / 2))
         let yDown = APSKEffectGeometry.isYDown(in: host)
-        let scale = max(host.contentsScale, 1)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         surface.frame = bounds
@@ -175,18 +202,24 @@ public final class APSKSurfaceStyle: NSObject {
             gradient.endPoint = line.end
         }
         let cutsOut = !coversShapeOpaquely
-        for (layer, shadow) in listOfDropShadows {
+        for (layer, shadow, mask) in listOfDropShadows {
             layer.frame = local
             layer.shadowPath = APSKSurfaceDrawing.shapePath(in: local, radius: radius)
             layer.shadowOffset = CGSize(width: shadow.offset.width, height: yDown ? shadow.offset.height : -shadow.offset.height)
-            layer.mask = cutsOut ? Self.cutoutMask(local: local, radius: radius, shadow: shadow) : nil
+            if cutsOut {
+                // One mask per shadow, kept: a relayout gives it a new path.
+                mask.frame = local
+                mask.path = Self.cutoutPath(local: local, radius: radius, shadow: shadow)
+                if layer.mask !== mask { layer.mask = mask }
+            } else {
+                layer.mask = nil
+            }
         }
         for (layer, shadow) in listOfInnerShadows {
             layer.frame = local
-            layer.contentsScale = scale
-            layer.contents = APSKSurfaceDrawing.innerShadowImage(size: local.size, radius: radius, scale: scale,
-                                                                offset: shadow.offset, shadowRadius: shadow.radius,
-                                                                color: shadow.color)
+            let reach = max(20, 3 * shadow.radius + abs(shadow.offset.width) + abs(shadow.offset.height) + 2)
+            layer.shadowPath = APSKSurfaceDrawing.innerShadowCaster(in: local, radius: radius, reach: reach)
+            layer.shadowOffset = CGSize(width: shadow.offset.width, height: yDown ? shadow.offset.height : -shadow.offset.height)
         }
         CATransaction.commit()
     }
@@ -201,6 +234,7 @@ private func apskSurfaceColor(_ pointer: UnsafeMutableRawPointer) -> CGColor {
 /// Fills the layer's surface with a color (a CGColor). Main thread only.
 @_cdecl("apsk_surface_set_fill")
 public func apskSurfaceSetFill(_ layerPointer: UnsafeMutableRawPointer, _ color: UnsafeMutableRawPointer) {
+    dispatchPrecondition(condition: .onQueue(.main))
     APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: true)?.setFill(apskSurfaceColor(color))
 }
 
@@ -211,6 +245,7 @@ public func apskSurfaceSetGradient(_ layerPointer: UnsafeMutableRawPointer,
                                    _ listOfColors: UnsafePointer<UnsafeMutableRawPointer?>,
                                    _ listOfPositions: UnsafePointer<Double>,
                                    _ count: Int32, _ angleDegrees: Double) {
+    dispatchPrecondition(condition: .onQueue(.main))
     guard count >= 2 else { return }
     var colors: [CGColor] = []
     var locations: [Double] = []
@@ -229,6 +264,7 @@ public func apskSurfaceSetGradient(_ layerPointer: UnsafeMutableRawPointer,
 @_cdecl("apsk_surface_add_drop_shadow")
 public func apskSurfaceAddDropShadow(_ layerPointer: UnsafeMutableRawPointer, _ color: UnsafeMutableRawPointer,
                                      _ offsetX: Double, _ offsetY: Double, _ blurRadius: Double) {
+    dispatchPrecondition(condition: .onQueue(.main))
     let shadow = APSKSurfaceStyle.Shadow(color: apskSurfaceColor(color), offset: CGSize(width: offsetX, height: offsetY),
                                          radius: CGFloat(max(0, blurRadius) / 2))
     APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: true)?.addDropShadow(shadow)
@@ -239,6 +275,7 @@ public func apskSurfaceAddDropShadow(_ layerPointer: UnsafeMutableRawPointer, _ 
 @_cdecl("apsk_surface_add_inner_shadow")
 public func apskSurfaceAddInnerShadow(_ layerPointer: UnsafeMutableRawPointer, _ color: UnsafeMutableRawPointer,
                                       _ offsetX: Double, _ offsetY: Double, _ blurRadius: Double) {
+    dispatchPrecondition(condition: .onQueue(.main))
     let shadow = APSKSurfaceStyle.Shadow(color: apskSurfaceColor(color), offset: CGSize(width: offsetX, height: offsetY),
                                          radius: CGFloat(max(0, blurRadius) / 2))
     APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: true)?.addInnerShadow(shadow)
@@ -250,3 +287,77 @@ public func apskSurfaceAddInnerShadow(_ layerPointer: UnsafeMutableRawPointer, _
 public func apskSurfaceDrawnLayerCount(_ layerPointer: UnsafeMutableRawPointer) -> Int32 {
     Int32(APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: false)?.drawnLayerCount ?? 0)
 }
+
+/// Takes every piece of the surface style on the layer off, for a patch
+/// that sets new surface values. Main thread only.
+@_cdecl("apsk_surface_clear")
+public func apskSurfaceClear(_ layerPointer: UnsafeMutableRawPointer) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: false)?.clear()
+}
+
+#if os(macOS)
+/// The view a surface style is drawn behind a control on: a plain view that
+/// holds the control, pinned to its four edges, and draws nothing itself.
+/// The surface layers go under the control's own layer, so the control's
+/// text and look draw on top of the fill and shadows.
+public final class APSKSurfaceBackingView: NSView {
+    public let content: NSView
+
+    init(content: NSView) {
+        self.content = content
+        super.init(frame: content.frame)
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+}
+
+extension APSKSurfaceStyle {
+    /// Whether a surface style can be drawn on the view itself: it holds
+    /// other views and draws nothing of its own, so its content is all in
+    /// sublayers above the surface. A control, an image view, a drawn label
+    /// or a SwiftUI hosting view draws into its own layer (or manages its
+    /// own sublayers) and takes a backing view instead.
+    static func drawsNothingItself(_ view: NSView) -> Bool {
+        if view is APSKSurfaceBackingView { return true }
+        let drawsItself = view is NSControl || view is NSImageView || view is NSTextView
+            || view is APSKDrawnLabel || view is NSHostingView<AnyView>
+        return !drawsItself
+    }
+}
+
+/// The view to draw a surface style on for the control at *viewPointer*
+/// (+1, consumed): the control itself when it draws nothing of its own,
+/// else a backing view that holds it. Returns +1. Main thread only.
+@_cdecl("apsk_surface_host_for_view")
+public func apskSurfaceHostForView(_ viewPointer: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer {
+    dispatchPrecondition(condition: .onQueue(.main))
+    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeRetainedValue()
+    if APSKSurfaceStyle.drawsNothingItself(view) {
+        return Unmanaged.passRetained(view).toOpaque()
+    }
+    return Unmanaged.passRetained(APSKSurfaceBackingView(content: view)).toOpaque()
+}
+
+/// 1 when a surface style can be drawn on the view itself (a stack, a
+/// plain view, a backing view), so a patch can set new surface values on
+/// it in place. Main thread only.
+@_cdecl("apsk_surface_can_host")
+public func apskSurfaceCanHost(_ viewPointer: UnsafeMutableRawPointer) -> Int32 {
+    dispatchPrecondition(condition: .onQueue(.main))
+    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
+    return APSKSurfaceStyle.drawsNothingItself(view) ? 1 : 0
+}
+#endif
