@@ -39,6 +39,8 @@
       fun ap_view_holds_first_responder(view : Void*) : Int32
       fun ap_idle_work_new(tag : UInt64) : Void*
       fun ap_idle_work_request(token : Void*) : Void
+      fun ap_idle_work_request_after(token : Void*, delay_ms : Float64) : Int32
+      fun ap_idle_work_ms_into_pass : Float64
       fun ap_idle_work_stop(token : Void*) : Void
     end
 
@@ -105,9 +107,22 @@
       KEPT_SCREENS = 0.25
 
       # Main-thread time one idle turn may spend mounting and taking out
-      # rows before it leaves the rest for the next idle turn (it always
-      # does one row).
+      # rows before it leaves the rest for the next idle turn (a turn
+      # the run loop asks for in a busy pass does none, see `BUSY_PASS_MS`).
       IDLE_BUDGET_MS = 4.0
+
+      # Main-thread time the run-loop pass of an idle turn may have used
+      # for the turn to still mount or take out a row. A pass that has run
+      # longer (a scrolled frame that drew much) keeps what is left of its
+      # frame: the work waits for a pass with room.
+      BUSY_PASS_MS = 8.0
+
+      # How long after an idle turn left its work for a later pass the
+      # work is asked for again (the list may not scroll again to ask). A
+      # scrolling list asks on each frame; this is longer than a short
+      # animated scroll, so the retry falls after it, not between two of
+      # its frames.
+      RETRY_AFTER_MS = 150.0
 
       # The most rows taken out whose views are kept to show rows mounted
       # later (a mounted row reuses one, patched, instead of new native
@@ -156,6 +171,13 @@
       # visible rect. The idle work mounts and takes out rows to match.
       @wanted_rows : Range(Int32, Int32) = 0..-1
       @kept_rows : Range(Int32, Int32) = 0..-1
+      # Milliseconds of main-thread time the run-loop pass has used so far
+      # (specs put their own clock here).
+      property ms_into_pass : Proc(Float64) = ->{ LibVisibleRows.ap_idle_work_ms_into_pass }
+      # :nodoc:
+      # How many delayed requests this list scheduled; a request made while
+      # one waits is not counted (specs read it).
+      getter delayed_request_count = 0
       # The first and last row that met the visible rect at that look, which
       # the idle work mounts outward from.
       @first_in_view = 0
@@ -201,7 +223,7 @@
         @observers = LibVisibleRows.ap_scroll_view_observe_visible_rect(@scroll_ptr, token)
         idle_token = CallbackRegistry.register do
           if mounter = weak_self.value
-            mounter.do_idle_work
+            mounter.do_idle_work_in_a_pass_with_room
           end
         end
         @list.track_callback_id(idle_token)
@@ -336,22 +358,56 @@
         end
       end
 
+      # The idle turn the run loop asks for: does the idle work when the
+      # pass has used less than `BUSY_PASS_MS`, else leaves it for a later
+      # pass and asks again after `RETRY_AFTER_MS`, so a frame that took
+      # most of its interval is not made longer by a row mounted behind it.
+      def do_idle_work_in_a_pass_with_room : Nil
+        return if @stopped || @showing_rows
+        if pass_is_busy?
+          ask_for_idle_work_after_a_rest
+          return
+        end
+        do_idle_work(stops_when_the_pass_is_busy: true)
+      end
+
       # One idle turn: mounts the wanted rows nearest the visible rect first
       # and takes out the rows outside the kept range, until
-      # `IDLE_BUDGET_MS` is spent; asks for another idle turn when work is
-      # left.
-      def do_idle_work : Nil
+      # `IDLE_BUDGET_MS` is spent (or, with *stops_when_the_pass_is_busy*,
+      # the pass has used `BUSY_PASS_MS`); asks for another idle turn when
+      # work is left.
+      def do_idle_work(stops_when_the_pass_is_busy : Bool = false) : Nil
         return if @stopped || @showing_rows
         started = monotonic_ms
         # Rows a patch changed are measured first (their height may have
         # changed), within the same budget.
         LibVisibleRows.ap_row_list_measure_waiting_rows(@list.handle.ptr!, IDLE_BUDGET_MS)
+        left_for_a_later_pass = false
         loop do
+          # Asked before each row, the first one too: the measuring above
+          # may have used what room the pass had.
+          if stops_when_the_pass_is_busy && pass_is_busy?
+            left_for_a_later_pass = true
+            break
+          end
           break unless do_one_idle_step
           break if monotonic_ms - started >= IDLE_BUDGET_MS
         end
         order_rows
-        request_idle_work if idle_work_left?
+        return unless idle_work_left?
+        if left_for_a_later_pass
+          ask_for_idle_work_after_a_rest
+        else
+          request_idle_work
+        end
+      end
+
+      # Asks for the idle work again `RETRY_AFTER_MS` from now (requests
+      # made while one waits are one request).
+      private def ask_for_idle_work_after_a_rest : Nil
+        idle_work = @idle_work
+        return if idle_work.null?
+        @delayed_request_count += 1 if LibVisibleRows.ap_idle_work_request_after(idle_work, RETRY_AFTER_MS) == 1
       end
 
       # Notes the rows to mount ahead of the visible rows *first* to *last*
@@ -408,6 +464,11 @@
       # or spare row views to make, or rows to measure again.
       def idle_work_left? : Bool
         rows_wait_to_be_measured? || !nearest_wanted_unmounted_row.nil? || !first_row_to_take_out.nil? || !next_row_for_the_spare_pool.nil?
+      end
+
+      # Whether the run-loop pass has used `BUSY_PASS_MS` of main-thread time.
+      private def pass_is_busy? : Bool
+        @ms_into_pass.call >= BUSY_PASS_MS
       end
 
       # Whether rows a patch changed wait to be measured again.
