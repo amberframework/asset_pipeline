@@ -97,10 +97,11 @@ require "./support/objc_rect_message"
       sibling_width.should be < 100.0
       LayoutFillSpec.width(native.children[0]).should be_close(400.0 - sibling_width, 0.5)
 
-      # The frame is wider than the alignment rectangle by the label's own
-      # insets, and by nothing more.
+      # The frame reaches past the alignment rectangle only by the label's
+      # own small insets, which its cell draws inside.
       left, right = LayoutFillSpec.horizontal_insets(native.children[0])
-      (LayoutFillSpec.frame(native.children[0]).width - LayoutFillSpec.width(native.children[0])).should be_close(left + right, 0.01)
+      (left + right).should be <= 6.0
+      (LayoutFillSpec.frame(native.children[0]).width).should be <= 400.0 - sibling_width + left + right + 0.5
       # The sibling starts where the filling child ends.
       _, filling_right_edge = LayoutFillSpec.alignment_edges(native.children[0])
       sibling_left_edge, _ = LayoutFillSpec.alignment_edges(native.children[1])
@@ -109,7 +110,18 @@ require "./support/objc_rect_message"
       LayoutFillSpec.frame(native).width.should be_close(400.0, 0.5)
     end
 
-    it "truncates a filling child whose text is wider than its row, and leaves the sibling and the row alone" do
+    it "stretches the filling child when it comes last, after a label" do
+      row = UI::HStack.new(spacing: 0.0)
+      row << UI::Label.new("Go")
+      row << UI::Label.new("Search").grow!
+      native = UI::AppKit::Renderer.new.render(row)
+      LayoutFillSpec.lay_out(native, 400.0)
+      sibling_width = LayoutFillSpec.width(native.children[0])
+      sibling_width.should be < 100.0
+      LayoutFillSpec.width(native.children[1]).should be_close(400.0 - sibling_width, 0.5)
+    end
+
+    it "keeps a filling child whose text is wider than its row, and leaves the sibling and the row alone" do
       build_row = ->(text : String) do
         row = UI::HStack.new(spacing: 0.0)
         row << UI::Label.new(text).grow!

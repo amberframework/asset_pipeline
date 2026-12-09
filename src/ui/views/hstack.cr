@@ -27,6 +27,11 @@ module UI
     # width; this splits the row evenly.
     property fill_equally : Bool = false
 
+    # Whether every child gets the same width. See `fill_equally`.
+    def fill_equally? : Bool
+      @fill_equally
+    end
+
     # Ordered list of child views
     getter children : Array(View) = [] of View
 

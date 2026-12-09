@@ -39,6 +39,12 @@ module UI
     # the window when it is resized, in place of a fixed `frame_height`.
     property fill_vertical : Bool = false
 
+    # Whether the scroll view takes the height its stack has left. See
+    # `fill_vertical`.
+    def fill_vertical? : Bool
+      @fill_vertical
+    end
+
     def initialize(@content : View? = nil)
     end
 
