@@ -187,6 +187,105 @@ module UI
     bottom : Float64 = 0.0,
     leading : Float64 = 0.0
 
+  # Raised when a surface value is built outside its range.
+  class SurfaceCraftError < ArgumentError
+  end
+
+  # A color named by its job in the theme (`UI::DesignTokens`), in an app's
+  # own palette. On the web it follows light and dark appearance through the
+  # token's CSS variable. On AppKit it is resolved for the appearance in
+  # effect when the view is mounted; a screen built again after an
+  # appearance change picks up the new color.
+  enum ColorRole
+    BrandPrimary
+    BrandAccent
+    SurfaceCanvas
+    SurfaceElevated
+    SurfacePanel
+    SurfaceSunken
+    SurfaceInverse
+    TextPrimary
+    TextInverse
+    Warning
+
+    # The role as a design-token name: `:surface_panel`.
+    def token_name : Symbol
+      case self
+      in BrandPrimary    then :brand_primary
+      in BrandAccent     then :brand_accent
+      in SurfaceCanvas   then :surface_canvas
+      in SurfaceElevated then :surface_elevated
+      in SurfacePanel    then :surface_panel
+      in SurfaceSunken   then :surface_sunken
+      in SurfaceInverse  then :surface_inverse
+      in TextPrimary     then :text_primary
+      in TextInverse     then :text_inverse
+      in Warning         then :warning
+      end
+    end
+  end
+
+  # A surface color: an exact color, or a role the theme resolves.
+  alias SurfaceColor = Color | ColorRole
+
+  # One color at one place along a gradient, from 0 (start) to 1 (end).
+  record GradientStop,
+    stop_color : SurfaceColor,
+    stop_position : Float64
+
+  # A fill that runs from one color to the next along a straight line.
+  # *gradient_angle* is in degrees as CSS counts them: 0 runs bottom to top,
+  # 90 runs left to right, 180 runs top to bottom.
+  #
+  # ```
+  # panel.linear_gradient = UI::LinearGradient.new([
+  #   UI::GradientStop.new(UI::ColorRole::SurfaceElevated, 0.0),
+  #   UI::GradientStop.new(UI::ColorRole::SurfacePanel, 1.0),
+  # ], gradient_angle: 180.0)
+  # ```
+  struct LinearGradient
+    getter list_of_stops : Array(GradientStop)
+    getter gradient_angle : Float64
+
+    def initialize(@list_of_stops : Array(GradientStop), @gradient_angle : Float64 = 0.0)
+      raise SurfaceCraftError.new("A linear gradient requires at least two stops") if @list_of_stops.size < 2
+      previous_position = -1.0
+      @list_of_stops.each do |stop|
+        unless stop.stop_position >= 0.0 && stop.stop_position <= 1.0
+          raise SurfaceCraftError.new("Gradient stop positions must be between 0 and 1")
+        end
+        if stop.stop_position < previous_position
+          raise SurfaceCraftError.new("Gradient stop positions must be in ascending order")
+        end
+        previous_position = stop.stop_position
+      end
+    end
+  end
+
+  # A shadow cast outside a view's shape. Offsets are in points; a positive
+  # *offset_y* moves the shadow down.
+  record DropShadow,
+    shadow_color : SurfaceColor,
+    offset_x : Float64 = 0.0,
+    offset_y : Float64 = 0.0,
+    blur_radius : Float64 = 0.0
+
+  # A shadow cast inside a view's shape, from its edge inward. A positive
+  # *offset_y* shades the top edge, a negative one the bottom edge.
+  record InnerShadow,
+    shadow_color : SurfaceColor,
+    offset_x : Float64 = 0.0,
+    offset_y : Float64 = 0.0,
+    blur_radius : Float64 = 0.0
+
+  # The fill and shadows of a surface as one value, to build once and set on
+  # several views with `UI::View#surface_style=`.
+  record SurfaceStyle,
+    background_fill_color : SurfaceColor? = nil,
+    linear_gradient : LinearGradient? = nil,
+    list_of_inner_shadows : Array(InnerShadow) = [] of InnerShadow,
+    list_of_drop_shadows : Array(DropShadow) = [] of DropShadow
+
   # Abstract base class for all UI views.
   #
   # Crystal prohibits recursive structs, so View must be a class.
@@ -201,6 +300,43 @@ module UI
 
     # Accessibility label read by screen readers
     property accessibility_label : String? = nil
+
+    # The fill behind the view's content: an exact color or a theme role.
+    # Drawn above `background` when both are set.
+    property background_fill_color : SurfaceColor? = nil
+
+    # A gradient fill, drawn above `background_fill_color`.
+    property linear_gradient : LinearGradient? = nil
+
+    # Shadows cast inside the view's shape, first one on top.
+    property list_of_inner_shadows : Array(InnerShadow) = [] of InnerShadow
+
+    # Shadows cast outside the view's shape, first one on top.
+    property list_of_drop_shadows : Array(DropShadow) = [] of DropShadow
+
+    # Sets the fill and shadows from one `UI::SurfaceStyle`.
+    def surface_style=(style : SurfaceStyle) : SurfaceStyle
+      @background_fill_color = style.background_fill_color
+      @linear_gradient = style.linear_gradient
+      # Copies: one style set on several views shares no list with them.
+      @list_of_inner_shadows = style.list_of_inner_shadows.dup
+      @list_of_drop_shadows = style.list_of_drop_shadows.dup
+      style
+    end
+
+    # Whether *other* sets the same surface fill, gradient and shadows.
+    def surface_style_matches?(other : View) : Bool
+      @background_fill_color == other.background_fill_color &&
+        @linear_gradient == other.linear_gradient &&
+        @list_of_inner_shadows == other.list_of_inner_shadows &&
+        @list_of_drop_shadows == other.list_of_drop_shadows
+    end
+
+    # Whether the view sets any surface fill or shadow.
+    def has_surface_style? : Bool
+      !@background_fill_color.nil? || !@linear_gradient.nil? ||
+        !@list_of_inner_shadows.empty? || !@list_of_drop_shadows.empty?
+    end
 
     # Padding around the view content
     property padding : EdgeInsets = EdgeInsets.new

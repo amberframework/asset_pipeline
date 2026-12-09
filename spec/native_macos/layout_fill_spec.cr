@@ -110,6 +110,20 @@ require "./support/objc_rect_message"
       LayoutFillSpec.frame(native).width.should be_close(400.0, 0.5)
     end
 
+    it "stretches a filling label that a surface style puts in a backing view" do
+      row = UI::HStack.new(spacing: 0.0)
+      search = UI::Label.new("Search").grow!
+      search.background_fill_color = UI::ColorRole::SurfacePanel
+      row << search
+      row << UI::Label.new("Go")
+      native = UI::AppKit::Renderer.new.render(row)
+      LayoutFillSpec.distribution(native).should eq(LayoutFillSpec::FILL_DISTRIBUTION)
+      LayoutFillSpec.lay_out(native, 400.0)
+      sibling_width = LayoutFillSpec.width(native.children[1])
+      sibling_width.should be < 100.0
+      LayoutFillSpec.width(native.children[0]).should be_close(400.0 - sibling_width, 0.5)
+    end
+
     it "stretches the filling child when it comes last, after a label" do
       row = UI::HStack.new(spacing: 0.0)
       row << UI::Label.new("Go")

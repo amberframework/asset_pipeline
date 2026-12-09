@@ -65,6 +65,13 @@
       fun ap_view_fill_vertically(view : Void*) : Void
       fun ap_stack_place_filling_children(stack : Void*) : Void
 
+      # --- Text field style ---
+      fun ap_text_field_use_plain_style(field : Void*) : Void
+      fun ap_text_field_set_placeholder_color(field : Void*, color : Void*) : Void
+      fun ap_text_field_is_plain(field : Void*) : Int32
+      fun ap_text_field_shows_focus_ring(field : Void*) : Int32
+      fun ap_text_field_has_placeholder_color(field : Void*) : Int32
+
       # --- Section 2: Double/float register sends ---
       fun objc_send_1d(obj : Void*, sel : Void*, d0 : Float64) : Void
       fun objc_send_1d_ret_id(obj : Void*, sel : Void*, d0 : Float64) : Void*
@@ -189,8 +196,13 @@
     # via `ObjC.owned`. Call `NativeView#teardown!` on the root result to
     # release the entire tree.
     class Renderer < UI::PlatformVisitor
+      Log = ::Log.for(self)
+
       # The root NativeView produced by visiting the top-level view.
       @result : NativeView? = nil
+
+      # The kinds of view already warned that they draw no surface style.
+      @list_of_kinds_warned_about_surfaces = Set(String).new
 
       # Stack of NativeViews for container nesting. When visiting children
       # inside a VStack/HStack/ZStack/ScrollView, the parent is on top of
@@ -299,13 +311,15 @@
         text = view.text
         # A label in a list row draws its own text at the size its row gives
         # it (AppKitRowLine.swift); any other label is an NSTextField.
-        ptr = if in_row_line?
+        # A label with a surface style is never in a row line (`drawn_label?`
+        # turns its row into a stack); the check keeps that true here too.
+        ptr = if in_row_line? && !view.has_surface_style?
                 LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
               else
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
               end
 
-        mark_horizontal_fill(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -388,7 +402,7 @@
         )
 
         # 4. Wrap and track.
-        mark_horizontal_fill(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -701,7 +715,7 @@
       # Whether *label* draws its own text in a row line: shown, with no
       # box of its own (background, corners, padding, border, shadow) and
       # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
-      # requires.
+      # requires, and no surface style (which takes a backing view).
       private def drawn_label?(label : UI::Label) : Bool
         padding = label.padding
         !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
@@ -710,7 +724,8 @@
           label.shadow_radius == 0.0 && label.shadow_color.nil? &&
           label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
           label.minimum_width.nil? && label.minimum_height.nil? &&
-          label.maximum_width.nil? && label.maximum_height.nil?
+          label.maximum_width.nil? && label.maximum_height.nil? &&
+          !label.has_surface_style?
       end
 
       # :nodoc:
@@ -812,7 +827,7 @@
         UI::Native::Populator.populate_image(target_str, view, sender)
 
         ptr = LibSwiftKitBridge.apsk_make_image(view.source.to_unsafe, overrides_ptr)
-        mark_horizontal_fill(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         emit(ptr, "NSHostingView[Image]")
       end
 
@@ -842,11 +857,21 @@
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
           action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
+        apply_text_field_style(ptr, view)
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
         apply_common_properties(ptr, view)
         push_native(native)
+      end
+
+      # The plain style and the placeholder color on an AppKit text field,
+      # set once when the field is mounted.
+      private def apply_text_field_style(ptr : Void*, view : UI::TextField) : Nil
+        LibObjCBridge.ap_text_field_use_plain_style(ptr) if view.style.plain?
+        if placeholder_color = view.placeholder_color
+          LibObjCBridge.ap_text_field_set_placeholder_color(ptr, resolve_color(placeholder_color))
+        end
       end
 
       # Whether a text field asks for padding, a border or a shadow, which
@@ -1019,7 +1044,7 @@
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
-        mark_horizontal_fill(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -1362,6 +1387,7 @@
           view.label.to_unsafe, opts_buf.as(Void*), opt_count.to_i32,
           view.selected_index.to_i32, overrides_ptr, action_token,
         )
+        ptr = mount_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[Picker]")
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
@@ -1385,7 +1411,7 @@
         ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
           view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
-        mark_horizontal_fill(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -4707,6 +4733,7 @@
           LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
         end
         apply_corner_shape(ptr, view)
+        apply_contained_surface_style(ptr, view)
 
         # Size constraints via Auto Layout.
         # When minimum_width == maximum_width: exact-width pin via equality constraint
@@ -4782,12 +4809,129 @@
       # a row, and in a column it takes the stack's width unless it has a
       # width limit of its own. Stacks and plain views get here through
       # `apply_common_properties`; a label, button, icon button, toggle or
-      # image, which is built by its own facade, calls it on the view the
-      # facade returns.
+      # image, which is built by its own facade, gets here through
+      # `mount_filling_surface_host`.
       private def mark_horizontal_fill(ptr : Void*, view : UI::View) : Nil
         return unless view.fill_horizontal
         takes_stack_width = view.minimum_width.nil? && view.maximum_width.nil?
         LibObjCBridge.ap_view_fill_horizontally(ptr, takes_stack_width ? 1 : 0)
+      end
+
+      # `mount_surface_host` for a label, button, icon button, toggle or image
+      # that may fill horizontally (`mark_horizontal_fill`). The control is
+      # marked before a backing view goes behind it, so its own hugging gives
+      # way, and the backing view is marked too, since that is the view its
+      # stack holds. Takes and returns a +1 view, as `mount_surface_host` does.
+      private def mount_filling_surface_host(ptr : Void*, view : UI::View) : Void*
+        mark_horizontal_fill(ptr, view)
+        host = mount_surface_host(ptr, view)
+        mark_horizontal_fill(host, view) unless host == ptr
+        host
+      end
+
+      # The view a label, button, icon button, toggle, picker or image mounts
+      # as when
+      # it has a surface style: the control itself when it holds other views
+      # and draws nothing of its own (the AppKit button and toggle views),
+      # else a backing view that holds the control, so the surface layers sit
+      # under the control's own drawing (`SurfaceStyle.swift`). Takes the +1
+      # view the facade returned and returns a +1 view. A view with no
+      # surface value is returned as it is.
+      private def mount_surface_host(ptr : Void*, view : UI::View) : Void*
+        return ptr unless view.has_surface_style?
+        host = UI::Effects::LibSwiftKitSurface.apsk_surface_host_for_view(ptr)
+        apply_surface_style(host, view)
+        host
+      end
+
+      # The surface style of a view that reaches `apply_common_properties`.
+      # A view that draws nothing itself (a stack, a row line, a row list, a
+      # plain view such as a shape or a ZStack) takes the surface under its
+      # children; `apsk_surface_can_host` decides, the same test a patch uses
+      # (`surface_restylable?`). Any other view here draws its own content (a
+      # text field, a progress bar, a map) and would have its surface drawn
+      # over it, so it draws none; the warning, once per kind of view, names the fix: set the
+      # surface on a stack around the control. Label, button, toggle, icon
+      # button, picker and image get a backing view instead
+      # (`mount_surface_host`).
+      private def apply_contained_surface_style(ptr : Void*, view : UI::View) : Nil
+        return unless view.has_surface_style?
+        if UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(ptr) == 1
+          apply_surface_style(ptr, view)
+        else
+          kind = view.class.name
+          return if @list_of_kinds_warned_about_surfaces.includes?(kind)
+          @list_of_kinds_warned_about_surfaces << kind
+          Log.warn { "#{kind} draws its own content, so its surface style is not drawn on AppKit; set the surface on a stack around it" }
+        end
+      end
+
+      # :nodoc:
+      # Whether a patch can set new surface values on *native* in place: its
+      # view draws nothing of its own (a stack, a plain view, a backing
+      # view), the same test the first mount uses. Otherwise the view is
+      # mounted again.
+      def surface_restylable?(native : NativeView) : Bool
+        handle = native.handle
+        return false unless handle.valid?
+        UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(handle.ptr!) == 1
+      end
+
+      # :nodoc:
+      # A patch's new surface values on a mounted view: the pieces of the old
+      # style come off and the new ones go on the same container layer. The
+      # view, its children and its size are untouched.
+      def restyle_surface(native : NativeView, view : UI::View) : Nil
+        ptr = native.handle.ptr!
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        UI::Effects::LibSwiftKitSurface.apsk_surface_clear(layer) unless layer.null?
+        apply_surface_style(ptr, view)
+      end
+
+      # Draws a view's surface style: fill color, gradient, inner shadows and
+      # drop shadows, as layers under the view's content that are sized from
+      # the view's frame (`SurfaceStyle.swift`). Set when the view is mounted,
+      # and again by `restyle_surface` when a patch changes a surface value; a
+      # view with no surface value adds no layer. Stacks, row lines and plain
+      # views get here through `apply_contained_surface_style`; a label,
+      # button, icon button, toggle, picker or image, which is built by its
+      # own facade, gets here through `mount_surface_host`.
+      private def apply_surface_style(ptr : Void*, view : UI::View) : Nil
+        return unless view.has_surface_style?
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+
+        if fill = view.background_fill_color
+          UI::Effects::LibSwiftKitSurface.apsk_surface_set_fill(layer, surface_cgcolor(fill))
+        end
+
+        if gradient = view.linear_gradient
+          list_of_colors = gradient.list_of_stops.map { |stop| surface_cgcolor(stop.stop_color) }
+          list_of_positions = gradient.list_of_stops.map(&.stop_position)
+          UI::Effects::LibSwiftKitSurface.apsk_surface_set_gradient(layer, list_of_colors.to_unsafe,
+            list_of_positions.to_unsafe, list_of_colors.size, gradient.gradient_angle)
+        end
+
+        view.list_of_drop_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_add_drop_shadow(layer, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+
+        view.list_of_inner_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_add_inner_shadow(layer, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+      end
+
+      # The CGColor for a surface color: the exact color, or the theme's
+      # color for a role in the current appearance.
+      private def surface_cgcolor(color : UI::SurfaceColor) : Void*
+        nscolor = case color
+                  in UI::Color     then resolve_color(color)
+                  in UI::ColorRole then token_nscolor(color.token_name)
+                  end
+        LibObjCBridge.objc_send(nscolor, sel("CGColor"))
       end
 
       # -----------------------------------------------------------------
