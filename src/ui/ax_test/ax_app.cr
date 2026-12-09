@@ -31,7 +31,7 @@ module UI::AXTest
       process.wait
 
       # Wait for the app to initialize
-      sleep(wait_seconds)
+      sleep(wait_seconds.seconds)
 
       # Find the PID by app name
       app_name = File.basename(path, ".app")
@@ -61,13 +61,13 @@ module UI::AXTest
 
     # Find a window by its title
     def window(title : String, timeout : Float64 = 5.0) : Element?
-      deadline = Time.monotonic + timeout.seconds
+      deadline = Time.instant + timeout.seconds
       loop do
         @root.windows.each do |win|
           return win if win.title == title
         end
-        break if Time.monotonic >= deadline
-        sleep(0.5)
+        break if Time.instant >= deadline
+        sleep(0.5.seconds)
       end
       nil
     end

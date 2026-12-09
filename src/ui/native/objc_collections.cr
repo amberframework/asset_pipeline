@@ -17,8 +17,9 @@
   # the spec-time `LibObjCBridge` / `LibSwiftKitBridge` shims live in
   # `spec/support/fake_lib_objc_bridge.cr`.
   #
-  # These wrap the C functions defined in collection_bridge.c (Section 1:
-  # Objective-C Collection Bridge). All returned ObjC objects follow standard
+  # These wrap the C functions defined in src/ui/native/objc_bridge_collections.m,
+  # which scripts/build_native_bridge.rb archives with the other bridge sources.
+  # All returned ObjC objects follow standard
   # Cocoa memory management conventions:
   #
   # - **AUTORELEASED (+0)**: Most factory methods return autoreleased objects.
@@ -49,7 +50,7 @@
   module UI
     module ObjC
       # Low-level lib bindings for the C collection bridge functions.
-      # These mirror the function signatures in collection_bridge.c exactly.
+      # These mirror the function signatures in objc_bridge_collections.m exactly.
       @[Link(framework: "Foundation")]
       lib LibCollectionBridge
         # -- NSString --
@@ -479,7 +480,17 @@
       # ```
       def self.stack_set_views(stack_view : Void*, views : Array(Void*), gravity : Int64 = 1_i64)
         LibCollectionBridge.nsstack_set_views(
-          stack_view, views.to_unsafe, views.size.to_u64, gravity)
+          stack_view, views.to_unsafe, views.size.to_u64, stack_view_gravity_value(gravity))
+      end
+
+      # Returns the raw `NSStackViewGravity` value (top/leading 1, center 2,
+      # bottom/trailing 3) for this module's gravity numbering (0, 1, 2).
+      # Raises `ArgumentError` for any other gravity.
+      def self.stack_view_gravity_value(gravity : Int64) : Int64
+        unless 0 <= gravity <= 2
+          raise ArgumentError.new("gravity must be 0 (top/leading), 1 (center) or 2 (bottom/trailing), got #{gravity}")
+        end
+        gravity + 1
       end
 
       # Add multiple subviews to any NSView/UIView at once.
