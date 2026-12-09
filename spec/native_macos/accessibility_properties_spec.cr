@@ -206,6 +206,44 @@ require "../../src/ui"
       mounted.teardown!
     end
 
+    it "sets a changed selected trait in place on a label held by a surface backing view" do
+      build_screen = ->(is_selected : Bool) do
+        screen = UI::VStack.new
+        label = UI::Label.new("Inbox")
+        label.background_fill_color = UI::ColorRole::SurfacePanel
+        label.accessibility_traits = is_selected ? [:selected] : [] of Symbol
+        screen << label
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call(false))
+      summary = mounted.update(build_screen.call(true))
+      summary.mounted_view_count.should eq(0)
+      backing_pointer = mounted.native_view.children[0].handle.ptr!
+      label_pointer = UI::Effects::LibSwiftKitSurface.apsk_surface_content_view(backing_pointer)
+      label_pointer.should_not eq(backing_pointer)
+      AccessibilityPropertiesSpec::Bridge.objc_send_ret_bool(label_pointer, AccessibilityPropertiesSpec.sel("isAccessibilitySelected")).should_not eq(0)
+      mounted.teardown!
+    end
+
+    it "keeps a label held by a surface backing view when its action blocks are rebuilt, and runs the newest block" do
+      list_of_archived = [] of String
+      build_screen = ->(generation : String) do
+        screen = UI::VStack.new
+        label = UI::Label.new("Inbox")
+        label.background_fill_color = UI::ColorRole::SurfacePanel
+        label.accessibility_actions = [UI::AccessibilityAction.new("Archive") { list_of_archived << generation }]
+        screen << label
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("first"))
+      summary = mounted.update(build_screen.call("second"))
+      summary.mounted_view_count.should eq(0)
+      binding = mounted.native_view.children[0].accessibility_action_binding.should_not be_nil
+      UI::CallbackRegistry.call(binding.list_of_tokens[0])
+      list_of_archived.should eq(["second"])
+      mounted.teardown!
+    end
+
     it "mounts a view again when its action names change" do
       build_screen = ->(action_name : String) do
         screen = UI::VStack.new

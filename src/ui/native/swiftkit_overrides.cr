@@ -283,6 +283,8 @@ module UI
         # Placeholder + text are positional args on apsk_make_text_field;
         # only secure-entry needs to flow through overrides.
         sender.set_bool(target, :setSecureEntry, view.secure_entry ? true : nil)
+        sender.set_bool(target, :setPlainStyle, view.style.plain? ? true : nil)
+        sender.set_color(target, :setPlaceholderColor, view.placeholder_color)
         kt = view.keyboard_type
         unless kt == UI::KeyboardType::Default
           sender.set_string(target, :setKeyboardType, kt.to_s.downcase)
