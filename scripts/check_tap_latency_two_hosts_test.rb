@@ -126,8 +126,9 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
     checkout
   end
 
-  def resolve(host_poster, checkout, list_of_paths, main: [("c" * 40), nil])
+  def resolve(host_poster, checkout, list_of_paths, main: [("c" * 40), nil], lane_host_on_main: false)
     host_poster.instance_variable_set(:@checkout_dir, checkout)
+    host_poster.define_singleton_method(:main_has_baseline?) { |_path| lane_host_on_main }
     host_poster.instance_variable_set(:@lane_tmp, File.join(@work, "tmp").tap { |dir| FileUtils.mkdir_p(dir) })
     host_poster.define_singleton_method(:main_baseline) { main }
     host_poster.send(:resolve_baseline, list_of_paths)
@@ -136,6 +137,69 @@ class CheckTapLatencyTwoHostsTest < Minitest::Test
   def test_m4_mini_01_keeps_the_makefile_baseline
     checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n")
     assert_equal [nil, "spec/native_macos/latency/baseline.json at this commit"], resolve(poster, checkout, [])
+  end
+
+  def test_the_lane_host_is_m4_mini_02_unless_work_lane_host_names_another
+    assert_equal "m4-mini-02", poster.instance_variable_get(:@lane_host)
+    File.write(File.join(@work, "lane_host"), "any\n")
+    assert_equal "any", poster.instance_variable_get(:@lane_host)
+    File.write(File.join(@work, "lane_host"), "../elsewhere\n")
+    assert_equal "m4-mini-02", poster.instance_variable_get(:@lane_host)
+  end
+
+  def test_m4_mini_01_leaves_a_commit_the_lane_host_can_measure_with_its_own_file
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
+    host_poster = poster
+    assert_nil resolve(host_poster, checkout, ["src/ui/view.cr"])
+    assert_equal "m4-mini-02", host_poster.instance_variable_get(:@left_to)
+  end
+
+  def test_m4_mini_01_leaves_a_commit_the_lane_host_measures_from_mains_copy
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n")
+    assert_nil resolve(poster, checkout, ["src/ui/view.cr"], lane_host_on_main: true)
+  end
+
+  def test_m4_mini_01_takes_a_commit_that_rebaselines_only_m4_mini_01
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
+    assert_equal [nil, "spec/native_macos/latency/baseline.json at this commit"],
+                 resolve(poster, checkout, ["spec/native_macos/latency/baseline.json"], lane_host_on_main: true)
+  end
+
+  def test_m4_mini_01_takes_a_commit_whose_makefile_only_reads_baseline_json
+    checkout = checkout_with("Makefile" => "test-latency-macos:\n")
+    assert_equal [nil, "spec/native_macos/latency/baseline.json at this commit"], resolve(poster, checkout, [], lane_host_on_main: true)
+  end
+
+  def test_every_host_takes_lanes_when_work_lane_host_says_any
+    File.write(File.join(@work, "lane_host"), "any\n")
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
+    assert_equal [nil, "spec/native_macos/latency/baseline.json at this commit"], resolve(poster, checkout, ["src/ui/view.cr"])
+  end
+
+  def test_m4_mini_02_leaves_commits_to_a_lane_host_named_in_work_lane_host
+    File.write(File.join(@work, "lane_host"), "m4-mini-01\n")
+    checkout = checkout_with("Makefile" => "\t--baseline $(LATENCY_BASELINE)\n", "spec/native_macos/latency/baseline.m4-mini-02.json" => "{}")
+    host_poster = poster("--host", "m4-mini-02")
+    assert_nil resolve(host_poster, checkout, ["src/ui/view.cr"])
+    assert_equal "m4-mini-01", host_poster.instance_variable_get(:@left_to)
+  end
+
+  # Under the default lane host, exactly one of the two hosts measures each commit.
+  def test_exactly_one_host_measures_each_commit_by_default
+    baseline_json = "spec/native_macos/latency/baseline.json"
+    mini_02_json = "spec/native_macos/latency/baseline.m4-mini-02.json"
+    new_makefile = "\t--baseline $(LATENCY_BASELINE)\n"
+    [new_makefile, "test-latency-macos:\n"].product([true, false], [true, false], [[], ["src/ui/view.cr"], [baseline_json], [baseline_json, mini_02_json], nil]) do |makefile, own_file, on_main, paths|
+      files = { "Makefile" => makefile }
+      files[mini_02_json] = "{}" if own_file
+      FileUtils.rm_rf(File.join(@work, "checkout"))
+      checkout = checkout_with(files)
+      main = on_main ? ["d" * 40, "{}"] : [("c" * 40), nil]
+      taken = [poster, poster("--host", "m4-mini-02")].count do |host_poster|
+        resolve(host_poster, checkout, paths, main: main, lane_host_on_main: on_main)
+      end
+      assert_equal 1, taken, "makefile=#{makefile.inspect} own_file=#{own_file} on_main=#{on_main} paths=#{paths.inspect}"
+    end
   end
 
   def test_another_host_uses_its_own_file_at_the_commit
