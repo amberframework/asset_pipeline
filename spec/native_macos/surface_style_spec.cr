@@ -94,6 +94,32 @@ require "../../src/ui"
       SurfaceStyleSpec.drawn_layer_count(field).should eq(0)
     end
 
+    it "draws no surface over a progress bar, which draws its own content" do
+      bar = UI::ProgressView.new(0.5)
+      bar.background_fill_color = UI::ColorRole::SurfacePanel
+      SurfaceStyleSpec.drawn_layer_count(bar).should eq(0)
+    end
+
+    it "draws a picker's surface on a backing view that holds the picker" do
+      picker = UI::Picker.new(["Blue", "Brass"], 0)
+      picker.background_fill_color = UI::ColorRole::SurfacePanel
+      native = UI::AppKit::Renderer.new.render(picker)
+      UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(native.handle.ptr!).should eq(1)
+      SurfaceStyleSpec.drawn_layer_count(native).should eq(1)
+    end
+
+    it "lays out a list row with a filled label as a stack, not a row line" do
+      plain_row = UI::HStack.new
+      plain_row << UI::Label.new("Inbox") << UI::Label.new("12")
+      UI::AppKit::Renderer.new.render_list_row(plain_row).handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+
+      filled_row = UI::HStack.new
+      filled_row << SurfaceStyleSpec.filled_label(UI::ColorRole::SurfacePanel) << UI::Label.new("12")
+      native = UI::AppKit::Renderer.new.render_list_row(filled_row)
+      native.handle.label.should_not eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      SurfaceStyleSpec.drawn_layer_count(native.children[0]).should eq(1)
+    end
+
     it "draws a stack's surface under a text field inside it" do
       row = UI::HStack.new
       row.background_fill_color = UI::ColorRole::SurfacePanel

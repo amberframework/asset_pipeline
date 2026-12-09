@@ -184,6 +184,9 @@
       # The root NativeView produced by visiting the top-level view.
       @result : NativeView? = nil
 
+      # The kinds of view already warned that they draw no surface style.
+      @list_of_kinds_warned_about_surfaces = Set(String).new
+
       # Stack of NativeViews for container nesting. When visiting children
       # inside a VStack/HStack/ZStack/ScrollView, the parent is on top of
       # the stack so children can be added to it.
@@ -682,7 +685,7 @@
       # Whether *label* draws its own text in a row line: shown, with no
       # box of its own (background, corners, padding, border, shadow) and
       # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
-      # requires.
+      # requires, and no surface style (which takes a backing view).
       private def drawn_label?(label : UI::Label) : Bool
         padding = label.padding
         !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
@@ -691,7 +694,8 @@
           label.shadow_radius == 0.0 && label.shadow_color.nil? &&
           label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
           label.minimum_width.nil? && label.minimum_height.nil? &&
-          label.maximum_width.nil? && label.maximum_height.nil?
+          label.maximum_width.nil? && label.maximum_height.nil? &&
+          !label.has_surface_style?
       end
 
       # :nodoc:
@@ -1340,6 +1344,7 @@
           view.label.to_unsafe, opts_buf.as(Void*), opt_count.to_i32,
           view.selected_index.to_i32, overrides_ptr, action_token,
         )
+        ptr = mount_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[Picker]")
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
@@ -4755,7 +4760,8 @@
         end
       end
 
-      # The view a label, button, icon button, toggle or image mounts as when
+      # The view a label, button, icon button, toggle, picker or image mounts
+      # as when
       # it has a surface style: the control itself when it holds other views
       # and draws nothing of its own (the AppKit button and toggle views),
       # else a backing view that holds the control, so the surface layers sit
@@ -4770,19 +4776,23 @@
       end
 
       # The surface style of a view that reaches `apply_common_properties`.
-      # A view that holds other views and draws nothing itself (a stack, a
-      # plain view, a row line) takes it under its children. A control that
-      # draws its own content here (a text field, a segmented control, a
-      # progress bar) would have its surface drawn over that content, so it
-      # draws none; the warning names the fix: set the surface on a stack
-      # around the control. Label, button, toggle, icon button and image get
-      # a backing view instead (`mount_surface_host`).
+      # A stack (VStack, HStack, a row line, ZStack) holds other views and
+      # draws nothing itself, so it takes the surface under its children.
+      # Any other view here draws its own content (a text field, a progress
+      # bar, a map) and would have its surface drawn over it, so it draws
+      # none; the warning, once per kind of view, names the fix: set the
+      # surface on a stack around the control. Label, button, toggle, icon
+      # button, picker and image get a backing view instead
+      # (`mount_surface_host`).
       private def apply_contained_surface_style(ptr : Void*, view : UI::View) : Nil
         return unless view.has_surface_style?
-        if UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(ptr) == 1
+        if view.is_a?(UI::VStack) || view.is_a?(UI::HStack) || view.is_a?(UI::ZStack)
           apply_surface_style(ptr, view)
         else
-          Log.warn { "#{view.class} draws its own content, so its surface style is not drawn on AppKit; set the surface on a stack around it" }
+          kind = view.class.name
+          return if @list_of_kinds_warned_about_surfaces.includes?(kind)
+          @list_of_kinds_warned_about_surfaces << kind
+          Log.warn { "#{kind} draws its own content, so its surface style is not drawn on AppKit; set the surface on a stack around it" }
         end
       end
 
@@ -4813,8 +4823,8 @@
       # and again by `restyle_surface` when a patch changes a surface value; a
       # view with no surface value adds no layer. Stacks, plain views and row
       # lines get here through `apply_contained_surface_style`; a label,
-      # button, icon button, toggle or image, which is built by its own
-      # facade, gets here through `mount_surface_host`.
+      # button, icon button, toggle, picker or image, which is built by its
+      # own facade, gets here through `mount_surface_host`.
       private def apply_surface_style(ptr : Void*, view : UI::View) : Nil
         return unless view.has_surface_style?
         LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)

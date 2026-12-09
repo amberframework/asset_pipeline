@@ -325,16 +325,18 @@ public final class APSKSurfaceBackingView: NSView {
 }
 
 extension APSKSurfaceStyle {
-    /// Whether a surface style can be drawn on the view itself: it holds
-    /// other views and draws nothing of its own, so its content is all in
-    /// sublayers above the surface. A control, an image view, a drawn label
-    /// or a SwiftUI hosting view draws into its own layer (or manages its
-    /// own sublayers) and takes a backing view instead.
+    /// Whether a surface style can be drawn on the view itself: a container
+    /// known to hold other views and draw nothing of its own (a stack, a row
+    /// line, a row list, a plain view, the AppKit button and toggle views,
+    /// a backing view), so its content is all in sublayers above the
+    /// surface. Any other view takes a backing view or no surface.
     static func drawsNothingItself(_ view: NSView) -> Bool {
-        if view is APSKSurfaceBackingView { return true }
-        let drawsItself = view is NSControl || view is NSImageView || view is NSTextView
-            || view is APSKDrawnLabel || view is NSHostingView<AnyView>
-        return !drawsItself
+        if view is APSKSurfaceBackingView || view is NSStackView || view is APSKRowLineView
+            || view is APSKAppKitButtonView || view is APSKAppKitToggleView {
+            return true
+        }
+        if let rowList: AnyClass = NSClassFromString("APRowListView"), view.isKind(of: rowList) { return true }
+        return type(of: view) == NSView.self
     }
 }
 

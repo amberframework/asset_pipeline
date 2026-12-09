@@ -64,7 +64,7 @@ public enum APSKSurfaceDrawing {
         return ring
     }
 
-/// What one rendered inner shadow depends on.
+    /// What one rendered inner shadow depends on.
     public struct InnerShadowKey: Hashable {
         public let width: CGFloat
         public let height: CGFloat
