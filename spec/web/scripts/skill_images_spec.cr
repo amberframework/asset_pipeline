@@ -214,14 +214,39 @@ end
 
 describe "scripts/fetch_skill_image.cr" do
   script = File.expand_path("../../../scripts/fetch_skill_image.cr", __DIR__)
-  compiler = ENV["CRYSTAL"]? || "crystal"
+  compiler = ENV["CRYSTAL"]? || "crystal-alpha"
+
+  it "prints only the cached image path on standard output after a fetch" do
+    with_cache_root do |work_folder|
+      skills_root = File.join(work_folder, "skills")
+      Dir.mkdir_p(File.join(skills_root, "example-skill"))
+      File.write(File.join(skills_root, "example-skill", "image_index.json"), image_index.to_json)
+      with_image_server(IMAGE_BYTES) do |base_url, _list_of_requested_paths|
+        source_config = File.join(work_folder, "source.json")
+        File.write(source_config, SkillImages::Source.new(base_url).to_json)
+        output = IO::Memory.new
+        error = IO::Memory.new
+        status = Process.run(compiler, ["run", script, "--", "example-skill", "example.png"],
+          env: {"SKILL_IMAGES_SKILLS_ROOT" => skills_root, "SKILL_IMAGES_SOURCE_CONFIG" => source_config,
+                "SKILL_IMAGES_CACHE_ROOT" => File.join(work_folder, "cache")},
+          output: output, error: error)
+        status.exit_code.should eq(0)
+        expected_path = File.join(work_folder, "cache", "2026-04-17", "example-skill", "images", "example.png")
+        output.to_s.should eq("#{expected_path}\n")
+        File.read(expected_path).should eq(IMAGE_BYTES)
+      end
+    end
+  end
 
   it "exits 1 with the reason on standard error and nothing on standard output while no source is configured" do
     with_cache_root do |cache_root|
+      source_config = File.join(cache_root, "source.json")
+      File.write(source_config, %({"base_url": null}))
       output = IO::Memory.new
       error = IO::Memory.new
       status = Process.run(compiler, ["run", script, "--", "apple-hig", "buttons-roles-alert.png"],
-        env: {"SKILL_IMAGES_CACHE_ROOT" => cache_root}, output: output, error: error)
+        env: {"SKILL_IMAGES_CACHE_ROOT" => cache_root, "SKILL_IMAGES_SOURCE_CONFIG" => source_config},
+        output: output, error: error)
       status.exit_code.should eq(1)
       output.to_s.should be_empty
       error.to_s.should contain("No image source is configured yet")

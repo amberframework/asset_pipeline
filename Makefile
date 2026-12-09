@@ -93,8 +93,9 @@ SWIFT_BUILD_FLAGS ?=
 	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
 	test-latency-web test-latency-web-surfaces test-swift-motion
 
+# Specs that compile a script read CRYSTAL, so they use the same compiler.
 test-web: $(LOCKED_SHARDS_STAMP)
-	$(CRYSTAL) spec spec/web/
+	CRYSTAL=$(CRYSTAL) $(CRYSTAL) spec spec/web/
 
 # The spec runner resizes the default execution context to CRYSTAL_WORKERS
 # when that is set (cluster-pool sets it to the job's cores). AppKit needs the

@@ -200,7 +200,7 @@ module SkillImages
       end
     rescue error : IO::TimeoutError
       raise DownloadFailed.new("#{url} did not answer in time: #{error.message}")
-    rescue error : IO::Error | Socket::Error
+    rescue error : IO::Error
       raise DownloadFailed.new("could not download #{url}: #{error.message}")
     rescue error : Exception
       raise error unless SkillImages.tls_error?(error)
