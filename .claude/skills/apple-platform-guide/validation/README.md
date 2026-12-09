@@ -62,6 +62,14 @@ validation/
   README.md           This file
 ```
 
+The screenshots and backdrop PNGs are not tracked. The set recorded on
+2026-04-17 is listed in `../image_index.json` with each file's sha256 and
+size; fetch one with
+`crystal-alpha run scripts/fetch_skill_image.cr -- apple-platform-guide validation/screenshots/<file>`
+from the repository root. New captures written by the macOS visual spec stay
+on the machine that took them, as do `history.html` and the frozen
+`index-<label>.html` dashboards that `build_index.py` writes.
+
 ## Evidence audit
 
 Run the audit before asking design-critic to review a slug and again after

@@ -45,7 +45,7 @@ apple-platform-guide/
     ...
   validation/               audit trail
     worklist.json           Ralph loop state machine
-    screenshots/            <slug>-macos.png + <slug>-ios.png
+    screenshots/            <slug>-{macos,ios}-{light,dark}.png (not tracked; listed in ../image_index.json)
     reports/                one markdown verdict per slug
     gaps.md                 human-review queue
     README.md
@@ -214,7 +214,7 @@ When a `UI::View` changes or the HIG page is updated:
 
 ## Cross-references
 
-- `apple-hig` — the raw HIG corpus (166 pages + 1,724 images). Source of truth for
+- `apple-hig` — the raw HIG corpus (166 pages + an index of 1,724 images). Source of truth for
   every citation.
 - `ios26-native-components` — native SwiftUI / UIKit / AppKit class catalog with
   iOS 26 Liquid Glass coverage.
