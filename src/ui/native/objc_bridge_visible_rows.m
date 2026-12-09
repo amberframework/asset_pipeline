@@ -15,6 +15,7 @@
 
 #include "objc_bridge_internal.h"
 #import <objc/runtime.h>
+#include <mach/mach_time.h>
 
 // Defined in objc_bridge.m: whether a view was marked to take its stack's width.
 int ap_view_takes_stack_width(void *view_pointer);
@@ -760,7 +761,40 @@ int ap_view_holds_first_responder(void *view) {
 // drags (event tracking).
 static NSString *const kAPVisibleRowsIdleNotification = @"APVisibleRowsIdle";
 
+// When the main run loop last woke from waiting: the start of the pass the
+// idle work runs in. A pass that handles a scrolled frame has used part of
+// the frame's interval by the time the run loop goes idle, so the idle work
+// asks how long the pass has run (`ap_idle_work_ms_into_pass`) and leaves a
+// busy pass alone.
+static uint64_t ap_pass_started_at = 0;
+
+static void ap_note_pass_started(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info) {
+    ap_pass_started_at = mach_absolute_time();
+}
+
+static void ap_watch_main_run_loop_passes(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        ap_pass_started_at = mach_absolute_time();
+        CFRunLoopObserverRef observer = CFRunLoopObserverCreate(NULL, kCFRunLoopAfterWaiting, true, INT_MIN,
+                                                                ap_note_pass_started, NULL);
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+        CFRelease(observer);
+    });
+}
+
+// Milliseconds of main-thread time since the main run loop last woke from
+// waiting (0 before any idle work was made).
+double ap_idle_work_ms_into_pass(void) {
+    if (ap_pass_started_at == 0) return 0;
+    static mach_timebase_info_data_t timebase;
+    if (timebase.denom == 0) mach_timebase_info(&timebase);
+    uint64_t elapsed = mach_absolute_time() - ap_pass_started_at;
+    return (double)elapsed * timebase.numer / timebase.denom / 1.0e6;
+}
+
 void *ap_idle_work_new(unsigned long long tag) {
+    ap_watch_main_run_loop_passes();
     NSObject *sender = [[NSObject alloc] init];
     id observer = [[NSNotificationCenter defaultCenter] addObserverForName:kAPVisibleRowsIdleNotification
                                                                      object:sender
@@ -780,6 +814,28 @@ void ap_idle_work_request(void *token) {
                                                postingStyle:NSPostWhenIdle
                                                coalesceMask:(NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender)
                                                    forModes:@[NSRunLoopCommonModes]];
+}
+
+// Set on a list's sender while its delayed request waits.
+static char kAPIdleWorkRequestWaits;
+
+// Requests the idle work once more *delay_ms* from now (the run loop has
+// usually waited by then; a turn that still meets a busy pass asks again).
+// Requests made while one waits coalesce into it. Returns 1 when it
+// scheduled a request, 0 when one already waits. The block keeps *token*
+// alive; after `ap_idle_work_stop` its request reaches no observer.
+int ap_idle_work_request_after(void *token, double delay_ms) {
+    NSArray *list = (NSArray *)token;
+    NSObject *sender = list[1];
+    if (objc_getAssociatedObject(sender, &kAPIdleWorkRequestWaits)) return 0;
+    objc_setAssociatedObject(sender, &kAPIdleWorkRequestWaits, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [list retain];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(delay_ms, 0) * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        objc_setAssociatedObject(sender, &kAPIdleWorkRequestWaits, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ap_idle_work_request(list);
+        [list release];
+    });
+    return 1;
 }
 
 // Stops the idle work *token* started (a queued request is dropped) and

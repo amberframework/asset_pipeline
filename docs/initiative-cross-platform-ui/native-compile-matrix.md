@@ -32,11 +32,21 @@ cosmetic follow-up.
 | Platform | Status | First-error / next remediation |
 |---|---|---|
 | web (default `crystal`) | `verified` | `crystal spec spec/web/` runs the 117-spec lane. |
-| macOS (`acrystal -Dmacos`) | `attempted-blocked` (two distinct blockers) | (1) Spec-entry require: AX specs need `require "../../src/ui"` ahead of `require "../../src/ui/ax_test"` so `callback_registry.cr` `fun crystal_ui_*_callback_dispatch` defs are linked into the binary (objc_bridge.o references them). Probe verified; applied to the 14 native_macos specs during migration. (2) C collection bridge: `src/ui/native/objc_collections.cr` declares `lib LibCollectionBridge { fun nsstring_to_utf8(...); fun objc_add_subviews_batch(...); ... }` but the implementing C/Obj-C source (`collection_bridge.c` / `.m`) is NOT in the repo. `make test-macos` link step fails with ~40 undefined symbols. Sample apps under `samples/cross_platform/macos_host/` link successfully today, implying the bridge .m lives outside `src/ui/native/` or is implemented by a downstream sample. Remediation: locate or stub the C trampolines. Deferred to a follow-up native-runner phase. |
+| macOS (`acrystal -Dmacos`) | `verified` (2026-12-07; was `attempted-blocked`, see the macOS section) | `make test-macos` on an M4 mini: 272 examples, 0 failures, 0 errors, 13 pending (AX examples without the Accessibility permission, and examples that need `bin/hig_showcase`). Both 2026-05-25 blockers are closed: the spec entries require `src/ui` first, and the collection bridge is `src/ui/native/objc_bridge_collections.m`. |
 | iOS (`acrystal -Dios`) | `attempted-blocked` (cross-compile libgc missing) | Linker pulls `/opt/homebrew/Cellar/bdw-gc/8.2.12/lib/libgc.dylib` which is macOS-built. iOS path needs cross-compiled `libcascade.a` flow per `samples/initiative-cross-platform-ui-demo/ios/build_crystal_lib.sh` — not a single-binary `acrystal spec` flow. Remediation deferred to 10C.1 or a follow-up runner phase. |
 | Android (`acrystal -Dandroid`) | `attempted-blocked` (Crystal stdlib host-only) | `acrystal build -Dandroid` fails with `Error: can't find file 'c/sys/epoll'` — stdlib's `src/c/sys/epoll.cr` only ships on Linux Crystal builds. Android target needs Linux-targeted Crystal + NDK toolchain. Remediation owner: Phase 10D / cross-platform CI follow-up. |
 
-## macOS — `attempted-blocked` (one-line spec fix path)
+## macOS — `verified` (2026-12-07)
+
+> **Status (2026-12-07).** `make test-macos` passes on an M4 mini. The second
+> blocker below is closed: the collection bridge is
+> `src/ui/native/objc_bridge_collections.m`, archived with the other
+> `objc_bridge*.m` sources. The lane runs without `CRYSTAL_WORKERS` (the spec
+> runner would resize the default execution context, and the main fiber could
+> leave the main thread). Examples that read another app's accessibility tree
+> are pending when the process lacks the Accessibility permission. The text
+> below is the 2026-05-25 record.
+
 
 > **Current flow (2026-11-28).** `make test-macos` now links one static archive,
 > `libasset_pipeline_bridge.a`, built by `scripts/build_native_bridge.rb` from
