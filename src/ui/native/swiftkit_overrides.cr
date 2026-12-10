@@ -186,6 +186,13 @@ module UI
 
         # SF Symbol leading glyph.
         sender.set_string(target, :setSymbolName, view.symbol)
+
+        # The key that presses the button: AppKit's key equivalent on a plain
+        # button, SwiftUI's `.keyboardShortcut` on the facade.
+        if shortcut = view.keyboard_shortcut
+          sender.set_string(target, :setKeyEquivalent, shortcut.appkit_key_equivalent)
+          sender.set_number(target, :setKeyEquivalentModifierMask, shortcut.appkit_modifier_mask.to_f64)
+        end
       end
 
       # ---------------------------------------------------------------

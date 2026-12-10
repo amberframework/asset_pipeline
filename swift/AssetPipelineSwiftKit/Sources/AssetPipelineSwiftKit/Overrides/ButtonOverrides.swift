@@ -22,6 +22,12 @@ public class ButtonOverrides: ViewOverrides {
     @objc public var style: String? = nil
     @objc public var disabled: NSNumber? = nil
     @objc public var symbolName: String? = nil
+    /// The key that presses the button (`UI::View#keyboard_shortcut`): the
+    /// character it types, "\r" for Return and "\u{1B}" for Escape.
+    @objc public var keyEquivalent: String? = nil
+    /// The modifier flags held with `keyEquivalent`, numbered as
+    /// `NSEvent.ModifierFlags` numbers them.
+    @objc public var keyEquivalentModifierMask: NSNumber? = nil
 
     @objc public override init() { super.init() }
 }

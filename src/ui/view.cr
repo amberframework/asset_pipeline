@@ -188,6 +188,76 @@ module UI
     bottom : Float64 = 0.0,
     leading : Float64 = 0.0
 
+  # A key, with optional modifiers, that runs a view's main action.
+  #
+  # ```
+  # save_button.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
+  # close_button.keyboard_shortcut = UI::KeyboardShortcut.new("w", [:command])
+  # ```
+  #
+  # The key is one character, or a named key: `:return`, `:escape`, `:tab`,
+  # `:space`, `:delete`. Modifiers: `:command`, `:shift`, `:option`, `:control`.
+  #
+  # `:cmd` and `:alt` are accepted as other names for `:command` and
+  # `:option`; any other symbol is ignored.
+  #
+  # AppKit: honored on a `UI::Button` only, as the key equivalent of a
+  # plain button or SwiftUI's `.keyboardShortcut` on the facade; a stack or
+  # plain view logs it as ignored, and other controls ignore it. Web: `data-keyboard-shortcut` on any view, and
+  # `accesskey` for a one-character key.
+  struct KeyboardShortcut
+    getter key : String
+    getter modifiers : Array(Symbol)
+
+    def initialize(key : String | Symbol, @modifiers : Array(Symbol) = [] of Symbol)
+      @key = key.to_s
+    end
+
+    # The shortcut written out, modifiers first: "Shift+Command+s".
+    def canonical : String
+      list_of_parts = [] of String
+      list_of_parts << "Control" if @modifiers.includes?(:control)
+      list_of_parts << "Option" if @modifiers.includes?(:option) || @modifiers.includes?(:alt)
+      list_of_parts << "Shift" if @modifiers.includes?(:shift)
+      list_of_parts << "Command" if @modifiers.includes?(:command) || @modifiers.includes?(:cmd)
+      list_of_parts << @key
+      list_of_parts.join("+")
+    end
+
+    # The key when it is one character, for an HTML `accesskey`.
+    def accesskey_char : String?
+      @key.size == 1 ? @key : nil
+    end
+
+    # The modifier flags as UIKit and AppKit number them.
+    def uikit_modifier_mask : UInt64
+      mask = 0_u64
+      mask |= (1_u64 << 17) if @modifiers.includes?(:shift)
+      mask |= (1_u64 << 18) if @modifiers.includes?(:control)
+      mask |= (1_u64 << 19) if @modifiers.includes?(:option) || @modifiers.includes?(:alt)
+      mask |= (1_u64 << 20) if @modifiers.includes?(:command) || @modifiers.includes?(:cmd)
+      mask
+    end
+
+    # :ditto:
+    def appkit_modifier_mask : UInt64
+      uikit_modifier_mask
+    end
+
+    # The string AppKit takes as a key equivalent: the character itself, or
+    # the character a named key types.
+    def appkit_key_equivalent : String
+      case @key
+      when "return", "enter"     then "\r"
+      when "escape"              then "\e"
+      when "tab"                 then "\t"
+      when "space"               then " "
+      when "delete", "backspace" then "\u{8}"
+      else                            @key
+      end
+    end
+  end
+
   # Raised when a surface value is built outside its range.
   class SurfaceCraftError < ArgumentError
   end
@@ -301,6 +371,15 @@ module UI
 
     # Accessibility label read by screen readers
     property accessibility_label : String? = nil
+
+    # A key that runs this view's main action. See `UI::KeyboardShortcut`.
+    property keyboard_shortcut : KeyboardShortcut? = nil
+
+    # Chainable shortcut for setting `keyboard_shortcut`. Returns self.
+    def with_keyboard_shortcut(key : String | Symbol, modifiers : Array(Symbol) = [] of Symbol) : self
+      @keyboard_shortcut = KeyboardShortcut.new(key, modifiers)
+      self
+    end
 
     # The fill behind the view's content: an exact color or a theme role.
     # Drawn above `background` when both are set.
@@ -468,6 +547,35 @@ module UI
     # Chainable shortcut for `self.root_fill = true`. Returns self.
     def fill_screen! : self
       @root_fill = true
+      self
+    end
+
+    # Whether this view takes the width its stack has to give.
+    #
+    # In an `HStack` it grows along the row and takes the space the other
+    # children leave (a text field beside a fixed-size button). In a `VStack`
+    # it is as wide as the stack, inside the stack's padding (a full-width
+    # band, footer or card). In a `VStack`, a width limit of the view's own
+    # (`minimum_width` or `maximum_width`) wins over it; in an `HStack` the
+    # view still grows within that limit.
+    #
+    # AppKit: a low horizontal hugging priority, the row's Fill distribution,
+    # and for a `VStack` child a width equal to the stack's. Web: `flex: 1 1 0%`
+    # in a row, `align-self: stretch` in a column.
+    property fill_horizontal : Bool = false
+
+    # Whether this view takes the width its stack has to give. See
+    # `fill_horizontal`.
+    def fill_horizontal? : Bool
+      @fill_horizontal
+    end
+
+    # Chainable shortcut for `self.fill_horizontal = true`. Returns self.
+    #
+    # The name keeps the one apps already call; it sets an input and never
+    # raises, unlike most `!` methods.
+    def grow! : self
+      @fill_horizontal = true
       self
     end
 

@@ -17,6 +17,9 @@
 #import <objc/runtime.h>
 #include <mach/mach_time.h>
 
+// Defined in objc_bridge.m: whether a view was marked to take its stack's width.
+int ap_view_takes_stack_width(void *view_pointer);
+
 #if TARGET_OS_OSX
 
 // The subviews' order key of *view* (rows by slot index; anything else last).
@@ -302,7 +305,10 @@ static Class ap_row_line_class(void) {
     // than the list, its width with the stack's pull toward the list's width
     // (a row with a spacer spans the list).
     NSSize natural = row.fittingSize;
-    if (available > 0 && natural.width < available) {
+    if (available > 0 && natural.width < available && ap_view_takes_stack_width((__bridge void *)row)) {
+        // A row marked fill_horizontal is as wide as the list: no measuring.
+        natural.width = available;
+    } else if (available > 0 && natural.width < available) {
         NSLayoutConstraint *pull = [row.widthAnchor constraintEqualToConstant:available];
         pull.priority = 249.99998;
         pull.active = YES;
