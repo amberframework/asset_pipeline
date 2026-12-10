@@ -58,25 +58,30 @@
         alias NativeRenderer = AppKit::Renderer
       {% end %}
 
+      # Inputs a patch sets on any mounted view instead of mounting it again: a
+      # rebuilt action block is pointed at through the view's binding, and the
+      # selected and not-enabled traits are set in place.
+      ACCESSIBILITY_PATCHED_INPUTS = {"accessibility_actions", "accessibility_traits"}
+
       # Inputs a patch sets on a mounted control instead of mounting it again.
-      LABEL_PATCHED_INPUTS       = {"text"}
-      BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome"}
-      ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome"}
-      TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome"}
+      LABEL_PATCHED_INPUTS       = {"text", *ACCESSIBILITY_PATCHED_INPUTS}
+      BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
+      ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
+      TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       # C6c row 62: an expressive slider keeps its native control (and a
       # running action) across a patch.
-      SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome"}
+      SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       # C6c row 11: a floating label field shows a new error message in place.
       # `style`, `placeholder` and `placeholder_color` stay compared inputs:
       # the AppKit field builds its colored placeholder from the placeholder
       # text and the font once, at mount, so a change mounts the field again.
-      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message"}
-      ASYNC_IMAGE_PATCHED_INPUTS = {"url"}
-      STACK_CHILDREN             = {"children"}
+      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message", *ACCESSIBILITY_PATCHED_INPUTS}
+      ASYNC_IMAGE_PATCHED_INPUTS = {"url", *ACCESSIBILITY_PATCHED_INPUTS}
+      STACK_CHILDREN             = {"children", *ACCESSIBILITY_PATCHED_INPUTS}
       # A view's surface style (`UI::View#background_fill_color` and the
       # rest): set on the mounted view in place when it can carry one.
       SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows"}
-      SCROLL_CONTENT             = {"content"}
+      SCROLL_CONTENT             = {"content", *ACCESSIBILITY_PATCHED_INPUTS}
 
       # What one `update` changed.
       class PatchSummary
@@ -219,6 +224,7 @@
       # it must be mounted again; then nothing of *native* has changed.
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
+        return false unless accessibility_actions_rebind?(native, view)
         surface_changed = !view.surface_style_matches?(previous)
         # Checked before anything is patched, so a view mounted again has
         # nothing of its native view changed.
@@ -228,11 +234,35 @@
           @renderer.restyle_surface(native, view)
           summary.count_patched_view
         end
+        patch_accessibility(previous, native, view, summary)
         true
       end
 
+      # Whether *native*'s named actions can run *view*'s blocks: both have
+      # none, or they carry the same names.
+      private def accessibility_actions_rebind?(native : NativeView, view : View) : Bool
+        binding = native.accessibility_action_binding
+        return view.accessibility_actions.empty? unless binding
+        binding.offers_the_same_names?(view.accessibility_actions)
+      end
+
+      # Points *native*'s named actions at *view*'s blocks and sets a changed
+      # selected or not-enabled trait. Runs after the kind's own patch, so a
+      # button patch that re-applied `disabled` cannot leave a `:not_enabled`
+      # view enabled.
+      private def patch_accessibility(previous : View, native : NativeView, view : View, summary : PatchSummary) : Nil
+        if binding = native.accessibility_action_binding
+          binding.rebind(view.accessibility_actions)
+        end
+        {% if flag?(:macos) %}
+          if @renderer.patch_accessibility_traits(native, previous, view)
+            summary.count_patched_view
+          end
+        {% end %}
+      end
+
       # The patch for each kind of view; surface inputs are left to
-      # `patch_in_place`.
+      # `patch_in_place`, and named actions and traits to `patch_accessibility`.
       private def patch_view(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         if view.is_a?(UI::VStack) && previous.is_a?(UI::VStack)
           patch_stack(previous, native, view, summary)
@@ -265,7 +295,7 @@
       # Any other view: kept when nothing about it differs, callbacks
       # included; otherwise mounted again.
       private def keep_if_unchanged(previous : View, view : View) : Bool
-        return false unless view.native_inputs_match?(previous, except: SURFACE_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: ACCESSIBILITY_PATCHED_INPUTS + SURFACE_INPUTS)
         view.adopt_native_state_from(previous)
         true
       end
@@ -470,7 +500,7 @@
       # still running for the old URL is canceled, so its image never lands
       # after the new one.
       private def patch_async_image(previous : UI::AsyncImage, native : NativeView, view : UI::AsyncImage, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: ASYNC_IMAGE_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: ASYNC_IMAGE_PATCHED_INPUTS + SURFACE_INPUTS)
         return keep_state(previous, view) if view.url == previous.url
         return false if view.url.empty? || previous.url.empty?
         view.adopt_native_state_from(previous)

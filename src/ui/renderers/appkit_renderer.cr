@@ -55,6 +55,10 @@
       fun objc_send_sel(obj : Void*, sel : Void*, arg : Void*) : Void
       fun objc_send_id_long(obj : Void*, sel : Void*, arg1 : Void*, arg2 : Int64) : Void*
 
+      # --- Accessibility helpers ---
+      fun ap_set_enabled_if_responds(obj : Void*, enabled : Int32) : Int32
+      fun ap_view_add_accessibility_custom_action(view : Void*, name : UInt8*, token : UInt64) : Int32
+
       # --- Layout fill ---
       fun ap_view_fill_horizontally(view : Void*, takes_stack_width : Int32) : Void
       # :nodoc:
@@ -287,6 +291,7 @@
 
         view.accept(self)
         nv = result
+        hand_unclaimed_accessibility_action_bindings_to(nv)
         # Wire tab order for editable text fields
         fields = [] of Void*
         collect_text_fields(nv, fields)
@@ -331,6 +336,7 @@
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
               end
 
+        apply_accessibility_properties(ptr, view)
         ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
@@ -414,6 +420,7 @@
         )
 
         # 4. Wrap and track.
+        apply_accessibility_properties(ptr, view)
         ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
@@ -865,6 +872,7 @@
         UI::Native::Populator.populate_image(target_str, view, sender)
 
         ptr = LibSwiftKitBridge.apsk_make_image(view.source.to_unsafe, overrides_ptr)
+        apply_accessibility_properties(ptr, view)
         ptr = mount_filling_surface_host(ptr, view)
         emit(ptr, "NSHostingView[Image]")
       end
@@ -1082,6 +1090,7 @@
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
+        apply_accessibility_properties(ptr, view)
         ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
@@ -1449,6 +1458,7 @@
         ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
           view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
+        apply_accessibility_properties(ptr, view)
         ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
         unless state_slot.null?
@@ -4852,13 +4862,190 @@
           LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
         end
 
-        # Test identifier -> accessibilityIdentifier for automated UI testing
-        if tid = view.test_id
-          tid_str = LibObjCBridge.nsstring_from_cstr(tid.to_unsafe)
-          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), tid_str)
+        # The accessibility identifier UI tests find the view by: the explicit
+        # one, or else the test identifier.
+        if identifier = view.accessibility_identifier || view.test_id
+          identifier_str = LibObjCBridge.nsstring_from_cstr(identifier.to_unsafe)
+          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), identifier_str)
         end
 
+        apply_accessibility_properties(ptr, view)
         warn_of_an_unpressable_shortcut(view)
+      end
+
+      # Hint, role, traits, named actions, focusable and hidden on a native
+      # view. Stacks and plain views get here through `apply_common_properties`;
+      # a label, button, icon button, toggle or image, which is built by its
+      # own facade, calls it on the view the facade returns, before
+      # `mount_filling_surface_host` can put a backing view behind it (a patch finds
+      # that control again through `accessibility_target`). The
+      # identifier is set where the view is built (`apply_common_properties`,
+      # or the facade through `Populator.populate_view_common`).
+      private def apply_accessibility_properties(ptr : Void*, view : UI::View) : Nil
+        # Hint -> accessibilityHelp, which VoiceOver speaks after the label.
+        if hint = view.accessibility_hint
+          hint_str = LibObjCBridge.nsstring_from_cstr(hint.to_unsafe)
+          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityHelp:"), hint_str)
+        end
+
+        # Role, where AppKit has a matching one.
+        if role = view.effective_accessibility_role
+          if role_name = appkit_accessibility_role_name(role)
+            role_str = LibObjCBridge.nsstring_from_cstr(role_name.to_unsafe)
+            LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityRole:"), role_str)
+          end
+        end
+
+        # Traits AppKit can state. `:not_enabled` disables a native control
+        # (a plain view has no enabled state and is left alone).
+        view.accessibility_traits.each do |trait|
+          if trait == :selected
+            LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), 1)
+          elsif trait == :not_enabled
+            LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
+          end
+        end
+
+        # Named actions, each an NSAccessibilityCustomAction that runs its block
+        # through one binding. `push_native` hands the binding to the view's
+        # `NativeView`, whose teardown unregisters the tokens, and a patch points
+        # them at a newer view's blocks.
+        add_accessibility_actions(ptr, view.accessibility_actions)
+
+        # An explicit focusable choice, where it differs from the view's default.
+        is_focusable = view.focusable
+        if is_focusable == false
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+        elsif is_focusable == true && !view.default_focusable
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 1)
+        end
+
+        # Hidden wins over everything above. A view that is not an
+        # accessibility element still hands its children to its parent, so
+        # the children are cleared too.
+        hide_from_accessibility(ptr) if view.accessibility_hidden
+      end
+
+      # :nodoc:
+      # Sets the selected and not-enabled traits of *view* on *native*, which
+      # showed *previous* (`UI::MountedScreen`). A view that keeps `:not_enabled`
+      # is disabled again, since its own patch may have enabled it. Returns
+      # whether a trait changed.
+      def patch_accessibility_traits(native : NativeView, previous : UI::View, view : UI::View) : Bool
+        return false unless native.handle.valid?
+        ptr = accessibility_target(native)
+        was_selected = previous.accessibility_traits.includes?(:selected)
+        is_selected = view.accessibility_traits.includes?(:selected)
+        if is_selected != was_selected
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), is_selected ? 1 : 0)
+        end
+        was_not_enabled = previous.accessibility_traits.includes?(:not_enabled)
+        is_not_enabled = view.accessibility_traits.includes?(:not_enabled)
+        # A button's own patch may have enabled it again (`disabled`), so a
+        # button that keeps `:not_enabled` is disabled again; any other view
+        # only when the trait arrives.
+        if is_not_enabled && (!was_not_enabled || view.is_a?(UI::Button))
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
+        elsif was_not_enabled
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, disabled_by_its_own_input?(view) ? 0 : 1)
+        end
+        is_selected != was_selected || is_not_enabled != was_not_enabled
+      end
+
+      # The view *native*'s accessibility properties are set on: the control
+      # inside a surface backing view (`mount_surface_host`), or else the
+      # native view itself. *native*'s handle must be valid.
+      private def accessibility_target(native : NativeView) : Void*
+        UI::Effects::LibSwiftKitSurface.apsk_surface_content_view(native.handle.ptr!)
+      end
+
+      # Whether *view* is disabled by its own `disabled` input.
+      private def disabled_by_its_own_input?(view : UI::View) : Bool
+        if view.responds_to?(:disabled)
+          view.disabled == true
+        else
+          false
+        end
+      end
+
+      # Bindings of named accessibility actions whose native view has not been
+      # pushed yet, by the address of that native view.
+      @pending_accessibility_action_bindings = {} of UInt64 => AccessibilityActionBinding
+
+      private def add_accessibility_actions(ptr : Void*, list_of_actions : Array(UI::AccessibilityAction)) : Nil
+        return if list_of_actions.empty?
+        binding = AccessibilityActionBinding.new(list_of_actions)
+        list_of_actions.each_with_index do |action, index|
+          LibObjCBridge.ap_view_add_accessibility_custom_action(ptr, action.name.to_unsafe, binding.list_of_tokens[index])
+        end
+        @pending_accessibility_action_bindings[ptr.address] = binding
+      end
+
+      # Hands *native* the accessibility action binding made for its native view.
+      private def claim_accessibility_action_binding(native : NativeView) : Nil
+        return if @pending_accessibility_action_bindings.empty?
+        return unless native.handle.valid?
+        if binding = @pending_accessibility_action_bindings.delete(accessibility_target(native).address)
+          native.attach_accessibility_action_binding(binding)
+        end
+      end
+
+      # Hands *root* any binding whose native view was never pushed (a view a
+      # visit wraps in another), so its teardown still unregisters the tokens.
+      private def hand_unclaimed_accessibility_action_bindings_to(root : NativeView) : Nil
+        return if @pending_accessibility_action_bindings.empty?
+        # Such a view has no binding a patch can find, so a patch mounts it again.
+        @pending_accessibility_action_bindings.each_value do |binding|
+          binding.list_of_tokens.each { |token| root.track_callback_id(token) }
+        end
+        @pending_accessibility_action_bindings.clear
+      end
+
+      # The AppKit role name for a role symbol, or nil where AppKit has none.
+      private def appkit_accessibility_role_name(role : Symbol) : String?
+        case role
+        when :button       then "AXButton"
+        when :link         then "AXLink"
+        when :text         then "AXStaticText"
+        when :text_field   then "AXTextField"
+        when :header       then "AXHeading"
+        when :image, :img  then "AXImage"
+        when :tab          then "AXRadioButton"
+        when :tab_list     then "AXTabGroup"
+        when :list         then "AXList"
+        when :list_item    then "AXRow"
+        when :checkbox     then "AXCheckBox"
+        when :radio        then "AXRadioButton"
+        when :radio_group  then "AXRadioGroup"
+        when :switch       then "AXCheckBox"
+        when :slider       then "AXSlider"
+        when :progress_bar then "AXProgressIndicator"
+        when :spinbutton   then "AXIncrementor"
+        when :search       then "AXSearchField"
+        when :dialog       then "AXSheet"
+        when :alert        then "AXSheet"
+        when :menu         then "AXMenu"
+        when :menu_item    then "AXMenuItem"
+        when :combobox     then "AXComboBox"
+        when :toolbar      then "AXToolbar"
+        when :grid         then "AXTable"
+        when :group        then "AXGroup"
+        when :separator    then "AXSplitter"
+        when :navigation   then "AXGroup"
+        when :form         then "AXGroup"
+        when :tooltip      then "AXHelpTag"
+        when :status       then "AXGroup"
+        when :tab_panel    then "AXGroup"
+        when :none         then "AXUnknown"
+        else                    nil
+        end
+      end
+
+      # Takes a native view and everything inside it out of the accessibility tree.
+      private def hide_from_accessibility(ptr : Void*) : Nil
+        LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+        no_children = LibObjCBridge.objc_send(LibObjCBridge.objc_getClass("NSArray"), sel("array"))
+        LibObjCBridge.objc_send_void_id(ptr, sel("setAccessibilityChildren:"), no_children)
       end
 
       # A keyboard shortcut presses a `UI::Button` (its overrides carry the
@@ -5010,7 +5197,20 @@
       def render_subtree(view : UI::View) : NativeView
         UI::MainThread.assert!("UI::AppKit::Renderer#render_subtree")
         ensure_swiftkit_runtime!
-        render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+        # A subtree can be rendered while a parent's visit is under way (a
+        # list mounts its first visible rows before its stack is pushed), so
+        # it keeps its own waiting bindings and leaves the parent's alone.
+        saved_bindings = @pending_accessibility_action_bindings
+        @pending_accessibility_action_bindings = {} of UInt64 => AccessibilityActionBinding
+        begin
+          native = render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+          hand_unclaimed_accessibility_action_bindings_to(native)
+          native
+        ensure
+          # Bindings of a subtree that raised belong to no view.
+          @pending_accessibility_action_bindings.each_value { |binding| UI::CallbackRegistry.unregister(binding.list_of_tokens) }
+          @pending_accessibility_action_bindings = saved_bindings
+        end
       end
 
       # :nodoc:
@@ -5076,6 +5276,9 @@
       # Starts a render with an empty parent stack: a render that raised
       # partway leaves its containers on it.
       private def reset_traversal : Nil
+        # Bindings a render that raised left behind belong to no view.
+        @pending_accessibility_action_bindings.each_value { |binding| UI::CallbackRegistry.unregister(binding.list_of_tokens) }
+        @pending_accessibility_action_bindings.clear
         @stack = [] of NativeView
         @stack_is_nsstack = [] of Bool
         @result = nil
@@ -5117,6 +5320,7 @@
       #      - NSStackView parents use addArrangedSubview: (preserves stack ordering)
       #      - Plain NSView parents use addSubview: (ZStack, ScrollView content)
       private def push_native(native : NativeView) : Nil
+        claim_accessibility_action_binding(native)
         if parent = @stack.last?
           parent.add_child(native)
 

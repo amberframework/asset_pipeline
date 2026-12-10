@@ -36,6 +36,9 @@ module UI
           # 1 when a surface can be drawn on the view itself, so a patch can
           # set new surface values on it in place.
           fun apsk_surface_can_host(view : Void*) : Int32
+          # The control a backing view holds, or the view itself when it is
+          # not a backing view. Not retained.
+          fun apsk_surface_content_view(view : Void*) : Void*
         {% end %}
       end
     {% end %}

@@ -353,6 +353,18 @@ public func apskSurfaceHostForView(_ viewPointer: UnsafeMutableRawPointer) -> Un
     return Unmanaged.passRetained(APSKSurfaceBackingView(content: view)).toOpaque()
 }
 
+/// The control a backing view holds (`apsk_surface_host_for_view`), or the
+/// view itself when it is not a backing view. Not retained. The renderer sets
+/// a control's accessibility properties on the control, so a patch reaches
+/// them through here. Main thread only.
+@_cdecl("apsk_surface_content_view")
+public func apskSurfaceContentView(_ viewPointer: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer {
+    dispatchPrecondition(condition: .onQueue(.main))
+    let view = Unmanaged<NSView>.fromOpaque(viewPointer).takeUnretainedValue()
+    guard let backing = view as? APSKSurfaceBackingView else { return viewPointer }
+    return Unmanaged.passUnretained(backing.content).toOpaque()
+}
+
 /// 1 when a surface style can be drawn on the view itself (a stack, an
 /// overlay stack, a row line, a row list, a plain view, a backing view): the renderer draws a
 /// surface on such a view at mount, and a patch sets new surface values on

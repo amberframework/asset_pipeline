@@ -2529,6 +2529,8 @@ module UI
           el.add_style("pointer-events: none")
         end
 
+        apply_accessibility_attributes(el, view)
+
         UI::Effect::WebHost.apply_effects(el, view)
       end
 
@@ -2539,6 +2541,105 @@ module UI
         end
         if loading = priority.loading_attribute
           el.set_attribute("loading", loading)
+        end
+      end
+
+      # The elements HTML gives a `disabled` attribute.
+      WEB_DISABLABLE_TAGS = {"button", "input", "select", "textarea", "fieldset", "optgroup", "option"}
+
+      # Hint, role, hidden, traits, identifier, named actions and focus as
+      # ARIA and data attributes.
+      private def apply_accessibility_attributes(el : Components::Elements::HTMLElement, view : UI::View) : Nil
+        if hint = view.accessibility_hint
+          el.set_attribute("aria-description", hint)
+        end
+
+        if role = view.effective_accessibility_role
+          el.set_attribute("role", aria_role_name(role))
+        end
+
+        el.set_attribute("aria-hidden", "true") if view.accessibility_hidden
+
+        view.accessibility_traits.each do |trait|
+          case trait
+          when :selected
+            el.set_attribute("aria-selected", "true")
+          when :not_enabled
+            el.set_attribute("aria-disabled", "true")
+            # Only a form control has a `disabled` state of its own.
+            el.set_attribute("disabled", "disabled") if WEB_DISABLABLE_TAGS.includes?(el.tag_name)
+          when :updates_frequently
+            el.set_attribute("aria-live", "polite")
+          when :is_busy
+            el.set_attribute("aria-busy", "true")
+          when :is_required
+            el.set_attribute("aria-required", "true")
+          when :is_invalid
+            el.set_attribute("aria-invalid", "true")
+          end
+        end
+
+        if identifier = view.accessibility_identifier
+          el.set_attribute("data-accessibility-id", identifier)
+        end
+
+        list_of_actions = view.accessibility_actions
+        unless list_of_actions.empty?
+          list_of_names = list_of_actions.map { |action| action.name.gsub(",", "%2C") }
+          el.set_attribute("data-ax-actions", list_of_names.join(","))
+          el.set_attribute("data-ax-action-count", list_of_actions.size.to_s)
+        end
+
+        # Keyboard focus: an explicit choice against the view's default, and
+        # any view with named actions, which must be reachable to run them.
+        is_focusable = view.focusable
+        if is_focusable == false && view.default_focusable
+          el.set_attribute("tabindex", "-1")
+        elsif is_focusable == true && !view.default_focusable
+          el.set_attribute("tabindex", "0")
+        elsif !list_of_actions.empty? && !view.effective_focusable && !el["tabindex"]
+          el.set_attribute("tabindex", "0")
+        end
+      end
+
+      # The ARIA role for a role symbol. A role with no entry drops its
+      # underscores (`:list_item` reads "listitem").
+      private def aria_role_name(role : Symbol) : String
+        case role
+        when :button       then "button"
+        when :link         then "link"
+        when :text         then "text"
+        when :header       then "heading"
+        when :image, :img  then "img"
+        when :tab          then "tab"
+        when :tab_list     then "tablist"
+        when :tab_panel    then "tabpanel"
+        when :list         then "list"
+        when :list_item    then "listitem"
+        when :checkbox     then "checkbox"
+        when :radio        then "radio"
+        when :radio_group  then "radiogroup"
+        when :switch       then "switch"
+        when :slider       then "slider"
+        when :progress_bar then "progressbar"
+        when :spinbutton   then "spinbutton"
+        when :search       then "search"
+        when :dialog       then "dialog"
+        when :alert        then "alert"
+        when :menu         then "menu"
+        when :menu_item    then "menuitem"
+        when :status       then "status"
+        when :tooltip      then "tooltip"
+        when :combobox     then "combobox"
+        when :navigation   then "navigation"
+        when :toolbar      then "toolbar"
+        when :form         then "form"
+        when :grid         then "grid"
+        when :group        then "group"
+        when :separator    then "separator"
+        when :text_field   then "textbox"
+        when :none         then "none"
+        else                    role.to_s.tr("_", "")
         end
       end
 
