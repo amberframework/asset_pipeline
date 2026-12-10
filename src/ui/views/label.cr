@@ -13,20 +13,6 @@ module UI
   class TypographyError < ArgumentError
   end
 
-  # :nodoc:
-  # Holds the block a mounted label's trailing link calls, so a screen
-  # update can hand the link a new block without mounting the label again.
-  class TrailingLinkBinding
-    property on_tap : Proc(Nil)?
-
-    def initialize(@on_tap : Proc(Nil)?)
-    end
-
-    def call : Nil
-      on_tap.try &.call
-    end
-  end
-
   # A read-only text label.
   #
   # Displays a single or multi-line string with configurable font,
@@ -149,7 +135,7 @@ module UI
 
     # Link text drawn inline right after `text`, underlined in
     # `trailing_link_color`, so a paragraph can end in a link that wraps
-    # with it. nil (the default) draws no link.
+    # with it. nil (the default) or empty text draws no link.
     #
     # ```
     # helper = UI::Label.new("Choose where results are saved.")
@@ -168,7 +154,10 @@ module UI
     property on_trailing_link_tap : Proc(Nil)? = nil
 
     # Where the trailing link goes when no `on_trailing_link_tap` is set
-    # (the system opens it on macOS), and its `href` on the web.
+    # (the system opens it on macOS), and its `href` on the web. nil or
+    # empty means no destination: macOS does nothing on a click and the web
+    # draws a `<span>`. On macOS a string that does not parse as a URL
+    # also does nothing on a click; the web passes it on as the `href`.
     property trailing_link_url : String? = nil
 
     # The trailing link's ink and underline; nil (the default) draws it in
@@ -178,23 +167,14 @@ module UI
 
     # Whether a trailing link is drawn after the text.
     def has_a_trailing_link? : Bool
-      !@trailing_link_text.nil?
+      link_text = @trailing_link_text
+      !link_text.nil? && !link_text.empty?
     end
 
-    # :nodoc:
-    # The block the mounted label's link calls; a patch points it at the
-    # next label's block instead of mounting the label again.
-    @[RuntimeState]
-    @trailing_link_binding : TrailingLinkBinding? = nil
-
-    # :nodoc:
-    def trailing_link_binding : TrailingLinkBinding?
-      @trailing_link_binding
-    end
-
-    # :nodoc:
-    def trailing_link_binding=(binding : TrailingLinkBinding?) : TrailingLinkBinding?
-      @trailing_link_binding = binding
+    # The link's destination, or nil when it has none (nil or empty).
+    def trailing_link_destination : String?
+      url = @trailing_link_url
+      url unless url.nil? || url.empty?
     end
 
     # The text as every platform draws it: `text` with `whitespace` applied.

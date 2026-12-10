@@ -320,7 +320,7 @@
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_label(target_str, view, sender)
-        link_token = trailing_link_token(overrides_ptr, view)
+        link_binding = trailing_link_binding(overrides_ptr, view)
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
@@ -345,24 +345,19 @@
           view.swiftkit_state_handle = state_slot
         end
         native = NativeView.new(handle)
-        native.track_callback_id(link_token) if link_token
+        native.attach_control_binding(link_binding)
         push_native(native)
       end
 
-      # The callback a label's trailing link calls on a click, through a
-      # binding a patch can point at the next label's block
-      # (`MountedScreen#patch_label`). Sets the token on the overrides and
-      # returns it; nil when the link has no block (the system opens its
-      # URL) or there is no link.
-      private def trailing_link_token(overrides_ptr : Void*, view : UI::Label) : UInt64?
-        return nil unless view.has_a_trailing_link?
-        on_tap = view.on_trailing_link_tap
-        return nil unless on_tap
-        binding = UI::TrailingLinkBinding.new(on_tap)
-        view.trailing_link_binding = binding
-        token = UI::CallbackRegistry.register_action_with_value { |_value| binding.call }
-        LibObjCBridge.objc_send_ulong(overrides_ptr, sel("setTrailingLinkActionToken:"), token)
-        token
+      # The binding a label's trailing link calls on a click, which a patch
+      # points at the next label (`MountedScreen#patch_label`). Sets its
+      # token on the overrides; nil when the link has no block (the system
+      # opens its URL) or there is no link.
+      private def trailing_link_binding(overrides_ptr : Void*, view : UI::Label) : UI::Native::TrailingLinkBinding?
+        return nil unless UI::Native::TrailingLinkBinding.answers_link_taps?(view)
+        binding = UI::Native::TrailingLinkBinding.new(view)
+        LibObjCBridge.objc_send_ulong(overrides_ptr, sel("setTrailingLinkActionToken:"), binding.token)
+        binding
       end
 
       # -----------------------------------------------------------------

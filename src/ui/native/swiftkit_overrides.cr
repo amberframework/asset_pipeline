@@ -247,9 +247,10 @@ module UI
 
         sender.set_number(target, :setTracking, view.tracking) unless view.tracking == 0.0
         sender.set_number(target, :setLineHeight, view.line_height)
-        if link_text = view.trailing_link_text
+        if view.has_a_trailing_link?
+          link_text = view.trailing_link_text
           sender.set_string(target, :setTrailingLinkText, link_text)
-          sender.set_string(target, :setTrailingLinkUrl, view.trailing_link_url)
+          sender.set_string(target, :setTrailingLinkUrl, view.trailing_link_destination)
           sender.set_color(target, :setTrailingLinkColor, view.trailing_link_color)
         end
       end

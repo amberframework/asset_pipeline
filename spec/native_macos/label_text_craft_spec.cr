@@ -13,6 +13,12 @@ require "../../src/ui"
       LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!) == 1
     end
 
+    # Fires the label's link callback as a click on the link does.
+    def self.click_link(native : UI::NativeView) : Nil
+      binding = native.control_binding.should be_a(UI::Native::TrailingLinkBinding)
+      UI::CallbackRegistry.invoke_swiftkit(binding.token, 0.0)
+    end
+
     def self.linked_label(&on_tap : -> Nil) : UI::Label
       label = UI::Label.new("Choose where results are saved.")
       label.trailing_link_text = "How saving works"
@@ -43,10 +49,8 @@ require "../../src/ui"
 
     it "binds the mounted link to its block" do
       tapped = 0
-      label = LabelTextCraftSpec.linked_label { tapped += 1 }
-      UI::AppKit::Renderer.new.render(label)
-      binding = label.trailing_link_binding.should_not be_nil
-      binding.call
+      native = UI::AppKit::Renderer.new.render(LabelTextCraftSpec.linked_label { tapped += 1 })
+      LabelTextCraftSpec.click_link(native)
       tapped.should eq(1)
     end
 
@@ -54,8 +58,16 @@ require "../../src/ui"
       label = UI::Label.new("Read more.")
       label.trailing_link_text = "Docs"
       label.trailing_link_url = "https://example.com"
-      UI::AppKit::Renderer.new.render(label)
-      label.trailing_link_binding.should be_nil
+      UI::AppKit::Renderer.new.render(label).control_binding.should be_nil
+    end
+
+    it "keeps the plain AppKit label, with no binding, for empty link text" do
+      label = UI::Label.new("Read more.")
+      label.trailing_link_text = ""
+      label.on_trailing_link_tap = -> { }
+      native = UI::AppKit::Renderer.new.render(label)
+      LabelTextCraftSpec.is_appkit_leaf?(native).should be_true
+      native.control_binding.should be_nil
     end
   end
 
@@ -73,9 +85,20 @@ require "../../src/ui"
       summary = mounted.update(second)
       summary.mounted_view_count.should eq(0)
       summary.root_replaced?.should be_false
-      second.children[0].as(UI::Label).trailing_link_binding.should_not be_nil
-      second.children[0].as(UI::Label).trailing_link_binding.try &.call
+      LabelTextCraftSpec.click_link(mounted.native_view.children[0])
       calls.should eq(["second"])
+    end
+
+    it "keeps a label whose block has no link text to call it" do
+      build = -> do
+        screen = UI::VStack.new
+        label = UI::Label.new("Saved")
+        label.on_trailing_link_tap = -> { }
+        screen << label
+        screen
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build.call)
+      mounted.update(build.call).mounted_view_count.should eq(0)
     end
 
     it "mounts the label again when its link loses its block" do

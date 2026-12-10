@@ -188,8 +188,9 @@ module UI
         if line_height = view.line_height
           el.add_style("line-height: #{css_number(line_height)}px")
         end
-        if link_text = view.trailing_link_text
-          el << " "
+        link_text = view.trailing_link_text
+        if link_text && view.has_a_trailing_link?
+          el << " " unless view.displayed_text.empty?
           el << trailing_link_element(view, link_text)
         end
 
@@ -201,7 +202,7 @@ module UI
       # underlined `<span>` when it has none, in the link's own ink or the
       # label's.
       private def trailing_link_element(view : UI::Label, link_text : String) : Components::Elements::ContainerElement
-        link = if url = view.trailing_link_url
+        link = if url = view.trailing_link_destination
                  anchor = Components::Elements::A.new
                  anchor.set_attribute("href", url)
                  anchor.as(Components::Elements::ContainerElement)

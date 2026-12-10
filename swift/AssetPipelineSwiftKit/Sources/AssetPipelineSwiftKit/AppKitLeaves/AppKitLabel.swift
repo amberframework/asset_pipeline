@@ -489,7 +489,7 @@ enum APSKAppKitLabel {
             && overrides.minWidth == nil && overrides.minHeight == nil
             && overrides.maxWidth == nil && overrides.maxHeight == nil
             // A trailing link is a link run inside the SwiftUI text.
-            && overrides.trailingLinkText == nil
+            && !APSKLabelHost.hasTrailingLink(overrides)
     }
 
     static func make(text: String, overrides: LabelOverrides) -> (NSTextField, APSKAppKitLabelState) {

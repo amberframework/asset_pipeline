@@ -123,17 +123,22 @@ struct APSKLabelHost: View {
             content = AnyView(content.lineSpacing(Self.lineSpacing(for: CGFloat(lineHeight.doubleValue), overrides: overrides)))
         }
 
-        if overrides.trailingLinkText != nil {
+        if Self.hasTrailingLink(overrides) {
             // A link run takes the tint, not its foreground attribute; the
             // link keeps the label's own ink unless it names a color.
             content = AnyView(content.tint(Self.linkColor(overrides)))
             let token = overrides.trailingLinkActionToken
-            if token != 0 {
-                content = AnyView(content.environment(\.openURL, OpenURLAction { _ in
+            content = AnyView(content.environment(\.openURL, OpenURLAction { url in
+                switch Self.linkClick(url: url, token: token) {
+                case .callsBack:
                     CallbackBridge.fire(token: token, value: 0)
                     return .handled
-                }))
-            }
+                case .ignored:
+                    return .discarded
+                case .opensURL:
+                    return .systemAction
+                }
+            }))
         }
 
         content = CommonModifiers.apply(content, overrides: overrides)
@@ -143,16 +148,40 @@ struct APSKLabelHost: View {
     /// The URL of a link that calls back rather than opening anything.
     static let callbackLinkURL = URL(string: "apsk-trailing-link:tap")!
 
+    /// Whether the label draws a trailing link: link text that is not empty.
+    static func hasTrailingLink(_ overrides: LabelOverrides) -> Bool {
+        guard let linkText = overrides.trailingLinkText else { return false }
+        return !linkText.isEmpty
+    }
+
+    /// The link's destination: its URL when it parses, else the callback
+    /// URL (a click then calls back, or does nothing with no callback).
+    static func linkURL(_ overrides: LabelOverrides) -> URL {
+        guard let string = overrides.trailingLinkUrl, !string.isEmpty,
+              let url = URL(string: string) else { return callbackLinkURL }
+        return url
+    }
+
+    enum LinkClick: Equatable { case callsBack, opensURL, ignored }
+
+    /// What a click on the link does: a registered callback wins; else the
+    /// system opens a real URL; the callback URL with no callback does
+    /// nothing, so the private scheme never reaches the system.
+    static func linkClick(url: URL, token: UInt64) -> LinkClick {
+        if token != 0 { return .callsBack }
+        return url == callbackLinkURL ? .ignored : .opensURL
+    }
+
     /// The label's text, with its tracking and, after it, the trailing link
     /// as one underlined link run, so the link wraps with the paragraph and
     /// VoiceOver reads it as a link inside it.
     static func text(_ string: String, overrides: LabelOverrides) -> Text {
         var text = Text(string)
-        if let linkText = overrides.trailingLinkText {
+        if hasTrailingLink(overrides), let linkText = overrides.trailingLinkText {
             var link = AttributedString(linkText)
-            link.link = overrides.trailingLinkUrl.flatMap { URL(string: $0) } ?? callbackLinkURL
+            link.link = linkURL(overrides)
             link.underlineStyle = .single
-            text = text + Text(" ") + Text(link)
+            text = string.isEmpty ? Text(link) : text + Text(" ") + Text(link)
         }
         if let tracking = overrides.tracking, tracking.doubleValue != 0 {
             text = text.tracking(CGFloat(tracking.doubleValue))

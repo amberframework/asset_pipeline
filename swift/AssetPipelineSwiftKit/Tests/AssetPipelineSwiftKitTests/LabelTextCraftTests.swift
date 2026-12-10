@@ -52,12 +52,38 @@ final class LabelTextCraftTests: XCTestCase {
         XCTAssertFalse(APSKAppKitLabel.supports(overrides))
     }
 
-    func testTheLinkRunIsUnderlinedAndPointsAtItsURLOrTheCallback() {
+    func testOneCharacterOfLinkTextIsALinkAndEmptyTextIsNone() {
+        let overrides = LabelOverrides()
+        overrides.trailingLinkText = "x"
+        XCTAssertTrue(APSKLabelHost.hasTrailingLink(overrides))
+        XCTAssertFalse(APSKAppKitLabel.supports(overrides))
+        overrides.trailingLinkText = ""
+        XCTAssertFalse(APSKLabelHost.hasTrailingLink(overrides))
+        XCTAssertTrue(APSKAppKitLabel.supports(overrides))
+    }
+
+    func testTheLinkPointsAtItsURLAndFallsBackToTheCallbackURL() {
         let overrides = LabelOverrides()
         overrides.trailingLinkText = "Docs"
-        XCTAssertEqual(APSKLabelHost.callbackLinkURL.absoluteString, "apsk-trailing-link:tap")
+        XCTAssertEqual(APSKLabelHost.linkURL(overrides), APSKLabelHost.callbackLinkURL)
+        overrides.trailingLinkUrl = ""
+        XCTAssertEqual(APSKLabelHost.linkURL(overrides), APSKLabelHost.callbackLinkURL)
         overrides.trailingLinkUrl = "https://example.com/docs"
-        _ = APSKLabelHost.text("Read more.", overrides: overrides)
+        XCTAssertEqual(APSKLabelHost.linkURL(overrides).absoluteString, "https://example.com/docs")
+    }
+
+    func testAClickCallsBackOpensARealURLAndIgnoresTheCallbackURLWithNoCallback() {
+        let real = URL(string: "https://example.com")!
+        XCTAssertEqual(APSKLabelHost.linkClick(url: real, token: 7), .callsBack)
+        XCTAssertEqual(APSKLabelHost.linkClick(url: APSKLabelHost.callbackLinkURL, token: 1), .callsBack)
+        XCTAssertEqual(APSKLabelHost.linkClick(url: real, token: 0), .opensURL)
+        XCTAssertEqual(APSKLabelHost.linkClick(url: APSKLabelHost.callbackLinkURL, token: 0), .ignored)
+    }
+
+    func testTheFacadeWithALinkMounts() {
+        let overrides = LabelOverrides()
+        overrides.trailingLinkText = "Docs"
+        overrides.trailingLinkUrl = "https://example.com/docs"
         let view = LabelFacade.makeReactiveLabel(text: "Read more.", overrides: overrides, outState: nil)
         XCTAssertGreaterThan(view.fittingSize.width, 0)
     }

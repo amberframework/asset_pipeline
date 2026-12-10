@@ -55,6 +55,7 @@ describe UI::Label do
     expect_raises(UI::TypographyError, "above zero") { label.line_height = 0.0 }
     expect_raises(UI::TypographyError, "above zero") { label.line_height = -1.0 }
     expect_raises(UI::TypographyError, "above zero") { label.line_height = Float64::INFINITY }
+    expect_raises(UI::TypographyError, "above zero") { label.line_height = Float64::NAN }
     label.line_height.should be_nil
   end
 
@@ -103,5 +104,43 @@ describe UI::Label do
     without_url.trailing_link_color = UI::Color.new(r: 1.0, g: 0.0, b: 0.0)
     span = UI::Web::Renderer.new.render(without_url)
     span.should contain(%(<span data-ap-trailing-link="true" style="color: rgba(255, 0, 0, 1.0); text-decoration: underline">How saving works</span>))
+  end
+
+  it "draws a link for one character of link text and none for empty text" do
+    one = UI::Label.new("Read more.")
+    one.trailing_link_text = "x"
+    one.has_a_trailing_link?.should be_true
+    UI::Web::Renderer.new.render(one).should contain(%(data-ap-trailing-link="true"))
+
+    empty = UI::Label.new("Read more.")
+    empty.trailing_link_text = ""
+    empty.on_trailing_link_tap = -> { }
+    empty.has_a_trailing_link?.should be_false
+    UI::Web::Renderer.new.render(empty).should_not contain("data-ap-trailing-link")
+    sender = LabelTextCraftSender.new
+    UI::Native::Populator.populate_label("l", empty, sender)
+    sender.strings.has_key?(:setTrailingLinkText).should be_false
+  end
+
+  it "treats an empty URL as no destination and passes any other string on as the href" do
+    empty_url = UI::Label.new("Read more.")
+    empty_url.trailing_link_text = "Docs"
+    empty_url.trailing_link_url = ""
+    empty_url.trailing_link_destination.should be_nil
+    UI::Web::Renderer.new.render(empty_url).should contain("<span data-ap-trailing-link")
+    sender = LabelTextCraftSender.new
+    UI::Native::Populator.populate_label("l", empty_url, sender)
+    sender.strings.has_key?(:setTrailingLinkUrl).should be_false
+
+    odd_url = UI::Label.new("Read more.")
+    odd_url.trailing_link_text = "Docs"
+    odd_url.trailing_link_url = "not a url"
+    UI::Web::Renderer.new.render(odd_url).should contain(%(<a href="not a url"))
+  end
+
+  it "starts with the link, no space, when the text is empty" do
+    label = UI::Label.new("")
+    label.trailing_link_text = "Docs"
+    UI::Web::Renderer.new.render(label).should contain(%("><span data-ap-trailing-link))
   end
 end

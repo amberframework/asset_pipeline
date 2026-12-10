@@ -273,7 +273,7 @@
         elsif view.is_a?(UI::ScrollView) && previous.is_a?(UI::ScrollView)
           patch_scroll_view(previous, native, view, summary)
         elsif view.is_a?(UI::Label) && previous.is_a?(UI::Label)
-          patch_label(previous, view, summary)
+          patch_label(previous, native, view, summary)
         elsif view.is_a?(UI::Button) && previous.is_a?(UI::Button)
           patch_button(previous, native, view, summary)
         elsif view.is_a?(UI::IconButton) && previous.is_a?(UI::IconButton)
@@ -509,9 +509,9 @@
         true
       end
 
-      private def patch_label(previous : UI::Label, view : UI::Label, summary : PatchSummary) : Bool
+      private def patch_label(previous : UI::Label, native : NativeView, view : UI::Label, summary : PatchSummary) : Bool
         return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS + SURFACE_INPUTS)
-        return false unless rebind_trailing_link(previous, view)
+        return false unless trailing_link_rebinds?(native, view)
         return keep_state(previous, view) if view.text == previous.text
         return false unless previous.swiftkit_state_handle
         view.adopt_native_state_from(previous)
@@ -522,15 +522,14 @@
 
       # A label's trailing link keeps its mounted callback and calls the
       # next label's block. A link that gains or loses its block is mounted
-      # again.
-      private def rebind_trailing_link(previous : UI::Label, view : UI::Label) : Bool
-        on_tap = view.on_trailing_link_tap
-        return previous.on_trailing_link_tap.nil? if on_tap.nil?
-        binding = previous.trailing_link_binding
-        return false unless binding
-        binding.on_tap = on_tap
-        view.trailing_link_binding = binding
-        true
+      # again; a block with no link to call it changes nothing native.
+      private def trailing_link_rebinds?(native : NativeView, view : UI::Label) : Bool
+        binding = native.control_binding
+        if binding.is_a?(Native::TrailingLinkBinding)
+          binding.rebind(view)
+        else
+          !Native::TrailingLinkBinding.answers_link_taps?(view)
+        end
       end
 
       private def patch_button(previous : UI::Button, native : NativeView, view : UI::Button, summary : PatchSummary) : Bool
