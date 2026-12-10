@@ -133,9 +133,11 @@ require "../../src/ui"
 
     it "keeps every native view when the form is built again the same" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      column = mounted.native_view.children[0]
       summary = mounted.update(build_screen.call("30 days", UI::TabShape::Angled))
       summary.mounted_view_count.should eq(0)
       summary.root_replaced?.should be_false
+      mounted.native_view.children[0].should be(column)
     end
 
     it "sets a changed field's text in place" do
@@ -150,35 +152,53 @@ require "../../src/ui"
       plain = UI::VStack.new
       form = UI::Form.new
       form.add_section("Storage").fields << UI::Form::Field.new(label: "Keep", content: UI::Label.new("30 days"))
+      form_native = mounted.native_view.children[0]
       plain << form
       summary = mounted.update(plain)
       summary.mounted_view_count.should eq(1)
       summary.root_replaced?.should be_false
+      mounted.native_view.children[0].should_not be(form_native)
     end
 
     it "mounts the form again when its own padding changes" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
       padded = build_screen.call("30 days", UI::TabShape::Angled)
       padded.children[0].padding = UI::EdgeInsets.new(top: 4.0)
+      form_native = mounted.native_view.children[0]
       summary = mounted.update(padded)
       summary.mounted_view_count.should eq(1)
       summary.root_replaced?.should be_false
+      mounted.native_view.children[0].should_not be(form_native)
     end
 
     it "mounts only an added section, keeping the one before it" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
       grown = build_screen.call("30 days", UI::TabShape::Angled)
       grown.children[0].as(UI::Form).add_section("Cleanup", tab_shape: UI::TabShape::Angled)
+      column = mounted.native_view.children[0]
+      first_section = column.children[0]
       summary = mounted.update(grown)
       summary.mounted_view_count.should eq(1)
+      summary.removed_view_count.should eq(0)
       summary.root_replaced?.should be_false
+      mounted.native_view.children[0].should be(column)
+      column.children.size.should eq(2)
+      column.children[0].should be(first_section)
     end
 
     it "mounts only the tab again when its shape changes" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      column = mounted.native_view.children[0]
+      section = column.children[0]
+      old_tab = section.children[0]
+      panel = section.children[1]
       summary = mounted.update(build_screen.call("30 days", UI::TabShape::Notched))
       summary.mounted_view_count.should eq(1)
       summary.root_replaced?.should be_false
+      mounted.native_view.children[0].should be(column)
+      column.children[0].should be(section)
+      section.children[1].should be(panel)
+      section.children[0].should_not be(old_tab)
     end
   end
 

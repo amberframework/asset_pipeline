@@ -7,7 +7,8 @@
 // cast from it, so a tab's shadow falls outside the slant as a panel's falls
 // outside its corners. The tab's own content is not clipped. The path is
 // made in the surface's layout, which runs when the tab's size, corner
-// radius or backing scale changes, and at no other time.
+// radius or backing scale changes, and when its fill, gradient, shadows or
+// outline are set.
 //
 // Outline kinds, as `UI::TabShape#value` numbers them:
 //   0 Angled  — square on the left, the right edge slanting down 16 points.
