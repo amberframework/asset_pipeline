@@ -1112,3 +1112,10 @@ input[data-ap-toggle-style="expressive"][data-ap-state="error"]::before {
 @keyframes ap-slider-revert-fade {
   from { opacity: 0; }
 }
+
+/* UI::TextField#placeholder_color: the renderer sets --ap-placeholder-color
+ * on the input; a pseudo-element takes no inline style, so the rule is here. */
+[data-ap-placeholder-color]::placeholder {
+  color: var(--ap-placeholder-color);
+  opacity: 1;
+}

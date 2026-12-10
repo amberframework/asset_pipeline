@@ -355,6 +355,18 @@ module UI
         apply_font_styles(el, view.font)
         el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}") # secret-scan-gate:allow
 
+        # Plain: the browser's field with no border or background of its
+        # own. The focus outline stays, so a keyboard user sees the focus.
+        if view.style.plain?
+          el.add_style("border: none; background: transparent")
+        end
+        # Placeholder color: a custom property the `::placeholder` rule in
+        # ap-effects.css reads (a pseudo-element takes no inline style).
+        if placeholder_color = view.placeholder_color
+          el.set_attribute("data-ap-placeholder-color", "")
+          el.add_style("--ap-placeholder-color: #{color_css(placeholder_color)}")
+        end
+
         apply_common_styles(el, view)
         enforce_touch_target(el)
         push_element(el)
@@ -2405,6 +2417,8 @@ module UI
           el.add_style("box-shadow: #{view.shadow_offset_x}px #{view.shadow_offset_y}px #{view.shadow_radius}px rgba(#{to_rgb_int(sc.r)}, #{to_rgb_int(sc.g)}, #{to_rgb_int(sc.b)}, #{sc.a})")
         end
 
+        apply_surface_style(el, view)
+
         # Border
         if view.border_width > 0
           bc = view.border_color || UI::Color.new(r: 0.0, g: 0.0, b: 0.0)
@@ -2587,6 +2601,48 @@ module UI
         when Alignment::Fill     then "stretch"
         else                          "center"
         end
+      end
+
+      # Surface fill and shadows as CSS: `background-color`, a
+      # `linear-gradient()` image, and one `box-shadow` list (inner shadows
+      # as `inset`, then drop shadows), which replaces the single-shadow rule.
+      private def apply_surface_style(el : Components::Elements::HTMLElement, view : UI::View) : Nil
+        return unless view.has_surface_style?
+
+        if fill = view.background_fill_color
+          el.add_style("background-color: #{surface_color_css(fill)}")
+        end
+
+        if gradient = view.linear_gradient
+          list_of_stops = gradient.list_of_stops.map do |stop|
+            "#{surface_color_css(stop.stop_color)} #{css_number(stop.stop_position * 100)}%"
+          end
+          el.add_style("background-image: linear-gradient(#{css_number(gradient.gradient_angle)}deg, #{list_of_stops.join(", ")})")
+        end
+
+        list_of_shadows = view.list_of_inner_shadows.map do |shadow|
+          "inset #{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius)}px #{surface_color_css(shadow.shadow_color)}"
+        end
+        view.list_of_drop_shadows.each do |shadow|
+          list_of_shadows << "#{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius)}px #{surface_color_css(shadow.shadow_color)}"
+        end
+        el.add_style("box-shadow: #{list_of_shadows.join(", ")}") unless list_of_shadows.empty?
+      end
+
+      # A surface color as CSS: `rgba()` for an exact color, the theme's
+      # custom property for a role.
+      private def surface_color_css(color : UI::SurfaceColor) : String
+        case color
+        in UI::Color
+          "rgba(#{to_rgb_int(color.r)}, #{to_rgb_int(color.g)}, #{to_rgb_int(color.b)}, #{color.a})"
+        in UI::ColorRole
+          "var(--ap-color-#{color.token_name.to_s.gsub('_', '-')})"
+        end
+      end
+
+      # A number without a trailing `.0`.
+      private def css_number(value : Float64) : String
+        value == value.to_i ? value.to_i.to_s : value.round(3).to_s
       end
 
       # Convert a 0.0-1.0 color component to a 0-255 integer.

@@ -67,9 +67,15 @@
       # running action) across a patch.
       SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome"}
       # C6c row 11: a floating label field shows a new error message in place.
+      # `style`, `placeholder` and `placeholder_color` stay compared inputs:
+      # the AppKit field builds its colored placeholder from the placeholder
+      # text and the font once, at mount, so a change mounts the field again.
       TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message"}
       ASYNC_IMAGE_PATCHED_INPUTS = {"url"}
       STACK_CHILDREN             = {"children"}
+      # A view's surface style (`UI::View#background_fill_color` and the
+      # rest): set on the mounted view in place when it can carry one.
+      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows"}
       SCROLL_CONTENT             = {"content"}
 
       # What one `update` changed.
@@ -213,6 +219,21 @@
       # it must be mounted again; then nothing of *native* has changed.
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
+        surface_changed = !view.surface_style_matches?(previous)
+        # Checked before anything is patched, so a view mounted again has
+        # nothing of its native view changed.
+        return false if surface_changed && !@renderer.surface_restylable?(native)
+        return false unless patch_view(previous, native, view, summary)
+        if surface_changed
+          @renderer.restyle_surface(native, view)
+          summary.count_patched_view
+        end
+        true
+      end
+
+      # The patch for each kind of view; surface inputs are left to
+      # `patch_in_place`.
+      private def patch_view(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         if view.is_a?(UI::VStack) && previous.is_a?(UI::VStack)
           patch_stack(previous, native, view, summary)
         elsif view.is_a?(UI::HStack) && previous.is_a?(UI::HStack)
@@ -244,13 +265,13 @@
       # Any other view: kept when nothing about it differs, callbacks
       # included; otherwise mounted again.
       private def keep_if_unchanged(previous : View, view : View) : Bool
-        return false unless view.native_inputs_match?(previous)
+        return false unless view.native_inputs_match?(previous, except: SURFACE_INPUTS)
         view.adopt_native_state_from(previous)
         true
       end
 
       private def patch_stack(previous : UI::VStack | UI::HStack, native : NativeView, view : UI::VStack | UI::HStack, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
+        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN + SURFACE_INPUTS)
         # One native child per child view is what the stack patch relies on.
         return false unless native.children.size == previous.children.size
         # A container that cannot hold the new children (a list row laid
@@ -428,7 +449,7 @@
       # A ZStack's children are patched in place or the ZStack is mounted
       # again (its children are plain overlaid subviews, not a stack).
       private def patch_overlay(previous : UI::ZStack, native : NativeView, view : UI::ZStack, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
+        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN + SURFACE_INPUTS)
         return false unless view.children.size == previous.children.size && native.children.size == previous.children.size
         view.children.each_with_index.all? do |child, index|
           patch_in_place(previous.children[index], native.children[index], child, summary)
@@ -436,7 +457,7 @@
       end
 
       private def patch_scroll_view(previous : UI::ScrollView, native : NativeView, view : UI::ScrollView, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: SCROLL_CONTENT)
+        return false unless view.native_inputs_match?(previous, except: SCROLL_CONTENT + SURFACE_INPUTS)
         previous_content = previous.content
         content = view.content
         return previous_content.nil? if content.nil?
@@ -459,7 +480,7 @@
       end
 
       private def patch_label(previous : UI::Label, view : UI::Label, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS + SURFACE_INPUTS)
         return keep_state(previous, view) if view.text == previous.text
         return false unless previous.swiftkit_state_handle
         view.adopt_native_state_from(previous)
@@ -469,7 +490,7 @@
       end
 
       private def patch_button(previous : UI::Button, native : NativeView, view : UI::Button, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: BUTTON_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: BUTTON_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless previous.swiftkit_state_handle
         return false unless rebind_tap(native, view)
         changed_label = view.label != previous.label
@@ -493,7 +514,7 @@
       end
 
       private def patch_icon_button(previous : UI::IconButton, native : NativeView, view : UI::IconButton) : Bool
-        return false unless view.native_inputs_match?(previous, except: ICON_BUTTON_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: ICON_BUTTON_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless rebind_tap(native, view)
         keep_state(previous, view)
       end
@@ -507,7 +528,7 @@
       end
 
       private def patch_toggle(previous : UI::Toggle, native : NativeView, view : UI::Toggle, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: TOGGLE_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: TOGGLE_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless previous.swiftkit_state_handle
         binding = native.control_binding
         if binding.is_a?(Native::ChangeBinding)
@@ -538,7 +559,7 @@
       # person's release (busy, then the outcome and any revert); otherwise
       # the screen's value wins when it differs from the value shown.
       private def patch_slider(previous : UI::Slider, native : NativeView, view : UI::Slider, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: SLIDER_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: SLIDER_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless previous.swiftkit_state_handle
         binding = native.control_binding
         if binding.is_a?(Native::SliderReleaseBinding)
@@ -565,7 +586,7 @@
       # it was mounted with), and mounted again with the screen's text
       # otherwise, so clearing a field after a send clears it.
       private def patch_text_field(previous : UI::TextField, native : NativeView, view : UI::TextField) : Bool
-        return false unless view.native_inputs_match?(previous, except: TEXT_FIELD_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: TEXT_FIELD_PATCHED_INPUTS + SURFACE_INPUTS)
         binding = native.control_binding
         if binding.is_a?(Native::TextBinding)
           shown_text = binding.last_reported_text || previous.text

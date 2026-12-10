@@ -4578,6 +4578,17 @@
       end
 
       # :nodoc:
+      # UIKit draws no surface style yet, so a changed surface value mounts
+      # the view again (`UI::MountedScreen`).
+      def surface_restylable?(native : NativeView) : Bool
+        false
+      end
+
+      # :nodoc:
+      def restyle_surface(native : NativeView, view : UI::View) : Nil
+      end
+
+      # :nodoc:
       # Whether *native* can take *view*'s children in a patch; a UIKit
       # container takes any.
       def holds_children?(native : NativeView, view : UI::View) : Bool

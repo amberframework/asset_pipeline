@@ -54,7 +54,8 @@ public class TextFieldFacade: NSObject {
             PromptOverlayField(
                 storage: storage,
                 placeholder: placeholder,
-                isSecure: secure
+                isSecure: secure,
+                placeholderColor: overrides.placeholderColor.map { Color($0) }
             )
             .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
         )
@@ -67,7 +68,12 @@ public class TextFieldFacade: NSObject {
         // border — fine inside a Form, but not on a stand-alone sign-in
         // surface where the user expects a recognisable field. Macros
         // and per-widget style overrides will land in a follow-up.
-        content = AnyView(content.textFieldStyle(.roundedBorder))
+        if overrides.plainStyle?.boolValue ?? false {
+            // UI::TextFieldStyle::Plain: the app draws the field's surface.
+            content = AnyView(content.textFieldStyle(.plain))
+        } else {
+            content = AnyView(content.textFieldStyle(.roundedBorder))
+        }
         // Declare what the field holds (TextContent.swift), so AppKit's
         // AutoFill heuristic stays off the focus.
         content = AnyView(content.apskTextContent(overrides.contentKind))
@@ -140,6 +146,8 @@ struct PromptOverlayField: View {
     @ObservedObject var storage: TextStorage
     let placeholder: String
     let isSecure: Bool
+    /// The placeholder's color; nil = primary at half opacity.
+    var placeholderColor: Color? = nil
 
     var body: some View {
         Group {
@@ -152,7 +160,7 @@ struct PromptOverlayField: View {
         .overlay(alignment: .leading) {
             if storage.text.isEmpty {
                 Text(placeholder)
-                    .foregroundStyle(Color.primary.opacity(0.5))
+                    .foregroundStyle(placeholderColor ?? Color.primary.opacity(0.5))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }

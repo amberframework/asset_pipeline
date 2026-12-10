@@ -1724,3 +1724,128 @@ void register_crystal_action_dispatcher(void) {
 
     objc_registerClassPair(cls);
 }
+
+// ============================================================
+// Resolved geometry and focus helpers
+// ============================================================
+
+// The view's frame in its superview.
+BridgeCGRect objc_get_frame(void *view) {
+    BridgeCGRect result = {0.0, 0.0, 0.0, 0.0};
+    if (!view) return result;
+    BridgeRect frame = [(BridgeView *)view frame];
+    result.x = frame.origin.x;
+    result.y = frame.origin.y;
+    result.width = frame.size.width;
+    result.height = frame.size.height;
+    return result;
+}
+
+// Runs the layout of a view and everything inside it now, so a spec can
+// read frames on the same turn.
+void objc_layout_now(void *view) {
+    if (!view) return;
+#if TARGET_OS_OSX
+    [(BridgeView *)view layoutSubtreeIfNeeded];
+#else
+    [(BridgeView *)view setNeedsLayout];
+    [(BridgeView *)view layoutIfNeeded];
+#endif
+}
+
+// Makes the view its window's first responder. Returns false when the view
+// is in no window yet, or the window refuses.
+bool ap_view_become_first_responder(void *view_pointer) {
+    if (!view_pointer) return false;
+#if TARGET_OS_OSX
+    NSView *view = (NSView *)view_pointer;
+    NSWindow *window = view.window;
+    if (!window) return false;
+    return [window makeFirstResponder:view] ? true : false;
+#else
+    return [(BridgeView *)view_pointer becomeFirstResponder] ? true : false;
+#endif
+}
+
+// ============================================================
+// Text field style (UI::TextFieldStyle::Plain, UI::TextField#placeholder_color)
+// ============================================================
+
+// Takes the border, bezel and background off a text field, so the app's own
+// surface shows around the platform's text. The system focus ring stays: AppKit
+// draws it around the field's bounds when the field has keyboard focus.
+void ap_text_field_use_plain_style(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return;
+    field.bordered = NO;
+    field.bezeled = NO;
+    field.drawsBackground = NO;
+#else
+    (void)field_pointer;
+#endif
+}
+
+// Draws the field's placeholder in `color` (an NSColor), in the field's font.
+void ap_text_field_set_placeholder_color(void *field_pointer, void *color_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer || !color_pointer) return;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return;
+    NSString *placeholder = field.placeholderString ?: field.placeholderAttributedString.string;
+    if (placeholder.length == 0) return;
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+    attributes[NSForegroundColorAttributeName] = (__bridge NSColor *)color_pointer;
+    if (field.font) attributes[NSFontAttributeName] = field.font;
+    NSAttributedString *styled = [[NSAttributedString alloc] initWithString:placeholder attributes:attributes];
+    field.placeholderAttributedString = styled;
+#if !__has_feature(objc_arc)
+    [styled release];
+#endif
+#else
+    (void)field_pointer;
+    (void)color_pointer;
+#endif
+}
+
+// 1 when a text field draws no border, bezel or background. For specs.
+int ap_text_field_is_plain(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return 0;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return 0;
+    return (!field.isBordered && !field.isBezeled && !field.drawsBackground) ? 1 : 0;
+#else
+    (void)field_pointer;
+    return 0;
+#endif
+}
+
+// 1 when a text field draws the system focus ring when it has focus. For specs.
+int ap_text_field_shows_focus_ring(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return 0;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return 0;
+    return field.focusRingType == NSFocusRingTypeNone ? 0 : 1;
+#else
+    (void)field_pointer;
+    return 0;
+#endif
+}
+
+// 1 when a text field's placeholder carries its own color. For specs.
+int ap_text_field_has_placeholder_color(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return 0;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return 0;
+    NSAttributedString *styled = field.placeholderAttributedString;
+    if (styled.length == 0) return 0;
+    return [styled attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL] ? 1 : 0;
+#else
+    (void)field_pointer;
+    return 0;
+#endif
+}
