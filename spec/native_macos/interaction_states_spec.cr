@@ -203,6 +203,49 @@ require "../../src/ui"
   end
 
   describe "SwiftKit interaction entry points at their edges" do
+    it "clears the first and last face (resting, pressed) and refuses a face one past either end" do
+      native = InteractionStatesSpec.render(InteractionStatesSpec.faced_button)
+      layer = InteractionStatesSpec.layer(native)
+      resting, hovered, pressed = InteractionStatesSpec.face_clear_counts(native)
+      InteractionStatesSpec::Surface.apsk_surface_face_clear(layer, 0)
+      InteractionStatesSpec::Surface.apsk_surface_face_clear(layer, 2)
+      InteractionStatesSpec.face_clear_counts(native).should eq([resting + 1, hovered, pressed + 1])
+      InteractionStatesSpec.face_layer_count(native, InteractionStatesSpec::RESTING).should eq(0)
+      InteractionStatesSpec.face_layer_count(native, InteractionStatesSpec::PRESSED).should eq(0)
+
+      InteractionStatesSpec::Surface.apsk_surface_face_clear(layer, -1)
+      InteractionStatesSpec::Surface.apsk_surface_face_clear(layer, 3)
+      InteractionStatesSpec.face_clear_counts(native).should eq([resting + 1, hovered, pressed + 1])
+      InteractionStatesSpec.face_layer_count(native, InteractionStatesSpec::HOVERED).should eq(1)
+    end
+
+    it "updates a look to the last feedback (Edge) and preview (Focus), and treats one step above as None" do
+      stack = UI::VStack.new
+      stack.interaction_feedback = UI::InteractionFeedback::Sink
+      stack << UI::Label.new("Row")
+      native = InteractionStatesSpec.render(stack)
+      layer = InteractionStatesSpec.layer(native)
+
+      InteractionStatesSpec::Surface.apsk_surface_interaction_update(layer, 3, 3, 0).should eq(1)
+      shown = InteractionStatesSpec.shown!(native)
+      shown.phase.should eq(3)
+      shown.shows_edge.should be_true
+
+      InteractionStatesSpec::Surface.apsk_surface_interaction_update(layer, 4, 4, 0).should eq(1)
+      InteractionStatesSpec.simulate(native, hovered: true, pressed: true)
+      shown = InteractionStatesSpec.shown!(native)
+      shown.phase.should eq(2)
+      shown.shows_edge.should be_false
+      shown.offset_down.should eq(0.0)
+      InteractionStatesSpec.simulate(native)
+    end
+
+    it "updates nothing and answers 0 for a view with no look" do
+      native = InteractionStatesSpec.render(UI::VStack.new)
+      InteractionStatesSpec::Surface.apsk_surface_interaction_update(InteractionStatesSpec.layer(native), 1, 0, 0).should eq(0)
+      InteractionStatesSpec.shown(native).should be_nil
+    end
+
     it "draws into the last face (pressed) and refuses a face one past it" do
       native = InteractionStatesSpec.render(UI::VStack.new)
       layer = InteractionStatesSpec.layer(native)
@@ -370,6 +413,25 @@ require "../../src/ui"
       summary = mounted.update(InteractionStatesSpec.faced_button)
       summary.mounted_view_count.should eq(0)
       summary.patched_view_count.should eq(0)
+    end
+
+    it "attaches a look in place to a plain stack patched to Lift, and lifts it under hover" do
+      plain = UI::VStack.new
+      plain << UI::Label.new("Row")
+      lifted = UI::VStack.new
+      lifted.interaction_feedback = UI::InteractionFeedback::Lift
+      lifted << UI::Label.new("Row")
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, plain)
+      before = mounted.native_view
+      InteractionStatesSpec.shown(before).should be_nil
+
+      summary = mounted.update(lifted)
+      summary.mounted_view_count.should eq(0)
+      mounted.native_view.should be(before)
+      InteractionStatesSpec.simulate(mounted.native_view, hovered: true)
+      shown = InteractionStatesSpec.shown!(mounted.native_view)
+      shown.offset_down.should eq(-2.0)
+      shown.shows_lift_shadow.should be_true
     end
 
     it "takes the look off a stack whose interaction inputs return to the defaults" do

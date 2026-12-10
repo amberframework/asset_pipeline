@@ -249,7 +249,10 @@
       end
 
       # Whether a control with an interaction look was enabled or disabled
-      # by the patch; its look then rests or follows the pointer again.
+      # by the patch; its look then rests or follows the pointer again. Only
+      # a button patches `disabled` in place; an icon button or toggle whose
+      # `disabled` changes is mounted again, and its new look starts in the
+      # new state.
       private def interaction_disabled_changed?(previous : View, view : View) : Bool
         view.has_interaction_states? && view.disabled_for_interaction? != previous.disabled_for_interaction?
       end

@@ -129,12 +129,12 @@ public final class APSKSurfaceStyle: NSObject {
         layer.actions?["backgroundColor"] = NSNull()
     }
 
-    /// Takes every piece off, for a patch that sets new surface values on
-    /// the mounted view. The container stays, so the view keeps its place.
     /// How many times the style was cleared for new values. Specs use it to
     /// show a patch left a face alone.
     public private(set) var clearCount = 0
 
+    /// Takes every piece off, for a patch that sets new surface values on
+    /// the mounted view. The container stays, so the view keeps its place.
     public func clear() {
         clearCount += 1
         fill.isHidden = true

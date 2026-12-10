@@ -14,10 +14,12 @@
 //
 // The press ends at whichever comes first:
 //   - the mouse-up the monitor sees;
-//   - a check after the event is handled that finds the primary button up.
-//     A nested tracking loop (a picker's menu, a control's own tracking)
-//     takes the mouse-up, so the monitor never sees it; the check runs again
-//     every 50 ms only while a relayed press lasts;
+//   - a check that finds the primary button up. The first runs on the main
+//     queue right after the mouse-down is dispatched; while the button is
+//     still held it runs again every 50 ms, and only while a relayed press
+//     lasts. A nested tracking loop (a picker's menu, a control's own
+//     tracking) takes the mouse-up, so the monitor never sees it, but the
+//     main queue still runs in the tracking run loop mode;
 //   - a menu starting to track, or the window resigning key.
 // Dragging out of the view's bounds shows it at rest; dragging back in shows
 // the press again, as an AppKit button does.
@@ -107,7 +109,7 @@ enum APSKSurfaceInteractionRelay {
             pressed = found.interaction
             pressedHost = found.host
             found.interaction.setRelayPressed(true)
-            scheduleButtonCheck()
+            scheduleButtonCheck(after: 0)
         case .dragged(let location):
             guard let interaction = pressed, let host = pressedHost else { return }
             interaction.setRelayPressed(isInside(host, locationInWindow: location))
@@ -130,16 +132,22 @@ enum APSKSurfaceInteractionRelay {
         pressedHost = nil
     }
 
-    /// Checks the primary button after the current event is handled, and
-    /// again every `buttonCheckInterval` while a relayed press lasts.
-    private static func scheduleButtonCheck() {
+    /// Checks the primary button after *delay* (0: right after the current
+    /// event is handled), and again every `buttonCheckInterval` while a
+    /// relayed press lasts.
+    private static func scheduleButtonCheck(after delay: TimeInterval) {
         guard !isCheckScheduled else { return }
         isCheckScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + buttonCheckInterval) {
+        let check = {
             isCheckScheduled = false
             guard pressed != nil else { return }
             receive(.buttonCheck(isPrimaryButtonDown: NSEvent.pressedMouseButtons & 1 != 0))
-            if pressed != nil { scheduleButtonCheck() }
+            if pressed != nil { scheduleButtonCheck(after: buttonCheckInterval) }
+        }
+        if delay <= 0 {
+            DispatchQueue.main.async(execute: check)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: check)
         }
     }
 }
