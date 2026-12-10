@@ -8,13 +8,15 @@ filling widths, keyboard shortcuts and bundled fonts, surface fills and
 shadows, a plain text field style, bridge helpers for geometry and focus,
 and the layout utilities (aspect ratio, hit testing, whitespace, load
 priority, counter styles, ZStack alignment). It adds public APIs and changes
-two native layout defaults, so this is a minor release. Mica stays at 0.10.3
+defaults (the ZStack's layout on every platform, an async image that now
+loads natively, and two page base rules on the web), so this is a minor
+release. Mica stays at 0.10.3
 and Beryl at 0.2.10.
 
 ### Upgrade notes
 
-Apps moving from the crimson-knight line, and apps on 0.42.x, will meet two
-behavior changes:
+Apps moving from the crimson-knight line meet both behavior changes below;
+apps on 0.42.x meet the second:
 
 - **`touch_passthrough = true` becomes `pass_hits_through`.** The fork's
   `UI::View#touch_passthrough` is not in this release. Write
@@ -33,6 +35,9 @@ behavior changes:
 
 ### Changed defaults
 
+- **`UI::AsyncImage` on macOS and iOS.** Old: an empty image view. New: the
+  view loads its URL (`URLSessionTask.priority` from `load_priority`) and
+  shows the image; a failed load leaves it empty.
 - **ZStack on the web.** Old: overlays pinned to the top-left corner. New:
   `display: grid; place-items` by the stack's alignment, each child in one
   grid cell.
@@ -52,34 +57,44 @@ behavior changes:
   native view (an `accessibility_identifier` wins over `test_id`); the web
   renderer emits ARIA and data attributes. A view with none set renders as
   before. Named actions and traits patch in place on a mounted screen.
+  Also `accessibility_hidden?`. The UIKit renderer does not apply these
+  inputs yet.
 - **Filling widths (#116).** `UI::View#fill_horizontal` (and its chainable
   `grow!`): in a row the view takes the width the other children leave; in
   a column it is as wide as the column inside its padding.
   `UI::HStack#fill_equally` gives every child the same width;
   `UI::ScrollView#fill_vertical` takes the height its stack has left in
   place of a fixed `frame_height`. Web: `flex: 1 1 0%` in a row,
-  `align-self: stretch` in a column.
+  `align-self: stretch` in a column. Predicates: `fill_horizontal?`,
+  `fill_equally?`, `fill_vertical?`. AppKit and the web; the UIKit renderer
+  does not apply them yet.
 - **Keyboard shortcuts and bundled fonts (#117).** `UI::KeyboardShortcut`
   and `UI::View#keyboard_shortcut` (or `with_keyboard_shortcut`) give a
   `UI::Button` a key that presses it, on plain and styled AppKit buttons;
   the web renderer emits `data-keyboard-shortcut` on any view and
-  `accesskey` for a one-character key.
+  `accesskey` for a one-character key. The UIKit renderer does not apply
+  the shortcut yet.
   `UI::FontRegistry.register_bundled_font_file` registers a font file an app
   ships, for the whole process (macOS and iOS; false elsewhere).
 - **Surface fills, gradients and shadows (#118).** `UI::View` takes
-  `background_fill_color` (a `UI::Color` or a `UI::ColorRole` the theme
-  resolves), `linear_gradient` (`UI::LinearGradient` of
+  `background_fill_color` (a `UI::SurfaceColor`: a `UI::Color` or a
+  `UI::ColorRole` the theme resolves), `linear_gradient` (`UI::LinearGradient` of
   `UI::GradientStop`s), `list_of_inner_shadows` and `list_of_drop_shadows`
   (`UI::InnerShadow`, `UI::DropShadow`), singly or together through
   `UI::SurfaceStyle` and `#surface_style=`. AppKit draws them as layers under
   the view's content and patches a changed surface in place; the web
   renderer emits `background-color`, a `linear-gradient` image and one
-  `box-shadow` list. Out-of-range values raise `UI::SurfaceCraftError`.
+  `box-shadow` list; the UIKit renderer does not draw them yet.
+  `#has_surface_style?` and `#surface_style_matches?(other)` compare
+  surfaces. A `UI::LinearGradient` with fewer than two stops, or with stop
+  positions outside 0 to 1 or out of order, raises `UI::SurfaceCraftError`;
+  shadow values are passed through as given.
 - **Plain text field and placeholder color (#119).**
   `UI::TextFieldStyle::Plain` is the platform's field with no border, bezel
   or background of its own, keeping the keyboard focus ring.
   `UI::TextField#placeholder_color` colors the placeholder; on the web it
-  needs `public/css/ap-effects.css`.
+  needs `public/css/ap-effects.css`. AppKit and the web; the UIKit renderer
+  does not apply them yet.
 - **Bridge helpers for geometry, focus and fixed hosting leaves (#120).**
   `objc_get_frame` (a view's frame in its superview), `objc_layout_now` (runs
   a view's layout, for specs and probes) and `ap_view_become_first_responder`
@@ -88,14 +103,16 @@ behavior changes:
   hosting leaf whose size the app fixes. macOS only, main thread only.
 - **Layout utilities (#56, effect library wave C2).** New typed properties:
   `UI::View#aspect_ratio` (CSS `aspect-ratio`; a priority-999 Auto Layout
-  ratio constraint on macOS and iOS), `UI::View#hit_testing` /
+  ratio constraint on macOS and iOS; a `UI::AspectRatio`, or the chainable
+  `aspect_ratio(width, height)`), `UI::View#hit_testing` /
   `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled`
   off on iOS; skipped by the ZStack's hit test on macOS),
   `UI::Label#whitespace` (`UI::Whitespace`, applied in Crystal on every
-  platform plus `white-space-collapse` on the web), and
-  `UI::Image#load_priority` / `UI::AsyncImage#load_priority`
-  (`fetchpriority` and `loading` on the web; `URLSessionTask.priority`
-  natively). `UI::CounterStyle` formats list markers, including the Chinese
+  platform plus `white-space-collapse` on the web; `UI::Label#displayed_text`
+  is the text with it applied), and
+  `UI::Image#load_priority` / `UI::AsyncImage#load_priority` (a
+  `UI::LoadPriority`: `fetchpriority` and `loading` on the web;
+  `URLSessionTask.priority` natively). `UI::CounterStyle` formats list markers, including the Chinese
   formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
   places its children by its alignment on every platform, as SwiftUI does
   (web: `display: grid; place-items`, each child in one grid cell; macOS and
