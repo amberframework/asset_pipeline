@@ -36,6 +36,11 @@ module UI
   class TextField < View
     include DeclaresTextContent
 
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # Current text value
     property text : String = ""
 

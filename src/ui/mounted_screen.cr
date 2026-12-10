@@ -21,7 +21,8 @@
     # siblings), and changes only what differs:
     #
     # - a label's text; a button's title, disabled state and colors; a
-    #   toggle's value: set on the mounted native control, in place;
+    #   toggle's value; an image's URL (the mounted image view loads the new
+    #   one): set on the mounted native control, in place;
     # - a control's tap, flip or typing callback: pointed at the new view, so
     #   the next tap runs the newest block or action;
     # - the children of a `VStack` or `HStack`: added, removed or moved;
@@ -75,6 +76,7 @@
       # the AppKit field builds its colored placeholder from the placeholder
       # text and the font once, at mount, so a change mounts the field again.
       TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message", *ACCESSIBILITY_PATCHED_INPUTS}
+      ASYNC_IMAGE_PATCHED_INPUTS = {"url", *ACCESSIBILITY_PATCHED_INPUTS}
       STACK_CHILDREN             = {"children", *ACCESSIBILITY_PATCHED_INPUTS}
       # A view's surface style (`UI::View#background_fill_color` and the
       # rest): set on the mounted view in place when it can carry one.
@@ -240,7 +242,7 @@
       # none, or they carry the same names.
       private def accessibility_actions_rebind?(native : NativeView, view : View) : Bool
         binding = native.accessibility_action_binding
-        return view.accessibility_actions.empty? unless binding
+        return !view.has_accessibility_actions? unless binding
         binding.offers_the_same_names?(view.accessibility_actions)
       end
 
@@ -280,6 +282,8 @@
           patch_toggle(previous, native, view, summary)
         elsif view.is_a?(UI::TextField) && previous.is_a?(UI::TextField)
           patch_text_field(previous, native, view)
+        elsif view.is_a?(UI::AsyncImage) && previous.is_a?(UI::AsyncImage)
+          patch_async_image(previous, native, view, summary)
         elsif view.is_a?(UI::Slider) && previous.is_a?(UI::Slider) && view.style.expressive? && previous.style.expressive?
           # C6c row 62: expressive slider
           patch_slider(previous, native, view, summary)
@@ -489,6 +493,20 @@
         return previous_content.nil? if content.nil?
         return false unless previous_content && native.children.size == 1
         patch_in_place(previous_content, native.children[0], content, summary)
+      end
+
+      # A new URL loads into the mounted image view, which keeps showing the old
+      # image until the new one is decoded (or empties if it fails); a load
+      # still running for the old URL is canceled, so its image never lands
+      # after the new one.
+      private def patch_async_image(previous : UI::AsyncImage, native : NativeView, view : UI::AsyncImage, summary : PatchSummary) : Bool
+        return false unless view.native_inputs_match?(previous, except: ASYNC_IMAGE_PATCHED_INPUTS + SURFACE_INPUTS)
+        return keep_state(previous, view) if view.url == previous.url
+        return false if view.url.empty? || previous.url.empty?
+        view.adopt_native_state_from(previous)
+        UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(native.handle.ptr!, view.url, view.load_priority.url_session_priority)
+        summary.count_patched_view
+        true
       end
 
       private def patch_label(previous : UI::Label, view : UI::Label, summary : PatchSummary) : Bool

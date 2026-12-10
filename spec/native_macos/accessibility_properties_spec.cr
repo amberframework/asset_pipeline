@@ -285,6 +285,60 @@ require "../../src/ui"
       mounted.teardown!
     end
 
+    it "keeps an async image when its action blocks are rebuilt with a new URL, and runs the newest block" do
+      list_of_saved = [] of String
+      build_screen = ->(generation : String) do
+        screen = UI::VStack.new
+        image = UI::AsyncImage.new("file:///tmp/apsk-accessibility-#{generation}.png")
+        image.accessibility_actions = [UI::AccessibilityAction.new("Save") { list_of_saved << generation }]
+        screen << image
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("first"))
+      image_before = mounted.native_view.children[0]
+      summary = mounted.update(build_screen.call("second"))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(1)
+      mounted.native_view.children[0].should be(image_before)
+      binding = image_before.accessibility_action_binding.should_not be_nil
+      UI::CallbackRegistry.call(binding.list_of_tokens[0])
+      list_of_saved.should eq(["second"])
+      AccessibilityPropertiesSpec.count(image_before, "accessibilityCustomActions").should eq(1)
+      mounted.teardown!
+    end
+
+    it "sets a changed selected trait in place on an async image" do
+      build_screen = ->(is_selected : Bool) do
+        screen = UI::VStack.new
+        image = UI::AsyncImage.new("file:///tmp/apsk-accessibility-selected.png")
+        image.accessibility_traits = is_selected ? [:selected] : [] of Symbol
+        screen << image
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call(false))
+      image_before = mounted.native_view.children[0]
+      summary = mounted.update(build_screen.call(true))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(1)
+      mounted.native_view.children[0].should be(image_before)
+      AccessibilityPropertiesSpec.flag?(image_before, "isAccessibilitySelected").should be_true
+      mounted.teardown!
+    end
+
+    it "mounts an async image again when its action names change" do
+      build_screen = ->(action_name : String) do
+        screen = UI::VStack.new
+        image = UI::AsyncImage.new("file:///tmp/apsk-accessibility-names.png")
+        image.accessibility_actions = [UI::AccessibilityAction.new(action_name) { }]
+        screen << image
+        screen.as(UI::View)
+      end
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("Save"))
+      summary = mounted.update(build_screen.call("Share"))
+      summary.mounted_view_count.should eq(1)
+      mounted.teardown!
+    end
+
     it "keeps the actions of a scroll view and its list when the list mounts its first rows" do
       build_screen = ->(generation : String) do
         list = UI::VStack.new

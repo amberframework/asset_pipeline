@@ -5,8 +5,26 @@ require "../../src/ui"
 # layer under the view's content. Nothing here opens a window. How the
 # layers look is held by the reference images and the SwiftKit pixel tests.
 {% if flag?(:macos) %}
+  lib LibSurfaceStyleSpecRuntime
+    fun object_getClassName(object : Void*) : UInt8*
+  end
+
   module SurfaceStyleSpec
     alias Bridge = UI::AppKit::LibObjCBridge
+
+    def self.class_name(native : UI::NativeView) : String
+      String.new(LibSurfaceStyleSpecRuntime.object_getClassName(native.handle.ptr!))
+    end
+
+    # A ZStack with a fill and a drop shadow over one label.
+    def self.overlay(fill : UI::SurfaceColor) : UI::ZStack
+      overlay = UI::ZStack.new
+      overlay.corner_radius = 8.0
+      overlay.background_fill_color = fill
+      overlay.list_of_drop_shadows = [UI::DropShadow.new(UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.4), offset_y: 2.0, blur_radius: 6.0)]
+      overlay << UI::Label.new("Badge")
+      overlay
+    end
 
     def self.drawn_layer_count(view : UI::View) : Int32
       native = UI::AppKit::Renderer.new.render(view)
@@ -137,6 +155,12 @@ require "../../src/ui"
       SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(2)
     end
 
+    it "draws a ZStack's fill and drop shadow on its overlay stack, with no backing view" do
+      native = UI::AppKit::Renderer.new.render(SurfaceStyleSpec.overlay(UI::ColorRole::SurfacePanel))
+      SurfaceStyleSpec.class_name(native).should eq("APSKOverlayStackView")
+      SurfaceStyleSpec.drawn_layer_count(native).should eq(2)
+    end
+
     it "draws a stack's surface under a text field inside it" do
       row = UI::HStack.new
       row.background_fill_color = UI::ColorRole::SurfacePanel
@@ -154,6 +178,16 @@ require "../../src/ui"
       summary.patched_view_count.should eq(1)
       mounted.native_view.should be(before)
       SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(1)
+    end
+
+    it "sets a ZStack's new fill on the mounted overlay stack, mounting nothing" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, SurfaceStyleSpec.overlay(UI::ColorRole::SurfacePanel))
+      before = mounted.native_view
+      summary = mounted.update(SurfaceStyleSpec.overlay(UI::ColorRole::SurfaceElevated))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(1)
+      mounted.native_view.should be(before)
+      SurfaceStyleSpec.drawn_layer_count(mounted.native_view).should eq(2)
     end
 
     it "adds and takes off a gradient on the mounted stack" do

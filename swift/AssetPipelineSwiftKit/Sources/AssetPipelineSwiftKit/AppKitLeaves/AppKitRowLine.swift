@@ -743,14 +743,28 @@ public final class APSKRowLineView: NSView {
     /// to, else its intrinsic size, or its fitting size where it has none.
     private func ownSize(of child: NSView) -> NSSize {
         var size = child.intrinsicContentSize
+        var pinnedWidth: CGFloat?
+        var heightIsPinned = false
         for constraint in child.constraints
         where constraint.firstItem === child && constraint.secondItem == nil
             && constraint.relation == .equal && constraint.isActive {
             switch constraint.firstAttribute {
-            case .width: size.width = constraint.constant
-            case .height: size.height = constraint.constant
+            case .width:
+                size.width = constraint.constant
+                pinnedWidth = constraint.constant
+            case .height:
+                size.height = constraint.constant
+                heightIsPinned = true
             default: break
             }
+        }
+        // An exact width and an aspect ratio (width divided by height) with
+        // no height pin: the ratio gives the height, as
+        // `APSKLayout.setAspectRatio` does (a 32-wide image at 16:9 is 18
+        // high).
+        if let width = pinnedWidth, !heightIsPinned,
+           let ratio = APSKLayout.aspectRatio(of: child), ratio > 0 {
+            size.height = width / ratio
         }
         if size.width == NSView.noIntrinsicMetric || size.height == NSView.noIntrinsicMetric {
             let fitting = child.fittingSize

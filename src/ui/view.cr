@@ -2,6 +2,7 @@
 # `RenderContext` and `RenderError` types used by the platform-visitor renderers.
 
 require "./effect"
+require "./layout"
 require "./design_tokens/corner_shape"
 
 module UI
@@ -437,18 +438,59 @@ module UI
       @accessibility_hidden
     end
 
+    # Nil until the list is read or set, so a view with no traits allocates
+    # none (a screen built again on each tap builds hundreds of views). The
+    # same holds for the named actions and the two shadow lists.
+    @accessibility_traits : Array(Symbol)? = nil
+
     # States an assistive technology reports: `:selected`, `:not_enabled`
     # (which also disables a native control), and on the web
     # `:updates_frequently`, `:is_busy`, `:is_required`, `:is_invalid`.
-    property accessibility_traits : Array(Symbol) = [] of Symbol
+    # Reading it makes the list; renderers ask `has_accessibility_traits?`
+    # or `has_accessibility_trait?` instead.
+    def accessibility_traits : Array(Symbol)
+      @accessibility_traits ||= [] of Symbol
+    end
+
+    def accessibility_traits=(list : Array(Symbol)) : Array(Symbol)
+      @accessibility_traits = list
+    end
+
+    # Whether the view states any trait, without making the list.
+    def has_accessibility_traits? : Bool
+      list_of_traits = @accessibility_traits
+      !list_of_traits.nil? && !list_of_traits.empty?
+    end
+
+    # Whether the view states *trait*, without making the list.
+    def has_accessibility_trait?(trait : Symbol) : Bool
+      list_of_traits = @accessibility_traits
+      !list_of_traits.nil? && list_of_traits.includes?(trait)
+    end
 
     # The name UI tests find this view by. On AppKit it becomes the
     # accessibility identifier and wins over `test_id`; on the web it is the
     # `data-accessibility-id` attribute beside `data-testid`.
     property accessibility_identifier : String? = nil
 
+    @accessibility_actions : Array(AccessibilityAction)? = nil
+
     # Named actions beside the view's main one. See `UI::AccessibilityAction`.
-    property accessibility_actions : Array(AccessibilityAction) = [] of AccessibilityAction
+    # Reading it makes the list; renderers ask `has_accessibility_actions?`
+    # first.
+    def accessibility_actions : Array(AccessibilityAction)
+      @accessibility_actions ||= [] of AccessibilityAction
+    end
+
+    def accessibility_actions=(list : Array(AccessibilityAction)) : Array(AccessibilityAction)
+      @accessibility_actions = list
+    end
+
+    # Whether the view has any named action, without making the list.
+    def has_accessibility_actions? : Bool
+      list_of_actions = @accessibility_actions
+      !list_of_actions.nil? && !list_of_actions.empty?
+    end
 
     # Whether an assistive technology and the keyboard stop on this view.
     # nil keeps the view's own default (`default_focusable`).
@@ -492,11 +534,26 @@ module UI
     # A gradient fill, drawn above `background_fill_color`.
     property linear_gradient : LinearGradient? = nil
 
+    @list_of_inner_shadows : Array(InnerShadow)? = nil
+    @list_of_drop_shadows : Array(DropShadow)? = nil
+
     # Shadows cast inside the view's shape, first one on top.
-    property list_of_inner_shadows : Array(InnerShadow) = [] of InnerShadow
+    def list_of_inner_shadows : Array(InnerShadow)
+      @list_of_inner_shadows ||= [] of InnerShadow
+    end
+
+    def list_of_inner_shadows=(list : Array(InnerShadow)) : Array(InnerShadow)
+      @list_of_inner_shadows = list
+    end
 
     # Shadows cast outside the view's shape, first one on top.
-    property list_of_drop_shadows : Array(DropShadow) = [] of DropShadow
+    def list_of_drop_shadows : Array(DropShadow)
+      @list_of_drop_shadows ||= [] of DropShadow
+    end
+
+    def list_of_drop_shadows=(list : Array(DropShadow)) : Array(DropShadow)
+      @list_of_drop_shadows = list
+    end
 
     # Sets the fill and shadows from one `UI::SurfaceStyle`.
     def surface_style=(style : SurfaceStyle) : SurfaceStyle
@@ -508,18 +565,22 @@ module UI
       style
     end
 
-    # Whether *other* sets the same surface fill, gradient and shadows.
+    # Whether *other* sets the same surface fill, gradient and shadows. A
+    # list never made counts as empty.
     def surface_style_matches?(other : View) : Bool
       @background_fill_color == other.background_fill_color &&
         @linear_gradient == other.linear_gradient &&
-        @list_of_inner_shadows == other.list_of_inner_shadows &&
-        @list_of_drop_shadows == other.list_of_drop_shadows
+        ViewInputs.same?(@list_of_inner_shadows, other.@list_of_inner_shadows) &&
+        ViewInputs.same?(@list_of_drop_shadows, other.@list_of_drop_shadows)
     end
 
     # Whether the view sets any surface fill or shadow.
     def has_surface_style? : Bool
+      list_of_inner_shadows = @list_of_inner_shadows
+      list_of_drop_shadows = @list_of_drop_shadows
       !@background_fill_color.nil? || !@linear_gradient.nil? ||
-        !@list_of_inner_shadows.empty? || !@list_of_drop_shadows.empty?
+        (!list_of_inner_shadows.nil? && !list_of_inner_shadows.empty?) ||
+        (!list_of_drop_shadows.nil? && !list_of_drop_shadows.empty?)
     end
 
     # Padding around the view content
@@ -595,6 +656,58 @@ module UI
     # parent's bounds. The intent is the OUTER root of an iOS / macOS
     # screen.
     property root_fill : Bool = false
+
+    # The width-to-height ratio this view keeps, so its space is reserved
+    # before its content loads (see `UI::AspectRatio`). Nil lets the content
+    # size the view.
+    property aspect_ratio : UI::AspectRatio? = nil
+
+    # Whether this view takes taps and clicks or passes them to the view
+    # beneath it (see `UI::HitTesting`).
+    property hit_testing : UI::HitTesting = UI::HitTesting::Interactive
+
+    # Chainable: keeps this view at *width* to *height* (for example 16 by 9).
+    # Returns self.
+    def aspect_ratio(width : Number, height : Number) : self
+      @aspect_ratio = UI::AspectRatio.new(width, height)
+      self
+    end
+
+    # Chainable: lets taps and clicks pass through this view and everything in
+    # it to the view beneath, for a decorative overlay. On macOS this takes
+    # effect when the view is a direct child of a `UI::ZStack` (see
+    # `UI::HitTesting`). Returns self.
+    def pass_hits_through : self
+      @hit_testing = UI::HitTesting::PassThrough
+      self
+    end
+
+    # Whether a `UI::ZStack` stretches this view to fill it, whatever the
+    # stack's alignment. True by default: containers and content views with
+    # no natural size of their own (stacks, grids, scroll views, cards, maps,
+    # web views, video players, lists, tabs, navigation) fill, as they did
+    # before and as they do in SwiftUI. A view with a natural size (a label,
+    # a button or other control, an image, a sized shape) returns false,
+    # keeps that size and is placed by the stack's alignment. An explicit
+    # width or height still wins.
+    def fills_overlay? : Bool
+      true
+    end
+
+    # Whether this view carries a layout utility the AppKit and UIKit
+    # renderers apply to its native view (`UI::Layout::NativeHost`).
+    def has_native_layout_utilities? : Bool
+      !@aspect_ratio.nil? || @hit_testing.pass_through?
+    end
+
+    # :nodoc:
+    # Gives this view the layout utilities of *source*. A view that renders
+    # through a fallback view calls it on the fallback, with
+    # `adopt_effects_from`.
+    def adopt_layout_utilities_from(source : View) : Nil
+      @aspect_ratio = source.aspect_ratio
+      @hit_testing = source.hit_testing
+    end
 
     # Chainable shortcut for `self.root_fill = true`. Returns self.
     def fill_screen! : self
@@ -792,6 +905,17 @@ module UI
         return false unless same?(element, other[index])
       end
       true
+    end
+
+    # A list a view never made (nil) matches an empty one: reading a list
+    # makes it, so one of two equal views may hold `[]` where the other
+    # holds nil.
+    def self.same?(value : Nil, other : Array) : Bool
+      other.empty?
+    end
+
+    def self.same?(value : Array, other : Nil) : Bool
+      value.empty?
     end
 
     def self.same?(value, other) : Bool

@@ -294,24 +294,20 @@ describe UI::Web::Renderer do
       html.should contain("position: relative")
     end
 
-    it "applies position: absolute to overlay children (index > 0)" do
+    it "layers every child in one grid cell (survey row 67)" do
       stack = UI::ZStack.new
       stack << UI::Label.new("Base")
       stack << UI::Label.new("Overlay")
       html = render(stack)
-      html.should contain("position: relative")
-      html.should contain("position: absolute")
+      html.should contain("display: grid; place-items: center")
+      html.scan(/grid-area: 1 \/ 1/).size.should eq(2)
+      html.should_not contain("position: absolute")
     end
 
-    it "does not apply position: absolute to the first child" do
-      stack = UI::ZStack.new
-      stack << UI::Label.new("Base Only")
-      html = render(stack)
-      # The outer div has position: relative, but the single child
-      # should not have position: absolute
-      html.should contain("position: relative")
-      # Count occurrences - should only be the parent's relative, no absolute
-      html.scan(/position: absolute/).size.should eq(0)
+    it "places its children by its alignment" do
+      render(UI::ZStack.new(UI::Alignment::Leading)).should contain("place-items: center start")
+      render(UI::ZStack.new(UI::Alignment::Top)).should contain("place-items: start center")
+      render(UI::ZStack.new(UI::Alignment::Fill)).should contain("place-items: stretch")
     end
   end
 
@@ -724,7 +720,7 @@ describe UI::Web::Renderer do
       html.should contain("position: relative")
       html.should contain("bg.jpg")
       html.should contain("Overlay Text")
-      html.should contain("position: absolute")
+      html.should contain("grid-area: 1 / 1")
     end
 
     it "complex layout with properties on nested views" do

@@ -43,6 +43,11 @@ module UI
   class Slider < View
     include RunsActions
 
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     getter value : Float64 = 0.0
 
     # Reactive setter — programmatically drag a rendered SwiftUI Slider

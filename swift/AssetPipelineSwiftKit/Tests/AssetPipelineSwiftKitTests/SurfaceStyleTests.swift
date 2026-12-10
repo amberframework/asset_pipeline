@@ -1,5 +1,6 @@
 import XCTest
 import QuartzCore
+import AppKit
 @testable import AssetPipelineSwiftKit
 
 /// A view's surface style (`SurfaceStyle.swift`): which layers it draws
@@ -158,5 +159,15 @@ final class SurfaceStyleTests: XCTestCase {
         _ = APSKLitButton.insetShadowImage(size: CGSize(width: 120, height: 40), radius: 10, scale: 2)
         XCTAssertEqual(APSKSurfaceDrawing.innerShadowCache.count, 1)
         XCTAssertEqual(APSKLitButton.insetShadowCache.count, 1)
+    }
+
+    /// A `UI::ZStack` mounts as an overlay stack, which holds its children
+    /// and draws nothing of its own, so its surface is drawn on it directly
+    /// (and set again in place by a patch). A view that draws its own
+    /// content, such as a text field, takes a backing view instead.
+    func testTheOverlayStackHostsItsOwnSurfaceAndATextFieldDoesNot() {
+        XCTAssertTrue(APSKSurfaceStyle.drawsNothingItself(APSKOverlayStackView()))
+        XCTAssertTrue(APSKSurfaceStyle.drawsNothingItself(NSView()))
+        XCTAssertFalse(APSKSurfaceStyle.drawsNothingItself(NSTextField()))
     }
 }
