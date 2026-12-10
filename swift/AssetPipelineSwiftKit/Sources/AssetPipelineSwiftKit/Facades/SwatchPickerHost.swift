@@ -28,7 +28,11 @@ struct SwatchPickerHost: View {
     let appearance: Appearance
     let items: [Item]
     let selectionRing: NSColor
-    @State private var isPalettePresented = false
+    /// Whether the named popup's palette is open. A reference the host
+    /// owns, as main's facades hold their state (`@ObservedObject`), so the
+    /// facade builds with the Command Line Tools SDK, where `@State` is a
+    /// macro whose plugin ships only with Xcode.
+    @ObservedObject var palette = SwatchPaletteState()
 
     /// The chosen swatch; nil when the selected index is outside the palette.
     var selected: Item? {
@@ -43,7 +47,7 @@ struct SwatchPickerHost: View {
     func choose(_ index: Int) -> Bool {
         guard index >= 0 && index < items.count else { return false }
         storage.binding.wrappedValue = index
-        isPalettePresented = false
+        palette.isPresented = false
         return true
     }
 
@@ -97,7 +101,7 @@ struct SwatchPickerHost: View {
 
     private func paletteButton<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         Button {
-            isPalettePresented = true
+            palette.isPresented = true
         } label: {
             label()
                 .fixedSize(horizontal: true, vertical: true)
@@ -109,7 +113,7 @@ struct SwatchPickerHost: View {
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: true)
         .accessibilityLabel("Choose color, \(selected?.name ?? "none selected")")
-        .popover(isPresented: $isPalettePresented, arrowEdge: .bottom) {
+        .popover(isPresented: $palette.isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(items.indices, id: \.self) { index in
                     Button {
@@ -153,5 +157,10 @@ struct SwatchPickerHost: View {
         .accessibilityLabel(items[index].name)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
+}
+
+/// The swatch picker's open-palette flag (`SwatchPickerHost.palette`).
+final class SwatchPaletteState: ObservableObject {
+    @Published var isPresented = false
 }
 #endif

@@ -50,6 +50,15 @@ final class SwatchPickerTests: XCTestCase {
         XCTAssertEqual(storage.value, 1)
     }
 
+    func testChoosingClosesTheOpenPaletteAndARefusedChoiceLeavesItOpen() {
+        let (picker, _) = host(selected: 1)
+        picker.palette.isPresented = true
+        XCTAssertFalse(picker.choose(2))
+        XCTAssertTrue(picker.palette.isPresented)
+        XCTAssertTrue(picker.choose(0))
+        XCTAssertFalse(picker.palette.isPresented)
+    }
+
     func testChoosingOneStepOutsideThePaletteChangesNothing() {
         let (picker, storage) = host(selected: 1)
         XCTAssertFalse(picker.choose(-1))
