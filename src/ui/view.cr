@@ -438,20 +438,22 @@ module UI
       @accessibility_hidden
     end
 
+    # Nil until the list is read or set, so a view with no traits allocates
+    # none (a screen built again on each tap builds hundreds of views). The
+    # same holds for the named actions and the two shadow lists.
+    @accessibility_traits : Array(Symbol)? = nil
+
     # States an assistive technology reports: `:selected`, `:not_enabled`
     # (which also disables a native control), and on the web
     # `:updates_frequently`, `:is_busy`, `:is_required`, `:is_invalid`.
-    # Nil until it is read or set, so a view with no traits allocates
-    # nothing (a screen built again on each tap builds hundreds of views).
-    @accessibility_traits : Array(Symbol)? = nil
-
-    # The view's traits. See `@accessibility_traits`; reading it makes the
-    # list, so renderers ask `has_accessibility_traits?` first.
+    # Reading it makes the list; renderers ask `has_accessibility_traits?`
+    # or `has_accessibility_trait?` instead.
     def accessibility_traits : Array(Symbol)
       @accessibility_traits ||= [] of Symbol
     end
 
-    def accessibility_traits=(@accessibility_traits : Array(Symbol)) : Array(Symbol)
+    def accessibility_traits=(list : Array(Symbol)) : Array(Symbol)
+      @accessibility_traits = list
     end
 
     # Whether the view states any trait, without making the list.
@@ -471,17 +473,17 @@ module UI
     # `data-accessibility-id` attribute beside `data-testid`.
     property accessibility_identifier : String? = nil
 
-    # Named actions beside the view's main one. See `UI::AccessibilityAction`.
-    # Nil until it is read or set, like `@accessibility_traits`.
     @accessibility_actions : Array(AccessibilityAction)? = nil
 
-    # The view's named actions; reading it makes the list, so renderers ask
-    # `has_accessibility_actions?` first.
+    # Named actions beside the view's main one. See `UI::AccessibilityAction`.
+    # Reading it makes the list; renderers ask `has_accessibility_actions?`
+    # first.
     def accessibility_actions : Array(AccessibilityAction)
       @accessibility_actions ||= [] of AccessibilityAction
     end
 
-    def accessibility_actions=(@accessibility_actions : Array(AccessibilityAction)) : Array(AccessibilityAction)
+    def accessibility_actions=(list : Array(AccessibilityAction)) : Array(AccessibilityAction)
+      @accessibility_actions = list
     end
 
     # Whether the view has any named action, without making the list.
@@ -532,26 +534,25 @@ module UI
     # A gradient fill, drawn above `background_fill_color`.
     property linear_gradient : LinearGradient? = nil
 
-    # Shadows cast inside the view's shape, first one on top. Nil until it
-    # is read or set, like `@accessibility_traits`.
     @list_of_inner_shadows : Array(InnerShadow)? = nil
-
-    # Shadows cast outside the view's shape, first one on top. Nil until it
-    # is read or set.
     @list_of_drop_shadows : Array(DropShadow)? = nil
 
+    # Shadows cast inside the view's shape, first one on top.
     def list_of_inner_shadows : Array(InnerShadow)
       @list_of_inner_shadows ||= [] of InnerShadow
     end
 
-    def list_of_inner_shadows=(@list_of_inner_shadows : Array(InnerShadow)) : Array(InnerShadow)
+    def list_of_inner_shadows=(list : Array(InnerShadow)) : Array(InnerShadow)
+      @list_of_inner_shadows = list
     end
 
+    # Shadows cast outside the view's shape, first one on top.
     def list_of_drop_shadows : Array(DropShadow)
       @list_of_drop_shadows ||= [] of DropShadow
     end
 
-    def list_of_drop_shadows=(@list_of_drop_shadows : Array(DropShadow)) : Array(DropShadow)
+    def list_of_drop_shadows=(list : Array(DropShadow)) : Array(DropShadow)
+      @list_of_drop_shadows = list
     end
 
     # Sets the fill and shadows from one `UI::SurfaceStyle`.
