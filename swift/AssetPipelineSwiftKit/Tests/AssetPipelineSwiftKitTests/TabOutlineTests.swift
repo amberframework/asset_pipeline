@@ -40,6 +40,26 @@ final class TabOutlineTests: XCTestCase {
         XCTAssertTrue(path.contains(CGPoint(x: 0.5, y: 29.5)))
     }
 
+    func testTheSlantIsSixteenPointsDownToAThirtyTwoPointTabAndHalfBelowIt() {
+        // At 32 points wide the slant is its full 16 points: the top edge
+        // ends at x 16.
+        let full = APSKTabOutline.path(kind: .angled, size: CGSize(width: 32, height: 30), yDown: true)
+        XCTAssertTrue(full.contains(CGPoint(x: 15.9, y: 0.1)))
+        XCTAssertFalse(full.contains(CGPoint(x: 16.1, y: 0.1)))
+        // One point narrower, the slant is half the width: 15.5 points.
+        let clamped = APSKTabOutline.path(kind: .angled, size: CGSize(width: 31, height: 30), yDown: true)
+        XCTAssertTrue(clamped.contains(CGPoint(x: 15.4, y: 0.1)))
+        XCTAssertFalse(clamped.contains(CGPoint(x: 15.6, y: 0.1)))
+    }
+
+    func testAZeroSizeTabHasAnEmptyOutline() {
+        for kind in [APSKTabOutline.Kind.angled, .rounded, .notched] {
+            let path = APSKTabOutline.path(kind: kind, size: .zero, yDown: true)
+            XCTAssertEqual(path.boundingBoxOfPath.width, 0, "\(kind)")
+            XCTAssertFalse(path.contains(.zero), "\(kind)")
+        }
+    }
+
     func testACutIsClampedToHalfANarrowTab() {
         let narrow = CGSize(width: 10, height: 30)
         let angled = APSKTabOutline.path(kind: .angled, size: narrow, yDown: true)

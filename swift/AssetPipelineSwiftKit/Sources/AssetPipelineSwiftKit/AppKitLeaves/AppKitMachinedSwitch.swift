@@ -112,7 +112,6 @@ final class APSKMachinedSwitch: NSControl {
             markLayer.fontSize = 8
             markLayer.font = NSFont.monospacedSystemFont(ofSize: 8, weight: .semibold)
             markLayer.alignmentMode = .center
-            markLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
             knobLayer.addSublayer(markLayer)
         }
         knobLayer.shadowOpacity = 0.24
@@ -220,6 +219,12 @@ final class APSKMachinedSwitch: NSControl {
         var cgColor = color.cgColor
         effectiveAppearance.performAsCurrentDrawingAppearance { cgColor = color.cgColor }
         return cgColor
+    }
+
+    /// The I / O mark draws at the window's scale.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        markLayer?.contentsScale = window?.backingScaleFactor ?? 2
     }
 
     /// A light / dark change gives the system colors their new values.

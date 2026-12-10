@@ -30,9 +30,21 @@ struct SwatchPickerHost: View {
     let selectionRing: NSColor
     @State private var isPalettePresented = false
 
-    private var selected: Item? {
+    /// The chosen swatch; nil when the selected index is outside the palette.
+    var selected: Item? {
         guard storage.value >= 0 && storage.value < items.count else { return nil }
         return items[storage.value]
+    }
+
+    /// Chooses the swatch at *index*: writes it through the picker's storage
+    /// (which calls Crystal) and closes the palette. An index outside the
+    /// palette changes nothing. Returns whether it chose.
+    @discardableResult
+    func choose(_ index: Int) -> Bool {
+        guard index >= 0 && index < items.count else { return false }
+        storage.binding.wrappedValue = index
+        isPalettePresented = false
+        return true
     }
 
     var body: some View {
@@ -101,8 +113,7 @@ struct SwatchPickerHost: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(items.indices, id: \.self) { index in
                     Button {
-                        storage.binding.wrappedValue = index
-                        isPalettePresented = false
+                        choose(index)
                     } label: {
                         HStack(spacing: 8) {
                             RoundedRectangle(cornerRadius: 3)
@@ -130,7 +141,7 @@ struct SwatchPickerHost: View {
     private func swatchButton(index: Int) -> some View {
         let isChosen = index == storage.value
         return Button {
-            storage.binding.wrappedValue = index
+            choose(index)
         } label: {
             Circle().fill(Color(nsColor: items[index].color))
                 .frame(width: 21, height: 21)

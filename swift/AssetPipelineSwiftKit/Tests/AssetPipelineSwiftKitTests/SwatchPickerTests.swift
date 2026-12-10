@@ -33,14 +33,34 @@ final class SwatchPickerTests: XCTestCase {
         }
     }
 
-    func testChoosingASwatchWritesItsIndex() {
-        let storage = IntStorage(initial: 0, token: 0)
+    private func host(selected: Int) -> (SwatchPickerHost, IntStorage) {
+        let storage = IntStorage(initial: selected, token: 0)
         let host = SwatchPickerHost(storage: storage, appearance: .swatchRow,
                                     items: [.init(name: "Red", color: .red), .init(name: "Blue", color: .blue)],
                                     selectionRing: .labelColor)
-        XCTAssertEqual(host.items.count, 2)
-        storage.binding.wrappedValue = 1
+        return (host, storage)
+    }
+
+    func testChoosingTheFirstAndLastSwatchWritesItsIndex() {
+        let (picker, storage) = host(selected: 1)
+        XCTAssertTrue(picker.choose(0))
+        XCTAssertEqual(storage.value, 0)
+        XCTAssertEqual(picker.selected?.name, "Red")
+        XCTAssertTrue(picker.choose(1))
         XCTAssertEqual(storage.value, 1)
+    }
+
+    func testChoosingOneStepOutsideThePaletteChangesNothing() {
+        let (picker, storage) = host(selected: 1)
+        XCTAssertFalse(picker.choose(-1))
+        XCTAssertFalse(picker.choose(2))
+        XCTAssertEqual(storage.value, 1)
+    }
+
+    func testASelectionOutsideThePaletteShowsNoSwatch() {
+        XCTAssertNil(host(selected: 2).0.selected)
+        XCTAssertNil(host(selected: -1).0.selected)
+        XCTAssertEqual(host(selected: 0).0.selected?.name, "Red")
     }
 }
 #endif

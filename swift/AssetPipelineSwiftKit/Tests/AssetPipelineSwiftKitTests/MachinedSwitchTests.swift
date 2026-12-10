@@ -141,6 +141,15 @@ final class MachinedSwitchTests: XCTestCase {
         XCTAssertTrue(control.isPressedDown)
     }
 
+    func testSettingTheStateFromCrystalSendsNoAction() {
+        let recorder = MachinedActionRecorder()
+        let control = makeSwitch(.pill, isOn: false, recorder: recorder)
+        control.setSwitchState(true, motion: .none, reducesMotion: true)
+        control.setSwitchState(false, motion: .revert, reducesMotion: true)
+        XCTAssertFalse(control.isOn)
+        XCTAssertEqual(recorder.count, 0)
+    }
+
     func testSpaceFlipsAndADisabledSwitchRefusesClicks() {
         let recorder = MachinedActionRecorder()
         let control = makeSwitch(.slide, isOn: false, recorder: recorder)

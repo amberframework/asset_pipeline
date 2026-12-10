@@ -145,6 +145,35 @@ require "../../src/ui"
       summary.patched_view_count.should eq(1)
     end
 
+    it "mounts a form again that stops having tabbed sections" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      plain = UI::VStack.new
+      form = UI::Form.new
+      form.add_section("Storage").fields << UI::Form::Field.new(label: "Keep", content: UI::Label.new("30 days"))
+      plain << form
+      summary = mounted.update(plain)
+      summary.mounted_view_count.should eq(1)
+      summary.root_replaced?.should be_false
+    end
+
+    it "mounts the form again when its own padding changes" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      padded = build_screen.call("30 days", UI::TabShape::Angled)
+      padded.children[0].padding = UI::EdgeInsets.new(top: 4.0)
+      summary = mounted.update(padded)
+      summary.mounted_view_count.should eq(1)
+      summary.root_replaced?.should be_false
+    end
+
+    it "mounts only an added section, keeping the one before it" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      grown = build_screen.call("30 days", UI::TabShape::Angled)
+      grown.children[0].as(UI::Form).add_section("Cleanup", tab_shape: UI::TabShape::Angled)
+      summary = mounted.update(grown)
+      summary.mounted_view_count.should eq(1)
+      summary.root_replaced?.should be_false
+    end
+
     it "mounts only the tab again when its shape changes" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
       summary = mounted.update(build_screen.call("30 days", UI::TabShape::Notched))

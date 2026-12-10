@@ -127,6 +127,8 @@ module UI
         tab_style: tab_style,
       )
       @sections << section
+      # A column built before this section would leave it out.
+      @tabbed_sections_view = nil
       section
     end
 

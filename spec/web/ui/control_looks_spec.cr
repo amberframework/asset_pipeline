@@ -79,6 +79,16 @@ describe UI::Form do
     section.children[2].as(UI::Label).text.should eq("Kept on this Mac")
   end
 
+  it "builds its column once and again after a section is added" do
+    form = control_looks_tabbed_form(UI::TabShape::Angled)
+    first = form.tabbed_sections_view
+    form.tabbed_sections_view.should be(first)
+    form.add_section("Cleanup", tab_shape: UI::TabShape::Rounded)
+    rebuilt = form.tabbed_sections_view
+    rebuilt.should_not be(first)
+    rebuilt.children.size.should eq(2)
+  end
+
   it "puts a flush tab inside its panel, with no tab surface" do
     section = control_looks_tabbed_form(UI::TabShape::Flush).tabbed_sections_view.children[0].as(UI::VStack)
     panel = section.children[0].as(UI::VStack)
