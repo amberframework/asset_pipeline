@@ -9,9 +9,11 @@
   `panel_style:` and `tab_style:` (`UI::SurfaceStyle`). A section with a
   tab shape draws as a folder tab over a panel. On macOS such a form mounts
   as plain stacks with the surfaces drawn as layers and the tab cut to its
-  outline by one shape mask (`APSKTabOutline`); a form with no tabbed
-  section keeps the SwiftUI form. On the web the tab is cut with
-  `clip-path`.
+  outline (`APSKTabOutline`), which becomes the surface's shape so its drop
+  shadows fall outside the slant; a screen update patches the form's stacks
+  in place. A form with no tabbed section keeps the SwiftUI form. On the
+  web the tab is cut with `clip-path` and a cut tab casts its drop shadows
+  through `filter: drop-shadow()`.
 - **Toggle appearances.** `UI::Toggle#appearance` (`UI::ToggleAppearance`
   Native, Pill, Rocker, Slide or LampPill) with `track_color`, `knob_color`,
   `on_color` and `lamp_color`. On macOS a drawn appearance mounts a

@@ -2835,7 +2835,9 @@ module UI
 
       # The folder tab of a section with a `tab_shape`: the icon name and the
       # header in a row that wears the section's `tab_style`, cut to the
-      # tab's silhouette.
+      # tab's silhouette. `clip-path` would cut a `box-shadow` away too, so a
+      # cut tab (Angled, Notched) casts its drop shadows from a wrapper as
+      # `filter: drop-shadow()`, which follows the cut silhouette.
       private def section_tab_element(section : UI::Form::FormSection, tab_shape : UI::TabShape, header : String) : Components::Elements::Div
         tab_el = Components::Elements::Div.new
         tab_el.set_attribute("data-ap-tab-shape", tab_shape.to_s.underscore)
@@ -2853,7 +2855,14 @@ module UI
         in UI::TabShape::Notched
           tab_el.add_style("clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px)")
         end
-        apply_surface_style(tab_el, section.tab_style)
+        style = section.tab_style
+        is_cut = tab_shape.angled? || tab_shape.notched?
+        if is_cut && !style.list_of_drop_shadows.empty?
+          apply_surface_values(tab_el, style.background_fill_color, style.linear_gradient,
+            style.list_of_inner_shadows, [] of UI::DropShadow)
+        else
+          apply_surface_style(tab_el, style)
+        end
         if icon = section.tab_icon
           icon_el = Components::Elements::Span.new
           icon_el.set_attribute("aria-hidden", "true")
@@ -2863,7 +2872,17 @@ module UI
         label_el = Components::Elements::Span.new
         label_el << header
         tab_el.add_child(label_el)
-        tab_el
+        return tab_el unless is_cut && !style.list_of_drop_shadows.empty?
+
+        shadow_el = Components::Elements::Div.new
+        shadow_el.set_attribute("data-ap-tab-shadow", "true")
+        list_of_filters = style.list_of_drop_shadows.map do |shadow|
+          # drop-shadow() takes a standard deviation, half a box-shadow blur.
+          "drop-shadow(#{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius / 2)}px #{surface_color_css(shadow.shadow_color)})"
+        end
+        shadow_el.add_style("width: fit-content; filter: #{list_of_filters.join(" ")}")
+        shadow_el.add_child(tab_el)
+        shadow_el
       end
 
       # A toggle with a drawn appearance (`UI::ToggleAppearance`): a hidden
@@ -2880,8 +2899,9 @@ module UI
 
         input = Components::Elements::Input.new
         input.set_attribute("type", "checkbox")
+        # The checkbox's own checked state is what a switch role reports, so
+        # it stays true after a click with no script.
         input.set_attribute("role", "switch")
-        input.set_attribute("aria-checked", view.is_on.to_s)
         input.set_attribute("checked", "checked") if view.is_on
         input.set_attribute("disabled", "disabled") if view.disabled
         if accessible_name = view.accessibility_label || (view.label.empty? ? nil : view.label)

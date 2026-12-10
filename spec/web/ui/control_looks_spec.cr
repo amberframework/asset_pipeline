@@ -118,6 +118,30 @@ describe UI::Form do
     html.should contain("width: 100%; padding: 5px 0 8px; border-bottom: 1px solid var(--ap-color-border-subtle)")
   end
 
+  it "draws a rounded tab with rounded top corners and a notched tab with cut corners" do
+    UI::Web::Renderer.new.render(control_looks_tabbed_form(UI::TabShape::Rounded)).should contain("border-radius: 7px 7px 0 0")
+    notched = UI::Web::Renderer.new.render(control_looks_tabbed_form(UI::TabShape::Notched))
+    notched.should contain("clip-path: polygon(6px 0, calc(100% - 6px) 0")
+  end
+
+  it "casts a cut tab's drop shadow from a filter wrapper, and a rounded tab's as a box shadow" do
+    shadow = UI::DropShadow.new(UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.5), offset_y: 2.0, blur_radius: 4.0)
+    {UI::TabShape::Angled, UI::TabShape::Rounded}.each do |tab_shape|
+      form = UI::Form.new
+      form.add_section("Storage", tab_shape: tab_shape, tab_style: UI::SurfaceStyle.new(
+        background_fill_color: UI::ColorRole::SurfaceElevated, list_of_drop_shadows: [shadow]))
+      html = UI::Web::Renderer.new.render(form)
+      if tab_shape.angled?
+        html.should contain(%(data-ap-tab-shadow="true"))
+        html.should contain("filter: drop-shadow(0px 2px 2px rgba(0, 0, 0, 0.5))")
+        html.should_not contain("box-shadow: 0px 2px 4px")
+      else
+        html.should_not contain("data-ap-tab-shadow")
+        html.should contain("box-shadow: 0px 2px 4px rgba(0, 0, 0, 0.5)")
+      end
+    end
+  end
+
   it "leaves an untabbed section's web output as it was" do
     form = UI::Form.new
     form.add_section("Plain")
@@ -143,7 +167,8 @@ describe UI::Toggle do
     html = UI::Web::Renderer.new.render(toggle)
     html.should contain(%(data-ap-toggle-appearance="pill"))
     html.should contain(%(role="switch"))
-    html.should contain(%(aria-checked="true"))
+    html.should contain(%(checked="checked"))
+    html.should_not contain("aria-checked")
     html.should contain(%(aria-label="Sync"))
     html.should contain("--ap-toggle-on: rgba(0, 255, 0, 1.0)")
     # A color left unset falls back to the theme.
@@ -228,6 +253,14 @@ describe UI::ColorSwatchPicker do
     html.should contain(%(aria-label="Choose color, Color 0"))
     html.should contain("<details")
     html.should contain(%(role="menuitemradio"))
+  end
+
+  it "draws a swatch button with a chevron and a named popup with the color's name" do
+    button = UI::Web::Renderer.new.render(UI::ColorSwatchPicker.new(control_looks_palette(2)))
+    button.should contain(%(data-ap-swatch-style="swatch_button"))
+    button.should contain("⌄")
+    popup = UI::Web::Renderer.new.render(UI::ColorSwatchPicker.new(control_looks_palette(2), selected_index: 1, appearance: UI::ColorSwatchPickerStyle::NamedPopup))
+    popup.should contain(%(<span>Color 1</span>))
   end
 
   it "sends its look to native, which a plain picker does not" do

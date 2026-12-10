@@ -5235,7 +5235,7 @@
           surface_nscolor(view.selection_ring_color))
       end
 
-      # Cuts a form section's tab to its outline (`APSKTabOutline.swift`).
+      # Gives a form section's tab surface its outline (`APSKTabOutline.swift`).
       private def apply_tab_outline(ptr : Void*, view : UI::Form::SectionTab) : Nil
         return if view.tab_shape.flush?
         LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)

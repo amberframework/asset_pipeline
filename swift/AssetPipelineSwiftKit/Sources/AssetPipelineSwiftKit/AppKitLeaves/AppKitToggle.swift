@@ -537,10 +537,10 @@ enum APSKAppKitToggleFactory {
         let isCheckbox = overrides.toggleStyle == "checkbox"
         if let machined = machinedAppearance(overrides) {
             let colors = APSKMachinedSwitchColors(
-                track: (overrides.drawnTrackColor ?? .quaternaryLabelColor).cgColor,
-                knob: (overrides.drawnKnobColor ?? .white).cgColor,
-                on: (overrides.drawnOnColor ?? .controlAccentColor).cgColor,
-                lamp: (overrides.drawnLampColor ?? .systemYellow).cgColor)
+                track: overrides.drawnTrackColor ?? .quaternaryLabelColor,
+                knob: overrides.drawnKnobColor ?? .white,
+                on: overrides.drawnOnColor ?? .controlAccentColor,
+                lamp: overrides.drawnLampColor ?? .systemYellow)
             let toggle = APSKMachinedSwitch(appearance: machined, colors: colors, isOn: isOn)
             toggle.effectStates = state.actionPhase.effectStates
             control = toggle

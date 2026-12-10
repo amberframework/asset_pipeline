@@ -21,15 +21,17 @@ import AppKit
 import Foundation
 import QuartzCore
 
-/// The colors a machined switch draws with, resolved by the renderer for
-/// the current appearance.
+/// The colors a machined switch draws with. A theme color arrives resolved
+/// by the renderer; a system default (the accent, the separator) is
+/// resolved for the switch's own appearance each time it is shown, so it
+/// follows a light / dark change.
 struct APSKMachinedSwitchColors {
-    var track: CGColor
-    var knob: CGColor
-    var on: CGColor
-    var lamp: CGColor
+    var track: NSColor
+    var knob: NSColor
+    var on: NSColor
+    var lamp: NSColor
     /// An unlit lamp.
-    var lampOff: CGColor = NSColor.separatorColor.cgColor
+    var lampOff: NSColor = .separatorColor
 }
 
 final class APSKMachinedSwitch: NSControl {
@@ -54,6 +56,8 @@ final class APSKMachinedSwitch: NSControl {
 
     private(set) var isOn: Bool
     private(set) var isPressedDown = false
+    /// The mouse went down on the switch and has not come up yet.
+    private var isTracking = false
     private weak var storedTarget: AnyObject?
     private var storedAction: Selector?
     private var storedIsEnabled = true
@@ -211,6 +215,19 @@ final class APSKMachinedSwitch: NSControl {
         isEnabled ? color : (color.copy(alpha: color.alpha * 0.5) ?? color)
     }
 
+    /// *color* as a CGColor in this switch's appearance.
+    private func resolved(_ color: NSColor) -> CGColor {
+        var cgColor = color.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { cgColor = color.cgColor }
+        return cgColor
+    }
+
+    /// A light / dark change gives the system colors their new values.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        show(animated: false)
+    }
+
     /// Assigns colors and moves the knob; nothing is made or sized again.
     private func show(animated: Bool) {
         CATransaction.begin()
@@ -218,16 +235,16 @@ final class APSKMachinedSwitch: NSControl {
         CATransaction.setDisableActions(!animates)
         if animates { CATransaction.setAnimationDuration(0.12) }
         let tracksOn = look == .pill && isOn
-        trackLayer.backgroundColor = dimmed(tracksOn ? colors.on : colors.track)
+        trackLayer.backgroundColor = dimmed(resolved(tracksOn ? colors.on : colors.track))
         let knobsOn = look == .rocker && isOn
         var knob = knobsOn ? colors.on : colors.knob
-        if isPressedDown, let darker = NSColor(cgColor: knob)?.blended(withFraction: 0.12, of: .black)?.cgColor {
+        if isPressedDown, let darker = knob.blended(withFraction: 0.12, of: .black) {
             knob = darker
         }
-        knobLayer.backgroundColor = dimmed(knob)
+        knobLayer.backgroundColor = dimmed(resolved(knob))
         if let lampLayer {
             let lit = look == .slide ? colors.on : colors.lamp
-            lampLayer.backgroundColor = dimmed(isOn ? lit : colors.lampOff)
+            lampLayer.backgroundColor = dimmed(resolved(isOn ? lit : colors.lampOff))
         }
         if let markLayer {
             markLayer.string = isOn ? "I" : "O"
@@ -252,13 +269,29 @@ final class APSKMachinedSwitch: NSControl {
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         isPressedDown = true
+        isTracking = true
         effectStates?.setPressed(true)
+        show(animated: false)
+    }
+
+    /// The press shows while the pointer is over the switch and lets go
+    /// when it is dragged off, as a push button's does.
+    override func mouseDragged(with event: NSEvent) {
+        guard isEnabled, isTracking else { return }
+        let isInside = bounds.contains(convert(event.locationInWindow, from: nil))
+        guard isInside != isPressedDown else { return }
+        isPressedDown = isInside
+        effectStates?.setPressed(isInside)
         show(animated: false)
     }
 
     /// A click that ends on the switch flips it.
     override func mouseUp(with event: NSEvent) {
-        guard isPressedDown else { return }
+        defer { isTracking = false }
+        guard isTracking, isPressedDown else {
+            if isTracking { show(animated: false) }
+            return
+        }
         isPressedDown = false
         effectStates?.setPressed(false)
         if bounds.contains(convert(event.locationInWindow, from: nil)) {

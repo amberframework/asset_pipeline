@@ -42,16 +42,30 @@ module UI
     # form has a tabbed section (`#has_tabbed_sections?`): one column per
     # section holding its tab, its panel of rows, and its footer. A section
     # without a `tab_shape` keeps a plain header over a panel with no
-    # surface. The column takes the form's padding, background and
-    # identifiers. Built on each call; the renderer mounts what it gets.
+    # surface. The column takes the form's padding, background, frame
+    # limits, visibility and accessibility names. Built on first use and kept: the renderer mounts this
+    # column, and a screen update patches it against the next form's.
     def tabbed_sections_view : VStack
+      @tabbed_sections_view ||= build_tabbed_sections_view
+    end
+
+    @[RuntimeState]
+    @tabbed_sections_view : VStack? = nil
+
+    private def build_tabbed_sections_view : VStack
       column = VStack.new(TABBED_SECTION_SPACING_PT, Alignment::Leading)
       column.fill_horizontal = true
       # The form's own frame and name carry over to the column it mounts as.
       column.padding = padding
       column.background = background
       column.accessibility_identifier = accessibility_identifier
+      column.accessibility_label = accessibility_label
       column.test_id = test_id
+      column.hidden = hidden
+      column.minimum_width = minimum_width
+      column.maximum_width = maximum_width
+      column.minimum_height = minimum_height
+      column.maximum_height = maximum_height
       sections.each { |section| column << tabbed_section_view(section) }
       column
     end
@@ -66,7 +80,6 @@ module UI
       panel.fill_horizontal = true
       panel.padding = EdgeInsets.new(top: PANEL_PADDING_PT, leading: PANEL_PADDING_PT, bottom: PANEL_PADDING_PT, trailing: PANEL_PADDING_PT)
       panel.corner_radius = PANEL_CORNER_RADIUS_PT
-      panel.clip_to_bounds = true
       if tab_shape
         panel.surface_style = section.panel_style
         panel.accessibility_label = header if header

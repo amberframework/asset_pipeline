@@ -117,6 +117,42 @@ require "../../src/ui"
     end
   end
 
+  describe UI::MountedScreen, "tabbed form" do
+    build_screen = ->(value : String, tab_shape : UI::TabShape) do
+      form = UI::Form.new
+      section = form.add_section("Storage", tab_shape: tab_shape, tab_icon: "folder",
+        panel_style: UI::SurfaceStyle.new(background_fill_color: UI::ColorRole::SurfacePanel,
+          list_of_drop_shadows: [UI::DropShadow.new(UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.3), offset_y: 1.0, blur_radius: 3.0)]),
+        tab_style: UI::SurfaceStyle.new(background_fill_color: UI::ColorRole::SurfaceElevated))
+      section.fields << UI::Form::Field.new(label: "Keep", content: UI::Label.new(value))
+      section.fields << UI::Form::Field.new(label: "Sync", content: UI::Toggle.new("", true))
+      screen = UI::VStack.new
+      screen << form
+      screen
+    end
+
+    it "keeps every native view when the form is built again the same" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      summary = mounted.update(build_screen.call("30 days", UI::TabShape::Angled))
+      summary.mounted_view_count.should eq(0)
+      summary.root_replaced?.should be_false
+    end
+
+    it "sets a changed field's text in place" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      summary = mounted.update(build_screen.call("60 days", UI::TabShape::Angled))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(1)
+    end
+
+    it "mounts only the tab again when its shape changes" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, build_screen.call("30 days", UI::TabShape::Angled))
+      summary = mounted.update(build_screen.call("30 days", UI::TabShape::Notched))
+      summary.mounted_view_count.should eq(1)
+      summary.root_replaced?.should be_false
+    end
+  end
+
   describe "UI::ColorSwatchPicker on AppKit" do
     it "mounts each swatch look, with a theme role among its colors" do
       UI::ColorSwatchPickerStyle.each do |appearance|

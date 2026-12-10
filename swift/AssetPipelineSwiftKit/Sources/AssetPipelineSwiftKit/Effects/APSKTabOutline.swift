@@ -1,15 +1,18 @@
 // APSKTabOutline.swift — the silhouette of a `UI::Form` section's tab.
 //
 // A section with a `UI::TabShape` mounts its tab as a stack whose surface
-// style draws the tab's fill and shadows (SurfaceStyle.swift). This cuts
-// the stack's layer to the tab's outline with one shape-layer mask: the
-// path is made when the layer's size changes and at no other time.
+// style draws the tab's fill and shadows (SurfaceStyle.swift). The outline
+// becomes that surface's shape (`APSKSurfaceStyle.outline`): the fill, the
+// gradient and the inner shadows are masked to it and the drop shadows are
+// cast from it, so a tab's shadow falls outside the slant as a panel's falls
+// outside its corners. The tab's own content is not clipped. The path is
+// made when the tab's size changes and at no other time.
 //
 // Outline kinds, as `UI::TabShape#value` numbers them:
 //   0 Angled  — square on the left, the right edge slanting down 16 points.
 //   1 Rounded — 7-point rounded top corners, square bottom.
 //   2 Notched — every corner cut off by 6 points.
-//   3 Flush   — no mask.
+//   3 Flush   — no outline; the rounded rectangle stays.
 
 import CoreGraphics
 import Foundation
@@ -25,16 +28,16 @@ public final class APSKTabOutline: NSObject {
     }
 
     public let kind: Kind
-    public let mask = CAShapeLayer()
-    private weak var hostLayer: CALayer?
-    private var observation: NSKeyValueObservation?
     private static var outlineKey: UInt8 = 0
 
-    /// Installs the outline on `layer`, replacing one set before.
+    /// Gives the surface style on `layer` the outline of `kind`. A layer
+    /// with no surface style draws nothing to cut, and takes none.
     @discardableResult
-    public static func install(on layer: CALayer, kind: Kind) -> APSKTabOutline {
-        let outline = APSKTabOutline(host: layer, kind: kind)
+    public static func install(on layer: CALayer, kind: Kind) -> APSKTabOutline? {
+        guard let style = APSKSurfaceStyle.style(on: layer, creating: false) else { return nil }
+        let outline = APSKTabOutline(kind: kind)
         objc_setAssociatedObject(layer, &outlineKey, outline, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        style.outline = kind == .flush ? nil : { rect, yDown in Self.path(kind: kind, size: rect.size, yDown: yDown) }
         return outline
     }
 
@@ -43,23 +46,9 @@ public final class APSKTabOutline: NSObject {
         objc_getAssociatedObject(layer, &outlineKey) as? APSKTabOutline
     }
 
-    private init(host: CALayer, kind: Kind) {
+    private init(kind: Kind) {
         self.kind = kind
         super.init()
-        hostLayer = host
-        APSKEffectLayers.disableImplicitAnimations(on: mask)
-        mask.actions = ["path": NSNull(), "bounds": NSNull(), "position": NSNull()]
-        if kind == .flush {
-            host.mask = nil
-            return
-        }
-        host.mask = mask
-        observation = host.observe(\.bounds, options: [.new]) { [weak self] _, _ in self?.layout() }
-        layout()
-    }
-
-    deinit {
-        observation?.invalidate()
     }
 
     /// The outline for a tab of `size`, in a layer whose +y points down when
@@ -102,20 +91,10 @@ public final class APSKTabOutline: NSObject {
         path.closeSubpath()
         return path
     }
-
-    private func layout() {
-        guard let host = hostLayer else { return }
-        let size = host.bounds.size
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        mask.frame = CGRect(origin: .zero, size: size)
-        mask.path = Self.path(kind: kind, size: size, yDown: APSKEffectGeometry.isYDown(in: host))
-        CATransaction.commit()
-    }
 }
 
-/// Cuts the layer at *layerPointer* to a tab outline of *kind* (see the file
-/// comment). Main thread only.
+/// Gives the surface on the layer at *layerPointer* a tab outline of *kind*
+/// (see the file comment). Main thread only.
 @_cdecl("apsk_surface_set_tab_outline")
 public func apskSurfaceSetTabOutline(_ layerPointer: UnsafeMutableRawPointer, _ kind: Int32) {
     dispatchPrecondition(condition: .onQueue(.main))
