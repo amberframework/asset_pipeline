@@ -641,6 +641,7 @@
 
         # Common properties
         apply_common_properties(ptr, view)
+        apply_tab_outline(ptr, view) if view.is_a?(UI::Form::SectionTab)
 
         handle = ObjC.owned(ptr, label: "NSStackView[h]")
         native = NativeView.new(handle)
@@ -1076,6 +1077,7 @@
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_toggle(target_str, view, sender)
+        send_drawn_toggle_colors(overrides_ptr, view)
 
         control_binding = UI::Native::ActionWiring.change_binding(view)
         action_token = control_binding ? control_binding.token : 0_u64
@@ -1418,6 +1420,9 @@
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_picker(target_str, view, sender)
+        if swatch_picker = view.as?(UI::ColorSwatchPicker)
+          send_swatch_colors(overrides_ptr, swatch_picker)
+        end
 
         action_token = 0_u64
         if change_handler = view.on_change
@@ -2025,6 +2030,14 @@
       # Visit: Form -> NSStackView (vertical, with sections)
       # -----------------------------------------------------------------
       def visit(view : UI::Form)
+        # A form with a tabbed section mounts as plain stacks: each section a
+        # folder tab over a panel (`Form#tabbed_sections_view`), with the
+        # surfaces drawn as layers and the tab cut to its outline
+        # (`apply_tab_outline`).
+        if view.has_tabbed_sections?
+          view.tabbed_sections_view.accept(self)
+          return
+        end
         # SwiftUI Form { Section { ... } } facade. Field contents are
         # flattened across all sections; the populator carries the
         # per-section counts so the facade can slice them back.
@@ -5182,11 +5195,53 @@
       # The CGColor for a surface color: the exact color, or the theme's
       # color for a role in the current appearance.
       private def surface_cgcolor(color : UI::SurfaceColor) : Void*
-        nscolor = case color
-                  in UI::Color     then resolve_color(color)
-                  in UI::ColorRole then token_nscolor(color.token_name)
-                  end
-        LibObjCBridge.objc_send(nscolor, sel("CGColor"))
+        LibObjCBridge.objc_send(surface_nscolor(color), sel("CGColor"))
+      end
+
+      # The NSColor for a surface color: the exact color, or the theme's
+      # color for a role in the current appearance.
+      private def surface_nscolor(color : UI::SurfaceColor) : Void*
+        case color
+        in UI::Color     then resolve_color(color)
+        in UI::ColorRole then token_nscolor(color.token_name)
+        end
+      end
+
+      # The colors of a toggle with a drawn appearance, resolved for the
+      # current appearance, on its overrides (`AppKitMachinedSwitch.swift`).
+      # A color left nil keeps the switch's default.
+      private def send_drawn_toggle_colors(overrides_ptr : Void*, view : UI::Toggle) : Nil
+        return if view.appearance.native?
+        {
+          {"setDrawnTrackColor:", view.track_color},
+          {"setDrawnKnobColor:", view.knob_color},
+          {"setDrawnOnColor:", view.on_color},
+          {"setDrawnLampColor:", view.lamp_color},
+        }.each do |setter, color|
+          LibObjCBridge.objc_send_void_id(overrides_ptr, sel(setter), surface_nscolor(color)) if color
+        end
+      end
+
+      # A swatch picker's palette and ring, resolved for the current
+      # appearance, on its overrides (`SwatchPickerHost.swift`): one NSColor
+      # per option, in the options' order.
+      private def send_swatch_colors(overrides_ptr : Void*, view : UI::ColorSwatchPicker) : Nil
+        list_of_colors = LibObjCBridge.objc_send(LibObjCBridge.objc_getClass("NSMutableArray"), sel("array"))
+        view.list_of_color_swatches.each do |swatch|
+          LibObjCBridge.objc_send_void_id(list_of_colors, sel("addObject:"), surface_nscolor(swatch.swatch_color))
+        end
+        LibObjCBridge.objc_send_void_id(overrides_ptr, sel("setSwatchColors:"), list_of_colors)
+        LibObjCBridge.objc_send_void_id(overrides_ptr, sel("setSwatchSelectionRingColor:"),
+          surface_nscolor(view.selection_ring_color))
+      end
+
+      # Cuts a form section's tab to its outline (`APSKTabOutline.swift`).
+      private def apply_tab_outline(ptr : Void*, view : UI::Form::SectionTab) : Nil
+        return if view.tab_shape.flush?
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+        UI::Effects::LibSwiftKitSurface.apsk_surface_set_tab_outline(layer, view.tab_shape.value)
       end
 
       # -----------------------------------------------------------------

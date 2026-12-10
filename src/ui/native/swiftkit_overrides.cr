@@ -375,6 +375,11 @@ module UI
         unless view.style == UI::ToggleStyle::Switch
           sender.set_string(target, :setToggleStyle, view.style.to_s.downcase)
         end
+        # A drawn appearance; its colors are theme-resolved by the renderer
+        # (`AppKitRenderer#send_drawn_toggle_colors`).
+        unless view.appearance.native?
+          sender.set_string(target, :setDrawnAppearance, view.appearance.to_s.underscore)
+        end
       end
 
       def self.populate_checkbox(target : String, view : UI::Checkbox, sender : Sender)
@@ -405,6 +410,11 @@ module UI
         populate_view_common(target, view, sender)
         unless view.style == UI::PickerStyle::Menu
           sender.set_string(target, :setPickerStyle, view.style.to_s.downcase)
+        end
+        # A swatch picker's look; its colors are theme-resolved by the
+        # renderer (`AppKitRenderer#send_swatch_colors`).
+        if swatch_picker = view.as?(UI::ColorSwatchPicker)
+          sender.set_string(target, :setSwatchAppearance, swatch_picker.appearance.to_s.underscore)
         end
       end
 

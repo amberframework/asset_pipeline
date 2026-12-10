@@ -44,6 +44,27 @@ module UI
     property label : String = ""
     property style : ToggleStyle = ToggleStyle::Switch
     property tint_color : Color? = nil
+
+    # The toggle's look. `Native` keeps the platform switch; the others draw
+    # a switch colored by the four colors below (see `UI::ToggleAppearance`).
+    #
+    # ```
+    # switch = UI::Toggle.new("Sync", true)
+    # switch.appearance = UI::ToggleAppearance::Pill
+    # switch.track_color = UI::ColorRole::SurfaceSunken
+    # switch.on_color = UI::ColorRole::BrandPrimary
+    # ```
+    property appearance : ToggleAppearance = ToggleAppearance::Native
+    # The track while off; nil uses the theme's sunken surface.
+    property track_color : SurfaceColor? = nil
+    # The knob; nil uses the theme's panel surface.
+    property knob_color : SurfaceColor? = nil
+    # The track (Pill) or the knob (Rocker) or the lamp (Slide) while on;
+    # nil uses the theme's brand color.
+    property on_color : SurfaceColor? = nil
+    # The lamp of a `LampPill` while on; nil uses the theme's warning color.
+    property lamp_color : SurfaceColor? = nil
+
     property on_change : Proc(Bool, Nil)? = nil
 
     # Builds the action a flip runs off the main thread, from the new value

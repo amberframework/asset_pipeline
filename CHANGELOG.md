@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Form section tabs.** `Form#add_section` takes `tab_shape:`
+  (`UI::TabShape` Angled, Rounded, Notched or Flush), `tab_icon:`,
+  `panel_style:` and `tab_style:` (`UI::SurfaceStyle`). A section with a
+  tab shape draws as a folder tab over a panel. On macOS such a form mounts
+  as plain stacks with the surfaces drawn as layers and the tab cut to its
+  outline by one shape mask (`APSKTabOutline`); a form with no tabbed
+  section keeps the SwiftUI form. On the web the tab is cut with
+  `clip-path`.
+- **Toggle appearances.** `UI::Toggle#appearance` (`UI::ToggleAppearance`
+  Native, Pill, Rocker, Slide or LampPill) with `track_color`, `knob_color`,
+  `on_color` and `lamp_color`. On macOS a drawn appearance mounts a
+  layer-drawn switch of fixed size (`APSKMachinedSwitch`): a press shows on
+  mouse-down and a flip moves the knob and assigns colors only. The web
+  draws it from a hidden checkbox with no script. Native stays the default.
+- **Color swatch picker.** `UI::ColorSwatch` and `UI::ColorSwatchPicker`
+  (a `UI::Picker` over named colors) with `UI::ColorSwatchPickerStyle`
+  SwatchButton, SwatchRow, NamedPopup or BezelLamp and a
+  `selection_ring_color`. macOS draws the palette in the picker facade with
+  colors resolved for the current appearance; the web draws a radio row or a
+  `<details>` menu. Other platforms show the swatch names as a plain picker.
+  An empty palette raises `UI::SurfaceCraftError`.
+
 ## 0.43.0 (2026-12-10)
 
 asset_pipeline 0.43.0 brings the APIs that apps built on the earlier

@@ -49,10 +49,19 @@ module UI
       label : String = "",
       content : View? = nil
 
+    # One group of fields. A section with a *tab_shape* draws as a folder
+    # tab over a panel: the tab holds the *tab_icon* (an SF Symbol name on
+    # Apple platforms) and the header, and wears *tab_style*; the panel holds
+    # the rows and wears *panel_style*. Without a *tab_shape* the section
+    # keeps the platform's grouped look and the styles are not drawn.
     record FormSection,
       header : String? = nil,
       fields : Array(Field) = [] of Field,
-      footer : String? = nil
+      footer : String? = nil,
+      tab_shape : TabShape? = nil,
+      tab_icon : String? = nil,
+      panel_style : SurfaceStyle = SurfaceStyle.new,
+      tab_style : SurfaceStyle = SurfaceStyle.new
 
     property sections : Array(FormSection) = [] of FormSection
 
@@ -92,10 +101,38 @@ module UI
       @container_query_name = "form"
     end
 
-    def add_section(header : String? = nil, footer : String? = nil) : FormSection
-      section = FormSection.new(header: header, footer: footer)
+    # Appends a section and returns it. Give a *tab_shape* to draw the
+    # section as a folder tab over a panel (see `FormSection`):
+    #
+    # ```
+    # form.add_section("Storage", tab_shape: UI::TabShape::Angled, tab_icon: "folder",
+    #   panel_style: UI::SurfaceStyle.new(background_fill_color: UI::ColorRole::SurfacePanel),
+    #   tab_style: UI::SurfaceStyle.new(background_fill_color: UI::ColorRole::SurfaceElevated))
+    # ```
+    def add_section(
+      header : String? = nil,
+      footer : String? = nil,
+      *,
+      tab_shape : TabShape? = nil,
+      tab_icon : String? = nil,
+      panel_style : SurfaceStyle = SurfaceStyle.new,
+      tab_style : SurfaceStyle = SurfaceStyle.new,
+    ) : FormSection
+      section = FormSection.new(
+        header: header,
+        footer: footer,
+        tab_shape: tab_shape,
+        tab_icon: tab_icon,
+        panel_style: panel_style,
+        tab_style: tab_style,
+      )
       @sections << section
       section
+    end
+
+    # Whether any section draws as a folder tab over a panel.
+    def has_tabbed_sections? : Bool
+      sections.any? { |section| !section.tab_shape.nil? }
     end
 
     # Append a flat (non-sectioned) child. Used by the screen author
