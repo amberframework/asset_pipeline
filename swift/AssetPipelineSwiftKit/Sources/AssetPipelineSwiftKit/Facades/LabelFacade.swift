@@ -154,11 +154,14 @@ struct APSKLabelHost: View {
         return !linkText.isEmpty
     }
 
-    /// The link's destination: its URL when it parses, else the callback
-    /// URL (a click then calls back, or does nothing with no callback).
+    /// The link's destination: its URL when it parses with a scheme
+    /// (`https:`, `mailto:`), else the callback URL (a click then calls
+    /// back, or does nothing with no callback). A string with no scheme,
+    /// which `URL(string:)` would take as a relative URL, has none.
     static func linkURL(_ overrides: LabelOverrides) -> URL {
         guard let string = overrides.trailingLinkUrl, !string.isEmpty,
-              let url = URL(string: string) else { return callbackLinkURL }
+              let url = URL(string: string), let scheme = url.scheme, !scheme.isEmpty
+        else { return callbackLinkURL }
         return url
     }
 

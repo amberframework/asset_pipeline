@@ -156,8 +156,9 @@ module UI
     # Where the trailing link goes when no `on_trailing_link_tap` is set
     # (the system opens it on macOS), and its `href` on the web. nil or
     # empty means no destination: macOS does nothing on a click and the web
-    # draws a `<span>`. On macOS a string that does not parse as a URL
-    # also does nothing on a click; the web passes it on as the `href`.
+    # draws a `<span>`. On macOS a string with no scheme (`https:`,
+    # `mailto:`) also does nothing on a click; the web passes any string on
+    # as the `href`.
     property trailing_link_url : String? = nil
 
     # The trailing link's ink and underline; nil (the default) draws it in

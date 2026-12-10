@@ -9,7 +9,7 @@ require "../../src/ui"
 # spec/web/ui/label_text_craft_spec.cr.
 {% if flag?(:macos) %}
   module LabelTextCraftSpec
-    def self.is_appkit_leaf?(native : UI::NativeView) : Bool
+    def self.appkit_leaf?(native : UI::NativeView) : Bool
       LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!) == 1
     end
 
@@ -33,18 +33,18 @@ require "../../src/ui"
     it "keeps the plain AppKit label for tracking" do
       label = UI::Label.new("STANDING BY")
       label.tracking = 1.5
-      LabelTextCraftSpec.is_appkit_leaf?(UI::AppKit::Renderer.new.render(label)).should be_true
+      LabelTextCraftSpec.appkit_leaf?(UI::AppKit::Renderer.new.render(label)).should be_true
     end
 
     it "keeps the plain AppKit label for a line height" do
       label = UI::Label.new("Saved to /Users/example/Documents/report.txt")
       label.line_height = 16.0
-      LabelTextCraftSpec.is_appkit_leaf?(UI::AppKit::Renderer.new.render(label)).should be_true
+      LabelTextCraftSpec.appkit_leaf?(UI::AppKit::Renderer.new.render(label)).should be_true
     end
 
     it "mounts the SwiftUI text for a label with a trailing link" do
       native = UI::AppKit::Renderer.new.render(LabelTextCraftSpec.linked_label { })
-      LabelTextCraftSpec.is_appkit_leaf?(native).should be_false
+      LabelTextCraftSpec.appkit_leaf?(native).should be_false
     end
 
     it "binds the mounted link to its block" do
@@ -66,7 +66,7 @@ require "../../src/ui"
       label.trailing_link_text = ""
       label.on_trailing_link_tap = -> { }
       native = UI::AppKit::Renderer.new.render(label)
-      LabelTextCraftSpec.is_appkit_leaf?(native).should be_true
+      LabelTextCraftSpec.appkit_leaf?(native).should be_true
       native.control_binding.should be_nil
     end
   end

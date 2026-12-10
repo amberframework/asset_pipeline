@@ -68,6 +68,13 @@ final class LabelTextCraftTests: XCTestCase {
         XCTAssertEqual(APSKLabelHost.linkURL(overrides), APSKLabelHost.callbackLinkURL)
         overrides.trailingLinkUrl = ""
         XCTAssertEqual(APSKLabelHost.linkURL(overrides), APSKLabelHost.callbackLinkURL)
+        overrides.trailingLinkUrl = "not a url"
+        XCTAssertEqual(APSKLabelHost.linkURL(overrides), APSKLabelHost.callbackLinkURL)
+        XCTAssertEqual(APSKLabelHost.linkClick(url: APSKLabelHost.linkURL(overrides), token: 0), .ignored)
+        overrides.trailingLinkUrl = "docs/saving"
+        XCTAssertEqual(APSKLabelHost.linkURL(overrides), APSKLabelHost.callbackLinkURL)
+        overrides.trailingLinkUrl = "mailto:help@example.com"
+        XCTAssertEqual(APSKLabelHost.linkURL(overrides).scheme, "mailto")
         overrides.trailingLinkUrl = "https://example.com/docs"
         XCTAssertEqual(APSKLabelHost.linkURL(overrides).absoluteString, "https://example.com/docs")
     }
