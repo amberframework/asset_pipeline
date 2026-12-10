@@ -102,11 +102,20 @@ module UI
     # ```
     #
     # macOS draws it as kerning, the web as CSS `letter-spacing` in px.
-    # Raises `UI::TypographyError` for a value that is not finite.
+    # Raises `UI::TypographyError` for a value outside
+    # `-MAXIMUM_TRACKING_PT..MAXIMUM_TRACKING_PT` or not finite.
     getter tracking : Float64 = 0.0
 
+    # The most tracking, either way, a label takes, in points.
+    MAXIMUM_TRACKING_PT = 1_000.0
+
+    # The tallest line height a label takes, in points.
+    MAXIMUM_LINE_HEIGHT_PT = 10_000.0
+
     def tracking=(points : Float64) : Float64
-      raise TypographyError.new("Tracking must be a finite number of points") unless points.finite?
+      unless points.finite? && points.abs <= MAXIMUM_TRACKING_PT
+        raise TypographyError.new("Tracking must be a finite number of points from -#{MAXIMUM_TRACKING_PT} to #{MAXIMUM_TRACKING_PT}")
+      end
       @tracking = points
     end
 
@@ -122,13 +131,13 @@ module UI
     # caption.line_height = 16.0
     # ```
     #
-    # Raises `UI::TypographyError` for a value that is not finite or not
-    # above zero.
+    # Raises `UI::TypographyError` for a value that is not above zero, is
+    # above `MAXIMUM_LINE_HEIGHT_PT` or is not finite.
     getter line_height : Float64? = nil
 
     def line_height=(points : Float64?) : Float64?
-      if points && !(points.finite? && points > 0.0)
-        raise TypographyError.new("Line height must be a finite number of points above zero")
+      if points && !(points.finite? && points > 0.0 && points <= MAXIMUM_LINE_HEIGHT_PT)
+        raise TypographyError.new("Line height must be a finite number of points above zero and at most #{MAXIMUM_LINE_HEIGHT_PT}")
       end
       @line_height = points
     end

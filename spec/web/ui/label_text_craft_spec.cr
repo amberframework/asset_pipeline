@@ -43,7 +43,29 @@ describe UI::Label do
     label.tracking.should eq(0.0)
     expect_raises(UI::TypographyError, "finite") { label.tracking = Float64::NAN }
     expect_raises(UI::TypographyError, "finite") { label.tracking = Float64::INFINITY }
+    expect_raises(UI::TypographyError, "finite") { label.tracking = -Float64::INFINITY }
     label.tracking.should eq(0.0)
+  end
+
+  it "takes tracking out to the limit either way and refuses one step past it" do
+    label = UI::Label.new("Saved")
+    label.tracking = UI::Label::MAXIMUM_TRACKING_PT
+    UI::Web::Renderer.new.render(label).should contain("letter-spacing: 1000px")
+    label.tracking = -UI::Label::MAXIMUM_TRACKING_PT
+    UI::Web::Renderer.new.render(label).should contain("letter-spacing: -1000px")
+    expect_raises(UI::TypographyError, "from -1000.0 to 1000.0") { label.tracking = 1_000.5 }
+    expect_raises(UI::TypographyError, "from -1000.0 to 1000.0") { label.tracking = -1_000.5 }
+    expect_raises(UI::TypographyError) { label.tracking = 3.0e9 }
+    label.tracking.should eq(-1_000.0)
+  end
+
+  it "takes a line height up to the limit and refuses one step past it" do
+    label = UI::Label.new("Saved")
+    label.line_height = UI::Label::MAXIMUM_LINE_HEIGHT_PT
+    UI::Web::Renderer.new.render(label).should contain("line-height: 10000px")
+    expect_raises(UI::TypographyError, "at most 10000.0") { label.line_height = 10_000.5 }
+    expect_raises(UI::TypographyError) { label.line_height = 3.0e9 }
+    label.line_height.should eq(10_000.0)
   end
 
   it "takes a line height just above zero and nil, and refuses zero, below and not finite" do

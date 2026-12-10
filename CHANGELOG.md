@@ -14,8 +14,9 @@
   label with a trailing link uses the SwiftUI text, where the link is a
   run inside the paragraph, and a screen update hands the mounted link the
   next block without mounting it again. The web emits `letter-spacing`,
-  `line-height` and an `<a>` (or an underlined `<span>`). A tracking that
-  is not finite, or a line height that is not above zero, raises
+  `line-height` and an `<a>` (or an underlined `<span>`). A tracking
+  outside ±`UI::Label::MAXIMUM_TRACKING_PT` (1000), or a line height not
+  above zero or above `UI::Label::MAXIMUM_LINE_HEIGHT_PT` (10000), raises
   `UI::TypographyError`.
 
 ## 0.43.0 (2026-12-10)

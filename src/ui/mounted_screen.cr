@@ -511,9 +511,12 @@
 
       private def patch_label(previous : UI::Label, native : NativeView, view : UI::Label, summary : PatchSummary) : Bool
         return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS + SURFACE_INPUTS)
-        return false unless trailing_link_rebinds?(native, view)
-        return keep_state(previous, view) if view.text == previous.text
+        if view.text == previous.text
+          return false unless trailing_link_rebinds?(native, view)
+          return keep_state(previous, view)
+        end
         return false unless previous.swiftkit_state_handle
+        return false unless trailing_link_rebinds?(native, view)
         view.adopt_native_state_from(previous)
         view.text = view.text
         summary.count_patched_view
