@@ -51,6 +51,29 @@ static inline NSString *apsk_nsstring(const char *utf8) {
 // natively, no NSNumber needed — kept here as a future hook.
 
 // -----------------------------------------------------------------------------
+// Fixed hosting leaf sizing (macOS)
+// -----------------------------------------------------------------------------
+
+// Switches a plain SwiftUI hosting leaf whose two axes the caller has fixed to
+// intrinsic sizing only (APSKFixedHostingSizePolicy). Returns the earlier
+// sizing option bits, or -1 for a view that is not a plain hosting leaf (and
+// always on iOS, where the class does not exist). Main thread only.
+long apsk_apply_intrinsic_size_to_fixed_host(void *view, double width, double height) {
+    Class cls = objc_getClass("APSKFixedHostingSizePolicy");
+    if (cls == nil || view == NULL) return -1;
+    return ((long (*)(Class, SEL, id, double, double))objc_msgSend)(
+        cls, sel_registerName("applyToView:width:height:"), (id)view, width, height);
+}
+
+// Puts back the option bits apsk_apply_intrinsic_size_to_fixed_host returned.
+bool apsk_restore_fixed_host_sizing(void *view, long options) {
+    Class cls = objc_getClass("APSKFixedHostingSizePolicy");
+    if (cls == nil || view == NULL) return false;
+    return ((BOOL (*)(Class, SEL, id, long))objc_msgSend)(
+        cls, sel_registerName("restoreView:options:"), (id)view, options) ? true : false;
+}
+
+// -----------------------------------------------------------------------------
 // Overrides allocators
 // -----------------------------------------------------------------------------
 
