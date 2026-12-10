@@ -1,0 +1,18 @@
+# Where this repository shows its current version. Read by
+# scripts/version_references.rb (copied unchanged from amberframework/mica).
+# In every `text`, {version} stands for the version and the rest is literal.
+
+source: {path: shard.yml, text: "\nversion: {version}\n"}
+previous: {path: CHANGELOG.md, text: "\n## {version} ("}
+references:
+  - {path: src/asset_pipeline.cr, text: 'VERSION = "{version}"'}
+  - {path: README.md, text: "github: amberframework/asset_pipeline\n    version: {version}\n"}
+  - {path: docs/API_REFERENCE.md, text: "**Current Version**: {version}\n"}
+scan:
+  - "*.md"
+  - docs/**/*.md
+  - src/**/*.cr
+  - .github/**/*
+history_files: [CHANGELOG.md]
+history_words: [since, before, until, added in, changed in, fixed in, new in]
+allowed_text: []

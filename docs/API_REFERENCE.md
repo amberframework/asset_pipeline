@@ -433,7 +433,7 @@ puts front_loader.render_stimulus_initialization_script(custom_js)
 
 ## Version Compatibility
 
-**Current Version**: 0.36.0
+**Current Version**: 0.43.0
 
 ### Breaking Changes
 None - all new functionality is additive and backwards compatible.
