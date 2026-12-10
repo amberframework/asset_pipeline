@@ -876,9 +876,27 @@ public func apskLayoutSetFillsOverlay(_ viewPointer: UnsafeMutableRawPointer, _ 
 public func apskLayoutLoadAsyncImage(
     _ viewPointer: UnsafeMutableRawPointer, _ url: UnsafePointer<CChar>, _ priority: Float
 ) {
-    guard let parsed = URL(string: String(cString: url)) else {
+    guard let parsed = APSKAsyncImageURLs.url(from: url) else {
         APSKAsyncImageLoader.showNothing(in: platformView(viewPointer))
         return
     }
     APSKAsyncImageLoader.load(parsed, into: platformView(viewPointer), priority: priority)
+}
+
+/// The URL text parsed last and its URL (main thread only). A patch that
+/// points every row's image at one new URL (row 28 of the tap-latency probe:
+/// 40 rows a tap) parses the text once, not once per row.
+enum APSKAsyncImageURLs {
+    /// The text parsed last, with its terminating NUL.
+    private static var lastText: [CChar] = []
+    private static var lastURL: URL?
+
+    /// The URL *text* names, or nil when it does not parse.
+    static func url(from text: UnsafePointer<CChar>) -> URL? {
+        if !lastText.isEmpty, strcmp(lastText, text) == 0 { return lastURL }
+        let parsed = URL(string: String(cString: text))
+        lastText = Array(UnsafeBufferPointer(start: text, count: strlen(text) + 1))
+        lastURL = parsed
+        return parsed
+    }
 }

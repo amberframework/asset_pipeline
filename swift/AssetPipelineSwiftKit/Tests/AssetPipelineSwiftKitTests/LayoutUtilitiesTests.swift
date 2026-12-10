@@ -707,6 +707,23 @@ final class LayoutUtilitiesTests: XCTestCase {
         XCTAssertFalse(loads.contains { $0.holdsItsTask })
     }
 
+    /// The URL text parsed last is not parsed again; a different text, or
+    /// the same buffer holding new text, is.
+    func testAsyncImageURLTextIsParsedOncePerText() {
+        var first = Array("file:///tmp/a.png".utf8CString)
+        let parsedFirst = first.withUnsafeBufferPointer { APSKAsyncImageURLs.url(from: $0.baseAddress!) }
+        XCTAssertEqual(parsedFirst, URL(string: "file:///tmp/a.png"))
+        let again = Array("file:///tmp/a.png".utf8CString).withUnsafeBufferPointer { APSKAsyncImageURLs.url(from: $0.baseAddress!) }
+        XCTAssertEqual(again, parsedFirst)
+        first.replaceSubrange(12..<13, with: [CChar(UInt8(ascii: "b"))])
+        let changed = first.withUnsafeBufferPointer { APSKAsyncImageURLs.url(from: $0.baseAddress!) }
+        XCTAssertEqual(changed, URL(string: "file:///tmp/b.png"), "the same buffer with new text kept the old URL")
+        let empty = Array("".utf8CString).withUnsafeBufferPointer { APSKAsyncImageURLs.url(from: $0.baseAddress!) }
+        XCTAssertNil(empty, "an empty text parsed")
+        let back = Array("file:///tmp/a.png".utf8CString).withUnsafeBufferPointer { APSKAsyncImageURLs.url(from: $0.baseAddress!) }
+        XCTAssertEqual(back, URL(string: "file:///tmp/a.png"))
+    }
+
     /// Waits until the result of *load* was applied or dropped on the main queue.
     private func waitUntilFinished(_ load: APSKAsyncImageLoad) {
         let finished = expectation(description: "the load finished on the main queue")
