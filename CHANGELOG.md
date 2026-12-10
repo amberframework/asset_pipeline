@@ -1,33 +1,136 @@
 # Changelog
 
-## Unreleased
+## 0.43.0 (2026-12-10)
 
-- **Layout utilities (effect library wave C2).** New typed properties:
+asset_pipeline 0.43.0 brings the APIs that apps built on the earlier
+crimson-knight line of this library use: accessibility inputs on every view,
+filling widths, keyboard shortcuts and bundled fonts, surface fills and
+shadows, a plain text field style, bridge helpers for geometry and focus,
+and the layout utilities (aspect ratio, hit testing, whitespace, load
+priority, counter styles, ZStack alignment). It adds public APIs and changes
+defaults (the ZStack's layout on every platform, an async image that now
+loads natively, and two page base rules on the web), so this is a minor
+release. Mica stays at 0.10.3 and Beryl at 0.2.10.
+
+### Upgrade notes
+
+Apps moving from the crimson-knight line meet both behavior changes below;
+apps on 0.42.x meet the second:
+
+- **`touch_passthrough = true` becomes `pass_hits_through`.** The fork's
+  `UI::View#touch_passthrough` is not in this release. Write
+  `view.pass_hits_through` (chainable), or
+  `view.hit_testing = UI::HitTesting::PassThrough`. Taps and clicks then
+  reach the view beneath: `pointer-events: none` on the web,
+  `isUserInteractionEnabled` off on iOS, and on macOS the `UI::ZStack` hit
+  test skips the view, so on macOS it takes effect when the view is a direct
+  child of a `UI::ZStack`.
+- **A ZStack child label or image keeps its natural size.** Old: on macOS
+  and iOS a `UI::ZStack` stretched every child to the stack. New: a label,
+  button, other control, image or sized shape is centered (or placed by the
+  stack's alignment) at its natural size, as in SwiftUI; stacks, grids,
+  scroll views, cards and other views with no natural size still fill it.
+  Pass `UI::Alignment::Fill` to the ZStack to keep the stretch.
+
+### Changed defaults
+
+- **`UI::AsyncImage` on macOS and iOS.** Old: an empty image view. New: the
+  view loads its URL (`URLSessionTask.priority` from `load_priority`) and
+  shows the image; a failed load leaves it empty.
+- **ZStack on the web.** Old: overlays pinned to the top-left corner. New:
+  `display: grid; place-items` by the stack's alignment, each child in one
+  grid cell.
+- **Page base rules on the web.** Every rendered page now sets
+  `user-select: none` on control labels and drag handles and
+  `scrollbar-gutter: stable` on the page and on vertical scroll views,
+  inside `@layer base`, so utility classes override them.
+
+### All changes
+
+- **Accessibility inputs on every view (#115).** `UI::View` gains
+  `accessibility_hint`, `accessibility_role`, `accessibility_hidden`,
+  `accessibility_traits`, `accessibility_identifier`,
+  `accessibility_actions` (with `UI::AccessibilityAction`) and `focusable`,
+  plus `default_accessibility_role`, `effective_accessibility_role`,
+  `default_focusable` and `effective_focusable`. AppKit applies them to the
+  native view (an `accessibility_identifier` wins over `test_id`); the web
+  renderer emits ARIA and data attributes. A view with none set renders as
+  before. Named actions and traits patch in place on a mounted screen.
+  Also `accessibility_hidden?`. On iOS, every view the UIKit renderer builds
+  through a SwiftUI facade (labels, images and most controls) takes the
+  `accessibility_identifier`; the UIKit renderer does not apply the other
+  inputs yet, and its other views take only `test_id`.
+- **Filling widths (#116).** `UI::View#fill_horizontal` (and its chainable
+  `grow!`): in a row the view takes the width the other children leave; in
+  a column it is as wide as the column inside its padding.
+  `UI::HStack#fill_equally` gives every child the same width;
+  `UI::ScrollView#fill_vertical` takes the height its stack has left in
+  place of a fixed `frame_height`. Predicates: `fill_horizontal?`,
+  `fill_equally?`, `fill_vertical?`. AppKit applies all three; the web
+  renderer applies `fill_horizontal` (`flex: 1 1 0%` in a row,
+  `align-self: stretch` in a column); the UIKit renderer applies none yet.
+- **Keyboard shortcuts and bundled fonts (#117).** `UI::KeyboardShortcut`
+  and `UI::View#keyboard_shortcut` (or `with_keyboard_shortcut`) give a
+  `UI::Button` a key that presses it, on plain and styled AppKit buttons;
+  the web renderer emits `data-keyboard-shortcut` on any view and
+  `accesskey` for a one-character key. On iOS the SwiftUI button facade
+  binds it as `.keyboardShortcut`, as on a styled macOS button.
+  `UI::FontRegistry.register_bundled_font_file` registers a font file an app
+  ships, for the whole process (macOS and iOS; false elsewhere).
+- **Surface fills, gradients and shadows (#118).** `UI::View` takes
+  `background_fill_color` (a `UI::SurfaceColor`: a `UI::Color` or a
+  `UI::ColorRole` the theme resolves), `linear_gradient` (`UI::LinearGradient`
+  of `UI::GradientStop`s), `list_of_inner_shadows` and `list_of_drop_shadows`
+  (`UI::InnerShadow`, `UI::DropShadow`), singly or together through
+  `UI::SurfaceStyle` and `#surface_style=`. AppKit draws them as layers under
+  the view's content and patches a changed surface in place; the web renderer
+  emits `background-color`, a `linear-gradient` image and one `box-shadow`
+  list; the UIKit renderer does not draw them yet. `#has_surface_style?` and
+  `#surface_style_matches?(other)` compare surfaces. A `UI::LinearGradient`
+  with fewer than two stops, or with stop positions outside 0 to 1 or out of
+  order, raises `UI::SurfaceCraftError`; shadow values are passed through as
+  given.
+- **Plain text field and placeholder color (#119).**
+  `UI::TextFieldStyle::Plain` is the platform's field with no border, bezel
+  or background of its own, keeping the keyboard focus ring.
+  `UI::TextField#placeholder_color` colors the placeholder; on the web it
+  needs `public/css/ap-effects.css`. Both apply on AppKit, on the web, and
+  on iOS through the SwiftUI text field facade.
+- **Bridge helpers for geometry, focus and fixed hosting leaves (#120).**
+  `objc_get_frame` (a view's frame in its superview), `objc_layout_now` (runs
+  a view's layout, for specs and probes) and `ap_view_become_first_responder`
+  in `UI::AppKit::LibObjCBridge`; `apsk_apply_intrinsic_size_to_fixed_host`
+  and `apsk_restore_fixed_host_sizing` in `LibSwiftKitBridge` for a SwiftUI
+  hosting leaf whose size the app fixes. macOS only, main thread only.
+- **Layout utilities (#56, effect library wave C2).** New typed properties:
   `UI::View#aspect_ratio` (CSS `aspect-ratio`; a priority-999 Auto Layout
-  ratio constraint on macOS and iOS), `UI::View#hit_testing` /
-  `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled`
-  off on iOS; skipped by the ZStack's hit test on macOS),
-  `UI::Label#whitespace` (`UI::Whitespace`, applied in Crystal on every
-  platform plus `white-space-collapse` on the web), and
-  `UI::Image#load_priority` / `UI::AsyncImage#load_priority`
-  (`fetchpriority` and `loading` on the web; `URLSessionTask.priority`
-  natively). `UI::CounterStyle` formats list markers, including the Chinese
-  formal numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now
-  places its children by its alignment on every platform, as SwiftUI does
-  (web: `display: grid; place-items`, each child in one grid cell; macOS and
-  iOS: `APSKOverlayStackView`): children with no natural size
+  ratio constraint on macOS and iOS; a `UI::AspectRatio`, or the chainable
+  `aspect_ratio(width, height)`), `UI::View#hit_testing` /
+  `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled` off
+  on iOS; skipped by the ZStack's hit test on macOS), `UI::Label#whitespace`
+  (`UI::Whitespace`, applied in Crystal on every platform plus
+  `white-space-collapse` on the web; `UI::Label#displayed_text` is the text
+  with it applied), and `UI::Image#load_priority` /
+  `UI::AsyncImage#load_priority` (a `UI::LoadPriority`: `fetchpriority` and
+  `loading` on the web; `URLSessionTask.priority` natively).
+  `UI::CounterStyle` formats list markers, including the Chinese formal
+  numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now places its
+  children by its alignment on every platform, as SwiftUI does (web: `display:
+  grid; place-items`, each child in one grid cell; macOS and iOS:
+  `APSKOverlayStackView`): children with no natural size
   (`UI::View#fills_overlay?`, true by default: stacks, grids, scroll views,
   cards, maps, web views) fill the stack, and controls, images and sized
-  shapes keep their natural size. **Breaking:** a label, button, other
-  control or image in a ZStack is no longer stretched to the stack on macOS and iOS; pass
-  `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
-  longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL on macOS and iOS.
-  Every rendered page sets `user-select: none` on control labels and drag
-  handles and `scrollbar-gutter: stable` on the page and on vertical scroll
-  views, inside `@layer base` so utilities override them. New utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
+  shapes keep their natural size. **Breaking:** a label, button, other control
+  or image in a ZStack is no longer stretched to the stack on macOS and iOS;
+  pass `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
+  longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL
+  on macOS and iOS. Every rendered page sets `user-select: none` on control
+  labels and drag handles and `scrollbar-gutter: stable` on the page and on
+  vertical scroll views, inside `@layer base` so utilities override them. New
+  utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
   `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
-  `select-*` classes add the `-webkit-` prefix. `component_css` takes
-  `scope:` to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
+  `select-*` classes add the `-webkit-` prefix. `component_css` takes `scope:`
+  to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
 - **A macOS async image is shown as its view's layer contents.** A bitmap
   image the loader decoded, centered and scaled to fit or stretched (no
   template, tint or frame), goes to `APSKAsyncImageView`'s layer as its
