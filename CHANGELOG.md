@@ -20,6 +20,10 @@
   hover and press only show one face and hide the others, so the pressed
   face shows in the frame of the mouse-down. The web renderer ignores
   them.
+- On macOS the first view with a look installs one app-wide local mouse
+  event monitor and two notification observers (menu tracking, window
+  resigning key), which release a press on a SwiftUI-hosted control and
+  live for the app's lifetime.
 - A change of any of these on a mounted macOS screen is set in place
   (`UI::MountedScreen`) when the view holds its surface on a view of its
   own, as surface fills are.

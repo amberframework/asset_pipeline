@@ -628,6 +628,7 @@ module UI
       !@interaction_feedback.none? || !@preview_state.none?
     end
 
+    # :nodoc:
     # Whether *other* sets the same interaction inputs: the look
     # (`interaction_look_matches?`) and the faces
     # (`interaction_faces_match?`).

@@ -246,19 +246,55 @@ require "../../src/ui"
       InteractionStatesSpec.shown(native).should be_nil
     end
 
-    it "draws into the last face (pressed) and refuses a face one past it" do
+    it "refuses a face one past either end and draws into the first and last face (resting, pressed)" do
       native = InteractionStatesSpec.render(UI::VStack.new)
       layer = InteractionStatesSpec.layer(native)
       color = UI::AppKit::LibObjCBridge.objc_send(
         UI::AppKit::LibObjCBridge.objc_send(UI::AppKit::LibObjCBridge.objc_getClass("NSColor"), UI::AppKit::LibObjCBridge.sel_registerName("redColor")),
         UI::AppKit::LibObjCBridge.sel_registerName("CGColor"))
-      InteractionStatesSpec::Surface.apsk_surface_face_set_fill(layer, 2, color)
+      # One past either end first: a value mapped onto a real face would
+      # show up in that face's count.
       InteractionStatesSpec::Surface.apsk_surface_face_set_fill(layer, 3, color)
       InteractionStatesSpec::Surface.apsk_surface_face_set_fill(layer, -1, color)
+      {0, 1, 2}.each do |face|
+        InteractionStatesSpec::Surface.apsk_surface_face_drawn_layer_count(layer, face).should eq(0)
+      end
+
+      InteractionStatesSpec::Surface.apsk_surface_face_set_fill(layer, 0, color)
+      InteractionStatesSpec::Surface.apsk_surface_face_set_fill(layer, 2, color)
+      InteractionStatesSpec::Surface.apsk_surface_face_drawn_layer_count(layer, 0).should eq(1)
+      InteractionStatesSpec::Surface.apsk_surface_face_drawn_layer_count(layer, 1).should eq(0)
       InteractionStatesSpec::Surface.apsk_surface_face_drawn_layer_count(layer, 2).should eq(1)
       InteractionStatesSpec::Surface.apsk_surface_face_drawn_layer_count(layer, 3).should eq(0)
       InteractionStatesSpec::Surface.apsk_surface_face_drawn_layer_count(layer, -1).should eq(0)
-      InteractionStatesSpec::Surface.apsk_surface_face_drawn_layer_count(layer, 0).should eq(0)
+    end
+
+    it "treats feedback and preview -1 as None, on attach and on update" do
+      sink_stack = UI::VStack.new
+      sink_stack.interaction_feedback = UI::InteractionFeedback::Sink
+      sink_stack << UI::Label.new("Row")
+
+      attached = InteractionStatesSpec.render(sink_stack)
+      InteractionStatesSpec::Surface.apsk_surface_interaction_attach(InteractionStatesSpec.layer(attached), -1, -1, 0)
+      InteractionStatesSpec.shown!(attached).phase.should eq(0)
+      InteractionStatesSpec.simulate(attached, hovered: true)
+      InteractionStatesSpec.shown!(attached).phase.should eq(1)
+      InteractionStatesSpec.simulate(attached, hovered: true, pressed: true)
+      shown = InteractionStatesSpec.shown!(attached)
+      shown.offset_down.should eq(0.0)
+      shown.shows_edge.should be_false
+      InteractionStatesSpec.simulate(attached)
+
+      updated = InteractionStatesSpec.render(sink_stack)
+      InteractionStatesSpec::Surface.apsk_surface_interaction_update(InteractionStatesSpec.layer(updated), -1, -1, 0).should eq(1)
+      InteractionStatesSpec.shown!(updated).phase.should eq(0)
+      InteractionStatesSpec.simulate(updated, hovered: true)
+      InteractionStatesSpec.shown!(updated).phase.should eq(1)
+      InteractionStatesSpec.simulate(updated, hovered: true, pressed: true)
+      shown = InteractionStatesSpec.shown!(updated)
+      shown.offset_down.should eq(0.0)
+      shown.shows_edge.should be_false
+      InteractionStatesSpec.simulate(updated)
     end
 
     it "takes the last feedback (Edge) and treats a value one past it as None" do
