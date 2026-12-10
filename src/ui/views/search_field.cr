@@ -10,6 +10,11 @@ module UI
   class SearchField < View
     include DeclaresTextContent
 
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property text : String = ""
     property placeholder : String = "Search"
     property is_searching : Bool = false

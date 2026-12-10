@@ -17,6 +17,11 @@ module UI
   # 100 ms and further flips are put back; after `ActionOutcome::Failure`
   # the toggle returns to its previous value and shows the message.
   class Toggle < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     include RunsActions
 
     getter is_on : Bool = false

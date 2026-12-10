@@ -19,13 +19,28 @@
 
 {% if flag?(:macos) || flag?(:ios) %}
   @[Link(framework: "Foundation")]
+  @[Link(framework: "CoreText")]
   lib LibSwiftKitBridge
+    # Switches a plain SwiftUI hosting leaf (a picker or an image, say) whose
+    # width and height are both fixed by the app to intrinsic sizing only.
+    # Returns the earlier sizing option bits for
+    # `apsk_restore_fixed_host_sizing`, or -1 when the view is not a plain
+    # hosting leaf or a size is not positive. macOS only; main thread only.
+    fun apsk_apply_intrinsic_size_to_fixed_host(view : Void*, width : Float64, height : Float64) : Int64
+    # Puts back the option bits the call above returned. False when the view
+    # is not a plain hosting leaf or the bits are out of range.
+    fun apsk_restore_fixed_host_sizing(view : Void*, options : Int64) : Bool
+
     # -------------------------------------------------------------------------
     # Runtime initialization. Called once during app startup, after
     # Crystal's `GC.init`, to hand the address of Crystal's
     # `ap_swiftkit_invoke_action` trampoline to the Swift side.
     # -------------------------------------------------------------------------
     fun apsk_runtime_initialize(action_trampoline : Void*)
+
+    # Registers one font file for this process (Core Text). True when the
+    # file is registered or already was. `UI::FontRegistry` calls it.
+    fun apsk_register_font(path : UInt8*) : Bool
 
     # Convenience init for the default case where the renderer just wants
     # the Crystal `ap_swiftkit_invoke_action` symbol installed. The C

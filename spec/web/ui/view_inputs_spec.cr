@@ -72,3 +72,82 @@ describe "UI::View#adopt_native_state_from" do
     rebuilt_label.swiftkit_state_handle.should eq(Pointer(Void).new(0x20_u64))
   end
 end
+
+# A view makes its accessibility and shadow lists only when one is read or
+# set: a screen built again on every tap builds hundreds of views, and four
+# empty lists each were a quarter of what row 28 of the tap-latency probe
+# allocated per tap (asset_pipeline #56).
+describe "UI::View lists made on first use" do
+  it "builds a view without making any list" do
+    label = UI::Label.new("a")
+    label.@accessibility_traits.should be_nil
+    label.@accessibility_actions.should be_nil
+    label.@list_of_inner_shadows.should be_nil
+    label.@list_of_drop_shadows.should be_nil
+    label.has_accessibility_traits?.should be_false
+    label.has_accessibility_trait?(:selected).should be_false
+    label.has_accessibility_actions?.should be_false
+    label.has_surface_style?.should be_false
+    label.@accessibility_traits.should be_nil
+  end
+
+  it "allocates its lists only when they are read" do
+    GC.disable
+    begin
+      UI::Label.new("warm up").accessibility_traits
+      before = GC.stats.total_bytes
+      list_of_labels = Array(UI::Label).new(1000) { UI::Label.new("a") }
+      built = GC.stats.total_bytes - before
+      list_of_labels.each do |label|
+        label.accessibility_traits
+        label.accessibility_actions
+        label.list_of_inner_shadows
+        label.list_of_drop_shadows
+      end
+      read = GC.stats.total_bytes - before - built
+      # Four empty lists are four 32-byte objects. Boehm counts bytes by the
+      # free list it hands out, so the figure per label is rough: at least
+      # one list's worth. Built eagerly, reading them would allocate nothing.
+      (read // 1000).should be >= 32
+      list_of_labels.first.has_accessibility_traits?.should be_false
+    ensure
+      GC.enable
+    end
+  end
+
+  it "keeps what is added through the getter" do
+    label = UI::Label.new("a")
+    label.accessibility_traits << :selected
+    label.accessibility_actions << UI::AccessibilityAction.new("Archive") { }
+    label.has_accessibility_trait?(:selected).should be_true
+    label.has_accessibility_trait?(:not_enabled).should be_false
+    label.has_accessibility_actions?.should be_true
+  end
+
+  it "matches a view whose empty list was read against one that never made it" do
+    read = UI::Label.new("a")
+    read.accessibility_traits
+    read.accessibility_actions
+    read.list_of_inner_shadows
+    read.list_of_drop_shadows
+    fresh = UI::Label.new("a")
+    read.native_inputs_match?(fresh).should be_true
+    fresh.native_inputs_match?(read).should be_true
+    read.surface_style_matches?(fresh).should be_true
+    fresh.surface_style_matches?(read).should be_true
+  end
+
+  it "differs once either list holds one item" do
+    fresh = UI::Label.new("a")
+    selected = UI::Label.new("a")
+    selected.accessibility_traits = [:selected]
+    fresh.native_inputs_match?(selected).should be_false
+    selected.native_inputs_match?(fresh).should be_false
+    fresh.native_inputs_match?(selected, except: {"accessibility_traits"}).should be_true
+    shadowed = UI::Label.new("a")
+    shadowed.list_of_drop_shadows = [UI::DropShadow.new(UI::Color.new(r: 0.0, g: 0.0, b: 0.0, a: 0.4), offset_y: 2.0, blur_radius: 6.0)]
+    fresh.surface_style_matches?(shadowed).should be_false
+    shadowed.surface_style_matches?(fresh).should be_false
+    shadowed.has_surface_style?.should be_true
+  end
+end

@@ -56,6 +56,11 @@ module UI
   # When both are set, `action` answers the tap. Buttons can be disabled to
   # prevent interaction.
   class Button < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     include RunsActions
     include AnswersTaps
 

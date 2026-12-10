@@ -149,7 +149,8 @@ module UI
         sender.set_number(target, :setMaxWidth, view.maximum_width)
         sender.set_number(target, :setMaxHeight, view.maximum_height)
 
-        sender.set_string(target, :setAccessibilityIdentifier, view.test_id)
+        # The explicit accessibility identifier, or else the test identifier.
+        sender.set_string(target, :setAccessibilityIdentifier, view.accessibility_identifier || view.test_id)
         # Renamed selector — see ViewOverrides.swift. The accessor remains
         # `apskAccessibilityLabel`; the setter is `setApskAccessibilityLabel:`.
         # Avoids the iOS UIAccessibility.accessibilityLabel selector clash.
@@ -186,6 +187,13 @@ module UI
 
         # SF Symbol leading glyph.
         sender.set_string(target, :setSymbolName, view.symbol)
+
+        # The key that presses the button: AppKit's key equivalent on a plain
+        # button, SwiftUI's `.keyboardShortcut` on the facade.
+        if shortcut = view.keyboard_shortcut
+          sender.set_string(target, :setKeyEquivalent, shortcut.appkit_key_equivalent)
+          sender.set_number(target, :setKeyEquivalentModifierMask, shortcut.appkit_modifier_mask.to_f64)
+        end
       end
 
       # ---------------------------------------------------------------
@@ -282,6 +290,8 @@ module UI
         # Placeholder + text are positional args on apsk_make_text_field;
         # only secure-entry needs to flow through overrides.
         sender.set_bool(target, :setSecureEntry, view.secure_entry ? true : nil)
+        sender.set_bool(target, :setPlainStyle, view.style.plain? ? true : nil)
+        sender.set_color(target, :setPlaceholderColor, view.placeholder_color)
         kt = view.keyboard_type
         unless kt == UI::KeyboardType::Default
           sender.set_string(target, :setKeyboardType, kt.to_s.downcase)

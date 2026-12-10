@@ -1,7 +1,336 @@
 # Changelog
 
-## Unreleased
+## 0.43.0 (2026-12-10)
 
+asset_pipeline 0.43.0 brings the APIs that apps built on the earlier
+crimson-knight line of this library use: accessibility inputs on every view,
+filling widths, keyboard shortcuts and bundled fonts, surface fills and
+shadows, a plain text field style, bridge helpers for geometry and focus,
+and the layout utilities (aspect ratio, hit testing, whitespace, load
+priority, counter styles, ZStack alignment). It adds public APIs and changes
+defaults (the ZStack's layout on every platform, an async image that now
+loads natively, and two page base rules on the web), so this is a minor
+release. Mica stays at 0.10.3 and Beryl at 0.2.10.
+
+### Upgrade notes
+
+Apps moving from the crimson-knight line meet both behavior changes below;
+apps on 0.42.x meet the second:
+
+- **`touch_passthrough = true` becomes `pass_hits_through`.** The fork's
+  `UI::View#touch_passthrough` is not in this release. Write
+  `view.pass_hits_through` (chainable), or
+  `view.hit_testing = UI::HitTesting::PassThrough`. Taps and clicks then
+  reach the view beneath: `pointer-events: none` on the web,
+  `isUserInteractionEnabled` off on iOS, and on macOS the `UI::ZStack` hit
+  test skips the view, so on macOS it takes effect when the view is a direct
+  child of a `UI::ZStack`.
+- **A ZStack child label or image keeps its natural size.** Old: on macOS
+  and iOS a `UI::ZStack` stretched every child to the stack. New: a label,
+  button, other control, image or sized shape is centered (or placed by the
+  stack's alignment) at its natural size, as in SwiftUI; stacks, grids,
+  scroll views, cards and other views with no natural size still fill it.
+  Pass `UI::Alignment::Fill` to the ZStack to keep the stretch.
+
+### Changed defaults
+
+- **`UI::AsyncImage` on macOS and iOS.** Old: an empty image view. New: the
+  view loads its URL (`URLSessionTask.priority` from `load_priority`) and
+  shows the image; a failed load leaves it empty.
+- **ZStack on the web.** Old: overlays pinned to the top-left corner. New:
+  `display: grid; place-items` by the stack's alignment, each child in one
+  grid cell.
+- **Page base rules on the web.** Every rendered page now sets
+  `user-select: none` on control labels and drag handles and
+  `scrollbar-gutter: stable` on the page and on vertical scroll views,
+  inside `@layer base`, so utility classes override them.
+
+### All changes
+
+- **Accessibility inputs on every view (#115).** `UI::View` gains
+  `accessibility_hint`, `accessibility_role`, `accessibility_hidden`,
+  `accessibility_traits`, `accessibility_identifier`,
+  `accessibility_actions` (with `UI::AccessibilityAction`) and `focusable`,
+  plus `default_accessibility_role`, `effective_accessibility_role`,
+  `default_focusable` and `effective_focusable`. AppKit applies them to the
+  native view (an `accessibility_identifier` wins over `test_id`); the web
+  renderer emits ARIA and data attributes. A view with none set renders as
+  before. Named actions and traits patch in place on a mounted screen.
+  Also `accessibility_hidden?`. On iOS, every view the UIKit renderer builds
+  through a SwiftUI facade (labels, images and most controls) takes the
+  `accessibility_identifier`; the UIKit renderer does not apply the other
+  inputs yet, and its other views take only `test_id`.
+- **Filling widths (#116).** `UI::View#fill_horizontal` (and its chainable
+  `grow!`): in a row the view takes the width the other children leave; in
+  a column it is as wide as the column inside its padding.
+  `UI::HStack#fill_equally` gives every child the same width;
+  `UI::ScrollView#fill_vertical` takes the height its stack has left in
+  place of a fixed `frame_height`. Predicates: `fill_horizontal?`,
+  `fill_equally?`, `fill_vertical?`. AppKit applies all three; the web
+  renderer applies `fill_horizontal` (`flex: 1 1 0%` in a row,
+  `align-self: stretch` in a column); the UIKit renderer applies none yet.
+- **Keyboard shortcuts and bundled fonts (#117).** `UI::KeyboardShortcut`
+  and `UI::View#keyboard_shortcut` (or `with_keyboard_shortcut`) give a
+  `UI::Button` a key that presses it, on plain and styled AppKit buttons;
+  the web renderer emits `data-keyboard-shortcut` on any view and
+  `accesskey` for a one-character key. On iOS the SwiftUI button facade
+  binds it as `.keyboardShortcut`, as on a styled macOS button.
+  `UI::FontRegistry.register_bundled_font_file` registers a font file an app
+  ships, for the whole process (macOS and iOS; false elsewhere).
+- **Surface fills, gradients and shadows (#118).** `UI::View` takes
+  `background_fill_color` (a `UI::SurfaceColor`: a `UI::Color` or a
+  `UI::ColorRole` the theme resolves), `linear_gradient` (`UI::LinearGradient`
+  of `UI::GradientStop`s), `list_of_inner_shadows` and `list_of_drop_shadows`
+  (`UI::InnerShadow`, `UI::DropShadow`), singly or together through
+  `UI::SurfaceStyle` and `#surface_style=`. AppKit draws them as layers under
+  the view's content and patches a changed surface in place; the web renderer
+  emits `background-color`, a `linear-gradient` image and one `box-shadow`
+  list; the UIKit renderer does not draw them yet. `#has_surface_style?` and
+  `#surface_style_matches?(other)` compare surfaces. A `UI::LinearGradient`
+  with fewer than two stops, or with stop positions outside 0 to 1 or out of
+  order, raises `UI::SurfaceCraftError`; shadow values are passed through as
+  given.
+- **Plain text field and placeholder color (#119).**
+  `UI::TextFieldStyle::Plain` is the platform's field with no border, bezel
+  or background of its own, keeping the keyboard focus ring.
+  `UI::TextField#placeholder_color` colors the placeholder; on the web it
+  needs `public/css/ap-effects.css`. Both apply on AppKit, on the web, and
+  on iOS through the SwiftUI text field facade.
+- **Bridge helpers for geometry, focus and fixed hosting leaves (#120).**
+  `objc_get_frame` (a view's frame in its superview), `objc_layout_now` (runs
+  a view's layout, for specs and probes) and `ap_view_become_first_responder`
+  in `UI::AppKit::LibObjCBridge`; `apsk_apply_intrinsic_size_to_fixed_host`
+  and `apsk_restore_fixed_host_sizing` in `LibSwiftKitBridge` for a SwiftUI
+  hosting leaf whose size the app fixes. macOS only, main thread only.
+- **Layout utilities (#56, effect library wave C2).** New typed properties:
+  `UI::View#aspect_ratio` (CSS `aspect-ratio`; a priority-999 Auto Layout
+  ratio constraint on macOS and iOS; a `UI::AspectRatio`, or the chainable
+  `aspect_ratio(width, height)`), `UI::View#hit_testing` /
+  `#pass_hits_through` (`pointer-events: none`; `isUserInteractionEnabled` off
+  on iOS; skipped by the ZStack's hit test on macOS), `UI::Label#whitespace`
+  (`UI::Whitespace`, applied in Crystal on every platform plus
+  `white-space-collapse` on the web; `UI::Label#displayed_text` is the text
+  with it applied), and `UI::Image#load_priority` /
+  `UI::AsyncImage#load_priority` (a `UI::LoadPriority`: `fetchpriority` and
+  `loading` on the web; `URLSessionTask.priority` natively).
+  `UI::CounterStyle` formats list markers, including the Chinese formal
+  numerals, by the CSS Counter Styles algorithm. A `UI::ZStack` now places its
+  children by its alignment on every platform, as SwiftUI does (web: `display:
+  grid; place-items`, each child in one grid cell; macOS and iOS:
+  `APSKOverlayStackView`): children with no natural size
+  (`UI::View#fills_overlay?`, true by default: stacks, grids, scroll views,
+  cards, maps, web views) fill the stack, and controls, images and sized
+  shapes keep their natural size. **Breaking:** a label, button, other control
+  or image in a ZStack is no longer stretched to the stack on macOS and iOS;
+  pass `UI::Alignment::Fill` to keep the stretch. On the web, overlays are no
+  longer pinned to the top-left corner. A `UI::AsyncImage` now loads its URL
+  on macOS and iOS. Every rendered page sets `user-select: none` on control
+  labels and drag handles and `scrollbar-gutter: stable` on the page and on
+  vertical scroll views, inside `@layer base` so utilities override them. New
+  utility classes: `place-*`, `line-clamp-*`, `aspect-*`,
+  `scrollbar-gutter-*`, `pointer-events-*`, `whitespace-*`, `list-*`; the
+  `select-*` classes add the `-webkit-` prefix. `component_css` takes `scope:`
+  to write CSS `@scope`. See `docs/web-design-system/layout-utilities.md`.
+- **A macOS async image is shown as its view's layer contents.** A bitmap
+  image the loader decoded, centered and scaled to fit or stretched (no
+  template, tint or frame), goes to `APSKAsyncImageView`'s layer as its
+  `CGImage`, taken once and shared by the views that show the same image (a
+  one-entry cache), instead of through `NSImageView`'s cell and inner image
+  view, which looked up the image's best representation for every view in
+  every display pass. A list that swaps the image of 40 rows on a tap no
+  longer pays that per row. In those two modes the image shown, its scale,
+  size and place are unchanged; every other image (vector, drawn,
+  asset-catalog, unscaled, aligned off center) still goes through
+  `NSImageView`, and emptying the view gives up the image's size as before.
+- **A new image of the same size costs a list row nothing on macOS.** When a
+  `UI::AsyncImage` lands an image the size of the one it shows, its image view
+  no longer asks for layout (NSImageView asked three times per image), so the
+  window skips its layout pass and the list does not measure or place the row
+  again. Loads of one URL started in the same turn share one URL session task
+  and one decoded image, so 40 rows swapped to the same URL read, decode and
+  upload it once. The image shown, its size and its place are unchanged.
+- **A list row with a fixed-width image keeps the fast row layout on macOS.**
+  An image, `UI::VStack` or `UI::ZStack` with an exact width (minimum and
+  maximum the same) and an aspect ratio, and no height limit of its own, now
+  counts as fixed size, so its list row mounts as a row line (placed by frame)
+  instead of an `NSStackView`. The row line takes the height from the ratio (a
+  32-wide image at 16:9 is 18 high), the size it had before. Lists of such
+  images no longer pay `NSStackView` layout on every patch.
+- **A view makes its accessibility and shadow lists only when one is used.**
+  `UI::View#accessibility_traits`, `#accessibility_actions`,
+  `#list_of_inner_shadows` and `#list_of_drop_shadows` are made on first read
+  or set, so a view that uses none allocates none (four fewer objects per
+  view; a 120-row screen built again on each tap allocates about 11% less).
+  The getters and setters are unchanged. New predicates that never make a list:
+  `#has_accessibility_traits?`, `#has_accessibility_trait?(trait)` and
+  `#has_accessibility_actions?`. A patch no longer calls into AppKit for a
+  view that states no trait before or after.
+
+## 0.42.1 (2026-12-09)
+
+asset_pipeline 0.42.1 moves to Mica 0.10.3, so an application can depend on
+it together with Amber 2.0.0-beta.21, and fixes the drawn label's text
+through a scroll. No public API changes.
+
+- **Mica.** Old: 0.10.2. New: 0.10.3. Mica 0.10.2's CRC-32 stopped with
+  SIGILL at startup on ARMv8.0 processors without the optional CRC
+  extension; 0.10.3 computes its tables without those instructions. Beryl
+  stays at 0.2.10.
+- **Drawn label (#126).** The label's layer keeps the picture of its text
+  through a scroll.
+
+## 0.42.0 (2026-12-08)
+
+asset_pipeline 0.42.0 gives native macOS and iOS controls an action lifecycle
+(pressed at once, busy, then the result) with the work off the main thread,
+adds effects, motion tokens and an icon set on the web and Apple platforms,
+and depends on the Mica and Beryl shards in place of vendored copies. It
+raises the lowest supported Crystal to 1.19.0 and changes some public APIs
+and defaults, so this is a minor release.
+
+### Changed public APIs and defaults
+
+Builds and dependencies:
+
+- **Lowest Crystal.** Old: 1.10.1. New: 1.19.0. Native `UI::Action`s need
+  execution contexts, which Crystal 1.21 turns on by default; in a native
+  build without them, each tap shows a failure.
+- **Mica and Beryl.** Old: vendored as `AssetPipeline::Mica` and
+  `AssetPipeline::Beryl`. New: the `mica` 0.10.2 and `beryl` 0.2.10 shards,
+  called as `::Mica` and `::Beryl`.
+- **`AssetPipeline::SHA256Digest`.** Old: Crystal's `Digest::SHA256` below
+  Crystal 1.21, Beryl's from 1.21. New: always Beryl's, with the same bytes.
+- **`PageCache::Settings#stores_brotli?`.** Old: true from Crystal 1.21,
+  false below. New: true on every supported Crystal.
+  `PageCache::Settings::BROTLI_IS_AVAILABLE` is removed, and
+  `StoredPage.brotli` returns `Bytes` (was `Bytes?`).
+- **Apple bridge.** Old: one `objc_bridge.m`, with a `-framework` list passed
+  by the app. New: one source per framework; build them with
+  `scripts/build_native_bridge.rb` and pass only its archives.
+
+Web:
+
+- **Sheet, Popover, Snackbar, MenuButton, Tooltip and DisclosureGroup.** Old:
+  inline styles. New: classes that need `public/css/ap-overlays.css` and
+  `public/js/ap-overlays.js` on the page.
+- **`public/js/amber-design-system.js`.** Old: a classic script. New: a
+  re-export of `ap-controls.js`, loaded with `type="module"`.
+- **Motion tokens.** `MotionScale#ease_standard` and `#ease_emphasized`: old
+  `String`, new `UI::DesignTokens::CubicBezier`. `MotionScale#spring` is
+  removed; use `spring_snappy`. `MotionScale.new` takes 21 fields (was 7), and
+  `AmberTheme`'s `MotionScale` takes 3 more; change one field with
+  `copy_with`. The standard curve: old
+  `cubic-bezier(0.2, 0, 0, 1)`, new `cubic-bezier(0.25, 0.1, 0.25, 1)`.
+  `--ap-motion-spring`: old a hand-drawn curve, new an alias of
+  `--ap-motion-spring-snappy` for one release.
+- **Page-wide colors.** Old: the browser's own accent, caret and selection
+  colors. New: `web_tokens.css` sets `accent-color`, `caret-color` and
+  `::selection` from the brand for the whole page.
+- **Reduce Motion.** Old: every transition and animation ran 0.01 ms. New:
+  controls, effects and drawing icons keep one 100 ms change, and busy
+  spinners keep turning.
+
+Web and native looks:
+
+- **Corners.** Old: circular on the web and native layers. New: `Tokens#corner_shape` defaults to
+  squircle: `corner-shape` on the web (the plain radius where a browser has
+  none), continuous corners on native layers and SwiftUI shapes.
+- **Glass brightness.** `MaterialStep#luminance` in the default material.
+  Old: 0.0 on every step. New: 0.10 (ultra thin), 0.08, 0.06, 0.04 and 0.02
+  (chrome).
+- **`UI::GlassBackground` on the web.** Old: blur, saturation and fill. New:
+  the frosted material effect, which adds a 1-pixel edge and a fade-in.
+
+Views:
+
+- **`UI::Snackbar`.** Old: it stayed until the app hid it (`duration` closed
+  nothing) and had no close button. New: on the web, macOS and iOS it closes
+  itself after `dismiss_after` (`Time::Span?`, 4 seconds; nil stays until
+  closed), with an X close button by default (`has_close_button = false` removes
+  it) and a countdown that pauses on hover and focus. `duration` still reads
+  and writes the countdown in seconds.
+- **`UI::Toggle` on macOS.** Old: the default `Switch` style drew a SwiftUI
+  checkbox. New: it draws a switch; `ToggleStyle::System` mounts `NSSwitch`.
+- **`UI::Label`, `UI::Button`, `UI::Toggle`, `UI::Checkbox` and `UI::Slider`
+  on macOS.** Old: SwiftUI hosting views. New: plain AppKit views, unless the
+  view sets a look AppKit cannot draw. An AppKit button in a background
+  window takes the first click as activation only; before, it acted on that
+  click. The drawn default switch and the expressive switch act on it.
+- **`UI::TextField` on macOS.** Old: a SwiftUI hosting view. New: a plain
+  AppKit field, unless it sets padding, a border or a shadow.
+- **AutoFill in macOS text inputs.** Old: no input declared what it holds.
+  New: an input that sets no `text_content_type` has AutoFill off, secure
+  fields included, unless its keyboard is email, URL or phone, which now
+  declares that type (on iOS too). A login form sets
+  `UI::TextContentType::Username` and `::Password` to get password AutoFill.
+- **`UI::DisclosureGroup` on macOS and iOS.** Old: drawn open or closed from
+  `expanded`. New: it opens and closes on a click or tap, sets `expanded` and
+  calls `on_toggle`.
+- **`UI::Slider` width on macOS with no width set.** Old: 1 point in a row
+  that gave it no frame. New: 200 points.
+- **A vertical `UI::ScrollView` holding a `UI::VStack` on macOS.** Old: every
+  row mounted. New: only rows near the screen;
+  `Renderer#mounts_only_visible_rows = false` mounts every row.
+- **macOS controls that run actions.** New: an AppKit-drawn control that
+  stands outside a row keeps room for one error line below it, so a one-line
+  failure leaves the views after it in place. So does one in a visible-row
+  list's row of labels, buttons, toggles and fixed-size views, which makes
+  that control taller at rest. A control in any other `HStack`, and one drawn
+  by SwiftUI (a prominent, destructive or colored button, an icon button,
+  `Form#submit_button`), grows while its message shows.
+- **`UI::View#corner_radius` on AppKit views the renderer draws, such as
+  stacks.** Old: ignored. New: honored.
+- **`UI::View#clip_to_bounds` on AppKit.** Old: ignored. New: honored.
+- **Native entry points called off the main thread.** Old: unchecked. New:
+  `UI::MainThread::OffMainThreadError`.
+- **Garbage collection on macOS.** Old: only when the collector's own trigger
+  was reached. New: one may also start right after a control is activated;
+  `UI::CollectionAfterRelease.enabled = false` turns that off.
+
+### All changes
+
+- **`UI::App.run { view }` is an app's whole native entry point** on macOS
+  and iOS (#42): the application object, standard menus, one window or
+  scene, and one `will_terminate` call on every quit path. In its live
+  window a `VStack` with no background is transparent, so dark mode shows
+  the window's own background.
+- **Visible-row lists scroll without idle work landing in a busy frame**
+  (#50, #83, #125). Rows sit in slots that hold their height, rows ahead of
+  the scroll mount in idle time, and row views are reused. Idle work now
+  leaves a run-loop pass that has already run 8 ms alone and tries again
+  after 150 ms; before, it always mounted at least one row, which made the
+  first frames of a scroll stall for 16 to 21 ms.
+- **Theme and color utilities** (#79). `UI::DesignTokens::ColorMath`,
+  `StateTint` and `ThemeColors` give every fill role a readable label and its
+  hover, pressed and disabled tints. `web_tokens.css` adds them as
+  `color-mix()` variables, writes each color as a `light-dark()` pair, and
+  sets `accent-color`, `caret-color` and `::selection`. Swift gets the same
+  colors as `APSKThemeColors`.
+- **Checkboxes and sliders mount as plain AppKit controls** (#89), and **a
+  floating label field prepares AppKit's editing path before its first
+  focus** (#92), so the first tap takes about 12 ms where it took 17 to 19.
+- **The native macOS spec lane passes again** (#122). `UI::ObjC`'s collection
+  functions now have their bridge (`objc_bridge_collections.m`).
+  `UI::ObjC.stack_set_views` maps gravity 0, 1 and 2 to AppKit's 1, 2 and 3
+  (it passed the number through before) and raises `ArgumentError` for any
+  other.
+- **Mica 0.10.2.** shard.yml moves from `mica` 0.4.0 to 0.10.2, the version
+  Grant 0.31.1 and Amber 2.0.0-beta.20 pin, so an application
+  resolves asset_pipeline, Grant and Amber together. shard.lock records it by
+  its sha256-v2 checksum (`113e9cc6…73f9`). No Mica API asset_pipeline calls
+  changed (`Mica::Gzip`, `Mica::Brotli`, `Mica::Deflate::DecodeLimits`,
+  `Mica::Error`); the releases in between change HTTP/2, HPACK, startup
+  tables and the XML composing-character table. `make dependencies` removes
+  its old stamp before reinstalling, since Minecart refuses an unpinned file
+  in lib/, and three web specs time with `Time.measure` or `Time.instant`
+  instead of the deprecated `Time.monotonic`, so the web suite compiles with
+  no warnings.
+- **Beryl 0.2.10.** shard.yml names `beryl` 0.2.10
+  ([release notes](https://github.com/amberframework/beryl/releases/tag/v0.2.10)),
+  pinned in shard.lock by its sha256-v2 checksum (`f7edf663…11ad`), the release
+  Grant 0.31.1 and Amber 2.0.0-beta.20 move to, so an application with Amber,
+  Grant and asset_pipeline resolves one Beryl. asset_pipeline uses Beryl's
+  SHA-256 only, which 0.2.7 to 0.2.10 leave unchanged.
 - **ShapeTransformationRenderedLookTests probes the bezel again.** Since #100
   a button that runs actions keeps room for its error line below its bezel,
   so the busy-look test read a pixel of that empty room instead of the
@@ -40,9 +369,9 @@
   lift. Row 72 (`effect_72_accent_color`) first mount on m4-mini-01: 104-116
   ms before, 69-78 ms after.
 - **Mica and Beryl are dependencies, not vendored copies.** shard.yml names
-  `mica` 0.4.0 and `beryl` 0.2.6 from github.com/amberframework, and the
-  committed shard.lock pins each by commit (mica `36badd67`, beryl
-  `d3c04cfb`) and checksum. The copies under
+  `mica` and `beryl` from github.com/amberframework at exact versions (0.10.2
+  and 0.2.10 in this release, above), and the committed shard.lock pins each
+  by version and checksum. The copies under
   `src/asset_pipeline/vendor` (`AssetPipeline::Mica`, `AssetPipeline::Beryl`),
   their `*_VENDORED.json` manifests, license files and the specs that checked
   them are gone; the code requires `mica/brotli`, `mica/deflate` and Beryl's
@@ -483,6 +812,13 @@
   `objc_bridge.m` alone must compile every `objc_bridge*.m` source or use the
   script.
 
+## 0.41.0 (2026-11-29)
+
+asset_pipeline 0.41.0 stores Brotli in the page cache by default, written in
+Crystal by Mica, and removes the `-Dasset_pipeline_brotli` build flag, so
+this is a minor release. The page cache now guards its compressed copies
+against BREACH with the same rule as Amber's compression pipe.
+
 - **The page cache stores Brotli by default, with no build flag.** A stored
   page gets its Brotli copy (quality 5, window 22) from Mica, written in
   Crystal, beside its gzip copy, so `Accept-Encoding: br` gets `br` on every
@@ -490,8 +826,12 @@
   `-Dasset_pipeline_brotli` flag and the libbrotlienc binding are removed;
   `PageCache::Settings#stores_brotli = false` turns Brotli off. The vendored
   Mica moves from 37e8b019 (`deflate`) to v0.3.0, 68e5c22c (`compression`:
-  DEFLATE plus Brotli), the copy Amber carries. Crystal older than 1.21,
-  which cannot build Mica, stores no Brotli copy, as before.
+  DEFLATE plus Brotli), the copy Amber carries. Crystal older than 1.21
+  cannot build Mica, so there the page cache stores no Brotli copy and
+  `stores_brotli = true` is accepted but stores nothing. Upgrading: drop
+  `-Dasset_pipeline_brotli` from your build; an app on Crystal 1.10 to 1.20
+  that used the flag to serve `br` moves to Crystal 1.21 or newer to keep
+  serving it.
 
 - **BREACH guard for the page cache (CVE-2013-3587).** `PageCache#answer_from`
   serves a stored gzip or Brotli copy only when

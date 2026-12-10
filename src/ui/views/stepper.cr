@@ -7,6 +7,11 @@ require "../view"
 module UI
   # Stepper — Increment / decrement stepper for adjusting a discrete numeric value.
   class Stepper < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property value : Float64 = 0.0
     property minimum : Float64 = 0.0
     property maximum : Float64 = 100.0

@@ -56,6 +56,14 @@ end
       end
     end
 
+    it "keeps an embedded NUL character through a round trip" do
+      UI::ObjC.autoreleasepool do
+        ns = UI::ObjC::NSString.from_string("a\0b")
+        ns.length.should eq(3)
+        ns.to_string.should eq("a\0b")
+      end
+    end
+
     it "reports UTF-16 code unit length" do
       UI::ObjC.autoreleasepool do
         ns = UI::ObjC::NSString.from_string("abc")
@@ -341,6 +349,19 @@ end
           raise "test error"
         end
       end
+    end
+  end
+
+  describe "UI::ObjC.stack_view_gravity_value" do
+    it "maps top/leading, center and bottom/trailing to NSStackViewGravity" do
+      UI::ObjC.stack_view_gravity_value(0_i64).should eq(1_i64)
+      UI::ObjC.stack_view_gravity_value(1_i64).should eq(2_i64)
+      UI::ObjC.stack_view_gravity_value(2_i64).should eq(3_i64)
+    end
+
+    it "raises for a gravity outside 0..2" do
+      expect_raises(ArgumentError, /gravity must be 0/) { UI::ObjC.stack_view_gravity_value(3_i64) }
+      expect_raises(ArgumentError, /gravity must be 0/) { UI::ObjC.stack_view_gravity_value(-1_i64) }
     end
   end
 

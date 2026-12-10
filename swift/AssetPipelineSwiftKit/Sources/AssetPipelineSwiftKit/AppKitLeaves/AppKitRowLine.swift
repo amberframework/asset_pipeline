@@ -11,8 +11,10 @@
 //
 // A read-only label in a row line is an `APSKDrawnLabel`: a fixed-size view
 // that draws its text itself. It typesets a text once (a cached `CTLine`)
-// and keeps one backing store (`.onSetNeedsDisplay`); it has no constraint
-// (R1). A new text is recorded and marked for display: in a row at its
+// and keeps one backing store (`.onSetNeedsDisplay`) in its own layer
+// (`APSKDrawnLabelLayer`), which keeps the drawn text through a scroll
+// instead of drawing it again for each visible-rect change; it has no
+// constraint (R1). A new text is recorded and marked for display: in a row at its
 // children's own width the new text starts typesetting on a background
 // queue, the list's next layout pass adopts the finished line (or typesets
 // the rest together), and only a text that outgrows the label's slot
@@ -24,6 +26,67 @@
 import AppKit
 import CoreText
 import Foundation
+
+/// The backing layer of a drawn label: it keeps the picture of the text
+/// until the label asks for a new one (a new text, size, scale or
+/// appearance). AppKit also marks a view's layer for display each time a
+/// scroll moves the view's visible rect; once the whole label is drawn,
+/// that request would draw the same text again on every frame of the
+/// scroll, so the layer leaves it out. A request the current picture cannot
+/// answer still goes through: the layer has no picture (`contents` is nil,
+/// as after the system discarded it), or the requested rect reaches past
+/// the part drawn so far (a label first drawn while only partly in view).
+///
+/// The label's own `needsDisplay` and `setNeedsDisplay(_:)` are the only way
+/// to ask for a new picture; a request made on the layer itself is
+/// answered only when the picture cannot satisfy it. Unlike the
+/// `NSViewBackingLayer` AppKit would make, this layer keeps the default
+/// `contentsFormat` (no extended range for an EDR window); the label draws
+/// sRGB text, which the default format holds.
+final class APSKDrawnLabelLayer: CALayer {
+    /// Set by the label when what it draws changed; cleared once drawn.
+    var labelAskedForDisplay = true {
+        didSet { if labelAskedForDisplay { drawnRect = .null } }
+    }
+
+    /// The part of the layer drawn since the label last asked for a new
+    /// picture, in the layer's coordinates (`.null`: nothing drawn yet).
+    private(set) var drawnRect = CGRect.null
+
+    /// Whether a request for *rect* needs a new picture: the label asked
+    /// for one, the layer has none, or *rect* is not all drawn yet.
+    func pictureIsMissing(in rect: CGRect) -> Bool {
+        if labelAskedForDisplay || contents == nil { return true }
+        let wanted = rect.intersection(bounds)
+        if wanted.isNull || wanted.isEmpty { return false }
+        return !drawnRect.contains(wanted)
+    }
+
+    override func setNeedsDisplay() {
+        guard pictureIsMissing(in: bounds) else { return }
+        super.setNeedsDisplay()
+    }
+
+    override func setNeedsDisplay(_ rect: CGRect) {
+        guard pictureIsMissing(in: rect) else { return }
+        super.setNeedsDisplay(rect)
+    }
+
+    /// Records the part drawn: the context's clip is the area a display
+    /// redraws (all of the layer, or the rects asked for).
+    override func draw(in context: CGContext) {
+        let clip = context.boundingBoxOfClipPath.intersection(bounds)
+        if !clip.isNull { drawnRect = drawnRect.union(clip) }
+        super.draw(in: context)
+    }
+
+    override func display() {
+        // With no picture, nothing drawn earlier is left to keep.
+        if contents == nil { drawnRect = .null }
+        super.display()
+        labelAskedForDisplay = false
+    }
+}
 
 /// A read-only label that draws its text at a fixed size.
 @objc(APSKDrawnLabel)
@@ -65,6 +128,7 @@ public final class APSKDrawnLabel: NSView {
         self.lineCap = lineCap
         self.strikethrough = strikethrough
         super.init(frame: .zero)
+        wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
@@ -73,6 +137,54 @@ public final class APSKDrawnLabel: NSView {
     }
 
     public override var isFlipped: Bool { true }
+
+    public override func makeBackingLayer() -> CALayer {
+        let backing = APSKDrawnLabelLayer()
+        backing.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        return backing
+    }
+
+    /// Asks for a new picture of the text. Every change to what the label
+    /// shows goes through here; that holds because font, color, alignment,
+    /// line cap and strikethrough are fixed at init. A property that can
+    /// change later must call this when it does.
+    private func drawAgain() {
+        askLayerForDisplay()
+        needsDisplay = true
+    }
+
+    /// Lets the layer draw again.
+    private func askLayerForDisplay() {
+        (layer as? APSKDrawnLabelLayer)?.labelAskedForDisplay = true
+    }
+
+    /// A request made on the label by anyone draws again, `needsDisplay =
+    /// true` included: AppKit sends it here. `needsDisplay` itself keeps
+    /// AppKit's own getter and setter. In a window holding a view that
+    /// overrides the getter, AppKit walks the view tree on every display
+    /// pass to ask it, which added about 1 ms to each press beside a
+    /// 40-row list (effect_36_lit_button, m4-mini-02).
+    public override func setNeedsDisplay(_ invalidRect: NSRect) {
+        askLayerForDisplay()
+        super.setNeedsDisplay(invalidRect)
+    }
+
+    /// A new size draws the text again (the layer would stretch the old
+    /// picture otherwise).
+    public override func setFrameSize(_ newSize: NSSize) {
+        let sizeChanged = newSize != frame.size
+        super.setFrameSize(newSize)
+        if sizeChanged { drawAgain() }
+    }
+
+    /// A screen with another scale draws the text again at that scale.
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if let scale = window?.backingScaleFactor, layer?.contentsScale != scale {
+            layer?.contentsScale = scale
+        }
+        drawAgain()
+    }
 
     /// The text the label shows (the same name an `NSTextField` uses).
     @objc public var stringValue: String {
@@ -125,7 +237,7 @@ public final class APSKDrawnLabel: NSView {
         lineInProgress = nil
         cachedOneLineWidth = nil
         cachedHeight = nil
-        needsDisplay = true
+        drawAgain()
         // VoiceOver hears the new value, as it does for an NSTextField
         // label. Only while an assistive app listens: a tap changes 25
         // labels, and 25 posts cost about 0.3 ms of the patch (m4-mini-02,
@@ -301,7 +413,7 @@ public final class APSKDrawnLabel: NSView {
 
     public override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        drawAgain()
     }
 
     // Accessibility: a static text whose value is the label's text, as an
@@ -631,14 +743,28 @@ public final class APSKRowLineView: NSView {
     /// to, else its intrinsic size, or its fitting size where it has none.
     private func ownSize(of child: NSView) -> NSSize {
         var size = child.intrinsicContentSize
+        var pinnedWidth: CGFloat?
+        var heightIsPinned = false
         for constraint in child.constraints
         where constraint.firstItem === child && constraint.secondItem == nil
             && constraint.relation == .equal && constraint.isActive {
             switch constraint.firstAttribute {
-            case .width: size.width = constraint.constant
-            case .height: size.height = constraint.constant
+            case .width:
+                size.width = constraint.constant
+                pinnedWidth = constraint.constant
+            case .height:
+                size.height = constraint.constant
+                heightIsPinned = true
             default: break
             }
+        }
+        // An exact width and an aspect ratio (width divided by height) with
+        // no height pin: the ratio gives the height, as
+        // `APSKLayout.setAspectRatio` does (a 32-wide image at 16:9 is 18
+        // high).
+        if let width = pinnedWidth, !heightIsPinned,
+           let ratio = APSKLayout.aspectRatio(of: child), ratio > 0 {
+            size.height = width / ratio
         }
         if size.width == NSView.noIntrinsicMetric || size.height == NSView.noIntrinsicMetric {
             let fitting = child.fittingSize
