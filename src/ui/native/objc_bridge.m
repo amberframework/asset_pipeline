@@ -1726,6 +1726,61 @@ void register_crystal_action_dispatcher(void) {
 }
 
 // ============================================================
+// Accessibility helpers
+// ============================================================
+
+// [obj setEnabled:] when obj has an enabled state (an NSControl or UIControl).
+// Returns 1 when it was set, 0 for a plain view, which is left alone.
+int ap_set_enabled_if_responds(void *obj, int enabled) {
+    if (!obj) return 0;
+    id receiver = (__bridge id)obj;
+    SEL set_enabled = @selector(setEnabled:);
+    if (![receiver respondsToSelector:set_enabled]) return 0;
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(receiver, set_enabled, (BOOL)(enabled != 0));
+    return 1;
+}
+
+// Adds a named accessibility action to a view. Running it calls Crystal
+// (`crystal_ui_callback_dispatch(token)`). Returns 1 when the action was added.
+int ap_view_add_accessibility_custom_action(void *view_pointer, const char *name, unsigned long long token) {
+    if (!view_pointer || !name) return 0;
+    NSString *action_name = [NSString stringWithUTF8String:name];
+    if (!action_name) return 0;
+#if TARGET_OS_OSX
+    NSView *view = (__bridge NSView *)view_pointer;
+    NSAccessibilityCustomAction *action =
+        [[NSAccessibilityCustomAction alloc] initWithName:action_name
+                                                  handler:^BOOL(void) {
+                                                      crystal_ui_callback_dispatch(token);
+                                                      return YES;
+                                                  }];
+    NSArray<NSAccessibilityCustomAction *> *list_of_existing_actions = view.accessibilityCustomActions;
+    NSMutableArray<NSAccessibilityCustomAction *> *list_of_actions =
+        list_of_existing_actions ? [NSMutableArray arrayWithArray:list_of_existing_actions] : [NSMutableArray array];
+    [list_of_actions addObject:action];
+    view.accessibilityCustomActions = list_of_actions;
+#else
+    UIView *view = (__bridge UIView *)view_pointer;
+    UIAccessibilityCustomAction *action =
+        [[UIAccessibilityCustomAction alloc] initWithName:action_name
+                                            actionHandler:^BOOL(UIAccessibilityCustomAction *_Nonnull custom_action) {
+                                                (void)custom_action;
+                                                crystal_ui_callback_dispatch(token);
+                                                return YES;
+                                            }];
+    NSArray<UIAccessibilityCustomAction *> *list_of_existing_actions = view.accessibilityCustomActions;
+    NSMutableArray<UIAccessibilityCustomAction *> *list_of_actions =
+        list_of_existing_actions ? [NSMutableArray arrayWithArray:list_of_existing_actions] : [NSMutableArray array];
+    [list_of_actions addObject:action];
+    view.accessibilityCustomActions = list_of_actions;
+#endif
+#if !__has_feature(objc_arc)
+    [action release];
+#endif
+    return 1;
+}
+
+// ============================================================
 // Resolved geometry and focus helpers
 // ============================================================
 
