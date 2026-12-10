@@ -4786,6 +4786,17 @@
           tid_str = LibObjCBridge.nsstring_from_cstr(tid.to_unsafe)
           LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), tid_str)
         end
+
+        warn_of_an_unpressable_shortcut(view)
+      end
+
+      # A keyboard shortcut presses a `UI::Button` (its overrides carry the
+      # key to the AppKit button or the SwiftUI facade). Any other view that
+      # reaches here has nothing the key could press, so the shortcut is
+      # logged and left out.
+      private def warn_of_an_unpressable_shortcut(view : UI::View) : Nil
+        return unless shortcut = view.keyboard_shortcut
+        Log.warn { "#{view.class}: keyboard_shortcut #{shortcut.canonical} is honored on UI::Button only on AppKit; ignored" }
       end
 
       # The view a label, button, icon button, toggle, picker or image mounts
