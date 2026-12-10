@@ -628,11 +628,29 @@ module UI
       !@interaction_feedback.none? || !@preview_state.none?
     end
 
-    # Whether *other* sets the same interaction inputs: feedback and
-    # preview state (and, on a button, its hovered and pressed surface
-    # styles).
+    # Whether *other* sets the same interaction inputs: the look
+    # (`interaction_look_matches?`) and the faces
+    # (`interaction_faces_match?`).
     def interaction_states_match?(other : View) : Bool
+      interaction_look_matches?(other) && interaction_faces_match?(other)
+    end
+
+    # Whether *other* sets the same feedback and preview state. A patch that
+    # changes only these updates the mounted look in place.
+    def interaction_look_matches?(other : View) : Bool
       @interaction_feedback == other.interaction_feedback && @preview_state == other.preview_state
+    end
+
+    # Whether *other* draws the same hovered and pressed faces. Only a
+    # button has faces, so any other view matches.
+    def interaction_faces_match?(other : View) : Bool
+      true
+    end
+
+    # Whether the interaction look must rest because the app disabled the
+    # control. Views that can be disabled answer with their `disabled`.
+    def disabled_for_interaction? : Bool
+      false
     end
 
     # Padding around the view content

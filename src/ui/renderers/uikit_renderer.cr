@@ -4590,7 +4590,11 @@
 
       # :nodoc:
       # UIKit draws no interaction look yet (`UI::Effects::SurfaceInteraction`).
-      def update_interaction_disabled(native : NativeView, is_disabled : Bool) : Nil
+      def update_interaction_look(native : NativeView, view : UI::View) : Nil
+      end
+
+      # :nodoc:
+      def restyle_interaction_faces(native : NativeView, previous : UI::View, view : UI::View) : Nil
       end
 
       # :nodoc:

@@ -82,6 +82,35 @@ describe UI::View, "interaction inputs" do
     first.interaction_states_match?(second).should be_false
   end
 
+  it "tells a look-only change from a face-only change" do
+    first = UI::Button.new("Save")
+    second = UI::Button.new("Save")
+    second.preview_state = UI::PreviewState::Hover
+    first.interaction_look_matches?(second).should be_false
+    first.interaction_faces_match?(second).should be_true
+
+    third = UI::Button.new("Save")
+    third.pressed_surface_style = UI::SurfaceStyle.new
+    first.interaction_look_matches?(third).should be_true
+    first.interaction_faces_match?(third).should be_false
+
+    UI::HStack.new.interaction_faces_match?(UI::HStack.new).should be_true
+  end
+
+  it "rests the look of a disabled button, icon button or toggle, and of no other view" do
+    button = UI::Button.new("Save")
+    button.disabled_for_interaction?.should be_false
+    button.disabled = true
+    button.disabled_for_interaction?.should be_true
+    icon_button = UI::IconButton.new("star")
+    icon_button.disabled = true
+    icon_button.disabled_for_interaction?.should be_true
+    toggle = UI::Toggle.new("Sync")
+    toggle.disabled = true
+    toggle.disabled_for_interaction?.should be_true
+    UI::HStack.new.disabled_for_interaction?.should be_false
+  end
+
   it "counts the interaction inputs among the inputs a native view compares" do
     first = UI::Button.new("Save")
     second = UI::Button.new("Save")

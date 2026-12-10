@@ -146,12 +146,15 @@ module UI
       super || !@hovered_surface_style.nil? || !@pressed_surface_style.nil?
     end
 
-    def interaction_states_match?(other : View) : Bool
-      return false unless super
+    def interaction_faces_match?(other : View) : Bool
       other_button = other.as?(Button)
       return false unless other_button
       @hovered_surface_style == other_button.hovered_surface_style &&
         @pressed_surface_style == other_button.pressed_surface_style
+    end
+
+    def disabled_for_interaction? : Bool
+      @disabled
     end
 
     def disabled=(new_value : Bool) : Bool

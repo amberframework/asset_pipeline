@@ -131,7 +131,12 @@ public final class APSKSurfaceStyle: NSObject {
 
     /// Takes every piece off, for a patch that sets new surface values on
     /// the mounted view. The container stays, so the view keeps its place.
+    /// How many times the style was cleared for new values. Specs use it to
+    /// show a patch left a face alone.
+    public private(set) var clearCount = 0
+
     public func clear() {
+        clearCount += 1
         fill.isHidden = true
         fill.backgroundColor = nil
         gradient?.removeFromSuperlayer()
@@ -387,16 +392,30 @@ public func apskSurfaceDrawnLayerCount(_ layerPointer: UnsafeMutableRawPointer) 
     Int32(APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: false)?.drawnLayerCount ?? 0)
 }
 
-/// Takes every piece of every face of the surface style on the layer off
-/// (the resting, hovered and pressed faces), for a patch
-/// that sets new surface values. Main thread only.
+/// Takes every piece of the resting surface style on the layer off, for a
+/// patch that sets new surface values. A button's hovered and pressed faces
+/// stay (`apsk_surface_face_clear`). Main thread only.
 @_cdecl("apsk_surface_clear")
 public func apskSurfaceClear(_ layerPointer: UnsafeMutableRawPointer) {
     dispatchPrecondition(condition: .onQueue(.main))
-    let layer = APSKEffectHost.layer(from: layerPointer)
-    for face in APSKSurfaceStyle.Face.allCases {
-        APSKSurfaceStyle.style(on: layer, face: face, creating: false)?.clear()
-    }
+    APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: false)?.clear()
+}
+
+/// How many times one face was cleared for new values (0 for a face never
+/// drawn, or a value outside 0...2). Specs use it. Main thread only.
+@_cdecl("apsk_surface_face_clear_count")
+public func apskSurfaceFaceClearCount(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32) -> Int32 {
+    dispatchPrecondition(condition: .onQueue(.main))
+    return Int32(apskSurfaceFaceStyle(layerPointer, rawFace, creating: false)?.clearCount ?? 0)
+}
+
+/// Takes every piece of one face of the surface off, for a patch that
+/// changed only that face; the other faces stay. A value outside 0...2
+/// clears nothing. Main thread only.
+@_cdecl("apsk_surface_face_clear")
+public func apskSurfaceFaceClear(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    apskSurfaceFaceStyle(layerPointer, rawFace, creating: false)?.clear()
 }
 
 #if os(macOS)

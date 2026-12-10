@@ -5084,6 +5084,11 @@
         host
       end
 
+      # `APSKSurfaceStyle.Face` raw values of a button's hovered and pressed
+      # faces (`apply_interaction_faces`).
+      private SURFACE_FACE_HOVERED = 1
+      private SURFACE_FACE_PRESSED = 2
+
       # The view a label, button, icon button, toggle, picker or image mounts
       # as when
       # it has a surface style: the control itself when it holds other views
@@ -5146,18 +5151,39 @@
         layer = LibObjCBridge.objc_send(ptr, sel("layer"))
         UI::Effects::LibSwiftKitSurface.apsk_surface_clear(layer) unless layer.null?
         apply_surface_style(ptr, view)
-        apply_interaction_faces(ptr, view)
-        # The look is attached again for the new inputs (or taken off): a
-        # patch runs no visit, so the renderer hook does not.
-        UI::Effects::SurfaceInteraction.attach(ptr, view, native.handle.state_handle || Pointer(Void).null)
       end
 
       # :nodoc:
-      # A patch changed whether a control with an interaction look is
-      # enabled: a disabled control rests.
-      def update_interaction_disabled(native : NativeView, is_disabled : Bool) : Nil
+      # A patch's new hovered or pressed faces on a mounted button: only a
+      # face that differs from *previous*'s is cleared and drawn again; the
+      # resting face and the other face are untouched.
+      def restyle_interaction_faces(native : NativeView, previous : UI::View, view : UI::View) : Nil
+        return unless view.is_a?(UI::Button) && previous.is_a?(UI::Button)
+        ptr = native.handle.ptr!
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+        unless view.hovered_surface_style == previous.hovered_surface_style
+          redraw_surface_face(layer, SURFACE_FACE_HOVERED, view.hovered_surface_style)
+        end
+        unless view.pressed_surface_style == previous.pressed_surface_style
+          redraw_surface_face(layer, SURFACE_FACE_PRESSED, view.pressed_surface_style)
+        end
+      end
+
+      # :nodoc:
+      # A patch's new interaction inputs on a mounted view, or a change that
+      # bears on its look (its surface, its faces, whether it is enabled):
+      # the look is updated in place, keeping its layers and any press under
+      # way (`UI::Effects::SurfaceInteraction.update`).
+      def update_interaction_look(native : NativeView, view : UI::View) : Nil
         return unless native.handle.valid?
-        UI::Effects::SurfaceInteraction.update_disabled(native.handle.ptr!, is_disabled)
+        UI::Effects::SurfaceInteraction.update(native.handle.ptr!, view, native.handle.state_handle || Pointer(Void).null)
+      end
+
+      private def redraw_surface_face(layer : Void*, face : Int32, style : UI::SurfaceStyle?) : Nil
+        UI::Effects::LibSwiftKitSurface.apsk_surface_face_clear(layer, face)
+        draw_surface_face(layer, face, style) if style
       end
 
       # Draws a button's hovered and pressed faces beside its resting face
@@ -5175,10 +5201,6 @@
         draw_surface_face(layer, SURFACE_FACE_HOVERED, hovered_style) if hovered_style
         draw_surface_face(layer, SURFACE_FACE_PRESSED, pressed_style) if pressed_style
       end
-
-      # `APSKSurfaceStyle.Face` raw values.
-      SURFACE_FACE_HOVERED = 1
-      SURFACE_FACE_PRESSED = 2
 
       private def draw_surface_face(layer : Void*, face : Int32, style : UI::SurfaceStyle) : Nil
         if fill = style.background_fill_color

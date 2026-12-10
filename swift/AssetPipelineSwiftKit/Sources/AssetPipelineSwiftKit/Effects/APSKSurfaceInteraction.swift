@@ -60,9 +60,9 @@ public final class APSKSurfaceInteraction: APSKEffect {
     static let focusRingWidth: CGFloat = 2
     static let focusRingOutset: CGFloat = 3
 
-    public let feedback: Feedback
+    public private(set) var feedback: Feedback
     /// The forced phase (`UI::PreviewState`); nil follows the control.
-    public let previewPhase: Phase?
+    public private(set) var previewPhase: Phase?
     /// The app disabled the control: it rests whatever the pointer does.
     public var isDisabled: Bool { didSet { refresh() } }
     /// Pressed as the mouse-down relay saw it, for a control that does not
@@ -115,6 +115,20 @@ public final class APSKSurfaceInteraction: APSKEffect {
 
     public func apply(state: APSKEffectState) {
         refresh()
+    }
+
+    /// New inputs for the look in place (a patch that changed only the
+    /// feedback, the preview state or whether the control is enabled): the
+    /// faces, the layers already made and a press under way all stay.
+    public func update(feedback: Feedback, previewPhase: Phase?, isDisabled: Bool) {
+        self.feedback = feedback
+        self.previewPhase = previewPhase
+        // Set without the observer, then one refresh.
+        if self.isDisabled != isDisabled {
+            self.isDisabled = isDisabled
+        } else {
+            refresh()
+        }
     }
 
     /// The mouse-down relay's word on a press (`AppKitSurfaceInteraction.swift`).

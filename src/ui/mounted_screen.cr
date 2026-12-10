@@ -228,17 +228,30 @@
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
         return false unless accessibility_actions_rebind?(native, view)
-        surface_changed = !view.surface_style_matches?(previous) || !view.interaction_states_match?(previous)
+        surface_changed = !view.surface_style_matches?(previous)
+        faces_changed = !view.interaction_faces_match?(previous)
+        look_changed = !view.interaction_look_matches?(previous)
         # Checked before anything is patched, so a view mounted again has
         # nothing of its native view changed.
-        return false if surface_changed && !@renderer.surface_restylable?(native)
+        return false if (surface_changed || faces_changed || look_changed) && !@renderer.surface_restylable?(native)
         return false unless patch_view(previous, native, view, summary)
-        if surface_changed
-          @renderer.restyle_surface(native, view)
-          summary.count_patched_view
+        # Each part is set on its own: a resting surface, a face, or the
+        # look alone, so a preview-state step redraws no face.
+        @renderer.restyle_surface(native, view) if surface_changed
+        @renderer.restyle_interaction_faces(native, previous, view) if faces_changed
+        interaction_inputs_changed = surface_changed || faces_changed || look_changed
+        if interaction_inputs_changed || interaction_disabled_changed?(previous, view)
+          @renderer.update_interaction_look(native, view) if view.has_interaction_states? || previous.has_interaction_states?
         end
+        summary.count_patched_view if interaction_inputs_changed
         patch_accessibility(previous, native, view, summary)
         true
+      end
+
+      # Whether a control with an interaction look was enabled or disabled
+      # by the patch; its look then rests or follows the pointer again.
+      private def interaction_disabled_changed?(previous : View, view : View) : Bool
+        view.has_interaction_states? && view.disabled_for_interaction? != previous.disabled_for_interaction?
       end
 
       # Whether *native*'s named actions can run *view*'s blocks: both have
@@ -539,8 +552,6 @@
         # Each setter sends its value to the mounted native state.
         view.label = view.label if changed_label
         view.disabled = view.disabled if changed_disabled
-        # A disabled control's interaction look rests.
-        @renderer.update_interaction_disabled(native, view.disabled) if changed_disabled && view.has_interaction_states?
         view.background = view.background if changed_background
         view.foreground_color = view.foreground_color if changed_foreground
         view.corner_radius = view.corner_radius if changed_radius

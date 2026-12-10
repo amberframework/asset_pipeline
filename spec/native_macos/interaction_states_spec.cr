@@ -16,18 +16,18 @@ require "../../src/ui"
     PRESSED = 2
 
     # What the look shows: phase, face, offset down, tint alpha, edge bar,
-    # focus ring, lift shadow.
+    # focus ring, lift shadow, and a press the mouse-down relay holds.
     record Shown, phase : Int32, face : Int32, offset_down : Float64, tint_alpha : Float64,
-      shows_edge : Bool, shows_focus_ring : Bool, shows_lift_shadow : Bool
+      shows_edge : Bool, shows_focus_ring : Bool, shows_lift_shadow : Bool, is_relay_pressed : Bool
 
     def self.layer(native : UI::NativeView) : Void*
       Bridge.objc_send(native.handle.ptr!, Bridge.sel_registerName("layer"))
     end
 
     def self.shown(native : UI::NativeView) : Shown?
-      values = StaticArray(Float64, 7).new(0.0)
+      values = StaticArray(Float64, 8).new(0.0)
       return nil if Surface.apsk_surface_interaction_probe(layer(native), values.to_unsafe) == 0
-      Shown.new(values[0].to_i, values[1].to_i, values[2], values[3], values[4] == 1.0, values[5] == 1.0, values[6] == 1.0)
+      Shown.new(values[0].to_i, values[1].to_i, values[2], values[3], values[4] == 1.0, values[5] == 1.0, values[6] == 1.0, values[7] == 1.0)
     end
 
     def self.shown!(native : UI::NativeView) : Shown
@@ -41,6 +41,24 @@ require "../../src/ui"
     def self.face_shown?(native : UI::NativeView, face : Int32) : Bool
       Surface.apsk_surface_face_is_shown(layer(native), face) == 1
     end
+
+    # How many times each face (resting, hovered, pressed) was cleared for
+    # new values.
+    def self.face_clear_counts(native : UI::NativeView) : Array(Int32)
+      [RESTING, HOVERED, PRESSED].map { |face| Surface.apsk_surface_face_clear_count(layer(native), face) }
+    end
+
+    # Sends the mouse-down relay one event (kinds in the Swift entry point).
+    def self.relay(kind : Int32, view : UI::NativeView? = nil) : Nil
+      pointer = view ? view.handle.ptr! : Pointer(Void).null
+      Surface.apsk_surface_interaction_relay_receive(kind, pointer, 0.0, 0.0)
+    end
+
+    RELAY_MOUSE_DOWN    = 0
+    RELAY_MOUSE_UP      = 2
+    RELAY_BUTTON_UP     = 3
+    RELAY_MENU_TRACKING = 4
+    RELAY_RESIGN_KEY    = 5
 
     def self.face_layer_count(native : UI::NativeView, face : Int32) : Int32
       Surface.apsk_surface_face_drawn_layer_count(layer(native), face)
@@ -227,6 +245,59 @@ require "../../src/ui"
     end
   end
 
+  describe "the mouse-down relay" do
+    it "presses the nearest view with a look under a mouse-down and releases it at the mouse-up" do
+      native = InteractionStatesSpec.render(InteractionStatesSpec.faced_button)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_DOWN, native)
+      shown = InteractionStatesSpec.shown!(native)
+      shown.is_relay_pressed.should be_true
+      shown.face.should eq(InteractionStatesSpec::PRESSED)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_UP)
+      shown = InteractionStatesSpec.shown!(native)
+      shown.is_relay_pressed.should be_false
+      shown.face.should eq(InteractionStatesSpec::RESTING)
+    end
+
+    it "releases a press whose mouse-up a tracking loop took, at the next button check" do
+      native = InteractionStatesSpec.render(InteractionStatesSpec.faced_button)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_DOWN, native)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_BUTTON_UP)
+      InteractionStatesSpec.shown!(native).is_relay_pressed.should be_false
+    end
+
+    it "releases a press when a menu starts tracking or the window resigns key" do
+      native = InteractionStatesSpec.render(InteractionStatesSpec.faced_button)
+      {InteractionStatesSpec::RELAY_MENU_TRACKING, InteractionStatesSpec::RELAY_RESIGN_KEY}.each do |kind|
+        InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_DOWN, native)
+        InteractionStatesSpec.shown!(native).is_relay_pressed.should be_true
+        InteractionStatesSpec.relay(kind)
+        InteractionStatesSpec.shown!(native).is_relay_pressed.should be_false
+      end
+    end
+
+    it "presses nothing for a mouse-down on a view with no look, or on no view" do
+      faced = InteractionStatesSpec.render(InteractionStatesSpec.faced_button)
+      plain = InteractionStatesSpec.render(UI::VStack.new)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_DOWN, plain)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_DOWN)
+      InteractionStatesSpec.shown!(faced).is_relay_pressed.should be_false
+    end
+
+    it "leaves an AppKit button that reports its own press to that report" do
+      leaf = UI::Button.new("Save") { }
+      leaf.interaction_feedback = UI::InteractionFeedback::Sink
+      native = InteractionStatesSpec.render(leaf)
+      # The plain AppKit button view holds the NSButton, which is what a
+      # click hits.
+      subviews = InteractionStatesSpec::Bridge.objc_send(native.handle.ptr!, InteractionStatesSpec::Bridge.sel_registerName("subviews"))
+      ns_button = InteractionStatesSpec::Bridge.objc_send(subviews, InteractionStatesSpec::Bridge.sel_registerName("firstObject"))
+      ns_button.null?.should be_false
+      InteractionStatesSpec::Surface.apsk_surface_interaction_relay_receive(InteractionStatesSpec::RELAY_MOUSE_DOWN, ns_button, 0.0, 0.0)
+      InteractionStatesSpec.shown!(native).is_relay_pressed.should be_false
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_UP)
+    end
+  end
+
   describe UI::MountedScreen, "interaction looks" do
     it "sets a new preview state on the mounted button, mounting nothing" do
       mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, InteractionStatesSpec.faced_button)
@@ -245,6 +316,53 @@ require "../../src/ui"
       summary.mounted_view_count.should eq(0)
       InteractionStatesSpec.face_layer_count(mounted.native_view, InteractionStatesSpec::PRESSED).should eq(0)
       InteractionStatesSpec.face_layer_count(mounted.native_view, InteractionStatesSpec::HOVERED).should eq(1)
+    end
+
+    it "rests a button disabled by a patch, mounting nothing, and follows the pointer again when enabled" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, InteractionStatesSpec.faced_button)
+      InteractionStatesSpec.simulate(mounted.native_view, hovered: true, pressed: true)
+      InteractionStatesSpec.shown!(mounted.native_view).face.should eq(InteractionStatesSpec::PRESSED)
+
+      disabled = InteractionStatesSpec.faced_button
+      disabled.disabled = true
+      mounted.update(disabled).mounted_view_count.should eq(0)
+      shown = InteractionStatesSpec.shown!(mounted.native_view)
+      shown.phase.should eq(0)
+      shown.face.should eq(InteractionStatesSpec::RESTING)
+
+      mounted.update(InteractionStatesSpec.faced_button).mounted_view_count.should eq(0)
+      InteractionStatesSpec.simulate(mounted.native_view, hovered: true)
+      InteractionStatesSpec.shown!(mounted.native_view).face.should eq(InteractionStatesSpec::HOVERED)
+    end
+
+    it "steps a preview state in place: no face is redrawn and a relayed press survives" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, InteractionStatesSpec.faced_button)
+      counts_before = InteractionStatesSpec.face_clear_counts(mounted.native_view)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_DOWN, mounted.native_view)
+      InteractionStatesSpec.shown!(mounted.native_view).is_relay_pressed.should be_true
+
+      {UI::PreviewState::Hover, UI::PreviewState::Focus, UI::PreviewState::None}.each do |state|
+        stepped = InteractionStatesSpec.faced_button
+        stepped.preview_state = state
+        summary = mounted.update(stepped)
+        summary.mounted_view_count.should eq(0)
+        summary.patched_view_count.should eq(1)
+      end
+      InteractionStatesSpec.face_clear_counts(mounted.native_view).should eq(counts_before)
+      shown = InteractionStatesSpec.shown!(mounted.native_view)
+      shown.is_relay_pressed.should be_true
+      shown.face.should eq(InteractionStatesSpec::PRESSED)
+      InteractionStatesSpec.relay(InteractionStatesSpec::RELAY_MOUSE_UP)
+    end
+
+    it "redraws only the face a patch changed" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, InteractionStatesSpec.faced_button)
+      resting, hovered, pressed = InteractionStatesSpec.face_clear_counts(mounted.native_view)
+      changed = InteractionStatesSpec.faced_button
+      changed.pressed_surface_style = UI::SurfaceStyle.new(background_fill_color: InteractionStatesSpec.color(0.9))
+      mounted.update(changed).mounted_view_count.should eq(0)
+      InteractionStatesSpec.face_clear_counts(mounted.native_view).should eq([resting, hovered, pressed + 1])
+      InteractionStatesSpec.face_layer_count(mounted.native_view, InteractionStatesSpec::PRESSED).should eq(1)
     end
 
     it "keeps a button whose interaction inputs did not change" do
