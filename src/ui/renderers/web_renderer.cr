@@ -2560,22 +2560,24 @@ module UI
 
         el.set_attribute("aria-hidden", "true") if view.accessibility_hidden
 
-        view.accessibility_traits.each do |trait|
-          case trait
-          when :selected
-            el.set_attribute("aria-selected", "true")
-          when :not_enabled
-            el.set_attribute("aria-disabled", "true")
-            # Only a form control has a `disabled` state of its own.
-            el.set_attribute("disabled", "disabled") if WEB_DISABLABLE_TAGS.includes?(el.tag_name)
-          when :updates_frequently
-            el.set_attribute("aria-live", "polite")
-          when :is_busy
-            el.set_attribute("aria-busy", "true")
-          when :is_required
-            el.set_attribute("aria-required", "true")
-          when :is_invalid
-            el.set_attribute("aria-invalid", "true")
+        if view.has_accessibility_traits?
+          view.accessibility_traits.each do |trait|
+            case trait
+            when :selected
+              el.set_attribute("aria-selected", "true")
+            when :not_enabled
+              el.set_attribute("aria-disabled", "true")
+              # Only a form control has a `disabled` state of its own.
+              el.set_attribute("disabled", "disabled") if WEB_DISABLABLE_TAGS.includes?(el.tag_name)
+            when :updates_frequently
+              el.set_attribute("aria-live", "polite")
+            when :is_busy
+              el.set_attribute("aria-busy", "true")
+            when :is_required
+              el.set_attribute("aria-required", "true")
+            when :is_invalid
+              el.set_attribute("aria-invalid", "true")
+            end
           end
         end
 

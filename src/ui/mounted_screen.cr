@@ -242,7 +242,7 @@
       # none, or they carry the same names.
       private def accessibility_actions_rebind?(native : NativeView, view : View) : Bool
         binding = native.accessibility_action_binding
-        return view.accessibility_actions.empty? unless binding
+        return !view.has_accessibility_actions? unless binding
         binding.offers_the_same_names?(view.accessibility_actions)
       end
 

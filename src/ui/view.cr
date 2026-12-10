@@ -441,7 +441,30 @@ module UI
     # States an assistive technology reports: `:selected`, `:not_enabled`
     # (which also disables a native control), and on the web
     # `:updates_frequently`, `:is_busy`, `:is_required`, `:is_invalid`.
-    property accessibility_traits : Array(Symbol) = [] of Symbol
+    # Nil until it is read or set, so a view with no traits allocates
+    # nothing (a screen built again on each tap builds hundreds of views).
+    @accessibility_traits : Array(Symbol)? = nil
+
+    # The view's traits. See `@accessibility_traits`; reading it makes the
+    # list, so renderers ask `has_accessibility_traits?` first.
+    def accessibility_traits : Array(Symbol)
+      @accessibility_traits ||= [] of Symbol
+    end
+
+    def accessibility_traits=(@accessibility_traits : Array(Symbol)) : Array(Symbol)
+    end
+
+    # Whether the view states any trait, without making the list.
+    def has_accessibility_traits? : Bool
+      list_of_traits = @accessibility_traits
+      !list_of_traits.nil? && !list_of_traits.empty?
+    end
+
+    # Whether the view states *trait*, without making the list.
+    def has_accessibility_trait?(trait : Symbol) : Bool
+      list_of_traits = @accessibility_traits
+      !list_of_traits.nil? && list_of_traits.includes?(trait)
+    end
 
     # The name UI tests find this view by. On AppKit it becomes the
     # accessibility identifier and wins over `test_id`; on the web it is the
@@ -449,7 +472,23 @@ module UI
     property accessibility_identifier : String? = nil
 
     # Named actions beside the view's main one. See `UI::AccessibilityAction`.
-    property accessibility_actions : Array(AccessibilityAction) = [] of AccessibilityAction
+    # Nil until it is read or set, like `@accessibility_traits`.
+    @accessibility_actions : Array(AccessibilityAction)? = nil
+
+    # The view's named actions; reading it makes the list, so renderers ask
+    # `has_accessibility_actions?` first.
+    def accessibility_actions : Array(AccessibilityAction)
+      @accessibility_actions ||= [] of AccessibilityAction
+    end
+
+    def accessibility_actions=(@accessibility_actions : Array(AccessibilityAction)) : Array(AccessibilityAction)
+    end
+
+    # Whether the view has any named action, without making the list.
+    def has_accessibility_actions? : Bool
+      list_of_actions = @accessibility_actions
+      !list_of_actions.nil? && !list_of_actions.empty?
+    end
 
     # Whether an assistive technology and the keyboard stop on this view.
     # nil keeps the view's own default (`default_focusable`).
@@ -493,11 +532,27 @@ module UI
     # A gradient fill, drawn above `background_fill_color`.
     property linear_gradient : LinearGradient? = nil
 
-    # Shadows cast inside the view's shape, first one on top.
-    property list_of_inner_shadows : Array(InnerShadow) = [] of InnerShadow
+    # Shadows cast inside the view's shape, first one on top. Nil until it
+    # is read or set, like `@accessibility_traits`.
+    @list_of_inner_shadows : Array(InnerShadow)? = nil
 
-    # Shadows cast outside the view's shape, first one on top.
-    property list_of_drop_shadows : Array(DropShadow) = [] of DropShadow
+    # Shadows cast outside the view's shape, first one on top. Nil until it
+    # is read or set.
+    @list_of_drop_shadows : Array(DropShadow)? = nil
+
+    def list_of_inner_shadows : Array(InnerShadow)
+      @list_of_inner_shadows ||= [] of InnerShadow
+    end
+
+    def list_of_inner_shadows=(@list_of_inner_shadows : Array(InnerShadow)) : Array(InnerShadow)
+    end
+
+    def list_of_drop_shadows : Array(DropShadow)
+      @list_of_drop_shadows ||= [] of DropShadow
+    end
+
+    def list_of_drop_shadows=(@list_of_drop_shadows : Array(DropShadow)) : Array(DropShadow)
+    end
 
     # Sets the fill and shadows from one `UI::SurfaceStyle`.
     def surface_style=(style : SurfaceStyle) : SurfaceStyle
@@ -509,18 +564,22 @@ module UI
       style
     end
 
-    # Whether *other* sets the same surface fill, gradient and shadows.
+    # Whether *other* sets the same surface fill, gradient and shadows. A
+    # list never made counts as empty.
     def surface_style_matches?(other : View) : Bool
       @background_fill_color == other.background_fill_color &&
         @linear_gradient == other.linear_gradient &&
-        @list_of_inner_shadows == other.list_of_inner_shadows &&
-        @list_of_drop_shadows == other.list_of_drop_shadows
+        ViewInputs.same?(@list_of_inner_shadows, other.@list_of_inner_shadows) &&
+        ViewInputs.same?(@list_of_drop_shadows, other.@list_of_drop_shadows)
     end
 
     # Whether the view sets any surface fill or shadow.
     def has_surface_style? : Bool
+      list_of_inner_shadows = @list_of_inner_shadows
+      list_of_drop_shadows = @list_of_drop_shadows
       !@background_fill_color.nil? || !@linear_gradient.nil? ||
-        !@list_of_inner_shadows.empty? || !@list_of_drop_shadows.empty?
+        (!list_of_inner_shadows.nil? && !list_of_inner_shadows.empty?) ||
+        (!list_of_drop_shadows.nil? && !list_of_drop_shadows.empty?)
     end
 
     # Padding around the view content
@@ -845,6 +904,17 @@ module UI
         return false unless same?(element, other[index])
       end
       true
+    end
+
+    # A list a view never made (nil) matches an empty one: reading a list
+    # makes it, so one of two equal views may hold `[]` where the other
+    # holds nil.
+    def self.same?(value : Nil, other : Array) : Bool
+      other.empty?
+    end
+
+    def self.same?(value : Array, other : Nil) : Bool
+      value.empty?
     end
 
     def self.same?(value, other) : Bool

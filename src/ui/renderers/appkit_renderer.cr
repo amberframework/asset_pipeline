@@ -4898,19 +4898,18 @@
 
         # Traits AppKit can state. `:not_enabled` disables a native control
         # (a plain view has no enabled state and is left alone).
-        view.accessibility_traits.each do |trait|
-          if trait == :selected
-            LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), 1)
-          elsif trait == :not_enabled
-            LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
-          end
+        if view.has_accessibility_trait?(:selected)
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), 1)
+        end
+        if view.has_accessibility_trait?(:not_enabled)
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
         end
 
         # Named actions, each an NSAccessibilityCustomAction that runs its block
         # through one binding. `push_native` hands the binding to the view's
         # `NativeView`, whose teardown unregisters the tokens, and a patch points
         # them at a newer view's blocks.
-        add_accessibility_actions(ptr, view.accessibility_actions)
+        add_accessibility_actions(ptr, view.accessibility_actions) if view.has_accessibility_actions?
 
         # An explicit focusable choice, where it differs from the view's default.
         is_focusable = view.focusable
@@ -4932,15 +4931,19 @@
       # is disabled again, since its own patch may have enabled it. Returns
       # whether a trait changed.
       def patch_accessibility_traits(native : NativeView, previous : UI::View, view : UI::View) : Bool
+        # Most views state no trait before or after: nothing to set, and no
+        # call into AppKit for the view (a tap patches every visible row).
+        return false unless previous.has_accessibility_traits? || view.has_accessibility_traits?
         return false unless native.handle.valid?
+        was_selected = previous.has_accessibility_trait?(:selected)
+        is_selected = view.has_accessibility_trait?(:selected)
+        was_not_enabled = previous.has_accessibility_trait?(:not_enabled)
+        is_not_enabled = view.has_accessibility_trait?(:not_enabled)
+        return false unless is_selected != was_selected || is_not_enabled || was_not_enabled
         ptr = accessibility_target(native)
-        was_selected = previous.accessibility_traits.includes?(:selected)
-        is_selected = view.accessibility_traits.includes?(:selected)
         if is_selected != was_selected
           LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), is_selected ? 1 : 0)
         end
-        was_not_enabled = previous.accessibility_traits.includes?(:not_enabled)
-        is_not_enabled = view.accessibility_traits.includes?(:not_enabled)
         # A button's own patch may have enabled it again (`disabled`), so a
         # button that keeps `:not_enabled` is disabled again; any other view
         # only when the trait arrives.
