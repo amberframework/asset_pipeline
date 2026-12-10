@@ -2445,6 +2445,15 @@ module UI
           end
         end
 
+        # Keyboard shortcut: the written-out shortcut for a script to bind,
+        # and the browser's own access key for a one-character key.
+        if shortcut = view.keyboard_shortcut
+          el.set_attribute("data-keyboard-shortcut", shortcut.canonical)
+          if access_key = shortcut.accesskey_char
+            el.set_attribute("accesskey", access_key)
+          end
+        end
+
         # View ID -> HTML id
         if id = view.id
           el.set_attribute("id", id)

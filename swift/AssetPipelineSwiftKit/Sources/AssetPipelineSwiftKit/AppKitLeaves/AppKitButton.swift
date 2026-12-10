@@ -384,6 +384,10 @@ enum APSKAppKitButtonFactory {
         }
         button.actionToken = actionToken
         button.actionPhase = state.actionPhase
+        if let key = overrides.keyEquivalent {
+            button.keyEquivalent = key
+            button.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: UInt(overrides.keyEquivalentModifierMask?.uint64Value ?? 0))
+        }
         button.target = button
         button.action = #selector(APSKAppKitButton.fire(_:))
         button.translatesAutoresizingMaskIntoConstraints = true
