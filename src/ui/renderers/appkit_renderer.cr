@@ -4848,8 +4848,8 @@
       end
 
       # The surface style of a view that reaches `apply_common_properties`.
-      # A view that draws nothing itself (a stack, a row line, a row list, a
-      # plain view such as a shape or a ZStack) takes the surface under its
+      # A view that draws nothing itself (a stack, a ZStack's overlay stack, a
+      # row line, a row list, a plain view such as a shape) takes the surface under its
       # children; `apsk_surface_can_host` decides, the same test a patch uses
       # (`surface_restylable?`). Any other view here draws its own content (a
       # text field, a progress bar, a map) and would have its surface drawn

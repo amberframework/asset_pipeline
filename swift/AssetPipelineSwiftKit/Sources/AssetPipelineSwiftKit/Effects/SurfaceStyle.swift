@@ -326,12 +326,12 @@ public final class APSKSurfaceBackingView: NSView {
 
 extension APSKSurfaceStyle {
     /// Whether a surface style can be drawn on the view itself: a container
-    /// known to hold other views and draw nothing of its own (a stack, a row
-    /// line, a row list, a plain view, the AppKit button and toggle views,
-    /// a backing view), so its content is all in sublayers above the
+    /// known to hold other views and draw nothing of its own (a stack, the
+    /// overlay stack a `UI::ZStack` mounts as, a row line, a row list, a plain
+    /// view, the AppKit button and toggle views, a backing view), so its content is all in sublayers above the
     /// surface. Any other view takes a backing view or no surface.
     static func drawsNothingItself(_ view: NSView) -> Bool {
-        if view is APSKSurfaceBackingView || view is NSStackView || view is APSKRowLineView
+        if view is APSKSurfaceBackingView || view is NSStackView || view is APSKOverlayStackView || view is APSKRowLineView
             || view is APSKAppKitButtonView || view is APSKAppKitToggleView {
             return true
         }
@@ -353,8 +353,8 @@ public func apskSurfaceHostForView(_ viewPointer: UnsafeMutableRawPointer) -> Un
     return Unmanaged.passRetained(APSKSurfaceBackingView(content: view)).toOpaque()
 }
 
-/// 1 when a surface style can be drawn on the view itself (a stack, a row
-/// line, a row list, a plain view, a backing view): the renderer draws a
+/// 1 when a surface style can be drawn on the view itself (a stack, an
+/// overlay stack, a row line, a row list, a plain view, a backing view): the renderer draws a
 /// surface on such a view at mount, and a patch sets new surface values on
 /// it in place. Main thread only.
 @_cdecl("apsk_surface_can_host")
