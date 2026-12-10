@@ -21,6 +21,16 @@
   @[Link(framework: "Foundation")]
   @[Link(framework: "CoreText")]
   lib LibSwiftKitBridge
+    # Switches a plain SwiftUI hosting leaf (a picker or an image, say) whose
+    # width and height are both fixed by the app to intrinsic sizing only.
+    # Returns the earlier sizing option bits for
+    # `apsk_restore_fixed_host_sizing`, or -1 when the view is not a plain
+    # hosting leaf or a size is not positive. macOS only; main thread only.
+    fun apsk_apply_intrinsic_size_to_fixed_host(view : Void*, width : Float64, height : Float64) : Int64
+    # Puts back the option bits the call above returned. False when the view
+    # is not a plain hosting leaf or the bits are out of range.
+    fun apsk_restore_fixed_host_sizing(view : Void*, options : Int64) : Bool
+
     # -------------------------------------------------------------------------
     # Runtime initialization. Called once during app startup, after
     # Crystal's `GC.init`, to hand the address of Crystal's

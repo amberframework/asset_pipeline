@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.42.1 (2026-12-09)
+
+asset_pipeline 0.42.1 moves to Mica 0.10.3, so an application can depend on
+it together with Amber 2.0.0-beta.21, and fixes the drawn label's text
+through a scroll. No public API changes.
+
+- **Mica.** Old: 0.10.2. New: 0.10.3. Mica 0.10.2's CRC-32 stopped with
+  SIGILL at startup on ARMv8.0 processors without the optional CRC
+  extension; 0.10.3 computes its tables without those instructions. Beryl
+  stays at 0.2.10.
+- **Drawn label (#126).** The label's layer keeps the picture of its text
+  through a scroll.
+
 ## 0.42.0 (2026-12-08)
 
 asset_pipeline 0.42.0 gives native macOS and iOS controls an action lifecycle

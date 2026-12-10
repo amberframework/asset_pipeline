@@ -26,7 +26,7 @@ Add the shard to your `shard.yml`:
 dependencies:
   asset_pipeline:
     github: amberframework/asset_pipeline
-    version: 0.42.0
+    version: 0.42.1
 ```
 
 Then run:
