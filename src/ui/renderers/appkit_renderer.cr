@@ -320,6 +320,7 @@
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_label(target_str, view, sender)
+        link_token = trailing_link_token(overrides_ptr, view)
 
         state_slot = Pointer(Void).null.as(Void*)
         state_box = pointerof(state_slot)
@@ -344,7 +345,24 @@
           view.swiftkit_state_handle = state_slot
         end
         native = NativeView.new(handle)
+        native.track_callback_id(link_token) if link_token
         push_native(native)
+      end
+
+      # The callback a label's trailing link calls on a click, through a
+      # binding a patch can point at the next label's block
+      # (`MountedScreen#patch_label`). Sets the token on the overrides and
+      # returns it; nil when the link has no block (the system opens its
+      # URL) or there is no link.
+      private def trailing_link_token(overrides_ptr : Void*, view : UI::Label) : UInt64?
+        return nil unless view.has_a_trailing_link?
+        on_tap = view.on_trailing_link_tap
+        return nil unless on_tap
+        binding = UI::TrailingLinkBinding.new(on_tap)
+        view.trailing_link_binding = binding
+        token = UI::CallbackRegistry.register_action_with_value { |_value| binding.call }
+        LibObjCBridge.objc_send_ulong(overrides_ptr, sel("setTrailingLinkActionToken:"), token)
+        token
       end
 
       # -----------------------------------------------------------------
@@ -755,7 +773,8 @@
           label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
           label.minimum_width.nil? && label.minimum_height.nil? &&
           label.maximum_width.nil? && label.maximum_height.nil? &&
-          !label.has_surface_style?
+          !label.has_surface_style? &&
+          label.tracking == 0.0 && label.line_height.nil? && !label.has_a_trailing_link?
       end
 
       private def keeps_line_breaks?(label : UI::Label) : Bool

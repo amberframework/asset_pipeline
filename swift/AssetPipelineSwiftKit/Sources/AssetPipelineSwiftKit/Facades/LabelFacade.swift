@@ -59,12 +59,12 @@ public class LabelFacade: NSObject {
 // modifier chain on every published change. The modifier chain is the
 // same one the previous static facade applied, lifted into a `var body`
 // so SwiftUI can re-evaluate it.
-private struct APSKLabelHost: View {
+struct APSKLabelHost: View {
     @ObservedObject var state: APSKLabelState
     let overrides: LabelOverrides
 
     var body: some View {
-        var content: AnyView = AnyView(Text(state.text))
+        var content: AnyView = AnyView(Self.text(state.text, overrides: overrides))
 
         // Font size + weight. Apply `.font(.system(size:weight:))` when
         // a Crystal-side `UI::Font.size` / `UI::Font.weight` override
@@ -119,8 +119,76 @@ private struct APSKLabelHost: View {
             content = AnyView(content.strikethrough(true))
         }
 
+        if let lineHeight = overrides.lineHeight {
+            content = AnyView(content.lineSpacing(Self.lineSpacing(for: CGFloat(lineHeight.doubleValue), overrides: overrides)))
+        }
+
+        if overrides.trailingLinkText != nil {
+            // A link run takes the tint, not its foreground attribute; the
+            // link keeps the label's own ink unless it names a color.
+            content = AnyView(content.tint(Self.linkColor(overrides)))
+            let token = overrides.trailingLinkActionToken
+            if token != 0 {
+                content = AnyView(content.environment(\.openURL, OpenURLAction { _ in
+                    CallbackBridge.fire(token: token, value: 0)
+                    return .handled
+                }))
+            }
+        }
+
         content = CommonModifiers.apply(content, overrides: overrides)
         return content
+    }
+
+    /// The URL of a link that calls back rather than opening anything.
+    static let callbackLinkURL = URL(string: "apsk-trailing-link:tap")!
+
+    /// The label's text, with its tracking and, after it, the trailing link
+    /// as one underlined link run, so the link wraps with the paragraph and
+    /// VoiceOver reads it as a link inside it.
+    static func text(_ string: String, overrides: LabelOverrides) -> Text {
+        var text = Text(string)
+        if let linkText = overrides.trailingLinkText {
+            var link = AttributedString(linkText)
+            link.link = overrides.trailingLinkUrl.flatMap { URL(string: $0) } ?? callbackLinkURL
+            link.underlineStyle = .single
+            text = text + Text(" ") + Text(link)
+        }
+        if let tracking = overrides.tracking, tracking.doubleValue != 0 {
+            text = text.tracking(CGFloat(tracking.doubleValue))
+        }
+        return text
+    }
+
+    /// The trailing link's ink: its own color, else the label's.
+    static func linkColor(_ overrides: LabelOverrides) -> Color {
+        if let color = overrides.trailingLinkColor ?? overrides.foregroundColor {
+            #if os(macOS)
+            return Color(nsColor: color)
+            #else
+            return Color(uiColor: color)
+            #endif
+        }
+        switch overrides.labelRole {
+        case "secondary": return .secondary
+        case "tertiary": return Color.primary.opacity(0.5)
+        case "quaternary": return Color.primary.opacity(0.25)
+        default: return .primary
+        }
+    }
+
+    /// The line spacing that brings the label font's natural line height up
+    /// to *lineHeight*; none at or below it.
+    static func lineSpacing(for lineHeight: CGFloat, overrides: LabelOverrides) -> CGFloat {
+        #if os(macOS)
+        let size = overrides.fontSize.map { CGFloat($0.doubleValue) } ?? NSFont.systemFontSize
+        let font = NSFont.systemFont(ofSize: size)
+        let natural = font.ascender - font.descender + font.leading
+        #else
+        let size = overrides.fontSize.map { CGFloat($0.doubleValue) } ?? UIFont.labelFontSize
+        let natural = UIFont.systemFont(ofSize: size).lineHeight
+        #endif
+        return max(0, lineHeight - natural)
     }
 }
 

@@ -29,27 +29,44 @@ import Foundation
 public final class APSKAppKitLabelState: NSObject, APSKTextCarrier {
     public weak var field: NSTextField?
     let strikethrough: Bool
+    /// Points of kerning after every character (`UI::Label#tracking`).
+    let tracking: CGFloat
+    /// Baseline-to-baseline points (`UI::Label#line_height`), nil for the
+    /// font's natural pitch.
+    let lineHeight: CGFloat?
 
-    init(field: NSTextField, strikethrough: Bool) {
+    init(field: NSTextField, strikethrough: Bool, tracking: CGFloat = 0, lineHeight: CGFloat? = nil) {
         self.field = field
         self.strikethrough = strikethrough
+        self.tracking = tracking
+        self.lineHeight = lineHeight
         super.init()
+    }
+
+    /// The line spacing that brings *font*'s natural line height up to
+    /// *lineHeight*; a line height at or below the natural one adds none.
+    static func lineSpacing(for lineHeight: CGFloat, font: NSFont) -> CGFloat {
+        let natural = font.ascender - font.descender + font.leading
+        return max(0, lineHeight - natural)
     }
 
     public func apskSetText(_ text: String) {
         guard let field else { return }
-        if strikethrough {
+        if strikethrough || tracking != 0 || lineHeight != nil {
             // An attributed string replaces the field's own alignment and
             // line breaking, so the paragraph style carries them.
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = field.alignment
             paragraph.lineBreakMode = field.lineBreakMode
-            let attributes: [NSAttributedString.Key: Any] = [
-                .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+            let font = field.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            if let lineHeight { paragraph.lineSpacing = Self.lineSpacing(for: lineHeight, font: font) }
+            var attributes: [NSAttributedString.Key: Any] = [
                 .paragraphStyle: paragraph,
-                .font: field.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
+                .font: font,
                 .foregroundColor: field.textColor ?? NSColor.labelColor,
             ]
+            if strikethrough { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if tracking != 0 { attributes[.kern] = tracking }
             field.attributedStringValue = NSAttributedString(string: text, attributes: attributes)
         } else if field.stringValue != text {
             field.stringValue = text
@@ -471,6 +488,8 @@ enum APSKAppKitLabel {
             && overrides.shadowOffsetX == nil && overrides.shadowOffsetY == nil
             && overrides.minWidth == nil && overrides.minHeight == nil
             && overrides.maxWidth == nil && overrides.maxHeight == nil
+            // A trailing link is a link run inside the SwiftUI text.
+            && overrides.trailingLinkText == nil
     }
 
     static func make(text: String, overrides: LabelOverrides) -> (NSTextField, APSKAppKitLabelState) {
@@ -511,7 +530,9 @@ enum APSKAppKitLabel {
         }
         if let identifier = overrides.accessibilityIdentifier { field.setAccessibilityIdentifier(identifier) }
         if let name = overrides.apskAccessibilityLabel { field.setAccessibilityLabel(name) }
-        let state = APSKAppKitLabelState(field: field, strikethrough: overrides.strikethrough?.boolValue ?? false)
+        let state = APSKAppKitLabelState(field: field, strikethrough: overrides.strikethrough?.boolValue ?? false,
+                                         tracking: CGFloat(overrides.tracking?.doubleValue ?? 0),
+                                         lineHeight: overrides.lineHeight.map { CGFloat($0.doubleValue) })
         state.apskSetText(text)
         return (field, state)
     }

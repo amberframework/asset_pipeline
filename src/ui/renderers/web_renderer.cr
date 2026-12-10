@@ -184,8 +184,36 @@ module UI
           el.add_style("text-decoration: line-through")
         end
 
+        el.add_style("letter-spacing: #{css_number(view.tracking)}px") unless view.tracking == 0.0
+        if line_height = view.line_height
+          el.add_style("line-height: #{css_number(line_height)}px")
+        end
+        if link_text = view.trailing_link_text
+          el << " "
+          el << trailing_link_element(view, link_text)
+        end
+
         apply_common_styles(el, view)
         push_element(el)
+      end
+
+      # A label's trailing link: an `<a>` to `trailing_link_url`, or an
+      # underlined `<span>` when it has none, in the link's own ink or the
+      # label's.
+      private def trailing_link_element(view : UI::Label, link_text : String) : Components::Elements::ContainerElement
+        link = if url = view.trailing_link_url
+                 anchor = Components::Elements::A.new
+                 anchor.set_attribute("href", url)
+                 anchor.as(Components::Elements::ContainerElement)
+               else
+                 Components::Elements::Span.new.as(Components::Elements::ContainerElement)
+               end
+        link.set_attribute("data-ap-trailing-link", "true")
+        link << link_text
+        link_color = view.trailing_link_color
+        ink = link_color ? surface_color_css(link_color) : "inherit"
+        link.add_style("color: #{ink}; text-decoration: underline")
+        link
       end
 
       def visit(view : UI::Button)

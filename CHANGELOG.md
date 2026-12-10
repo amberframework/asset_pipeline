@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Label tracking, line height and trailing link.** `UI::Label#tracking`
+  (points of kerning after every character), `#line_height` (baseline to
+  baseline; the difference from the font's natural line height is added as
+  line spacing) and `#trailing_link_text` with `#on_trailing_link_tap`,
+  `#trailing_link_url` and `#trailing_link_color`, ported from the
+  crimson-knight line with the same names. On macOS tracking and line
+  height draw on the plain AppKit label as kerning and line spacing; a
+  label with a trailing link uses the SwiftUI text, where the link is a
+  run inside the paragraph, and a screen update hands the mounted link the
+  next block without mounting it again. The web emits `letter-spacing`,
+  `line-height` and an `<a>` (or an underlined `<span>`). A tracking that
+  is not finite, or a line height that is not above zero, raises
+  `UI::TypographyError`.
+
 ## 0.43.0 (2026-12-10)
 
 asset_pipeline 0.43.0 brings the APIs that apps built on the earlier
