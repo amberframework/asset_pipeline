@@ -225,6 +225,32 @@ require "../../src/ui"
       mounted.teardown!
     end
 
+    it "puts the accessibility of a filling label on the label, and stretches the backing view that holds it" do
+      column = UI::VStack.new
+      label = UI::Label.new("Search").grow!
+      label.background_fill_color = UI::ColorRole::SurfacePanel
+      label.accessibility_hint = "Searches the inbox"
+      label.accessibility_traits = [:selected]
+      column << label
+      column << UI::Label.new("Short")
+      native = AccessibilityPropertiesSpec.render(column)
+      column_pointer = native.handle.ptr!
+      AccessibilityPropertiesSpec::Bridge.objc_constrain_width(column_pointer, 400.0)
+      AccessibilityPropertiesSpec::Bridge.objc_send(column_pointer, AccessibilityPropertiesSpec.sel("layoutSubtreeIfNeeded"))
+
+      backing_pointer = native.children[0].handle.ptr!
+      label_pointer = UI::Effects::LibSwiftKitSurface.apsk_surface_content_view(backing_pointer)
+      label_pointer.should_not eq(backing_pointer)
+      AccessibilityPropertiesSpec::Bridge.ap_view_alignment_width(backing_pointer).should be_close(400.0, 0.5)
+      AccessibilityPropertiesSpec::Bridge.ap_view_alignment_width(native.children[1].handle.ptr!).should be < 200.0
+
+      help = AccessibilityPropertiesSpec::Bridge.objc_send(label_pointer, AccessibilityPropertiesSpec.sel("accessibilityHelp"))
+      help.null?.should be_false
+      String.new(AccessibilityPropertiesSpec::Bridge.objc_send(help, AccessibilityPropertiesSpec.sel("UTF8String")).as(UInt8*)).should eq("Searches the inbox")
+      AccessibilityPropertiesSpec::Bridge.objc_send_ret_bool(label_pointer, AccessibilityPropertiesSpec.sel("isAccessibilitySelected")).should_not eq(0)
+      AccessibilityPropertiesSpec.text(native.children[0], "accessibilityHelp").should be_nil
+    end
+
     it "keeps a label held by a surface backing view when its action blocks are rebuilt, and runs the newest block" do
       list_of_archived = [] of String
       build_screen = ->(generation : String) do

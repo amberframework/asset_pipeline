@@ -22,6 +22,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <Foundation/Foundation.h>
+#import <CoreText/CoreText.h>
+
+// Registers one font file for this process, so a font family an app ships
+// can be named by `UI::Font` (`UI::FontRegistry.register_bundled_font_file`).
+// Returns true when the file is registered, or already was; false for a
+// missing path or a file Core Text refuses.
+bool apsk_register_font(const char *path) {
+    if (!path) return false;
+    @autoreleasepool {
+        NSString *file_path = [NSString stringWithUTF8String:path];
+        if (!file_path || ![[NSFileManager defaultManager] fileExistsAtPath:file_path]) return false;
+        NSURL *file_url = [NSURL fileURLWithPath:file_path];
+        CFErrorRef registration_error = NULL;
+        bool is_registered = CTFontManagerRegisterFontsForURL((__bridge CFURLRef)file_url, kCTFontManagerScopeProcess,
+                                                              &registration_error);
+        if (registration_error) {
+            if (CFErrorGetCode(registration_error) == kCTFontManagerErrorAlreadyRegistered) is_registered = true;
+            CFRelease(registration_error);
+        }
+        return is_registered;
+    }
+}
 
 // Forward-declare to keep the file self-contained; the actual Swift
 // implementations land in AssetPipelineSwiftKit via @objc.

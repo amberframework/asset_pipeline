@@ -59,6 +59,16 @@
       fun ap_set_enabled_if_responds(obj : Void*, enabled : Int32) : Int32
       fun ap_view_add_accessibility_custom_action(view : Void*, name : UInt8*, token : UInt64) : Int32
 
+      # --- Layout fill ---
+      fun ap_view_fill_horizontally(view : Void*, takes_stack_width : Int32) : Void
+      # :nodoc:
+      # The width a stack gives a view (its alignment rectangle), for specs
+      # that measure layout.
+      fun ap_view_alignment_width(view : Void*) : Float64
+      fun ap_view_forget_fill_width(view : Void*) : Void
+      fun ap_view_fill_vertically(view : Void*) : Void
+      fun ap_stack_place_filling_children(stack : Void*) : Void
+
       # --- Text field style ---
       fun ap_text_field_use_plain_style(field : Void*) : Void
       fun ap_text_field_set_placeholder_color(field : Void*, color : Void*) : Void
@@ -327,7 +337,7 @@
               end
 
         apply_accessibility_properties(ptr, view)
-        ptr = mount_surface_host(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -411,7 +421,7 @@
 
         # 4. Wrap and track.
         apply_accessibility_properties(ptr, view)
-        ptr = mount_surface_host(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -517,6 +527,8 @@
             child.accept(self)
           end
           pop_stack
+          # Children that fill the stack's width get that width.
+          LibObjCBridge.ap_stack_place_filling_children(ptr) if view.children.any?(&.fill_horizontal)
         end
 
         # Each child NativeView was added to native.children and its raw
@@ -613,7 +625,10 @@
         # For Alignment::Fill, use Fill (0) so the last unconstrained arranged
         # subview expands to fill all remaining horizontal space.
         # For all other alignments, use GravityAreas (-1, the AppKit default).
-        if view.alignment == Alignment::Fill
+        if view.fill_equally
+          # Equal widths: NSStackViewDistributionFillEqually (1).
+          LibObjCBridge.objc_send_long(ptr, sel("setDistribution:"), 1_i64)
+        elsif view.alignment == Alignment::Fill
           LibObjCBridge.objc_send_long(ptr, sel("setDistribution:"), 0_i64)
         end
 
@@ -635,6 +650,8 @@
           child.accept(self)
         end
         pop_stack
+        # A child that fills the row needs the row's Fill distribution.
+        LibObjCBridge.ap_stack_place_filling_children(ptr) if view.children.any?(&.fill_horizontal)
 
         push_native(native)
       end
@@ -677,14 +694,21 @@
         # A row with size limits of its own keeps them as constraints on an
         # NSStackView; a row line is sized by its children.
         return false unless view.minimum_width.nil? && view.maximum_width.nil? && view.minimum_height.nil?
+        # Equal widths are an NSStackView distribution, and a row that takes
+        # its list's width is stretched by its stack.
+        return false if view.fill_equally || view.fill_horizontal
         view.children.all? do |child|
           case child
           when UI::Label
+            # A drawn label already takes the width the row's controls leave.
             drawn_label?(child)
-          when UI::Button, UI::Toggle, UI::Spacer
+          when UI::Spacer
             true
+          when UI::Button, UI::Toggle
+            # A control that grows along the row is stretched by a stack.
+            !child.fill_horizontal
           else
-            fixed_size?(child)
+            fixed_size?(child) && !child.fill_horizontal
           end
         end
       end
@@ -823,7 +847,7 @@
 
         ptr = LibSwiftKitBridge.apsk_make_image(view.source.to_unsafe, overrides_ptr)
         apply_accessibility_properties(ptr, view)
-        ptr = mount_surface_host(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         emit(ptr, "NSHostingView[Image]")
       end
 
@@ -919,7 +943,10 @@
         # scroll view's intrinsicContentSize from its (arbitrarily tall) content.
         # Use objc_constrain_height (height-only) when only height is specified;
         # use objc_constrain_size when both axes are explicitly set.
-        if view.frame_width > 0.0 && view.frame_height > 0.0
+        if view.fill_vertical
+          # Takes the height its stack has left and follows a resize.
+          LibObjCBridge.ap_view_fill_vertically(ptr)
+        elsif view.frame_width > 0.0 && view.frame_height > 0.0
           LibObjCBridge.objc_constrain_size(ptr, view.frame_width, view.frame_height)
         elsif view.frame_height > 0.0
           LibObjCBridge.objc_constrain_height(ptr, view.frame_height)
@@ -1038,7 +1065,7 @@
           action_token, state_box,
         )
         apply_accessibility_properties(ptr, view)
-        ptr = mount_surface_host(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -1406,7 +1433,7 @@
           view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
         apply_accessibility_properties(ptr, view)
-        ptr = mount_surface_host(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -4748,6 +4775,8 @@
           LibObjCBridge.objc_constrain_width(ptr, max_w)
         end
 
+        mark_horizontal_fill(ptr, view)
+
         if min_h = view.minimum_height
           LibObjCBridge.objc_constrain_height(ptr, min_h)
         end
@@ -4799,13 +4828,14 @@
         end
 
         apply_accessibility_properties(ptr, view)
+        warn_of_an_unpressable_shortcut(view)
       end
 
       # Hint, role, traits, named actions, focusable and hidden on a native
       # view. Stacks and plain views get here through `apply_common_properties`;
       # a label, button, icon button, toggle or image, which is built by its
       # own facade, calls it on the view the facade returns, before
-      # `mount_surface_host` can put a backing view behind it (a patch finds
+      # `mount_filling_surface_host` can put a backing view behind it (a patch finds
       # that control again through `accessibility_target`). The
       # identifier is set where the view is built (`apply_common_properties`,
       # or the facade through `Populator.populate_view_common`).
@@ -4976,6 +5006,39 @@
         LibObjCBridge.objc_send_void_id(ptr, sel("setAccessibilityChildren:"), no_children)
       end
 
+      # A keyboard shortcut presses a `UI::Button` (its overrides carry the
+      # key to the AppKit button or the SwiftUI facade). Any other view that
+      # reaches here has nothing the key could press, so the shortcut is
+      # logged and left out.
+      private def warn_of_an_unpressable_shortcut(view : UI::View) : Nil
+        return unless shortcut = view.keyboard_shortcut
+        Log.warn { "#{view.class}: keyboard_shortcut #{shortcut.canonical} is honored on UI::Button only on AppKit; ignored" }
+      end
+
+      # Marks a native view whose view fills horizontally: it gives way along
+      # a row, and in a column it takes the stack's width unless it has a
+      # width limit of its own. Stacks and plain views get here through
+      # `apply_common_properties`; a label, button, icon button, toggle or
+      # image, which is built by its own facade, gets here through
+      # `mount_filling_surface_host`.
+      private def mark_horizontal_fill(ptr : Void*, view : UI::View) : Nil
+        return unless view.fill_horizontal
+        takes_stack_width = view.minimum_width.nil? && view.maximum_width.nil?
+        LibObjCBridge.ap_view_fill_horizontally(ptr, takes_stack_width ? 1 : 0)
+      end
+
+      # `mount_surface_host` for a label, button, icon button, toggle or image
+      # that may fill horizontally (`mark_horizontal_fill`). The control is
+      # marked before a backing view goes behind it, so its own hugging gives
+      # way, and the backing view is marked too, since that is the view its
+      # stack holds. Takes and returns a +1 view, as `mount_surface_host` does.
+      private def mount_filling_surface_host(ptr : Void*, view : UI::View) : Void*
+        mark_horizontal_fill(ptr, view)
+        host = mount_surface_host(ptr, view)
+        mark_horizontal_fill(host, view) unless host == ptr
+        host
+      end
+
       # The view a label, button, icon button, toggle, picker or image mounts
       # as when
       # it has a surface style: the control itself when it holds other views
@@ -5117,6 +5180,9 @@
           return
         end
         LibObjCBridge.objc_send_id_long(container.handle.ptr!, sel("insertArrangedSubview:atIndex:"), child.handle.ptr!, index.to_i64)
+        # A filling child gets the stack's width (a column) or the row's
+        # Fill distribution; a no-op for a stack with no filling child.
+        LibObjCBridge.ap_stack_place_filling_children(container.handle.ptr!)
       end
 
       # :nodoc:
@@ -5127,6 +5193,12 @@
           LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
         end
         LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
+        # The child lets go of its width constraint on the stack it left.
+        LibObjCBridge.ap_view_forget_fill_width(child_ptr)
+        # A row whose last filling child left goes back to its own distribution.
+        unless container.handle.label == ROW_LINE_LABEL
+          LibObjCBridge.ap_stack_place_filling_children(container.handle.ptr!)
+        end
       end
 
       # Push a container NativeView onto the nesting stack.

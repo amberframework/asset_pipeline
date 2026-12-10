@@ -19,6 +19,7 @@
 
 {% if flag?(:macos) || flag?(:ios) %}
   @[Link(framework: "Foundation")]
+  @[Link(framework: "CoreText")]
   lib LibSwiftKitBridge
     # Switches a plain SwiftUI hosting leaf (a picker or an image, say) whose
     # width and height are both fixed by the app to intrinsic sizing only.
@@ -36,6 +37,10 @@
     # `ap_swiftkit_invoke_action` trampoline to the Swift side.
     # -------------------------------------------------------------------------
     fun apsk_runtime_initialize(action_trampoline : Void*)
+
+    # Registers one font file for this process (Core Text). True when the
+    # file is registered or already was. `UI::FontRegistry` calls it.
+    fun apsk_register_font(path : UInt8*) : Bool
 
     # Convenience init for the default case where the renderer just wants
     # the Crystal `ap_swiftkit_invoke_action` symbol installed. The C

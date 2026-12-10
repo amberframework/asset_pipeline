@@ -2436,6 +2436,24 @@ module UI
           el.add_style("container-name: #{cq_name}")
         end
 
+        # fill_horizontal: grow along a row, or stretch across a column.
+        if view.fill_horizontal
+          if parent_flex_axis == :column
+            el.add_style("align-self: stretch")
+          else
+            el.add_style("flex: 1 1 0%")
+          end
+        end
+
+        # Keyboard shortcut: the written-out shortcut for a script to bind,
+        # and the browser's own access key for a one-character key.
+        if shortcut = view.keyboard_shortcut
+          el.set_attribute("data-keyboard-shortcut", shortcut.canonical)
+          if access_key = shortcut.accesskey_char
+            el.set_attribute("accesskey", access_key)
+          end
+        end
+
         # View ID -> HTML id
         if id = view.id
           el.set_attribute("id", id)
@@ -2555,6 +2573,18 @@ module UI
         when :none         then "none"
         else                    role.to_s.tr("_", "")
         end
+      end
+
+      # The main axis of the flex container the element being styled goes
+      # into: `:row`, `:column`, or `:none` when its parent is not a flex
+      # container. Read from the parent's own style, which is set before its
+      # children are visited.
+      private def parent_flex_axis : Symbol
+        parent = @element_stack.last?
+        return :none unless parent
+        style = parent["style"]
+        return :none unless style && style.includes?("display: flex")
+        style.includes?("flex-direction: column") ? :column : :row
       end
 
       # Apply font properties as inline CSS.
