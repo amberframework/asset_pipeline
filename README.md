@@ -37,7 +37,7 @@ shards install
 
 The version is typed once, as `version:` in `shard.yml`. At a release, change it
 there and run `ruby scripts/version_references.rb write`, which updates
-`AssetPipeline::VERSION`, the snippet above and `docs/API_REFERENCE.md`. CI runs
+`AssetPipeline::VERSION` and the snippet above. CI runs
 `ruby scripts/version_references.rb check` on every pull request and fails when
 any of them differs from `shard.yml`.
 

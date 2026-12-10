@@ -7,12 +7,15 @@ previous: {path: CHANGELOG.md, text: "\n## {version} ("}
 references:
   - {path: src/asset_pipeline.cr, text: 'VERSION = "{version}"'}
   - {path: README.md, text: "github: amberframework/asset_pipeline\n    version: {version}\n"}
-  - {path: docs/API_REFERENCE.md, text: "**Current Version**: {version}\n"}
 scan:
   - "*.md"
   - docs/**/*.md
   - src/**/*.cr
   - .github/**/*
+  - .amber-lsp/api/**
 history_files: [CHANGELOG.md]
 history_words: [since, before, until, added in, changed in, fixed in, new in]
-allowed_text: []
+# docs/API_REFERENCE.md is a dated page, written for 0.36.0; CHANGELOG.md
+# carries the changes since.
+allowed_text:
+  - {path: docs/API_REFERENCE.md, text: "This reference was written for version 0.36.0."}
