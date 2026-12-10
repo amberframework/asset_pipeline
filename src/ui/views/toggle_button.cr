@@ -7,6 +7,11 @@ require "../view"
 module UI
   # ToggleButton — Pressed-state button used as a toggle (e.g. bold / italic toolbar buttons).
   class ToggleButton < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property label : String
     property is_selected : Bool = false
     property icon : String? = nil

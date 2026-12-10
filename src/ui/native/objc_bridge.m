@@ -1724,3 +1724,330 @@ void register_crystal_action_dispatcher(void) {
 
     objc_registerClassPair(cls);
 }
+
+// ============================================================
+// Accessibility helpers
+// ============================================================
+
+// [obj setEnabled:] when obj has an enabled state (an NSControl or UIControl).
+// Returns 1 when it was set, 0 for a plain view, which is left alone.
+int ap_set_enabled_if_responds(void *obj, int enabled) {
+    if (!obj) return 0;
+    id receiver = (__bridge id)obj;
+    SEL set_enabled = @selector(setEnabled:);
+    if (![receiver respondsToSelector:set_enabled]) return 0;
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(receiver, set_enabled, (BOOL)(enabled != 0));
+    return 1;
+}
+
+// Adds a named accessibility action to a view. Running it calls Crystal
+// (`crystal_ui_callback_dispatch(token)`). Returns 1 when the action was added.
+int ap_view_add_accessibility_custom_action(void *view_pointer, const char *name, unsigned long long token) {
+    if (!view_pointer || !name) return 0;
+    NSString *action_name = [NSString stringWithUTF8String:name];
+    if (!action_name) return 0;
+#if TARGET_OS_OSX
+    NSView *view = (__bridge NSView *)view_pointer;
+    NSAccessibilityCustomAction *action =
+        [[NSAccessibilityCustomAction alloc] initWithName:action_name
+                                                  handler:^BOOL(void) {
+                                                      crystal_ui_callback_dispatch(token);
+                                                      return YES;
+                                                  }];
+    NSArray<NSAccessibilityCustomAction *> *list_of_existing_actions = view.accessibilityCustomActions;
+    NSMutableArray<NSAccessibilityCustomAction *> *list_of_actions =
+        list_of_existing_actions ? [NSMutableArray arrayWithArray:list_of_existing_actions] : [NSMutableArray array];
+    [list_of_actions addObject:action];
+    view.accessibilityCustomActions = list_of_actions;
+#else
+    UIView *view = (__bridge UIView *)view_pointer;
+    UIAccessibilityCustomAction *action =
+        [[UIAccessibilityCustomAction alloc] initWithName:action_name
+                                            actionHandler:^BOOL(UIAccessibilityCustomAction *_Nonnull custom_action) {
+                                                (void)custom_action;
+                                                crystal_ui_callback_dispatch(token);
+                                                return YES;
+                                            }];
+    NSArray<UIAccessibilityCustomAction *> *list_of_existing_actions = view.accessibilityCustomActions;
+    NSMutableArray<UIAccessibilityCustomAction *> *list_of_actions =
+        list_of_existing_actions ? [NSMutableArray arrayWithArray:list_of_existing_actions] : [NSMutableArray array];
+    [list_of_actions addObject:action];
+    view.accessibilityCustomActions = list_of_actions;
+#endif
+#if !__has_feature(objc_arc)
+    [action release];
+#endif
+    return 1;
+}
+
+// ============================================================
+// Resolved geometry and focus helpers
+// ============================================================
+
+// The view's frame in its superview.
+BridgeCGRect objc_get_frame(void *view) {
+    BridgeCGRect result = {0.0, 0.0, 0.0, 0.0};
+    if (!view) return result;
+    BridgeRect frame = [(BridgeView *)view frame];
+    result.x = frame.origin.x;
+    result.y = frame.origin.y;
+    result.width = frame.size.width;
+    result.height = frame.size.height;
+    return result;
+}
+
+// Runs the layout of a view and everything inside it now, so a spec can
+// read frames on the same turn.
+void objc_layout_now(void *view) {
+    if (!view) return;
+#if TARGET_OS_OSX
+    [(BridgeView *)view layoutSubtreeIfNeeded];
+#else
+    [(BridgeView *)view setNeedsLayout];
+    [(BridgeView *)view layoutIfNeeded];
+#endif
+}
+
+// Makes the view its window's first responder. Returns false when the view
+// is in no window yet, or the window refuses.
+bool ap_view_become_first_responder(void *view_pointer) {
+    if (!view_pointer) return false;
+#if TARGET_OS_OSX
+    NSView *view = (NSView *)view_pointer;
+    NSWindow *window = view.window;
+    if (!window) return false;
+    return [window makeFirstResponder:view] ? true : false;
+#else
+    return [(BridgeView *)view_pointer becomeFirstResponder] ? true : false;
+#endif
+}
+
+// ============================================================
+// Text field style (UI::TextFieldStyle::Plain, UI::TextField#placeholder_color)
+// ============================================================
+
+// Takes the border, bezel and background off a text field, so the app's own
+// surface shows around the platform's text. The system focus ring stays: AppKit
+// draws it around the field's bounds when the field has keyboard focus.
+void ap_text_field_use_plain_style(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return;
+    field.bordered = NO;
+    field.bezeled = NO;
+    field.drawsBackground = NO;
+#else
+    (void)field_pointer;
+#endif
+}
+
+// Draws the field's placeholder in `color` (an NSColor), in the field's font.
+void ap_text_field_set_placeholder_color(void *field_pointer, void *color_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer || !color_pointer) return;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return;
+    NSString *placeholder = field.placeholderString ?: field.placeholderAttributedString.string;
+    if (placeholder.length == 0) return;
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+    attributes[NSForegroundColorAttributeName] = (__bridge NSColor *)color_pointer;
+    if (field.font) attributes[NSFontAttributeName] = field.font;
+    NSAttributedString *styled = [[NSAttributedString alloc] initWithString:placeholder attributes:attributes];
+    field.placeholderAttributedString = styled;
+#if !__has_feature(objc_arc)
+    [styled release];
+#endif
+#else
+    (void)field_pointer;
+    (void)color_pointer;
+#endif
+}
+
+// 1 when a text field draws no border, bezel or background. For specs.
+int ap_text_field_is_plain(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return 0;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return 0;
+    return (!field.isBordered && !field.isBezeled && !field.drawsBackground) ? 1 : 0;
+#else
+    (void)field_pointer;
+    return 0;
+#endif
+}
+
+// 1 when a text field draws the system focus ring when it has focus. For specs.
+int ap_text_field_shows_focus_ring(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return 0;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return 0;
+    return field.focusRingType == NSFocusRingTypeNone ? 0 : 1;
+#else
+    (void)field_pointer;
+    return 0;
+#endif
+}
+
+// 1 when a text field's placeholder carries its own color. For specs.
+int ap_text_field_has_placeholder_color(void *field_pointer) {
+#if TARGET_OS_OSX
+    if (!field_pointer) return 0;
+    NSTextField *field = (__bridge NSTextField *)field_pointer;
+    if (![field isKindOfClass:[NSTextField class]]) return 0;
+    NSAttributedString *styled = field.placeholderAttributedString;
+    if (styled.length == 0) return 0;
+    return [styled attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL] ? 1 : 0;
+#else
+    (void)field_pointer;
+    return 0;
+#endif
+}
+
+// ============================================================
+// Layout fill (UI::View#fill_horizontal, UI::ScrollView#fill_vertical)
+// ============================================================
+
+#if TARGET_OS_OSX
+static char kAPFillsHorizontallyKey;
+static char kAPFillWidthConstraintKey;
+static char kAPRowDistributionSetForFillKey;
+
+// How a view marked with ap_view_fill_horizontally fills: 1 gives way along a
+// row only, 2 also takes a column's width. 0 for a view that was never marked.
+static NSInteger ap_fill_mode(NSView *view) {
+    NSNumber *mode = objc_getAssociatedObject(view, &kAPFillsHorizontallyKey);
+    return mode ? mode.integerValue : 0;
+}
+#endif
+
+// Marks a view as one that fills its stack's width. It hugs its content
+// weakly, so a row stretches it and not its siblings, and it resists
+// compression one step less than a control does by default, so text wider
+// than the space given wraps or truncates inside that space: its siblings keep their
+// widths, the row keeps its width, and a column's width constraint holds. `takes_stack_width` is 0 for a view with a width limit of its own:
+// that view still gives way along a row, and keeps its limit in a column.
+// ap_stack_place_filling_children does the part that needs the stack.
+void ap_view_fill_horizontally(void *view_pointer, int takes_stack_width) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return;
+    NSView *view = (__bridge NSView *)view_pointer;
+    // One below the default low hugging of a label, a text field or a plain
+    // view, so in a row the filling child is always the one stretched,
+    // wherever it sits.
+    [view setContentHuggingPriority:(NSLayoutPriorityDefaultLow - 1) forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [view setContentCompressionResistancePriority:(NSLayoutPriorityDefaultHigh - 1) forOrientation:NSLayoutConstraintOrientationHorizontal];
+    objc_setAssociatedObject(view, &kAPFillsHorizontallyKey, @(takes_stack_width ? 2 : 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+#else
+    (void)view_pointer;
+    (void)takes_stack_width;
+#endif
+}
+
+// Whether a view was marked to take its stack's width (a filling child of a
+// column, or a filling row of a list that places its rows by frame).
+int ap_view_takes_stack_width(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return 0;
+    return ap_fill_mode((__bridge NSView *)view_pointer) == 2 ? 1 : 0;
+#else
+    (void)view_pointer;
+    return 0;
+#endif
+}
+
+// The width of a view as its stack lays it out: its alignment rectangle, which
+// for a text field is the frame less the field's alignment insets.
+double ap_view_alignment_width(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return 0.0;
+    NSView *view = (__bridge NSView *)view_pointer;
+    return [view alignmentRectForFrame:view.frame].size.width;
+#else
+    (void)view_pointer;
+    return 0.0;
+#endif
+}
+
+// Releases the width constraint a filling child of a column holds, once the
+// child has left that column (removing it already deactivated the constraint).
+void ap_view_forget_fill_width(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return;
+    NSView *view = (__bridge NSView *)view_pointer;
+    objc_setAssociatedObject(view, &kAPFillWidthConstraintKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+#else
+    (void)view_pointer;
+#endif
+}
+
+// Lets a view take the height its stack has left: the weakest vertical
+// hugging and compression resistance, so the stack stretches it to absorb
+// leftover height and may shrink it when the window is small.
+void ap_view_fill_vertically(void *view_pointer) {
+#if TARGET_OS_OSX
+    if (!view_pointer) return;
+    NSView *view = (__bridge NSView *)view_pointer;
+    view.translatesAutoresizingMaskIntoConstraints = NO;
+    [view setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    [view setContentCompressionResistancePriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+#else
+    (void)view_pointer;
+#endif
+}
+
+// Gives the filling children of an NSStackView what they need from the stack.
+// Called once when the stack is mounted and again when a patch puts a child
+// in or takes one out; a stack with no filling child is left as it is.
+//
+// A column: each filling child that takes the stack's width gets one width
+// constraint equal to the stack's width less its left and right insets. The
+// constraint is made once per child and stack and is kept on the child.
+//
+// A row: with a filling child the row uses the Fill distribution, which
+// stretches the child with the weakest hugging; when the last filling child
+// leaves, the row goes back to the distribution it had. A row with a
+// distribution of its own (Fill for Alignment::Fill, FillEqually) keeps it.
+void ap_stack_place_filling_children(void *stack_pointer) {
+#if TARGET_OS_OSX
+    if (!stack_pointer) return;
+    NSStackView *stack = (__bridge NSStackView *)stack_pointer;
+    if (![stack isKindOfClass:[NSStackView class]]) return;
+
+    if (stack.orientation == NSUserInterfaceLayoutOrientationVertical) {
+        NSEdgeInsets insets = stack.edgeInsets;
+        CGFloat inset_width = insets.left + insets.right;
+        for (NSView *child in stack.arrangedSubviews) {
+            if (ap_fill_mode(child) != 2) continue;
+            NSLayoutConstraint *held = objc_getAssociatedObject(child, &kAPFillWidthConstraintKey);
+            if (held && held.active && held.secondItem == stack) continue;
+            if (held) held.active = NO;
+            NSLayoutConstraint *fill_width =
+                [child.widthAnchor constraintEqualToAnchor:stack.widthAnchor constant:-inset_width];
+            fill_width.priority = NSLayoutPriorityRequired;
+            fill_width.active = YES;
+            objc_setAssociatedObject(child, &kAPFillWidthConstraintKey, fill_width, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+
+    BOOL has_filling_child = NO;
+    for (NSView *child in stack.arrangedSubviews) {
+        if (ap_fill_mode(child) != 0) {
+            has_filling_child = YES;
+            break;
+        }
+    }
+    NSNumber *previous_distribution = objc_getAssociatedObject(stack, &kAPRowDistributionSetForFillKey);
+    if (has_filling_child && !previous_distribution && stack.distribution == NSStackViewDistributionGravityAreas) {
+        objc_setAssociatedObject(stack, &kAPRowDistributionSetForFillKey, @(stack.distribution), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        stack.distribution = NSStackViewDistributionFill;
+    } else if (!has_filling_child && previous_distribution) {
+        stack.distribution = (NSStackViewDistribution)previous_distribution.integerValue;
+        objc_setAssociatedObject(stack, &kAPRowDistributionSetForFillKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+#else
+    (void)stack_pointer;
+#endif
+}

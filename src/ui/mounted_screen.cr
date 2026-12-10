@@ -21,7 +21,8 @@
     # siblings), and changes only what differs:
     #
     # - a label's text; a button's title, disabled state and colors; a
-    #   toggle's value: set on the mounted native control, in place;
+    #   toggle's value; an image's URL (the mounted image view loads the new
+    #   one): set on the mounted native control, in place;
     # - a control's tap, flip or typing callback: pointed at the new view, so
     #   the next tap runs the newest block or action;
     # - the children of a `VStack` or `HStack`: added, removed or moved;
@@ -57,18 +58,30 @@
         alias NativeRenderer = AppKit::Renderer
       {% end %}
 
+      # Inputs a patch sets on any mounted view instead of mounting it again: a
+      # rebuilt action block is pointed at through the view's binding, and the
+      # selected and not-enabled traits are set in place.
+      ACCESSIBILITY_PATCHED_INPUTS = {"accessibility_actions", "accessibility_traits"}
+
       # Inputs a patch sets on a mounted control instead of mounting it again.
-      LABEL_PATCHED_INPUTS       = {"text"}
-      BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome"}
-      ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome"}
-      TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome"}
+      LABEL_PATCHED_INPUTS       = {"text", *ACCESSIBILITY_PATCHED_INPUTS}
+      BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
+      ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
+      TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       # C6c row 62: an expressive slider keeps its native control (and a
       # running action) across a patch.
-      SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome"}
+      SLIDER_PATCHED_INPUTS = {"value", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       # C6c row 11: a floating label field shows a new error message in place.
-      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message"}
-      STACK_CHILDREN             = {"children"}
-      SCROLL_CONTENT             = {"content"}
+      # `style`, `placeholder` and `placeholder_color` stay compared inputs:
+      # the AppKit field builds its colored placeholder from the placeholder
+      # text and the font once, at mount, so a change mounts the field again.
+      TEXT_FIELD_PATCHED_INPUTS  = {"text", "on_change", "error_message", *ACCESSIBILITY_PATCHED_INPUTS}
+      ASYNC_IMAGE_PATCHED_INPUTS = {"url", *ACCESSIBILITY_PATCHED_INPUTS}
+      STACK_CHILDREN             = {"children", *ACCESSIBILITY_PATCHED_INPUTS}
+      # A view's surface style (`UI::View#background_fill_color` and the
+      # rest): set on the mounted view in place when it can carry one.
+      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows"}
+      SCROLL_CONTENT             = {"content", *ACCESSIBILITY_PATCHED_INPUTS}
 
       # What one `update` changed.
       class PatchSummary
@@ -211,6 +224,46 @@
       # it must be mounted again; then nothing of *native* has changed.
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
+        return false unless accessibility_actions_rebind?(native, view)
+        surface_changed = !view.surface_style_matches?(previous)
+        # Checked before anything is patched, so a view mounted again has
+        # nothing of its native view changed.
+        return false if surface_changed && !@renderer.surface_restylable?(native)
+        return false unless patch_view(previous, native, view, summary)
+        if surface_changed
+          @renderer.restyle_surface(native, view)
+          summary.count_patched_view
+        end
+        patch_accessibility(previous, native, view, summary)
+        true
+      end
+
+      # Whether *native*'s named actions can run *view*'s blocks: both have
+      # none, or they carry the same names.
+      private def accessibility_actions_rebind?(native : NativeView, view : View) : Bool
+        binding = native.accessibility_action_binding
+        return !view.has_accessibility_actions? unless binding
+        binding.offers_the_same_names?(view.accessibility_actions)
+      end
+
+      # Points *native*'s named actions at *view*'s blocks and sets a changed
+      # selected or not-enabled trait. Runs after the kind's own patch, so a
+      # button patch that re-applied `disabled` cannot leave a `:not_enabled`
+      # view enabled.
+      private def patch_accessibility(previous : View, native : NativeView, view : View, summary : PatchSummary) : Nil
+        if binding = native.accessibility_action_binding
+          binding.rebind(view.accessibility_actions)
+        end
+        {% if flag?(:macos) %}
+          if @renderer.patch_accessibility_traits(native, previous, view)
+            summary.count_patched_view
+          end
+        {% end %}
+      end
+
+      # The patch for each kind of view; surface inputs are left to
+      # `patch_in_place`, and named actions and traits to `patch_accessibility`.
+      private def patch_view(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         if view.is_a?(UI::VStack) && previous.is_a?(UI::VStack)
           patch_stack(previous, native, view, summary)
         elsif view.is_a?(UI::HStack) && previous.is_a?(UI::HStack)
@@ -229,6 +282,8 @@
           patch_toggle(previous, native, view, summary)
         elsif view.is_a?(UI::TextField) && previous.is_a?(UI::TextField)
           patch_text_field(previous, native, view)
+        elsif view.is_a?(UI::AsyncImage) && previous.is_a?(UI::AsyncImage)
+          patch_async_image(previous, native, view, summary)
         elsif view.is_a?(UI::Slider) && previous.is_a?(UI::Slider) && view.style.expressive? && previous.style.expressive?
           # C6c row 62: expressive slider
           patch_slider(previous, native, view, summary)
@@ -240,13 +295,13 @@
       # Any other view: kept when nothing about it differs, callbacks
       # included; otherwise mounted again.
       private def keep_if_unchanged(previous : View, view : View) : Bool
-        return false unless view.native_inputs_match?(previous)
+        return false unless view.native_inputs_match?(previous, except: ACCESSIBILITY_PATCHED_INPUTS + SURFACE_INPUTS)
         view.adopt_native_state_from(previous)
         true
       end
 
       private def patch_stack(previous : UI::VStack | UI::HStack, native : NativeView, view : UI::VStack | UI::HStack, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
+        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN + SURFACE_INPUTS)
         # One native child per child view is what the stack patch relies on.
         return false unless native.children.size == previous.children.size
         # A container that cannot hold the new children (a list row laid
@@ -424,7 +479,7 @@
       # A ZStack's children are patched in place or the ZStack is mounted
       # again (its children are plain overlaid subviews, not a stack).
       private def patch_overlay(previous : UI::ZStack, native : NativeView, view : UI::ZStack, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN)
+        return false unless view.native_inputs_match?(previous, except: STACK_CHILDREN + SURFACE_INPUTS)
         return false unless view.children.size == previous.children.size && native.children.size == previous.children.size
         view.children.each_with_index.all? do |child, index|
           patch_in_place(previous.children[index], native.children[index], child, summary)
@@ -432,7 +487,7 @@
       end
 
       private def patch_scroll_view(previous : UI::ScrollView, native : NativeView, view : UI::ScrollView, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: SCROLL_CONTENT)
+        return false unless view.native_inputs_match?(previous, except: SCROLL_CONTENT + SURFACE_INPUTS)
         previous_content = previous.content
         content = view.content
         return previous_content.nil? if content.nil?
@@ -440,8 +495,22 @@
         patch_in_place(previous_content, native.children[0], content, summary)
       end
 
+      # A new URL loads into the mounted image view, which keeps showing the old
+      # image until the new one is decoded (or empties if it fails); a load
+      # still running for the old URL is canceled, so its image never lands
+      # after the new one.
+      private def patch_async_image(previous : UI::AsyncImage, native : NativeView, view : UI::AsyncImage, summary : PatchSummary) : Bool
+        return false unless view.native_inputs_match?(previous, except: ASYNC_IMAGE_PATCHED_INPUTS + SURFACE_INPUTS)
+        return keep_state(previous, view) if view.url == previous.url
+        return false if view.url.empty? || previous.url.empty?
+        view.adopt_native_state_from(previous)
+        UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(native.handle.ptr!, view.url, view.load_priority.url_session_priority)
+        summary.count_patched_view
+        true
+      end
+
       private def patch_label(previous : UI::Label, view : UI::Label, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS + SURFACE_INPUTS)
         return keep_state(previous, view) if view.text == previous.text
         return false unless previous.swiftkit_state_handle
         view.adopt_native_state_from(previous)
@@ -451,7 +520,7 @@
       end
 
       private def patch_button(previous : UI::Button, native : NativeView, view : UI::Button, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: BUTTON_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: BUTTON_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless previous.swiftkit_state_handle
         return false unless rebind_tap(native, view)
         changed_label = view.label != previous.label
@@ -475,7 +544,7 @@
       end
 
       private def patch_icon_button(previous : UI::IconButton, native : NativeView, view : UI::IconButton) : Bool
-        return false unless view.native_inputs_match?(previous, except: ICON_BUTTON_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: ICON_BUTTON_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless rebind_tap(native, view)
         keep_state(previous, view)
       end
@@ -489,7 +558,7 @@
       end
 
       private def patch_toggle(previous : UI::Toggle, native : NativeView, view : UI::Toggle, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: TOGGLE_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: TOGGLE_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless previous.swiftkit_state_handle
         binding = native.control_binding
         if binding.is_a?(Native::ChangeBinding)
@@ -520,7 +589,7 @@
       # person's release (busy, then the outcome and any revert); otherwise
       # the screen's value wins when it differs from the value shown.
       private def patch_slider(previous : UI::Slider, native : NativeView, view : UI::Slider, summary : PatchSummary) : Bool
-        return false unless view.native_inputs_match?(previous, except: SLIDER_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: SLIDER_PATCHED_INPUTS + SURFACE_INPUTS)
         return false unless previous.swiftkit_state_handle
         binding = native.control_binding
         if binding.is_a?(Native::SliderReleaseBinding)
@@ -547,7 +616,7 @@
       # it was mounted with), and mounted again with the screen's text
       # otherwise, so clearing a field after a send clears it.
       private def patch_text_field(previous : UI::TextField, native : NativeView, view : UI::TextField) : Bool
-        return false unless view.native_inputs_match?(previous, except: TEXT_FIELD_PATCHED_INPUTS)
+        return false unless view.native_inputs_match?(previous, except: TEXT_FIELD_PATCHED_INPUTS + SURFACE_INPUTS)
         binding = native.control_binding
         if binding.is_a?(Native::TextBinding)
           shown_text = binding.last_reported_text || previous.text

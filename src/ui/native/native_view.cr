@@ -20,6 +20,49 @@ module UI
   end
 
   # :nodoc:
+  # The Crystal end of a native view's named accessibility actions
+  # (`UI::View#accessibility_actions`). The renderer registers one token per
+  # action when it mounts the view; `UI::MountedScreen` points the tokens at
+  # the newest view's actions on each patch, so a rebuilt block reaches the
+  # native action without mounting the view again.
+  class AccessibilityActionBinding
+    # One callback token per action, in the order of the actions.
+    getter list_of_tokens : Array(UInt64)
+
+    @list_of_actions : Array(AccessibilityAction)
+
+    def initialize(@list_of_actions : Array(AccessibilityAction))
+      @list_of_tokens = Array(UInt64).new(@list_of_actions.size) do |index|
+        CallbackRegistry.register(-> { fire(index) })
+      end
+    end
+
+    # Whether *list_of_actions* has the same action names, in the same
+    # order, as the actions the native view offers.
+    def offers_the_same_names?(list_of_actions : Array(AccessibilityAction)) : Bool
+      return false unless list_of_actions.size == @list_of_actions.size
+      list_of_actions.each_with_index do |action, index|
+        return false unless action.name == @list_of_actions[index].name
+      end
+      true
+    end
+
+    # Points the native actions at *list_of_actions*. False when the names
+    # differ, so the view must be mounted again.
+    def rebind(list_of_actions : Array(AccessibilityAction)) : Bool
+      return false unless offers_the_same_names?(list_of_actions)
+      @list_of_actions = list_of_actions
+      true
+    end
+
+    private def fire(index : Int32) : Nil
+      if action = @list_of_actions[index]?
+        action.call
+      end
+    end
+  end
+
+  # :nodoc:
   # Mounts only some children of a stack: the rows a scroll view shows
   # (phase 3 of the view-layer plan, `UI::AppKit::VisibleRows`). The other
   # children of the stack's `NativeView` are placeholders. `UI::MountedScreen`
@@ -119,6 +162,9 @@ module UI
     # replace (`UI::MountedScreen`); nil for every other view.
     getter control_binding : ControlBinding? = nil
 
+    # The view's named accessibility actions; nil when it has none.
+    getter accessibility_action_binding : AccessibilityActionBinding? = nil
+
     # :nodoc:
     # The mounter of a stack whose rows are mounted only while on screen;
     # nil for every other view.
@@ -215,6 +261,15 @@ module UI
       return unless binding
       @control_binding = binding
       @callback_ids << binding.token
+    end
+
+    # :nodoc:
+    # Keeps *binding* with this native view and its tokens with the view's
+    # callbacks, which `teardown!` unregisters.
+    def attach_accessibility_action_binding(binding : AccessibilityActionBinding) : Nil
+      check_not_torn_down!
+      @accessibility_action_binding = binding
+      @callback_ids.concat(binding.list_of_tokens)
     end
 
     # :nodoc:

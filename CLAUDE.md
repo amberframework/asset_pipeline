@@ -130,7 +130,7 @@ Source files in `src/ui/views/`. Canonical core mapping:
 | `Button` | `<button>` | NSButton | UIButton | MaterialButton |
 | `VStack` | flex column | NSStackView | UIStackView | LinearLayout |
 | `HStack` | flex row | NSStackView | UIStackView | LinearLayout |
-| `ZStack` | position:relative | NSView | UIView | FrameLayout |
+| `ZStack` | grid, one cell (`place-items`) | APSKOverlayStackView | APSKOverlayStackView | FrameLayout |
 | `Image` | `<img>` | NSImageView | UIImageView | ImageView |
 | `TextField` | `<input>` | NSTextField | UITextField | EditText |
 | `ScrollView` | overflow:auto | NSScrollView | UIScrollView | ScrollView |
@@ -291,7 +291,7 @@ Without the flag, the build will silently use the Web renderer even on macOS.
 
 **ObjC bridge compilation (required for macOS/iOS):**
 
-The AppKit and UIKit renderers use typed C wrappers for ARM64-safe `objc_msgSend` calls. The bridge is split by feature (`objc_bridge.m` for the core views, `objc_bridge_web_view.m`, `_map_view`, `_video_player`, `_notifications`, `_app_shell`). Build all of it for one platform into a static archive:
+The AppKit and UIKit renderers use typed C wrappers for ARM64-safe `objc_msgSend` calls. The bridge is split by feature (`objc_bridge.m` for the core views, `objc_bridge_web_view.m`, `_map_view`, `_video_player`, `_notifications`, `_app_shell`, `_collections`). Build all of it for one platform into a static archive:
 ```bash
 /usr/bin/ruby lib/asset_pipeline/scripts/build_native_bridge.rb \
   --platform macos --minimum-os 26.0 --output build/native/macos --swiftkit

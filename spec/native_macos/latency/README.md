@@ -560,13 +560,14 @@ TapLatencyProbe::EffectRows.add_switch_style 47, "expressive_switch_revert", UI:
 | number | 0 to 99 | the survey row; catalog items without one take 78 (stepper roll), 79 (transformations), 80 (toast close), 81 (icon set); 0 is the lane's state probe |
 | `on:` | `:button`, `:toggle`, `:label` | which control of each row carries the effect (and the tapped control, when it is of that kind) |
 | `motion:` | `:static`, `:state`, `:loop` | on the press screen, 40 taps (static: proves no regression) or 100 taps every 300 ms (a loop runs 30 s of motion with taps through it) |
-| `scenario:` | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
+| `scenario:` (`add_view`: `:press` or `:patch`; with `:patch` a view can follow `TapLatencyProbe.tap_count`, so each tap changes it) | `:press` (default), `:quick`, `:busy`, `:failure`, `:revert`, `:patch` | the states the tapped control goes through, and the row the effect row is built on: `press`, `quick`, `slow`, `slow_failure`, `toggle_failure`, `rerender` |
 | `lists:` | `true` | a second row, `<name>_120`, on the 120-row screen, built on `press_120` (or `rerender_120`) |
 | `taps:` (`add_view`) | `true` | the added view takes the place of the probe's button, so every tap presses it (a drawn control's press, selection or flip); the pressed gate reads its pixels |
 | `click_at:` (`add_view`) | two fractions of the width, default `{0.5, 0.5}` | where odd and even taps land on the tapped view: a segmented control alternates two segments so every tap selects; a toggle is clicked on its switch |
 | `add_switch_style` | a `UI::ToggleStyle` | every toggle takes the style, the tapped one included; with `:revert`, the failing switch of `toggle_failure` (its error mark and knob slide back are read from the drawn switch); no effect states are read |
 | `drive:` | a `Proc(Void*, Int32, Nil)` (`add_view` only) | each tap also acts on the first row's mounted added view, as the person would (row 48 clicks an accordion header, row 80 closes and presents the toast): the proc gets the native view and the tap number inside the tap's main-thread turn, so the frame-cost gates measure what the action adds |
 | `hover:` | `true` | the pointer arrives on the tapped control 120 ms before each mouse-down and leaves 60 ms after the mouse-up; adds `hover_first_change_p95_ms` and `hover_missing_taps`. Hover is measured on the tapped control, so a hover effect registers `on: :button` (`:toggle` with `:revert`); an effect meant for a card goes on the button for its row |
+| `over_tapped_control:` | `true` (`add_view` only) | the view lies over the tapped button in a `UI::ZStack` instead of joining each row, so every click must pass through it to reach the button (a pass-through overlay); not with `lists:` |
 
 `run_tap_latency_lane.rb` asks the probe for its rows
 (`PROBE_LIST_EFFECT_ROWS=1`) and adds them to the run. An effect row takes
@@ -600,8 +601,8 @@ gets:
   so the press gates cannot pass on AppKit's own pressed look alone.
 
 A registration that cannot run fails when the probe starts: hover on a
-control the probe does not tap, or `lists:` on a scenario with no 120-row
-screen. The motion gate takes the nearest token, since an effect does not
+control the probe does not tap, `lists:` on a scenario with no 120-row
+screen, or `over_tapped_control:` with `lists:`. The motion gate takes the nearest token, since an effect does not
 declare which token each motion plays. An effect whose cost comes from
 following the pointer every frame (the holographic ticket) keeps its own
 frame-cost probe; these rows post one arrival per tap, not a stream of
@@ -655,12 +656,26 @@ under `build/latency-macos/runs/<stamp>/`.
   that touches the native UI, posts the commit status `tap-latency (our
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
-  `cluster-pool run --whole-mac` on the mini: the lane starts once every pool
-  job there has ended, and no pool job starts there until it ends. It is a status check, not an
+  `cluster-pool run --whole-mac --priority merge-gate` on the mini: the lane
+  starts once every pool job there has ended, and no pool job starts there
+  until it ends. As a merge gate it goes ahead of normal jobs waiting there
+  (a normal job waiting past cluster-pool's starvation limit, which each
+  Mac sets in `~/.config/cluster-pool/settings.json`, keeps its place); a running job is never stopped for it. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
-- **Two hosts, one status.** Whichever host is free takes the next commit
-  that has no fresh status: right before the lane it checks the commit
+- **The lane host.** m4-mini-02 runs the lanes. It hosts no GitHub Actions
+  runners, so a lane there pauses no CI job; on m4-mini-01, which runs the
+  ci account's seven runners, lanes paused Drafting Room's specs past their
+  time limit (2026-12-06). m4-mini-01's poster leaves every commit
+  m4-mini-02 can measure. It takes only a commit that re-records
+  `baseline.json` and not `baseline.m4-mini-02.json`, one whose Makefile
+  reads only `baseline.json`, or one with no m4-mini-02 baseline at the
+  commit or on main. The first line of `~/build/tap-latency-ci/lane_host`
+  names another lane host (both hosts' files must agree); `any` lets
+  whichever host is free take each commit, as before. **While m4-mini-02
+  is down**, write `any` there on m4-mini-01: commits m4-mini-02 would
+  measure otherwise wait with no status. Remove it when m4-mini-02 is back.
+- **Two hosts, one status.** A host takes a commit only when it has no fresh status: right before the lane it checks the commit
   again, posts a pending `claimed; starting the lane`, waits 20 s, and runs
   the lane only if its claim is the earliest fresh claim since the commit's
   last other status, so two hosts never run one commit. A host that loses

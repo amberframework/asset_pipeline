@@ -55,6 +55,27 @@
       fun objc_send_sel(obj : Void*, sel : Void*, arg : Void*) : Void
       fun objc_send_id_long(obj : Void*, sel : Void*, arg1 : Void*, arg2 : Int64) : Void*
 
+      # --- Accessibility helpers ---
+      fun ap_set_enabled_if_responds(obj : Void*, enabled : Int32) : Int32
+      fun ap_view_add_accessibility_custom_action(view : Void*, name : UInt8*, token : UInt64) : Int32
+
+      # --- Layout fill ---
+      fun ap_view_fill_horizontally(view : Void*, takes_stack_width : Int32) : Void
+      # :nodoc:
+      # The width a stack gives a view (its alignment rectangle), for specs
+      # that measure layout.
+      fun ap_view_alignment_width(view : Void*) : Float64
+      fun ap_view_forget_fill_width(view : Void*) : Void
+      fun ap_view_fill_vertically(view : Void*) : Void
+      fun ap_stack_place_filling_children(stack : Void*) : Void
+
+      # --- Text field style ---
+      fun ap_text_field_use_plain_style(field : Void*) : Void
+      fun ap_text_field_set_placeholder_color(field : Void*, color : Void*) : Void
+      fun ap_text_field_is_plain(field : Void*) : Int32
+      fun ap_text_field_shows_focus_ring(field : Void*) : Int32
+      fun ap_text_field_has_placeholder_color(field : Void*) : Int32
+
       # --- Section 2: Double/float register sends ---
       fun objc_send_1d(obj : Void*, sel : Void*, d0 : Float64) : Void
       fun objc_send_1d_ret_id(obj : Void*, sel : Void*, d0 : Float64) : Void*
@@ -86,6 +107,18 @@
       fun objc_add_subview(parent : Void*, child : Void*) : Void
       fun objc_set_autoresize(view : Void*, mask : UInt64) : Void
       fun objc_set_frame(obj : Void*, frame : CGRect) : Void
+      # Resolved geometry, for specs and probes that read where a view
+      # landed: the view's frame in its superview (the frame, not the
+      # alignment rectangle a stack lays out by, so a label reads a few
+      # points wider), after `objc_layout_now` has run the layout of the
+      # view and everything inside it. `objc_layout_now` forces a
+      # synchronous layout pass: call it from specs and probes, never per
+      # frame. Main thread only, like every other function here.
+      fun objc_get_frame(view : Void*) : CGRect
+      fun objc_layout_now(view : Void*) : Void
+      # Makes the view its window's first responder. False when the view is
+      # in no window yet, or the window refuses. Main thread only.
+      fun ap_view_become_first_responder(view : Void*) : Bool
       fun objc_constrain_size(view : Void*, w : Float64, h : Float64) : Void
       fun objc_constrain_width(view : Void*, w : Float64) : Void
       fun objc_constrain_minimum_width(view : Void*, min_w : Float64) : Void
@@ -179,8 +212,13 @@
     # via `ObjC.owned`. Call `NativeView#teardown!` on the root result to
     # release the entire tree.
     class Renderer < UI::PlatformVisitor
+      Log = ::Log.for(self)
+
       # The root NativeView produced by visiting the top-level view.
       @result : NativeView? = nil
+
+      # The kinds of view already warned that they draw no surface style.
+      @list_of_kinds_warned_about_surfaces = Set(String).new
 
       # Stack of NativeViews for container nesting. When visiting children
       # inside a VStack/HStack/ZStack/ScrollView, the parent is on top of
@@ -253,6 +291,7 @@
 
         view.accept(self)
         nv = result
+        hand_unclaimed_accessibility_action_bindings_to(nv)
         # Wire tab order for editable text fields
         fields = [] of Void*
         collect_text_fields(nv, fields)
@@ -286,15 +325,19 @@
         state_box = pointerof(state_slot)
         # Pin `text` into a local before reaching for `to_unsafe` so the
         # Crystal GC keeps the String body alive across the FFI call.
-        text = view.text
+        text = view.displayed_text
         # A label in a list row draws its own text at the size its row gives
         # it (AppKitRowLine.swift); any other label is an NSTextField.
-        ptr = if in_row_line?
+        # A label with a surface style is never in a row line (`drawn_label?`
+        # turns its row into a stack); the check keeps that true here too.
+        ptr = if in_row_line? && !view.has_surface_style?
                 LibSwiftKitAppKitLeaves.apsk_make_row_line_label(text.to_unsafe, overrides_ptr, state_box)
               else
                 LibSwiftKitAppKitLeaves.apsk_make_appkit_label(text.to_unsafe, overrides_ptr, state_box)
               end
 
+        apply_accessibility_properties(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Label]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -377,6 +420,8 @@
         )
 
         # 4. Wrap and track.
+        apply_accessibility_properties(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Button]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -482,6 +527,8 @@
             child.accept(self)
           end
           pop_stack
+          # Children that fill the stack's width get that width.
+          LibObjCBridge.ap_stack_place_filling_children(ptr) if view.children.any?(&.fill_horizontal)
         end
 
         # Each child NativeView was added to native.children and its raw
@@ -578,7 +625,10 @@
         # For Alignment::Fill, use Fill (0) so the last unconstrained arranged
         # subview expands to fill all remaining horizontal space.
         # For all other alignments, use GravityAreas (-1, the AppKit default).
-        if view.alignment == Alignment::Fill
+        if view.fill_equally
+          # Equal widths: NSStackViewDistributionFillEqually (1).
+          LibObjCBridge.objc_send_long(ptr, sel("setDistribution:"), 1_i64)
+        elsif view.alignment == Alignment::Fill
           LibObjCBridge.objc_send_long(ptr, sel("setDistribution:"), 0_i64)
         end
 
@@ -600,6 +650,8 @@
           child.accept(self)
         end
         pop_stack
+        # A child that fills the row needs the row's Fill distribution.
+        LibObjCBridge.ap_stack_place_filling_children(ptr) if view.children.any?(&.fill_horizontal)
 
         push_native(native)
       end
@@ -642,41 +694,59 @@
         # A row with size limits of its own keeps them as constraints on an
         # NSStackView; a row line is sized by its children.
         return false unless view.minimum_width.nil? && view.maximum_width.nil? && view.minimum_height.nil?
+        # Equal widths are an NSStackView distribution, and a row that takes
+        # its list's width is stretched by its stack.
+        return false if view.fill_equally || view.fill_horizontal
         view.children.all? do |child|
           case child
           when UI::Label
-            drawn_label?(child)
-          when UI::Button, UI::Toggle, UI::Spacer
+            # A drawn label already takes the width the row's controls leave.
+            drawn_label?(child) && child.aspect_ratio.nil?
+          when UI::Spacer
             true
+          when UI::Button, UI::Toggle
+            # A row line places children by frame, so it cannot keep an
+            # aspect ratio that has no pinned size; an NSStackView row can.
+            # A control that grows along the row is stretched by a stack.
+            child.aspect_ratio.nil? && !child.fill_horizontal
           else
-            fixed_size?(child)
+            fixed_size?(child) && !child.fill_horizontal
           end
         end
       end
 
       # Whether the design fixes *view*'s size: an exact width (minimum and
-      # maximum the same) and an exact height (a minimum, which
-      # `apply_common_properties` pins, and no other maximum). A row line
-      # reads that size from the view's pins (AppKitRowLine.swift `ownSize`),
-      # so the view keeps it whatever its content does (native-baseline
-      # PATTERN.md R2). Only views whose AppKit view carries those two pins
-      # and no other size pin qualify (stacks and the async image); a
-      # SwiftUI-hosted view sizes itself inside its hosting view.
+      # maximum the same) and either an exact height (a minimum, which
+      # `apply_common_properties` pins, and no other maximum) or an aspect
+      # ratio with no height limit at all, which gives the height (a
+      # 32-wide image at 16:9 is 18 high). A row line reads that size from
+      # the view's pins and ratio (AppKitRowLine.swift `ownSize`), so the
+      # view keeps it whatever its content does (native-baseline PATTERN.md
+      # R2). Only views whose AppKit view carries those pins and no other
+      # size pin qualify (stacks and the async image); a SwiftUI-hosted
+      # view sizes itself inside its hosting view.
       private def fixed_size?(view : UI::View) : Bool
         return false unless view.is_a?(UI::VStack) || view.is_a?(UI::ZStack) || view.is_a?(UI::AsyncImage)
         width = view.minimum_width
+        return false unless width && view.maximum_width == width
         height = view.minimum_height
-        return false unless width && height
-        return false unless view.maximum_width == width
         maximum_height = view.maximum_height
+        unless height
+          # No height of its own: the aspect ratio gives it.
+          return maximum_height.nil? && !view.aspect_ratio.nil?
+        end
         maximum_height.nil? || maximum_height == height
       end
 
       # Whether *label* draws its own text in a row line: shown, with no
       # box of its own (background, corners, padding, border, shadow) and
       # no size limits, as `APSKAppKitLabel.supports` in AppKitLabel.swift
-      # requires.
+      # requires, and no surface style (which takes a backing view). A row
+      # line draws one line of text, so a label whose text has a line break,
+      # or whose whitespace rule keeps breaks (its text may gain one in a
+      # patch), stays an NSTextField.
       private def drawn_label?(label : UI::Label) : Bool
+        return false if keeps_line_breaks?(label)
         padding = label.padding
         !label.hidden && label.background.nil? && label.corner_radius == 0.0 &&
           padding.top == 0.0 && padding.leading == 0.0 && padding.bottom == 0.0 && padding.trailing == 0.0 &&
@@ -684,7 +754,15 @@
           label.shadow_radius == 0.0 && label.shadow_color.nil? &&
           label.shadow_offset_x == 0.0 && label.shadow_offset_y == 0.0 &&
           label.minimum_width.nil? && label.minimum_height.nil? &&
-          label.maximum_width.nil? && label.maximum_height.nil?
+          label.maximum_width.nil? && label.maximum_height.nil? &&
+          !label.has_surface_style?
+      end
+
+      private def keeps_line_breaks?(label : UI::Label) : Bool
+        rule = label.whitespace
+        return true if rule && (rule.preserve? || rule.preserve_breaks?)
+        text = label.displayed_text
+        text.includes?('\n') || text.includes?('\r')
       end
 
       # :nodoc:
@@ -747,10 +825,15 @@
       # Visit: ZStack -> NSView (overlay container)
       #
       # Children are added as subviews in order. Later children are drawn
-      # on top. Each child gets an autoresizing mask to fill the parent.
+      # on top. Views with no natural size fill the stack; controls, images
+      # and sized shapes keep their natural size and are placed by the
+      # alignment (`APSKOverlayLayout`).
       # -----------------------------------------------------------------
       def visit(view : UI::ZStack)
-        ptr = alloc_init("NSView")
+        # An `APSKOverlayStackView`: lays its children out by the stack's
+        # alignment (survey row 67) and skips a child marked
+        # `hit_testing: PassThrough` when it finds the view under the pointer.
+        ptr = UI::Layout::LibSwiftKitLayout.apsk_layout_make_overlay_stack(view.alignment.value)
 
         # Common properties
         apply_common_properties(ptr, view)
@@ -760,20 +843,23 @@
 
         push_stack(native, is_nsstack: false)
         view.children.each do |child|
+          count_before_child = native.children.size
           child.accept(self)
+          mark_overlay_fill(native, count_before_child, child)
         end
         pop_stack
 
-        # For ZStack children, set autoresizing mask to fill parent:
-        # NSViewWidthSizable (2) | NSViewHeightSizable (16) = 18
-        native.children.each do |child_nv|
-          if child_nv.handle.valid?
-            child_ptr = child_nv.handle.ptr!
-            LibObjCBridge.objc_set_autoresize(child_ptr, 18_u64)
-          end
-        end
-
         push_native(native)
+      end
+
+      # Marks the native view *child* just added to the overlay stack *stack*
+      # to fill it unless the child has a natural size (`UI::View#fills_overlay?`).
+      private def mark_overlay_fill(stack : NativeView, count_before_child : Int32, child : UI::View) : Nil
+        return unless child.fills_overlay?
+        return unless stack.children.size > count_before_child
+        child_handle = stack.children.last.handle
+        return unless child_handle.valid?
+        UI::Layout::LibSwiftKitLayout.apsk_layout_set_fills_overlay(child_handle.ptr!, 1)
       end
 
       # -----------------------------------------------------------------
@@ -786,6 +872,8 @@
         UI::Native::Populator.populate_image(target_str, view, sender)
 
         ptr = LibSwiftKitBridge.apsk_make_image(view.source.to_unsafe, overrides_ptr)
+        apply_accessibility_properties(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         emit(ptr, "NSHostingView[Image]")
       end
 
@@ -815,11 +903,21 @@
           view.placeholder.to_unsafe, view.text.to_unsafe, view.secure_entry ? 1 : 0, view.disabled? ? 1 : 0,
           action_token, accessibility_name.to_unsafe, view.resolved_text_content_type.value,
         )
+        apply_text_field_style(ptr, view)
         handle = ObjC.owned(ptr, label: view.secure_entry ? "NSSecureTextField" : "NSTextField")
         native = NativeView.new(handle)
         native.attach_control_binding(control_binding)
         apply_common_properties(ptr, view)
         push_native(native)
+      end
+
+      # The plain style and the placeholder color on an AppKit text field,
+      # set once when the field is mounted.
+      private def apply_text_field_style(ptr : Void*, view : UI::TextField) : Nil
+        LibObjCBridge.ap_text_field_use_plain_style(ptr) if view.style.plain?
+        if placeholder_color = view.placeholder_color
+          LibObjCBridge.ap_text_field_set_placeholder_color(ptr, resolve_color(placeholder_color))
+        end
       end
 
       # Whether a text field asks for padding, a border or a shadow, which
@@ -871,7 +969,10 @@
         # scroll view's intrinsicContentSize from its (arbitrarily tall) content.
         # Use objc_constrain_height (height-only) when only height is specified;
         # use objc_constrain_size when both axes are explicitly set.
-        if view.frame_width > 0.0 && view.frame_height > 0.0
+        if view.fill_vertical
+          # Takes the height its stack has left and follows a resize.
+          LibObjCBridge.ap_view_fill_vertically(ptr)
+        elsif view.frame_width > 0.0 && view.frame_height > 0.0
           LibObjCBridge.objc_constrain_size(ptr, view.frame_width, view.frame_height)
         elsif view.frame_height > 0.0
           LibObjCBridge.objc_constrain_height(ptr, view.frame_height)
@@ -989,6 +1090,8 @@
           toggle_label.to_unsafe, view.is_on ? 1 : 0, overrides_ptr,
           action_token, state_box,
         )
+        apply_accessibility_properties(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSView[Toggle]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -1331,6 +1434,7 @@
           view.label.to_unsafe, opts_buf.as(Void*), opt_count.to_i32,
           view.selected_index.to_i32, overrides_ptr, action_token,
         )
+        ptr = mount_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[Picker]")
         native = NativeView.new(handle)
         native.track_callback_id(action_token) unless action_token == 0_u64
@@ -1354,6 +1458,8 @@
         ptr = LibSwiftKitBridge.apsk_make_icon_button_reactive(
           view.icon.to_unsafe, overrides_ptr, action_token, state_box,
         )
+        apply_accessibility_properties(ptr, view)
+        ptr = mount_filling_surface_host(ptr, view)
         handle = ObjC.owned(ptr, label: "NSHostingView[IconButton]")
         unless state_slot.null?
           handle.state_handle = state_slot
@@ -2573,9 +2679,16 @@
       # P2 Wave 3 Visit methods
       # -----------------------------------------------------------------
 
+      # `APSKAsyncImageView` is an `NSImageView` whose intrinsic size changes
+      # only when the image's size does, so a patch that swaps the image of a
+      # view the design sized touches only its contents.
       def visit(view : UI::AsyncImage)
-        ptr = alloc_init("NSImageView")
+        ptr = alloc_init("APSKAsyncImageView")
         apply_common_properties(ptr, view)
+        unless view.url.empty?
+          LibObjCBridge.objc_send_long(ptr, sel("setImageScaling:"), async_image_scaling(view.content_mode))
+          UI::Layout::LibSwiftKitLayout.apsk_layout_load_async_image(ptr, view.url, view.load_priority.url_session_priority)
+        end
         emit(ptr, "NSImageView[async]")
       end
 
@@ -4317,6 +4430,15 @@
       # Private helpers
       # ================================================================
 
+      # The `NSImageScaling` for an async image's content mode. AppKit has no
+      # aspect fill, so `Fill` scales proportionally, as `Fit` does.
+      private def async_image_scaling(mode : UI::ContentMode) : Int64
+        case mode
+        in UI::ContentMode::Fit, UI::ContentMode::Fill then 3_i64 # NSImageScaleProportionallyUpOrDown
+        in UI::ContentMode::Stretch                    then 1_i64 # NSImageScaleAxesIndependently
+        end
+      end
+
       # Allocate and init an ObjC class by name.
       # Returns the raw Void* pointer to the initialized object.
       private def alloc_init(class_name : String) : Void*
@@ -4675,6 +4797,7 @@
           LibObjCBridge.objc_send_bool(ptr, sel("setClipsToBounds:"), 1)
         end
         apply_corner_shape(ptr, view)
+        apply_contained_surface_style(ptr, view)
 
         # Size constraints via Auto Layout.
         # When minimum_width == maximum_width: exact-width pin via equality constraint
@@ -4693,6 +4816,8 @@
         elsif max_w = view.maximum_width
           LibObjCBridge.objc_constrain_width(ptr, max_w)
         end
+
+        mark_horizontal_fill(ptr, view)
 
         if min_h = view.minimum_height
           LibObjCBridge.objc_constrain_height(ptr, min_h)
@@ -4737,11 +4862,331 @@
           LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
         end
 
-        # Test identifier -> accessibilityIdentifier for automated UI testing
-        if tid = view.test_id
-          tid_str = LibObjCBridge.nsstring_from_cstr(tid.to_unsafe)
-          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), tid_str)
+        # The accessibility identifier UI tests find the view by: the explicit
+        # one, or else the test identifier.
+        if identifier = view.accessibility_identifier || view.test_id
+          identifier_str = LibObjCBridge.nsstring_from_cstr(identifier.to_unsafe)
+          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityIdentifier:"), identifier_str)
         end
+
+        apply_accessibility_properties(ptr, view)
+        warn_of_an_unpressable_shortcut(view)
+      end
+
+      # Hint, role, traits, named actions, focusable and hidden on a native
+      # view. Stacks and plain views get here through `apply_common_properties`;
+      # a label, button, icon button, toggle or image, which is built by its
+      # own facade, calls it on the view the facade returns, before
+      # `mount_filling_surface_host` can put a backing view behind it (a patch finds
+      # that control again through `accessibility_target`). The
+      # identifier is set where the view is built (`apply_common_properties`,
+      # or the facade through `Populator.populate_view_common`).
+      private def apply_accessibility_properties(ptr : Void*, view : UI::View) : Nil
+        # Hint -> accessibilityHelp, which VoiceOver speaks after the label.
+        if hint = view.accessibility_hint
+          hint_str = LibObjCBridge.nsstring_from_cstr(hint.to_unsafe)
+          LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityHelp:"), hint_str)
+        end
+
+        # Role, where AppKit has a matching one.
+        if role = view.effective_accessibility_role
+          if role_name = appkit_accessibility_role_name(role)
+            role_str = LibObjCBridge.nsstring_from_cstr(role_name.to_unsafe)
+            LibObjCBridge.objc_send_id(ptr, sel("setAccessibilityRole:"), role_str)
+          end
+        end
+
+        # Traits AppKit can state. `:not_enabled` disables a native control
+        # (a plain view has no enabled state and is left alone).
+        if view.has_accessibility_trait?(:selected)
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), 1)
+        end
+        if view.has_accessibility_trait?(:not_enabled)
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
+        end
+
+        # Named actions, each an NSAccessibilityCustomAction that runs its block
+        # through one binding. `push_native` hands the binding to the view's
+        # `NativeView`, whose teardown unregisters the tokens, and a patch points
+        # them at a newer view's blocks.
+        add_accessibility_actions(ptr, view.accessibility_actions) if view.has_accessibility_actions?
+
+        # An explicit focusable choice, where it differs from the view's default.
+        is_focusable = view.focusable
+        if is_focusable == false
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+        elsif is_focusable == true && !view.default_focusable
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 1)
+        end
+
+        # Hidden wins over everything above. A view that is not an
+        # accessibility element still hands its children to its parent, so
+        # the children are cleared too.
+        hide_from_accessibility(ptr) if view.accessibility_hidden
+      end
+
+      # :nodoc:
+      # Sets the selected and not-enabled traits of *view* on *native*, which
+      # showed *previous* (`UI::MountedScreen`). A view that keeps `:not_enabled`
+      # is disabled again, since its own patch may have enabled it. Returns
+      # whether a trait changed.
+      def patch_accessibility_traits(native : NativeView, previous : UI::View, view : UI::View) : Bool
+        # Most views state no trait before or after: nothing to set, and no
+        # call into AppKit for the view (a tap patches every visible row).
+        return false unless previous.has_accessibility_traits? || view.has_accessibility_traits?
+        return false unless native.handle.valid?
+        was_selected = previous.has_accessibility_trait?(:selected)
+        is_selected = view.has_accessibility_trait?(:selected)
+        was_not_enabled = previous.has_accessibility_trait?(:not_enabled)
+        is_not_enabled = view.has_accessibility_trait?(:not_enabled)
+        return false unless is_selected != was_selected || is_not_enabled || was_not_enabled
+        ptr = accessibility_target(native)
+        if is_selected != was_selected
+          LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilitySelected:"), is_selected ? 1 : 0)
+        end
+        # A button's own patch may have enabled it again (`disabled`), so a
+        # button that keeps `:not_enabled` is disabled again; any other view
+        # only when the trait arrives.
+        if is_not_enabled && (!was_not_enabled || view.is_a?(UI::Button))
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, 0)
+        elsif was_not_enabled
+          LibObjCBridge.ap_set_enabled_if_responds(ptr, disabled_by_its_own_input?(view) ? 0 : 1)
+        end
+        is_selected != was_selected || is_not_enabled != was_not_enabled
+      end
+
+      # The view *native*'s accessibility properties are set on: the control
+      # inside a surface backing view (`mount_surface_host`), or else the
+      # native view itself. *native*'s handle must be valid.
+      private def accessibility_target(native : NativeView) : Void*
+        UI::Effects::LibSwiftKitSurface.apsk_surface_content_view(native.handle.ptr!)
+      end
+
+      # Whether *view* is disabled by its own `disabled` input.
+      private def disabled_by_its_own_input?(view : UI::View) : Bool
+        if view.responds_to?(:disabled)
+          view.disabled == true
+        else
+          false
+        end
+      end
+
+      # Bindings of named accessibility actions whose native view has not been
+      # pushed yet, by the address of that native view.
+      @pending_accessibility_action_bindings = {} of UInt64 => AccessibilityActionBinding
+
+      private def add_accessibility_actions(ptr : Void*, list_of_actions : Array(UI::AccessibilityAction)) : Nil
+        return if list_of_actions.empty?
+        binding = AccessibilityActionBinding.new(list_of_actions)
+        list_of_actions.each_with_index do |action, index|
+          LibObjCBridge.ap_view_add_accessibility_custom_action(ptr, action.name.to_unsafe, binding.list_of_tokens[index])
+        end
+        @pending_accessibility_action_bindings[ptr.address] = binding
+      end
+
+      # Hands *native* the accessibility action binding made for its native view.
+      private def claim_accessibility_action_binding(native : NativeView) : Nil
+        return if @pending_accessibility_action_bindings.empty?
+        return unless native.handle.valid?
+        if binding = @pending_accessibility_action_bindings.delete(accessibility_target(native).address)
+          native.attach_accessibility_action_binding(binding)
+        end
+      end
+
+      # Hands *root* any binding whose native view was never pushed (a view a
+      # visit wraps in another), so its teardown still unregisters the tokens.
+      private def hand_unclaimed_accessibility_action_bindings_to(root : NativeView) : Nil
+        return if @pending_accessibility_action_bindings.empty?
+        # Such a view has no binding a patch can find, so a patch mounts it again.
+        @pending_accessibility_action_bindings.each_value do |binding|
+          binding.list_of_tokens.each { |token| root.track_callback_id(token) }
+        end
+        @pending_accessibility_action_bindings.clear
+      end
+
+      # The AppKit role name for a role symbol, or nil where AppKit has none.
+      private def appkit_accessibility_role_name(role : Symbol) : String?
+        case role
+        when :button       then "AXButton"
+        when :link         then "AXLink"
+        when :text         then "AXStaticText"
+        when :text_field   then "AXTextField"
+        when :header       then "AXHeading"
+        when :image, :img  then "AXImage"
+        when :tab          then "AXRadioButton"
+        when :tab_list     then "AXTabGroup"
+        when :list         then "AXList"
+        when :list_item    then "AXRow"
+        when :checkbox     then "AXCheckBox"
+        when :radio        then "AXRadioButton"
+        when :radio_group  then "AXRadioGroup"
+        when :switch       then "AXCheckBox"
+        when :slider       then "AXSlider"
+        when :progress_bar then "AXProgressIndicator"
+        when :spinbutton   then "AXIncrementor"
+        when :search       then "AXSearchField"
+        when :dialog       then "AXSheet"
+        when :alert        then "AXSheet"
+        when :menu         then "AXMenu"
+        when :menu_item    then "AXMenuItem"
+        when :combobox     then "AXComboBox"
+        when :toolbar      then "AXToolbar"
+        when :grid         then "AXTable"
+        when :group        then "AXGroup"
+        when :separator    then "AXSplitter"
+        when :navigation   then "AXGroup"
+        when :form         then "AXGroup"
+        when :tooltip      then "AXHelpTag"
+        when :status       then "AXGroup"
+        when :tab_panel    then "AXGroup"
+        when :none         then "AXUnknown"
+        else                    nil
+        end
+      end
+
+      # Takes a native view and everything inside it out of the accessibility tree.
+      private def hide_from_accessibility(ptr : Void*) : Nil
+        LibObjCBridge.objc_send_bool(ptr, sel("setAccessibilityElement:"), 0)
+        no_children = LibObjCBridge.objc_send(LibObjCBridge.objc_getClass("NSArray"), sel("array"))
+        LibObjCBridge.objc_send_void_id(ptr, sel("setAccessibilityChildren:"), no_children)
+      end
+
+      # A keyboard shortcut presses a `UI::Button` (its overrides carry the
+      # key to the AppKit button or the SwiftUI facade). Any other view that
+      # reaches here has nothing the key could press, so the shortcut is
+      # logged and left out.
+      private def warn_of_an_unpressable_shortcut(view : UI::View) : Nil
+        return unless shortcut = view.keyboard_shortcut
+        Log.warn { "#{view.class}: keyboard_shortcut #{shortcut.canonical} is honored on UI::Button only on AppKit; ignored" }
+      end
+
+      # Marks a native view whose view fills horizontally: it gives way along
+      # a row, and in a column it takes the stack's width unless it has a
+      # width limit of its own. Stacks and plain views get here through
+      # `apply_common_properties`; a label, button, icon button, toggle or
+      # image, which is built by its own facade, gets here through
+      # `mount_filling_surface_host`.
+      private def mark_horizontal_fill(ptr : Void*, view : UI::View) : Nil
+        return unless view.fill_horizontal
+        takes_stack_width = view.minimum_width.nil? && view.maximum_width.nil?
+        LibObjCBridge.ap_view_fill_horizontally(ptr, takes_stack_width ? 1 : 0)
+      end
+
+      # `mount_surface_host` for a label, button, icon button, toggle or image
+      # that may fill horizontally (`mark_horizontal_fill`). The control is
+      # marked before a backing view goes behind it, so its own hugging gives
+      # way, and the backing view is marked too, since that is the view its
+      # stack holds. Takes and returns a +1 view, as `mount_surface_host` does.
+      private def mount_filling_surface_host(ptr : Void*, view : UI::View) : Void*
+        mark_horizontal_fill(ptr, view)
+        host = mount_surface_host(ptr, view)
+        mark_horizontal_fill(host, view) unless host == ptr
+        host
+      end
+
+      # The view a label, button, icon button, toggle, picker or image mounts
+      # as when
+      # it has a surface style: the control itself when it holds other views
+      # and draws nothing of its own (the AppKit button and toggle views),
+      # else a backing view that holds the control, so the surface layers sit
+      # under the control's own drawing (`SurfaceStyle.swift`). Takes the +1
+      # view the facade returned and returns a +1 view. A view with no
+      # surface value is returned as it is.
+      private def mount_surface_host(ptr : Void*, view : UI::View) : Void*
+        return ptr unless view.has_surface_style?
+        host = UI::Effects::LibSwiftKitSurface.apsk_surface_host_for_view(ptr)
+        apply_surface_style(host, view)
+        host
+      end
+
+      # The surface style of a view that reaches `apply_common_properties`.
+      # A view that draws nothing itself (a stack, a ZStack's overlay stack, a
+      # row line, a row list, a plain view such as a shape) takes the surface under its
+      # children; `apsk_surface_can_host` decides, the same test a patch uses
+      # (`surface_restylable?`). Any other view here draws its own content (a
+      # text field, a progress bar, a map) and would have its surface drawn
+      # over it, so it draws none; the warning, once per kind of view, names the fix: set the
+      # surface on a stack around the control. Label, button, toggle, icon
+      # button, picker and image get a backing view instead
+      # (`mount_surface_host`).
+      private def apply_contained_surface_style(ptr : Void*, view : UI::View) : Nil
+        return unless view.has_surface_style?
+        if UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(ptr) == 1
+          apply_surface_style(ptr, view)
+        else
+          kind = view.class.name
+          return if @list_of_kinds_warned_about_surfaces.includes?(kind)
+          @list_of_kinds_warned_about_surfaces << kind
+          Log.warn { "#{kind} draws its own content, so its surface style is not drawn on AppKit; set the surface on a stack around it" }
+        end
+      end
+
+      # :nodoc:
+      # Whether a patch can set new surface values on *native* in place: its
+      # view draws nothing of its own (a stack, a plain view, a backing
+      # view), the same test the first mount uses. Otherwise the view is
+      # mounted again.
+      def surface_restylable?(native : NativeView) : Bool
+        handle = native.handle
+        return false unless handle.valid?
+        UI::Effects::LibSwiftKitSurface.apsk_surface_can_host(handle.ptr!) == 1
+      end
+
+      # :nodoc:
+      # A patch's new surface values on a mounted view: the pieces of the old
+      # style come off and the new ones go on the same container layer. The
+      # view, its children and its size are untouched.
+      def restyle_surface(native : NativeView, view : UI::View) : Nil
+        ptr = native.handle.ptr!
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        UI::Effects::LibSwiftKitSurface.apsk_surface_clear(layer) unless layer.null?
+        apply_surface_style(ptr, view)
+      end
+
+      # Draws a view's surface style: fill color, gradient, inner shadows and
+      # drop shadows, as layers under the view's content that are sized from
+      # the view's frame (`SurfaceStyle.swift`). Set when the view is mounted,
+      # and again by `restyle_surface` when a patch changes a surface value; a
+      # view with no surface value adds no layer. Stacks, row lines and plain
+      # views get here through `apply_contained_surface_style`; a label,
+      # button, icon button, toggle, picker or image, which is built by its
+      # own facade, gets here through `mount_surface_host`.
+      private def apply_surface_style(ptr : Void*, view : UI::View) : Nil
+        return unless view.has_surface_style?
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+
+        if fill = view.background_fill_color
+          UI::Effects::LibSwiftKitSurface.apsk_surface_set_fill(layer, surface_cgcolor(fill))
+        end
+
+        if gradient = view.linear_gradient
+          list_of_colors = gradient.list_of_stops.map { |stop| surface_cgcolor(stop.stop_color) }
+          list_of_positions = gradient.list_of_stops.map(&.stop_position)
+          UI::Effects::LibSwiftKitSurface.apsk_surface_set_gradient(layer, list_of_colors.to_unsafe,
+            list_of_positions.to_unsafe, list_of_colors.size, gradient.gradient_angle)
+        end
+
+        view.list_of_drop_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_add_drop_shadow(layer, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+
+        view.list_of_inner_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_add_inner_shadow(layer, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+      end
+
+      # The CGColor for a surface color: the exact color, or the theme's
+      # color for a role in the current appearance.
+      private def surface_cgcolor(color : UI::SurfaceColor) : Void*
+        nscolor = case color
+                  in UI::Color     then resolve_color(color)
+                  in UI::ColorRole then token_nscolor(color.token_name)
+                  end
+        LibObjCBridge.objc_send(nscolor, sel("CGColor"))
       end
 
       # -----------------------------------------------------------------
@@ -4755,7 +5200,20 @@
       def render_subtree(view : UI::View) : NativeView
         UI::MainThread.assert!("UI::AppKit::Renderer#render_subtree")
         ensure_swiftkit_runtime!
-        render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+        # A subtree can be rendered while a parent's visit is under way (a
+        # list mounts its first visible rows before its stack is pushed), so
+        # it keeps its own waiting bindings and leaves the parent's alone.
+        saved_bindings = @pending_accessibility_action_bindings
+        @pending_accessibility_action_bindings = {} of UInt64 => AccessibilityActionBinding
+        begin
+          native = render_detached(view) || raise UI::RenderError.new("#{view.class} rendered no native view")
+          hand_unclaimed_accessibility_action_bindings_to(native)
+          native
+        ensure
+          # Bindings of a subtree that raised belong to no view.
+          @pending_accessibility_action_bindings.each_value { |binding| UI::CallbackRegistry.unregister(binding.list_of_tokens) }
+          @pending_accessibility_action_bindings = saved_bindings
+        end
       end
 
       # :nodoc:
@@ -4767,6 +5225,9 @@
           return
         end
         LibObjCBridge.objc_send_id_long(container.handle.ptr!, sel("insertArrangedSubview:atIndex:"), child.handle.ptr!, index.to_i64)
+        # A filling child gets the stack's width (a column) or the row's
+        # Fill distribution; a no-op for a stack with no filling child.
+        LibObjCBridge.ap_stack_place_filling_children(container.handle.ptr!)
       end
 
       # :nodoc:
@@ -4777,6 +5238,12 @@
           LibObjCBridge.objc_send_void_id(container.handle.ptr!, sel("removeArrangedSubview:"), child_ptr)
         end
         LibObjCBridge.objc_send(child_ptr, sel("removeFromSuperview"))
+        # The child lets go of its width constraint on the stack it left.
+        LibObjCBridge.ap_view_forget_fill_width(child_ptr)
+        # A row whose last filling child left goes back to its own distribution.
+        unless container.handle.label == ROW_LINE_LABEL
+          LibObjCBridge.ap_stack_place_filling_children(container.handle.ptr!)
+        end
       end
 
       # Push a container NativeView onto the nesting stack.
@@ -4812,6 +5279,9 @@
       # Starts a render with an empty parent stack: a render that raised
       # partway leaves its containers on it.
       private def reset_traversal : Nil
+        # Bindings a render that raised left behind belong to no view.
+        @pending_accessibility_action_bindings.each_value { |binding| UI::CallbackRegistry.unregister(binding.list_of_tokens) }
+        @pending_accessibility_action_bindings.clear
         @stack = [] of NativeView
         @stack_is_nsstack = [] of Bool
         @result = nil
@@ -4853,6 +5323,7 @@
       #      - NSStackView parents use addArrangedSubview: (preserves stack ordering)
       #      - Plain NSView parents use addSubview: (ZStack, ScrollView content)
       private def push_native(native : NativeView) : Nil
+        claim_accessibility_action_binding(native)
         if parent = @stack.last?
           parent.add_child(native)
 

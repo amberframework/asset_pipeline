@@ -208,6 +208,26 @@ require "../../src/ui"
       MountedScreenSpec.arranged_subviews(mounted.native_view).should eq(MountedScreenSpec.child_pointers(mounted.native_view))
     end
 
+    it "loads a new image URL into the mounted image view instead of mounting it again" do
+      image_view = ->(url : String, priority : UI::LoadPriority) {
+        image = UI::AsyncImage.new(url)
+        image.load_priority = priority
+        root = UI::VStack.new
+        root << image
+        root
+      }
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, image_view.call("file:///tmp/first.png", UI::LoadPriority::High))
+      image_before = mounted.native_view.children[0]
+
+      summary = mounted.update(image_view.call("file:///tmp/second.png", UI::LoadPriority::High))
+      summary.mounted_view_count.should eq(0)
+      summary.patched_view_count.should eq(1)
+      mounted.native_view.children[0].should be(image_before)
+
+      mounted.update(image_view.call("file:///tmp/second.png", UI::LoadPriority::High)).patched_view_count.should eq(0)
+      mounted.update(image_view.call("file:///tmp/second.png", UI::LoadPriority::Low)).mounted_view_count.should eq(1)
+    end
+
     it "keeps an unchanged opaque view and mounts it again when an input changes" do
       card_view = ->(title : String) {
         card = UI::Card.new

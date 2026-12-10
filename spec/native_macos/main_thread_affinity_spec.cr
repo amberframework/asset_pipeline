@@ -20,6 +20,13 @@ require "../../src/ui/native/main_thread"
   describe UI::MainThread do
     it "pins the main fiber when execution contexts are on" do
       {% if !flag?(:without_mt) && !flag?(:preview_mt) || flag?(:execution_context) %}
+        # The spec runner resizes the default context when CRYSTAL_WORKERS is
+        # set; the pin then no longer holds, and AppKit specs are unsafe.
+        capacity = Fiber::ExecutionContext.default.capacity
+        unless capacity == 1
+          fail "the default execution context has #{capacity} schedulers (CRYSTAL_WORKERS=#{ENV["CRYSTAL_WORKERS"]?.inspect}); " \
+               "run native specs without CRYSTAL_WORKERS, as make test-macos does"
+        end
         UI::MainThread.pins_main_fiber?.should be_true
       {% else %}
         UI::MainThread.pins_main_fiber?.should be_false

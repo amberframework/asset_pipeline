@@ -7,6 +7,11 @@ require "../view"
 module UI
   # ColorPicker — Color selection control bridging to the native color picker on each platform.
   class ColorPicker < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     property selected_color : Color = Color.new(r: 0.0, g: 0.0, b: 0.0)
     property on_change : Proc(Color, Nil)? = nil
     property label : String = ""

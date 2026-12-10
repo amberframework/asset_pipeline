@@ -57,6 +57,25 @@ module UI
       # swapped (with a brand override applied) by the host app before render.
       property design_tokens : UI::DesignTokens::Tokens = UI::DesignTokens::Tokens.default
 
+      # Base rules every rendered page gets with its tokens (BUILD_PLAN C2):
+      # - control labels and drag handles do not select when a person drags
+      #   across them, as native control labels never do (an app marks its own
+      #   drag handle with `data-ap-drag-handle`), while text inputs inside
+      #   a label stay selectable;
+      # - the page reserves its scrollbar's width, so content does not move
+      #   sideways when the page grows long enough to scroll.
+      # They sit in `@layer base`, so any utility class (`select-text`,
+      # `scrollbar-gutter-auto`) or component rule overrides them.
+      CONTROL_BASE_CSS = <<-CSS
+  @layer reset, tokens, base, components, utilities;
+  @layer base {
+    html { scrollbar-gutter: stable; }
+    button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
+    input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  }
+
+  CSS
+
       # Inject CSS custom properties from the active design tokens model as a
       # <style> element at the beginning of the output.
       #
@@ -72,6 +91,7 @@ module UI
           io << "<style>\n"
           io << t.to_css_custom_properties
           io << UI::DesignTokens::WebGenerator.generate(@design_tokens)
+          io << CONTROL_BASE_CSS
           io << "</style>\n"
         end
       end
@@ -129,7 +149,7 @@ module UI
 
       def visit(view : UI::Label)
         el = Components::Elements::Span.new
-        el << view.text
+        el << view.displayed_text
 
         # Font styles
         apply_font_styles(el, view.font)
@@ -147,6 +167,14 @@ module UI
         # Line clamping
         if view.number_of_lines > 0
           el.add_style("display: -webkit-box; -webkit-line-clamp: #{view.number_of_lines}; -webkit-box-orient: vertical; overflow: hidden")
+        end
+
+        # Whitespace: the text above already has the rule applied, so every
+        # platform draws the same characters; `white-space-collapse` keeps
+        # the browser from collapsing them again, and the `white-space`
+        # value before it does the same in a browser without the property.
+        if rule = view.whitespace
+          el.add_style("white-space: #{rule.legacy_css_value}; white-space-collapse: #{rule.css_value}")
         end
 
         # Phase 6.11 — strikethrough toggle. Equivalent to SwiftUI's
@@ -243,23 +271,23 @@ module UI
       end
 
       def visit(view : UI::ZStack)
+        # Every child sits in the same grid cell, layered in order, and the
+        # stack's alignment places them in it (`place-items`, survey row 67), as
+        # SwiftUI's ZStack does. A child with no natural size
+        # (`View#fills_overlay?`) stretches to fill the cell. The first child no
+        # longer sizes the stack on its own: the cell is as large as the largest child.
         el = Components::Elements::Div.new
-        el.add_style("position: relative")
+        el.add_style("position: relative; display: grid; place-items: #{zstack_place_items(view.alignment)}")
 
         apply_common_styles(el, view)
 
-        # ZStack children need position: absolute (except the first which
-        # establishes the size). We track the index during iteration.
         @element_stack.push(el)
-        view.children.each_with_index do |child, index|
+        view.children.each do |child|
           child.accept(self)
-          # After visiting the child, the last child added to el needs
-          # position: absolute if it's not the first child.
-          if index > 0
-            last_child = el.children.last?
-            if last_child.is_a?(Components::Elements::HTMLElement)
-              last_child.add_style("position: absolute; top: 0; left: 0")
-            end
+          last_child = el.children.last?
+          if last_child.is_a?(Components::Elements::HTMLElement)
+            last_child.add_style("grid-area: 1 / 1")
+            last_child.add_style("place-self: stretch") if child.fills_overlay? && !view.alignment.fill?
           end
         end
         @element_stack.pop
@@ -271,10 +299,24 @@ module UI
         end
       end
 
+      # The `place-items` value (block axis, then inline axis) for a ZStack's
+      # alignment.
+      private def zstack_place_items(alignment : UI::Alignment) : String
+        case alignment
+        in Alignment::Center   then "center"
+        in Alignment::Leading  then "center start"
+        in Alignment::Trailing then "center end"
+        in Alignment::Top      then "start center"
+        in Alignment::Bottom   then "end center"
+        in Alignment::Fill     then "stretch"
+        end
+      end
+
       def visit(view : UI::Image)
         el = Components::Elements::Img.new
         el.set_attribute("src", view.source)
         el.set_attribute("alt", view.accessibility_label || view.source)
+        apply_load_priority(el, view.load_priority)
 
         # Content mode -> object-fit
         case view.content_mode
@@ -312,6 +354,18 @@ module UI
         # Font and text color
         apply_font_styles(el, view.font)
         el.add_style("color: #{color_css(view.text_color, default_token: "var(--ap-color-text-primary)")}") # secret-scan-gate:allow
+
+        # Plain: the browser's field with no border or background of its
+        # own. The focus outline stays, so a keyboard user sees the focus.
+        if view.style.plain?
+          el.add_style("border: none; background: transparent")
+        end
+        # Placeholder color: a custom property the `::placeholder` rule in
+        # ap-effects.css reads (a pseudo-element takes no inline style).
+        if placeholder_color = view.placeholder_color
+          el.set_attribute("data-ap-placeholder-color", "")
+          el.add_style("--ap-placeholder-color: #{color_css(placeholder_color)}")
+        end
 
         apply_common_styles(el, view)
         enforce_touch_target(el)
@@ -362,6 +416,10 @@ module UI
           el.add_style("overflow-x: auto; overflow-y: hidden")
         when {false, true}
           el.add_style("overflow-x: hidden; overflow-y: auto")
+          # Reserve the scrollbar's width up front, so content does not move
+          # sideways when the scrollbar appears (macOS and iOS overlay
+          # scrollbars never take space, so native needs nothing).
+          el.add_style("scrollbar-gutter: stable")
         else
           el.add_style("overflow: hidden")
         end
@@ -1560,7 +1618,10 @@ module UI
         elsif !view.url.empty?
           img = Components::Elements::Img.new
           img.set_attribute("src", view.url)
-          img.set_attribute("loading", "lazy")
+          img.set_attribute("loading", "lazy") if view.load_priority.automatic?
+          apply_load_priority(img, view.load_priority)
+          # A reserved ratio sizes the wrapper; the image fills it.
+          img.add_style("width: 100%; height: 100%") if view.aspect_ratio
           case view.content_mode
           when UI::ContentMode::Fit     then img.add_style("object-fit: contain")
           when UI::ContentMode::Fill    then img.add_style("object-fit: cover")
@@ -2356,6 +2417,8 @@ module UI
           el.add_style("box-shadow: #{view.shadow_offset_x}px #{view.shadow_offset_y}px #{view.shadow_radius}px rgba(#{to_rgb_int(sc.r)}, #{to_rgb_int(sc.g)}, #{to_rgb_int(sc.b)}, #{sc.a})")
         end
 
+        apply_surface_style(el, view)
+
         # Border
         if view.border_width > 0
           bc = view.border_color || UI::Color.new(r: 0.0, g: 0.0, b: 0.0)
@@ -2422,6 +2485,24 @@ module UI
           el.add_style("container-name: #{cq_name}")
         end
 
+        # fill_horizontal: grow along a row, or stretch across a column.
+        if view.fill_horizontal
+          if parent_flex_axis == :column
+            el.add_style("align-self: stretch")
+          else
+            el.add_style("flex: 1 1 0%")
+          end
+        end
+
+        # Keyboard shortcut: the written-out shortcut for a script to bind,
+        # and the browser's own access key for a one-character key.
+        if shortcut = view.keyboard_shortcut
+          el.set_attribute("data-keyboard-shortcut", shortcut.canonical)
+          if access_key = shortcut.accesskey_char
+            el.set_attribute("accesskey", access_key)
+          end
+        end
+
         # View ID -> HTML id
         if id = view.id
           el.set_attribute("id", id)
@@ -2439,7 +2520,141 @@ module UI
           el.set_attribute("data-testid", tid)
         end
 
+        # Layout utilities (`UI::Layout`): a reserved aspect ratio, and
+        # hit testing that passes taps through a decorative overlay.
+        if ratio = view.aspect_ratio
+          el.add_style("aspect-ratio: #{ratio.to_css}")
+        end
+        if view.hit_testing.pass_through?
+          el.add_style("pointer-events: none")
+        end
+
+        apply_accessibility_attributes(el, view)
+
         UI::Effect::WebHost.apply_effects(el, view)
+      end
+
+      # Writes an image's `fetchpriority` and `loading` attributes.
+      private def apply_load_priority(el : Components::Elements::HTMLElement, priority : UI::LoadPriority) : Nil
+        if fetch_priority = priority.fetch_priority_attribute
+          el.set_attribute("fetchpriority", fetch_priority)
+        end
+        if loading = priority.loading_attribute
+          el.set_attribute("loading", loading)
+        end
+      end
+
+      # The elements HTML gives a `disabled` attribute.
+      WEB_DISABLABLE_TAGS = {"button", "input", "select", "textarea", "fieldset", "optgroup", "option"}
+
+      # Hint, role, hidden, traits, identifier, named actions and focus as
+      # ARIA and data attributes.
+      private def apply_accessibility_attributes(el : Components::Elements::HTMLElement, view : UI::View) : Nil
+        if hint = view.accessibility_hint
+          el.set_attribute("aria-description", hint)
+        end
+
+        if role = view.effective_accessibility_role
+          el.set_attribute("role", aria_role_name(role))
+        end
+
+        el.set_attribute("aria-hidden", "true") if view.accessibility_hidden
+
+        if view.has_accessibility_traits?
+          view.accessibility_traits.each do |trait|
+            case trait
+            when :selected
+              el.set_attribute("aria-selected", "true")
+            when :not_enabled
+              el.set_attribute("aria-disabled", "true")
+              # Only a form control has a `disabled` state of its own.
+              el.set_attribute("disabled", "disabled") if WEB_DISABLABLE_TAGS.includes?(el.tag_name)
+            when :updates_frequently
+              el.set_attribute("aria-live", "polite")
+            when :is_busy
+              el.set_attribute("aria-busy", "true")
+            when :is_required
+              el.set_attribute("aria-required", "true")
+            when :is_invalid
+              el.set_attribute("aria-invalid", "true")
+            end
+          end
+        end
+
+        if identifier = view.accessibility_identifier
+          el.set_attribute("data-accessibility-id", identifier)
+        end
+
+        list_of_actions = view.accessibility_actions
+        unless list_of_actions.empty?
+          list_of_names = list_of_actions.map { |action| action.name.gsub(",", "%2C") }
+          el.set_attribute("data-ax-actions", list_of_names.join(","))
+          el.set_attribute("data-ax-action-count", list_of_actions.size.to_s)
+        end
+
+        # Keyboard focus: an explicit choice against the view's default, and
+        # any view with named actions, which must be reachable to run them.
+        is_focusable = view.focusable
+        if is_focusable == false && view.default_focusable
+          el.set_attribute("tabindex", "-1")
+        elsif is_focusable == true && !view.default_focusable
+          el.set_attribute("tabindex", "0")
+        elsif !list_of_actions.empty? && !view.effective_focusable && !el["tabindex"]
+          el.set_attribute("tabindex", "0")
+        end
+      end
+
+      # The ARIA role for a role symbol. A role with no entry drops its
+      # underscores (`:list_item` reads "listitem").
+      private def aria_role_name(role : Symbol) : String
+        case role
+        when :button       then "button"
+        when :link         then "link"
+        when :text         then "text"
+        when :header       then "heading"
+        when :image, :img  then "img"
+        when :tab          then "tab"
+        when :tab_list     then "tablist"
+        when :tab_panel    then "tabpanel"
+        when :list         then "list"
+        when :list_item    then "listitem"
+        when :checkbox     then "checkbox"
+        when :radio        then "radio"
+        when :radio_group  then "radiogroup"
+        when :switch       then "switch"
+        when :slider       then "slider"
+        when :progress_bar then "progressbar"
+        when :spinbutton   then "spinbutton"
+        when :search       then "search"
+        when :dialog       then "dialog"
+        when :alert        then "alert"
+        when :menu         then "menu"
+        when :menu_item    then "menuitem"
+        when :status       then "status"
+        when :tooltip      then "tooltip"
+        when :combobox     then "combobox"
+        when :navigation   then "navigation"
+        when :toolbar      then "toolbar"
+        when :form         then "form"
+        when :grid         then "grid"
+        when :group        then "group"
+        when :separator    then "separator"
+        when :text_field   then "textbox"
+        when :none         then "none"
+        else                    role.to_s.tr("_", "")
+        end
+      end
+
+      # The main axis of the flex container the element being styled goes
+      # into: `:row`, `:column`, or `:none` when its parent is not a flex
+      # container. Read from the parent's own style, which is set before its
+      # children are visited.
+      private def parent_flex_axis : Symbol
+        parent = @element_stack.last?
+        return :none unless parent
+        style = parent["style"]
+        return :none unless style && style.includes?("display: flex")
+        style.includes?("flex-direction: column") ? :column : :row
       end
 
       # Apply font properties as inline CSS.
@@ -2519,6 +2734,48 @@ module UI
         when Alignment::Fill     then "stretch"
         else                          "center"
         end
+      end
+
+      # Surface fill and shadows as CSS: `background-color`, a
+      # `linear-gradient()` image, and one `box-shadow` list (inner shadows
+      # as `inset`, then drop shadows), which replaces the single-shadow rule.
+      private def apply_surface_style(el : Components::Elements::HTMLElement, view : UI::View) : Nil
+        return unless view.has_surface_style?
+
+        if fill = view.background_fill_color
+          el.add_style("background-color: #{surface_color_css(fill)}")
+        end
+
+        if gradient = view.linear_gradient
+          list_of_stops = gradient.list_of_stops.map do |stop|
+            "#{surface_color_css(stop.stop_color)} #{css_number(stop.stop_position * 100)}%"
+          end
+          el.add_style("background-image: linear-gradient(#{css_number(gradient.gradient_angle)}deg, #{list_of_stops.join(", ")})")
+        end
+
+        list_of_shadows = view.list_of_inner_shadows.map do |shadow|
+          "inset #{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius)}px #{surface_color_css(shadow.shadow_color)}"
+        end
+        view.list_of_drop_shadows.each do |shadow|
+          list_of_shadows << "#{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius)}px #{surface_color_css(shadow.shadow_color)}"
+        end
+        el.add_style("box-shadow: #{list_of_shadows.join(", ")}") unless list_of_shadows.empty?
+      end
+
+      # A surface color as CSS: `rgba()` for an exact color, the theme's
+      # custom property for a role.
+      private def surface_color_css(color : UI::SurfaceColor) : String
+        case color
+        in UI::Color
+          "rgba(#{to_rgb_int(color.r)}, #{to_rgb_int(color.g)}, #{to_rgb_int(color.b)}, #{color.a})"
+        in UI::ColorRole
+          "var(--ap-color-#{color.token_name.to_s.gsub('_', '-')})"
+        end
+      end
+
+      # A number without a trailing `.0`.
+      private def css_number(value : Float64) : String
+        value == value.to_i ? value.to_i.to_s : value.round(3).to_s
       end
 
       # Convert a 0.0-1.0 color component to a 0-255 integer.

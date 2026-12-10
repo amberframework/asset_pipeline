@@ -25,6 +25,11 @@ module UI
   class ComboBox < View
     include DeclaresTextContent
 
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     # The current text value typed or selected by the user.
     property value : String
 

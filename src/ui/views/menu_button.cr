@@ -24,6 +24,11 @@ module UI
   #   directly related to the button's action." -- Pull-down buttons / Best
   #   practices.
   class MenuButton < View
+    # Keeps its natural size in a `UI::ZStack` (`View#fills_overlay?`).
+    def fills_overlay? : Bool
+      false
+    end
+
     record MenuItem,
       label : String = "",
       icon : String? = nil,

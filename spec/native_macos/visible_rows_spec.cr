@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/ui"
+require "./support/objc_rect_message"
 
 # Phase 3 of the view-layer plan: plain AppKit labels (`NSTextField`) and a
 # scrolling `UI::VStack` that mounts only the rows on screen
@@ -7,9 +8,7 @@ require "../../src/ui"
 # renderer and SwiftKit, in-process, and lay the scroll view out detached
 # from any window.
 {% if flag?(:macos) %}
-  # A view's frame (objc_msgSend returns a CGRect in registers on arm64).
   lib LibVisibleRowsSpecFrame
-    fun objc_msgSend_frame = objc_msgSend(receiver : Void*, selector : Void*) : UI::AppKit::LibObjCBridge::CGRect
     fun object_getClassName(object : Void*) : UInt8*
   end
 
@@ -57,7 +56,18 @@ require "../../src/ui"
     def self.visible_rows(mounted : UI::MountedScreen) : UI::AppKit::VisibleRows
       row_mounter = row_stack(mounted).row_mounter
       raise "the row stack has no row mounter" unless row_mounter.is_a?(UI::AppKit::VisibleRows)
+      # A spec process never rests its run loop, so the real clock reads
+      # every pass as busy: the specs' passes have room unless a spec says
+      # otherwise.
+      row_mounter.ms_into_pass = -> { 0.0 }
       row_mounter
+    end
+
+    # Runs the main run loop for *seconds* (timers and delayed blocks fire).
+    def self.run_main_loop_for(seconds : Float64) : Nil
+      run_loop = Bridge.objc_send(Bridge.objc_getClass("NSRunLoop".to_unsafe), sel("currentRunLoop"))
+      until_date = Bridge.objc_send_1d_ret_id(Bridge.objc_getClass("NSDate".to_unsafe), sel("dateWithTimeIntervalSinceNow:"), seconds)
+      Bridge.objc_send_void_id(run_loop, sel("runUntilDate:"), until_date)
     end
 
     # Sizes the scroll view and lays it out, as a window would.
@@ -73,7 +83,7 @@ require "../../src/ui"
     # to the slot's frame.
     def self.scroll_to_row(mounted : UI::MountedScreen, index : Int32) : Nil
       list_pointer = row_stack(mounted).handle.ptr!
-      slot_frame = LibVisibleRowsSpecFrame.objc_msgSend_frame(arranged_views(mounted)[index], sel("frame"))
+      slot_frame = LibObjCRectMessage.send_rect(arranged_views(mounted)[index], sel("frame"))
       target = Bridge::CGRect.new(x: slot_frame.x, y: slot_frame.y, width: 1.0, height: 1.0)
       VisibleRowsSpec::Bridge.objc_send_rect_void(list_pointer, sel("scrollRectToVisible:"), target)
       VisibleRowsSpec::Bridge.objc_send(scroll_view(mounted).handle.ptr!, sel("layoutSubtreeIfNeeded"))
@@ -128,7 +138,7 @@ require "../../src/ui"
 
     # The frame of *view* (x, y, width, height).
     def self.frame(view : Void*) : {Float64, Float64, Float64, Float64}
-      rect = LibVisibleRowsSpecFrame.objc_msgSend_frame(view, sel("frame"))
+      rect = LibObjCRectMessage.send_rect(view, sel("frame"))
       {rect.x, rect.y, rect.width, rect.height}
     end
 
@@ -169,6 +179,7 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
       rows.mounted?(0).should be_true
       rows.mounted?(119).should be_false
+      mounted.teardown!
     end
 
     it "places the rows by frame in a list as wide as the clip view and as tall as its rows, centered as the stack aligns them" do
@@ -190,6 +201,7 @@ require "../../src/ui"
       # The next row starts one spacing (6 pt) below the first.
       second_row[1].should eq(first_row[3] + 6.0)
       list_frame[3].should eq(VisibleRowsSpec.row_heights(mounted).sum + 6.0 * 119)
+      mounted.teardown!
     end
 
     it "measures a row wider than the list at the list's width, so its label wraps" do
@@ -206,6 +218,7 @@ require "../../src/ui"
       one_line_height = VisibleRowsSpec.row_heights(mounted)[1]
       long_frame[2].should eq(clip_width)
       long_frame[3].should be > one_line_height * 2
+      mounted.teardown!
     end
 
     it "changes no frame when the list scrolls" do
@@ -225,6 +238,7 @@ require "../../src/ui"
       list_of_row_pointers.map { |row| VisibleRowsSpec.frame(row) }.should eq(frames_before)
       VisibleRowsSpec.frame(list_pointer).should eq(list_frame_before)
       VisibleRowsSpec::Bridge.objc_send(list_pointer, VisibleRowsSpec.sel("needsLayout")).address.should eq(0)
+      mounted.teardown!
     end
 
     it "places the rows again when the list gets narrower" do
@@ -236,6 +250,7 @@ require "../../src/ui"
       VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).handle.ptr!)[2].should eq(clip_width)
       row = VisibleRowsSpec.frame(VisibleRowsSpec.row_stack(mounted).children[0].handle.ptr!)
       (row[0] + row[2]).should be <= clip_width
+      mounted.teardown!
     end
 
     it "mounts every row when the renderer is told to" do
@@ -245,6 +260,7 @@ require "../../src/ui"
 
       VisibleRowsSpec.row_stack(mounted).row_mounter.should be_nil
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(30)
+      mounted.teardown!
     end
 
     it "patches the mounted rows in place and mounts no row that is off screen" do
@@ -260,6 +276,7 @@ require "../../src/ui"
       rows.mounted_row_count.should eq(mounted_before)
       VisibleRowsSpec.row_stack(mounted).children[0].should be(first_row)
       VisibleRowsSpec.label_text(first_row.children[0]).should eq("Row 0 tap 1")
+      mounted.teardown!
     end
 
     it "mounts a row scrolled into view from the newest screen" do
@@ -275,6 +292,7 @@ require "../../src/ui"
       rows.mounted?(60).should be_true
       row = VisibleRowsSpec.row_stack(mounted).children[60]
       VisibleRowsSpec.label_text(row.children[0]).should eq("Row 60 tap 7")
+      mounted.teardown!
     end
 
     it "takes rows far out of view out again" do
@@ -290,6 +308,7 @@ require "../../src/ui"
       rows.mounted?(0).should be_false
       rows.mounted_row_count.should be < 30
       VisibleRowsSpec.row_stack(mounted).children.size.should eq(120)
+      mounted.teardown!
     end
 
     it "mounts the rows ahead of the visible rect in idle time, not on the scrolled frame" do
@@ -306,6 +325,122 @@ require "../../src/ui"
       rows.mounted_row_count.should be > mounted_on_screen
       rows.mounted?(mounted_on_screen).should be_true
       rows.mounted?(119).should be_false
+      mounted.teardown!
+    end
+
+    it "leaves a busy run-loop pass alone and mounts the rows ahead in a pass with room" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      mounted_on_screen = rows.mounted_row_count
+      rows.idle_work_left?.should be_true
+
+      # The pass has used more than BUSY_PASS_MS (a scrolled frame that drew much).
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should eq(mounted_on_screen)
+      rows.idle_work_left?.should be_true
+
+      # A pass with room: the turn mounts a row.
+      rows.ms_into_pass = -> { 0.0 }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should be > mounted_on_screen
+      mounted.teardown!
+    end
+
+    it "asks once, after a rest, for the work a busy pass left" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      rows.idle_work_left?.should be_true
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      before = rows.delayed_request_count
+
+      rows.do_idle_work_in_a_pass_with_room
+      rows.delayed_request_count.should eq(before + 1)
+      # A second busy turn while that request waits adds none.
+      rows.do_idle_work_in_a_pass_with_room
+      rows.delayed_request_count.should eq(before + 1)
+      mounted.teardown!
+    end
+
+    it "asks again after a rest for the work a turn left when the pass ran out of room" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      rows.idle_work_left?.should be_true
+      before = rows.delayed_request_count
+      mounted_before = rows.mounted_row_count
+
+      # Room when the turn starts, none once it has measured: no row is
+      # mounted, and the work is asked for after a rest.
+      list_of_readings = [0.0]
+      rows.ms_into_pass = -> { list_of_readings.shift? || UI::AppKit::VisibleRows::BUSY_PASS_MS }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should eq(mounted_before)
+      rows.idle_work_left?.should be_true
+      rows.delayed_request_count.should eq(before + 1)
+      mounted.teardown!
+    end
+
+    it "runs the idle work a busy pass left once the rest is over, and can ask again" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      mounted_on_screen = rows.mounted_row_count
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      asked_before = rows.delayed_request_count
+      # The idle request show_rows_in_view queued runs a turn in a busy pass,
+      # which leaves the work and asks for it after a rest.
+      VisibleRowsSpec.run_main_loop_for(0.05)
+      rows.mounted_row_count.should eq(mounted_on_screen)
+      rows.delayed_request_count.should eq(asked_before + 1)
+
+      # Only the delayed request can bring the next turn.
+      rows.ms_into_pass = -> { 0.0 }
+      VisibleRowsSpec.run_main_loop_for(UI::AppKit::VisibleRows::RETRY_AFTER_MS / 1000.0 + 0.1)
+      rows.mounted_row_count.should be > mounted_on_screen
+
+      # The waiting request is over: a later busy turn schedules a new one.
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      before = rows.delayed_request_count
+      rows.do_idle_work_in_a_pass_with_room
+      rows.delayed_request_count.should eq(before + 1)
+      mounted.teardown!
+    end
+
+    it "asks for nothing once stopped" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      rows.idle_work_left?.should be_true
+      rows.ms_into_pass = -> { UI::AppKit::VisibleRows::BUSY_PASS_MS + 4.0 }
+      before = rows.delayed_request_count
+
+      rows.stop!
+      rows.do_idle_work_in_a_pass_with_room
+      rows.delayed_request_count.should eq(before)
+      mounted.teardown!
+    end
+
+    it "stops an idle turn after the row that takes the pass past its room" do
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, VisibleRowsSpec.build(120, 200.0))
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      rows = VisibleRowsSpec.visible_rows(mounted)
+      rows.show_rows_in_view
+      mounted_on_screen = rows.mounted_row_count
+
+      # Room when the turn starts and before its first row, none after it.
+      list_of_readings = [0.0, 0.0]
+      rows.ms_into_pass = -> { list_of_readings.shift? || UI::AppKit::VisibleRows::BUSY_PASS_MS }
+      rows.do_idle_work_in_a_pass_with_room
+      rows.mounted_row_count.should eq(mounted_on_screen + 1)
+      mounted.teardown!
     end
 
     it "leaves the other rows where they were when it mounts or takes out a row" do
@@ -580,6 +715,47 @@ require "../../src/ui"
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
     end
 
+    it "keeps a list row whose label keeps line breaks as a stack, so the label shows every line" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      kept_breaks = UI::HStack.new(spacing: 8.0)
+      kept_breaks_label = UI::Label.new("Name:\n  Ada")
+      kept_breaks_label.whitespace = UI::Whitespace::PreserveBreaks
+      kept_breaks << kept_breaks_label
+      kept_breaks << UI::Toggle.new("On", true)
+      plain_break = UI::HStack.new(spacing: 8.0)
+      plain_break << UI::Label.new("Name:\nAda")
+      plain_break << UI::Toggle.new("On", true)
+      collapsed = UI::HStack.new(spacing: 8.0)
+      collapsed_label = UI::Label.new("Name:\nAda")
+      collapsed_label.whitespace = UI::Whitespace::Collapse
+      collapsed << collapsed_label
+      collapsed << UI::Toggle.new("On", true)
+      list.children[0] = kept_breaks
+      list.children[1] = plain_break
+      list.children[2] = collapsed
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      list_of_rows = VisibleRowsSpec.row_stack(mounted).children
+      list_of_rows[0].handle.label.should eq("NSStackView[h]")
+      list_of_rows[1].handle.label.should eq("NSStackView[h]")
+      # Collapsed, the text is one line ("Name: Ada"), which a row line draws.
+      list_of_rows[2].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
+    it "keeps a list row whose button keeps an aspect ratio as a stack, which honors the ratio" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      ratio_row = UI::HStack.new(spacing: 8.0)
+      ratio_row << UI::Label.new("Cover")
+      ratio_row << UI::Button.new("Play").aspect_ratio(1, 1)
+      list.children[0] = ratio_row
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+    end
+
     it "lays out a list row holding a view whose design fixes its size as a row line, at that size" do
       screen = VisibleRowsSpec.build(40, 200.0)
       list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
@@ -605,6 +781,49 @@ require "../../src/ui"
       toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
       tile_frame[0].should be_close(toggle_frame[0] + toggle_frame[2] + 8.0, 0.5)
       VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq("NSStackView[h]")
+    end
+
+    it "lays out a list row holding an image with an exact width and an aspect ratio as a row line, at the size the ratio gives" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      image_url = "file://#{File.expand_path("latency/fixtures/hero_image.png", __DIR__)}"
+      # The tap-latency image row's image: 32 wide at 16:9, no height of its own.
+      image = UI::AsyncImage.new(image_url)
+      image.minimum_width = 32.0
+      image.maximum_width = 32.0
+      image.aspect_ratio(16, 9)
+      list.children[0].as(UI::HStack) << image
+      # An aspect ratio with no exact width: the row stays a stack.
+      free_width = UI::AsyncImage.new(image_url)
+      free_width.aspect_ratio(16, 9)
+      list.children[1].as(UI::HStack) << free_width
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+      VisibleRowsSpec.lay_out(mounted, 400.0, 200.0)
+      row = VisibleRowsSpec.row_stack(mounted).children[0]
+      VisibleRowsSpec::Bridge.objc_send(row.handle.ptr!, VisibleRowsSpec.sel("layoutSubtreeIfNeeded"))
+
+      row.handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
+      image_frame = VisibleRowsSpec.frame(row.children[3].handle.ptr!)
+      image_frame[2].should eq(32.0)
+      image_frame[3].should eq(18.0)
+      toggle_frame = VisibleRowsSpec.frame(row.children[2].handle.ptr!)
+      image_frame[0].should be_close(toggle_frame[0] + toggle_frame[2] + 8.0, 0.5)
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq("NSStackView[h]")
+    end
+
+    it "keeps a list row whose exact-width image also has a height limit as a stack" do
+      screen = VisibleRowsSpec.build(40, 200.0)
+      list = screen.as(UI::VStack).children[0].as(UI::ScrollView).content.as(UI::VStack)
+      capped = UI::ZStack.new
+      capped.minimum_width = 32.0
+      capped.maximum_width = 32.0
+      capped.maximum_height = 40.0
+      capped.aspect_ratio(16, 9)
+      list.children[0].as(UI::HStack) << capped
+      mounted = UI::MountedScreen.new(UI::AppKit::Renderer.new, screen)
+
+      VisibleRowsSpec.row_stack(mounted).children[0].handle.label.should eq("NSStackView[h]")
+      VisibleRowsSpec.row_stack(mounted).children[1].handle.label.should eq(UI::AppKit::Renderer::ROW_LINE_LABEL)
     end
 
     it "gives a spacer in a row line the width the row has left, so the row spans the list" do

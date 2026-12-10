@@ -2,6 +2,7 @@
 # `RenderContext` and `RenderError` types used by the platform-visitor renderers.
 
 require "./effect"
+require "./layout"
 require "./design_tokens/corner_shape"
 
 module UI
@@ -187,6 +188,221 @@ module UI
     bottom : Float64 = 0.0,
     leading : Float64 = 0.0
 
+  # A named action an assistive technology can run on a view, beside its
+  # main one (VoiceOver's actions rotor, for example).
+  #
+  # ```
+  # row.accessibility_actions = [UI::AccessibilityAction.new("Archive") { archive(message) }]
+  # ```
+  #
+  # AppKit: an `NSAccessibilityCustomAction` on the native view. Web: the
+  # action names in `data-ax-actions`, and the element takes keyboard focus.
+  #
+  # The block runs on the main thread, as AppKit calls it, and should only
+  # change state (post a message, mark a row). Slow work, such as a database
+  # write, belongs in a fiber or worker the block starts, so the screen
+  # never waits on it. A mounted screen that rebuilds the view with a new
+  # block keeps the native action and runs the new block.
+  class AccessibilityAction
+    getter name : String
+    getter callback : Proc(Nil)
+
+    def initialize(@name : String, &block : -> Nil)
+      @callback = block
+    end
+
+    def self.new(name : String, callback : Proc(Nil)) : AccessibilityAction
+      new(name) { callback.call }
+    end
+
+    # Runs the action.
+    def call : Nil
+      @callback.call
+    end
+
+    # Two actions match when they have the same name and the same block. A
+    # freshly built block never matches, as with every callback input of a
+    # mounted view.
+    def ==(other : AccessibilityAction) : Bool
+      name == other.name && callback == other.callback
+    end
+
+    # Hashes what `==` compares.
+    def hash(hasher)
+      hasher = name.hash(hasher)
+      callback.hash(hasher)
+    end
+  end
+
+  # A key, with optional modifiers, that runs a view's main action.
+  #
+  # ```
+  # save_button.keyboard_shortcut = UI::KeyboardShortcut.new(:return)
+  # close_button.keyboard_shortcut = UI::KeyboardShortcut.new("w", [:command])
+  # ```
+  #
+  # The key is one character, or a named key: `:return`, `:escape`, `:tab`,
+  # `:space`, `:delete`. Modifiers: `:command`, `:shift`, `:option`, `:control`.
+  #
+  # `:cmd` and `:alt` are accepted as other names for `:command` and
+  # `:option`; any other symbol is ignored.
+  #
+  # AppKit: honored on a `UI::Button` only, as the key equivalent of a
+  # plain button or SwiftUI's `.keyboardShortcut` on the facade; a stack or
+  # plain view logs it as ignored, and other controls ignore it. Web: `data-keyboard-shortcut` on any view, and
+  # `accesskey` for a one-character key.
+  struct KeyboardShortcut
+    getter key : String
+    getter modifiers : Array(Symbol)
+
+    def initialize(key : String | Symbol, @modifiers : Array(Symbol) = [] of Symbol)
+      @key = key.to_s
+    end
+
+    # The shortcut written out, modifiers first: "Shift+Command+s".
+    def canonical : String
+      list_of_parts = [] of String
+      list_of_parts << "Control" if @modifiers.includes?(:control)
+      list_of_parts << "Option" if @modifiers.includes?(:option) || @modifiers.includes?(:alt)
+      list_of_parts << "Shift" if @modifiers.includes?(:shift)
+      list_of_parts << "Command" if @modifiers.includes?(:command) || @modifiers.includes?(:cmd)
+      list_of_parts << @key
+      list_of_parts.join("+")
+    end
+
+    # The key when it is one character, for an HTML `accesskey`.
+    def accesskey_char : String?
+      @key.size == 1 ? @key : nil
+    end
+
+    # The modifier flags as UIKit and AppKit number them.
+    def uikit_modifier_mask : UInt64
+      mask = 0_u64
+      mask |= (1_u64 << 17) if @modifiers.includes?(:shift)
+      mask |= (1_u64 << 18) if @modifiers.includes?(:control)
+      mask |= (1_u64 << 19) if @modifiers.includes?(:option) || @modifiers.includes?(:alt)
+      mask |= (1_u64 << 20) if @modifiers.includes?(:command) || @modifiers.includes?(:cmd)
+      mask
+    end
+
+    # :ditto:
+    def appkit_modifier_mask : UInt64
+      uikit_modifier_mask
+    end
+
+    # The string AppKit takes as a key equivalent: the character itself, or
+    # the character a named key types.
+    def appkit_key_equivalent : String
+      case @key
+      when "return", "enter"     then "\r"
+      when "escape"              then "\e"
+      when "tab"                 then "\t"
+      when "space"               then " "
+      when "delete", "backspace" then "\u{8}"
+      else                            @key
+      end
+    end
+  end
+
+  # Raised when a surface value is built outside its range.
+  class SurfaceCraftError < ArgumentError
+  end
+
+  # A color named by its job in the theme (`UI::DesignTokens`), in an app's
+  # own palette. On the web it follows light and dark appearance through the
+  # token's CSS variable. On AppKit it is resolved for the appearance in
+  # effect when the view is mounted; a screen built again after an
+  # appearance change picks up the new color.
+  enum ColorRole
+    BrandPrimary
+    BrandAccent
+    SurfaceCanvas
+    SurfaceElevated
+    SurfacePanel
+    SurfaceSunken
+    SurfaceInverse
+    TextPrimary
+    TextInverse
+    Warning
+
+    # The role as a design-token name: `:surface_panel`.
+    def token_name : Symbol
+      case self
+      in BrandPrimary    then :brand_primary
+      in BrandAccent     then :brand_accent
+      in SurfaceCanvas   then :surface_canvas
+      in SurfaceElevated then :surface_elevated
+      in SurfacePanel    then :surface_panel
+      in SurfaceSunken   then :surface_sunken
+      in SurfaceInverse  then :surface_inverse
+      in TextPrimary     then :text_primary
+      in TextInverse     then :text_inverse
+      in Warning         then :warning
+      end
+    end
+  end
+
+  # A surface color: an exact color, or a role the theme resolves.
+  alias SurfaceColor = Color | ColorRole
+
+  # One color at one place along a gradient, from 0 (start) to 1 (end).
+  record GradientStop,
+    stop_color : SurfaceColor,
+    stop_position : Float64
+
+  # A fill that runs from one color to the next along a straight line.
+  # *gradient_angle* is in degrees as CSS counts them: 0 runs bottom to top,
+  # 90 runs left to right, 180 runs top to bottom.
+  #
+  # ```
+  # panel.linear_gradient = UI::LinearGradient.new([
+  #   UI::GradientStop.new(UI::ColorRole::SurfaceElevated, 0.0),
+  #   UI::GradientStop.new(UI::ColorRole::SurfacePanel, 1.0),
+  # ], gradient_angle: 180.0)
+  # ```
+  struct LinearGradient
+    getter list_of_stops : Array(GradientStop)
+    getter gradient_angle : Float64
+
+    def initialize(@list_of_stops : Array(GradientStop), @gradient_angle : Float64 = 0.0)
+      raise SurfaceCraftError.new("A linear gradient requires at least two stops") if @list_of_stops.size < 2
+      previous_position = -1.0
+      @list_of_stops.each do |stop|
+        unless stop.stop_position >= 0.0 && stop.stop_position <= 1.0
+          raise SurfaceCraftError.new("Gradient stop positions must be between 0 and 1")
+        end
+        if stop.stop_position < previous_position
+          raise SurfaceCraftError.new("Gradient stop positions must be in ascending order")
+        end
+        previous_position = stop.stop_position
+      end
+    end
+  end
+
+  # A shadow cast outside a view's shape. Offsets are in points; a positive
+  # *offset_y* moves the shadow down.
+  record DropShadow,
+    shadow_color : SurfaceColor,
+    offset_x : Float64 = 0.0,
+    offset_y : Float64 = 0.0,
+    blur_radius : Float64 = 0.0
+
+  # A shadow cast inside a view's shape, from its edge inward. A positive
+  # *offset_y* shades the top edge, a negative one the bottom edge.
+  record InnerShadow,
+    shadow_color : SurfaceColor,
+    offset_x : Float64 = 0.0,
+    offset_y : Float64 = 0.0,
+    blur_radius : Float64 = 0.0
+
+  # The fill and shadows of a surface as one value, to build once and set on
+  # several views with `UI::View#surface_style=`.
+  record SurfaceStyle,
+    background_fill_color : SurfaceColor? = nil,
+    linear_gradient : LinearGradient? = nil,
+    list_of_inner_shadows : Array(InnerShadow) = [] of InnerShadow,
+    list_of_drop_shadows : Array(DropShadow) = [] of DropShadow
+
   # Abstract base class for all UI views.
   #
   # Crystal prohibits recursive structs, so View must be a class.
@@ -201,6 +417,171 @@ module UI
 
     # Accessibility label read by screen readers
     property accessibility_label : String? = nil
+
+    # Extra help a screen reader speaks after the label. AppKit:
+    # `accessibilityHelp`. Web: `aria-description`.
+    property accessibility_hint : String? = nil
+
+    # What kind of thing this view is to an assistive technology, for
+    # example `:button`, `:separator`, `:group` or `:none`. nil keeps the
+    # role the native control or the HTML element has by itself.
+    property accessibility_role : Symbol? = nil
+
+    # Takes this view and everything inside it out of the accessibility
+    # tree, for decoration a screen reader should pass over. `:none` as a
+    # role removes only the view's own role; this removes the subtree.
+    property accessibility_hidden : Bool = false
+
+    # Whether this view and everything inside it are out of the
+    # accessibility tree. See `accessibility_hidden`.
+    def accessibility_hidden? : Bool
+      @accessibility_hidden
+    end
+
+    # Nil until the list is read or set, so a view with no traits allocates
+    # none (a screen built again on each tap builds hundreds of views). The
+    # same holds for the named actions and the two shadow lists.
+    @accessibility_traits : Array(Symbol)? = nil
+
+    # States an assistive technology reports: `:selected`, `:not_enabled`
+    # (which also disables a native control), and on the web
+    # `:updates_frequently`, `:is_busy`, `:is_required`, `:is_invalid`.
+    # Reading it makes the list; renderers ask `has_accessibility_traits?`
+    # or `has_accessibility_trait?` instead.
+    def accessibility_traits : Array(Symbol)
+      @accessibility_traits ||= [] of Symbol
+    end
+
+    def accessibility_traits=(list : Array(Symbol)) : Array(Symbol)
+      @accessibility_traits = list
+    end
+
+    # Whether the view states any trait, without making the list.
+    def has_accessibility_traits? : Bool
+      list_of_traits = @accessibility_traits
+      !list_of_traits.nil? && !list_of_traits.empty?
+    end
+
+    # Whether the view states *trait*, without making the list.
+    def has_accessibility_trait?(trait : Symbol) : Bool
+      list_of_traits = @accessibility_traits
+      !list_of_traits.nil? && list_of_traits.includes?(trait)
+    end
+
+    # The name UI tests find this view by. On AppKit it becomes the
+    # accessibility identifier and wins over `test_id`; on the web it is the
+    # `data-accessibility-id` attribute beside `data-testid`.
+    property accessibility_identifier : String? = nil
+
+    @accessibility_actions : Array(AccessibilityAction)? = nil
+
+    # Named actions beside the view's main one. See `UI::AccessibilityAction`.
+    # Reading it makes the list; renderers ask `has_accessibility_actions?`
+    # first.
+    def accessibility_actions : Array(AccessibilityAction)
+      @accessibility_actions ||= [] of AccessibilityAction
+    end
+
+    def accessibility_actions=(list : Array(AccessibilityAction)) : Array(AccessibilityAction)
+      @accessibility_actions = list
+    end
+
+    # Whether the view has any named action, without making the list.
+    def has_accessibility_actions? : Bool
+      list_of_actions = @accessibility_actions
+      !list_of_actions.nil? && !list_of_actions.empty?
+    end
+
+    # Whether an assistive technology and the keyboard stop on this view.
+    # nil keeps the view's own default (`default_focusable`).
+    property focusable : Bool? = nil
+
+    # Whether this kind of view takes focus when `focusable` is not set.
+    def default_focusable : Bool
+      false
+    end
+
+    # `focusable` when set, or else the view's default.
+    def effective_focusable : Bool
+      is_focusable = @focusable
+      is_focusable.nil? ? default_focusable : is_focusable
+    end
+
+    # The role this kind of view has when `accessibility_role` is not set.
+    def default_accessibility_role : Symbol?
+      nil
+    end
+
+    # `accessibility_role` when set, or else the view's default. Renderers
+    # read this.
+    def effective_accessibility_role : Symbol?
+      @accessibility_role || default_accessibility_role
+    end
+
+    # A key that runs this view's main action. See `UI::KeyboardShortcut`.
+    property keyboard_shortcut : KeyboardShortcut? = nil
+
+    # Chainable shortcut for setting `keyboard_shortcut`. Returns self.
+    def with_keyboard_shortcut(key : String | Symbol, modifiers : Array(Symbol) = [] of Symbol) : self
+      @keyboard_shortcut = KeyboardShortcut.new(key, modifiers)
+      self
+    end
+
+    # The fill behind the view's content: an exact color or a theme role.
+    # Drawn above `background` when both are set.
+    property background_fill_color : SurfaceColor? = nil
+
+    # A gradient fill, drawn above `background_fill_color`.
+    property linear_gradient : LinearGradient? = nil
+
+    @list_of_inner_shadows : Array(InnerShadow)? = nil
+    @list_of_drop_shadows : Array(DropShadow)? = nil
+
+    # Shadows cast inside the view's shape, first one on top.
+    def list_of_inner_shadows : Array(InnerShadow)
+      @list_of_inner_shadows ||= [] of InnerShadow
+    end
+
+    def list_of_inner_shadows=(list : Array(InnerShadow)) : Array(InnerShadow)
+      @list_of_inner_shadows = list
+    end
+
+    # Shadows cast outside the view's shape, first one on top.
+    def list_of_drop_shadows : Array(DropShadow)
+      @list_of_drop_shadows ||= [] of DropShadow
+    end
+
+    def list_of_drop_shadows=(list : Array(DropShadow)) : Array(DropShadow)
+      @list_of_drop_shadows = list
+    end
+
+    # Sets the fill and shadows from one `UI::SurfaceStyle`.
+    def surface_style=(style : SurfaceStyle) : SurfaceStyle
+      @background_fill_color = style.background_fill_color
+      @linear_gradient = style.linear_gradient
+      # Copies: one style set on several views shares no list with them.
+      @list_of_inner_shadows = style.list_of_inner_shadows.dup
+      @list_of_drop_shadows = style.list_of_drop_shadows.dup
+      style
+    end
+
+    # Whether *other* sets the same surface fill, gradient and shadows. A
+    # list never made counts as empty.
+    def surface_style_matches?(other : View) : Bool
+      @background_fill_color == other.background_fill_color &&
+        @linear_gradient == other.linear_gradient &&
+        ViewInputs.same?(@list_of_inner_shadows, other.@list_of_inner_shadows) &&
+        ViewInputs.same?(@list_of_drop_shadows, other.@list_of_drop_shadows)
+    end
+
+    # Whether the view sets any surface fill or shadow.
+    def has_surface_style? : Bool
+      list_of_inner_shadows = @list_of_inner_shadows
+      list_of_drop_shadows = @list_of_drop_shadows
+      !@background_fill_color.nil? || !@linear_gradient.nil? ||
+        (!list_of_inner_shadows.nil? && !list_of_inner_shadows.empty?) ||
+        (!list_of_drop_shadows.nil? && !list_of_drop_shadows.empty?)
+    end
 
     # Padding around the view content
     property padding : EdgeInsets = EdgeInsets.new
@@ -276,9 +657,90 @@ module UI
     # screen.
     property root_fill : Bool = false
 
+    # The width-to-height ratio this view keeps, so its space is reserved
+    # before its content loads (see `UI::AspectRatio`). Nil lets the content
+    # size the view.
+    property aspect_ratio : UI::AspectRatio? = nil
+
+    # Whether this view takes taps and clicks or passes them to the view
+    # beneath it (see `UI::HitTesting`).
+    property hit_testing : UI::HitTesting = UI::HitTesting::Interactive
+
+    # Chainable: keeps this view at *width* to *height* (for example 16 by 9).
+    # Returns self.
+    def aspect_ratio(width : Number, height : Number) : self
+      @aspect_ratio = UI::AspectRatio.new(width, height)
+      self
+    end
+
+    # Chainable: lets taps and clicks pass through this view and everything in
+    # it to the view beneath, for a decorative overlay. On macOS this takes
+    # effect when the view is a direct child of a `UI::ZStack` (see
+    # `UI::HitTesting`). Returns self.
+    def pass_hits_through : self
+      @hit_testing = UI::HitTesting::PassThrough
+      self
+    end
+
+    # Whether a `UI::ZStack` stretches this view to fill it, whatever the
+    # stack's alignment. True by default: containers and content views with
+    # no natural size of their own (stacks, grids, scroll views, cards, maps,
+    # web views, video players, lists, tabs, navigation) fill, as they did
+    # before and as they do in SwiftUI. A view with a natural size (a label,
+    # a button or other control, an image, a sized shape) returns false,
+    # keeps that size and is placed by the stack's alignment. An explicit
+    # width or height still wins.
+    def fills_overlay? : Bool
+      true
+    end
+
+    # Whether this view carries a layout utility the AppKit and UIKit
+    # renderers apply to its native view (`UI::Layout::NativeHost`).
+    def has_native_layout_utilities? : Bool
+      !@aspect_ratio.nil? || @hit_testing.pass_through?
+    end
+
+    # :nodoc:
+    # Gives this view the layout utilities of *source*. A view that renders
+    # through a fallback view calls it on the fallback, with
+    # `adopt_effects_from`.
+    def adopt_layout_utilities_from(source : View) : Nil
+      @aspect_ratio = source.aspect_ratio
+      @hit_testing = source.hit_testing
+    end
+
     # Chainable shortcut for `self.root_fill = true`. Returns self.
     def fill_screen! : self
       @root_fill = true
+      self
+    end
+
+    # Whether this view takes the width its stack has to give.
+    #
+    # In an `HStack` it grows along the row and takes the space the other
+    # children leave (a text field beside a fixed-size button). In a `VStack`
+    # it is as wide as the stack, inside the stack's padding (a full-width
+    # band, footer or card). In a `VStack`, a width limit of the view's own
+    # (`minimum_width` or `maximum_width`) wins over it; in an `HStack` the
+    # view still grows within that limit.
+    #
+    # AppKit: a low horizontal hugging priority, the row's Fill distribution,
+    # and for a `VStack` child a width equal to the stack's. Web: `flex: 1 1 0%`
+    # in a row, `align-self: stretch` in a column.
+    property fill_horizontal : Bool = false
+
+    # Whether this view takes the width its stack has to give. See
+    # `fill_horizontal`.
+    def fill_horizontal? : Bool
+      @fill_horizontal
+    end
+
+    # Chainable shortcut for `self.fill_horizontal = true`. Returns self.
+    #
+    # The name keeps the one apps already call; it sets an input and never
+    # raises, unlike most `!` methods.
+    def grow! : self
+      @fill_horizontal = true
       self
     end
 
@@ -443,6 +905,17 @@ module UI
         return false unless same?(element, other[index])
       end
       true
+    end
+
+    # A list a view never made (nil) matches an empty one: reading a list
+    # makes it, so one of two equal views may hold `[]` where the other
+    # holds nil.
+    def self.same?(value : Nil, other : Array) : Bool
+      other.empty?
+    end
+
+    def self.same?(value : Array, other : Nil) : Bool
+      value.empty?
     end
 
     def self.same?(value, other) : Bool
