@@ -79,8 +79,11 @@
       ASYNC_IMAGE_PATCHED_INPUTS = {"url", *ACCESSIBILITY_PATCHED_INPUTS}
       STACK_CHILDREN             = {"children", *ACCESSIBILITY_PATCHED_INPUTS}
       # A view's surface style (`UI::View#background_fill_color` and the
-      # rest): set on the mounted view in place when it can carry one.
-      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows"}
+      # rest) and its interaction looks (`UI::View#interaction_feedback`,
+      # `#preview_state`, a button's hovered and pressed faces): set on the
+      # mounted view in place when it can carry them.
+      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows",
+                        "interaction_feedback", "preview_state", "hovered_surface_style", "pressed_surface_style"}
       SCROLL_CONTENT             = {"content", *ACCESSIBILITY_PATCHED_INPUTS}
 
       # What one `update` changed.
@@ -225,7 +228,7 @@
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
         return false unless accessibility_actions_rebind?(native, view)
-        surface_changed = !view.surface_style_matches?(previous)
+        surface_changed = !view.surface_style_matches?(previous) || !view.interaction_states_match?(previous)
         # Checked before anything is patched, so a view mounted again has
         # nothing of its native view changed.
         return false if surface_changed && !@renderer.surface_restylable?(native)
@@ -536,6 +539,8 @@
         # Each setter sends its value to the mounted native state.
         view.label = view.label if changed_label
         view.disabled = view.disabled if changed_disabled
+        # A disabled control's interaction look rests.
+        @renderer.update_interaction_disabled(native, view.disabled) if changed_disabled && view.has_interaction_states?
         view.background = view.background if changed_background
         view.foreground_color = view.foreground_color if changed_foreground
         view.corner_radius = view.corner_radius if changed_radius

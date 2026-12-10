@@ -5092,10 +5092,15 @@
       # under the control's own drawing (`SurfaceStyle.swift`). Takes the +1
       # view the facade returned and returns a +1 view. A view with no
       # surface value is returned as it is.
+      #
+      # A view with an interaction look (`UI::View#has_interaction_states?`)
+      # takes the same host, so its hover and press looks, and a button's
+      # hovered and pressed faces, sit under the control's drawing too.
       private def mount_surface_host(ptr : Void*, view : UI::View) : Void*
-        return ptr unless view.has_surface_style?
+        return ptr unless view.has_surface_style? || view.has_interaction_states?
         host = UI::Effects::LibSwiftKitSurface.apsk_surface_host_for_view(ptr)
         apply_surface_style(host, view)
+        apply_interaction_faces(host, view)
         host
       end
 
@@ -5141,6 +5146,58 @@
         layer = LibObjCBridge.objc_send(ptr, sel("layer"))
         UI::Effects::LibSwiftKitSurface.apsk_surface_clear(layer) unless layer.null?
         apply_surface_style(ptr, view)
+        apply_interaction_faces(ptr, view)
+        # The look is attached again for the new inputs (or taken off): a
+        # patch runs no visit, so the renderer hook does not.
+        UI::Effects::SurfaceInteraction.attach(ptr, view, native.handle.state_handle || Pointer(Void).null)
+      end
+
+      # :nodoc:
+      # A patch changed whether a control with an interaction look is
+      # enabled: a disabled control rests.
+      def update_interaction_disabled(native : NativeView, is_disabled : Bool) : Nil
+        return unless native.handle.valid?
+        UI::Effects::SurfaceInteraction.update_disabled(native.handle.ptr!, is_disabled)
+      end
+
+      # Draws a button's hovered and pressed faces beside its resting face
+      # (`SurfaceStyle.swift`): each is drawn and laid out once, and hover
+      # and press only show one face and hide the others
+      # (`APSKSurfaceInteraction.swift`). Other views have no such faces.
+      private def apply_interaction_faces(ptr : Void*, view : UI::View) : Nil
+        return unless view.is_a?(UI::Button)
+        hovered_style = view.hovered_surface_style
+        pressed_style = view.pressed_surface_style
+        return if hovered_style.nil? && pressed_style.nil?
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+        draw_surface_face(layer, SURFACE_FACE_HOVERED, hovered_style) if hovered_style
+        draw_surface_face(layer, SURFACE_FACE_PRESSED, pressed_style) if pressed_style
+      end
+
+      # `APSKSurfaceStyle.Face` raw values.
+      SURFACE_FACE_HOVERED = 1
+      SURFACE_FACE_PRESSED = 2
+
+      private def draw_surface_face(layer : Void*, face : Int32, style : UI::SurfaceStyle) : Nil
+        if fill = style.background_fill_color
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_set_fill(layer, face, surface_cgcolor(fill))
+        end
+        if gradient = style.linear_gradient
+          list_of_colors = gradient.list_of_stops.map { |stop| surface_cgcolor(stop.stop_color) }
+          list_of_positions = gradient.list_of_stops.map(&.stop_position)
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_set_gradient(layer, face, list_of_colors.to_unsafe,
+            list_of_positions.to_unsafe, list_of_colors.size, gradient.gradient_angle)
+        end
+        style.list_of_drop_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_add_drop_shadow(layer, face, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+        style.list_of_inner_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_add_inner_shadow(layer, face, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
       end
 
       # Draws a view's surface style: fill color, gradient, inner shadows and

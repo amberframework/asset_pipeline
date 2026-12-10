@@ -51,23 +51,58 @@ public final class APSKSurfaceStyle: NSObject {
     /// Clips the inner shadows to the host's shape.
     public let innerClip = CALayer()
 
+    /// Which face of the surface a style draws: the resting face
+    /// (`UI::View`'s own surface inputs), or the face a button shows while
+    /// hovered or pressed (`UI::Button#hovered_surface_style`,
+    /// `#pressed_surface_style`). Each face is its own container, drawn and
+    /// laid out once; an interaction only hides one and shows another
+    /// (`APSKSurfaceInteraction`). The raw values are shared with Crystal.
+    public enum Face: Int32, CaseIterable {
+        case resting = 0
+        case hovered = 1
+        case pressed = 2
+    }
+
+    public let face: Face
     public private(set) weak var hostLayer: CALayer?
     private var listOfObservations: [NSKeyValueObservation] = []
     private static var styleKey: UInt8 = 0
+    private static var hoveredStyleKey: UInt8 = 0
+    private static var pressedStyleKey: UInt8 = 0
 
-    /// The surface style on `layer`, made and installed when `creating`.
+    /// The resting surface style on `layer`, made and installed when `creating`.
     public static func style(on layer: CALayer, creating: Bool) -> APSKSurfaceStyle? {
-        if let existing = objc_getAssociatedObject(layer, &styleKey) as? APSKSurfaceStyle { return existing }
+        style(on: layer, face: .resting, creating: creating)
+    }
+
+    /// The style of one face on `layer`, made and installed when
+    /// `creating`. A hovered or pressed face starts hidden.
+    public static func style(on layer: CALayer, face: Face, creating: Bool) -> APSKSurfaceStyle? {
+        if let existing = associatedStyle(on: layer, face: face) { return existing }
         guard creating else { return nil }
-        let style = APSKSurfaceStyle(host: layer)
-        objc_setAssociatedObject(layer, &styleKey, style, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let style = APSKSurfaceStyle(host: layer, face: face)
+        switch face {
+        case .resting: objc_setAssociatedObject(layer, &styleKey, style, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        case .hovered: objc_setAssociatedObject(layer, &hoveredStyleKey, style, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        case .pressed: objc_setAssociatedObject(layer, &pressedStyleKey, style, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
         return style
     }
 
-    private init(host: CALayer) {
+    private static func associatedStyle(on layer: CALayer, face: Face) -> APSKSurfaceStyle? {
+        switch face {
+        case .resting: return objc_getAssociatedObject(layer, &styleKey) as? APSKSurfaceStyle
+        case .hovered: return objc_getAssociatedObject(layer, &hoveredStyleKey) as? APSKSurfaceStyle
+        case .pressed: return objc_getAssociatedObject(layer, &pressedStyleKey) as? APSKSurfaceStyle
+        }
+    }
+
+    private init(host: CALayer, face: Face) {
+        self.face = face
         super.init()
         hostLayer = host
         for layer in [surface, fill, innerClip] { Self.quiet(layer) }
+        surface.isHidden = face != .resting
         fill.isHidden = true
         innerClip.masksToBounds = true
         surface.addSublayer(fill)
@@ -281,6 +316,70 @@ public func apskSurfaceAddInnerShadow(_ layerPointer: UnsafeMutableRawPointer, _
     APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: true)?.addInnerShadow(shadow)
 }
 
+/// The style of the face (`APSKSurfaceStyle.Face` raw value) a face entry
+/// point draws into, made when needed; nil for a value outside 0...2, which
+/// draws nothing.
+private func apskSurfaceFaceStyle(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32, creating: Bool) -> APSKSurfaceStyle? {
+    guard let face = APSKSurfaceStyle.Face(rawValue: rawFace) else { return nil }
+    return APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), face: face, creating: creating)
+}
+
+/// `apsk_surface_set_fill` for one face of the surface. Main thread only.
+@_cdecl("apsk_surface_face_set_fill")
+public func apskSurfaceFaceSetFill(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32, _ color: UnsafeMutableRawPointer) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    apskSurfaceFaceStyle(layerPointer, rawFace, creating: true)?
+        .setFill(apskSurfaceColor(color))
+}
+
+/// `apsk_surface_set_gradient` for one face of the surface. Main thread only.
+@_cdecl("apsk_surface_face_set_gradient")
+public func apskSurfaceFaceSetGradient(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32,
+                                       _ listOfColors: UnsafePointer<UnsafeMutableRawPointer?>,
+                                       _ listOfPositions: UnsafePointer<Double>,
+                                       _ count: Int32, _ angleDegrees: Double) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard count >= 2 else { return }
+    var colors: [CGColor] = []
+    var locations: [Double] = []
+    for index in 0..<Int(count) {
+        guard let color = listOfColors[index] else { return }
+        colors.append(apskSurfaceColor(color))
+        locations.append(listOfPositions[index])
+    }
+    apskSurfaceFaceStyle(layerPointer, rawFace, creating: true)?
+        .setGradient(colors: colors, locations: locations, angleDegrees: angleDegrees)
+}
+
+/// `apsk_surface_add_drop_shadow` for one face of the surface. Main thread only.
+@_cdecl("apsk_surface_face_add_drop_shadow")
+public func apskSurfaceFaceAddDropShadow(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32, _ color: UnsafeMutableRawPointer,
+                                         _ offsetX: Double, _ offsetY: Double, _ blurRadius: Double) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    let shadow = APSKSurfaceStyle.Shadow(color: apskSurfaceColor(color), offset: CGSize(width: offsetX, height: offsetY),
+                                         radius: CGFloat(max(0, blurRadius) / 2))
+    apskSurfaceFaceStyle(layerPointer, rawFace, creating: true)?
+        .addDropShadow(shadow)
+}
+
+/// `apsk_surface_add_inner_shadow` for one face of the surface. Main thread only.
+@_cdecl("apsk_surface_face_add_inner_shadow")
+public func apskSurfaceFaceAddInnerShadow(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32, _ color: UnsafeMutableRawPointer,
+                                          _ offsetX: Double, _ offsetY: Double, _ blurRadius: Double) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    let shadow = APSKSurfaceStyle.Shadow(color: apskSurfaceColor(color), offset: CGSize(width: offsetX, height: offsetY),
+                                         radius: CGFloat(max(0, blurRadius) / 2))
+    apskSurfaceFaceStyle(layerPointer, rawFace, creating: true)?
+        .addInnerShadow(shadow)
+}
+
+/// How many layers one face of the surface draws with; 0 when it has none.
+/// Specs use it.
+@_cdecl("apsk_surface_face_drawn_layer_count")
+public func apskSurfaceFaceDrawnLayerCount(_ layerPointer: UnsafeMutableRawPointer, _ rawFace: Int32) -> Int32 {
+    Int32(apskSurfaceFaceStyle(layerPointer, rawFace, creating: false)?.drawnLayerCount ?? 0)
+}
+
 /// How many layers the surface style on the layer draws with (fill,
 /// gradient, one per shadow), or 0 when it has none. Specs use it.
 @_cdecl("apsk_surface_drawn_layer_count")
@@ -288,12 +387,16 @@ public func apskSurfaceDrawnLayerCount(_ layerPointer: UnsafeMutableRawPointer) 
     Int32(APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: false)?.drawnLayerCount ?? 0)
 }
 
-/// Takes every piece of the surface style on the layer off, for a patch
+/// Takes every piece of every face of the surface style on the layer off
+/// (the resting, hovered and pressed faces), for a patch
 /// that sets new surface values. Main thread only.
 @_cdecl("apsk_surface_clear")
 public func apskSurfaceClear(_ layerPointer: UnsafeMutableRawPointer) {
     dispatchPrecondition(condition: .onQueue(.main))
-    APSKSurfaceStyle.style(on: APSKEffectHost.layer(from: layerPointer), creating: false)?.clear()
+    let layer = APSKEffectHost.layer(from: layerPointer)
+    for face in APSKSurfaceStyle.Face.allCases {
+        APSKSurfaceStyle.style(on: layer, face: face, creating: false)?.clear()
+    }
 }
 
 #if os(macOS)
