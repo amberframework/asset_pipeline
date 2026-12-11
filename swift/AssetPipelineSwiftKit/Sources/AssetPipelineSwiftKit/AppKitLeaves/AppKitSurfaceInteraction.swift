@@ -3,9 +3,9 @@
 // and the mouse-down relay that tells a SwiftUI-hosted control's look it is
 // pressed.
 //
-// The AppKit button, the drawn and expressive switches and the expressive
-// slider report their own press to their effects, so the relay leaves them
-// alone. A control hosted in SwiftUI (a button with a corner radius, a
+// The AppKit button, the drawn, machined and expressive switches and the
+// expressive slider report their own press to their effects, so the relay
+// leaves them alone. A control hosted in SwiftUI (a button with a corner radius, a
 // picker, a facade toggle) does not, so one local event monitor for the app,
 // made when the first look attaches, sees each left mouse-down before it is
 // dispatched, finds the nearest view under the pointer that carries a look,
@@ -82,7 +82,7 @@ enum APSKSurfaceInteractionRelay {
     /// Whether `view` reports its own press to its effects, so the relay
     /// leaves the controls inside it alone.
     static func reportsOwnPress(_ view: NSView) -> Bool {
-        view is APSKAppKitButton || view is APSKDrawnSwitch || view is APSKExpressiveSwitch || view is APSKExpressiveSlider
+        view is APSKAppKitButton || view is APSKDrawnSwitch || view is APSKMachinedSwitch || view is APSKExpressiveSwitch || view is APSKExpressiveSlider
     }
 
     /// The nearest view from `hit` up that carries a look, and the look;
