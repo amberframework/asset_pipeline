@@ -4,6 +4,20 @@
 
 ### Added
 
+- **Label tracking, line height and trailing link.** `UI::Label#tracking`
+  (points of kerning after every character), `#line_height` (baseline to
+  baseline; the difference from the font's natural line height is added as
+  line spacing) and `#trailing_link_text` with `#on_trailing_link_tap`,
+  `#trailing_link_url` and `#trailing_link_color`, ported from the
+  crimson-knight line with the same names. On macOS tracking and line
+  height draw on the plain AppKit label as kerning and line spacing; a
+  label with a trailing link uses the SwiftUI text, where the link is a
+  run inside the paragraph, and a screen update hands the mounted link the
+  next block without mounting it again. The web emits `letter-spacing`,
+  `line-height` and an `<a>` (or an underlined `<span>`). A tracking
+  outside ±`UI::Label::MAXIMUM_TRACKING_PT` (1000), or a line height not
+  above zero or above `UI::Label::MAXIMUM_LINE_HEIGHT_PT` (10000), raises
+  `UI::TypographyError`.
 - **Form section tabs.** `Form#add_section` takes `tab_shape:`
   (`UI::TabShape` Angled, Rounded, Notched or Flush), `tab_icon:`,
   `panel_style:` and `tab_style:` (`UI::SurfaceStyle`). A section with a

@@ -64,7 +64,7 @@
       ACCESSIBILITY_PATCHED_INPUTS = {"accessibility_actions", "accessibility_traits"}
 
       # Inputs a patch sets on a mounted control instead of mounting it again.
-      LABEL_PATCHED_INPUTS       = {"text", *ACCESSIBILITY_PATCHED_INPUTS}
+      LABEL_PATCHED_INPUTS       = {"text", "on_trailing_link_tap", *ACCESSIBILITY_PATCHED_INPUTS}
       BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
@@ -297,7 +297,7 @@
         elsif view.is_a?(UI::Form) && previous.is_a?(UI::Form) && view.has_tabbed_sections? && previous.has_tabbed_sections?
           patch_tabbed_form(previous, native, view, summary)
         elsif view.is_a?(UI::Label) && previous.is_a?(UI::Label)
-          patch_label(previous, view, summary)
+          patch_label(previous, native, view, summary)
         elsif view.is_a?(UI::Button) && previous.is_a?(UI::Button)
           patch_button(previous, native, view, summary)
         elsif view.is_a?(UI::IconButton) && previous.is_a?(UI::IconButton)
@@ -543,14 +543,30 @@
         true
       end
 
-      private def patch_label(previous : UI::Label, view : UI::Label, summary : PatchSummary) : Bool
+      private def patch_label(previous : UI::Label, native : NativeView, view : UI::Label, summary : PatchSummary) : Bool
         return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS + SURFACE_INPUTS)
-        return keep_state(previous, view) if view.text == previous.text
+        if view.text == previous.text
+          return false unless trailing_link_rebinds?(native, view)
+          return keep_state(previous, view)
+        end
         return false unless previous.swiftkit_state_handle
+        return false unless trailing_link_rebinds?(native, view)
         view.adopt_native_state_from(previous)
         view.text = view.text
         summary.count_patched_view
         true
+      end
+
+      # A label's trailing link keeps its mounted callback and calls the
+      # next label's block. A link that gains or loses its block is mounted
+      # again; a block with no link to call it changes nothing native.
+      private def trailing_link_rebinds?(native : NativeView, view : UI::Label) : Bool
+        binding = native.control_binding
+        if binding.is_a?(Native::TrailingLinkBinding)
+          binding.rebind(view)
+        else
+          !Native::TrailingLinkBinding.answers_link_taps?(view)
+        end
       end
 
       private def patch_button(previous : UI::Button, native : NativeView, view : UI::Button, summary : PatchSummary) : Bool

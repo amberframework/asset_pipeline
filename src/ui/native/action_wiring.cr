@@ -100,6 +100,38 @@
     end
 
     # :nodoc:
+    # A label's trailing link click: its `on_trailing_link_tap`.
+    class TrailingLinkBinding < UI::ControlBinding
+      getter token : UInt64 = 0_u64
+
+      def self.answers_link_taps?(view : UI::Label) : Bool
+        view.has_a_trailing_link? && !view.on_trailing_link_tap.nil?
+      end
+
+      @view : UI::Label
+
+      def initialize(@view : UI::Label)
+        @token = UI::CallbackRegistry.register_action_with_value { |_value| fire }
+      end
+
+      def rebind(view : UI::View) : Bool
+        if view.is_a?(UI::Label)
+          return false unless TrailingLinkBinding.answers_link_taps?(view)
+          @view = view
+          true
+        else
+          false
+        end
+      end
+
+      private def fire : Nil
+        if link_tap_handler = @view.on_trailing_link_tap
+          link_tap_handler.call
+        end
+      end
+    end
+
+    # :nodoc:
     # A toggle's flip: its `action_builder:`, or else its `on_change`.
     class ChangeBinding < UI::ControlBinding
       getter token : UInt64 = 0_u64
