@@ -244,6 +244,15 @@ module UI
         if view.strikethrough
           sender.set_bool(target, :setStrikethrough, true)
         end
+
+        sender.set_number(target, :setTracking, view.tracking) unless view.tracking == 0.0
+        sender.set_number(target, :setLineHeight, view.line_height)
+        if view.has_a_trailing_link?
+          link_text = view.trailing_link_text
+          sender.set_string(target, :setTrailingLinkText, link_text)
+          sender.set_string(target, :setTrailingLinkUrl, view.trailing_link_destination)
+          sender.set_color(target, :setTrailingLinkColor, view.trailing_link_color)
+        end
       end
 
       # Map a Crystal `UI::Font.weight` Symbol to the SwiftUI
@@ -375,6 +384,11 @@ module UI
         unless view.style == UI::ToggleStyle::Switch
           sender.set_string(target, :setToggleStyle, view.style.to_s.downcase)
         end
+        # A drawn appearance; its colors are theme-resolved by the renderer
+        # (`AppKitRenderer#send_drawn_toggle_colors`).
+        unless view.appearance.native?
+          sender.set_string(target, :setDrawnAppearance, view.appearance.to_s.underscore)
+        end
       end
 
       def self.populate_checkbox(target : String, view : UI::Checkbox, sender : Sender)
@@ -405,6 +419,11 @@ module UI
         populate_view_common(target, view, sender)
         unless view.style == UI::PickerStyle::Menu
           sender.set_string(target, :setPickerStyle, view.style.to_s.downcase)
+        end
+        # A swatch picker's look; its colors are theme-resolved by the
+        # renderer (`AppKitRenderer#send_swatch_colors`).
+        if swatch_picker = view.as?(UI::ColorSwatchPicker)
+          sender.set_string(target, :setSwatchAppearance, swatch_picker.appearance.to_s.underscore)
         end
       end
 

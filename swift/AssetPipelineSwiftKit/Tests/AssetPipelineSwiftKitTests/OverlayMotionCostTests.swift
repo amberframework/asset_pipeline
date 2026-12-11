@@ -77,13 +77,13 @@ private func spin(_ seconds: TimeInterval) {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
 }
 
-private func onScreenWindow(frame: NSRect) -> NSWindow {
+private func onScreenWindow(frame: NSRect) throws -> NSWindow {
     let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     let content = NSView(frame: NSRect(origin: .zero, size: frame.size))
     content.wantsLayer = true
     window.contentView = content
-    window.orderFrontRegardless()
+    try OnScreenWindows.show(window)
     return window
 }
 
@@ -159,7 +159,7 @@ final class OverlayMotionCostTests: XCTestCase {
     /// the card in the column glides too, and the walk stops at the window's
     /// content view.
     func testViewsAfterAnAncestorOfTheAccordionGlide() throws {
-        let window = onScreenWindow(frame: NSRect(x: 120, y: 120, width: 360, height: 480))
+        let window = try onScreenWindow(frame: NSRect(x: 120, y: 120, width: 360, height: 480))
         defer { window.orderOut(nil) }
         let content = try XCTUnwrap(window.contentView)
         let column = NSStackView(frame: NSRect(x: 0, y: 0, width: 320, height: 460))
@@ -244,7 +244,7 @@ final class OverlayMotionCostTests: XCTestCase {
     // MARK: Per-frame cost and motion tokens
 
     func testAccordionAndToastAddLittleMainThreadTimePerFrame() throws {
-        let window = onScreenWindow(frame: NSRect(x: 160, y: 160, width: 360, height: 420))
+        let window = try onScreenWindow(frame: NSRect(x: 160, y: 160, width: 360, height: 420))
         defer { window.orderOut(nil) }
         let content = try XCTUnwrap(window.contentView)
         let stack = NSStackView(frame: NSRect(x: 20, y: 80, width: 320, height: 320))
@@ -354,7 +354,7 @@ final class OverlayMotionCostTests: XCTestCase {
         var failures: [String] = []
         var worstMargin = CGFloat.greatestFiniteMagnitude
         for (corner, origin) in corners {
-            let window = onScreenWindow(frame: NSRect(origin: origin, size: size))
+            let window = try onScreenWindow(frame: NSRect(origin: origin, size: size))
             defer { window.orderOut(nil) }
             let content = try XCTUnwrap(window.contentView)
             for (edgeName, place) in [("top", 0), ("bottom", 1), ("leading", 2), ("trailing", 3)] {
@@ -405,7 +405,7 @@ final class OverlayMotionCostTests: XCTestCase {
 
     func testPopoverArrowEdgeFacesTheTrigger() throws {
         let screen = try XCTUnwrap(NSScreen.main)
-        let window = onScreenWindow(frame: NSRect(x: screen.visibleFrame.midX - 200, y: screen.visibleFrame.midY - 200,
+        let window = try onScreenWindow(frame: NSRect(x: screen.visibleFrame.midX - 200, y: screen.visibleFrame.midY - 200,
                                                   width: 400, height: 400))
         defer { window.orderOut(nil) }
         var sides: [String] = []
@@ -472,7 +472,7 @@ final class OverlayMotionCostTests: XCTestCase {
         var sample = NSRect.zero
         var failures: [String] = []
         for origin in origins {
-            let window = onScreenWindow(frame: NSRect(origin: origin, size: size))
+            let window = try onScreenWindow(frame: NSRect(origin: origin, size: size))
             defer { window.orderOut(nil) }
             let overrides = MenuButtonOverrides()
             overrides.itemLabels = (1...12).map { "Invoice action number \($0)" }
@@ -523,7 +523,7 @@ final class OverlayMotionCostTests: XCTestCase {
     // MARK: State cursor
 
     func testStateCursorUpdateSetsPointingHandThenNotAllowed() throws {
-        let window = onScreenWindow(frame: NSRect(x: 200, y: 200, width: 120, height: 60))
+        let window = try onScreenWindow(frame: NSRect(x: 200, y: 200, width: 120, height: 60))
         defer { window.orderOut(nil) }
         let host = NSButton(title: "Save", target: nil, action: nil)
         host.frame = NSRect(x: 10, y: 10, width: 80, height: 30)

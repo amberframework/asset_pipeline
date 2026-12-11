@@ -403,6 +403,87 @@ module UI
     list_of_inner_shadows : Array(InnerShadow) = [] of InnerShadow,
     list_of_drop_shadows : Array(DropShadow) = [] of DropShadow
 
+  # The silhouette of a `UI::Form` section's tab, the folder-like header a
+  # section draws when `Form#add_section` is given a *tab_shape*.
+  #
+  # - `Angled`: square on the left, its right edge slanting down to the panel.
+  # - `Rounded`: rounded top corners.
+  # - `Notched`: every corner cut off at 45 degrees.
+  # - `Flush`: no tab; the header sits inside the panel over a hairline.
+  enum TabShape
+    Angled
+    Rounded
+    Notched
+    Flush
+  end
+
+  # The look of a `UI::Toggle`. `Native` is the platform switch; the others
+  # are drawn switches colored by the toggle's `track_color`, `knob_color`,
+  # `on_color` and `lamp_color`.
+  #
+  # - `Pill`: a capsule track with a round knob; the track takes the on
+  #   color while on.
+  # - `Rocker`: a rectangular track with a square knob marked I or O.
+  # - `Slide`: a slim track with a square knob and a lamp that lights while on.
+  # - `LampPill`: a pill with a lamp beside the knob that lights while on.
+  enum ToggleAppearance
+    Native
+    Pill
+    Rocker
+    Slide
+    LampPill
+  end
+
+  # The look of a `UI::ColorSwatchPicker`.
+  #
+  # - `SwatchButton`: a button with the chosen swatch, a chevron and an
+  #   eyedropper; a click opens the palette.
+  # - `SwatchRow`: every swatch in a row, the chosen one ringed.
+  # - `NamedPopup`: a button with the chosen color's name; a click opens the
+  #   palette.
+  # - `BezelLamp`: the chosen swatch set in a square bezel; a click opens the
+  #   palette.
+  enum ColorSwatchPickerStyle
+    SwatchButton
+    SwatchRow
+    NamedPopup
+    BezelLamp
+  end
+
+  # A named color choice in a `UI::ColorSwatchPicker`.
+  record ColorSwatch,
+    color_name : String,
+    swatch_color : SurfaceColor
+
+  # How a view answers the pointer, on top of the control's own look. None
+  # leaves the platform's behavior unchanged.
+  #
+  # - `Sink`: the view moves down one point while it is pressed.
+  # - `Lift`: the view rises two points over a soft shadow while the
+  #   pointer is over it.
+  # - `Edge`: a two-point accent bar shows along the leading edge while the
+  #   pointer is over the view, and for a focus preview.
+  #
+  # Each also lays a faint tint over the view while the pointer is over it
+  # (unless a button shows its own `hovered_surface_style`). Under Reduce
+  # Motion the view does not move.
+  enum InteractionFeedback
+    None
+    Sink
+    Lift
+    Edge
+  end
+
+  # A forced interaction phase, for component previews and review
+  # workbenches: the view shows its hover, pressed or focus look whatever
+  # the pointer and keyboard do. None keeps the live behavior.
+  enum PreviewState
+    None
+    Hover
+    Pressed
+    Focus
+  end
+
   # Abstract base class for all UI views.
   #
   # Crystal prohibits recursive structs, so View must be a class.
@@ -581,6 +662,48 @@ module UI
       !@background_fill_color.nil? || !@linear_gradient.nil? ||
         (!list_of_inner_shadows.nil? && !list_of_inner_shadows.empty?) ||
         (!list_of_drop_shadows.nil? && !list_of_drop_shadows.empty?)
+    end
+
+    # Opt-in hover and press response (`UI::InteractionFeedback`). The
+    # default leaves native and web behavior unchanged.
+    property interaction_feedback : InteractionFeedback = InteractionFeedback::None
+
+    # Forces the shown interaction phase for component previews
+    # (`UI::PreviewState`). None keeps platform event handling and focus
+    # behavior unchanged.
+    property preview_state : PreviewState = PreviewState::None
+
+    # Whether the view answers hover and press with a look of its own: an
+    # interaction feedback, a preview state, or (on a button) a hovered or
+    # pressed surface style.
+    def has_interaction_states? : Bool
+      !@interaction_feedback.none? || !@preview_state.none?
+    end
+
+    # :nodoc:
+    # Whether *other* sets the same interaction inputs: the look
+    # (`interaction_look_matches?`) and the faces
+    # (`interaction_faces_match?`).
+    def interaction_states_match?(other : View) : Bool
+      interaction_look_matches?(other) && interaction_faces_match?(other)
+    end
+
+    # Whether *other* sets the same feedback and preview state. A patch that
+    # changes only these updates the mounted look in place.
+    def interaction_look_matches?(other : View) : Bool
+      @interaction_feedback == other.interaction_feedback && @preview_state == other.preview_state
+    end
+
+    # Whether *other* draws the same hovered and pressed faces. Only a
+    # button has faces, so any other view matches.
+    def interaction_faces_match?(other : View) : Bool
+      true
+    end
+
+    # Whether the interaction look must rest because the app disabled the
+    # control. Views that can be disabled answer with their `disabled`.
+    def disabled_for_interaction? : Bool
+      false
     end
 
     # Padding around the view content

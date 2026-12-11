@@ -45,6 +45,9 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
       FileUtils.mkdir_p([@checkout_dir, @lane_tmp])
     end
     poster.define_singleton_method(:finish_run) { @run_id = nil }
+    poster.define_singleton_method(:prepare_probe) { |_sha| nil }
+    poster.define_singleton_method(:toolchain_id) { "f" * 64 }
+    poster.define_singleton_method(:select_rows) { |_sha, _candidate, _paths| TapLatencyRowSelection.new(nil, head: nil, base: nil).perform }
     poster.define_singleton_method(:prepare_checkout) do |_sha, fetch: true|
       test.instance_variable_get(:@events) << [:checkout, fetch]
       FileUtils.mkdir_p(File.join(@checkout_dir, "spec/native_macos/latency"))
@@ -209,13 +212,16 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     assert_includes @comments.last.last, "| `toggle / pardon refused` | failed | held | held | 1 of 3 |"
   end
 
-  def test_a_new_head_ends_the_series_without_a_pass
+  # A head replaced between runs ends the series with a final neutral status
+  # (success, marked superseded): no verdict, and the check reaches an end.
+  def test_a_new_head_ends_the_series_without_a_verdict
     @outputs = [failed_run("press / stall_count")]
     @head = "f" * 40
     check
     assert_equal 1, @starts
-    assert_equal "error", final_status[1]
-    assert_includes final_status[2], "No verdict: the pull request has a new head, so run 2 did not run (run 1 FAIL 1)"
+    assert_equal "success", final_status[1]
+    assert_includes final_status[2], "Superseded by a newer head; no verdict: run 2 did not run (run 1 FAIL 1)"
+    assert_equal "", final_status[3]
   end
 
   def test_a_run_that_breaks_ends_the_series_with_an_error

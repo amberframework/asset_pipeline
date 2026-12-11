@@ -59,12 +59,12 @@ public class LabelFacade: NSObject {
 // modifier chain on every published change. The modifier chain is the
 // same one the previous static facade applied, lifted into a `var body`
 // so SwiftUI can re-evaluate it.
-private struct APSKLabelHost: View {
+struct APSKLabelHost: View {
     @ObservedObject var state: APSKLabelState
     let overrides: LabelOverrides
 
     var body: some View {
-        var content: AnyView = AnyView(Text(state.text))
+        var content: AnyView = AnyView(Self.text(state.text, overrides: overrides))
 
         // Font size + weight. Apply `.font(.system(size:weight:))` when
         // a Crystal-side `UI::Font.size` / `UI::Font.weight` override
@@ -119,8 +119,108 @@ private struct APSKLabelHost: View {
             content = AnyView(content.strikethrough(true))
         }
 
+        if let lineHeight = overrides.lineHeight {
+            content = AnyView(content.lineSpacing(Self.lineSpacing(for: CGFloat(lineHeight.doubleValue), overrides: overrides)))
+        }
+
+        if Self.hasTrailingLink(overrides) {
+            // A link run takes the tint, not its foreground attribute; the
+            // link keeps the label's own ink unless it names a color.
+            content = AnyView(content.tint(Self.linkColor(overrides)))
+            let token = overrides.trailingLinkActionToken
+            content = AnyView(content.environment(\.openURL, OpenURLAction { url in
+                switch Self.linkClick(url: url, token: token) {
+                case .callsBack:
+                    CallbackBridge.fire(token: token, value: 0)
+                    return .handled
+                case .ignored:
+                    return .discarded
+                case .opensURL:
+                    return .systemAction
+                }
+            }))
+        }
+
         content = CommonModifiers.apply(content, overrides: overrides)
         return content
+    }
+
+    /// The URL of a link that calls back rather than opening anything.
+    static let callbackLinkURL = URL(string: "apsk-trailing-link:tap")!
+
+    /// Whether the label draws a trailing link: link text that is not empty.
+    static func hasTrailingLink(_ overrides: LabelOverrides) -> Bool {
+        guard let linkText = overrides.trailingLinkText else { return false }
+        return !linkText.isEmpty
+    }
+
+    /// The link's destination: its URL when it parses with a scheme
+    /// (`https:`, `mailto:`), else the callback URL (a click then calls
+    /// back, or does nothing with no callback). A string with no scheme,
+    /// which `URL(string:)` would take as a relative URL, has none.
+    static func linkURL(_ overrides: LabelOverrides) -> URL {
+        guard let string = overrides.trailingLinkUrl, !string.isEmpty,
+              let url = URL(string: string), let scheme = url.scheme, !scheme.isEmpty
+        else { return callbackLinkURL }
+        return url
+    }
+
+    enum LinkClick: Equatable { case callsBack, opensURL, ignored }
+
+    /// What a click on the link does: a registered callback wins; else the
+    /// system opens a real URL; the callback URL with no callback does
+    /// nothing, so the private scheme never reaches the system.
+    static func linkClick(url: URL, token: UInt64) -> LinkClick {
+        if token != 0 { return .callsBack }
+        return url == callbackLinkURL ? .ignored : .opensURL
+    }
+
+    /// The label's text, with its tracking and, after it, the trailing link
+    /// as one underlined link run, so the link wraps with the paragraph and
+    /// VoiceOver reads it as a link inside it.
+    static func text(_ string: String, overrides: LabelOverrides) -> Text {
+        var text = Text(string)
+        if hasTrailingLink(overrides), let linkText = overrides.trailingLinkText {
+            var link = AttributedString(linkText)
+            link.link = linkURL(overrides)
+            link.underlineStyle = .single
+            text = string.isEmpty ? Text(link) : text + Text(" ") + Text(link)
+        }
+        if let tracking = overrides.tracking, tracking.doubleValue != 0 {
+            text = text.tracking(CGFloat(tracking.doubleValue))
+        }
+        return text
+    }
+
+    /// The trailing link's ink: its own color, else the label's.
+    static func linkColor(_ overrides: LabelOverrides) -> Color {
+        if let color = overrides.trailingLinkColor ?? overrides.foregroundColor {
+            #if os(macOS)
+            return Color(nsColor: color)
+            #else
+            return Color(uiColor: color)
+            #endif
+        }
+        switch overrides.labelRole {
+        case "secondary": return .secondary
+        case "tertiary": return Color.primary.opacity(0.5)
+        case "quaternary": return Color.primary.opacity(0.25)
+        default: return .primary
+        }
+    }
+
+    /// The line spacing that brings the label font's natural line height up
+    /// to *lineHeight*; none at or below it.
+    static func lineSpacing(for lineHeight: CGFloat, overrides: LabelOverrides) -> CGFloat {
+        #if os(macOS)
+        let size = overrides.fontSize.map { CGFloat($0.doubleValue) } ?? NSFont.systemFontSize
+        let font = NSFont.systemFont(ofSize: size)
+        let natural = font.ascender - font.descender + font.leading
+        #else
+        let size = overrides.fontSize.map { CGFloat($0.doubleValue) } ?? UIFont.labelFontSize
+        let natural = UIFont.systemFont(ofSize: size).lineHeight
+        #endif
+        return max(0, lineHeight - natural)
     }
 }
 

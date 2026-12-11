@@ -2,6 +2,7 @@
 require "spec"
 require "json"
 require "../support/ax_test_patterns"
+require "../support/window_tests"
 
 # ---------------------------------------------------------------------------
 # macOS visual-validation harness.
@@ -51,6 +52,11 @@ def backdrop_path_for(page : JSON::Any, appearance : String) : String?
 end
 
 describe "HIG macOS visual validation" do
+  unless WindowTests.may_open?
+    pending "the HIG showcase: #{WindowTests::PENDING_REASON}"
+    next
+  end
+
   unless File.exists?(SHOWCASE_BIN)
     pending "bin/hig_showcase not built (run: make -C samples/cross_platform/macos_host build)"
     next

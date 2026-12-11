@@ -9,6 +9,10 @@ require "../theme"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
+  # Raised when a label's tracking or line height is set outside its range.
+  class TypographyError < ArgumentError
+  end
+
   # A read-only text label.
   #
   # Displays a single or multi-line string with configurable font,
@@ -82,6 +86,106 @@ module UI
     # `UI::Whitespace`). Nil keeps each platform's own default: the web
     # collapses them and native text views keep them.
     property whitespace : UI::Whitespace? = nil
+
+    # Letter tracking in points: extra space added after every character,
+    # the Apple convention of `NSAttributedString.Key.kern` and SwiftUI's
+    # `.tracking(_:)`. Positive values open the text up, negative values
+    # tighten it, and `0.0` (the default) leaves the font's own spacing. The
+    # text stays one string, so VoiceOver reads it as a word and wrapping
+    # and truncation keep working. Typographic specs give tracking in em;
+    # convert with the font size:
+    #
+    # ```
+    # overline = UI::Label.new("STANDING BY")
+    # overline.font = UI::Font.new(size: 11.0)
+    # overline.tracking = overline.font.size * 0.12 # 0.12 em = 1.32 pt
+    # ```
+    #
+    # macOS draws it as kerning, the web as CSS `letter-spacing` in px.
+    # Raises `UI::TypographyError` for a value outside
+    # `-MAXIMUM_TRACKING_PT..MAXIMUM_TRACKING_PT` or not finite.
+    getter tracking : Float64 = 0.0
+
+    # The most tracking, either way, a label takes, in points.
+    MAXIMUM_TRACKING_PT = 1_000.0
+
+    # The tallest line height a label takes, in points.
+    MAXIMUM_LINE_HEIGHT_PT = 10_000.0
+
+    def tracking=(points : Float64) : Float64
+      unless points.finite? && points.abs <= MAXIMUM_TRACKING_PT
+        raise TypographyError.new("Tracking must be a finite number of points from -#{MAXIMUM_TRACKING_PT} to #{MAXIMUM_TRACKING_PT}")
+      end
+      @tracking = points
+    end
+
+    # The distance in points from one line's baseline to the next; nil (the
+    # default) keeps the font's natural line pitch. macOS adds the difference
+    # from the font's natural line height as line spacing, so a value at or
+    # below the natural height keeps the natural pitch; the web emits CSS
+    # `line-height` in px.
+    #
+    # ```
+    # caption = UI::Label.new("Saved to /Users/example/Documents/report.txt")
+    # caption.font = UI::Font.new(size: 12.0)
+    # caption.line_height = 16.0
+    # ```
+    #
+    # Raises `UI::TypographyError` for a value that is not above zero, is
+    # above `MAXIMUM_LINE_HEIGHT_PT` or is not finite.
+    getter line_height : Float64? = nil
+
+    def line_height=(points : Float64?) : Float64?
+      if points && !(points.finite? && points > 0.0 && points <= MAXIMUM_LINE_HEIGHT_PT)
+        raise TypographyError.new("Line height must be a finite number of points above zero and at most #{MAXIMUM_LINE_HEIGHT_PT}")
+      end
+      @line_height = points
+    end
+
+    # Link text drawn inline right after `text`, underlined in
+    # `trailing_link_color`, so a paragraph can end in a link that wraps
+    # with it. nil (the default) or empty text draws no link.
+    #
+    # ```
+    # helper = UI::Label.new("Choose where results are saved.")
+    # helper.trailing_link_text = "How saving works"
+    # helper.on_trailing_link_tap = -> { show_saving_help }
+    # ```
+    #
+    # macOS draws it inside the SwiftUI text, so VoiceOver reads it as a
+    # link in the paragraph. The web emits an `<a>` when `trailing_link_url`
+    # is set and an underlined `<span>` otherwise.
+    property trailing_link_text : String? = nil
+
+    # Called on the main thread when the trailing link is clicked on macOS.
+    # It takes precedence over `trailing_link_url`. A screen update that
+    # passes a new block keeps the mounted label and calls the new block.
+    property on_trailing_link_tap : Proc(Nil)? = nil
+
+    # Where the trailing link goes when no `on_trailing_link_tap` is set
+    # (the system opens it on macOS), and its `href` on the web. nil or
+    # empty means no destination: macOS does nothing on a click and the web
+    # draws a `<span>`. On macOS a string with no scheme (`https:`,
+    # `mailto:`) also does nothing on a click; the web passes any string on
+    # as the `href`.
+    property trailing_link_url : String? = nil
+
+    # The trailing link's ink and underline; nil (the default) draws it in
+    # the label's own ink, never the accent color, so it reads as part of
+    # the paragraph.
+    property trailing_link_color : Color? = nil
+
+    # Whether a trailing link is drawn after the text.
+    def has_a_trailing_link? : Bool
+      link_text = @trailing_link_text
+      !link_text.nil? && !link_text.empty?
+    end
+
+    # The link's destination, or nil when it has none (nil or empty).
+    def trailing_link_destination : String?
+      url = @trailing_link_url
+      url unless url.nil? || url.empty?
+    end
 
     # The text as every platform draws it: `text` with `whitespace` applied.
     def displayed_text : String

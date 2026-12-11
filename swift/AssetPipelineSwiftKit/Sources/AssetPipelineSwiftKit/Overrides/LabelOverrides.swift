@@ -18,6 +18,14 @@
 //   fontWeight      : raw `Font.Weight` int rawValue (regular = 0, ultraLight
 //                     = -3, bold = 3, heavy = 4, black = 5). nil = .regular.
 //                     Matches the convention ButtonOverrides already uses.
+//   tracking        : points of kerning after every character. nil = 0.
+//   lineHeight      : baseline-to-baseline points; the difference from the
+//                     font's natural line height is added as line spacing.
+//                     nil = the natural pitch.
+//   trailingLinkText / trailingLinkUrl / trailingLinkColor : a link drawn
+//                     inline after the text (the SwiftUI facade draws it).
+//   trailingLinkActionToken : the callback a click on the link fires; 0 =
+//                     open trailingLinkUrl.
 
 import Foundation
 
@@ -28,6 +36,12 @@ public class LabelOverrides: ViewOverrides {
     @objc public var numberOfLines: NSNumber? = nil
     @objc public var fontSize: NSNumber? = nil
     @objc public var fontWeight: NSNumber? = nil
+    @objc public var tracking: NSNumber? = nil
+    @objc public var lineHeight: NSNumber? = nil
+    @objc public var trailingLinkText: String? = nil
+    @objc public var trailingLinkUrl: String? = nil
+    @objc public var trailingLinkColor: APSKThemePlatformColor? = nil
+    @objc public var trailingLinkActionToken: UInt64 = 0
     // Phase 6.11 — strikethrough toggle. nil = SwiftUI default (no
     // strikethrough); `true` applies `.strikethrough(true)` so completed
     // todo rows render with a HIG-correct line through the title.

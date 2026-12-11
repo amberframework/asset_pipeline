@@ -64,7 +64,7 @@
       ACCESSIBILITY_PATCHED_INPUTS = {"accessibility_actions", "accessibility_traits"}
 
       # Inputs a patch sets on a mounted control instead of mounting it again.
-      LABEL_PATCHED_INPUTS       = {"text", *ACCESSIBILITY_PATCHED_INPUTS}
+      LABEL_PATCHED_INPUTS       = {"text", "on_trailing_link_tap", *ACCESSIBILITY_PATCHED_INPUTS}
       BUTTON_PATCHED_INPUTS      = {"label", "disabled", "background", "foreground_color", "corner_radius", "on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       ICON_BUTTON_PATCHED_INPUTS = {"on_tap", "action", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
       TOGGLE_PATCHED_INPUTS      = {"is_on", "on_change", "action_builder", "on_outcome", *ACCESSIBILITY_PATCHED_INPUTS}
@@ -79,9 +79,15 @@
       ASYNC_IMAGE_PATCHED_INPUTS = {"url", *ACCESSIBILITY_PATCHED_INPUTS}
       STACK_CHILDREN             = {"children", *ACCESSIBILITY_PATCHED_INPUTS}
       # A view's surface style (`UI::View#background_fill_color` and the
-      # rest): set on the mounted view in place when it can carry one.
-      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows"}
+      # rest) and its interaction looks (`UI::View#interaction_feedback`,
+      # `#preview_state`, a button's hovered and pressed faces): set on the
+      # mounted view in place when it can carry them.
+      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows",
+                        "interaction_feedback", "preview_state", "hovered_surface_style", "pressed_surface_style"}
       SCROLL_CONTENT             = {"content", *ACCESSIBILITY_PATCHED_INPUTS}
+      # A tabbed form's sections live in the column it mounts as, which the
+      # patch compares and patches (`patch_tabbed_form`).
+      FORM_SECTIONS = {"sections", *ACCESSIBILITY_PATCHED_INPUTS}
 
       # What one `update` changed.
       class PatchSummary
@@ -226,16 +232,32 @@
         return false unless previous.class == view.class
         return false unless accessibility_actions_rebind?(native, view)
         surface_changed = !view.surface_style_matches?(previous)
+        faces_changed = !view.interaction_faces_match?(previous)
+        look_changed = !view.interaction_look_matches?(previous)
         # Checked before anything is patched, so a view mounted again has
         # nothing of its native view changed.
-        return false if surface_changed && !@renderer.surface_restylable?(native)
+        return false if (surface_changed || faces_changed || look_changed) && !@renderer.surface_restylable?(native)
         return false unless patch_view(previous, native, view, summary)
-        if surface_changed
-          @renderer.restyle_surface(native, view)
-          summary.count_patched_view
+        # Each part is set on its own: a resting surface, a face, or the
+        # look alone, so a preview-state step redraws no face.
+        @renderer.restyle_surface(native, view) if surface_changed
+        @renderer.restyle_interaction_faces(native, previous, view) if faces_changed
+        interaction_inputs_changed = surface_changed || faces_changed || look_changed
+        if interaction_inputs_changed || interaction_disabled_changed?(previous, view)
+          @renderer.update_interaction_look(native, view) if view.has_interaction_states? || previous.has_interaction_states?
         end
+        summary.count_patched_view if interaction_inputs_changed
         patch_accessibility(previous, native, view, summary)
         true
+      end
+
+      # Whether a control with an interaction look was enabled or disabled
+      # by the patch; its look then rests or follows the pointer again. Only
+      # a button patches `disabled` in place; an icon button or toggle whose
+      # `disabled` changes is mounted again, and its new look starts in the
+      # new state.
+      private def interaction_disabled_changed?(previous : View, view : View) : Bool
+        view.has_interaction_states? && view.disabled_for_interaction? != previous.disabled_for_interaction?
       end
 
       # Whether *native*'s named actions can run *view*'s blocks: both have
@@ -272,8 +294,10 @@
           patch_overlay(previous, native, view, summary)
         elsif view.is_a?(UI::ScrollView) && previous.is_a?(UI::ScrollView)
           patch_scroll_view(previous, native, view, summary)
+        elsif view.is_a?(UI::Form) && previous.is_a?(UI::Form) && view.has_tabbed_sections? && previous.has_tabbed_sections?
+          patch_tabbed_form(previous, native, view, summary)
         elsif view.is_a?(UI::Label) && previous.is_a?(UI::Label)
-          patch_label(previous, view, summary)
+          patch_label(previous, native, view, summary)
         elsif view.is_a?(UI::Button) && previous.is_a?(UI::Button)
           patch_button(previous, native, view, summary)
         elsif view.is_a?(UI::IconButton) && previous.is_a?(UI::IconButton)
@@ -298,6 +322,16 @@
         return false unless view.native_inputs_match?(previous, except: ACCESSIBILITY_PATCHED_INPUTS + SURFACE_INPUTS)
         view.adopt_native_state_from(previous)
         true
+      end
+
+      # A form with a tabbed section, mounted as its column of stacks
+      # (`Form#tabbed_sections_view`): the form's own inputs must match, and
+      # the column is patched as a stack, so a tab, a panel or a field's
+      # control that is unchanged keeps its native view (a switch keeps its
+      # running action) and only what changed is set or mounted again.
+      private def patch_tabbed_form(previous : UI::Form, native : NativeView, view : UI::Form, summary : PatchSummary) : Bool
+        return false unless view.native_inputs_match?(previous, except: FORM_SECTIONS + SURFACE_INPUTS)
+        patch_stack(previous.tabbed_sections_view, native, view.tabbed_sections_view, summary)
       end
 
       private def patch_stack(previous : UI::VStack | UI::HStack, native : NativeView, view : UI::VStack | UI::HStack, summary : PatchSummary) : Bool
@@ -509,14 +543,30 @@
         true
       end
 
-      private def patch_label(previous : UI::Label, view : UI::Label, summary : PatchSummary) : Bool
+      private def patch_label(previous : UI::Label, native : NativeView, view : UI::Label, summary : PatchSummary) : Bool
         return false unless view.native_inputs_match?(previous, except: LABEL_PATCHED_INPUTS + SURFACE_INPUTS)
-        return keep_state(previous, view) if view.text == previous.text
+        if view.text == previous.text
+          return false unless trailing_link_rebinds?(native, view)
+          return keep_state(previous, view)
+        end
         return false unless previous.swiftkit_state_handle
+        return false unless trailing_link_rebinds?(native, view)
         view.adopt_native_state_from(previous)
         view.text = view.text
         summary.count_patched_view
         true
+      end
+
+      # A label's trailing link keeps its mounted callback and calls the
+      # next label's block. A link that gains or loses its block is mounted
+      # again; a block with no link to call it changes nothing native.
+      private def trailing_link_rebinds?(native : NativeView, view : UI::Label) : Bool
+        binding = native.control_binding
+        if binding.is_a?(Native::TrailingLinkBinding)
+          binding.rebind(view)
+        else
+          !Native::TrailingLinkBinding.answers_link_taps?(view)
+        end
       end
 
       private def patch_button(previous : UI::Button, native : NativeView, view : UI::Button, summary : PatchSummary) : Bool

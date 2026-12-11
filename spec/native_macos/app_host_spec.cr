@@ -1,6 +1,7 @@
 require "file_utils"
 require "spec"
 require "../../src/ui"
+require "./support/window_tests"
 
 # `UI::App.run` ends in several ways a spec process could not survive (a
 # logout quit calls `exit`), so each example runs the fixture app in
@@ -12,6 +13,10 @@ require "../../src/ui"
 # The fixture links the same bridge archives as this spec. They come from
 # build/native/macos/link_flags (written by `make test-macos`), or from
 # AP_NATIVE_LINK_FLAGS when the spec runs on its own.
+#
+# The fixture app puts a window on screen, so its examples run only where
+# AP_WINDOW_TESTS=1 says windows may open (the test Macs); anywhere else they
+# report pending and build nothing.
 {% if flag?(:macos) %}
   module AppHostSpec
     ROOT            = File.expand_path("../..", __DIR__)
@@ -69,6 +74,7 @@ require "../../src/ui"
     # pid, and returns how the child ended.
     def self.run_fixture(mode : String, wait_until_ready : Bool = true, settle : Time::Span = 0.seconds,
                          ready_marker : String = "ready", & : Int64 -> _) : FixtureRun
+      pending!("the fixture app: #{WindowTests::PENDING_REASON}") unless WindowTests.may_open?
       build_tools
       run_id = "#{mode}-#{Random.new.hex(4)}"
       markers_path = File.join(BUILD_DIR, "markers-#{run_id}.txt")
