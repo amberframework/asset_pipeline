@@ -107,6 +107,97 @@ final class SurfaceInteractionTests: XCTestCase {
         XCTAssertFalse(look.isRelayPressed)
     }
 
+    func testDraggingOffAMachinedSwitchWithInteractionFeedbackReturnsToRest() throws {
+        let overrides = ToggleOverrides()
+        overrides.drawnAppearance = "pill"
+        let (toggleView, state) = APSKAppKitToggleFactory.make(label: "Power", isOn: false, overrides: overrides, actionToken: 0)
+        let machinedSwitch = try XCTUnwrap(toggleView.control as? APSKMachinedSwitch)
+        machinedSwitch.reducesMotion = { true }
+
+        // Deferred off-screen host window for coordinate conversion; never shown on screen.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 80),
+                              styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.orderOut(nil) }
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+        window.contentView = content
+        toggleView.wantsLayer = true
+        toggleView.frame = NSRect(origin: NSPoint(x: 10, y: 20), size: toggleView.intrinsicContentSize)
+        content.addSubview(toggleView)
+        content.layoutSubtreeIfNeeded()
+
+        let layer = try XCTUnwrap(toggleView.layer)
+        let look = APSKSurfaceInteraction(feedback: .sink, previewPhase: nil, isDisabled: false)
+        APSKEffectHost.attach(look, named: APSKSurfaceInteraction.effectName, to: layer)
+        state.actionPhase.effectStates.add(layer)
+
+        try withExtendedLifetime(state) {
+            func mouse(_ type: NSEvent.EventType, windowPoint: NSPoint) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type,
+                    location: windowPoint,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0
+                ))
+            }
+
+            let insideSwitch = machinedSwitch.convert(NSPoint(x: machinedSwitch.bounds.midX, y: machinedSwitch.bounds.midY), to: nil)
+            // A point over the toggle's label: outside the switch, still inside the toggle host.
+            let offSwitchInsideToggle = toggleView.convert(NSPoint(x: 4, y: toggleView.bounds.midY), to: nil)
+            XCTAssertTrue(APSKSurfaceInteractionRelay.isInside(toggleView, locationInWindow: offSwitchInsideToggle))
+            XCTAssertFalse(machinedSwitch.bounds.contains(machinedSwitch.convert(offSwitchInsideToggle, from: nil)))
+
+            // Mouse-down on the machined switch: relay leaves it alone; the switch reports its own press.
+            APSKSurfaceInteractionRelay.receive(.mouseDown(hit: machinedSwitch))
+            machinedSwitch.mouseDown(with: try mouse(.leftMouseDown, windowPoint: insideSwitch))
+            XCTAssertNil(APSKSurfaceInteractionRelay.pressed)
+            XCTAssertFalse(look.isRelayPressed)
+            XCTAssertTrue(machinedSwitch.isPressedDown)
+            XCTAssertEqual(look.shownPhase, .pressed)
+            XCTAssertEqual(look.contentOffset, 1)
+
+            // Dragging off the switch onto the label releases the switch's press and returns the look to rest.
+            APSKSurfaceInteractionRelay.receive(.dragged(locationInWindow: offSwitchInsideToggle))
+            machinedSwitch.mouseDragged(with: try mouse(.leftMouseDragged, windowPoint: offSwitchInsideToggle))
+            XCTAssertFalse(machinedSwitch.isPressedDown)
+            XCTAssertFalse(look.isRelayPressed)
+            XCTAssertEqual(look.shownPhase, .rest)
+            XCTAssertEqual(look.contentOffset, 0)
+
+            // Dragging back onto the switch shows pressed again; releasing outside rests without flipping.
+            APSKSurfaceInteractionRelay.receive(.dragged(locationInWindow: insideSwitch))
+            machinedSwitch.mouseDragged(with: try mouse(.leftMouseDragged, windowPoint: insideSwitch))
+            XCTAssertTrue(machinedSwitch.isPressedDown)
+            XCTAssertEqual(look.shownPhase, .pressed)
+            XCTAssertEqual(look.contentOffset, 1)
+
+            let outsideToggle = NSPoint(x: 195, y: 75)
+            APSKSurfaceInteractionRelay.receive(.dragged(locationInWindow: outsideToggle))
+            machinedSwitch.mouseDragged(with: try mouse(.leftMouseDragged, windowPoint: outsideToggle))
+            APSKSurfaceInteractionRelay.receive(.mouseUp)
+            machinedSwitch.mouseUp(with: try mouse(.leftMouseUp, windowPoint: outsideToggle))
+            XCTAssertFalse(machinedSwitch.isPressedDown)
+            XCTAssertFalse(machinedSwitch.isOn)
+            XCTAssertEqual(look.shownPhase, .rest)
+            XCTAssertEqual(look.contentOffset, 0)
+        }
+
+        for appearance in [APSKMachinedSwitch.Appearance.pill, .lampPill, .rocker, .slide] {
+            let probe = APSKMachinedSwitch(
+                appearance: appearance,
+                colors: APSKMachinedSwitchColors(track: .gray, knob: .white, on: .systemGreen, lamp: .systemYellow),
+                isOn: false
+            )
+            XCTAssertTrue(APSKSurfaceInteractionRelay.reportsOwnPress(probe), "\(appearance) should report its own press")
+        }
+        XCTAssertFalse(APSKSurfaceInteractionRelay.reportsOwnPress(NSView()))
+    }
+
     func testAnUpdateInPlaceKeepsThePressAndTheFaces() {
         let (host, child, look) = faced()
         let layer = host.layer!
