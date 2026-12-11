@@ -3,14 +3,21 @@
 // request for a part already drawn is left out, and every request the
 // picture cannot answer still draws (a new text, size, scale or appearance;
 // a discarded picture; a part not drawn yet, as for a label first drawn
-// while only partly in view). No window is opened: each test works on the
-// label's layer off screen and reads its pixels with `render(in:)`.
+// while only partly in view). Each test works on the label's layer off
+// screen and reads its pixels with `render(in:)`; the "Upright in a window"
+// tests build a borderless window that is never put on screen and render
+// its whole layer tree (they run on the minis with the other window tests).
 
 #if os(macOS)
 import AppKit
 import QuartzCore
 import XCTest
 @testable import AssetPipelineSwiftKit
+
+/// A flipped parent view, as a row line is.
+private final class FlippedTestView: NSView {
+    override var isFlipped: Bool { true }
+}
 
 final class DrawnLabelLayerTests: XCTestCase {
     private var label: APSKDrawnLabel!
@@ -231,17 +238,17 @@ final class DrawnLabelLayerTests: XCTestCase {
 
     func testTextExactlyAsWideAsTheLabelIsABitmap() {
         label.frame.size.width = label.oneLineWidth
-        XCTAssertNotNil(label.picture(size: label.bounds.size, scale: 1, flipped: false))
+        XCTAssertNotNil(label.picture(size: label.bounds.size, scale: 1))
     }
 
     func testTextHalfAPointWiderThanTheLabelIsABitmap() {
         label.frame.size.width = label.oneLineWidth - 0.5
-        XCTAssertNotNil(label.picture(size: label.bounds.size, scale: 1, flipped: false))
+        XCTAssertNotNil(label.picture(size: label.bounds.size, scale: 1))
     }
 
     func testTextOnePointWiderThanTheLabelIsDrawnByTheBackingStore() {
         label.frame.size.width = label.oneLineWidth - 1
-        XCTAssertNil(label.picture(size: label.bounds.size, scale: 1, flipped: false))
+        XCTAssertNil(label.picture(size: label.bounds.size, scale: 1))
         layer.displayIfNeeded()
         XCTAssertNotNil(layer.contents)
         XCTAssertFalse(showsTheLabelsBitmap, "a truncated text keeps the attributed-string path")
@@ -249,7 +256,7 @@ final class DrawnLabelLayerTests: XCTestCase {
 
     func testEmptyTextHasNoBitmap() {
         label.setText("")
-        XCTAssertNil(label.picture(size: CGSize(width: 40, height: 16), scale: 1, flipped: false))
+        XCTAssertNil(label.picture(size: CGSize(width: 40, height: 16), scale: 1))
     }
 
     func testStruckThroughTextHasNoBitmap() {
@@ -258,33 +265,113 @@ final class DrawnLabelLayerTests: XCTestCase {
         let struck = APSKAppKitLabel.makeDrawn(overrides: overrides)
         struck.setText("Done")
         struck.frame = NSRect(origin: .zero, size: struck.intrinsicContentSize)
-        XCTAssertNil(struck.picture(size: struck.bounds.size, scale: 1, flipped: false))
+        XCTAssertNil(struck.picture(size: struck.bounds.size, scale: 1))
     }
 
     func testBitmapHasThePixelSizeOfTheLabelAtItsScale() {
         let size = label.bounds.size
-        let image = label.picture(size: size, scale: 2, flipped: false)
+        let image = label.picture(size: size, scale: 2)
         XCTAssertEqual(image?.width, Int(ceil(size.width * 2)))
         XCTAssertEqual(image?.height, Int(ceil(size.height * 2)))
     }
 
-    /// The upright bitmap puts the text where `draw(_:)` puts it, and the
-    /// bitmap for a layer whose contents are flipped is its mirror, so Core
-    /// Animation shows it upright either way.
-    func testBitmapIsUprightAndItsFlippedFormIsItsMirror() {
-        let size = label.bounds.size
-        guard let upright = label.picture(size: size, scale: 1, flipped: false),
-              let flipped = label.picture(size: size, scale: 1, flipped: true),
-              let rep = label.bitmapImageRepForCachingDisplay(in: label.bounds)
-        else { return XCTFail("no bitmap for the label") }
-        label.cacheDisplay(in: label.bounds, to: rep)
-        guard let drawn = rep.cgImage, let drawnRows = inkedRows(of: drawn),
-              let uprightRows = inkedRows(of: upright), let flippedRows = inkedRows(of: flipped)
-        else { return XCTFail("a bitmap holds no ink") }
-        XCTAssertLessThanOrEqual(abs(uprightRows.lowerBound - drawnRows.lowerBound), 1)
-        XCTAssertLessThanOrEqual(abs(uprightRows.upperBound - drawnRows.upperBound), 1)
-        XCTAssertLessThanOrEqual(abs(flippedRows.lowerBound - (upright.height - 1 - uprightRows.upperBound)), 1)
-        XCTAssertLessThanOrEqual(abs(flippedRows.upperBound - (upright.height - 1 - uprightRows.lowerBound)), 1)
+    func testZeroSizeHasNoBitmap() {
+        XCTAssertNil(label.picture(size: .zero, scale: 2))
+    }
+
+    func testZeroScaleHasNoBitmap() {
+        XCTAssertNil(label.picture(size: label.bounds.size, scale: 0))
+    }
+
+    func testLabelMovesFromTheBackingStoreToItsBitmapAndBack() {
+        let fullWidth = label.oneLineWidth
+        label.frame.size.width = fullWidth - 1
+        layer.displayIfNeeded()
+        XCTAssertFalse(showsTheLabelsBitmap)
+        label.frame.size.width = fullWidth
+        layer.displayIfNeeded()
+        XCTAssertTrue(showsTheLabelsBitmap)
+        label.frame.size.width = fullWidth - 1
+        layer.displayIfNeeded()
+        XCTAssertFalse(showsTheLabelsBitmap)
+    }
+
+    // MARK: Upright in a window
+
+    /// The window's whole layer tree rendered from its root, as the
+    /// compositor shows it, and the label's area in it. The window is never
+    /// put on screen.
+    private func renderedLabelRowSums(flippedParent: Bool, scale: CGFloat, truncated: Bool = false) -> (rowSums: [Int], isBitmap: Bool) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 80), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+        content.wantsLayer = true
+        window.contentView = content
+        let parent: NSView = flippedParent ? FlippedTestView(frame: NSRect(x: 10, y: 10, width: 260, height: 50))
+                                           : NSView(frame: NSRect(x: 10, y: 10, width: 260, height: 50))
+        parent.wantsLayer = true
+        content.addSubview(parent)
+        let overrides = LabelOverrides()
+        let windowLabel = APSKAppKitLabel.makeDrawn(overrides: overrides)
+        windowLabel.setText("TTTT")
+        parent.addSubview(windowLabel)
+        windowLabel.frame = NSRect(x: 5, y: 5, width: windowLabel.oneLineWidth - (truncated ? 1 : 0), height: windowLabel.lineHeight)
+        guard let labelLayer = windowLabel.layer as? APSKDrawnLabelLayer else {
+            XCTFail("the drawn label has no keeping layer")
+            return ([], false)
+        }
+        labelLayer.contentsScale = scale
+        labelLayer.setNeedsDisplay()
+        window.displayIfNeeded()
+        labelLayer.displayIfNeeded()
+        var root: CALayer = labelLayer
+        while let above = root.superlayer { root = above }
+        let width = Int(ceil(root.bounds.width * scale)), height = Int(ceil(root.bounds.height * scale))
+        let context = bitmapContext(for: CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        root.render(in: context)
+        let area = root.convert(labelLayer.bounds, from: labelLayer)
+        let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
+        let top = Int(CGFloat(height) - area.maxY * scale), bottom = Int(CGFloat(height) - area.minY * scale)
+        let rowSums = (max(top, 0)..<min(bottom, height)).map { y in
+            (Int(area.minX * scale)..<min(Int(area.maxX * scale), width)).reduce(0) { sum, x in sum + Int(bytes[(y * width + x) * 4 + 3]) }
+        }
+        let isBitmap = labelLayer.contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID } ?? false
+        return (rowSums, isBitmap)
+    }
+
+    /// A "T" is upright when its crossbar, the row with the most ink, is
+    /// the top row of its ink (top-down rows).
+    private func assertUpright(_ rowSums: [Int], _ message: String, line: UInt = #line) {
+        let inked = rowSums.indices.filter { rowSums[$0] > 0 }
+        guard let first = inked.first, let last = inked.last, let heaviest = rowSums.indices.max(by: { rowSums[$0] < rowSums[$1] })
+        else { return XCTFail("no ink: \(message)", line: line) }
+        XCTAssertLessThan(heaviest - first, last - heaviest, "the crossbar is not on top: \(message)", line: line)
+    }
+
+    func testBitmapLabelIsUprightUnderAFlippedParent() {
+        for scale in [CGFloat(1), 2] {
+            let (rowSums, isBitmap) = renderedLabelRowSums(flippedParent: true, scale: scale)
+            XCTAssertTrue(isBitmap)
+            assertUpright(rowSums, "flipped parent at \(scale)x")
+        }
+    }
+
+    func testBitmapLabelIsUprightUnderAnUnflippedParent() {
+        for scale in [CGFloat(1), 2] {
+            let (rowSums, isBitmap) = renderedLabelRowSums(flippedParent: false, scale: scale)
+            XCTAssertTrue(isBitmap)
+            assertUpright(rowSums, "unflipped parent at \(scale)x")
+        }
+    }
+
+    /// A truncated label keeps the backing store; rendered the same way it
+    /// reads upright, so the check itself reads orientation correctly.
+    func testBackingStoreLabelIsUprightInTheSameRender() {
+        let (rowSums, isBitmap) = renderedLabelRowSums(flippedParent: true, scale: 1, truncated: true)
+        XCTAssertFalse(isBitmap)
+        assertUpright(rowSums, "backing store under a flipped parent")
     }
 }
 #endif

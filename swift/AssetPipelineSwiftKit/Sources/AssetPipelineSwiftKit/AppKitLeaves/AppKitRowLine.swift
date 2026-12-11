@@ -91,7 +91,7 @@ final class APSKDrawnLabelLayer: CALayer {
     override func display() {
         // With no picture, nothing drawn earlier is left to keep.
         if contents == nil { drawnRect = .null }
-        if let label = delegate as? APSKDrawnLabel, let picture = label.picture(size: bounds.size, scale: contentsScale, flipped: contentsAreFlipped()) {
+        if let label = delegate as? APSKDrawnLabel, let picture = label.picture(size: bounds.size, scale: contentsScale) {
             contents = picture
             drawnRect = bounds
         } else {
@@ -419,10 +419,11 @@ public final class APSKDrawnLabel: NSView {
     /// The whole label of *size* drawn into a bitmap of its own at *scale*
     /// pixels per point, as `draw(_:)` draws a text that fits on one line;
     /// nil for any other text (empty, struck through, or wider than the
-    /// label), which `draw(_:)` handles. *flipped* mirrors the bitmap for a
-    /// layer whose contents Core Animation flips (`contentsAreFlipped()`),
-    /// so it shows upright.
-    func picture(size: CGSize, scale: CGFloat, flipped: Bool) -> CGImage? {
+    /// label), which `draw(_:)` handles. The bitmap is upright: Core
+    /// Animation shows an image set as contents as it is, whatever
+    /// `contentsAreFlipped()` says (that flip applies only to a context it
+    /// hands to `draw(in:)`).
+    func picture(size: CGSize, scale: CGFloat) -> CGImage? {
         guard !text.isEmpty, !strikethrough, oneLineWidth <= size.width + 0.5 else { return nil }
         let pixelWidth = Int(ceil(size.width * scale))
         let pixelHeight = Int(ceil(size.height * scale))
@@ -432,10 +433,6 @@ public final class APSKDrawnLabel: NSView {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return nil }
         context.scaleBy(x: scale, y: scale)
-        if flipped {
-            context.translateBy(x: 0, y: size.height)
-            context.scaleBy(x: 1, y: -1)
-        }
         // The label's color as this label's appearance resolves it, as
         // AppKit makes that appearance current around `draw(_:)`.
         var fill = color.cgColor
