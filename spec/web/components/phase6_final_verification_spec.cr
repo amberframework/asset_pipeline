@@ -79,17 +79,33 @@ describe "Phase 6 Final Verification - Complete System Integration" do
 
     cached_dashboard = DashboardComponent.new
     cache_key = cached_dashboard.cache_key
+    cache_store = Components::Cache::Cacheable.cache_store
+    cache_store.should_not be_nil
+    if store = cache_store
+      store.exists?(cache_key).should be_false
+    end
 
-    # First render
-    result1 = ""
-    duration1 = Time.measure { result1 = cached_dashboard.cache { cached_dashboard.render_content } }
+    render_calls = 0
 
-    # Cached render should be faster
-    result2 = ""
-    duration2 = Time.measure { result2 = cached_dashboard.cache { cached_dashboard.render_content } }
+    # First render misses the cache and computes the content once
+    result1 = cached_dashboard.cache do
+      render_calls += 1
+      cached_dashboard.render_content
+    end
+    render_calls.should eq(1)
+    if store = cache_store
+      store.exists?(cache_key).should be_true
+      store.read(cache_key).should eq(result1)
+    end
+
+    # Second render hits the cache without re-running the block
+    result2 = cached_dashboard.cache do
+      render_calls += 1
+      cached_dashboard.render_content
+    end
 
     result1.should eq(result2)
-    duration2.should be < (duration1 / 2)
+    render_calls.should eq(1)
 
     # Phase 4 & 5: Reactive system works
     handler = Components::Reactive::ReactiveHandler.new
