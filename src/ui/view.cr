@@ -403,6 +403,58 @@ module UI
     list_of_inner_shadows : Array(InnerShadow) = [] of InnerShadow,
     list_of_drop_shadows : Array(DropShadow) = [] of DropShadow
 
+  # The silhouette of a `UI::Form` section's tab, the folder-like header a
+  # section draws when `Form#add_section` is given a *tab_shape*.
+  #
+  # - `Angled`: square on the left, its right edge slanting down to the panel.
+  # - `Rounded`: rounded top corners.
+  # - `Notched`: every corner cut off at 45 degrees.
+  # - `Flush`: no tab; the header sits inside the panel over a hairline.
+  enum TabShape
+    Angled
+    Rounded
+    Notched
+    Flush
+  end
+
+  # The look of a `UI::Toggle`. `Native` is the platform switch; the others
+  # are drawn switches colored by the toggle's `track_color`, `knob_color`,
+  # `on_color` and `lamp_color`.
+  #
+  # - `Pill`: a capsule track with a round knob; the track takes the on
+  #   color while on.
+  # - `Rocker`: a rectangular track with a square knob marked I or O.
+  # - `Slide`: a slim track with a square knob and a lamp that lights while on.
+  # - `LampPill`: a pill with a lamp beside the knob that lights while on.
+  enum ToggleAppearance
+    Native
+    Pill
+    Rocker
+    Slide
+    LampPill
+  end
+
+  # The look of a `UI::ColorSwatchPicker`.
+  #
+  # - `SwatchButton`: a button with the chosen swatch, a chevron and an
+  #   eyedropper; a click opens the palette.
+  # - `SwatchRow`: every swatch in a row, the chosen one ringed.
+  # - `NamedPopup`: a button with the chosen color's name; a click opens the
+  #   palette.
+  # - `BezelLamp`: the chosen swatch set in a square bezel; a click opens the
+  #   palette.
+  enum ColorSwatchPickerStyle
+    SwatchButton
+    SwatchRow
+    NamedPopup
+    BezelLamp
+  end
+
+  # A named color choice in a `UI::ColorSwatchPicker`.
+  record ColorSwatch,
+    color_name : String,
+    swatch_color : SurfaceColor
+
   # How a view answers the pointer, on top of the control's own look. None
   # leaves the platform's behavior unchanged.
   #

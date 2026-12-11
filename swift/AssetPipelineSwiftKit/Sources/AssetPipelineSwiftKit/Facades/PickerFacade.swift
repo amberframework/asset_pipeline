@@ -14,6 +14,18 @@ public class PickerFacade: NSObject {
     ) -> APSKPlatformView {
         let storage = IntStorage(initial: selectedIndex, token: actionToken)
 
+        #if os(macOS)
+        if let appearance = overrides.swatchAppearance.flatMap(SwatchPickerHost.Appearance.init(rawValue:)) {
+            let colors = overrides.swatchColors ?? []
+            let items = options.enumerated().map { index, name in
+                SwatchPickerHost.Item(name: name, color: index < colors.count ? colors[index] : .clear)
+            }
+            let swatches = SwatchPickerHost(storage: storage, appearance: appearance, items: items,
+                                            selectionRing: overrides.swatchSelectionRingColor ?? .labelColor)
+            return HostingHelpers.host(CommonModifiers.apply(AnyView(swatches), overrides: overrides))
+        }
+        #endif
+
         var content: AnyView = AnyView(
             Picker(label, selection: storage.binding) {
                 ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in

@@ -85,6 +85,9 @@
       SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows",
                         "interaction_feedback", "preview_state", "hovered_surface_style", "pressed_surface_style"}
       SCROLL_CONTENT             = {"content", *ACCESSIBILITY_PATCHED_INPUTS}
+      # A tabbed form's sections live in the column it mounts as, which the
+      # patch compares and patches (`patch_tabbed_form`).
+      FORM_SECTIONS = {"sections", *ACCESSIBILITY_PATCHED_INPUTS}
 
       # What one `update` changed.
       class PatchSummary
@@ -291,6 +294,8 @@
           patch_overlay(previous, native, view, summary)
         elsif view.is_a?(UI::ScrollView) && previous.is_a?(UI::ScrollView)
           patch_scroll_view(previous, native, view, summary)
+        elsif view.is_a?(UI::Form) && previous.is_a?(UI::Form) && view.has_tabbed_sections? && previous.has_tabbed_sections?
+          patch_tabbed_form(previous, native, view, summary)
         elsif view.is_a?(UI::Label) && previous.is_a?(UI::Label)
           patch_label(previous, view, summary)
         elsif view.is_a?(UI::Button) && previous.is_a?(UI::Button)
@@ -317,6 +322,16 @@
         return false unless view.native_inputs_match?(previous, except: ACCESSIBILITY_PATCHED_INPUTS + SURFACE_INPUTS)
         view.adopt_native_state_from(previous)
         true
+      end
+
+      # A form with a tabbed section, mounted as its column of stacks
+      # (`Form#tabbed_sections_view`): the form's own inputs must match, and
+      # the column is patched as a stack, so a tab, a panel or a field's
+      # control that is unchanged keeps its native view (a switch keeps its
+      # running action) and only what changed is set or mounted again.
+      private def patch_tabbed_form(previous : UI::Form, native : NativeView, view : UI::Form, summary : PatchSummary) : Bool
+        return false unless view.native_inputs_match?(previous, except: FORM_SECTIONS + SURFACE_INPUTS)
+        patch_stack(previous.tabbed_sections_view, native, view.tabbed_sections_view, summary)
       end
 
       private def patch_stack(previous : UI::VStack | UI::HStack, native : NativeView, view : UI::VStack | UI::HStack, summary : PatchSummary) : Bool

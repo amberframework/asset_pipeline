@@ -814,6 +814,20 @@
   input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
 }
 @layer components {
+  .ap-toggle input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(14px)}
+  .ap-toggle[data-ap-toggle-appearance="pill"] input:checked+[data-ap-toggle-track]{background-color:var(--ap-toggle-on)}
+  .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(18px);background:var(--ap-toggle-on);color:var(--ap-color-surface-inverse)}
+  .ap-toggle[data-ap-toggle-appearance="rocker"] [data-ap-toggle-symbol]::after{content:"O"}
+  .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-symbol]::after{content:"I"}
+  .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(19px)}
+  .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-on)}
+  .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(12px)}
+  .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-lamp)}
+  .ap-toggle input:focus-visible+[data-ap-toggle-track]{outline:2px solid var(--ap-color-border-focus);outline-offset:3px}
+  .ap-swatch-picker[open] [data-ap-swatch-trigger]{border-color:var(--ap-color-brand-primary)}
+  @media (prefers-reduced-motion: reduce){.ap-toggle [data-ap-toggle-track],.ap-toggle [data-ap-toggle-knob]{transition:none!important}}
+}
+@layer components {
   [data-ap-feedback="sink"]{transition:transform 100ms ease,filter 100ms ease}
   [data-ap-feedback="sink"]:hover{filter:brightness(1.04)}
   [data-ap-feedback="sink"]:active{transform:translateY(1px)}

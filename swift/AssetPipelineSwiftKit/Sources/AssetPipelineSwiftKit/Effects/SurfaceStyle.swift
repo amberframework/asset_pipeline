@@ -51,6 +51,18 @@ public final class APSKSurfaceStyle: NSObject {
     /// Clips the inner shadows to the host's shape.
     public let innerClip = CALayer()
 
+    /// The shape the surface takes in place of the host's rounded rectangle
+    /// (a form section's tab, `APSKTabOutline.swift`): for a local rect and
+    /// whether +y points down, the outline path. nil keeps the rounded
+    /// rectangle. The fill, gradient and inner shadows are masked to it and
+    /// the drop shadows are cast from it.
+    public var outline: ((CGRect, Bool) -> CGPath)? {
+        didSet { layout() }
+    }
+    /// The masks that cut the fill, gradient and inner shadows to `outline`,
+    /// made the first time an outline is set.
+    private var outlineMasks: [CAShapeLayer] = []
+
     /// Which face of the surface a style draws: the resting face
     /// (`UI::View`'s own surface inputs), or the face a button shows while
     /// hovered or pressed (`UI::Button#hovered_surface_style`,
@@ -212,6 +224,38 @@ public final class APSKSurfaceStyle: NSObject {
         return path
     }
 
+    /// The cut-out mask path around an arbitrary *shape* (see the rounded
+    /// rectangle form above).
+    static func cutoutPath(local: CGRect, shape: CGPath, shadow: Shadow) -> CGPath {
+        let outset = 3 * shadow.radius + abs(shadow.offset.width) + abs(shadow.offset.height) + 2
+        let path = CGMutablePath()
+        path.addRect(local.insetBy(dx: -outset, dy: -outset))
+        path.addPath(shape)
+        return path
+    }
+
+    /// Masks the fill, the gradient and the inner-shadow clip to *path*, or
+    /// takes the masks off when there is no outline.
+    private func applyOutlineMasks(_ path: CGPath?, local: CGRect) {
+        let targets: [CALayer] = [fill, innerClip] + (gradient.map { [$0] } ?? [])
+        guard let path else {
+            for target in targets where target.mask != nil { target.mask = nil }
+            return
+        }
+        while outlineMasks.count < targets.count {
+            let mask = CAShapeLayer()
+            Self.quiet(mask)
+            mask.actions = ["path": NSNull(), "bounds": NSNull(), "position": NSNull()]
+            outlineMasks.append(mask)
+        }
+        for (index, target) in targets.enumerated() {
+            let mask = outlineMasks[index]
+            mask.frame = local
+            mask.path = path
+            if target.mask !== mask { target.mask = mask }
+        }
+    }
+
     /// How many layers the style draws with: the fill when set, the
     /// gradient, and one per shadow.
     public var drawnLayerCount: Int {
@@ -233,6 +277,8 @@ public final class APSKSurfaceStyle: NSObject {
         innerClip.frame = local
         innerClip.cornerRadius = radius
         innerClip.cornerCurve = host.cornerCurve
+        let outlinePath = outline?(local, yDown)
+        applyOutlineMasks(outlinePath, local: local)
         if let gradient {
             gradient.frame = local
             gradient.cornerRadius = radius
@@ -244,9 +290,13 @@ public final class APSKSurfaceStyle: NSObject {
         let cutsOut = !coversShapeOpaquely
         for (layer, shadow, mask) in listOfDropShadows {
             layer.frame = local
-            layer.shadowPath = APSKSurfaceDrawing.shapePath(in: local, radius: radius)
+            layer.shadowPath = outlinePath ?? APSKSurfaceDrawing.shapePath(in: local, radius: radius)
             layer.shadowOffset = CGSize(width: shadow.offset.width, height: yDown ? shadow.offset.height : -shadow.offset.height)
-            if cutsOut {
+            if cutsOut, let outlinePath {
+                mask.frame = local
+                mask.path = Self.cutoutPath(local: local, shape: outlinePath, shadow: shadow)
+                if layer.mask !== mask { layer.mask = mask }
+            } else if cutsOut {
                 // One mask per shadow, kept: a relayout gives it a new path.
                 mask.frame = local
                 mask.path = Self.cutoutPath(local: local, radius: radius, shadow: shadow)

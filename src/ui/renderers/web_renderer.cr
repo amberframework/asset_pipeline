@@ -76,6 +76,28 @@ module UI
 
   CSS
 
+      # The drawn toggle appearances and the swatch picker's open state
+      # (`visit_drawn_toggle`, `visit_color_swatch_picker`): the knob moves and
+      # the track or lamp lights from the hidden checkbox's `:checked` state,
+      # with no script. Under Reduce Motion the knob jumps.
+      CONTROL_LOOK_CSS = <<-CSS
+  @layer components {
+    .ap-toggle input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(14px)}
+    .ap-toggle[data-ap-toggle-appearance="pill"] input:checked+[data-ap-toggle-track]{background-color:var(--ap-toggle-on)}
+    .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(18px);background:var(--ap-toggle-on);color:var(--ap-color-surface-inverse)}
+    .ap-toggle[data-ap-toggle-appearance="rocker"] [data-ap-toggle-symbol]::after{content:"O"}
+    .ap-toggle[data-ap-toggle-appearance="rocker"] input:checked+[data-ap-toggle-track] [data-ap-toggle-symbol]::after{content:"I"}
+    .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(19px)}
+    .ap-toggle[data-ap-toggle-appearance="slide"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-on)}
+    .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(12px)}
+    .ap-toggle[data-ap-toggle-appearance="lamp_pill"] input:checked+[data-ap-toggle-track] [data-ap-toggle-lamp]{background:var(--ap-toggle-lamp)}
+    .ap-toggle input:focus-visible+[data-ap-toggle-track]{outline:2px solid var(--ap-color-border-focus);outline-offset:3px}
+    .ap-swatch-picker[open] [data-ap-swatch-trigger]{border-color:var(--ap-color-brand-primary)}
+    @media (prefers-reduced-motion: reduce){.ap-toggle [data-ap-toggle-track],.ap-toggle [data-ap-toggle-knob]{transition:none!important}}
+  }
+
+  CSS
+
       # Hover, press and preview looks of `UI::InteractionFeedback` and
       # `UI::PreviewState`, keyed on the `data-ap-feedback` and
       # `data-ap-preview-state` attributes a view carries. A view that sets
@@ -122,6 +144,7 @@ module UI
           io << t.to_css_custom_properties
           io << UI::DesignTokens::WebGenerator.generate(@design_tokens)
           io << CONTROL_BASE_CSS
+          io << CONTROL_LOOK_CSS
           io << INTERACTION_FEEDBACK_CSS
           io << "</style>\n"
         end
@@ -480,6 +503,10 @@ module UI
       end
 
       def visit(view : UI::Toggle)
+        unless view.appearance.native?
+          visit_drawn_toggle(view)
+          return
+        end
         if view.style.expressive?
           visit_expressive_toggle(view)
           return
@@ -856,6 +883,10 @@ module UI
       end
 
       def visit(view : UI::Picker)
+        if swatch_picker = view.as?(UI::ColorSwatchPicker)
+          visit_color_swatch_picker(swatch_picker)
+          return
+        end
         el = Components::Elements::Div.new
         el.add_style("display: flex; flex-direction: column; gap: 4px")
 
@@ -1292,11 +1323,25 @@ module UI
           section_el = Components::Elements::Div.new
           section_el.add_style("display: flex; flex-direction: column; gap: 8px")
 
+          if tab_shape = section.tab_shape
+            section_el.set_attribute("data-component", "tabbed-panel")
+            section_el.set_attribute("data-ap-tab-shape", tab_shape.to_s.underscore)
+            section_el.set_attribute("role", "group")
+            if header = section.header
+              section_el.set_attribute("aria-label", header)
+            end
+            apply_surface_style(section_el, section.panel_style)
+          end
+
           if header = section.header
-            header_el = Components::Elements::Span.new
-            header_el << header
-            header_el.add_style("font-size: 13px; font-weight: 600; color: var(--ap-color-text-muted); text-transform: uppercase; padding: 0 16px")
-            section_el.add_child(header_el)
+            if tab_shape = section.tab_shape
+              section_el.add_child(section_tab_element(section, tab_shape, header))
+            else
+              header_el = Components::Elements::Span.new
+              header_el << header
+              header_el.add_style("font-size: 13px; font-weight: 600; color: var(--ap-color-text-muted); text-transform: uppercase; padding: 0 16px")
+              section_el.add_child(header_el)
+            end
           end
 
           section.fields.each do |field|
@@ -2780,25 +2825,260 @@ module UI
       # as `inset`, then drop shadows), which replaces the single-shadow rule.
       private def apply_surface_style(el : Components::Elements::HTMLElement, view : UI::View) : Nil
         return unless view.has_surface_style?
+        apply_surface_values(el, view.background_fill_color, view.linear_gradient,
+          view.list_of_inner_shadows, view.list_of_drop_shadows)
+      end
 
-        if fill = view.background_fill_color
+      # A `UI::SurfaceStyle` (a form section's panel or tab) as the same CSS
+      # a view's own surface values make.
+      private def apply_surface_style(el : Components::Elements::HTMLElement, style : UI::SurfaceStyle) : Nil
+        apply_surface_values(el, style.background_fill_color, style.linear_gradient,
+          style.list_of_inner_shadows, style.list_of_drop_shadows)
+      end
+
+      private def apply_surface_values(
+        el : Components::Elements::HTMLElement,
+        fill : UI::SurfaceColor?,
+        gradient : UI::LinearGradient?,
+        list_of_inner_shadows : Array(UI::InnerShadow),
+        list_of_drop_shadows : Array(UI::DropShadow),
+      ) : Nil
+        if fill
           el.add_style("background-color: #{surface_color_css(fill)}")
         end
 
-        if gradient = view.linear_gradient
+        if gradient
           list_of_stops = gradient.list_of_stops.map do |stop|
             "#{surface_color_css(stop.stop_color)} #{css_number(stop.stop_position * 100)}%"
           end
           el.add_style("background-image: linear-gradient(#{css_number(gradient.gradient_angle)}deg, #{list_of_stops.join(", ")})")
         end
 
-        list_of_shadows = view.list_of_inner_shadows.map do |shadow|
+        list_of_shadows = list_of_inner_shadows.map do |shadow|
           "inset #{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius)}px #{surface_color_css(shadow.shadow_color)}"
         end
-        view.list_of_drop_shadows.each do |shadow|
+        list_of_drop_shadows.each do |shadow|
           list_of_shadows << "#{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius)}px #{surface_color_css(shadow.shadow_color)}"
         end
         el.add_style("box-shadow: #{list_of_shadows.join(", ")}") unless list_of_shadows.empty?
+      end
+
+      # A surface color as CSS, or *fallback* when there is none.
+      private def surface_color_css_or(color : UI::SurfaceColor?, fallback : String) : String
+        if color
+          surface_color_css(color)
+        else
+          fallback
+        end
+      end
+
+      # The folder tab of a section with a `tab_shape`: the icon name and the
+      # header in a row that wears the section's `tab_style`, cut to the
+      # tab's silhouette. `clip-path` would cut a `box-shadow` away too, so a
+      # cut tab (Angled, Notched) casts its drop shadows from a wrapper as
+      # `filter: drop-shadow()`, which follows the cut silhouette.
+      private def section_tab_element(section : UI::Form::FormSection, tab_shape : UI::TabShape, header : String) : Components::Elements::Div
+        tab_el = Components::Elements::Div.new
+        tab_el.set_attribute("data-ap-tab-shape", tab_shape.to_s.underscore)
+        tab_el.set_attribute("data-ap-tab-icon", section.tab_icon || "")
+        tab_el.set_attribute("role", "heading")
+        tab_el.set_attribute("aria-level", "3")
+        tab_el.add_style("display: flex; align-items: center; gap: 7px; width: fit-content; padding: 7px 14px; font-weight: 600; color: var(--ap-color-text-primary)")
+        case tab_shape
+        in UI::TabShape::Flush
+          tab_el.add_style("width: 100%; padding: 5px 0 8px; border-bottom: 1px solid var(--ap-color-border-subtle); border-radius: 0")
+        in UI::TabShape::Angled
+          tab_el.add_style("border-radius: 7px 7px 0 0; padding-right: 24px; clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 100%, 0 100%)")
+        in UI::TabShape::Rounded
+          tab_el.add_style("border-radius: 7px 7px 0 0")
+        in UI::TabShape::Notched
+          tab_el.add_style("clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px)")
+        end
+        style = section.tab_style
+        is_cut = tab_shape.angled? || tab_shape.notched?
+        if is_cut && !style.list_of_drop_shadows.empty?
+          apply_surface_values(tab_el, style.background_fill_color, style.linear_gradient,
+            style.list_of_inner_shadows, [] of UI::DropShadow)
+        else
+          apply_surface_style(tab_el, style)
+        end
+        if icon = section.tab_icon
+          icon_el = Components::Elements::Span.new
+          icon_el.set_attribute("aria-hidden", "true")
+          icon_el.set_attribute("data-ap-icon", icon)
+          tab_el.add_child(icon_el)
+        end
+        label_el = Components::Elements::Span.new
+        label_el << header
+        tab_el.add_child(label_el)
+        return tab_el unless is_cut && !style.list_of_drop_shadows.empty?
+
+        shadow_el = Components::Elements::Div.new
+        shadow_el.set_attribute("data-ap-tab-shadow", "true")
+        list_of_filters = style.list_of_drop_shadows.map do |shadow|
+          # drop-shadow() takes a standard deviation, half a box-shadow blur.
+          "drop-shadow(#{css_number(shadow.offset_x)}px #{css_number(shadow.offset_y)}px #{css_number(shadow.blur_radius / 2)}px #{surface_color_css(shadow.shadow_color)})"
+        end
+        shadow_el.add_style("width: fit-content; filter: #{list_of_filters.join(" ")}")
+        shadow_el.add_child(tab_el)
+        shadow_el
+      end
+
+      # A toggle with a drawn appearance (`UI::ToggleAppearance`): a hidden
+      # checkbox over a track and knob whose colors are custom properties, so
+      # the `CONTROL_LOOK_CSS` rules move the knob and light the track or
+      # lamp when the box is checked, with no script.
+      private def visit_drawn_toggle(view : UI::Toggle) : Nil
+        appearance_name = view.appearance.to_s.underscore
+        wrapper = Components::Elements::Label.new
+        wrapper.add_class("ap-toggle")
+        wrapper.set_attribute("data-ap-toggle-appearance", appearance_name)
+        wrapper.add_style("display: inline-flex; align-items: center; gap: 8px; position: relative")
+        wrapper.add_style("--ap-toggle-track: #{surface_color_css_or(view.track_color, "var(--ap-color-surface-sunken)")}; --ap-toggle-knob: #{surface_color_css_or(view.knob_color, "var(--ap-color-surface-panel)")}; --ap-toggle-on: #{surface_color_css_or(view.on_color, "var(--ap-color-brand-primary)")}; --ap-toggle-lamp: #{surface_color_css_or(view.lamp_color, "var(--ap-color-warning)")}")
+
+        input = Components::Elements::Input.new
+        input.set_attribute("type", "checkbox")
+        # The checkbox's own checked state is what a switch role reports, so
+        # it stays true after a click with no script.
+        input.set_attribute("role", "switch")
+        input.set_attribute("checked", "checked") if view.is_on
+        input.set_attribute("disabled", "disabled") if view.disabled
+        if accessible_name = view.accessibility_label || (view.label.empty? ? nil : view.label)
+          input.set_attribute("aria-label", accessible_name)
+        end
+        input.set_attribute("data-ap-toggle-input", "true")
+        input.add_style("position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1")
+        enforce_touch_target(input)
+        wrapper.add_child(input)
+
+        track = Components::Elements::Span.new
+        track.set_attribute("data-ap-toggle-track", "true")
+        track.set_attribute("aria-hidden", "true")
+        track.add_style("display: inline-flex; align-items: center; position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--ap-toggle-track); transition: background-color 120ms ease")
+        knob = Components::Elements::Span.new
+        knob.set_attribute("data-ap-toggle-knob", "true")
+        knob.add_style("position: absolute; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: var(--ap-toggle-knob); box-shadow: 0 1px 2px rgba(0,0,0,.24); transition: transform 120ms ease")
+
+        case view.appearance
+        when .lamp_pill?
+          lamp = Components::Elements::Span.new
+          lamp.set_attribute("data-ap-toggle-lamp", "true")
+          lamp.add_style("position: absolute; left: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--ap-color-border-default)")
+          track.add_child(lamp)
+          track.add_style("width: 50px")
+          knob.add_style("left: 20px")
+        when .rocker?
+          track.add_style("width: 40px; border-radius: 4px; box-shadow: inset 0 1px 3px rgba(0,0,0,.45)")
+          knob.add_style("width: 18px; border-radius: 3px; display: grid; place-items: center; font: 600 8px ui-monospace, monospace; color: var(--ap-color-text-secondary)")
+          knob.set_attribute("data-ap-toggle-symbol", "true")
+        when .slide?
+          track.add_style("width: 38px; height: 14px; border-radius: 7px; box-shadow: inset 0 1px 3px rgba(0,0,0,.5)")
+          lamp = Components::Elements::Span.new
+          lamp.set_attribute("data-ap-toggle-lamp", "true")
+          lamp.add_style("position: absolute; left: 5px; top: 5px; width: 4px; height: 4px; border-radius: 50%; background: var(--ap-color-border-default)")
+          track.add_child(lamp)
+          knob.add_style("left: -1px; width: 20px; height: 20px; border-radius: 4px; box-shadow: inset 0 1px rgba(255,255,255,.8), 0 1px 2px rgba(0,0,0,.28)")
+        end
+        track.add_child(knob)
+        wrapper.add_child(track)
+        unless view.label.empty?
+          caption = Components::Elements::Span.new
+          caption << view.label
+          wrapper.add_child(caption)
+        end
+        apply_common_styles(wrapper, view)
+        push_element(wrapper)
+      end
+
+      # A `UI::ColorSwatchPicker`: a row of swatch radios (`SwatchRow`), or a
+      # `<details>` whose summary shows the chosen swatch and whose menu
+      # lists the palette, so it opens with no script.
+      private def visit_color_swatch_picker(view : UI::ColorSwatchPicker) : Nil
+        wrapper = Components::Elements::Div.new
+        wrapper.set_attribute("data-ap-swatch-style", view.appearance.to_s.underscore)
+        wrapper.add_style("display: inline-flex; flex-direction: column; gap: 6px")
+        unless view.label.empty?
+          label = Components::Elements::Span.new
+          label << view.label
+          wrapper.add_child(label)
+        end
+
+        if view.appearance.swatch_row?
+          row = Components::Elements::Div.new
+          row.set_attribute("role", "radiogroup")
+          row.set_attribute("aria-label", view.label) unless view.label.empty?
+          row.add_style("display: flex; align-items: center; gap: 8px")
+          view.list_of_color_swatches.each_with_index do |swatch, index|
+            row.add_child(swatch_option(view, swatch, index, rounded: true))
+          end
+          wrapper.add_child(row)
+        else
+          details = Components::Elements::Details.new
+          details.add_class("ap-swatch-picker")
+          summary = Components::Elements::Summary.new
+          summary.set_attribute("data-ap-swatch-trigger", "true")
+          selected = view.selected_swatch
+          summary.set_attribute("aria-label", "Choose color, #{selected ? selected.color_name : "none selected"}")
+          summary.add_style("display: inline-flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; padding: 6px 9px; border: 1px solid var(--ap-color-border-default); border-radius: 7px; background: var(--ap-color-surface-panel)")
+          if selected
+            summary.add_child(swatch_chip(selected, bezel: view.appearance.bezel_lamp?, rounded: false))
+            if view.appearance.named_popup?
+              name = Components::Elements::Span.new
+              name << selected.color_name
+              summary.add_child(name)
+            end
+          end
+          if view.appearance.swatch_button?
+            chevron = Components::Elements::Span.new
+            chevron.set_attribute("aria-hidden", "true")
+            chevron << "⌄"
+            summary.add_child(chevron)
+          end
+          details.add_child(summary)
+          menu = Components::Elements::Div.new
+          menu.set_attribute("role", "menu")
+          menu.add_style("display: grid; gap: 4px; padding: 6px; border: 1px solid var(--ap-color-border-default); border-radius: 7px; background: var(--ap-color-surface-panel)")
+          view.list_of_color_swatches.each_with_index do |swatch, index|
+            menu.add_child(swatch_option(view, swatch, index, rounded: false))
+          end
+          details.add_child(menu)
+          wrapper.add_child(details)
+        end
+        apply_common_styles(wrapper, view)
+        push_element(wrapper)
+      end
+
+      private def swatch_option(view : UI::ColorSwatchPicker, swatch : UI::ColorSwatch, index : Int32, rounded : Bool) : Components::Elements::Button
+        option = Components::Elements::Button.new(type: "button")
+        option.set_attribute("role", rounded ? "radio" : "menuitemradio")
+        option.set_attribute("aria-checked", (index == view.selected_index).to_s)
+        option.set_attribute("aria-label", swatch.color_name)
+        option.set_attribute("data-ap-swatch-index", index.to_s)
+        option.add_style("display: flex; align-items: center; gap: 8px; padding: 5px; border: 0; background: transparent; cursor: pointer")
+        chip = swatch_chip(swatch, bezel: false, rounded: rounded)
+        if index == view.selected_index
+          chip.add_style("outline: 2px solid #{surface_color_css(view.selection_ring_color)}; outline-offset: 2px")
+        end
+        option.add_child(chip)
+        unless rounded
+          name = Components::Elements::Span.new
+          name << swatch.color_name
+          option.add_child(name)
+        end
+        option
+      end
+
+      private def swatch_chip(swatch : UI::ColorSwatch, *, bezel : Bool, rounded : Bool) : Components::Elements::Span
+        chip = Components::Elements::Span.new
+        chip.set_attribute("data-ap-swatch-color", swatch.color_name)
+        chip.set_attribute("aria-hidden", "true")
+        radius = bezel ? "6px" : (rounded ? "50%" : "3px")
+        size = bezel ? 22 : 18
+        chip.add_style("display: inline-block; flex: none; width: #{size}px; height: #{size}px; border-radius: #{radius}; background: #{surface_color_css(swatch.swatch_color)}; border: 1px solid rgba(0,0,0,.18)")
+        if bezel
+          chip.add_style("box-shadow: 0 0 0 3px var(--ap-color-surface-elevated), 0 0 0 5px var(--ap-color-border-strong)")
+        end
+        chip
       end
 
       # A surface color as CSS: `rgba()` for an exact color, the theme's

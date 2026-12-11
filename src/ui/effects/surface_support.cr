@@ -28,6 +28,11 @@ module UI
         # Takes every piece of the surface style on *layer* off, for a patch
         # that sets new surface values.
         fun apsk_surface_clear(layer : Void*)
+        # Cuts *layer* to a `UI::TabShape` outline, numbered as the enum
+        # numbers it (`APSKTabOutline.swift`); Flush takes no mask.
+        fun apsk_surface_set_tab_outline(layer : Void*, kind : Int32)
+        # The tab outline kind on *layer*, or -1 when it has none. Specs use it.
+        fun apsk_surface_tab_outline_kind(layer : Void*) : Int32
         # The same four pieces for one face of the surface (*face*: 0
         # resting, 1 hovered, 2 pressed). A hovered or pressed face is drawn
         # beside the resting face and starts hidden; `UI::Button`'s

@@ -4,6 +4,29 @@
 
 ### Added
 
+- **Form section tabs.** `Form#add_section` takes `tab_shape:`
+  (`UI::TabShape` Angled, Rounded, Notched or Flush), `tab_icon:`,
+  `panel_style:` and `tab_style:` (`UI::SurfaceStyle`). A section with a
+  tab shape draws as a folder tab over a panel. On macOS such a form mounts
+  as plain stacks with the surfaces drawn as layers and the tab cut to its
+  outline (`APSKTabOutline`), which becomes the surface's shape so its drop
+  shadows fall outside the slant; a screen update patches the form's stacks
+  in place. A form with no tabbed section keeps the SwiftUI form. On the
+  web the tab is cut with `clip-path` and a cut tab casts its drop shadows
+  through `filter: drop-shadow()`.
+- **Toggle appearances.** `UI::Toggle#appearance` (`UI::ToggleAppearance`
+  Native, Pill, Rocker, Slide or LampPill) with `track_color`, `knob_color`,
+  `on_color` and `lamp_color`. On macOS a drawn appearance mounts a
+  layer-drawn switch of fixed size (`APSKMachinedSwitch`): a press shows on
+  mouse-down and a flip moves the knob and assigns colors only. The web
+  draws it from a hidden checkbox with no script. Native stays the default.
+- **Color swatch picker.** `UI::ColorSwatch` and `UI::ColorSwatchPicker`
+  (a `UI::Picker` over named colors) with `UI::ColorSwatchPickerStyle`
+  SwatchButton, SwatchRow, NamedPopup or BezelLamp and a
+  `selection_ring_color`. macOS draws the palette in the picker facade with
+  colors resolved for the current appearance; the web draws a radio row or a
+  `<details>` menu. Other platforms show the swatch names as a plain picker.
+  An empty palette raises `UI::SurfaceCraftError`.
 - `UI::InteractionFeedback` (`None`, `Sink`, `Lift`, `Edge`) and
   `UI::View#interaction_feedback`: an opt-in hover and press response.
   Sink moves the view down a point while pressed, Lift raises it two points
@@ -30,6 +53,14 @@
 
 ### Changed
 
+- On macOS a list row's drawn label (`APSKDrawnLabel`) draws a text that
+  fits on one line into a bitmap of its own and shows it as its layer's
+  contents, skipping the backing store Core Animation prepared for each
+  display; a truncated, wrapped or struck-through text draws as before.
+  Measured on m4-mini-01 with `sample` over one run of the tap-latency row
+  `effect_28_image_load_priority_120` (39 row labels redrawn per tap), the
+  main thread spent 37 to 63 samples in label display before the change
+  and 12 to 18 after.
 - **A bare `swift test` or `make test-macos` puts no window on screen and
   types nothing into the frontmost app.** Specs and tests that open windows
   or post synthetic key events run only when `AP_WINDOW_TESTS=1`;
