@@ -217,19 +217,6 @@ final class DrawnLabelLayerTests: XCTestCase {
         return CFGetTypeID(contents as CFTypeRef) == CGImage.typeID
     }
 
-    /// The topmost and bottommost rows holding ink in *image*, top down.
-    private func inkedRows(of image: CGImage) -> ClosedRange<Int>? {
-        let context = bitmapContext(for: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard let data = context.data else { return nil }
-        let bytes = data.assumingMemoryBound(to: UInt8.self)
-        let rows = (0..<image.height).filter { y in
-            (0..<image.width).contains { x in bytes[(y * image.width + x) * 4 + 3] > 0 }
-        }
-        guard let first = rows.first, let last = rows.last else { return nil }
-        return first...last
-    }
-
     func testDisplayShowsTheLabelsOwnBitmap() {
         drawOnce()
         XCTAssertTrue(showsTheLabelsBitmap, "a text that fits on one line skips the backing store")
@@ -288,12 +275,15 @@ final class DrawnLabelLayerTests: XCTestCase {
         label.frame.size.width = fullWidth - 1
         layer.displayIfNeeded()
         XCTAssertFalse(showsTheLabelsBitmap)
+        XCTAssertEqual(layer.drawnRect, layer.bounds)
         label.frame.size.width = fullWidth
         layer.displayIfNeeded()
         XCTAssertTrue(showsTheLabelsBitmap)
+        XCTAssertEqual(layer.drawnRect, layer.bounds)
         label.frame.size.width = fullWidth - 1
         layer.displayIfNeeded()
         XCTAssertFalse(showsTheLabelsBitmap)
+        XCTAssertEqual(layer.drawnRect, layer.bounds)
     }
 
     // MARK: Upright in a window
@@ -372,6 +362,86 @@ final class DrawnLabelLayerTests: XCTestCase {
         let (rowSums, isBitmap) = renderedLabelRowSums(flippedParent: true, scale: 1, truncated: true)
         XCTAssertFalse(isBitmap)
         assertUpright(rowSums, "backing store under a flipped parent")
+    }
+
+    // MARK: Where the text lands
+
+    /// The ink box (top-down rows and columns, in pixels of the label's
+    /// area) of "Row 3 gyp" rendered in a never-shown window at *scale*,
+    /// *extraWidth* points wider than its text, aligned by *alignment*
+    /// (nil, "center" or "trailing"), drawn by its bitmap or, with
+    /// *usesBitmap* false, by the backing store and `draw(_:)` (the layer
+    /// loses its label, which is the fallback a layer without one takes).
+    private func renderedInkBox(scale: CGFloat, extraWidth: CGFloat, alignment: String?, usesBitmap: Bool)
+        -> (rows: ClosedRange<Int>, columns: ClosedRange<Int>)? {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 80), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+        content.wantsLayer = true
+        window.contentView = content
+        let parent = FlippedTestView(frame: NSRect(x: 10, y: 10, width: 260, height: 50))
+        parent.wantsLayer = true
+        content.addSubview(parent)
+        let overrides = LabelOverrides()
+        overrides.textAlignment = alignment
+        let windowLabel = APSKAppKitLabel.makeDrawn(overrides: overrides)
+        windowLabel.setText("Row 3 gyp")
+        parent.addSubview(windowLabel)
+        windowLabel.frame = NSRect(x: 5, y: 5, width: windowLabel.oneLineWidth + extraWidth, height: windowLabel.lineHeight)
+        guard let labelLayer = windowLabel.layer as? APSKDrawnLabelLayer else { return nil }
+        if !usesBitmap { labelLayer.label = nil }
+        labelLayer.contentsScale = scale
+        labelLayer.setNeedsDisplay()
+        window.displayIfNeeded()
+        labelLayer.displayIfNeeded()
+        let isBitmap = labelLayer.contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID } ?? false
+        XCTAssertEqual(isBitmap, usesBitmap)
+        var root: CALayer = labelLayer
+        while let above = root.superlayer { root = above }
+        let width = Int(ceil(root.bounds.width * scale)), height = Int(ceil(root.bounds.height * scale))
+        let context = bitmapContext(for: CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        root.render(in: context)
+        let area = root.convert(labelLayer.bounds, from: labelLayer)
+        let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
+        let top = max(Int(floor(CGFloat(height) - area.maxY * scale)), 0)
+        let bottom = min(Int(ceil(CGFloat(height) - area.minY * scale)), height)
+        let left = max(Int(floor(area.minX * scale)), 0), right = min(Int(ceil(area.maxX * scale)), width)
+        var rows: [Int] = [], columns: [Int] = []
+        for y in top..<bottom {
+            for x in left..<right where bytes[(y * width + x) * 4 + 3] > 0 {
+                rows.append(y - top)
+                columns.append(x - left)
+            }
+        }
+        guard let firstRow = rows.min(), let lastRow = rows.max(), let firstColumn = columns.min(), let lastColumn = columns.max()
+        else { return nil }
+        return (firstRow...lastRow, firstColumn...lastColumn)
+    }
+
+    /// The bitmap puts the ink where the backing store and `draw(_:)` put
+    /// it, to within a pixel, at each scale, a fractional width and each
+    /// alignment.
+    func testBitmapPlacesTheTextWhereDrawPlacesIt() {
+        let cases: [(scale: CGFloat, extraWidth: CGFloat, alignment: String?)] = [
+            (1, 0, nil), (2, 0, nil), (2, 10.25, nil),
+            (1, 40, "center"), (2, 40, "center"), (2, 10.25, "center"),
+            (1, 40, "trailing"), (2, 40, "trailing"), (2, 10.25, "trailing"),
+        ]
+        for testCase in cases {
+            let name = "\(testCase.scale)x, +\(testCase.extraWidth) pt, \(testCase.alignment ?? "leading")"
+            guard let bitmap = renderedInkBox(scale: testCase.scale, extraWidth: testCase.extraWidth, alignment: testCase.alignment, usesBitmap: true),
+                  let drawn = renderedInkBox(scale: testCase.scale, extraWidth: testCase.extraWidth, alignment: testCase.alignment, usesBitmap: false)
+            else {
+                XCTFail("no ink: \(name)")
+                continue
+            }
+            XCTAssertLessThanOrEqual(abs(bitmap.rows.lowerBound - drawn.rows.lowerBound), 1, name)
+            XCTAssertLessThanOrEqual(abs(bitmap.rows.upperBound - drawn.rows.upperBound), 1, name)
+            XCTAssertLessThanOrEqual(abs(bitmap.columns.lowerBound - drawn.columns.lowerBound), 1, name)
+            XCTAssertLessThanOrEqual(abs(bitmap.columns.upperBound - drawn.columns.upperBound), 1, name)
+        }
     }
 }
 #endif
