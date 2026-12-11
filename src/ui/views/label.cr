@@ -1,6 +1,7 @@
 # Static text label with semantic typography and accessibility metadata.
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
+require "uri"
 require "../view"
 require "../theme"
 {% if flag?(:macos) || flag?(:ios) %}
@@ -153,8 +154,9 @@ module UI
     # ```
     #
     # macOS draws it inside the SwiftUI text, so VoiceOver reads it as a
-    # link in the paragraph. The web emits an `<a>` when `trailing_link_url`
-    # is set and an underlined `<span>` otherwise.
+    # link in the paragraph. The web emits an `<a>` when
+    # `trailing_link_destination` is set and an underlined `<span>`
+    # otherwise.
     property trailing_link_text : String? = nil
 
     # Called on the main thread when the trailing link is clicked on macOS.
@@ -162,13 +164,50 @@ module UI
     # passes a new block keeps the mounted label and calls the new block.
     property on_trailing_link_tap : Proc(Nil)? = nil
 
+    # The link schemes a trailing link may go to, lowercase.
+    TRAILING_LINK_SCHEMES = {"http", "https", "mailto"}
+
     # Where the trailing link goes when no `on_trailing_link_tap` is set
-    # (the system opens it on macOS), and its `href` on the web. nil or
-    # empty means no destination: macOS does nothing on a click and the web
-    # draws a `<span>`. On macOS a string with no scheme (`https:`,
-    # `mailto:`) also does nothing on a click; the web passes any string on
-    # as the `href`.
-    property trailing_link_url : String? = nil
+    # (the system opens it on macOS and iOS), and its `href` on the web,
+    # exactly as set; `trailing_link_destination` is what the renderers use.
+    getter trailing_link_url : String? = nil
+
+    # The destination `trailing_link_url=` accepted, or nil.
+    getter trailing_link_destination : String? = nil
+
+    # Sets `trailing_link_url` and parses it once into
+    # `trailing_link_destination`. Only an `http`, `https` or `mailto`
+    # URL is a destination: the scheme is matched case-insensitively after
+    # surrounding whitespace is trimmed, and the trimmed URL is used. Any
+    # other URL (`javascript:`, `data:`, `file:`, text with no scheme,
+    # malformed input), nil or empty has no destination: the label still
+    # draws the link text and still calls `on_trailing_link_tap`, but the
+    # web draws a `<span>` with no `href` and macOS and iOS open nothing.
+    #
+    # ```
+    # label.trailing_link_url = "https://example.com/saving"
+    # label.trailing_link_destination # => "https://example.com/saving"
+    # label.trailing_link_url = "javascript:alert(1)"
+    # label.trailing_link_destination # => nil
+    # ```
+    def trailing_link_url=(url : String?) : String?
+      @trailing_link_destination = Label.allowed_link_destination(url)
+      @trailing_link_url = url
+    end
+
+    # *url* trimmed when it parses with a scheme in `TRAILING_LINK_SCHEMES`,
+    # else nil, also when `URI.parse` refuses it: a port that is not a
+    # number raises `URI::Error`, and one too large for the parser's
+    # integer raises `OverflowError` (Crystal 1.22).
+    def self.allowed_link_destination(url : String?) : String?
+      return nil unless url
+      trimmed_url = url.strip
+      scheme = URI.parse(trimmed_url).scheme
+      return nil unless scheme
+      trimmed_url if TRAILING_LINK_SCHEMES.any? { |allowed| scheme.compare(allowed, case_insensitive: true) == 0 }
+    rescue URI::Error | OverflowError
+      nil
+    end
 
     # The trailing link's ink and underline; nil (the default) draws it in
     # the label's own ink, never the accent color, so it reads as part of
@@ -179,12 +218,6 @@ module UI
     def has_a_trailing_link? : Bool
       link_text = @trailing_link_text
       !link_text.nil? && !link_text.empty?
-    end
-
-    # The link's destination, or nil when it has none (nil or empty).
-    def trailing_link_destination : String?
-      url = @trailing_link_url
-      url unless url.nil? || url.empty?
     end
 
     # The text as every platform draws it: `text` with `whitespace` applied.

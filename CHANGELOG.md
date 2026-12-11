@@ -18,6 +18,13 @@
   outside ±`UI::Label::MAXIMUM_TRACKING_PT` (1000), or a line height not
   above zero or above `UI::Label::MAXIMUM_LINE_HEIGHT_PT` (10000), raises
   `UI::TypographyError`.
+  A trailing link's URL is a destination only when its scheme is `http`,
+  `https` or `mailto` (matched case-insensitively, surrounding whitespace
+  trimmed; `UI::Label#trailing_link_destination`). Any other URL
+  (`javascript:`, `data:`, `vbscript:`, `file:`, text with no scheme,
+  malformed input) keeps the link text and `#on_trailing_link_tap` but has
+  no destination: no `href` on the web and nothing opened on macOS or iOS,
+  as for an empty URL.
 - **Form section tabs.** `Form#add_section` takes `tab_shape:`
   (`UI::TabShape` Angled, Rounded, Notched or Flush), `tab_icon:`,
   `panel_style:` and `tab_style:` (`UI::SurfaceStyle`). A section with a

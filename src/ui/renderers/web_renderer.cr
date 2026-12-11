@@ -252,7 +252,7 @@ module UI
         push_element(el)
       end
 
-      # A label's trailing link: an `<a>` to `trailing_link_url`, or an
+      # A label's trailing link: an `<a>` to `trailing_link_destination`, or an
       # underlined `<span>` when it has none, in the link's own ink or the
       # label's.
       private def trailing_link_element(view : UI::Label, link_text : String) : Components::Elements::ContainerElement

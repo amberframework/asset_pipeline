@@ -19,6 +19,24 @@ require "../../src/ui"
       UI::CallbackRegistry.invoke_swiftkit(binding.token, 0.0)
     end
 
+    # Records the strings the populator sends, by setter.
+    class RecordingSender < UI::Native::Populator::Sender
+      getter strings = {} of Symbol => String
+
+      def set_color(target : String, setter : Symbol, color : UI::Color?)
+      end
+
+      def set_number(target : String, setter : Symbol, value : Float64?)
+      end
+
+      def set_bool(target : String, setter : Symbol, value : Bool?)
+      end
+
+      def set_string(target : String, setter : Symbol, value : String?)
+        strings[setter] = value if value
+      end
+    end
+
     def self.linked_label(&on_tap : -> Nil) : UI::Label
       label = UI::Label.new("Choose where results are saved.")
       label.trailing_link_text = "How saving works"
@@ -59,6 +77,34 @@ require "../../src/ui"
       label.trailing_link_text = "Docs"
       label.trailing_link_url = "https://example.com"
       UI::AppKit::Renderer.new.render(label).control_binding.should be_nil
+    end
+
+    it "still calls the block of a link whose URL is refused" do
+      tapped = 0
+      label = LabelTextCraftSpec.linked_label { tapped += 1 }
+      label.trailing_link_url = "javascript:alert(1)"
+      native = UI::AppKit::Renderer.new.render(label)
+      LabelTextCraftSpec.appkit_leaf?(native).should be_false
+      LabelTextCraftSpec.click_link(native)
+      tapped.should eq(1)
+    end
+
+    it "hands native no URL to open for a refused URL, and the URL for an accepted one" do
+      refused = UI::Label.new("Read more.")
+      refused.trailing_link_text = "Docs"
+      refused.trailing_link_url = "JavaScript:alert(1)"
+      refused_sender = LabelTextCraftSpec::RecordingSender.new
+      UI::Native::Populator.populate_label("l", refused, refused_sender)
+      refused_sender.strings[:setTrailingLinkText].should eq("Docs")
+      refused_sender.strings.has_key?(:setTrailingLinkUrl).should be_false
+      UI::AppKit::Renderer.new.render(refused).control_binding.should be_nil
+
+      accepted = UI::Label.new("Read more.")
+      accepted.trailing_link_text = "Docs"
+      accepted.trailing_link_url = "HTTPS://example.com/docs"
+      accepted_sender = LabelTextCraftSpec::RecordingSender.new
+      UI::Native::Populator.populate_label("l", accepted, accepted_sender)
+      accepted_sender.strings[:setTrailingLinkUrl].should eq("HTTPS://example.com/docs")
     end
 
     it "keeps the plain AppKit label, with no binding, for empty link text" do
