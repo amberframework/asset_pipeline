@@ -45,6 +45,9 @@ import Foundation
 /// `contentsFormat` (no extended range for an EDR window); the label draws
 /// sRGB text, which the default format holds.
 final class APSKDrawnLabelLayer: CALayer {
+    /// The label this layer backs, which draws its bitmap (`picture`).
+    weak var label: APSKDrawnLabel?
+
     /// Set by the label when what it draws changed; cleared once drawn.
     var labelAskedForDisplay = true {
         didSet { if labelAskedForDisplay { drawnRect = .null } }
@@ -91,7 +94,7 @@ final class APSKDrawnLabelLayer: CALayer {
     override func display() {
         // With no picture, nothing drawn earlier is left to keep.
         if contents == nil { drawnRect = .null }
-        if let label = delegate as? APSKDrawnLabel, let picture = label.picture(size: bounds.size, scale: contentsScale) {
+        if let label, let picture = label.picture(size: bounds.size, scale: contentsScale) {
             contents = picture
             drawnRect = bounds
         } else {
@@ -153,6 +156,7 @@ public final class APSKDrawnLabel: NSView {
 
     public override func makeBackingLayer() -> CALayer {
         let backing = APSKDrawnLabelLayer()
+        backing.label = self
         backing.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         return backing
     }
