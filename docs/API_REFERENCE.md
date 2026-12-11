@@ -433,13 +433,7 @@ puts front_loader.render_stimulus_initialization_script(custom_js)
 
 ## Version Compatibility
 
-This reference was written for version 0.36.0. [CHANGELOG.md](../CHANGELOG.md) lists every change made after 0.36.0, including breaking changes and removed APIs.
-
-### Breaking Changes in 0.36.0
-None - all new functionality in 0.36.0 was additive and backwards compatible.
-
-### Deprecated Features in 0.36.0
-None - all existing APIs remained supported in 0.36.0.
+This reference was last revised in July 2025 and predates 0.37.0; it does not cover later releases. [CHANGELOG.md](../CHANGELOG.md) lists the changes from 0.38.0 on, including breaking changes and removed APIs.
 
 ---
 

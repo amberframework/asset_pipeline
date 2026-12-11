@@ -15,7 +15,7 @@ scan:
   - .amber-lsp/api/**
 history_files: [CHANGELOG.md]
 history_words: [since, before, until, added in, changed in, fixed in, new in]
-# docs/API_REFERENCE.md is a dated page, written for 0.36.0; CHANGELOG.md
-# carries the changes since.
+# docs/API_REFERENCE.md is a dated page that predates 0.37.0; CHANGELOG.md
+# carries the changes from 0.38.0 on.
 allowed_text:
-  - {path: docs/API_REFERENCE.md, text: "This reference was written for version 0.36.0."}
+  - {path: docs/API_REFERENCE.md, text: "This reference was last revised in July 2025 and predates 0.37.0; it does not cover later releases."}
