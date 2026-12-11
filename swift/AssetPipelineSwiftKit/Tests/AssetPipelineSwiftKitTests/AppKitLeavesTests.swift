@@ -905,7 +905,7 @@ final class AppKitLeavesTests: XCTestCase {
         drawAsTheFrontmostApp(during: self)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let (view, _) = APSKAppKitToggleFactory.make(label: "", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
-            let window = hostInFrontmostWindow(view, appearance: appearance)
+            let window = try hostInFrontmostWindow(view, appearance: appearance)
             let stock = NSSwitch(frame: .zero)
             stock.state = .on
             stock.frame = NSRect(origin: NSPoint(x: 140, y: 23), size: stock.intrinsicContentSize)
@@ -965,7 +965,7 @@ final class AppKitLeavesTests: XCTestCase {
     /// its pixels (mean per-channel difference over the switch).
     private func heldSwitchChange(_ toggle: NSSwitch, hostedAs view: NSView, capture: @escaping (NSWindow) -> CGImage?, name: String) throws -> CGFloat {
         if view === toggle { toggle.frame.size = toggle.intrinsicContentSize }
-        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        let window = try hostInFrontmostWindow(view, appearance: .aqua)
         defer { window.orderOut(nil) }
         pumpMainRunloop(0.4)
         let frame = toggle.convert(toggle.bounds, to: nil)
@@ -987,7 +987,7 @@ final class AppKitLeavesTests: XCTestCase {
     func testFailedActionSlidesTheSwitchBack() throws {
         let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: systemSwitchStyle(), actionToken: 0)
         view.reducesMotion = { false }
-        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        let window = try hostInFrontmostWindow(view, appearance: .aqua)
         let toggle = try XCTUnwrap(view.well).toggle
         state.actionPhase.runsActions = true
         toggle.state = .on
@@ -1013,7 +1013,7 @@ final class AppKitLeavesTests: XCTestCase {
     func testFailedActionCrossFadesWithReduceMotion() throws {
         let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: true, overrides: systemSwitchStyle(), actionToken: 0)
         view.reducesMotion = { true }
-        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        let window = try hostInFrontmostWindow(view, appearance: .aqua)
         let toggle = try XCTUnwrap(view.well).toggle
         pumpMainRunloop(0.2)
         state.actionPhase.runsActions = true
@@ -1037,7 +1037,7 @@ final class AppKitLeavesTests: XCTestCase {
         try requireCompositedScreen(capture)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: systemSwitchStyle(), actionToken: 0)
-            let window = hostInFrontmostWindow(view, appearance: appearance)
+            let window = try hostInFrontmostWindow(view, appearance: appearance)
             let well = try XCTUnwrap(view.well)
             let swatch = NSView(frame: NSRect(x: 180, y: 40, width: 16, height: 16))
             swatch.wantsLayer = true
@@ -1100,7 +1100,7 @@ private func drawAsTheFrontmostApp(during test: XCTestCase) {
     test.addTeardownBlock { object_setClass(app, original) }
 }
 
-private func hostInFrontmostWindow(_ view: NSView, appearance: NSAppearance.Name) -> NSWindow {
+private func hostInFrontmostWindow(_ view: NSView, appearance: NSAppearance.Name) throws -> NSWindow {
     let window = FrontmostKeyWindow(contentRect: NSRect(x: 120, y: 120, width: 240, height: 80),
                                     styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -1110,7 +1110,7 @@ private func hostInFrontmostWindow(_ view: NSView, appearance: NSAppearance.Name
     window.contentView = content
     view.frame = NSRect(origin: NSPoint(x: 20, y: 20), size: view.intrinsicContentSize)
     content.addSubview(view)
-    window.orderFrontRegardless()
+    try OnScreenWindows.show(window)
     content.layoutSubtreeIfNeeded()
     return window
 }
@@ -1230,7 +1230,7 @@ private func requireCompositedScreen(_ capture: (NSWindow) -> CGImage?) throws {
     let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 40, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
-    window.orderFrontRegardless()
+    try OnScreenWindows.show(window)
     defer { window.orderOut(nil) }
     pumpMainRunloop(0.2)
     guard let image = capture(window) else {
@@ -1258,7 +1258,7 @@ final class AppKitToggleEffectStateTests: XCTestCase {
     func testAFailureInsideTheBusyFloorSlidesBackWithTheError() throws {
         let (view, state) = APSKAppKitToggleFactory.make(label: "Sync", isOn: false, overrides: systemSwitchStyle(), actionToken: 0)
         view.reducesMotion = { false }
-        let window = hostInFrontmostWindow(view, appearance: .aqua)
+        let window = try hostInFrontmostWindow(view, appearance: .aqua)
         defer { window.orderOut(nil) }
         let toggle = try XCTUnwrap(view.well).toggle
         let effect = StateRecordingEffect()
