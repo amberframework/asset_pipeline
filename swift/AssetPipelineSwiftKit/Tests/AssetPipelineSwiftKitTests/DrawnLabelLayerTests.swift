@@ -200,5 +200,91 @@ final class DrawnLabelLayerTests: XCTestCase {
         layer.setNeedsDisplay(layer.bounds)
         XCTAssertFalse(layer.needsDisplay())
     }
+
+    // MARK: The text is drawn into a bitmap of the label's own
+
+    /// Whether the layer shows a bitmap the label made (`picture`), not a
+    /// backing store Core Animation drew into.
+    private var showsTheLabelsBitmap: Bool {
+        guard let contents = layer.contents else { return false }
+        return CFGetTypeID(contents as CFTypeRef) == CGImage.typeID
+    }
+
+    /// The topmost and bottommost rows holding ink in *image*, top down.
+    private func inkedRows(of image: CGImage) -> ClosedRange<Int>? {
+        let context = bitmapContext(for: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let data = context.data else { return nil }
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        let rows = (0..<image.height).filter { y in
+            (0..<image.width).contains { x in bytes[(y * image.width + x) * 4 + 3] > 0 }
+        }
+        guard let first = rows.first, let last = rows.last else { return nil }
+        return first...last
+    }
+
+    func testDisplayShowsTheLabelsOwnBitmap() {
+        drawOnce()
+        XCTAssertTrue(showsTheLabelsBitmap, "a text that fits on one line skips the backing store")
+        XCTAssertEqual(layer.drawnRect, layer.bounds)
+    }
+
+    func testTextExactlyAsWideAsTheLabelIsABitmap() {
+        label.frame.size.width = label.oneLineWidth
+        XCTAssertNotNil(label.picture(size: label.bounds.size, scale: 1, flipped: false))
+    }
+
+    func testTextHalfAPointWiderThanTheLabelIsABitmap() {
+        label.frame.size.width = label.oneLineWidth - 0.5
+        XCTAssertNotNil(label.picture(size: label.bounds.size, scale: 1, flipped: false))
+    }
+
+    func testTextOnePointWiderThanTheLabelIsDrawnByTheBackingStore() {
+        label.frame.size.width = label.oneLineWidth - 1
+        XCTAssertNil(label.picture(size: label.bounds.size, scale: 1, flipped: false))
+        layer.displayIfNeeded()
+        XCTAssertNotNil(layer.contents)
+        XCTAssertFalse(showsTheLabelsBitmap, "a truncated text keeps the attributed-string path")
+    }
+
+    func testEmptyTextHasNoBitmap() {
+        label.setText("")
+        XCTAssertNil(label.picture(size: CGSize(width: 40, height: 16), scale: 1, flipped: false))
+    }
+
+    func testStruckThroughTextHasNoBitmap() {
+        let overrides = LabelOverrides()
+        overrides.strikethrough = NSNumber(value: true)
+        let struck = APSKAppKitLabel.makeDrawn(overrides: overrides)
+        struck.setText("Done")
+        struck.frame = NSRect(origin: .zero, size: struck.intrinsicContentSize)
+        XCTAssertNil(struck.picture(size: struck.bounds.size, scale: 1, flipped: false))
+    }
+
+    func testBitmapHasThePixelSizeOfTheLabelAtItsScale() {
+        let size = label.bounds.size
+        let image = label.picture(size: size, scale: 2, flipped: false)
+        XCTAssertEqual(image?.width, Int(ceil(size.width * 2)))
+        XCTAssertEqual(image?.height, Int(ceil(size.height * 2)))
+    }
+
+    /// The upright bitmap puts the text where `draw(_:)` puts it, and the
+    /// bitmap for a layer whose contents are flipped is its mirror, so Core
+    /// Animation shows it upright either way.
+    func testBitmapIsUprightAndItsFlippedFormIsItsMirror() {
+        let size = label.bounds.size
+        guard let upright = label.picture(size: size, scale: 1, flipped: false),
+              let flipped = label.picture(size: size, scale: 1, flipped: true),
+              let rep = label.bitmapImageRepForCachingDisplay(in: label.bounds)
+        else { return XCTFail("no bitmap for the label") }
+        label.cacheDisplay(in: label.bounds, to: rep)
+        guard let drawn = rep.cgImage, let drawnRows = inkedRows(of: drawn),
+              let uprightRows = inkedRows(of: upright), let flippedRows = inkedRows(of: flipped)
+        else { return XCTFail("a bitmap holds no ink") }
+        XCTAssertLessThanOrEqual(abs(uprightRows.lowerBound - drawnRows.lowerBound), 1)
+        XCTAssertLessThanOrEqual(abs(uprightRows.upperBound - drawnRows.upperBound), 1)
+        XCTAssertLessThanOrEqual(abs(flippedRows.lowerBound - (upright.height - 1 - uprightRows.upperBound)), 1)
+        XCTAssertLessThanOrEqual(abs(flippedRows.upperBound - (upright.height - 1 - uprightRows.lowerBound)), 1)
+    }
 }
 #endif

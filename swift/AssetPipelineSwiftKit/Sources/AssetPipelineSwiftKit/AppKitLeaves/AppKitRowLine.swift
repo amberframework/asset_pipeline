@@ -10,9 +10,10 @@
 // slot), so the label's size comes from the row, not from its text.
 //
 // A read-only label in a row line is an `APSKDrawnLabel`: a fixed-size view
-// that draws its text itself. It typesets a text once (a cached `CTLine`)
-// and keeps one backing store (`.onSetNeedsDisplay`) in its own layer
-// (`APSKDrawnLabelLayer`), which keeps the drawn text through a scroll
+// that draws its text itself. It typesets a text once (a cached `CTLine`),
+// draws a one-line text into a bitmap of its own that its layer
+// (`APSKDrawnLabelLayer`) shows as its contents (any other text into the
+// layer's backing store, `.onSetNeedsDisplay`), and keeps the picture through a scroll
 // instead of drawing it again for each visible-rect change; it has no
 // constraint (R1). A new text is recorded and marked for display: in a row at its
 // children's own width the new text starts typesetting on a background
@@ -80,10 +81,22 @@ final class APSKDrawnLabelLayer: CALayer {
         super.draw(in: context)
     }
 
+    /// A text that fits on one line is drawn into a bitmap of the label's
+    /// own and handed over as the contents (`APSKDrawnLabel.picture`),
+    /// skipping the backing store Core Animation would prepare for each
+    /// display: that preparation, not the text, was most of a label's
+    /// display (about 35 to 55 us of 39 labels a tap on m4-mini-01, more
+    /// while the window swaps images, row 28). Any other text keeps the
+    /// backing store and `draw(_:)`.
     override func display() {
         // With no picture, nothing drawn earlier is left to keep.
         if contents == nil { drawnRect = .null }
-        super.display()
+        if let label = delegate as? APSKDrawnLabel, let picture = label.picture(size: bounds.size, scale: contentsScale, flipped: contentsAreFlipped()) {
+            contents = picture
+            drawnRect = bounds
+        } else {
+            super.display()
+        }
         labelAskedForDisplay = false
     }
 }
@@ -390,25 +403,63 @@ public final class APSKDrawnLabel: NSView {
         let inner = bounds.insetBy(dx: Self.sideInset, dy: 0)
         if !strikethrough, oneLineWidth <= bounds.width + 0.5 {
             // The cached line, at its baseline, in the label's color.
-            let textWidth = oneLineWidth - 2 * Self.sideInset
-            var x = inner.minX
-            switch textAlignment {
-            case .center: x = inner.minX + floor((inner.width - textWidth) / 2)
-            case .right: x = inner.maxX - textWidth
-            default: break
-            }
             context.saveGState()
             context.textMatrix = .identity
             context.translateBy(x: 0, y: bounds.height)
             context.scaleBy(x: 1, y: -1)
             context.setFillColor(color.cgColor)
-            let baseline = bounds.height - floor((bounds.height - lineHeight) / 2) - ceil(font.ascender)
-            context.textPosition = CGPoint(x: x, y: baseline)
+            context.textPosition = oneLineTextPosition(in: bounds.size)
             CTLineDraw(line, context)
             context.restoreGState()
         } else {
             attributedText.draw(with: inner, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
         }
+    }
+
+    /// The whole label of *size* drawn into a bitmap of its own at *scale*
+    /// pixels per point, as `draw(_:)` draws a text that fits on one line;
+    /// nil for any other text (empty, struck through, or wider than the
+    /// label), which `draw(_:)` handles. *flipped* mirrors the bitmap for a
+    /// layer whose contents Core Animation flips (`contentsAreFlipped()`),
+    /// so it shows upright.
+    func picture(size: CGSize, scale: CGFloat, flipped: Bool) -> CGImage? {
+        guard !text.isEmpty, !strikethrough, oneLineWidth <= size.width + 0.5 else { return nil }
+        let pixelWidth = Int(ceil(size.width * scale))
+        let pixelHeight = Int(ceil(size.height * scale))
+        guard pixelWidth > 0, pixelHeight > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: pixelWidth, height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        if flipped {
+            context.translateBy(x: 0, y: size.height)
+            context.scaleBy(x: 1, y: -1)
+        }
+        // The label's color as this label's appearance resolves it, as
+        // AppKit makes that appearance current around `draw(_:)`.
+        var fill = color.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { fill = color.cgColor }
+        context.setFillColor(fill)
+        context.textMatrix = .identity
+        context.textPosition = oneLineTextPosition(in: size)
+        CTLineDraw(line, context)
+        return context.makeImage()
+    }
+
+    /// Where the one-line text starts in a label of *size*, measured with
+    /// +y up from its bottom edge: the side inset or the alignment's
+    /// offset, and the baseline that centers the line.
+    private func oneLineTextPosition(in size: CGSize) -> CGPoint {
+        let inner = CGRect(origin: .zero, size: size).insetBy(dx: Self.sideInset, dy: 0)
+        let textWidth = oneLineWidth - 2 * Self.sideInset
+        var x = inner.minX
+        switch textAlignment {
+        case .center: x = inner.minX + floor((inner.width - textWidth) / 2)
+        case .right: x = inner.maxX - textWidth
+        default: break
+        }
+        return CGPoint(x: x, y: size.height - floor((size.height - lineHeight) / 2) - ceil(font.ascender))
     }
 
     public override func viewDidChangeEffectiveAppearance() {

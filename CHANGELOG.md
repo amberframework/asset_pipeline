@@ -51,6 +51,16 @@
   (`UI::MountedScreen`) when the view holds its surface on a view of its
   own, as surface fills are.
 
+### Changed
+
+- On macOS a list row's drawn label (`APSKDrawnLabel`) draws a text that
+  fits on one line into a bitmap of its own and shows it as its layer's
+  contents, skipping the backing store Core Animation prepared for each
+  display; a truncated, wrapped or struck-through text draws as before. A
+  tap that changes 39 row labels spends less main-thread time on them
+  (tap-latency row `effect_28_image_load_priority_120`: label display
+  samples down from 37 to 63 per run to 12 to 18 on m4-mini-01).
+
 ## 0.43.0 (2026-12-10)
 
 asset_pipeline 0.43.0 brings the APIs that apps built on the earlier
