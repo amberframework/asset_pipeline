@@ -322,10 +322,14 @@ final class DrawnLabelLayerTests: XCTestCase {
         context.scaleBy(x: scale, y: scale)
         root.render(in: context)
         let area = root.convert(labelLayer.bounds, from: labelLayer)
+        // Ink is a pixel that differs from the window's background (the
+        // first pixel, outside the label): the window renders opaque.
         let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
         let top = Int(CGFloat(height) - area.maxY * scale), bottom = Int(CGFloat(height) - area.minY * scale)
         let rowSums = (max(top, 0)..<min(bottom, height)).map { y in
-            (Int(area.minX * scale)..<min(Int(area.maxX * scale), width)).reduce(0) { sum, x in sum + Int(bytes[(y * width + x) * 4 + 3]) }
+            (Int(area.minX * scale)..<min(Int(area.maxX * scale), width)).reduce(0) { sum, x in
+                sum + (0..<4).reduce(0) { $0 + abs(Int(bytes[(y * width + x) * 4 + $1]) - Int(bytes[$1])) }
+            }
         }
         let isBitmap = labelLayer.contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID } ?? false
         return (rowSums, isBitmap)
@@ -337,6 +341,7 @@ final class DrawnLabelLayerTests: XCTestCase {
         let inked = rowSums.indices.filter { rowSums[$0] > 0 }
         guard let first = inked.first, let last = inked.last, let heaviest = rowSums.indices.max(by: { rowSums[$0] < rowSums[$1] })
         else { return XCTFail("no ink: \(message)", line: line) }
+        XCTAssertLessThan(inked.count, rowSums.count, "every row reads as ink: \(message)", line: line)
         XCTAssertLessThan(heaviest - first, last - heaviest, "the crossbar is not on top: \(message)", line: line)
     }
 
@@ -404,19 +409,25 @@ final class DrawnLabelLayerTests: XCTestCase {
         context.scaleBy(x: scale, y: scale)
         root.render(in: context)
         let area = root.convert(labelLayer.bounds, from: labelLayer)
+        // Ink is a pixel that differs from the window's background (the
+        // first pixel, outside the label): the window renders opaque.
         let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
         let top = max(Int(floor(CGFloat(height) - area.maxY * scale)), 0)
         let bottom = min(Int(ceil(CGFloat(height) - area.minY * scale)), height)
         let left = max(Int(floor(area.minX * scale)), 0), right = min(Int(ceil(area.maxX * scale)), width)
         var rows: [Int] = [], columns: [Int] = []
         for y in top..<bottom {
-            for x in left..<right where bytes[(y * width + x) * 4 + 3] > 0 {
+            for x in left..<right where (0..<4).contains(where: { bytes[(y * width + x) * 4 + $0] != bytes[$0] }) {
                 rows.append(y - top)
                 columns.append(x - left)
             }
         }
         guard let firstRow = rows.min(), let lastRow = rows.max(), let firstColumn = columns.min(), let lastColumn = columns.max()
         else { return nil }
+        // Text never fills its whole label: a box as large as the area
+        // means the measurement read the background as ink.
+        XCTAssertLessThan(lastRow - firstRow + 1, bottom - top, "the ink box fills the label's height")
+        XCTAssertLessThan(lastColumn - firstColumn + 1, right - left, "the ink box fills the label's width")
         return (firstRow...lastRow, firstColumn...lastColumn)
     }
 
