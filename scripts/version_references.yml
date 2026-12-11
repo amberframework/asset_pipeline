@@ -12,7 +12,7 @@ scan:
   - docs/**/*.md
   - src/**/*.cr
   - .github/**/*
-  - .amber-lsp/api/**
+  - .amber-lsp/api/**/*
 history_files: [CHANGELOG.md]
 history_words: [since, before, until, added in, changed in, fixed in, new in]
 # docs/API_REFERENCE.md is a dated page that predates 0.37.0; CHANGELOG.md
