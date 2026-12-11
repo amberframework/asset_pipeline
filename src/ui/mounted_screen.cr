@@ -79,8 +79,11 @@
       ASYNC_IMAGE_PATCHED_INPUTS = {"url", *ACCESSIBILITY_PATCHED_INPUTS}
       STACK_CHILDREN             = {"children", *ACCESSIBILITY_PATCHED_INPUTS}
       # A view's surface style (`UI::View#background_fill_color` and the
-      # rest): set on the mounted view in place when it can carry one.
-      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows"}
+      # rest) and its interaction looks (`UI::View#interaction_feedback`,
+      # `#preview_state`, a button's hovered and pressed faces): set on the
+      # mounted view in place when it can carry them.
+      SURFACE_INPUTS = {"background_fill_color", "linear_gradient", "list_of_inner_shadows", "list_of_drop_shadows",
+                        "interaction_feedback", "preview_state", "hovered_surface_style", "pressed_surface_style"}
       SCROLL_CONTENT             = {"content", *ACCESSIBILITY_PATCHED_INPUTS}
       # A tabbed form's sections live in the column it mounts as, which the
       # patch compares and patches (`patch_tabbed_form`).
@@ -229,16 +232,32 @@
         return false unless previous.class == view.class
         return false unless accessibility_actions_rebind?(native, view)
         surface_changed = !view.surface_style_matches?(previous)
+        faces_changed = !view.interaction_faces_match?(previous)
+        look_changed = !view.interaction_look_matches?(previous)
         # Checked before anything is patched, so a view mounted again has
         # nothing of its native view changed.
-        return false if surface_changed && !@renderer.surface_restylable?(native)
+        return false if (surface_changed || faces_changed || look_changed) && !@renderer.surface_restylable?(native)
         return false unless patch_view(previous, native, view, summary)
-        if surface_changed
-          @renderer.restyle_surface(native, view)
-          summary.count_patched_view
+        # Each part is set on its own: a resting surface, a face, or the
+        # look alone, so a preview-state step redraws no face.
+        @renderer.restyle_surface(native, view) if surface_changed
+        @renderer.restyle_interaction_faces(native, previous, view) if faces_changed
+        interaction_inputs_changed = surface_changed || faces_changed || look_changed
+        if interaction_inputs_changed || interaction_disabled_changed?(previous, view)
+          @renderer.update_interaction_look(native, view) if view.has_interaction_states? || previous.has_interaction_states?
         end
+        summary.count_patched_view if interaction_inputs_changed
         patch_accessibility(previous, native, view, summary)
         true
+      end
+
+      # Whether a control with an interaction look was enabled or disabled
+      # by the patch; its look then rests or follows the pointer again. Only
+      # a button patches `disabled` in place; an icon button or toggle whose
+      # `disabled` changes is mounted again, and its new look starts in the
+      # new state.
+      private def interaction_disabled_changed?(previous : View, view : View) : Bool
+        view.has_interaction_states? && view.disabled_for_interaction? != previous.disabled_for_interaction?
       end
 
       # Whether *native*'s named actions can run *view*'s blocks: both have

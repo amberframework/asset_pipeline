@@ -116,6 +116,47 @@ module UI
     # rebuilding the whole screen.
     getter disabled : Bool = false
 
+    # Face the native button draws while the pointer is over it, in place of
+    # its resting surface (`background_fill_color`, `linear_gradient`, inner
+    # and drop shadows). `nil` keeps the resting face under a faint hover
+    # tint.
+    #
+    # ```
+    # save = UI::Button.new("Save", style: UI::ButtonStyle::Borderless) { save_meeting }
+    # save.background_fill_color = UI::Color.new(r: 0.93, g: 0.91, b: 0.87)
+    # save.corner_radius = 6.0
+    # save.hovered_surface_style = UI::SurfaceStyle.new(
+    #   background_fill_color: UI::Color.new(r: 0.96, g: 0.94, b: 0.9))
+    # ```
+    #
+    # On AppKit the hovered and pressed faces are drawn once, beside the
+    # resting face, when the button mounts; hover and press only show one
+    # face and hide the others. It follows real pointer hover and
+    # `preview_state` Hover; a disabled button always rests. The web
+    # renderer ignores it.
+    property hovered_surface_style : SurfaceStyle? = nil
+
+    # Face the native button draws while it is pressed, in place of its
+    # resting surface. `nil` keeps the resting face and, when the button has
+    # one, shades it slightly. It follows a real press and `preview_state`
+    # Pressed, like `hovered_surface_style`.
+    property pressed_surface_style : SurfaceStyle? = nil
+
+    def has_interaction_states? : Bool
+      super || !@hovered_surface_style.nil? || !@pressed_surface_style.nil?
+    end
+
+    def interaction_faces_match?(other : View) : Bool
+      other_button = other.as?(Button)
+      return false unless other_button
+      @hovered_surface_style == other_button.hovered_surface_style &&
+        @pressed_surface_style == other_button.pressed_surface_style
+    end
+
+    def disabled_for_interaction? : Bool
+      @disabled
+    end
+
     def disabled=(new_value : Bool) : Bool
       @disabled = new_value
       {% if flag?(:macos) || flag?(:ios) %}

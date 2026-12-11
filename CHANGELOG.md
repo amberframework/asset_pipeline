@@ -27,6 +27,29 @@
   colors resolved for the current appearance; the web draws a radio row or a
   `<details>` menu. Other platforms show the swatch names as a plain picker.
   An empty palette raises `UI::SurfaceCraftError`.
+- `UI::InteractionFeedback` (`None`, `Sink`, `Lift`, `Edge`) and
+  `UI::View#interaction_feedback`: an opt-in hover and press response.
+  Sink moves the view down a point while pressed, Lift raises it two points
+  over a soft shadow while hovered, Edge shows a two-point accent bar on the
+  leading edge. On the web the view carries `data-ap-feedback` and the
+  theme CSS styles it; on macOS the look is drawn on the view's surface
+  layer. Nothing moves under Reduce Motion.
+- `UI::PreviewState` (`None`, `Hover`, `Pressed`, `Focus`) and
+  `UI::View#preview_state`: pins the shown interaction phase for previews
+  and review workbenches (`data-ap-preview-state` on the web).
+- `UI::Button#hovered_surface_style` and `#pressed_surface_style`: the
+  faces a button shows while hovered and pressed, in place of its resting
+  surface. On macOS each face is drawn once, beside the resting face, and
+  hover and press only show one face and hide the others, so the pressed
+  face shows in the frame of the mouse-down. The web renderer ignores
+  them.
+- On macOS the first view with a look installs one app-wide local mouse
+  event monitor and two notification observers (menu tracking, window
+  resigning key), which release a press on a SwiftUI-hosted control and
+  live for the app's lifetime.
+- A change of any of these on a mounted macOS screen is set in place
+  (`UI::MountedScreen`) when the view holds its surface on a view of its
+  own, as surface fills are.
 
 ## 0.43.0 (2026-12-10)
 
