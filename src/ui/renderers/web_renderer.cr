@@ -76,6 +76,36 @@ module UI
 
   CSS
 
+      # Hover, press and preview looks of `UI::InteractionFeedback` and
+      # `UI::PreviewState`, keyed on the `data-ap-feedback` and
+      # `data-ap-preview-state` attributes a view carries. A view that sets
+      # neither carries no attribute, so these rules match nothing for it.
+      # Under Reduce Motion nothing moves; a pressed preview dims instead.
+      INTERACTION_FEEDBACK_CSS = <<-CSS
+  @layer components {
+    [data-ap-feedback="sink"]{transition:transform 100ms ease,filter 100ms ease}
+    [data-ap-feedback="sink"]:hover{filter:brightness(1.04)}
+    [data-ap-feedback="sink"]:active{transform:translateY(1px)}
+    [data-ap-feedback="sink"][data-ap-preview-state="hover"]{filter:brightness(1.04)}
+    [data-ap-feedback="sink"][data-ap-preview-state="pressed"]{transform:translateY(1px)}
+    [data-ap-feedback="lift"]{transition:transform 140ms ease,box-shadow 140ms ease}
+    [data-ap-feedback="lift"]:hover{transform:translateY(-2px);box-shadow:0 5px 12px rgba(0,0,0,.18)}
+    [data-ap-feedback="lift"][data-ap-preview-state="hover"]{transform:translateY(-2px);box-shadow:0 5px 12px rgba(0,0,0,.18)}
+    [data-ap-feedback="lift"][data-ap-preview-state="pressed"]{transform:translateY(1px);box-shadow:0 2px 5px rgba(0,0,0,.16)}
+    [data-ap-feedback="edge"]{position:relative;transition:background-color 120ms ease}
+    [data-ap-feedback="edge"]::before{content:"";position:absolute;inset:4px auto 4px 0;width:2px;background:transparent;border-radius:2px}
+    [data-ap-feedback="edge"]:hover::before{background:var(--ap-color-brand-primary)}
+    [data-ap-feedback="edge"][data-ap-preview-state="hover"]::before,
+    [data-ap-feedback="edge"][data-ap-preview-state="pressed"]::before,
+    [data-ap-feedback="edge"][data-ap-preview-state="focus"]::before{background:var(--ap-color-brand-primary)}
+    [data-ap-feedback="edge"][data-ap-preview-state="pressed"]{transform:translateY(1px)}
+    [data-ap-preview-state="focus"]:not([data-ap-feedback="edge"]){outline:2px solid var(--ap-color-border-focus);outline-offset:3px}
+    [data-ap-feedback="edge"][data-ap-preview-state="focus"]{outline:2px solid var(--ap-color-brand-primary);outline-offset:3px}
+    @media (prefers-reduced-motion: reduce){[data-ap-feedback]{transition:none!important;transform:none!important}[data-ap-feedback="sink"][data-ap-preview-state="pressed"],[data-ap-feedback="lift"][data-ap-preview-state="pressed"]{filter:brightness(.94)}}
+  }
+
+  CSS
+
       # Inject CSS custom properties from the active design tokens model as a
       # <style> element at the beginning of the output.
       #
@@ -92,6 +122,7 @@ module UI
           io << t.to_css_custom_properties
           io << UI::DesignTokens::WebGenerator.generate(@design_tokens)
           io << CONTROL_BASE_CSS
+          io << INTERACTION_FEEDBACK_CSS
           io << "</style>\n"
         end
       end
@@ -2428,6 +2459,14 @@ module UI
         # Blur
         if view.blur_radius > 0
           el.add_style("filter: blur(#{view.blur_radius}px)")
+        end
+
+        # Hooks for INTERACTION_FEEDBACK_CSS; absent at the defaults.
+        unless view.interaction_feedback.none?
+          el.set_attribute("data-ap-feedback", view.interaction_feedback.to_s.underscore)
+        end
+        unless view.preview_state.none?
+          el.set_attribute("data-ap-preview-state", view.preview_state.to_s.underscore)
         end
 
         # Size constraints. `fluid_width` / `fluid_height` take precedence
