@@ -392,6 +392,9 @@ class CheckTapLatencyBrokenOnMainTest < Minitest::Test
     poster.define_singleton_method(:list_of_changed_paths) { |_candidate| ["src/ui/views/accordion.cr"] }
     poster.define_singleton_method(:start_run) { |label| @run_id = label; @checkout_dir = checkout }
     poster.define_singleton_method(:finish_run) { @run_id = nil }
+    poster.define_singleton_method(:prepare_probe) { |_sha| nil }
+    poster.define_singleton_method(:toolchain_id) { "f" * 64 }
+    poster.define_singleton_method(:select_rows) { |_sha, _candidate, _paths| TapLatencyRowSelection.new(nil, head: nil, base: nil).perform }
     poster.define_singleton_method(:prepare_checkout) { |_sha| nil }
     poster.define_singleton_method(:resolve_baseline) { |_paths| [nil, "baseline.json"] }
     poster.define_singleton_method(:claim) { |_sha| true }

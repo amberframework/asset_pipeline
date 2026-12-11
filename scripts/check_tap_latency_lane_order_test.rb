@@ -100,6 +100,9 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
       @checkout_dir = checkout
     end
     poster.define_singleton_method(:finish_run) { @run_id = nil }
+    poster.define_singleton_method(:prepare_probe) { |_sha| nil }
+    poster.define_singleton_method(:toolchain_id) { "f" * 64 }
+    poster.define_singleton_method(:select_rows) { |_sha, _candidate, _paths| TapLatencyRowSelection.new(nil, head: nil, base: nil).perform }
     poster.define_singleton_method(:prepare_checkout) do |_sha|
       FileUtils.mkdir_p(File.join(checkout, "spec/native_macos/latency"))
       File.write(File.join(checkout, "spec/native_macos/latency/thresholds.yml"), "")

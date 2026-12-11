@@ -2,6 +2,7 @@
 require "spec"
 require "json"
 require "../support/ax_test_patterns"
+require "../support/window_tests"
 
 # Phase 3 BX2 — macOS twin of BX1.
 #
@@ -18,6 +19,11 @@ SHOWCASE_BIN_BX2 = File.join(SHARD_ROOT_BX2, "samples/cross_platform/macos_host/
 EVIDENCE_ROOT    = File.join(SHARD_ROOT_BX2, "docs/initiative-cross-platform-ui/handoff/phase-03-evidence-2026-05-21-iter5")
 
 describe "Phase 3 BX2 — action tap probe (macOS)" do
+  unless WindowTests.may_open?
+    pending "the HIG showcase: #{WindowTests::PENDING_REASON}"
+    next
+  end
+
   unless File.exists?(SHOWCASE_BIN_BX2)
     pending "bin/hig_showcase not built (run: make -C samples/cross_platform/macos_host build)"
     next

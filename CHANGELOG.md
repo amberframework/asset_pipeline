@@ -61,6 +61,24 @@
   `effect_28_image_load_priority_120` (39 row labels redrawn per tap), the
   main thread spent 37 to 63 samples in label display before the change
   and 12 to 18 after.
+- **A bare `swift test` or `make test-macos` puts no window on screen and
+  types nothing into the frontmost app.** Specs and tests that open windows
+  or post synthetic key events run only when `AP_WINDOW_TESTS=1`;
+  anywhere else they skip (XCTest) or report pending (Crystal) before a
+  window appears:
+  - XCTest: every test that opens a window gets it from a helper that calls
+    `OnScreenWindows.show` first (AppKitLeavesTests' switch captures, presses
+    and failed-action tests, AppKitToggleEffectStateTests and
+    OverlayMotionCostTests); the popovers and menus those tests open appear
+    only inside such a window. `OnScreenWindowsTests` fails if a test source
+    orders a window front outside the gate, or if a test function shows a
+    popover, menu, sheet or picker (or opens a split button's real menu)
+    before it has a gated window.
+  - Crystal: app_host_spec's fixture app, the three hig_validation specs
+    that launch the HIG showcase, and ax_keys_spec (it posts key events,
+    Cmd-Tab among them) check `WindowTests.may_open?`
+    (spec/native_macos/support/window_tests.cr).
+  - On a test Mac: `AP_WINDOW_TESTS=1 swift test`, `AP_WINDOW_TESTS=1 make test-macos`.
 
 ## 0.43.0 (2026-12-10)
 
