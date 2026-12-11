@@ -498,7 +498,20 @@ public final class APSKAppKitToggleState: NSObject, APSKActionPhaseCarrier, APSK
 }
 
 enum APSKAppKitToggleFactory {
+    /// The machined look a toggle's `drawnAppearance` names, or nil for the
+    /// native switch.
+    static func machinedAppearance(_ overrides: ToggleOverrides) -> APSKMachinedSwitch.Appearance? {
+        overrides.drawnAppearance.flatMap { APSKMachinedSwitch.Appearance(rawValue: $0) }
+    }
+
     static func supports(_ overrides: ToggleOverrides) -> Bool {
+        // A machined switch draws its own fixed-size track in its own
+        // colors; size limits set the host around it, which the renderer
+        // constrains.
+        if machinedAppearance(overrides) != nil {
+            return overrides.foregroundColor == nil && overrides.backgroundColor == nil
+                && overrides.borderWidth == nil && overrides.borderColor == nil
+        }
         let style = overrides.toggleStyle
         return (style == nil || style == "switch" || style == "system" || style == "checkbox" || style == "expressive")
             && overrides.foregroundColor == nil
@@ -522,7 +535,17 @@ enum APSKAppKitToggleFactory {
         // The checkbox draws its title after the box, and a click on the
         // title flips it; the switch gets a separate label before it.
         let isCheckbox = overrides.toggleStyle == "checkbox"
-        if isCheckbox {
+        if let machined = machinedAppearance(overrides) {
+            let colors = APSKMachinedSwitchColors(
+                track: overrides.drawnTrackColor ?? .quaternaryLabelColor,
+                knob: overrides.drawnKnobColor ?? .white,
+                on: overrides.drawnOnColor ?? .controlAccentColor,
+                lamp: overrides.drawnLampColor ?? .systemYellow)
+            let toggle = APSKMachinedSwitch(appearance: machined, colors: colors, isOn: isOn)
+            toggle.effectStates = state.actionPhase.effectStates
+            control = toggle
+            size = APSKMachinedSwitch.size(for: machined)
+        } else if isCheckbox {
             // `init(frame:)` and a size measured once (AppKitCheckboxEntry.swift):
             // `checkboxWithTitle:` sizes the button to fit and asking each
             // checkbox its size measures it again, about 3 ms a checkbox.
@@ -556,6 +579,7 @@ enum APSKAppKitToggleFactory {
         let viewReducesMotion: () -> Bool = { [weak view] in view?.reducesMotion() ?? APSKEffectEnvironment.isReduceMotionOn }
         if let expressive = control as? APSKExpressiveSwitch { expressive.reducesMotion = viewReducesMotion }
         if let drawn = control as? APSKDrawnSwitch { drawn.reducesMotion = viewReducesMotion }
+        if let machined = control as? APSKMachinedSwitch { machined.reducesMotion = viewReducesMotion }
         control.target = view
         control.action = #selector(APSKAppKitToggleView.flipped(_:))
         if !name.isEmpty { control.setAccessibilityLabel(name) }

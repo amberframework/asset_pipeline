@@ -18,6 +18,81 @@
   outside ±`UI::Label::MAXIMUM_TRACKING_PT` (1000), or a line height not
   above zero or above `UI::Label::MAXIMUM_LINE_HEIGHT_PT` (10000), raises
   `UI::TypographyError`.
+- **Form section tabs.** `Form#add_section` takes `tab_shape:`
+  (`UI::TabShape` Angled, Rounded, Notched or Flush), `tab_icon:`,
+  `panel_style:` and `tab_style:` (`UI::SurfaceStyle`). A section with a
+  tab shape draws as a folder tab over a panel. On macOS such a form mounts
+  as plain stacks with the surfaces drawn as layers and the tab cut to its
+  outline (`APSKTabOutline`), which becomes the surface's shape so its drop
+  shadows fall outside the slant; a screen update patches the form's stacks
+  in place. A form with no tabbed section keeps the SwiftUI form. On the
+  web the tab is cut with `clip-path` and a cut tab casts its drop shadows
+  through `filter: drop-shadow()`.
+- **Toggle appearances.** `UI::Toggle#appearance` (`UI::ToggleAppearance`
+  Native, Pill, Rocker, Slide or LampPill) with `track_color`, `knob_color`,
+  `on_color` and `lamp_color`. On macOS a drawn appearance mounts a
+  layer-drawn switch of fixed size (`APSKMachinedSwitch`): a press shows on
+  mouse-down and a flip moves the knob and assigns colors only. The web
+  draws it from a hidden checkbox with no script. Native stays the default.
+- **Color swatch picker.** `UI::ColorSwatch` and `UI::ColorSwatchPicker`
+  (a `UI::Picker` over named colors) with `UI::ColorSwatchPickerStyle`
+  SwatchButton, SwatchRow, NamedPopup or BezelLamp and a
+  `selection_ring_color`. macOS draws the palette in the picker facade with
+  colors resolved for the current appearance; the web draws a radio row or a
+  `<details>` menu. Other platforms show the swatch names as a plain picker.
+  An empty palette raises `UI::SurfaceCraftError`.
+- `UI::InteractionFeedback` (`None`, `Sink`, `Lift`, `Edge`) and
+  `UI::View#interaction_feedback`: an opt-in hover and press response.
+  Sink moves the view down a point while pressed, Lift raises it two points
+  over a soft shadow while hovered, Edge shows a two-point accent bar on the
+  leading edge. On the web the view carries `data-ap-feedback` and the
+  theme CSS styles it; on macOS the look is drawn on the view's surface
+  layer. Nothing moves under Reduce Motion.
+- `UI::PreviewState` (`None`, `Hover`, `Pressed`, `Focus`) and
+  `UI::View#preview_state`: pins the shown interaction phase for previews
+  and review workbenches (`data-ap-preview-state` on the web).
+- `UI::Button#hovered_surface_style` and `#pressed_surface_style`: the
+  faces a button shows while hovered and pressed, in place of its resting
+  surface. On macOS each face is drawn once, beside the resting face, and
+  hover and press only show one face and hide the others, so the pressed
+  face shows in the frame of the mouse-down. The web renderer ignores
+  them.
+- On macOS the first view with a look installs one app-wide local mouse
+  event monitor and two notification observers (menu tracking, window
+  resigning key), which release a press on a SwiftUI-hosted control and
+  live for the app's lifetime.
+- A change of any of these on a mounted macOS screen is set in place
+  (`UI::MountedScreen`) when the view holds its surface on a view of its
+  own, as surface fills are.
+
+### Changed
+
+- On macOS a list row's drawn label (`APSKDrawnLabel`) draws a text that
+  fits on one line into a bitmap of its own and shows it as its layer's
+  contents, skipping the backing store Core Animation prepared for each
+  display; a truncated, wrapped or struck-through text draws as before.
+  Measured on m4-mini-01 with `sample` over one run of the tap-latency row
+  `effect_28_image_load_priority_120` (39 row labels redrawn per tap), the
+  main thread spent 37 to 63 samples in label display before the change
+  and 12 to 18 after.
+- **A bare `swift test` or `make test-macos` puts no window on screen and
+  types nothing into the frontmost app.** Specs and tests that open windows
+  or post synthetic key events run only when `AP_WINDOW_TESTS=1`;
+  anywhere else they skip (XCTest) or report pending (Crystal) before a
+  window appears:
+  - XCTest: every test that opens a window gets it from a helper that calls
+    `OnScreenWindows.show` first (AppKitLeavesTests' switch captures, presses
+    and failed-action tests, AppKitToggleEffectStateTests and
+    OverlayMotionCostTests); the popovers and menus those tests open appear
+    only inside such a window. `OnScreenWindowsTests` fails if a test source
+    orders a window front outside the gate, or if a test function shows a
+    popover, menu, sheet or picker (or opens a split button's real menu)
+    before it has a gated window.
+  - Crystal: app_host_spec's fixture app, the three hig_validation specs
+    that launch the HIG showcase, and ax_keys_spec (it posts key events,
+    Cmd-Tab among them) check `WindowTests.may_open?`
+    (spec/native_macos/support/window_tests.cr).
+  - On a test Mac: `AP_WINDOW_TESTS=1 swift test`, `AP_WINDOW_TESTS=1 make test-macos`.
 
 ## 0.43.0 (2026-12-10)
 

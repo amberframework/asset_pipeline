@@ -654,6 +654,7 @@
 
         # Common properties
         apply_common_properties(ptr, view)
+        apply_tab_outline(ptr, view) if view.is_a?(UI::Form::SectionTab)
 
         handle = ObjC.owned(ptr, label: "NSStackView[h]")
         native = NativeView.new(handle)
@@ -1090,6 +1091,7 @@
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_toggle(target_str, view, sender)
+        send_drawn_toggle_colors(overrides_ptr, view)
 
         control_binding = UI::Native::ActionWiring.change_binding(view)
         action_token = control_binding ? control_binding.token : 0_u64
@@ -1432,6 +1434,9 @@
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_picker(target_str, view, sender)
+        if swatch_picker = view.as?(UI::ColorSwatchPicker)
+          send_swatch_colors(overrides_ptr, swatch_picker)
+        end
 
         action_token = 0_u64
         if change_handler = view.on_change
@@ -2039,6 +2044,14 @@
       # Visit: Form -> NSStackView (vertical, with sections)
       # -----------------------------------------------------------------
       def visit(view : UI::Form)
+        # A form with a tabbed section mounts as plain stacks: each section a
+        # folder tab over a panel (`Form#tabbed_sections_view`), with the
+        # surfaces drawn as layers and the tab cut to its outline
+        # (`apply_tab_outline`).
+        if view.has_tabbed_sections?
+          view.tabbed_sections_view.accept(self)
+          return
+        end
         # SwiftUI Form { Section { ... } } facade. Field contents are
         # flattened across all sections; the populator carries the
         # per-section counts so the facade can slice them back.
@@ -5098,6 +5111,11 @@
         host
       end
 
+      # `APSKSurfaceStyle.Face` raw values of a button's hovered and pressed
+      # faces (`apply_interaction_faces`).
+      private SURFACE_FACE_HOVERED = 1
+      private SURFACE_FACE_PRESSED = 2
+
       # The view a label, button, icon button, toggle, picker or image mounts
       # as when
       # it has a surface style: the control itself when it holds other views
@@ -5106,10 +5124,15 @@
       # under the control's own drawing (`SurfaceStyle.swift`). Takes the +1
       # view the facade returned and returns a +1 view. A view with no
       # surface value is returned as it is.
+      #
+      # A view with an interaction look (`UI::View#has_interaction_states?`)
+      # takes the same host, so its hover and press looks, and a button's
+      # hovered and pressed faces, sit under the control's drawing too.
       private def mount_surface_host(ptr : Void*, view : UI::View) : Void*
-        return ptr unless view.has_surface_style?
+        return ptr unless view.has_surface_style? || view.has_interaction_states?
         host = UI::Effects::LibSwiftKitSurface.apsk_surface_host_for_view(ptr)
         apply_surface_style(host, view)
+        apply_interaction_faces(host, view)
         host
       end
 
@@ -5157,6 +5180,75 @@
         apply_surface_style(ptr, view)
       end
 
+      # :nodoc:
+      # A patch's new hovered or pressed faces on a mounted button: only a
+      # face that differs from *previous*'s is cleared and drawn again; the
+      # resting face and the other face are untouched.
+      def restyle_interaction_faces(native : NativeView, previous : UI::View, view : UI::View) : Nil
+        return unless view.is_a?(UI::Button) && previous.is_a?(UI::Button)
+        ptr = native.handle.ptr!
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+        unless view.hovered_surface_style == previous.hovered_surface_style
+          redraw_surface_face(layer, SURFACE_FACE_HOVERED, view.hovered_surface_style)
+        end
+        unless view.pressed_surface_style == previous.pressed_surface_style
+          redraw_surface_face(layer, SURFACE_FACE_PRESSED, view.pressed_surface_style)
+        end
+      end
+
+      # :nodoc:
+      # A patch's new interaction inputs on a mounted view, or a change that
+      # bears on its look (its surface, its faces, whether it is enabled):
+      # the look is updated in place, keeping its layers and any press under
+      # way (`UI::Effects::SurfaceInteraction.update`).
+      def update_interaction_look(native : NativeView, view : UI::View) : Nil
+        return unless native.handle.valid?
+        UI::Effects::SurfaceInteraction.update(native.handle.ptr!, view, native.handle.state_handle || Pointer(Void).null)
+      end
+
+      private def redraw_surface_face(layer : Void*, face : Int32, style : UI::SurfaceStyle?) : Nil
+        UI::Effects::LibSwiftKitSurface.apsk_surface_face_clear(layer, face)
+        draw_surface_face(layer, face, style) if style
+      end
+
+      # Draws a button's hovered and pressed faces beside its resting face
+      # (`SurfaceStyle.swift`): each is drawn and laid out once, and hover
+      # and press only show one face and hide the others
+      # (`APSKSurfaceInteraction.swift`). Other views have no such faces.
+      private def apply_interaction_faces(ptr : Void*, view : UI::View) : Nil
+        return unless view.is_a?(UI::Button)
+        hovered_style = view.hovered_surface_style
+        pressed_style = view.pressed_surface_style
+        return if hovered_style.nil? && pressed_style.nil?
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+        draw_surface_face(layer, SURFACE_FACE_HOVERED, hovered_style) if hovered_style
+        draw_surface_face(layer, SURFACE_FACE_PRESSED, pressed_style) if pressed_style
+      end
+
+      private def draw_surface_face(layer : Void*, face : Int32, style : UI::SurfaceStyle) : Nil
+        if fill = style.background_fill_color
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_set_fill(layer, face, surface_cgcolor(fill))
+        end
+        if gradient = style.linear_gradient
+          list_of_colors = gradient.list_of_stops.map { |stop| surface_cgcolor(stop.stop_color) }
+          list_of_positions = gradient.list_of_stops.map(&.stop_position)
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_set_gradient(layer, face, list_of_colors.to_unsafe,
+            list_of_positions.to_unsafe, list_of_colors.size, gradient.gradient_angle)
+        end
+        style.list_of_drop_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_add_drop_shadow(layer, face, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+        style.list_of_inner_shadows.each do |shadow|
+          UI::Effects::LibSwiftKitSurface.apsk_surface_face_add_inner_shadow(layer, face, surface_cgcolor(shadow.shadow_color),
+            shadow.offset_x, shadow.offset_y, shadow.blur_radius)
+        end
+      end
+
       # Draws a view's surface style: fill color, gradient, inner shadows and
       # drop shadows, as layers under the view's content that are sized from
       # the view's frame (`SurfaceStyle.swift`). Set when the view is mounted,
@@ -5196,11 +5288,53 @@
       # The CGColor for a surface color: the exact color, or the theme's
       # color for a role in the current appearance.
       private def surface_cgcolor(color : UI::SurfaceColor) : Void*
-        nscolor = case color
-                  in UI::Color     then resolve_color(color)
-                  in UI::ColorRole then token_nscolor(color.token_name)
-                  end
-        LibObjCBridge.objc_send(nscolor, sel("CGColor"))
+        LibObjCBridge.objc_send(surface_nscolor(color), sel("CGColor"))
+      end
+
+      # The NSColor for a surface color: the exact color, or the theme's
+      # color for a role in the current appearance.
+      private def surface_nscolor(color : UI::SurfaceColor) : Void*
+        case color
+        in UI::Color     then resolve_color(color)
+        in UI::ColorRole then token_nscolor(color.token_name)
+        end
+      end
+
+      # The colors of a toggle with a drawn appearance, resolved for the
+      # current appearance, on its overrides (`AppKitMachinedSwitch.swift`).
+      # A color left nil keeps the switch's default.
+      private def send_drawn_toggle_colors(overrides_ptr : Void*, view : UI::Toggle) : Nil
+        return if view.appearance.native?
+        {
+          {"setDrawnTrackColor:", view.track_color},
+          {"setDrawnKnobColor:", view.knob_color},
+          {"setDrawnOnColor:", view.on_color},
+          {"setDrawnLampColor:", view.lamp_color},
+        }.each do |setter, color|
+          LibObjCBridge.objc_send_void_id(overrides_ptr, sel(setter), surface_nscolor(color)) if color
+        end
+      end
+
+      # A swatch picker's palette and ring, resolved for the current
+      # appearance, on its overrides (`SwatchPickerHost.swift`): one NSColor
+      # per option, in the options' order.
+      private def send_swatch_colors(overrides_ptr : Void*, view : UI::ColorSwatchPicker) : Nil
+        list_of_colors = LibObjCBridge.objc_send(LibObjCBridge.objc_getClass("NSMutableArray"), sel("array"))
+        view.list_of_color_swatches.each do |swatch|
+          LibObjCBridge.objc_send_void_id(list_of_colors, sel("addObject:"), surface_nscolor(swatch.swatch_color))
+        end
+        LibObjCBridge.objc_send_void_id(overrides_ptr, sel("setSwatchColors:"), list_of_colors)
+        LibObjCBridge.objc_send_void_id(overrides_ptr, sel("setSwatchSelectionRingColor:"),
+          surface_nscolor(view.selection_ring_color))
+      end
+
+      # Gives a form section's tab surface its outline (`APSKTabOutline.swift`).
+      private def apply_tab_outline(ptr : Void*, view : UI::Form::SectionTab) : Nil
+        return if view.tab_shape.flush?
+        LibObjCBridge.objc_send_bool(ptr, sel("setWantsLayer:"), 1)
+        layer = LibObjCBridge.objc_send(ptr, sel("layer"))
+        return if layer.null?
+        UI::Effects::LibSwiftKitSurface.apsk_surface_set_tab_outline(layer, view.tab_shape.value)
       end
 
       # -----------------------------------------------------------------
