@@ -372,7 +372,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     poster.define_singleton_method(:lane_command) { |_sha| ["/usr/bin/true"] }
     poster.define_singleton_method(:lane_environment) { |_sha| {} }
     @quiet.define_singleton_method(:start_guardian) { |*_args| 0 }
-    poster.define_singleton_method(:capture_lane) do |_env, _command, _deadline, quiet: false|
+    poster.define_singleton_method(:capture_lane) do |_env, _command, _deadline, quiet: false, candidate: nil|
       test.assert quiet
       keep_the_mac_quiet(lane_rows)
       test.assert @quiet.paused?
