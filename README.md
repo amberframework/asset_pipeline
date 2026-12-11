@@ -37,7 +37,8 @@ shards install
 
 The version is typed once, as `version:` in `shard.yml`. At a release, change it
 there and run `ruby scripts/version_references.rb write`, which updates
-`AssetPipeline::VERSION` and the snippet above. CI runs
+`AssetPipeline::VERSION`, the snippet above, `.amber-lsp/api/asset_pipeline.yml`
+(`applies_to`), and `fixtures/api_card_eval/shard.lock`. CI runs
 `ruby scripts/version_references.rb check` on every pull request and fails when
 any of them differs from `shard.yml`.
 

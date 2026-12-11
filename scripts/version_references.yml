@@ -7,6 +7,8 @@ previous: {path: CHANGELOG.md, text: "\n## {version} ("}
 references:
   - {path: src/asset_pipeline.cr, text: 'VERSION = "{version}"'}
   - {path: README.md, text: "github: amberframework/asset_pipeline\n    version: {version}\n"}
+  - {path: .amber-lsp/api/asset_pipeline.yml, text: 'applies_to: "~> {version}"'}
+  - {path: fixtures/api_card_eval/shard.lock, text: "    path: ../..\n    version: {version}\n"}
 scan:
   - "*.md"
   - docs/**/*.md

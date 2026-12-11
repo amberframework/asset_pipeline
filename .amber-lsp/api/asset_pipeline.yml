@@ -1,6 +1,6 @@
 card_version: 1
 library: asset_pipeline
-applies_to: "~> 0.37.0"
+applies_to: "~> 0.43.0"
 docs_flags:
   - ios
 docs_entries:
