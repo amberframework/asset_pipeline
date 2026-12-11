@@ -142,6 +142,12 @@ public enum APSKEffectHost {
         stack(for: layer, creating: false)?.updateControlState(change)
     }
 
+    /// The flags of the control behind `layer` (hover, pressed, focus,
+    /// disabled, action phase); all clear for a layer with no effects.
+    public static func controlState(on layer: CALayer) -> APSKEffectControlState {
+        stack(for: layer, creating: false)?.controlState ?? APSKEffectControlState()
+    }
+
     /// Sends `revert`, then the resolved state, to the effects on `layer`.
     public static func sendRevert(on layer: CALayer) {
         stack(for: layer, creating: false)?.sendRevert()

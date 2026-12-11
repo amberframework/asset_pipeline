@@ -38,6 +38,10 @@ module UI
     # Whether the button is disabled
     property disabled : Bool = false
 
+    def disabled_for_interaction? : Bool
+      @disabled
+    end
+
     # Callback on tap, on the main thread (`action` takes precedence)
     property on_tap : Proc(Nil)? = nil
 

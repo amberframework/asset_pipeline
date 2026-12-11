@@ -5,7 +5,8 @@
 # effects are attached to it. A visit added later (in this shard or in a
 # phase 3 rebuild) is covered with no extra line. The same wrapper applies a
 # view's layout utilities (`UI::Layout::NativeHost`: aspect ratio, hit
-# testing) before its effects.
+# testing) and its interaction looks (`UI::Effects::SurfaceInteraction`)
+# before its effects.
 
 module UI
   abstract struct Effect
@@ -25,9 +26,9 @@ module UI
         macro finished
           \{% for visit_method in @type.methods.select { |method| method.name == "visit" && method.args.size == 1 && method.args.first.restriction && !method.body.stringify.includes?("fallback_view") } %}
             def visit(\{{ visit_method.args.first }})
-              # A view with no effects and no native layout utilities runs
-              # its visit untouched.
-              return previous_def unless \{{ visit_method.args.first.name }}.has_effects? || \{{ visit_method.args.first.name }}.has_native_layout_utilities?
+              # A view with no effects, no native layout utilities and no
+              # interaction looks runs its visit untouched.
+              return previous_def unless \{{ visit_method.args.first.name }}.has_effects? || \{{ visit_method.args.first.name }}.has_native_layout_utilities? || \{{ visit_method.args.first.name }}.has_interaction_states?
               parent_before = @stack.last?
               child_count_before = parent_before ? parent_before.children.size : 0
               result_before = @result
@@ -49,6 +50,9 @@ module UI
             return unless placed_native && placed_native.handle.valid?
             native_view = placed_native.handle.ptr!
             ::UI::Layout::NativeHost.apply(native_view, view)
+            if view.has_interaction_states?
+              ::UI::Effects::SurfaceInteraction.attach(native_view, view, placed_native.handle.state_handle || Pointer(Void).null)
+            end
             ::UI::Effect::NativeHost.apply_effects(native_view, view, placed_native.handle.state_handle || Pointer(Void).null)
           end
         end

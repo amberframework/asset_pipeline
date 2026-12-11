@@ -57,6 +57,10 @@ module UI
     # Maps to NSButton setEnabled:NO (AppKit) and UISwitch setEnabled:NO (UIKit).
     property disabled : Bool = false
 
+    def disabled_for_interaction? : Bool
+      @disabled
+    end
+
     def initialize(@label : String = "", @is_on : Bool = false)
     end
 

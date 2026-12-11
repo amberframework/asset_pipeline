@@ -4589,6 +4589,15 @@
       end
 
       # :nodoc:
+      # UIKit draws no interaction look yet (`UI::Effects::SurfaceInteraction`).
+      def update_interaction_look(native : NativeView, view : UI::View) : Nil
+      end
+
+      # :nodoc:
+      def restyle_interaction_faces(native : NativeView, previous : UI::View, view : UI::View) : Nil
+      end
+
+      # :nodoc:
       # Whether *native* can take *view*'s children in a patch; a UIKit
       # container takes any.
       def holds_children?(native : NativeView, view : UI::View) : Bool
