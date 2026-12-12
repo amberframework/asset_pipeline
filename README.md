@@ -48,6 +48,7 @@ any of them differs from `shard.yml`.
 |---|---|---|
 | `require "asset_pipeline"` | FrontLoader, import maps, static assets, script and Stimulus renderers, framework registry, dependency analyzer, platform gates | None; links no PCRE2 |
 | `require "asset_pipeline/components/base/stateless_view"` and `require "asset_pipeline/components/cache/configuration"` (what a generated Amber app's `config/initializers/page_cache.cr` requires) | Stateless views, the page cache and its stores | None; links no PCRE2 |
+| `require "asset_pipeline/web_mcp"` | [WebMCP page tools](docs/webmcp.md) and typed JSON schemas for FrontLoader | Uses `Regex` |
 | `require "asset_pipeline/components"` | Components, the CSS engine, reactive components | Uses `Regex` |
 | `require "asset_pipeline/ui"` | The cross-platform UI system | Uses `Regex` |
 | `require "asset_pipeline/generators/brand_kit"` | The brand kit generator | Uses `Regex` |
