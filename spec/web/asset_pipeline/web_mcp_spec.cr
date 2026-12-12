@@ -51,6 +51,20 @@ struct WebMCPMethodOverride
   getter override_method : String
 end
 
+struct WebMCPCsrfOverride
+  include JSON::Serializable
+  @[JSON::Field(key: "_csrf")]
+  getter request_token : String
+end
+
+struct WebMCPDuplicateKey
+  include JSON::Serializable
+  @[JSON::Field(key: "storyId")]
+  getter first_id : Int32
+  @[JSON::Field(key: "storyId")]
+  getter second_id : Int32
+end
+
 describe AssetPipeline::WebMCP::Schema do
   describe ".new" do
     it "maps a primitive array to its element schema" do
@@ -61,6 +75,8 @@ describe AssetPipeline::WebMCP::Schema do
       it "limits wider IDs to the safe range" do
         AssetPipeline::WebMCP::Schema.new(Int64).to_json.should eq(%({"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}))
         AssetPipeline::WebMCP::Schema.new(UInt64).to_json.should eq(%({"type":"integer","minimum":0,"maximum":9007199254740991}))
+        AssetPipeline::WebMCP::Schema.new(Int128).to_json.should eq(%({"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}))
+        AssetPipeline::WebMCP::Schema.new(UInt128).to_json.should eq(%({"type":"integer","minimum":0,"maximum":9007199254740991}))
       end
 
       it "bounds both floating types before JavaScript can emit oversized integer tokens" do
@@ -76,6 +92,31 @@ describe AssetPipeline::WebMCP::Schema do
     end
 
     context "just past the boundary of finite schemas" do
+      it "rejects custom converters and rooted fields at compile time" do
+        [%(converter: Time::EpochConverter), %(root: "data")].each do |option|
+          status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+            require "../../src/asset_pipeline/web_mcp/schema"
+            struct CustomInput
+              include JSON::Serializable
+              @[JSON::Field(#{option})]
+              getter event_time : Time
+            end
+            AssetPipeline::WebMCP::Schema.new(CustomInput)
+            CR
+          status.success?.should be_false
+          output.should contain("WebMCP requires a plain JSON field for CustomInput.event_time")
+        end
+      end
+
+      it "rejects unions with multiple non-nil types at compile time" do
+        status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+          require "../../src/asset_pipeline/web_mcp/schema"
+          AssetPipeline::WebMCP::Schema.new(Bool | String)
+          CR
+        status.success?.should be_false
+        output.should contain("Unsupported WebMCP field type (Bool | String)")
+      end
+
       it "rejects an input that contains itself" do
         expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
       end
@@ -114,6 +155,10 @@ describe AssetPipeline::WebMCP::Tool do
         story_tool("x").tool_name.should eq("x")
         story_tool("a-Z.0_" + "x" * 122).tool_name.size.should eq(128)
       end
+
+      it "accepts a one-character description" do
+        story_tool(description: "X").description.should eq("X")
+      end
     end
 
     context "just past the boundary of a valid declaration" do
@@ -130,8 +175,20 @@ describe AssetPipeline::WebMCP::Tool do
         end
       end
 
+      it "refuses a field aliased to the CSRF parameter" do
+        expect_raises(ArgumentError, /\AReserved Amber request parameter: _csrf\z/) do
+          AssetPipeline::WebMCP::Tool.new(WebMCPCsrfOverride, "find", "Find", "/stories")
+        end
+      end
+
+      it "refuses two fields with the same JSON key" do
+        expect_raises(ArgumentError, /\ADuplicate WebMCP input key: storyId\z/) do
+          AssetPipeline::WebMCP::Tool.new(WebMCPDuplicateKey, "find", "Find", "/stories")
+        end
+      end
+
       it "rejects missing and nonlocal paths" do
-        ["", "//other", "/\\other", "/\n/other", "https://other", "relative", "/stories#private"].each do |invalid|
+        ["", "//other", "/\\other", "/\n/other", "/\0", "/ ", "/\x7f", "https://other", "relative", "/stories#private"].each do |invalid|
           expect_raises(ArgumentError, /\AWebMCP requires a root-relative endpoint\z/) { story_tool(endpoint: invalid) }
         end
       end

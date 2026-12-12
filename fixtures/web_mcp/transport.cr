@@ -13,9 +13,16 @@ struct TransportInput
   include JSON::Serializable
   include JSON::Serializable::Strict
 
+  getter int8 : Int8
+  getter int16 : Int16
+  getter int32 : Int32
   getter byte : UInt8
+  getter uint16 : UInt16
+  getter uint32 : UInt32
   getter signed : Int64
   getter unsigned : UInt64
+  getter int128 : Int128
+  getter uint128 : UInt128
   getter single : Float32
   getter double : Float64
   getter filter : TransportFilter?
