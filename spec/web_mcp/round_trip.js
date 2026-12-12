@@ -1,6 +1,8 @@
 const context = document.modelContext;
-const [tool, ...others] = native ? await context.getTools() : [window.captured];
-if (others.length || tool?.name !== "stories.find") throw Error("missing or duplicate tool");
+const tools = native ? await context.getTools() : capturedTools;
+const tool = tools.find(t => t.name === "stories.find");
+const preview = tools.find(t => t.name === "stories.preview");
+if (tools.length !== 2 || !tool || !preview) throw Error("missing or duplicate tool");
 const schema = typeof tool.inputSchema === "string" ? JSON.parse(tool.inputSchema) : tool.inputSchema;
 if (schema.required[0] !== "story_id" || schema.properties.story_id.minimum !== 0 ||
     schema.properties.story_id.maximum !== 255) throw Error("wrong input schema");
@@ -15,6 +17,20 @@ if (attempts.length !== 1 || status !== 200 || url.href !== location.origin + "/
     options.credentials !== "same-origin" || options.redirect !== "error") {
   throw Error("request left the session contract");
 }
+const previewSchema = typeof preview.inputSchema === "string" ? JSON.parse(preview.inputSchema) : preview.inputSchema;
+if (previewSchema.required.length || !previewSchema.properties.story_id) throw Error("wrong preview schema");
+const defaultResult = await (native ? context.executeTool(preview, {}) : preview.execute({})).catch(error => {
+  const attempt = attempts.at(-1);
+  throw Error(`Preview sent ${attempt.options.body}, HTTP ${attempt.status}: ${error.message}`);
+});
+const decoded = typeof defaultResult === "string" ? JSON.parse(defaultResult) : defaultResult;
+const request = attempts.at(-1);
+if (attempts.length !== 2 || request.status !== 200 || request.url.href !== location.origin + "/stories/preview" ||
+    request.options.body !== "{ }" || decoded.story_id !== 255 || decoded.title !== "Review chapter one") {
+  throw Error("Default story did not round-trip through Amber");
+}
+const absent = await send(request.url, {...request.options, body: null});
+if (absent.status !== 400) throw Error("Missing preview body must fail");
 await refuses({story_id: -1});
 await refuses({story_id: 256});
 await refuses({});

@@ -1,6 +1,7 @@
 require "amber"
 require "../../../../src/asset_pipeline/web_mcp"
 require "../story_lookup"
+require "../story_preview"
 require "../story_summary"
 
 # Serves a fictional editor with access to one story on loopback.
@@ -8,7 +9,10 @@ class StoryController < Amber::Controller::Base
   LOOKUP = AssetPipeline::WebMCP::Tool.new(
     StoryLookup, "stories.find", "Read a story in the current Drafting Room project.", "/stories/find"
   )
-  PAGE_TOOLS = AssetPipeline::FrontLoader.new.render_web_mcp([LOOKUP])
+  PREVIEW = AssetPipeline::WebMCP::Tool.new(
+    StoryPreview, "stories.preview", "Preview a story, defaulting to the current story.", "/stories/preview"
+  )
+  PAGE_TOOLS = AssetPipeline::FrontLoader.new.render_web_mcp([LOOKUP, PREVIEW])
 
   # Starts the demo session and renders its masked token on each visit.
   def index : String
@@ -45,17 +49,31 @@ class StoryController < Amber::Controller::Base
 
   # Decodes the whole document Amber cached while looking for _csrf.
   def find : String
-    document = request.params["_json"]?
-    # A JSON field named _json can replace the cache entry with a shorter value.
-    return refuse(:bad_request) unless document && document.bytesize == request.content_length
-
-    query = StoryLookup.from_json(document)
-    return refuse(:forbidden) unless query.story_id == 255_u8
-
-    response.content_type = "application/json"
-    StorySummary.new(query.story_id, "Review chapter one").to_json
+    return refuse(:bad_request) unless document = cached_document
+    read_story(StoryLookup.from_json(document).story_id)
   rescue JSON::ParseException
     refuse(:bad_request)
+  end
+
+  # Applies the default only after decoding a complete JSON object.
+  def preview : String
+    return refuse(:bad_request) unless document = cached_document
+    read_story(StoryPreview.from_json(document).story_id)
+  rescue JSON::ParseException
+    refuse(:bad_request)
+  end
+
+  private def cached_document : String?
+    document = request.params["_json"]?
+    # A JSON field named _json can replace the cache entry with a shorter value.
+    document if document && document.bytesize == request.content_length
+  end
+
+  private def read_story(story_id : UInt8) : String
+    return refuse(:forbidden) unless story_id == 255_u8
+
+    response.content_type = "application/json"
+    StorySummary.new(story_id, "Review chapter one").to_json
   end
 
   private def refuse(status : HTTP::Status) : String

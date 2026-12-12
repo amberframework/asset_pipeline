@@ -28,7 +28,8 @@ module AssetPipeline::WebMCP
 
     # Derives a finite schema from the fields Crystal reads from JSON.
     # Raises `ArgumentError` for recursive inputs, duplicate JSON keys, or
-    # keys named `_method` or `_csrf`. Unsupported types, multi-type unions
+    # keys named `_method` or `_csrf`, or a root key named `_json`.
+    # Unsupported types, multi-type unions
     # other than a single type plus Nil, converters and rooted fields cause
     # compile-time errors. See the [supported input example](https://github.com/amberframework/asset_pipeline/blob/main/docs/webmcp.md#declare-the-tool-in-a-view).
     def initialize(type : T.class, parents : Set(String) = Set(String).new) forall T
@@ -73,6 +74,9 @@ module AssetPipeline::WebMCP
                 {% key = ((ann && ann[:key]) || field).id.stringify %}
                 {% if key == "_method" || key == "_csrf" %}
                   raise ArgumentError.new("Reserved Amber request parameter: " + {{ key }})
+                {% elsif key == "_json" %}
+                  # Amber copies only top-level fields into the parameter cache.
+                  raise ArgumentError.new("Reserved Amber request parameter: _json") if parents.size == 1
                 {% end %}
                 if properties.has_key?({{ key }})
                   raise ArgumentError.new("Duplicate WebMCP input key: " + {{ key }})

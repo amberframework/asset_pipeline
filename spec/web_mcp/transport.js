@@ -1,3 +1,4 @@
+const [captured] = capturedTools;
 const call = input => captured.execute(input);
 const valid = {
   int8: -1, int16: -1, int32: -1, byte: 1, uint16: 1, uint32: 1,

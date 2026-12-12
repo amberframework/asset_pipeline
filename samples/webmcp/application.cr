@@ -13,6 +13,7 @@ Amber::Server.configure do |settings|
   routes :web do
     get "/", StoryController, :index
     post "/stories/find", StoryController, :find
+    post "/stories/preview", StoryController, :preview
   end
 end
 

@@ -34,10 +34,12 @@ async function registerPageTool(context, {name, description, inputSchema, endpoi
       if (!matches(input, inputSchema)) throw new TypeError("Invalid WebMCP input");
       const token = document.querySelector('meta[name="_csrf"]')?.content;
       if (!token) throw new Error("Missing CSRF token");
+      const body = JSON.stringify(input);
       const response = await fetch(url, {
         method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
         headers: {"Content-Type": "application/json", "Accept": "application/json", "X-CSRF-TOKEN": token},
-        body: JSON.stringify(input), signal
+        // Amber caches the document for CSRF only when it exceeds two characters.
+        body: body === "{}" ? "{ }" : body, signal
       });
       if (!response.ok) throw new Error("WebMCP request failed (" + response.status + ")");
       return response.json();

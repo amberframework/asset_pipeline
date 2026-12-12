@@ -80,8 +80,9 @@ Dir.mktmpdir("webmcp") do |profile|
   requests = File.read(File.join(__dir__, "requests.js"))
   round_trip = requests + File.read(File.join(__dir__, "round_trip.js"))
   capture_tool = <<~JS
+    window.capturedTools = [];
     Object.defineProperty(navigator, "modelContext", {value: {
-      registerTool(tool) { window.captured = tool; }
+      registerTool(tool) { capturedTools.push(tool); }
     }});
   JS
   navigator_only = capture_tool + <<~JS
@@ -98,6 +99,7 @@ Dir.mktmpdir("webmcp") do |profile|
       browser.visit(url)
       browser.check(round_trip)
       puts "PASS native registration, schema, authenticated execution and refusal boundaries"
+      puts "PASS empty input through Amber CSRF, decoded default and missing body refusal"
 
       browser.visit(url, navigator_only)
       browser.check(round_trip)
@@ -106,13 +108,13 @@ Dir.mktmpdir("webmcp") do |profile|
       browser.check(<<~JS)
         const abort = new AbortController();
         abort.abort();
-        try { await captured.execute({story_id: 255}, {signal: abort.signal}); }
+        try { await capturedTools.find(t => t.name === "stories.find").execute({story_id: 255}, {signal: abort.signal}); }
         catch (e) { return e.name === "AbortError"; }
         return false;
       JS
       browser.call("Network.clearBrowserCookies")
       browser.check(<<~JS)
-        try { await captured.execute({story_id: 255}); }
+        try { await capturedTools.find(t => t.name === "stories.find").execute({story_id: 255}); }
         catch (e) { return e.constructor === Error && e.message === "WebMCP request failed (401)"; }
         return false;
       JS
@@ -165,9 +167,10 @@ Dir.mktmpdir("webmcp") do |profile|
           if (!(window.ready instanceof Promise)) throw Error("Missing readiness promise");
           await window.ready;
           const expected = "#{failure}" === "readiness"
-            ? "WebMCP registration failed" : "WebMCP registration failed for stories.find";
-          return calls.length === 1 && calls[0] === "stories.find" && warnings.length === 1 &&
-            warnings[0][0] === expected && warnings[0][1] === refusal && !errors.length;
+            ? ["WebMCP registration failed"] : calls.map(name => "WebMCP registration failed for " + name);
+          return calls.join() === "stories.find,stories.preview" && warnings.length === expected.length &&
+            expected.every(message => warnings.some(([text, error]) => text === message && error === refusal)) &&
+            !errors.length;
         JS
         puts "PASS registration #{failure}, exact diagnostic, ordinary action and zero unhandled errors"
       end

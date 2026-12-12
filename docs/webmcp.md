@@ -26,11 +26,15 @@ const context = document.modelContext ?? navigator.modelContext;
 const tools = await context.getTools();
 const lookup = tools.find(tool => tool.name === "stories.find");
 await context.executeTool(lookup, {story_id: 255});
+const preview = tools.find(tool => tool.name === "stories.preview");
+await context.executeTool(preview, {});
 ```
 
 The draft returns a JSON string containing the story ID and the title
 "Review chapter one". Try 254 to exercise the server's permission check.
-An empty object or 256 fails before a request is sent.
+The lookup requires an ID. An empty object or 256 fails before a lookup
+request is sent. The preview defaults to story 255 when you pass `{}`.
+Both actions check the editor's access to the requested story.
 
 ## Declare the tool in a view
 
@@ -88,7 +92,9 @@ The generator reads Crystal's typed instance variables. It handles strings,
 booleans, integers, floats, arrays and nested serializable objects.
 It honors `JSON::Field` keys, `ignore` and `ignore_deserialize`. Fields with
 defaults can be omitted. Nilable fields can also be null. The tool rejects
-undeclared keys and reserves `_method` and `_csrf`.
+undeclared keys and reserves `_method` and `_csrf`. At the root, `_json`
+is also reserved because Amber uses it to cache the request body. This
+applies to field names and `JSON::Field` aliases. A nested `_json` is allowed.
 
 The browser checks that required fields are enumerable own properties and
 arrays have an entry at every index. Strings can include supplementary Unicode
@@ -126,6 +132,12 @@ Amber's [JSON parser](https://github.com/amberframework/amber/blob/a845d274d6f78
 reads through the configured document limit and caches the original JSON
 under `_json`. Decode that string into the strict input type. Reading
 `request.body` again can give the action an empty stream.
+
+This Amber version only caches documents longer than two characters.
+For a tool with no required fields, the module sends an empty object as
+`{ }` so Amber caches all three bytes. A caller that posts directly to
+the sample must use the same spacing or other valid JSON whitespace.
+A missing body still returns HTTP 400.
 
 The [story action](../samples/webmcp/src/controllers/story_controller.cr)
 uses the complete document so a quoted ID or extra field still fails validation.

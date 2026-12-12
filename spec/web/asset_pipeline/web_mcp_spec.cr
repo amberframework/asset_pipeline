@@ -57,6 +57,22 @@ struct WebMCPCsrfOverride
   getter request_token : String
 end
 
+struct WebMCPDocumentKey
+  include JSON::Serializable
+  getter _json : String
+end
+
+struct WebMCPDocumentAlias
+  include JSON::Serializable
+  @[JSON::Field(key: "_json")]
+  getter document : String
+end
+
+struct WebMCPNestedDocument
+  include JSON::Serializable
+  getter filter : WebMCPDocumentAlias
+end
+
 struct WebMCPDuplicateKey
   include JSON::Serializable
   @[JSON::Field(key: "storyId")]
@@ -274,6 +290,23 @@ describe AssetPipeline::WebMCP::Tool do
         expect_raises(ArgumentError, /\AReserved Amber request parameter: _csrf\z/) do
           AssetPipeline::WebMCP::Tool.new(WebMCPCsrfOverride, "find", "Find", "/stories")
         end
+      end
+
+      it "refuses a root field named for the cached Amber document" do
+        expect_raises(ArgumentError, /\AReserved Amber request parameter: _json\z/) do
+          AssetPipeline::WebMCP::Tool.new(WebMCPDocumentKey, "find", "Find", "/stories")
+        end
+      end
+
+      it "refuses a root alias for the cached Amber document" do
+        expect_raises(ArgumentError, /\AReserved Amber request parameter: _json\z/) do
+          AssetPipeline::WebMCP::Tool.new(WebMCPDocumentAlias, "find", "Find", "/stories")
+        end
+      end
+
+      it "allows the same alias one level below the request parameters" do
+        tool = AssetPipeline::WebMCP::Tool.new(WebMCPNestedDocument, "find", "Find", "/stories")
+        tool.input_schema.to_json.should contain(%("filter":{"type":"object","properties":{"_json":{"type":"string"}}))
       end
 
       it "refuses two fields with the same JSON key" do

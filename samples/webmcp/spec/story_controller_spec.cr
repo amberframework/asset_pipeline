@@ -31,6 +31,66 @@ private def lookup_request(headers : HTTP::Headers, document : String = %({"stor
 end
 
 describe StoryController do
+  describe "loopback access" do
+    it "refuses a neighboring Host before starting an editor session" do
+      request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "127.0.0.2"})
+      dispatch(request).status.should eq(HTTP::Status::FORBIDDEN)
+    end
+
+    it "refuses a neighboring Host even with a valid session and token" do
+      headers = editor_headers
+      headers["Host"] = "127.0.0.2"
+      dispatch(lookup_request(headers)).status.should eq(HTTP::Status::FORBIDDEN)
+    end
+
+    it "refuses a GET without a Host" do
+      dispatch(HTTP::Request.new("GET", "/")).status.should eq(HTTP::Status::FORBIDDEN)
+    end
+
+    it "refuses an authenticated POST without a Host" do
+      headers = editor_headers
+      headers.delete("Host")
+      dispatch(lookup_request(headers)).status.should eq(HTTP::Status::FORBIDDEN)
+    end
+  end
+
+  describe "#preview" do
+    it "decodes the default story from the smallest empty object Amber caches" do
+      request = lookup_request(editor_headers, "{ }", "/stories/preview")
+      result = dispatch(request)
+      request.params["_json"]?.should eq("{ }")
+      result.status.should eq(HTTP::Status::OK)
+      result.body.should eq(StorySummary.new(255_u8, "Review chapter one").to_json)
+    end
+
+    it "checks access when the caller overrides the default" do
+      request = lookup_request(editor_headers, %({"story_id":254}), "/stories/preview")
+      dispatch(request).status.should eq(HTTP::Status::FORBIDDEN)
+    end
+
+    it "accepts an explicit maximum ID and checks access at zero" do
+      request = lookup_request(editor_headers, %({"story_id":255}), "/stories/preview")
+      dispatch(request).status.should eq(HTTP::Status::OK)
+      first = lookup_request(editor_headers, %({"story_id":0}), "/stories/preview")
+      dispatch(first).status.should eq(HTTP::Status::FORBIDDEN)
+    end
+
+    it "requires the masked token even when the input has no fields" do
+      headers = editor_headers
+      headers.delete("X-CSRF-TOKEN")
+      dispatch(lookup_request(headers, "{ }", "/stories/preview")).status.should eq(HTTP::Status::FORBIDDEN)
+    end
+
+    it "refuses a missing body even when all fields have defaults" do
+      dispatch(lookup_request(editor_headers, "", "/stories/preview")).status.should eq(HTTP::Status::BAD_REQUEST)
+    end
+
+    it "refuses an ID one above the UInt8 maximum" do
+      request = lookup_request(editor_headers, %({"story_id":256}), "/stories/preview")
+      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+    end
+  end
+
   describe "#find" do
     it "uses the original story ID after Amber CSRF exhausts the stream" do
       document = %({"story_id":255}).ljust(64)
