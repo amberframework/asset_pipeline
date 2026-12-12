@@ -4,7 +4,8 @@ require "../../../src/asset_pipeline/web_mcp"
 # Nested input used by the schema contract.
 struct WebMCPStoryFilter
   include JSON::Serializable
-  getter tags : Array(String)
+  @[JSON::Field(key: "tags")]
+  getter list_of_tags : Array(String)
 end
 
 # Exercises the JSON field options supported by the tool declaration.
@@ -30,55 +31,115 @@ private def story_tool(tool_name = "stories.find", endpoint = "/stories", descri
   AssetPipeline::WebMCP::Tool.new(WebMCPStoryQuery, tool_name, description, endpoint)
 end
 
-describe AssetPipeline::WebMCP::Tool do
-  it "describes the same fields and defaults accepted at the JSON perimeter" do
-    tool = story_tool
-    tool.to_json.should contain(%("name":"stories.find"))
-    tool.to_json.should contain(%("inputSchema":{"type":"object"))
-    schema = tool.input_schema.to_json
-    schema.should contain(%("required":["storyId"]))
-    schema.should contain(%("additionalProperties":false))
-    schema.should contain(%("storyId":{"type":"integer","minimum":-2147483648,"maximum":2147483647}))
-    schema.should contain(%("limit":{"type":"integer","minimum":0,"maximum":255}))
-    schema.should contain(%("archived":{"type":"boolean"}))
-    schema.should contain(%("weight":{"type":["number","null"]}))
-    schema.should contain(%("filter":{"type":["object","null"]))
-    schema.should contain(%("tags":{"type":"array","items":{"type":"string"}}))
-    schema.should_not contain("secret")
-    schema.should_not contain("response_only")
-    WebMCPStoryQuery.from_json(%({"storyId":1,"limit":255})).limit.should eq(255)
-    WebMCPStoryQuery.from_json(%({"storyId":1})).limit.should eq(1)
-    expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":256})) }
-    expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json("{}") }
-  end
+# A recursive JSON object cannot be represented by a finite inline schema.
+class WebMCPNestedInput
+  include JSON::Serializable
+  getter child : WebMCPNestedInput?
+end
 
-  it "accepts both name limits and rejects empty, longer and invalid names" do
-    story_tool("x").tool_name.should eq("x")
-    story_tool("a-Z.0_" + "x" * 122).tool_name.size.should eq(128)
-    ["", "x" * 129, "space here", "é", "end\n"].each do |invalid|
-      expect_raises(ArgumentError) { story_tool(invalid) }
+# A payload must not choose the route's HTTP method.
+struct WebMCPMethodOverride
+  include JSON::Serializable
+  @[JSON::Field(key: "_method")]
+  getter override_method : String
+end
+
+describe AssetPipeline::WebMCP::Schema do
+  describe ".new" do
+    it "maps a primitive array to its element schema" do
+      AssetPipeline::WebMCP::Schema.new(Array(String)).to_json.should eq(%({"type":"array","items":{"type":"string"}}))
     end
-    expect_raises(ArgumentError) { story_tool(description: "") }
-  end
 
-  it "accepts root-relative paths only" do
-    story_tool(endpoint: "/").endpoint.should eq("/")
-    ["", "//other", "/\\other", "/\n/other", "https://other", "relative", "/stories#private"].each do |invalid|
-      expect_raises(ArgumentError) { story_tool(endpoint: invalid) }
+    context "at the boundary of exact JavaScript integers" do
+      it "limits wider IDs to the safe range" do
+        AssetPipeline::WebMCP::Schema.new(Int64).to_json.should contain(%("maximum":9007199254740991))
+        AssetPipeline::WebMCP::Schema.new(UInt64).to_json.should contain(%("minimum":0))
+      end
+    end
+
+    context "just past the boundary of finite schemas" do
+      it "rejects an input that contains itself" do
+        expect_raises(ArgumentError, /Recursive/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
+      end
+    end
+  end
+end
+
+describe AssetPipeline::WebMCP::Tool do
+  describe ".new" do
+    it "describes the same fields and defaults accepted at the JSON perimeter" do
+      tool = story_tool
+      tool.to_json.should contain(%("name":"stories.find"))
+      tool.to_json.should contain(%("inputSchema":{"type":"object"))
+      schema = tool.input_schema.to_json
+      schema.should contain(%("required":["storyId"]))
+      schema.should contain(%("additionalProperties":false))
+      schema.should contain(%("storyId":{"type":"integer","minimum":-2147483648,"maximum":2147483647}))
+      schema.should contain(%("limit":{"type":"integer","minimum":0,"maximum":255}))
+      schema.should contain(%("archived":{"type":"boolean"}))
+      schema.should contain(%("weight":{"type":["number","null"]}))
+      schema.should contain(%("filter":{"type":["object","null"]))
+      schema.should contain(%("tags":{"type":"array","items":{"type":"string"}}))
+      schema.should_not contain("secret")
+      schema.should_not contain("response_only")
+      WebMCPStoryQuery.from_json(%({"storyId":1,"limit":255})).limit.should eq(255)
+      WebMCPStoryQuery.from_json(%({"storyId":1})).limit.should eq(1)
+      expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":256})) }
+      expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json("{}") }
+    end
+
+    context "at the boundary of valid names and paths" do
+      it "accepts the shortest and longest names and the root path" do
+        story_tool(endpoint: "/").endpoint.should eq("/")
+        story_tool("x").tool_name.should eq("x")
+        story_tool("a-Z.0_" + "x" * 122).tool_name.size.should eq(128)
+      end
+    end
+
+    context "just past the boundary of a valid declaration" do
+      it "rejects missing and malformed names and missing descriptions" do
+        ["", "x" * 129, "space here", "é", "end\n"].each do |invalid|
+          expect_raises(ArgumentError) { story_tool(invalid) }
+        end
+        expect_raises(ArgumentError) { story_tool(description: "") }
+      end
+
+      it "refuses to let a tool override the HTTP method" do
+        expect_raises(ArgumentError, /Reserved/) do
+          AssetPipeline::WebMCP::Tool.new(WebMCPMethodOverride, "find", "Find", "/stories")
+        end
+      end
+
+      it "rejects missing and nonlocal paths" do
+        ["", "//other", "/\\other", "/\n/other", "https://other", "relative", "/stories#private"].each do |invalid|
+          expect_raises(ArgumentError) { story_tool(endpoint: invalid) }
+        end
+      end
     end
   end
 end
 
 describe AssetPipeline::FrontLoader do
   describe "#render_web_mcp" do
-    it "keeps each render local to one page and rejects duplicate registrations" do
+    it "keeps each render local to one page" do
       loader = AssetPipeline::FrontLoader.new
-      loader.render_web_mcp([] of AssetPipeline::WebMCP::Tool).should eq("")
       html = loader.render_web_mcp([story_tool, story_tool("next")])
       html.should contain("stories.find")
       html.should contain("next")
       loader.render_web_mcp([story_tool]).should_not contain("next")
-      expect_raises(ArgumentError) { loader.render_web_mcp([story_tool, story_tool]) }
+    end
+
+    context "at the boundary of an empty page" do
+      it "emits nothing when tools are missing" do
+        AssetPipeline::FrontLoader.new.render_web_mcp([] of AssetPipeline::WebMCP::Tool).should eq("")
+      end
+    end
+
+    context "just past the boundary of unique page names" do
+      it "rejects the first duplicate" do
+        loader = AssetPipeline::FrontLoader.new
+        expect_raises(ArgumentError) { loader.render_web_mcp([story_tool, story_tool]) }
+      end
     end
 
     it "quotes HTML boundaries including metadata, nonce and case-insensitive end tags" do
