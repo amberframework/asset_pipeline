@@ -3,7 +3,7 @@ name: apple-hig
 description: |
   Full Apple Human Interface Guidelines corpus packaged offline as searchable
   markdown. Covers iOS, iPadOS, and macOS guidance for every HIG page, with
-  cross-referenced links, downloaded illustrations, and a tag index. Use as the
+  cross-referenced links, an index of its illustrations, and a tag index. Use as the
   authoritative design reference when building native UI with asset_pipeline.
 user-invocable: true
 allowed-tools: Read, Glob, Grep
@@ -27,8 +27,11 @@ platforms are stripped from kept pages.
 
 - **166 markdown pages** — one per HIG article, each with YAML frontmatter
   (title, slug, role, abstract, mentioned platforms, related links).
-- **1,700+ illustrations** — every referenced image downloaded at 2x light
-  variant, saved under `images/` keyed by the original asset identifier.
+- **1,724 illustrations, fetched on request** — every referenced image (2x light
+  variant, keyed by the original asset identifier) is listed in
+  `image_index.json` with its sha256 and size. The image files are not in the
+  repository; `scripts/fetch_skill_image.cr` pulls one when you need it (see
+  step 5 below).
 - **Search index** (`index.json`) — title, role, abstract, tags, and path for
   every page. Fast to grep or `jq`-query without reading every file.
 - **Tag index** (`tags.json`) — inverted map from topic tag to slugs (e.g.
@@ -43,10 +46,10 @@ apple-hig/
   SKILL.md            # this file
   index.json          # search index (166 entries)
   tags.json           # tag → [slugs]
+  image_index.json    # every illustration: path, sha256, size (image set 2026-04-17)
   pages/
     <slug>.md         # one page per HIG article (166 total)
-  images/
-    <identifier>      # all referenced illustrations (@2x light preferred)
+  images/             # not tracked; convert.py writes here when regenerating
   _build/
     scrape.py         # regeneration: fetch DocC JSON
     convert.py        # regeneration: JSON → markdown + images + index
@@ -91,8 +94,19 @@ HIG `topicSections`). Follow them for deeper detail — they are all local files
 **4. Follow inline `./<slug>.md` links** when the body cross-references another
 concept. They always point to an existing file in `pages/`.
 
-**5. For visual verification, open the images.** Image references use paths
-like `../images/foo@2x.png` (from within `pages/`); the image files are local.
+**5. For visual verification, fetch the image.** Image references use paths
+like `../images/foo.png` (from within `pages/`). The files live outside the
+repository; fetch one by name from the repository root, then `Read` the path
+it prints:
+
+```bash
+crystal-alpha run scripts/fetch_skill_image.cr -- apple-hig foo.png
+```
+
+The command checks the image against `image_index.json` and keeps it once per
+machine under `~/Library/Caches/asset_pipeline/skill-images/2026-04-17/apple-hig/`.
+It exits with status 1 and a message when no image source is configured; the
+page text is complete without the image.
 
 ## How HIG Maps to asset_pipeline
 
@@ -172,12 +186,15 @@ The corpus can be rebuilt from scratch (e.g. when Apple ships WWDC updates):
 cd .claude/skills/apple-hig
 python3 _build/scrape.py    # fetches DocC JSON into _build/json/ (idempotent)
 python3 _build/convert.py   # re-emits pages/, images/, index.json, tags.json
+cd ../../..
+crystal-alpha run scripts/fetch_skill_image.cr -- --write-index apple-hig <new-version> images
 ```
 
 Both scripts use only the Python 3 standard library and are idempotent —
 re-running skips files already on disk. The `_build/json/` cache is
-gitignored; the generated `pages/`, `images/`, `index.json`, and `tags.json`
-are committed so the skill works offline for every user.
+gitignored; the generated `pages/`, `index.json`, and `tags.json` are
+committed. `images/` is gitignored: give the regenerated set a new version in
+`image_index.json` and publish it to the image source under that version.
 
 ## Provenance and Licensing
 

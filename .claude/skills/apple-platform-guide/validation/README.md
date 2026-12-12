@@ -58,9 +58,22 @@ validation/
   codex-review-protocol.md
   gaps.md             Slugs the loop could not validate, queued for human review
   progress.log.md     Iteration-by-iteration ledger
-  index.html          Generated dashboard (python3 /tmp/build_hig_index.py)
+  index.html          Generated dashboard (python3 build_index.py; not tracked)
   README.md           This file
 ```
+
+The screenshots and backdrop PNGs are not tracked. The set recorded on
+2026-04-17 is listed in `../image_index.json` with each file's sha256 and
+size; fetch one with
+`crystal-alpha run scripts/fetch_skill_image.cr -- apple-platform-guide validation/screenshots/<file>`
+from the repository root. New captures written by the macOS visual spec stay
+on the machine that took them, as do `index.html`, `history.html` and the
+frozen `index-<label>.html` dashboards that `build_index.py` writes.
+
+Before a capture run on a fresh checkout, write the backdrops with
+`crystal-alpha .claude/skills/apple-platform-guide/validation/backdrops/generate.cr`.
+Without them the captures of translucent views have no backdrop behind them,
+which the acceptance bar above does not accept.
 
 ## Evidence audit
 

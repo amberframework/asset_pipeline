@@ -40,6 +40,17 @@ samples/initiative-cross-platform-ui-demo/macos/bin/
 # HIG validation history — grows unbounded, regenerates from code
 .claude/skills/apple-platform-guide/validation/history/
 
+# Skill reference images live outside the repository. Each skill lists them in
+# its image_index.json (sha256 and size), and scripts/fetch_skill_image.cr
+# fetches one on request into ~/Library/Caches/asset_pipeline/skill-images/.
+# Local captures and the dashboards that show them stay on the machine.
+.claude/skills/apple-hig/images/
+.claude/skills/apple-platform-guide/validation/screenshots/
+.claude/skills/apple-platform-guide/validation/backdrops/*.png
+.claude/skills/apple-platform-guide/validation/index.html
+.claude/skills/apple-platform-guide/validation/history.html
+.claude/skills/apple-platform-guide/validation/index-*.html
+
 # Swift Package Manager build artifacts for AssetPipelineSwiftKit
 swift/AssetPipelineSwiftKit/.build/
 swift/AssetPipelineSwiftKit/.swiftpm/

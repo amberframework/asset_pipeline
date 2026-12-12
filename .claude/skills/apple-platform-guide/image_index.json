@@ -1,0 +1,1526 @@
+{
+  "image_set_version": "2026-04-17",
+  "skill": "apple-platform-guide",
+  "images": [
+    {
+      "path": "validation/backdrops/finder-mail-backdrop-dark.png",
+      "sha256": "1a59062a707dd0eec6d02955e1a9da06381f00d353ad558e7ef833c8fa615e11",
+      "bytes": 23186
+    },
+    {
+      "path": "validation/backdrops/finder-mail-backdrop-light.png",
+      "sha256": "6a38092ccbe1f4bd02c9aba71353746e15a636ed9221cee08f9938b391a7b329",
+      "bytes": 23181
+    },
+    {
+      "path": "validation/backdrops/home-screen-amber-wallpaper-dark.png",
+      "sha256": "599dbbfe246351834a05fa01bfd71810ccf4e51d93653ec3d74ed65beddab6af",
+      "bytes": 203285
+    },
+    {
+      "path": "validation/backdrops/home-screen-amber-wallpaper-light.png",
+      "sha256": "cf6393a2a658298167da68524f71c83ca14b013db43a92f54ea0f76ea664d029",
+      "bytes": 143617
+    },
+    {
+      "path": "validation/backdrops/lock-screen-amber-dark.png",
+      "sha256": "8af4acb40c0d57ddb9b47131999d62a7528a6aa4e4da03ebeb938dcd23913301",
+      "bytes": 203129
+    },
+    {
+      "path": "validation/backdrops/menu-backdrop-amber-document-dark.png",
+      "sha256": "aaea507293ba3cb66c68e577de922e5df709c93f1e9c7359aead86381dca9c5e",
+      "bytes": 23625
+    },
+    {
+      "path": "validation/backdrops/menu-backdrop-amber-document-light.png",
+      "sha256": "d0abf5bb6ccc69dba9dde9fbe72fc9ea580922830d09a2e3050117c76e8ae84e",
+      "bytes": 23615
+    },
+    {
+      "path": "validation/backdrops/sheet-backdrop-amber-gradient-dark.png",
+      "sha256": "9a6af60addd4cd2148ddd8a094254fd8052138d45e2a69f4d3ffafe7104b028f",
+      "bytes": 376272
+    },
+    {
+      "path": "validation/backdrops/sheet-backdrop-amber-gradient-ios-dark.png",
+      "sha256": "fa2a9473068a7835409f4c276564cb4d20c0a54613ad94e2d0bca80fb44e5eeb",
+      "bytes": 199812
+    },
+    {
+      "path": "validation/backdrops/sheet-backdrop-amber-gradient-ios-light.png",
+      "sha256": "2af39736128592b2a922b86c45cf79abb2c80ad778ea7c3360cdfbef730da635",
+      "bytes": 149117
+    },
+    {
+      "path": "validation/backdrops/sheet-backdrop-amber-gradient-light.png",
+      "sha256": "d73d8106b80002ba397d6b44187e47aa04ab5141315888acec8401e2eab0fd76",
+      "bytes": 266658
+    },
+    {
+      "path": "validation/backdrops/sheet-backdrop-amber-iter01.png",
+      "sha256": "81446f8d46a81566824a9a7d38562e06b6065ce6210ece890f564934c0c8d963",
+      "bytes": 6508
+    },
+    {
+      "path": "validation/backdrops/sidebar-backdrop-amber-inbox-dark.png",
+      "sha256": "8e6a48ac3c3853b38908b85a251ad93f0ff707e5346a721bc58b72f4078e1f3f",
+      "bytes": 24298
+    },
+    {
+      "path": "validation/backdrops/sidebar-backdrop-amber-inbox-light.png",
+      "sha256": "0d1166cce32cf4b68238837144476158199c2ae4854df4fa192b886b18b8fca0",
+      "bytes": 24284
+    },
+    {
+      "path": "validation/screenshots/action-sheets-ios-dark.png",
+      "sha256": "cfacb969492fd6bd69415c69f4ebe4cb12a491922ddbb5f0b47763a3008e90e9",
+      "bytes": 776154
+    },
+    {
+      "path": "validation/screenshots/action-sheets-ios-light.png",
+      "sha256": "88c86d555de7aab5837d82173611fe318b43c342aeb9b7e92d5a117cca76f22c",
+      "bytes": 605750
+    },
+    {
+      "path": "validation/screenshots/action-sheets-ios.png",
+      "sha256": "cfb39668f61992d2370fec8300bcdc751c8262094f730c8173ccfaeb1ab54a58",
+      "bytes": 131471
+    },
+    {
+      "path": "validation/screenshots/action-sheets-macos-dark.png",
+      "sha256": "9aa32a2a77c8bd65af5998cc82532b66c044b9c83d0c7c6f44640f32cc54e3ab",
+      "bytes": 1106856
+    },
+    {
+      "path": "validation/screenshots/action-sheets-macos-light.png",
+      "sha256": "26ae7b216306ce90f47ec6b3432f08dff1fa36e4279a5e973f7f848de687f9e1",
+      "bytes": 942339
+    },
+    {
+      "path": "validation/screenshots/action-sheets-macos.png",
+      "sha256": "126d337f27062b8f5472eb8512bf28f18552323e285fc12a0f1428f7eb16db2d",
+      "bytes": 39541
+    },
+    {
+      "path": "validation/screenshots/activity-rings-ios-dark.png",
+      "sha256": "aff4d7040b8fe4efdc8f708565ff6b57290611c63aeb1f9eda54e46e52ab221a",
+      "bytes": 430133
+    },
+    {
+      "path": "validation/screenshots/activity-rings-ios-light.png",
+      "sha256": "1fc31fe4758a12c1777552e550be02aca70e1e02d42a8af7b8f2957d02844519",
+      "bytes": 352420
+    },
+    {
+      "path": "validation/screenshots/activity-rings-macos-dark.png",
+      "sha256": "686683c8079985a6455f73f95e46500e7efc8384e2897aeb7bc05793e565bdab",
+      "bytes": 448925
+    },
+    {
+      "path": "validation/screenshots/activity-rings-macos-light.png",
+      "sha256": "399570de789fdf58052a7efb04e5f210f18eca4c652c5571ef602093f3a551ab",
+      "bytes": 391342
+    },
+    {
+      "path": "validation/screenshots/activity-views-ios-dark.png",
+      "sha256": "e8d91dae5ec8018a26affa9381dd2b386630a9bfdf13af1111a501df75529459",
+      "bytes": 1081008
+    },
+    {
+      "path": "validation/screenshots/activity-views-ios-light.png",
+      "sha256": "a2a491d55320a0952ce35ce05e5323c0a60b9bc7796d504f96dd372c2cf769e7",
+      "bytes": 973227
+    },
+    {
+      "path": "validation/screenshots/activity-views-ios.png",
+      "sha256": "5081dbe7879de8c25319654f6f9f9545c0a28ade748486cea591b4ce951f0361",
+      "bytes": 142973
+    },
+    {
+      "path": "validation/screenshots/activity-views-macos-dark.png",
+      "sha256": "cb5ba4af16aa4bb9827d4abc246ce3642f75362e220b4e59228e30b11d746bc4",
+      "bytes": 900261
+    },
+    {
+      "path": "validation/screenshots/activity-views-macos-light.png",
+      "sha256": "5f2dea65b645c7d1c7399b062d451b4516179e06df1fe0a39fffb8632287054c",
+      "bytes": 832853
+    },
+    {
+      "path": "validation/screenshots/activity-views-macos.png",
+      "sha256": "6466823edfc61ba16c052a4614eae788fd905dd9878b7180927096afd99d91d6",
+      "bytes": 53205
+    },
+    {
+      "path": "validation/screenshots/alerts-ios-dark.png",
+      "sha256": "d037285b95ebb32c490652d97831baea00d2f69027da790658a71eb958fefd7b",
+      "bytes": 576101
+    },
+    {
+      "path": "validation/screenshots/alerts-ios-light.png",
+      "sha256": "de835ca6e506b9fbfcd01fae21aaf3f498e7f4f81b08ad72e6fa22d4ae621c92",
+      "bytes": 424275
+    },
+    {
+      "path": "validation/screenshots/alerts-ios.png",
+      "sha256": "a3a869405ae6d05c35d50eba29cfd6288e72e6e10e0add1380bd71bfba2d75c8",
+      "bytes": 110641
+    },
+    {
+      "path": "validation/screenshots/alerts-macos-dark.png",
+      "sha256": "d3f92fa5e9d38ab85f494d15d84b4e515e47b12b44dcf9a34d661caea403ce64",
+      "bytes": 487067
+    },
+    {
+      "path": "validation/screenshots/alerts-macos-light.png",
+      "sha256": "a75440ec8d21c2cf2686afcc82ea5ad5d7d623622751efe33724e8d80d2d48c9",
+      "bytes": 414339
+    },
+    {
+      "path": "validation/screenshots/alerts-macos.png",
+      "sha256": "04e7449eaf2f39225712209be231c003a7f8271ecbcc097a2c2be75eb9beb400",
+      "bytes": 33191
+    },
+    {
+      "path": "validation/screenshots/app-shortcuts-ios-dark.png",
+      "sha256": "49145069d89931a936d9543492ed5e0a02256a4ed3ac4ed25d8871d9c430bae5",
+      "bytes": 748444
+    },
+    {
+      "path": "validation/screenshots/app-shortcuts-ios-light.png",
+      "sha256": "87d0f5a65d617990961f2545081106e50ed26a63038ba6f57db1ae21cb7d0d13",
+      "bytes": 482607
+    },
+    {
+      "path": "validation/screenshots/app-shortcuts-macos-dark.png",
+      "sha256": "d33bbdee24e5a87c37f476e364fd091425c9f4a436bbfb1feb6d426b485899bc",
+      "bytes": 127798
+    },
+    {
+      "path": "validation/screenshots/app-shortcuts-macos-light.png",
+      "sha256": "d17defdf5dc5bb0896bc232fc854f85b7f7e6482554179fea16060c0f6c27756",
+      "bytes": 122247
+    },
+    {
+      "path": "validation/screenshots/boxes-ios-dark.png",
+      "sha256": "b1a94978417a3eb310f8cbeb87c3335739c982bc6dd439f832cc798c78d06733",
+      "bytes": 592985
+    },
+    {
+      "path": "validation/screenshots/boxes-ios-light.png",
+      "sha256": "2b85209374fdafcef0200cafa0e2f2c57716feabd1b965d98cc6d08409c39b0b",
+      "bytes": 428258
+    },
+    {
+      "path": "validation/screenshots/boxes-ios.png",
+      "sha256": "c2f80b7cfd530dfac07409dedfa8f95dfc1873465c64ea2bd753e65f13880f90",
+      "bytes": 174234
+    },
+    {
+      "path": "validation/screenshots/boxes-macos-dark.png",
+      "sha256": "fe4c9f35f24b6be1a6d6d27dbd56b1a0a35efc5f4780fd923cfd97c6c2cc351c",
+      "bytes": 452984
+    },
+    {
+      "path": "validation/screenshots/boxes-macos-light.png",
+      "sha256": "05aececda012811359cff7dccc7780c9f8d5574e6610304a4213cfb23b7b4dcf",
+      "bytes": 394673
+    },
+    {
+      "path": "validation/screenshots/boxes-macos.png",
+      "sha256": "d910ae72653fddca7f9e53a7cdfc748f6166aa2118b32d0ed05f4ccbe7c87afb",
+      "bytes": 44348
+    },
+    {
+      "path": "validation/screenshots/buttons-ios-dark.png",
+      "sha256": "671b68ee82e2b902e0bba3e6d9da9dbeb7219f101fa4f566e0ef8ece841480b2",
+      "bytes": 886284
+    },
+    {
+      "path": "validation/screenshots/buttons-ios-light.png",
+      "sha256": "7126888527587acc886f4101b36ab963e7c33a2e073b7f4d8e9237e34b52ea3e",
+      "bytes": 648087
+    },
+    {
+      "path": "validation/screenshots/buttons-ios.png",
+      "sha256": "1025c4a6a72ce190003955701041d18b325175fc5886697263ebd0c8b482f2fb",
+      "bytes": 73580
+    },
+    {
+      "path": "validation/screenshots/buttons-macos-dark.png",
+      "sha256": "38596d5629c9c286c86d6a86e96fd1376174e7dd1284f9858ccf53a425148303",
+      "bytes": 442980
+    },
+    {
+      "path": "validation/screenshots/buttons-macos-light.png",
+      "sha256": "4eb95ce927a8a7e8ae6eeb3f273d114154b518310263486260ddc2871335a860",
+      "bytes": 404892
+    },
+    {
+      "path": "validation/screenshots/buttons-macos.png",
+      "sha256": "7ca58e30e8390b24a8df8d93b2ffcbc222cd19faf6ead191620bfe8051de3ced",
+      "bytes": 37985
+    },
+    {
+      "path": "validation/screenshots/charts-ios-dark.png",
+      "sha256": "4d4d762fa138cf28d05980cc4efcb6d80f52c49157034fed3bec94bbd14234e2",
+      "bytes": 414402
+    },
+    {
+      "path": "validation/screenshots/charts-ios-light.png",
+      "sha256": "19d48fa50acbb3975d7bc983665d6ac5b9cc08a1e3b7369db2a6b95e709dff53",
+      "bytes": 317812
+    },
+    {
+      "path": "validation/screenshots/charts-macos-dark.png",
+      "sha256": "2d1e89025c992bd71bdaf2d1610b18a9fc905efdc751a5881ef71beaca0c526a",
+      "bytes": 413418
+    },
+    {
+      "path": "validation/screenshots/charts-macos-light.png",
+      "sha256": "d69072bdac4bf3fede56da8cc44bc7b7918e5c7d6b4ce73449b4a7be4cac0018",
+      "bytes": 371345
+    },
+    {
+      "path": "validation/screenshots/collections-ios-dark.png",
+      "sha256": "c82a8fac2de583b2cd3d7df0aa022732499a6e78efb9bf111a8a2a95c9c26e8e",
+      "bytes": 287809
+    },
+    {
+      "path": "validation/screenshots/collections-ios-light.png",
+      "sha256": "446ac525eb33e2333f42b7ff64e510a1da560d554b740df045005bc78034c443",
+      "bytes": 248247
+    },
+    {
+      "path": "validation/screenshots/collections-ios.png",
+      "sha256": "3ba62303abdcf98b741f990d41ff217be5090d82799f1d49c9b58e9e4aa35541",
+      "bytes": 193702
+    },
+    {
+      "path": "validation/screenshots/collections-macos-dark.png",
+      "sha256": "f971ac34d2ece234a7859036b5ba6d826c02ecdf341a98c82684909a29f32159",
+      "bytes": 430624
+    },
+    {
+      "path": "validation/screenshots/collections-macos-light.png",
+      "sha256": "9afc33c9eef8ff289555fdc722feabba0ad214d58983e7fd70b7ead96df9f3fe",
+      "bytes": 385958
+    },
+    {
+      "path": "validation/screenshots/collections-macos.png",
+      "sha256": "ec422e8d63b528ec084590e776e021e65274786ed5b16e6bcec2706efeb52121",
+      "bytes": 47382
+    },
+    {
+      "path": "validation/screenshots/color-wells-ios-dark.png",
+      "sha256": "7717cb1683a9e4ca6755f33ecdfbd61ecfee68a2215cccad3c164d834aeb9228",
+      "bytes": 785657
+    },
+    {
+      "path": "validation/screenshots/color-wells-ios-light.png",
+      "sha256": "e6d400c8ecd85b7b7230fd3689e4fad9842bf47f6af272b0bbe0125c73bc81da",
+      "bytes": 529066
+    },
+    {
+      "path": "validation/screenshots/color-wells-macos-dark.png",
+      "sha256": "13a70316efb698b4d0e31b93ec69165da08f77aec7d7bef69e6cc473680b6b47",
+      "bytes": 357081
+    },
+    {
+      "path": "validation/screenshots/color-wells-macos-light.png",
+      "sha256": "8f14c295e983433d531671e2eaab8997f0d628973bce71e81dabfec5ca7e039b",
+      "bytes": 321945
+    },
+    {
+      "path": "validation/screenshots/column-views-ios-dark.png",
+      "sha256": "1c49f141ea453c03178268339ca3d7860c6f129d4a87fc61311ac5088b98f8e5",
+      "bytes": 128595
+    },
+    {
+      "path": "validation/screenshots/column-views-ios-light.png",
+      "sha256": "299bc8b949fa20ce8e6817db1333ca3b20367b22d5da1dc7da168c356d84fa08",
+      "bytes": 127919
+    },
+    {
+      "path": "validation/screenshots/column-views-macos-dark.png",
+      "sha256": "f3a870ecf57df07230ab5ab47bb0e1e4cf7232e4c74f27b5196f388bbfb25137",
+      "bytes": 133929
+    },
+    {
+      "path": "validation/screenshots/column-views-macos-light.png",
+      "sha256": "d2b66b9bae95670212ba39d42044023620baeaa3783ba791b12ad564f7e3742b",
+      "bytes": 132840
+    },
+    {
+      "path": "validation/screenshots/combo-boxes-ios-dark.png",
+      "sha256": "601ecd97726bcdf72ae413e1c7795498751ceda76a046d9c2b44be90bf4a9dba",
+      "bytes": 657029
+    },
+    {
+      "path": "validation/screenshots/combo-boxes-ios-light.png",
+      "sha256": "224e3b870114a3b090a78004832a761f04af95fb31b6bd1fdb1b38d2b0d50724",
+      "bytes": 447165
+    },
+    {
+      "path": "validation/screenshots/combo-boxes-macos-dark.png",
+      "sha256": "81ccb8abdec17155a514fff0665cc0b19acf2f8eb156e46e7b31eabf9973d66f",
+      "bytes": 375416
+    },
+    {
+      "path": "validation/screenshots/combo-boxes-macos-light.png",
+      "sha256": "488a1540a882b047d16c2b575741d67e29e7009ffc898b4c2a508750e72e21af",
+      "bytes": 338659
+    },
+    {
+      "path": "validation/screenshots/complications-ios-dark.png",
+      "sha256": "9d79e505769d7286dfbf07e076f5aaf9f3c9c33a5a0542bd51c571e4fc7b335e",
+      "bytes": 719841
+    },
+    {
+      "path": "validation/screenshots/complications-ios-light.png",
+      "sha256": "32d6b54bf438c2ce77f1756089f4cc5faf7cbc8e8da512d5980d4fb688272fff",
+      "bytes": 1742250
+    },
+    {
+      "path": "validation/screenshots/complications-macos-dark.png",
+      "sha256": "b1f92b86e5019c150bf960259fb7856103bfca05ae162e5a3a0968250b5401a7",
+      "bytes": 113175
+    },
+    {
+      "path": "validation/screenshots/complications-macos-light.png",
+      "sha256": "9233d7dbeb24ff53179691f6a03192b097a397ad0a9d90220457189ddd67c5e8",
+      "bytes": 84713
+    },
+    {
+      "path": "validation/screenshots/context-menus-ios-dark.png",
+      "sha256": "fb87b8ebe21ec1c301f04b71ea116eeb071b3d259e617d43a6279dcf7bbb6edc",
+      "bytes": 125260
+    },
+    {
+      "path": "validation/screenshots/context-menus-ios-light.png",
+      "sha256": "a038fad81fd93cc22bb2d4dbd692e8b16b1bd4a51fa0d04cb10df06b3ca9253a",
+      "bytes": 134047
+    },
+    {
+      "path": "validation/screenshots/context-menus-ios.png",
+      "sha256": "7e6c5993571d71a2aa14d686ea47c67a50fe8511d1337add87db04ba8d8706e6",
+      "bytes": 104675
+    },
+    {
+      "path": "validation/screenshots/context-menus-macos-dark.png",
+      "sha256": "92969ae62cdb4e6187e764a09c3b8043e200c1ac9f48f42aa214af4fc70ea579",
+      "bytes": 34568
+    },
+    {
+      "path": "validation/screenshots/context-menus-macos-light.png",
+      "sha256": "af5d4a4e092d2454e7b3f5b8a7d864d4682dbe014e0f66429905dbfc8b80c4be",
+      "bytes": 33495
+    },
+    {
+      "path": "validation/screenshots/context-menus-macos.png",
+      "sha256": "89c32d2bf43475453f954ed68eac099967edc7918119aa42b96ea04bbbedac76",
+      "bytes": 44866
+    },
+    {
+      "path": "validation/screenshots/controls-ios-dark.png",
+      "sha256": "fb607e08f2e46f4875db8d206e8b2080772ca996a288d613db7194b9c74de675",
+      "bytes": 743486
+    },
+    {
+      "path": "validation/screenshots/controls-ios-light.png",
+      "sha256": "a9f5c4eda063d7104c1e4c422f429cdce9b0c5a7ff7ba994147b840c7c2123fa",
+      "bytes": 477574
+    },
+    {
+      "path": "validation/screenshots/controls-macos-dark.png",
+      "sha256": "7c5561473176ee2d841f2db75e93c9301aaa0070540cbe9736d7c74dc1a26b25",
+      "bytes": 125351
+    },
+    {
+      "path": "validation/screenshots/controls-macos-light.png",
+      "sha256": "8d56c54a51ba3784106f0a561ae27dc56dbd7f90e67a30bfc2a8f0f8c363d704",
+      "bytes": 120015
+    },
+    {
+      "path": "validation/screenshots/digit-entry-views-ios-dark.png",
+      "sha256": "50d6756c8949c8e8341ced06f671d58bfc97f06e7721740f7b2a0290d2111f3d",
+      "bytes": 748696
+    },
+    {
+      "path": "validation/screenshots/digit-entry-views-ios-light.png",
+      "sha256": "a2f0cab17ce06cddeaa07798a4468e6650bc6ab7fe72042050790b629d090ab1",
+      "bytes": 501697
+    },
+    {
+      "path": "validation/screenshots/digit-entry-views-ios.png",
+      "sha256": "a32effc1cf21d34b489033848593dc1eb66955f1a31573c711f37caad9c8d9e1",
+      "bytes": 123098
+    },
+    {
+      "path": "validation/screenshots/digit-entry-views-macos-dark.png",
+      "sha256": "f390b49b63235b69e0261e97ca287fe51814e889d95ab3fb01b0f4b217b8cba3",
+      "bytes": 1236011
+    },
+    {
+      "path": "validation/screenshots/digit-entry-views-macos-light.png",
+      "sha256": "102c6f18bd54bfc99d02035c97038990e2b2859048a9130b42a1ddaef7096c6a",
+      "bytes": 905135
+    },
+    {
+      "path": "validation/screenshots/digit-entry-views-macos.png",
+      "sha256": "66f8061afa181a2e8be0b941aac0e64c1717c75573ae575d5e5fda7272cfdfcd",
+      "bytes": 33648
+    },
+    {
+      "path": "validation/screenshots/disclosure-controls-ios-dark.png",
+      "sha256": "8bf498bfd053d2d41ae496d6a541b89db89d081cdc3aa5532704d08921c38963",
+      "bytes": 918433
+    },
+    {
+      "path": "validation/screenshots/disclosure-controls-ios-light.png",
+      "sha256": "8ac510b10dffb2366ecd071709c1b3033e12aef2cf22c911075ebf4809f69d00",
+      "bytes": 660833
+    },
+    {
+      "path": "validation/screenshots/disclosure-controls-ios.png",
+      "sha256": "851bbfcb071832fb5eb5f702e84145e5246cb0c2cb116eef397fd25df880b595",
+      "bytes": 159446
+    },
+    {
+      "path": "validation/screenshots/disclosure-controls-macos-dark.png",
+      "sha256": "dc671459df179830f092b3fdd1cd844f193abc3a92324a8d54cd36f0cde2da89",
+      "bytes": 426843
+    },
+    {
+      "path": "validation/screenshots/disclosure-controls-macos-light.png",
+      "sha256": "508ebf7ed1204078ac5f4c2cbbddc01d3df532ae96f7b265327472ddff53c0db",
+      "bytes": 389306
+    },
+    {
+      "path": "validation/screenshots/disclosure-controls-macos.png",
+      "sha256": "c3cdff85c51c86efd2b59b00318920ef05f3181361dd448d62423006197644a7",
+      "bytes": 38530
+    },
+    {
+      "path": "validation/screenshots/dock-menus-ios-dark.png",
+      "sha256": "aba714984cd78ad25eb34b203862fa03053de0617fccbc470090512a1bc8d17a",
+      "bytes": 33885
+    },
+    {
+      "path": "validation/screenshots/dock-menus-ios-light.png",
+      "sha256": "c7e5e7ad694ff026754a1270e49fb2dcb36a629b266c9d52052d76f8f0c19cad",
+      "bytes": 35964
+    },
+    {
+      "path": "validation/screenshots/dock-menus-ios.png",
+      "sha256": "bfd6a9d8e8ddb40002323f452f4c60e006f13048c81c6c0aa5f5b9589dfe761d",
+      "bytes": 145970
+    },
+    {
+      "path": "validation/screenshots/dock-menus-macos-dark.png",
+      "sha256": "13e7aa2cc6983a9e09ec0ff6478447dc766052df9f98f5059bf4869deaf79962",
+      "bytes": 182095
+    },
+    {
+      "path": "validation/screenshots/dock-menus-macos-light.png",
+      "sha256": "6d4d703729610b4e5e99992998a3a73607d4aa38de7820b095a54b9072a7804f",
+      "bytes": 179325
+    },
+    {
+      "path": "validation/screenshots/dock-menus-macos.png",
+      "sha256": "c0905bab82232c4d39d797fc792d975a80d1c49ef2bb06ecab9599005470352e",
+      "bytes": 48706
+    },
+    {
+      "path": "validation/screenshots/edit-menus-ios-dark.png",
+      "sha256": "d5157d57ec24690183cf0a91fdcecf313d0ae0e33bd462fde9bd61dabe614fdb",
+      "bytes": 182717
+    },
+    {
+      "path": "validation/screenshots/edit-menus-ios-light.png",
+      "sha256": "7214eb70e83d89eb599a4ed2bb1fd0be03cf33fef38d15b8bb04fb3d3a73fbc9",
+      "bytes": 178531
+    },
+    {
+      "path": "validation/screenshots/edit-menus-ios.png",
+      "sha256": "31c48d8ef6912f97925f1d897bc27af4063a78a9377bf57e21d18e094e23607d",
+      "bytes": 117542
+    },
+    {
+      "path": "validation/screenshots/edit-menus-macos-dark.png",
+      "sha256": "4fc19d82861f12bb5ca58420b9034b39bb060cebe3895d8442bf8beca02ad1c0",
+      "bytes": 48965
+    },
+    {
+      "path": "validation/screenshots/edit-menus-macos-light.png",
+      "sha256": "3664776d72efd5214260cd36840cf3b817911a8f83e1a7975cf41e20f7e59173",
+      "bytes": 47424
+    },
+    {
+      "path": "validation/screenshots/edit-menus-macos.png",
+      "sha256": "c9f392e80db74ffe3a6e5d632702985963d7ecfdc57be19bc8398403bf5ebdbf",
+      "bytes": 43687
+    },
+    {
+      "path": "validation/screenshots/gauges-ios-dark.png",
+      "sha256": "629c6a1988c870a095b9739f733865194ce082ef2aeb6947885554fbaeb5dd77",
+      "bytes": 604729
+    },
+    {
+      "path": "validation/screenshots/gauges-ios-light.png",
+      "sha256": "0cde42ba177c8d40a6e93bee9667b77f69f367881357f882546fa1d8ae28a2dc",
+      "bytes": 427208
+    },
+    {
+      "path": "validation/screenshots/gauges-macos-dark.png",
+      "sha256": "9d1a923e751097e2f5d6ff3263ec758489eda2437e749af6aed4a53a3335f895",
+      "bytes": 1288261
+    },
+    {
+      "path": "validation/screenshots/gauges-macos-light.png",
+      "sha256": "b4d7d61b4e4543b85791198c1943af99e4c1ef43a5e03d945268fd1c90dd65c0",
+      "bytes": 968357
+    },
+    {
+      "path": "validation/screenshots/home-screen-quick-actions-ios-dark.png",
+      "sha256": "6aebea7cf7ce125d2ade6bbe3b10ebd357f5ee9a5509b81f9872ea9745d101d6",
+      "bytes": 730977
+    },
+    {
+      "path": "validation/screenshots/home-screen-quick-actions-ios-light.png",
+      "sha256": "182f30fa4b116b0403b465062fea6a2175962d8697486055322a3c26f7784c8a",
+      "bytes": 455974
+    },
+    {
+      "path": "validation/screenshots/home-screen-quick-actions-macos-dark.png",
+      "sha256": "5ac8316f4089e40f41131033b12b0b98008cd231537a395720f2eaa050af113f",
+      "bytes": 117671
+    },
+    {
+      "path": "validation/screenshots/home-screen-quick-actions-macos-light.png",
+      "sha256": "72482aad14aa1e30a45088dd3c6a1315878038d18151f78d34107731a85dc205",
+      "bytes": 109164
+    },
+    {
+      "path": "validation/screenshots/image-views-ios-dark.png",
+      "sha256": "7c82825ba27a2b86f1cdbbc795508bedb276dba9b53a60db49a15b1478512f06",
+      "bytes": 264760
+    },
+    {
+      "path": "validation/screenshots/image-views-ios-light.png",
+      "sha256": "44bfd548b651b48f94882d5fb215f27722262f83825514d138c167c321e1c82f",
+      "bytes": 235586
+    },
+    {
+      "path": "validation/screenshots/image-views-ios.png",
+      "sha256": "44d1f4a0b187f8adb6c1b1fe3ac9190e7cfa332b07ae334e6ea240086277e9e2",
+      "bytes": 116026
+    },
+    {
+      "path": "validation/screenshots/image-views-macos-dark.png",
+      "sha256": "9953501bc4155cbbe288c389ca974b79ece98ec5e2cc4c237cf5db1f0541d61a",
+      "bytes": 1100940
+    },
+    {
+      "path": "validation/screenshots/image-views-macos-light.png",
+      "sha256": "44d0eb11f87b550d8a0ec464c73267555128efca07224e9685398148d629a094",
+      "bytes": 863999
+    },
+    {
+      "path": "validation/screenshots/image-views-macos.png",
+      "sha256": "5c35b5287ec175d8a92a619718302f2ece7fe39e69d7cb604cc83ac6c88ba23a",
+      "bytes": 31994
+    },
+    {
+      "path": "validation/screenshots/image-wells-ios-dark.png",
+      "sha256": "57975af30a97f248cc6da6336d20ac08b282c7faa7c5c48efa339424db30ad90",
+      "bytes": 587562
+    },
+    {
+      "path": "validation/screenshots/image-wells-ios-light.png",
+      "sha256": "cbd422a48ac4213e2bac45e315922e55a968b177ea96232954aa862db46f3ecd",
+      "bytes": 417451
+    },
+    {
+      "path": "validation/screenshots/image-wells-macos-dark.png",
+      "sha256": "cb43367df7518057471cf1f2dde30e9714dc50d4d14978a7105514f73d0cf484",
+      "bytes": 1244715
+    },
+    {
+      "path": "validation/screenshots/image-wells-macos-light.png",
+      "sha256": "93de072d77ea1c911a227cc4c48bc8a3471cc87a9a11469636b711b68eab9a72",
+      "bytes": 938570
+    },
+    {
+      "path": "validation/screenshots/labels-ios-dark.png",
+      "sha256": "31eebf6d6c90897a16bc8f8e0bdd55bac6e45c55299ea928e3ca865d3e08543f",
+      "bytes": 490013
+    },
+    {
+      "path": "validation/screenshots/labels-ios-light.png",
+      "sha256": "bddea3c926d510894382e0c03b035ba0b6b9a9ee0a1caf2969f8888413af5d50",
+      "bytes": 393307
+    },
+    {
+      "path": "validation/screenshots/labels-ios.png",
+      "sha256": "8b8bfe6535da1465861446811a8ece9f55876e2017a071222d6991e71e0af8a8",
+      "bytes": 199924
+    },
+    {
+      "path": "validation/screenshots/labels-macos-dark.png",
+      "sha256": "f54329017b7b336ef6f531f0844686855db5058ab62d6f7c2464dae67ba29735",
+      "bytes": 1417614
+    },
+    {
+      "path": "validation/screenshots/labels-macos-light.png",
+      "sha256": "c5422385efa072b2d0e39df05ff7ea0a4e00b3471a5df5af7435434c498c0a0e",
+      "bytes": 1105662
+    },
+    {
+      "path": "validation/screenshots/labels-macos.png",
+      "sha256": "a1699ccb19d81c5f5b6b6281d792003c38b5498a2525504871fc6394ee9e2426",
+      "bytes": 59217
+    },
+    {
+      "path": "validation/screenshots/lists-and-tables-ios-dark.png",
+      "sha256": "971d1763ca37a5a2631ccfc892a2030d7f11ebb859611ff269fb9313895de226",
+      "bytes": 776251
+    },
+    {
+      "path": "validation/screenshots/lists-and-tables-ios-light.png",
+      "sha256": "a193b3e04fcf4415adf0384c4ec5b78a0d0322cd3ac832a532fd7c9406e03d69",
+      "bytes": 539637
+    },
+    {
+      "path": "validation/screenshots/lists-and-tables-macos-dark.png",
+      "sha256": "090987460cc1d564ca6aa574e3971c4776f07a5b3818e9998c268d0a03937041",
+      "bytes": 1386734
+    },
+    {
+      "path": "validation/screenshots/lists-and-tables-macos-light.png",
+      "sha256": "1c0fd8da606e3a68c47bca7d3a0d8eb30ebc9e37e4499317f2252e9021d98c2d",
+      "bytes": 1019728
+    },
+    {
+      "path": "validation/screenshots/live-activities-ios-dark.png",
+      "sha256": "12cabaf90bc72837b61bb6896fae3b04dd264faaf74455658bbbb3869b803536",
+      "bytes": 718936
+    },
+    {
+      "path": "validation/screenshots/live-activities-ios-light.png",
+      "sha256": "2bf6123133281c481a6119ec78a7b25de5a33068f1574b7df7052a6c64df9c51",
+      "bytes": 1741401
+    },
+    {
+      "path": "validation/screenshots/live-activities-macos-dark.png",
+      "sha256": "582bac395f0677296fb999f913d0d21297967c66041ea078606d1fa6a79b5bf4",
+      "bytes": 112643
+    },
+    {
+      "path": "validation/screenshots/live-activities-macos-light.png",
+      "sha256": "ac1ee1d10f74e4b82eedcf9346c2b18024bb9f3b9b60cbeebbc79686f8a18ef1",
+      "bytes": 84611
+    },
+    {
+      "path": "validation/screenshots/lockups-ios-dark.png",
+      "sha256": "74e25683a31944b0406eb32041eca0c279ddf49d1e85841dd357905ca89e7532",
+      "bytes": 743903
+    },
+    {
+      "path": "validation/screenshots/lockups-ios-light.png",
+      "sha256": "f80f8bbbaab05d4323d80d608d0a7dfef574ed853e65d016e1fca3de09922426",
+      "bytes": 477897
+    },
+    {
+      "path": "validation/screenshots/lockups-macos-dark.png",
+      "sha256": "15958e7f5e06b7e8f2cfcb728474f3e381dec121d1cd79ec29c050d2d3d16820",
+      "bytes": 125607
+    },
+    {
+      "path": "validation/screenshots/lockups-macos-light.png",
+      "sha256": "0dbaea197c8bf43d37ed02d74efd9c95ed0c27f916dc92cb4c9f4f7974307fa0",
+      "bytes": 120270
+    },
+    {
+      "path": "validation/screenshots/maps-ios-dark.png",
+      "sha256": "4035107edd5e882023835359cd677fe358b466069e9bc1417762a465a9e62716",
+      "bytes": 867819
+    },
+    {
+      "path": "validation/screenshots/maps-ios-light.png",
+      "sha256": "8dde245a05bd9c53396c2ef5055ccaec227d14b4a06a760fe22afd84048ac5f1",
+      "bytes": 852005
+    },
+    {
+      "path": "validation/screenshots/maps-macos-dark.png",
+      "sha256": "2b13cc3af3d6540fa2c9f9e36763599803218a3ef003d02b244f473429baa6ff",
+      "bytes": 1583804
+    },
+    {
+      "path": "validation/screenshots/maps-macos-light.png",
+      "sha256": "2d05aab2f574addb750e8239eb5aa8d696455ec6d3c3d344d1387ee8b544dad4",
+      "bytes": 1387340
+    },
+    {
+      "path": "validation/screenshots/menus-ios-dark.png",
+      "sha256": "4e71823c09d2ae0dbfea618a0e5f2b5c8f0ce060a079654e0654573f8db29857",
+      "bytes": 196265
+    },
+    {
+      "path": "validation/screenshots/menus-ios-light.png",
+      "sha256": "74ca1eccd4eac50a1e000bcd1a7d1eac8ffc7adda33d6f58557a0adc6ae3c9fe",
+      "bytes": 193753
+    },
+    {
+      "path": "validation/screenshots/menus-macos-dark.png",
+      "sha256": "1b14d545be8867e96d41115227ac10d88a22671c41881605d134037445170be6",
+      "bytes": 56577
+    },
+    {
+      "path": "validation/screenshots/menus-macos-light.png",
+      "sha256": "27dcd40c8dd19309da268798afab4b2374a3815638362c53fd4130c3671bee8e",
+      "bytes": 54276
+    },
+    {
+      "path": "validation/screenshots/notifications-ios-dark.png",
+      "sha256": "00349d8ea0b6f44571deb1426e4f6a2aae4d696fd854d9cc0eb12058b2add984",
+      "bytes": 718135
+    },
+    {
+      "path": "validation/screenshots/notifications-ios-light.png",
+      "sha256": "58c45403fa2361204b7ba7e7057668f016285ee0c0183447cd281ac42546c936",
+      "bytes": 1740635
+    },
+    {
+      "path": "validation/screenshots/notifications-macos-dark.png",
+      "sha256": "2a7a388ec8bb8583f4f76c1d13818e1d06572ed1176e2a8d576f88e59bf2c55d",
+      "bytes": 112264
+    },
+    {
+      "path": "validation/screenshots/notifications-macos-light.png",
+      "sha256": "12352442a231979c32b4f9b2a5440ad76122c351d788b81654b46143cc2103e2",
+      "bytes": 84189
+    },
+    {
+      "path": "validation/screenshots/ornaments-ios-dark.png",
+      "sha256": "728e602c3be578df987315a114c87673c2ca26aef6bbbfadbd67d17ba7361aa3",
+      "bytes": 744638
+    },
+    {
+      "path": "validation/screenshots/ornaments-ios-light.png",
+      "sha256": "a3d1cabc8a95c1506c06e401c057ae37f95be6f34ad5e1d89a4c83148e8a0db9",
+      "bytes": 478993
+    },
+    {
+      "path": "validation/screenshots/ornaments-macos-dark.png",
+      "sha256": "c068cf6e701658639eeed62add9a0928799af766eb763a4ddd26495bb26adc08",
+      "bytes": 125897
+    },
+    {
+      "path": "validation/screenshots/ornaments-macos-light.png",
+      "sha256": "b46dc2b30aea882d8f95db040cc40664b0adb23804b70d2a1f0ce5594b0dbff9",
+      "bytes": 120700
+    },
+    {
+      "path": "validation/screenshots/outline-views-ios-dark.png",
+      "sha256": "d490ba269d7dc9e3a207e70989c3fcccf81248bbce1c3ddb8b285ed0852d1542",
+      "bytes": 318818
+    },
+    {
+      "path": "validation/screenshots/outline-views-ios-light.png",
+      "sha256": "8b6d7d3bb4f15e7b89b7390bfa5491ee868dd2a7f67a5fce85b79c5f8cd6d5f4",
+      "bytes": 276322
+    },
+    {
+      "path": "validation/screenshots/outline-views-macos-dark.png",
+      "sha256": "cf3c9c89eb1be3f8dbd9f0c7acd3855cb944dc2e6a1babcae339bd0b7f43db8d",
+      "bytes": 1162008
+    },
+    {
+      "path": "validation/screenshots/outline-views-macos-light.png",
+      "sha256": "c9732797cdc1a6d69b523b05c13ce363dfc8250147d4a4baafe87484fde5bfeb",
+      "bytes": 912254
+    },
+    {
+      "path": "validation/screenshots/page-controls-ios-dark.png",
+      "sha256": "87b67d965f6fe8c51a66fe76c40d1019019c04151517a28ede91d196f4a0b26d",
+      "bytes": 498302
+    },
+    {
+      "path": "validation/screenshots/page-controls-ios-light.png",
+      "sha256": "1d3f0fdf47a7e2eb3a663c849abfd1224b7361fd69ba7f447c38cc8c622c10d9",
+      "bytes": 360358
+    },
+    {
+      "path": "validation/screenshots/page-controls-macos-dark.png",
+      "sha256": "ad7a558dafb088446fd9571e32f43583a81d2197c3bc93918b84860858f3cfab",
+      "bytes": 1230425
+    },
+    {
+      "path": "validation/screenshots/page-controls-macos-light.png",
+      "sha256": "eca3cbf74e6f59bcb1a012e0508fd3b8534bbb68266d762cc6217a2bb4743bff",
+      "bytes": 925253
+    },
+    {
+      "path": "validation/screenshots/panels-ios-dark.png",
+      "sha256": "e331a49c962bb06f31fc4fef6741846c7f5ac170b77baa395304c7a70819b211",
+      "bytes": 573346
+    },
+    {
+      "path": "validation/screenshots/panels-ios-light.png",
+      "sha256": "6a0aebbbbd6a946311589f1fe4be9a5f44a988f77e98bd7d120d1b64ea83a1c5",
+      "bytes": 451558
+    },
+    {
+      "path": "validation/screenshots/panels-macos-dark.png",
+      "sha256": "03a8eabe4f50f53a392427af12d6c01024321f44ca7c943544fa74950ff97fb2",
+      "bytes": 466967
+    },
+    {
+      "path": "validation/screenshots/panels-macos-light.png",
+      "sha256": "529c84465bbe006ff130d463b846a88ead13134d15a1c5c312f2b24f8cd590d8",
+      "bytes": 407633
+    },
+    {
+      "path": "validation/screenshots/path-controls-ios-dark.png",
+      "sha256": "1e389edcfc1ce21f41cccc32211a2274ef9983481fcfbbb8b7faa0a39d9b4eac",
+      "bytes": 537313
+    },
+    {
+      "path": "validation/screenshots/path-controls-ios-light.png",
+      "sha256": "f0dc852147be981b799511b4201e953613bc0c2deaa4edf3731788a9d6343d13",
+      "bytes": 384282
+    },
+    {
+      "path": "validation/screenshots/path-controls-macos-dark.png",
+      "sha256": "6c877bcd2a2a5ffa25c95ce7c311bc6d8899752b5bafc0ff7dd2af9f3c1970a0",
+      "bytes": 1287489
+    },
+    {
+      "path": "validation/screenshots/path-controls-macos-light.png",
+      "sha256": "95579ae00ed33d21bd41043c21808045f390a396c4cf47d24c64836832c29cd1",
+      "bytes": 963048
+    },
+    {
+      "path": "validation/screenshots/pickers-ios-dark.png",
+      "sha256": "d3a6fecf27d926ef1f16c28aa157adabacb2012150154bdb003fc3a887e264ed",
+      "bytes": 363125
+    },
+    {
+      "path": "validation/screenshots/pickers-ios-light.png",
+      "sha256": "476506c6c5ac370c35d97c5887950103597e31eafaa63cc5116a03cf2643fc67",
+      "bytes": 296007
+    },
+    {
+      "path": "validation/screenshots/pickers-macos-dark.png",
+      "sha256": "7981d7c38ef4c7b196dcd69768506ab9f4fc2562cf8be80e1e0e19b7c11e4ec8",
+      "bytes": 443585
+    },
+    {
+      "path": "validation/screenshots/pickers-macos-light.png",
+      "sha256": "db878a7129b37bf7b468d361ea8d8ede2b694c6188da1ded44eb8724a6768fb3",
+      "bytes": 384632
+    },
+    {
+      "path": "validation/screenshots/playing-video-ios-dark.png",
+      "sha256": "fa3183f04d40869051fa66d6c84205afeb4ceb66a939b3b86d3c3fe17118a8f9",
+      "bytes": 923837
+    },
+    {
+      "path": "validation/screenshots/playing-video-ios-light.png",
+      "sha256": "f10fa9e75c1390059e932a5433cf2587531cde0a489d912f5991c6f9d13f6e5e",
+      "bytes": 854468
+    },
+    {
+      "path": "validation/screenshots/playing-video-macos-dark.png",
+      "sha256": "cf8b00626d6279c10a7f3265c8f831b5985d002f0fab9afa1c0590657aa48117",
+      "bytes": 1255149
+    },
+    {
+      "path": "validation/screenshots/playing-video-macos-light.png",
+      "sha256": "988675e41fb0ae3154d83803c8f3d0e1a78b601392e68d2daebf6c73e2487fe1",
+      "bytes": 1031539
+    },
+    {
+      "path": "validation/screenshots/pop-up-buttons-ios-dark.png",
+      "sha256": "3f0524ea6fddc1374711f079cac4aa49fb694f3ec876e58c01c96acc6cfcaea4",
+      "bytes": 118451
+    },
+    {
+      "path": "validation/screenshots/pop-up-buttons-ios-light.png",
+      "sha256": "0547638199e03bfee76d7660ad0d324bbd0ccb275257181f42b436a7b78fe1e8",
+      "bytes": 119052
+    },
+    {
+      "path": "validation/screenshots/pop-up-buttons-macos-dark.png",
+      "sha256": "4cd187a039d2041b491590a55915827b16fa35210a9ef328c9f860f8d13fc145",
+      "bytes": 38515
+    },
+    {
+      "path": "validation/screenshots/pop-up-buttons-macos-light.png",
+      "sha256": "30acfa9012ba91a9f89579151dd471d5b330eeff7a43f49c68a7d539122bb252",
+      "bytes": 37630
+    },
+    {
+      "path": "validation/screenshots/popovers-ios-dark.png",
+      "sha256": "c6217ddf5d562db01d25be8a58d8cae1af10d7510ac31c4a494a6510111efea1",
+      "bytes": 353960
+    },
+    {
+      "path": "validation/screenshots/popovers-ios-light.png",
+      "sha256": "a38d80ed3130eecd3d42079b012ababdbbaec1d91ee5b68c8636c3caaf2a4a36",
+      "bytes": 320576
+    },
+    {
+      "path": "validation/screenshots/popovers-macos-dark.png",
+      "sha256": "c9a106bcfedc1149fa0326ee21aa6f352804af70455ba018439573af16996e32",
+      "bytes": 1293950
+    },
+    {
+      "path": "validation/screenshots/popovers-macos-light.png",
+      "sha256": "df521094bc8effc226642552151bd5ee06a1f9092141770e5aa9c4816e463fdf",
+      "bytes": 1002591
+    },
+    {
+      "path": "validation/screenshots/progress-indicators-ios-dark.png",
+      "sha256": "c163a07aadce1ef2f4efd12c00f47f9a4ffeea82d818abdcda8ef9d0d99f3bd0",
+      "bytes": 234348
+    },
+    {
+      "path": "validation/screenshots/progress-indicators-ios-light.png",
+      "sha256": "0c307f4d4dfc750670fbd92571626a951922d4e78d75eb1819fd1be677ecf0a7",
+      "bytes": 210944
+    },
+    {
+      "path": "validation/screenshots/progress-indicators-macos-dark.png",
+      "sha256": "89687a6669c92c9dbf29d35c59a2d8e777b81905efaa62c2fc9ef5c9d2349547",
+      "bytes": 459495
+    },
+    {
+      "path": "validation/screenshots/progress-indicators-macos-light.png",
+      "sha256": "5b506ed480369b607389826e3440dd436e83ef7e98cee307471b3e05ec11f32d",
+      "bytes": 399854
+    },
+    {
+      "path": "validation/screenshots/pull-down-buttons-ios-dark.png",
+      "sha256": "ac30a3ef64562182ff0821834758f4b6db2a9ca5a9c933768bc3dd7eb4b81599",
+      "bytes": 118959
+    },
+    {
+      "path": "validation/screenshots/pull-down-buttons-ios-light.png",
+      "sha256": "192086d53bcb935a91523089c77e75ca63ce4d1cafc6f1559e1a034253359d3c",
+      "bytes": 119034
+    },
+    {
+      "path": "validation/screenshots/pull-down-buttons-macos-dark.png",
+      "sha256": "23806c76dace2d56251f1d4993c17b4638623e1aae45dce6fbec1cb0d12158c4",
+      "bytes": 40501
+    },
+    {
+      "path": "validation/screenshots/pull-down-buttons-macos-light.png",
+      "sha256": "e6330bbbd4ee491326901351d141d454666646c42c9fae2a0501fdd8e8f778e7",
+      "bytes": 39424
+    },
+    {
+      "path": "validation/screenshots/rating-indicators-ios-dark.png",
+      "sha256": "e9fd17c3468d823efdf2b0f00aff4dc26ed112a9ff58f63431a9bafe6c2884eb",
+      "bytes": 521423
+    },
+    {
+      "path": "validation/screenshots/rating-indicators-ios-light.png",
+      "sha256": "0d5870c516361f57a4c6900cc392ec2b6de2215ed3cee81738e9249a9ed06a90",
+      "bytes": 415711
+    },
+    {
+      "path": "validation/screenshots/rating-indicators-macos-dark.png",
+      "sha256": "12c56f518d45e180a6ee057f1a90aebf15e7b2b2614905dbe8cd046281aa9e4e",
+      "bytes": 450911
+    },
+    {
+      "path": "validation/screenshots/rating-indicators-macos-light.png",
+      "sha256": "458834e2249ef5242f9d5763ab37548c755d820504f579a39e4314bcc541c3d1",
+      "bytes": 392085
+    },
+    {
+      "path": "validation/screenshots/scroll-views-ios-dark.png",
+      "sha256": "1a85b2854f7d1b23c2983706228423231bb7cbaa578c9d7672045c8058fb9430",
+      "bytes": 277514
+    },
+    {
+      "path": "validation/screenshots/scroll-views-ios-light.png",
+      "sha256": "6fb644dbcd164de58852e21d94af4f95384775f0ff80d9e206db7fc3aa24f311",
+      "bytes": 254855
+    },
+    {
+      "path": "validation/screenshots/scroll-views-macos-dark.png",
+      "sha256": "ab23b6c2b78761e060cf151a91f86ae80022af0c1ce5818019ba965509ee6ffa",
+      "bytes": 427275
+    },
+    {
+      "path": "validation/screenshots/scroll-views-macos-light.png",
+      "sha256": "a1b8c9e0ee23c7fd04d3c27d26ea6bd1ed86b5270aac417bd9d51d5f8272079a",
+      "bytes": 381457
+    },
+    {
+      "path": "validation/screenshots/search-fields-ios-dark.png",
+      "sha256": "9a67f63a70f073762fe8ab066c4b06f001ee01ffb0c7b805a5937b82b7e49f54",
+      "bytes": 537734
+    },
+    {
+      "path": "validation/screenshots/search-fields-ios-light.png",
+      "sha256": "029051d992616e8d691256ad505f221e88a1c2068affd8333da002752e542a42",
+      "bytes": 441572
+    },
+    {
+      "path": "validation/screenshots/search-fields-macos-dark.png",
+      "sha256": "82449c90fbd1f9dda244807b8717478ec24c30263dbb707b34584489e10c5988",
+      "bytes": 1262923
+    },
+    {
+      "path": "validation/screenshots/search-fields-macos-light.png",
+      "sha256": "a3000ce7b8712ab2d068e2750ee5285facd6c3497cb58455497ff8ebffb78e4d",
+      "bytes": 942533
+    },
+    {
+      "path": "validation/screenshots/segmented-controls-ios-dark.png",
+      "sha256": "ea85ab57d68e11e75f8b91288b367902a2a8156d63905890ac9a7182a16f34b1",
+      "bytes": 563693
+    },
+    {
+      "path": "validation/screenshots/segmented-controls-ios-light.png",
+      "sha256": "b1d05c06a3a22efed15ada19e1a86467c634e8c09008adc345a4450434612658",
+      "bytes": 431921
+    },
+    {
+      "path": "validation/screenshots/segmented-controls-macos-dark.png",
+      "sha256": "9dd582eb3b38e01c8ad49a452f841e20be2009c999905d945dd272dfa2f3a96d",
+      "bytes": 1279124
+    },
+    {
+      "path": "validation/screenshots/segmented-controls-macos-light.png",
+      "sha256": "943099b302cb016e1e79fd82c11dc82d58b0e0b962929e9bb418b7935e3a1f23",
+      "bytes": 953820
+    },
+    {
+      "path": "validation/screenshots/sheets-ios-dark-DEMO.png",
+      "sha256": "bd66eb5e2e6dbba608c71eec10ea6386b6763a9ed6e6b7a6496aac96234f4b81",
+      "bytes": 1036462
+    },
+    {
+      "path": "validation/screenshots/sheets-ios-dark.png",
+      "sha256": "1288f814f0a640a720ba80a469b17acf71a622f158486d86b6c1e1b99d1263fd",
+      "bytes": 502979
+    },
+    {
+      "path": "validation/screenshots/sheets-ios-light-DEMO.png",
+      "sha256": "d69cad2f695dbb7eab95d58475a7f2c2673f06034f462e07038b2656dec10874",
+      "bytes": 1032895
+    },
+    {
+      "path": "validation/screenshots/sheets-ios-light.png",
+      "sha256": "1645d1ddfffe1b775c08867ea11e55d538988c5d6558ac450d91cff474d50587",
+      "bytes": 355629
+    },
+    {
+      "path": "validation/screenshots/sheets-macos-dark-DEMO.png",
+      "sha256": "4aeb26c236b860af25a6867c02bbf8dc0b8036ca3f06a002ad3abdacc55fbb20",
+      "bytes": 114727
+    },
+    {
+      "path": "validation/screenshots/sheets-macos-dark.png",
+      "sha256": "c11c54d84d57f5a3412a319a1196864449f871ced7beadbaf7d65edf363acb73",
+      "bytes": 771313
+    },
+    {
+      "path": "validation/screenshots/sheets-macos-light-DEMO.png",
+      "sha256": "e67792da731d712eb3a47867de22ab292f93ee6758e445cf1bd11f389db995de",
+      "bytes": 115448
+    },
+    {
+      "path": "validation/screenshots/sheets-macos-light.png",
+      "sha256": "b273024b11cd4d227784885e88d23591563ab9d41398d0d3041445dd9434acd0",
+      "bytes": 703996
+    },
+    {
+      "path": "validation/screenshots/sidebars-ios-dark.png",
+      "sha256": "92f4c6c1afa941abe97ea07827bf1e5fc2baffda188f4d9204861ccd43f5acbc",
+      "bytes": 124470
+    },
+    {
+      "path": "validation/screenshots/sidebars-ios-light.png",
+      "sha256": "cbc181a126808d813f4588efce7de22d5fee8c51c87e994571cb31a387d2c29e",
+      "bytes": 131609
+    },
+    {
+      "path": "validation/screenshots/sidebars-macos-dark.png",
+      "sha256": "28f4edee8ceb9b0b4261de827f0f2b20102648320220b36176ccde0d5eb5f19c",
+      "bytes": 266774
+    },
+    {
+      "path": "validation/screenshots/sidebars-macos-light.png",
+      "sha256": "3c4bf661bd2a4fa2e5a64606b1fd9292711014708fcd8c18e747d15d0797e574",
+      "bytes": 263216
+    },
+    {
+      "path": "validation/screenshots/sliders-ios-dark.png",
+      "sha256": "46d1af96930db7d391b3acf8c8bc4ce0a67421f7c7f29bcaf696fef458bc80ad",
+      "bytes": 260612
+    },
+    {
+      "path": "validation/screenshots/sliders-ios-light.png",
+      "sha256": "0458fae018d75e3a2bd86f68a28a767fc2aceb72f050f8fad26a0847a535dad6",
+      "bytes": 240107
+    },
+    {
+      "path": "validation/screenshots/sliders-macos-dark.png",
+      "sha256": "13bae33d8d3dc6460b744c83b783813a830a0c0c58699a156f8edb75ddd4b229",
+      "bytes": 459293
+    },
+    {
+      "path": "validation/screenshots/sliders-macos-light.png",
+      "sha256": "f5c1f67f9822fab31bc8ad07bd07d4570bc0833165dbdc8e60155cc42f343761",
+      "bytes": 398788
+    },
+    {
+      "path": "validation/screenshots/split-views-ios-dark.png",
+      "sha256": "fdfb97e2aeb07c715831ac1029a92ab83b4b89f61b4b093376d1100108cc6ebe",
+      "bytes": 157443
+    },
+    {
+      "path": "validation/screenshots/split-views-ios-light.png",
+      "sha256": "8841ad77445b7a9d53d2cc161a6ec2cf7987ba6999b5db18086317fd015ec5d4",
+      "bytes": 170593
+    },
+    {
+      "path": "validation/screenshots/split-views-macos-dark.png",
+      "sha256": "5e3d32bf39a15ac51f38b004f9ab27671c14e7bbd9e2112b8cabd922b468b4ef",
+      "bytes": 215430
+    },
+    {
+      "path": "validation/screenshots/split-views-macos-light.png",
+      "sha256": "a7b645c69d8e3a38dc20c8462262dae60f4f512fac011932f782854acf8d0ccf",
+      "bytes": 212349
+    },
+    {
+      "path": "validation/screenshots/status-bars-ios-dark.png",
+      "sha256": "d8a668107ac896515fd130894334ad2393ab5040a4ae885692f67770024c7843",
+      "bytes": 746256
+    },
+    {
+      "path": "validation/screenshots/status-bars-ios-light.png",
+      "sha256": "ea2c2324daf19deb1237186aa5a9de975db62d9a176daa6ae3741f689b8fa8a9",
+      "bytes": 480597
+    },
+    {
+      "path": "validation/screenshots/status-bars-macos-dark.png",
+      "sha256": "3c50cf1c86b590af65124dadd7054698413d3a73a63366d6ab6271c271fa0dd4",
+      "bytes": 126678
+    },
+    {
+      "path": "validation/screenshots/status-bars-macos-light.png",
+      "sha256": "2cf600101540423ffe2d79104dde941c86b68b7b63b0bf115b6272df2783744d",
+      "bytes": 121422
+    },
+    {
+      "path": "validation/screenshots/steppers-ios-dark.png",
+      "sha256": "ee202b4b3dd911b6df3cee2f0b2300259239c9cb3682e7f5680460157061c087",
+      "bytes": 484329
+    },
+    {
+      "path": "validation/screenshots/steppers-ios-light.png",
+      "sha256": "f4198f837f7fa36cfb0ba48be709ec8036b98edd249f7747444bf850b72cce1d",
+      "bytes": 359530
+    },
+    {
+      "path": "validation/screenshots/steppers-macos-dark.png",
+      "sha256": "94e7519bfe04abdf825885d2197e4c799e621ceecdc3a1f24b9d2918cee4df07",
+      "bytes": 452687
+    },
+    {
+      "path": "validation/screenshots/steppers-macos-light.png",
+      "sha256": "54477e67c61438acb15e1c079fb34223cbc8e1e0aee4f0d92485902bace2e4c3",
+      "bytes": 393992
+    },
+    {
+      "path": "validation/screenshots/tab-bars-ios-dark.png",
+      "sha256": "b1d82d212607d54b83b253d415ac71953c353eff6de29e42c4a46262d10c2215",
+      "bytes": 414662
+    },
+    {
+      "path": "validation/screenshots/tab-bars-ios-light.png",
+      "sha256": "6c095a6dad96b8a693154837c3a2a99aa538f20377de534c3d26d30d57ddf1c6",
+      "bytes": 376059
+    },
+    {
+      "path": "validation/screenshots/tab-bars-macos-dark.png",
+      "sha256": "98165f74b69663b353ca204b3cc3a55497e132a19bd327e9259debc7fefbe88f",
+      "bytes": 1233566
+    },
+    {
+      "path": "validation/screenshots/tab-bars-macos-light.png",
+      "sha256": "83683233c655f84a4301d2d2982464efaa0a6af97631ffbe9981df374f451906",
+      "bytes": 949019
+    },
+    {
+      "path": "validation/screenshots/tab-views-ios-dark.png",
+      "sha256": "bdbea68383fe3181490c7577b5b3d5490e12414667170a4a0c52da44cea9f32c",
+      "bytes": 391970
+    },
+    {
+      "path": "validation/screenshots/tab-views-ios-light.png",
+      "sha256": "7a1958db24bd820adb0af6f412bd7c9425ecc92df485d6479d83db10a8ecdabc",
+      "bytes": 368502
+    },
+    {
+      "path": "validation/screenshots/tab-views-macos-dark.png",
+      "sha256": "598c05c276ff518d184d71155fb3ac8f93f2002ae2536f980b094f3b41904041",
+      "bytes": 1214629
+    },
+    {
+      "path": "validation/screenshots/tab-views-macos-light.png",
+      "sha256": "67780dcae8a6cf534f77fa10a7426ce973776d81b69bee473211467506b0dab1",
+      "bytes": 935612
+    },
+    {
+      "path": "validation/screenshots/text-fields-ios-dark.png",
+      "sha256": "d09b6b5fe8bc2428d4eabe6bee5b5d26b240f76ec0b25763050c24e305194039",
+      "bytes": 293063
+    },
+    {
+      "path": "validation/screenshots/text-fields-ios-light.png",
+      "sha256": "739eb6fc74fbdc3ada546c296b57f0c926d0eaa3826847ef6c7ea2c5e72ad09e",
+      "bytes": 252431
+    },
+    {
+      "path": "validation/screenshots/text-fields-macos-dark.png",
+      "sha256": "8575b4653b5258c9b7356aa3adf1298bac121cc9e857eca4036cff88bd65f0c2",
+      "bytes": 447266
+    },
+    {
+      "path": "validation/screenshots/text-fields-macos-light.png",
+      "sha256": "c6989c89eed454be487f7049aa00105823b661718f3369b65032239f50eb174f",
+      "bytes": 392635
+    },
+    {
+      "path": "validation/screenshots/text-views-ios-dark.png",
+      "sha256": "896bea680516ddd7ce6f4a6f4ebae73d6b218c7105ffc7d4cb29c8e96996c6e9",
+      "bytes": 458602
+    },
+    {
+      "path": "validation/screenshots/text-views-ios-light.png",
+      "sha256": "036b7974a9d4143637abcbda8790d8866fe30b675d9884eae18fc71e5f0f8cd6",
+      "bytes": 391360
+    },
+    {
+      "path": "validation/screenshots/text-views-macos-dark.png",
+      "sha256": "f26c74edcba95cc13f82a88e89af19d712ebe6294146c7dd2c2dcb0150238211",
+      "bytes": 1201545
+    },
+    {
+      "path": "validation/screenshots/text-views-macos-light.png",
+      "sha256": "e5ead5393d91e960cd16d6e3423600c852da85c4386bcc43dded4814020e3fb0",
+      "bytes": 941434
+    },
+    {
+      "path": "validation/screenshots/the-menu-bar-ios-dark.png",
+      "sha256": "90240931a000ec2f090883d457de4a909fb82c500aa08e0af58f848250f40258",
+      "bytes": 61492
+    },
+    {
+      "path": "validation/screenshots/the-menu-bar-ios-light.png",
+      "sha256": "74e280af7031ac0edd0a1846634ff8f4a824b4a9353deca4c0d0614ad8f53d3b",
+      "bytes": 62334
+    },
+    {
+      "path": "validation/screenshots/the-menu-bar-macos-dark.png",
+      "sha256": "866e2860691cf304e9ec81314c725451a2803a5d541eb4ff2c9f1f1d2de2ce80",
+      "bytes": 87645
+    },
+    {
+      "path": "validation/screenshots/the-menu-bar-macos-light.png",
+      "sha256": "4228a36d8ee9ea125d0bf5aa56cadb711e8d17f0de5463443a2ce4daa736efbb",
+      "bytes": 87595
+    },
+    {
+      "path": "validation/screenshots/toggles-ios-dark.png",
+      "sha256": "557a66633e3b558eb270b6b116d729f61f5530552e0a873fb478f9decf5d09a1",
+      "bytes": 398249
+    },
+    {
+      "path": "validation/screenshots/toggles-ios-light.png",
+      "sha256": "ec98f93b1773aa84b47c11dcf2ded7b8ae3c503cd769e37221dd0d9b76e5ec85",
+      "bytes": 327056
+    },
+    {
+      "path": "validation/screenshots/toggles-macos-dark.png",
+      "sha256": "e9835acc53d529b35f01eb541b4c817ca43b8bc5f64af0d5812b1fa573bc61d8",
+      "bytes": 466368
+    },
+    {
+      "path": "validation/screenshots/toggles-macos-light.png",
+      "sha256": "e8f11f3eeabf75a3536d844bd60bfad7faa9d8626bdc20db48e5b3954835f38f",
+      "bytes": 403805
+    },
+    {
+      "path": "validation/screenshots/token-fields-ios-dark.png",
+      "sha256": "500785e933423256509c3cefe8ed17ad92a0572135adb0cb000c3dbec6ed54cc",
+      "bytes": 554948
+    },
+    {
+      "path": "validation/screenshots/token-fields-ios-light.png",
+      "sha256": "fa68a667ede7ad81598945ce8d04ba529c1e4b7fa98152f17b625a8a88f0230f",
+      "bytes": 386980
+    },
+    {
+      "path": "validation/screenshots/token-fields-macos-dark.png",
+      "sha256": "d2f814878d5749c1f36b5c5d1c5afed1b777c227a6c0cbce21a7a851eadc3d1d",
+      "bytes": 1267879
+    },
+    {
+      "path": "validation/screenshots/token-fields-macos-light.png",
+      "sha256": "2e60d0b17fc4e47847a363cfc6f097d675269a9246dc54677390738587321b16",
+      "bytes": 942599
+    },
+    {
+      "path": "validation/screenshots/toolbars-ios-dark.png",
+      "sha256": "e4869f91e6667a6cf241509f9a6436738b7865dcecdd1a479b591905c880923a",
+      "bytes": 529550
+    },
+    {
+      "path": "validation/screenshots/toolbars-ios-light.png",
+      "sha256": "e605b3928b3c19d3212de433802afaf81a8b91e972da643de19ac5719f948ceb",
+      "bytes": 388499
+    },
+    {
+      "path": "validation/screenshots/toolbars-macos-dark.png",
+      "sha256": "10f9f511e665af7cd7a0382a2d77f2344baaf28748d0779bb2e4a832fe795ae6",
+      "bytes": 1276229
+    },
+    {
+      "path": "validation/screenshots/toolbars-macos-light.png",
+      "sha256": "e3d522ec38b3bbb977f64c8a35434b68783730086629c0e627a328972b365fcc",
+      "bytes": 953259
+    },
+    {
+      "path": "validation/screenshots/top-shelf-ios-dark.png",
+      "sha256": "10403bd3955f3585d92961d87d65e2d3daeac00cad680798a80095aab501dbcf",
+      "bytes": 720112
+    },
+    {
+      "path": "validation/screenshots/top-shelf-ios-light.png",
+      "sha256": "148cac80ba72611afc17d015e8763eb215c0d1eacdfce3b38942ee50fb159c56",
+      "bytes": 444182
+    },
+    {
+      "path": "validation/screenshots/top-shelf-macos-dark.png",
+      "sha256": "155797177bb42ddcb69e6033301c945f35b4178931ce2803ce564eeb67442106",
+      "bytes": 110975
+    },
+    {
+      "path": "validation/screenshots/top-shelf-macos-light.png",
+      "sha256": "826fd51866f782c012bccc1717e0a7a3bb92da2242f740f53e4dcf8d09889664",
+      "bytes": 102396
+    },
+    {
+      "path": "validation/screenshots/virtual-keyboards-ios-dark.png",
+      "sha256": "99175a8e3ad201feb5e7dc55e45c27d9dbe063d6b668d467eea1e6fec6984212",
+      "bytes": 750916
+    },
+    {
+      "path": "validation/screenshots/virtual-keyboards-ios-light.png",
+      "sha256": "7eb8e50e65ce338d0028d6051cb747735b5714b512921c070032903d7a477116",
+      "bytes": 485290
+    },
+    {
+      "path": "validation/screenshots/virtual-keyboards-macos-dark.png",
+      "sha256": "5a4948e8fe8e73ef258bfb72a83771809a10e01bc1dbf22bceec5aca769ddebb",
+      "bytes": 129290
+    },
+    {
+      "path": "validation/screenshots/virtual-keyboards-macos-light.png",
+      "sha256": "b3a2e8c262eccc4ece3cf8b09a0cc3fc325c42cb5cf62f6a531ea158809850e3",
+      "bytes": 123855
+    },
+    {
+      "path": "validation/screenshots/watch-faces-ios-dark.png",
+      "sha256": "3b5416e415d4fe23b25c514429bffa558e43c8b95f64d0b8fac3bf350b0df4c3",
+      "bytes": 747441
+    },
+    {
+      "path": "validation/screenshots/watch-faces-ios-light.png",
+      "sha256": "f3d8e2655df813d928db8accda75609280df2872700bb7c2342de6f506352f73",
+      "bytes": 481771
+    },
+    {
+      "path": "validation/screenshots/watch-faces-macos-dark.png",
+      "sha256": "cbfc2279f65d57722b63ed83c50301e157939c9c84334940f2278f14c1cb79ae",
+      "bytes": 127325
+    },
+    {
+      "path": "validation/screenshots/watch-faces-macos-light.png",
+      "sha256": "a0ac5effa83950d2a445b687a8b325f62a5675338b75106bfa79a6a3d75f9976",
+      "bytes": 121966
+    },
+    {
+      "path": "validation/screenshots/web-views-ios-dark.png",
+      "sha256": "455f7fe1a6e7c1e61a87021ca9f8a3dd5e570d0e5bb0feb86d7076ec701165c6",
+      "bytes": 794625
+    },
+    {
+      "path": "validation/screenshots/web-views-ios-light.png",
+      "sha256": "6b413ff60fddef73a42f1e3f79320302f15fe977aabb5653ef420168dea42cc0",
+      "bytes": 607013
+    },
+    {
+      "path": "validation/screenshots/web-views-macos-dark.png",
+      "sha256": "21eea9fa990d4099acd0248f351c8a228a9ecb925da2397deb9a8d17ca771e26",
+      "bytes": 82381
+    },
+    {
+      "path": "validation/screenshots/web-views-macos-light.png",
+      "sha256": "1c2159511345fb10d473c2d7bdec1d87974e0073872788afbbfec332dc5eaa58",
+      "bytes": 81384
+    },
+    {
+      "path": "validation/screenshots/widgets-ios-dark.png",
+      "sha256": "063b9a16efe90e285e4c71214907d79bb35ada833f85462e963ab3750dc0d672",
+      "bytes": 721206
+    },
+    {
+      "path": "validation/screenshots/widgets-ios-light.png",
+      "sha256": "e0b2c6fbc0e323c2c95b5c56fc18165c1a8d343bef200c9ed54557d4e5a645a7",
+      "bytes": 445589
+    },
+    {
+      "path": "validation/screenshots/widgets-macos-dark.png",
+      "sha256": "f8ce0090a12fbc97367967663511d9649761eb07c6fe4e12eae8289c9b29825d",
+      "bytes": 110801
+    },
+    {
+      "path": "validation/screenshots/widgets-macos-light.png",
+      "sha256": "40d936f66ecebf18b979c0b9bbf1527d916eb32467a9cb9c52c2c4746291f1c9",
+      "bytes": 102478
+    },
+    {
+      "path": "validation/screenshots/windows-ios-dark.png",
+      "sha256": "05b170c59f3a0824de73518c126ca8a1bccbc7868f3bcd1f9b6955ce9d46e808",
+      "bytes": 745253
+    },
+    {
+      "path": "validation/screenshots/windows-ios-light.png",
+      "sha256": "9c931151c74cc7c5859e470168f890a069953f3417cc1eb2c0f32bf9db3ef99a",
+      "bytes": 479592
+    },
+    {
+      "path": "validation/screenshots/windows-macos-dark.png",
+      "sha256": "3708ea644d827d88bea3abc652dc0831ce9ed7b2f2069284647f942ff795a977",
+      "bytes": 126100
+    },
+    {
+      "path": "validation/screenshots/windows-macos-light.png",
+      "sha256": "0c3f81f286ca9f49565774f5a51bca0a507ff93f59fee9a6acb3f85b5cace22b",
+      "bytes": 120865
+    }
+  ]
+}

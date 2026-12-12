@@ -17,7 +17,7 @@ dependencies:
     version: "0.2.10"
 
 # Assistant docs Minecart installs into an application. The two Apple reference
-# corpora hold 515 MB of images, so they stay in this repository and are read here.
+# corpora are design references for work on this repository, so they are read here.
 ai_docs:
   exclude:
     - .claude/skills/apple-hig
