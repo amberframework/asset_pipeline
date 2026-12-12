@@ -190,6 +190,18 @@ describe AssetPipeline::WebMCP::Schema do
         expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
       end
     end
+
+    it "stores numeric ceilings as UInt64 and omits bounds for strings" do
+      # JSON numbers alone cannot distinguish signed from unsigned storage.
+      AssetPipeline::WebMCP::Schema.new(Int8).maximum.class.should eq(UInt64)
+      AssetPipeline::WebMCP::Schema.new(UInt32).maximum.class.should eq(UInt64)
+      AssetPipeline::WebMCP::Schema.new(Int128).maximum.class.should eq(UInt64)
+      AssetPipeline::WebMCP::Schema.new(UInt128).maximum.class.should eq(UInt64)
+      AssetPipeline::WebMCP::Schema.new(Float32).maximum.class.should eq(UInt64)
+      AssetPipeline::WebMCP::Schema.new(Float64).maximum.class.should eq(UInt64)
+      AssetPipeline::WebMCP::Schema.new(Int128).minimum.class.should eq(Int64)
+      AssetPipeline::WebMCP::Schema.new(String).maximum.should be_nil
+    end
   end
 end
 

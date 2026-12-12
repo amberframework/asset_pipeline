@@ -88,6 +88,10 @@ It honors `JSON::Field` keys, `ignore` and `ignore_deserialize`. Fields with
 defaults can be omitted. Nilable fields can also be null. The tool rejects
 undeclared keys and reserves `_method` and `_csrf`.
 
+The browser checks that required fields are enumerable own properties and
+arrays have an entry at every index. Strings can include supplementary Unicode
+characters. An unpaired UTF-16 surrogate fails validation before the POST.
+
 Integers must fit both their Crystal type and JavaScript's safe integer range.
 Use a string for larger IDs. The tool also accepts finite `Float32` and
 `Float64` inputs from −9,007,199,254,740,991 through 9,007,199,254,740,991,

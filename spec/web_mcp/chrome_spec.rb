@@ -206,6 +206,7 @@ Dir.mktmpdir("webmcp") do |profile|
       JS
       browser.check(requests + File.read(File.join(__dir__, "transport.js")))
       puts "PASS Int/UInt 8, 16, 32, 64, 128, Float32/64, null, defaults, dense and sparse array boundaries"
+      puts "PASS paired UTF-16 echo, malformed string and hidden required field refusals before fetch"
     end
   ensure
     browser&.close

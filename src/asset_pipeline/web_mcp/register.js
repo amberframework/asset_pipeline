@@ -3,7 +3,8 @@ function matches(value, schema) {
   if (value === null) return Array.isArray(schema.type);
   if (kind === "object") {
     return typeof value === "object" && !Array.isArray(value) &&
-      schema.required.every(key => Object.hasOwn(value, key)) &&
+      // JSON.stringify only includes enumerable own properties.
+      schema.required.every(key => Object.prototype.propertyIsEnumerable.call(value, key)) &&
       Object.keys(value).every(key => Object.hasOwn(schema.properties, key) &&
         matches(value[key], schema.properties[key]));
   }
@@ -17,6 +18,8 @@ function matches(value, schema) {
   }
   if (kind === "integer") return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
   if (kind === "number") return Number.isFinite(value) && value >= schema.minimum && value <= schema.maximum;
+  // JSON.stringify escapes lone surrogates, which Crystal's JSON reader rejects.
+  if (kind === "string") return typeof value === "string" && value.isWellFormed();
   return typeof value === kind;
 }
 

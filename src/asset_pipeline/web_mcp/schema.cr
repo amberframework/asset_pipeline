@@ -11,12 +11,13 @@ module AssetPipeline::WebMCP
 
     # JSON.stringify can emit a floating input as an integer token, which
     # Crystal reads through Int64 even when the target is a float.
-    private MAX_SAFE_INTEGER = 9_007_199_254_740_991_i64
+    private MAX_SAFE_INTEGER = 9_007_199_254_740_991_u64
+    private MIN_SAFE_INTEGER = -MAX_SAFE_INTEGER.to_i64
 
     @[JSON::Field(key: "type")]
     getter json_type : String | Array(String)
     getter minimum : Int64?
-    getter maximum : Int64?
+    getter maximum : UInt64?
     @[JSON::Field(key: "items")]
     getter element_schema : Schema?
     getter properties : Hash(String, Schema)?
@@ -40,16 +41,16 @@ module AssetPipeline::WebMCP
           kind = "boolean"
         {% elsif base == Float64 || base == Float32 %}
           kind = "number"
-          @minimum = -MAX_SAFE_INTEGER
+          @minimum = MIN_SAFE_INTEGER
           @maximum = MAX_SAFE_INTEGER
         {% elsif base < Int %}
           kind = "integer"
           # A JavaScript Number cannot transport wider integer IDs exactly.
           {% if [Int8, Int16, Int32, UInt8, UInt16, UInt32].includes?(base) %}
             @minimum = {{ base }}::MIN.to_i64
-            @maximum = {{ base }}::MAX.to_i64
+            @maximum = {{ base }}::MAX.to_u64
           {% else %}
-            @minimum = {{ base }}::MIN < 0 ? -MAX_SAFE_INTEGER : 0_i64
+            @minimum = {{ base }}::MIN < 0 ? MIN_SAFE_INTEGER : 0_i64
             @maximum = MAX_SAFE_INTEGER
           {% end %}
         {% elsif base < Array %}

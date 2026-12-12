@@ -64,7 +64,7 @@ for (const optional of [{}, {filter: null}, {weight: null}, {filter: null, weigh
 for (const weight of [-max, max]) {
   if ((await roundTrip({...query, weight})).weight !== weight) throw Error("Lost weight limit");
 }
-for (const tags of [[], [""], ["first", "second"]]) {
+for (const tags of [[], [""], ["first", "second"], ["\uD7FF", "\uD800\uDC00", "\uDBFF\uDFFF", "\uE000"]]) {
   const decoded = await roundTrip({...query, filter: {tags}, archived: false});
   if (JSON.stringify(decoded.filter.tags) !== JSON.stringify(tags) || decoded.archived !== false) {
     throw Error("Lost tags or explicit false");
@@ -84,4 +84,11 @@ for (const invalid of [{filter: []}, {filter: {}}, {filter: {tags: [], extra: 1}
     {weight: -max - 1}, {weight: max + 1}, {weight: 1e20}, {archived: 1}, {archived: null}]) {
   await refuses({...query, ...invalid});
 }
+// UTF-16 code units at both ends of each surrogate range require a partner.
+for (const tag of ["\uD800", "\uDBFF", "\uDC00", "\uDFFF", "a\uD800b", "\uDC00\uD800"]) {
+  await refuses({...query, filter: {tags: ["ok", tag]}});
+}
+// A required property must survive JSON serialization.
+const hidden = Object.defineProperty({}, "tags", {value: ["ok"]});
+await refuses({...query, filter: hidden});
 return true;
