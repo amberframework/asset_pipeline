@@ -2,7 +2,8 @@ ROOT := ../..
 KIT := $(ROOT)/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit
 PIPELINE := $(ROOT)/src/ui/design_tokens/dist/AssetPipelineTokens.swift \
             $(KIT)/Surfaces/CornerShape.swift $(KIT)/Facades/APSKBrandProminentButtonStyle.swift
-APP := $(PIPELINE) $(wildcard Shared/*.swift) TrailPack.swift LaunchMode.swift Capture.swift
+SCREEN := $(PIPELINE) $(wildcard Shared/*.swift)
+APP := $(SCREEN) TrailPack.swift LaunchMode.swift Capture.swift
 OUT := $(ROOT)/build/trail-pack
 BUNDLE := $(OUT)/TrailPack.app
 BINARY := $(BUNDLE)/Contents/MacOS/TrailPack
@@ -27,6 +28,8 @@ spec:
 	mkdir -p $(OUT)
 	$(SWIFTC) Shared/Pack.swift LaunchMode.swift Tests/PackSpec.swift -o $(OUT)/PackSpec
 	$(OUT)/PackSpec
+	$(SWIFTC) $(SCREEN) Tests/TrailViewSpec.swift -o $(OUT)/TrailViewSpec
+	$(OUT)/TrailViewSpec
 
 capture: build
 	$(BINARY) --capture $(OUT)/screens
