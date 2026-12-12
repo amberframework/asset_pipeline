@@ -1,0 +1,98 @@
+require "json"
+require "set"
+
+# Exposes typed page tools with `require "asset_pipeline/web_mcp"`.
+# Each `Tool` derives a `Schema` from the action's JSON input type.
+# `AssetPipeline::FrontLoader#render_web_mcp` registers the page's tools in the browser.
+module AssetPipeline::WebMCP
+  # The JSON Schema subset generated for a tool's deserialization contract.
+  class Schema
+    include JSON::Serializable
+
+    # JSON.stringify can emit a floating input as an integer token, which
+    # Crystal reads through Int64 even when the target is a float.
+    private MAX_SAFE_INTEGER = 9_007_199_254_740_991_i64
+
+    @[JSON::Field(key: "type")]
+    getter json_type : String | Array(String)
+    getter minimum : Int64?
+    getter maximum : Int64?
+    @[JSON::Field(key: "items")]
+    getter element_schema : Schema?
+    getter properties : Hash(String, Schema)?
+    @[JSON::Field(key: "required")]
+    getter list_of_required_keys : Array(String)?
+    @[JSON::Field(key: "additionalProperties")]
+    getter? additional_properties : Bool?
+
+    # Derives a finite schema from the fields Crystal reads from JSON.
+    # Raises `ArgumentError` for recursive inputs, duplicate JSON keys, or
+    # keys named `_method` or `_csrf`. Unsupported types, multi-type unions
+    # other than a single type plus Nil, converters and rooted fields cause
+    # compile-time errors. See the [supported input example](https://github.com/amberframework/asset_pipeline/blob/main/docs/webmcp.md#declare-the-tool-in-a-view).
+    def initialize(type : T.class, parents : Set(String) = Set(String).new) forall T
+      kind : String
+      {% begin %}
+        {% base = T.nilable? && T.union_types.size == 2 ? T.union_types.reject { |member| member == Nil }.first : T %}
+        {% if base == String %}
+          kind = "string"
+        {% elsif base == Bool %}
+          kind = "boolean"
+        {% elsif base == Float64 || base == Float32 %}
+          kind = "number"
+          @minimum = -MAX_SAFE_INTEGER
+          @maximum = MAX_SAFE_INTEGER
+        {% elsif base < Int %}
+          kind = "integer"
+          # A JavaScript Number cannot transport wider integer IDs exactly.
+          {% if [Int8, Int16, Int32, UInt8, UInt16, UInt32].includes?(base) %}
+            @minimum = {{ base }}::MIN.to_i64
+            @maximum = {{ base }}::MAX.to_i64
+          {% else %}
+            @minimum = {{ base }}::MIN < 0 ? -MAX_SAFE_INTEGER : 0_i64
+            @maximum = MAX_SAFE_INTEGER
+          {% end %}
+        {% elsif base < Array %}
+          kind = "array"
+          @element_schema = Schema.new({{ base.type_vars.first }}, parents)
+        {% elsif base < JSON::Serializable %}
+          kind = "object"
+          type_name = {{ base.stringify }}
+          properties = {} of String => Schema
+          required = [] of String
+          # Only the frame that inserted a type owns its removal.
+          raise ArgumentError.new("Recursive WebMCP input: #{type_name}") unless parents.add?(type_name)
+          begin
+            {% for field in base.instance_vars %}
+              {% ann = field.annotation(JSON::Field) %}
+              {% unless ann && (ann[:ignore] || ann[:ignore_deserialize]) %}
+                {% if ann && (ann[:converter] || ann[:root]) %}
+                  {% raise "WebMCP requires a plain JSON field for #{T}.#{field}" %}
+                {% end %}
+                {% key = ((ann && ann[:key]) || field).id.stringify %}
+                {% if key == "_method" || key == "_csrf" %}
+                  raise ArgumentError.new("Reserved Amber request parameter: " + {{ key }})
+                {% end %}
+                if properties.has_key?({{ key }})
+                  raise ArgumentError.new("Duplicate WebMCP input key: " + {{ key }})
+                end
+                properties[{{ key }}] = Schema.new({{ field.type }}, parents)
+                {% unless field.type.nilable? || field.has_default_value? %}
+                  required << {{ key }}
+                {% end %}
+              {% end %}
+            {% end %}
+          ensure
+            parents.delete(type_name)
+          end
+          @properties = properties
+          @list_of_required_keys = required
+          @additional_properties = false
+        {% else %}
+          {% raise "Unsupported WebMCP field type #{T}" %}
+        {% end %}
+      {% end %}
+      @json_type = {{ T.nilable? }} ? [kind, "null"] : kind
+    end
+  end
+end
