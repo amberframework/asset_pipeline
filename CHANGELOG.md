@@ -16,8 +16,9 @@ and Beryl at 0.2.10.
   An app that sets a trailing link URL with any other scheme meets this:
   such a URL (`javascript:`, `data:`, `file:`, a custom app scheme, text
   with no scheme) keeps the link text and `#on_trailing_link_tap`, but the
-  web renders no `href` and macOS and iOS open nothing. Handle such a destination in `#on_trailing_link_tap`, and
-  read `UI::Label#trailing_link_destination` to see what will open.
+  web renders no `href` and macOS and iOS open nothing. On macOS, handle
+  such a destination in `#on_trailing_link_tap` (the web and iOS do not
+  call it); `UI::Label#trailing_link_destination` shows what will open.
 - **Tests that open windows run only with `AP_WINDOW_TESTS=1` (#111).**
   A bare `swift test` or `make test-macos` now skips (XCTest) or reports
   pending (Crystal) every test that puts a window on screen or posts key
@@ -40,7 +41,9 @@ and Beryl at 0.2.10.
   height draw on the plain AppKit label as kerning and line spacing; a
   label with a trailing link uses the SwiftUI text, where the link is a
   run inside the paragraph, and a screen update hands the mounted link the
-  next block without mounting it again. The web emits `letter-spacing`,
+  next block without mounting it again. iOS draws tracking, line height
+  and the trailing link's text, color and destination in the SwiftUI label
+  facade, without `#on_trailing_link_tap`. The web emits `letter-spacing`,
   `line-height` and an `<a>` (or an underlined `<span>`). A tracking
   outside ±`UI::Label::MAXIMUM_TRACKING_PT` (1000), or a line height not
   above zero or above `UI::Label::MAXIMUM_LINE_HEIGHT_PT` (10000), raises
