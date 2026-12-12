@@ -186,10 +186,19 @@ jobs:
       - *install-linux-minecart
       - *install-locked-shards
 
-      - name: Build the story sample and typed transport fixture
+      - name: Test the Amber V2 pipeline and build the story sample
+        working-directory: samples/webmcp
+        env:
+          CRYSTAL: crystal
         run: |
           set -euo pipefail
-          /usr/bin/time -v crystal build samples/webmcp/server.cr -o "$RUNNER_TEMP/story-sample"
+          "$RUNNER_TEMP/minecart-run" install --frozen
+          /usr/bin/time -v crystal spec -Dwithout_mt
+          /usr/bin/time -v crystal build -Dwithout_mt server.cr -o "$RUNNER_TEMP/story-sample"
+
+      - name: Build the typed transport fixture
+        run: |
+          set -euo pipefail
           /usr/bin/time -v crystal build fixtures/web_mcp/transport.cr -o "$RUNNER_TEMP/transport"
 
       - name: Verify Chrome for Testing and exercise native, navigator-only and unsupported pages

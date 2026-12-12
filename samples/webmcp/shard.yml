@@ -1,0 +1,9 @@
+name: webmcp_sample
+version: 0.1.0
+crystal: ">= 1.20.0, < 2.0"
+license: MIT
+
+dependencies:
+  amber:
+    github: amberframework/amber
+    commit: a845d274d6f7812361c40036d38035ad5de1fa08

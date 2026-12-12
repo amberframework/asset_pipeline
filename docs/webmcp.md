@@ -7,11 +7,13 @@ story on every request.
 
 ## Run the example
 
-From this checkout, run the [sample server](../samples/webmcp/server.cr).
+The [sample server](../samples/webmcp/server.cr) has its own lockfile for
+Amber V2. Start at the repository root with Crystal 1.22.3 and Minecart.
 
 ```sh
+cd samples/webmcp
 shards-alpha install --frozen
-crystal-alpha run samples/webmcp/server.cr
+crystal-alpha run -Dwithout_mt server.cr
 ```
 
 Open the printed loopback URL. The sample represents one fictional editor
@@ -55,11 +57,11 @@ page_tools = loader.render_web_mcp([lookup])
 ```
 
 In the signed-in layout, include [Amber's CSRF meta tag](https://github.com/amberframework/amber/blob/v2-dev/src/amber/pipes/csrf.cr)
-once and insert the generated module as markup. For example, in ECR with the
-current request's masked `csrf_token` and the `page_tools` string in scope, use
+once and insert the generated module as markup. The controller helper
+`csrf_metatag` renders the masked token for the current session. In ECR, use
 
 ```html
-<meta name="_csrf" content="<%= HTML.escape(csrf_token) %>">
+<%= csrf_metatag %>
 <%= page_tools %>
 ```
 
@@ -103,16 +105,63 @@ Use plain input fields for custom
 converters, rooted fields, recursive models and multi-type unions. These
 layouts are unsupported.
 
+## Read the POST behind Amber V2 CSRF
+
+The [sample pipeline](../samples/webmcp/application.cr) loads the session,
+[checks the editor and request headers](../samples/webmcp/src/require_editor.cr),
+then calls Amber's CSRF pipe before dispatching `StoryController#find`.
+
+```crystal
+pipeline :web do
+  plug Amber::Pipe::Session.new
+  plug RequireEditor.new
+  plug Amber::Pipe::CSRF.new
+end
+```
+
+[CSRF](https://github.com/amberframework/amber/blob/a845d274d6f7812361c40036d38035ad5de1fa08/src/amber/pipes/csrf.cr#L53-L55)
+looks up `context.params["_csrf"]?` before checking `X-CSRF-TOKEN`. Even
+with the header present, that lookup can consume the request stream.
+Amber's [JSON parser](https://github.com/amberframework/amber/blob/a845d274d6f7812361c40036d38035ad5de1fa08/src/amber/router/parsers/json.cr)
+reads through the configured document limit and caches the original JSON
+under `_json`. Decode that string into the strict input type. Reading
+`request.body` again can give the action an empty stream.
+
+The [story action](../samples/webmcp/src/controllers/story_controller.cr)
+uses the complete document so a quoted ID or extra field still fails validation.
+
+```crystal
+def find : String
+  document = request.params["_json"]?
+  return refuse(:bad_request) unless document && document.bytesize == request.content_length
+
+  query = StoryLookup.from_json(document)
+  return refuse(:forbidden) unless query.story_id == 255_u8
+
+  response.content_type = "application/json"
+  StorySummary.new(query.story_id, "Review chapter one").to_json
+rescue JSON::ParseException
+  refuse(:bad_request)
+end
+```
+
+Here `refuse` sets the HTTP status and returns an empty string. The sample
+accepts the browser's fixed-length `application/json` POST, up to 64 bytes
+(`settings.params.max_document_body_bytes`). The route has no path parameters
+and rejects query strings because those parameters take precedence over JSON.
+A submitted `_json` field can also shadow the cached document. For this
+single-byte ID schema, a nested lookup is shorter than the enclosing body,
+so the action requires the full byte count. The outer pipe maps malformed
+JSON to HTTP 400 even when parameter parsing fails before the action.
+
 ## Use the existing authorization boundary
 
 * Choose a fixed root-relative route and a trusted description. Names must be
   unique per page, 1–128 ASCII letters, digits, underscores, periods or hyphens.
 * Keep the existing authentication, CSRF and project authorization checks on
-  the POST route. Parse the JSON body directly with
-  `StoryLookup.from_json(body)`, look up the story within the signed-in
-  editor's accessible project, and return only fields that editor can see.
-  The [sample](../samples/webmcp/server.cr) shows the whole request and response.
-  A schema describes input. The server decides who may act.
+  the POST route. In your app, replace the sample's single allowed ID with
+  a lookup scoped to the signed-in editor's project. Return only fields that
+  editor can see.
 * The module reads the current `_csrf` meta value for each call, sends
   `X-CSRF-TOKEN` and JSON with same-origin credentials, and refuses redirects.
   Keep the meta value current when using single-use tokens. Missing tokens,
@@ -133,10 +182,20 @@ before they support the console discovery and execution methods above.
 
 ## Verify
 
+From the repository root, run the library specs and the
+[Amber integration spec](../samples/webmcp/spec/story_controller_spec.cr).
+Its request stream raises on a second read after EOF.
+
 ```sh
+shards-alpha install --frozen
 crystal-alpha spec spec/web/asset_pipeline/web_mcp_spec.cr
 mkdir -p build
-crystal-alpha build samples/webmcp/server.cr -o build/story-sample
+(
+  cd samples/webmcp
+  shards-alpha install --frozen
+  crystal-alpha spec -Dwithout_mt
+  crystal-alpha build -Dwithout_mt server.cr -o ../../build/story-sample
+)
 crystal-alpha build fixtures/web_mcp/transport.cr -o build/transport
 /usr/bin/ruby spec/web_mcp/chrome_spec.rb ./build/story-sample "$CHROME" "$CHROME_SHA256" ./build/transport
 ```
