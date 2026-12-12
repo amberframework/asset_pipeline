@@ -144,7 +144,7 @@ describe UI::Label do
     sender.strings.has_key?(:setTrailingLinkText).should be_false
   end
 
-  it "treats an empty URL as no destination and passes any other string on as the href" do
+  it "treats an empty URL as no destination" do
     empty_url = UI::Label.new("Read more.")
     empty_url.trailing_link_text = "Docs"
     empty_url.trailing_link_url = ""
@@ -153,11 +153,91 @@ describe UI::Label do
     sender = LabelTextCraftSender.new
     UI::Native::Populator.populate_label("l", empty_url, sender)
     sender.strings.has_key?(:setTrailingLinkUrl).should be_false
+  end
 
-    odd_url = UI::Label.new("Read more.")
-    odd_url.trailing_link_text = "Docs"
-    odd_url.trailing_link_url = "not a url"
-    UI::Web::Renderer.new.render(odd_url).should contain(%(<a href="not a url"))
+  describe "trailing link scheme allowlist" do
+    accepted = {
+      "http://example.com/saving"  => "http://example.com/saving",
+      "https://example.com/saving" => "https://example.com/saving",
+      "mailto:help@example.com"    => "mailto:help@example.com",
+      "HTTPS://EXAMPLE.COM/SAVING" => "HTTPS://EXAMPLE.COM/SAVING",
+      "MailTo:help@example.com"    => "MailTo:help@example.com",
+      "  https://example.com/x \n" => "https://example.com/x",
+    }
+    refused = [
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      " javascript:alert(1)",
+      "\tjavascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "httpx://example.com",
+      "http2://example.com",
+      "ftp://example.com",
+      "not a url",
+      "docs/saving",
+      "//example.com/saving",
+      "java\tscript:alert(1)",
+      "\u0001javascript:alert(1)",
+      "%68ttps://example.com",
+      "https://example.com:99999999999999999999/",
+      "http://example.com:port/",
+      ":",
+      "   ",
+    ]
+
+    accepted.each do |url, destination|
+      it "accepts #{url.inspect} as #{destination.inspect}" do
+        label = UI::Label.new("Read more.")
+        label.trailing_link_text = "Docs"
+        label.trailing_link_url = url
+        label.trailing_link_url.should eq(url)
+        label.trailing_link_destination.should eq(destination)
+        UI::Web::Renderer.new.render(label).should contain(%(<a href="#{destination}" data-ap-trailing-link="true"))
+        sender = LabelTextCraftSender.new
+        UI::Native::Populator.populate_label("l", label, sender)
+        sender.strings[:setTrailingLinkUrl].should eq(destination)
+      end
+    end
+
+    refused.each do |url|
+      it "refuses #{url.inspect}: the link text stays, with no href and no native URL" do
+        label = UI::Label.new("Read more.")
+        label.trailing_link_text = "Docs"
+        label.trailing_link_url = url
+        label.trailing_link_url.should eq(url)
+        label.trailing_link_destination.should be_nil
+        html = UI::Web::Renderer.new.render(label)
+        html.should contain(%(<span data-ap-trailing-link="true" style="color: inherit; text-decoration: underline">Docs</span>))
+        html.should_not contain("href")
+        sender = LabelTextCraftSender.new
+        UI::Native::Populator.populate_label("l", label, sender)
+        sender.strings[:setTrailingLinkText].should eq("Docs")
+        sender.strings.has_key?(:setTrailingLinkUrl).should be_false
+      end
+    end
+
+    it "keeps the link and its tap block on a refused URL" do
+      label = UI::Label.new("Read more.")
+      label.trailing_link_text = "Docs"
+      label.on_trailing_link_tap = -> { }
+      label.trailing_link_url = "javascript:alert(1)"
+      label.has_a_trailing_link?.should be_true
+      label.on_trailing_link_tap.should_not be_nil
+      UI::Web::Renderer.new.render(label).should contain("<span data-ap-trailing-link")
+    end
+
+    it "drops the destination when an accepted URL is replaced by a refused one or nil" do
+      label = UI::Label.new("Read more.")
+      label.trailing_link_url = "https://example.com"
+      label.trailing_link_url = "javascript:alert(1)"
+      label.trailing_link_destination.should be_nil
+      label.trailing_link_url = "https://example.com"
+      label.trailing_link_url = nil
+      label.trailing_link_destination.should be_nil
+    end
   end
 
   it "starts with the link, no space, when the text is empty" do
