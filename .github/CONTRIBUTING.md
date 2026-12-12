@@ -2,15 +2,16 @@
 
 Thank you for helping. Asset Pipeline builds web assets and a native UI for Crystal apps. Everyone, person or agent, follows the same steps. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-This repository uses the same contributor process as [Amber](https://github.com/amberframework/amber/blob/v2-dev/.github/CONTRIBUTING.md): every change starts from an issue, one person claims it, and the pull request links it.
+## How a change starts
 
-## The steps
+Follow [Amber’s contributor process](https://github.com/amberframework/amber/blob/v2-dev/.github/CONTRIBUTING.md). The shared workflow for issue claims and pull request checks is coming. Until it arrives, maintainers confirm assignments and review issue links manually.
 
-1. **Find or file an issue.** Questions go to [GitHub Discussions on Amber](https://github.com/amberframework/amber/discussions). Open an issue from a form once there is a defect or an agreed change. A typo or a broken link needs no issue: write `No issue: <why>` in the pull request description.
-2. **Read the thread.** Read the issue, every comment, and its Development panel. If someone has claimed it, or an open pull request already fixes it, pick another issue or ask whether they want help.
-3. **Claim it.** Comment `/claim` on a line of its own. A workflow assigns you, adds the `claimed` label and replies. When someone else holds the issue, it says who and changes nothing.
-4. **Release it.** Comment `/release` on a line of its own when you stop. The workflow removes you and the label, and the issue is ready again. Your branch stays, and the next person may build on it with credit.
-5. **Open a pull request** against `main` with `Closes #N` (or `Part of #N` when the issue has several items) in its description. The **Contributor process** check fails until it links an issue that carries the `claimed` label and is assigned to the pull request's author. It runs on every pull request. A person decides the merge.
+1. Find or open an issue. Read the comments and linked pull requests. Ask to take the work and wait for a maintainer to confirm on the issue.
+2. Use a coding assistant to investigate the change and run the checks. Review the diff and results yourself before submitting.
+3. Check the issue again for overlapping work. Open a pull request against `main`. Under the Issue heading, use `Closes #N` for a complete fix or `Part of #N` for a partial change.
+4. If you stop, leave a comment so a maintainer can free the issue for someone else.
+
+For a typo or broken link, write `No issue:` and explain the correction.
 
 ## Run the checks before you push
 

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Keep it short: people read an issue they can take in at a glance. Put long logs and traces in the last field or in an attached file. Mark every type, method, file and setting as code. To work on an issue, comment `/claim` on it first.
+        Keep it short: people read an issue they can take in at a glance. Put long logs and traces in the last field or in an attached file. Mark every type, method, file and setting as code. Ask a maintainer to confirm your assignment before starting work.
   - type: checkboxes
     id: before
     attributes:
@@ -13,7 +13,7 @@ body:
       options:
         - label: I searched open and closed issues and pull requests for this, and linked any I found.
           required: true
-        - label: This is not a security problem. A security problem goes to private vulnerability reporting (SECURITY.md), never to a public issue.
+        - label: This is not a security problem. I will report security problems privately by email as described in SECURITY.md.
           required: true
   - type: textarea
     id: what

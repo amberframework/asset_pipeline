@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report it privately through [GitHub's private vulnerability reporting](https://github.com/amberframework/asset_pipeline/security/advisories/new) (the **Report a vulnerability** button on the Security tab), or by email to agent_c@agentc.consulting. Keep the details private until a fix is released.
+Email agent_c@agentc.consulting privately. Keep the details private until a fix is released.
 
 A report helps most when it names the Asset Pipeline version or commit, the Crystal version and the operating system, the smallest program or spec that shows the problem, and what an attacker gains.
 

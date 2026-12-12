@@ -2,7 +2,7 @@
 <a href="#install">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-dark.svg">
-  <img alt="Asset Pipeline: a window of thin frosted glass and a window of regular frosted glass float over drifting colored shapes, which blur differently behind each material" src="docs/brand/hero-light.svg" width="100%">
+  <img alt="Asset Pipeline: a window of ultra-thin frosted glass and a window of regular frosted glass float over drifting colored shapes, which blur differently behind each material" src="docs/brand/hero-light.svg" width="100%">
 </picture>
 </a>
 </p>
@@ -27,7 +27,7 @@ dependencies:
     version: 0.44.0
 ```
 
-Then run:
+Install with [Minecart](https://github.com/crimson-knight/shards) and commit the resulting `shard.lock` with its checksums.
 
 ```bash
 minecart install
@@ -69,9 +69,9 @@ panel.with_effect(UI::Effects::FrostedMaterial.new(thickness: :thin))
 | Web | `backdrop-filter: blur() saturate() brightness()` from the material tokens, a `color-mix()` fill and a 1 px edge. A browser without `backdrop-filter`, or a person who asks for reduced transparency, gets a solid fill |
 | macOS | `NSGlassEffectView` (Liquid Glass) on macOS 26 and later; `NSVisualEffectView` with the role's material before, or always with `NativeMaterial::Frosted` |
 | iOS | `UIVisualEffectView` with `UIGlassEffect` on iOS 26 and later; `UIBlurEffect` in the matching style before, or always with `NativeMaterial::Frosted` |
-| Linux | A translucent solid fill with the same edge |
+| Linux (planned) | The [documented fallback](docs/web-design-system/effects.md#surfaces-material-corner-shape-patterns-avatar-build_plan-c5) specifies a translucent fill with the same edge. A GTK renderer is still pending. |
 
-The material fades in with its view over 150 ms, or a 100 ms cross-fade under Reduce Motion. The window server (Apple) or the compositor (web) draws it, so the main thread does nothing per frame.
+The material fades in with its view over 150 ms, or a 100 ms cross-fade under Reduce Motion. The Apple window server or web compositor handles the blur.
 
 ## Native UI, as it renders
 
@@ -279,7 +279,7 @@ Reference:
 
 ## Contribute
 
-Read [CONTRIBUTING.md](.github/CONTRIBUTING.md): claim an issue with `/claim`, then open a pull request that links it. Report a vulnerability as [SECURITY.md](SECURITY.md) describes.
+Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) to get started. Ask to take an issue, then link it in your pull request. Report a vulnerability as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

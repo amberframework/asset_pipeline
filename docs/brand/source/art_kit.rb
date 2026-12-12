@@ -5,6 +5,7 @@
 #
 #   /usr/bin/ruby docs/brand/source/art.rb TEXTPATH_BINARY FONTS_DIR
 require "fileutils"
+require "digest"
 
 module ArtKit
   PALETTES = {
@@ -14,21 +15,45 @@ module ArtKit
                  line: "#B4532A", good: "#3F7A5F", bad: "#B23A26", grid: "#DDD3C2", ink: "#23293A", edge: "#B9A988", track: "#E6DDCD" },
   }.freeze
 
+  # AgentC textpath for macOS arm64. Its version is the full SHA-256 of
+  # textpath.swift. The executable is pinned separately from the source.
+  TEXTPATH_SOURCE = "75ef89cb0cb7d099217ba23b29cae3c49696266a4924531867a14b813c4b6f9c"
+  TEXTPATH_SHA256 = "a1b86786bbdcc409b958e047f0b7e474487f1a092d1dcaa007de2cc765986737"
+  FONTS = {
+    "FiraMono-Medium" => "a5bc1a2db2f65946049de615ecc08603d788eb0c02b520f4ed95f05a5cc58532", # 3.206
+    "FiraSans-Regular" => "c29556a2719bf613ef3d5e070e40d903a8965d9c081beca1375dc1e6e0f93c23", # 4.203
+    "FiraSans-SemiBold" => "db0321f83eb3e9f527b8af384a1b3fefdc1039cf2b06fd39b3f61492bda9561c", # 4.203
+    "Michroma-Regular" => "b62301163788bc5b7f8fcac0b74b184e34e1827e577b499ecb724da065098f87", # 1.100
+    "FiraSans-Medium" => "cbc1842cbed8c1d1146ba7c9db97d8f28c9bedfd25f41c5b0e1259ca48622328", # 4.203
+  }.freeze
+
   class << self
-    attr_accessor :textpath, :fonts, :out_dir
+    attr_reader :out_dir
+
+    def verified_file(path, expected)
+      absolute = File.expand_path(path)
+      raise ArgumentError, "Missing input: #{absolute}" unless File.file?(absolute)
+      raise ArgumentError, "SHA-256 mismatch: #{absolute}" unless Digest::SHA256.file(absolute).hexdigest == expected
+      absolute
+    end
 
     def setup(textpath, fonts, out_dir)
       abort("usage: art.rb TEXTPATH FONTS_DIR") unless textpath && fonts
-      @textpath = textpath
-      @fonts = fonts
+      verified_file(File.join(__dir__, "textpath.swift"), TEXTPATH_SOURCE)
+      @textpath = verified_file(textpath, TEXTPATH_SHA256)
+      raise ArgumentError, "Tool must be executable" unless File.executable?(@textpath)
+      @fonts = FONTS.each_with_object({}) do |(font, sha), paths|
+        paths[font] = verified_file(File.join(fonts, "#{font}.ttf"), sha)
+      end.freeze
       @out_dir = out_dir
       FileUtils.mkdir_p(out_dir)
     end
 
     def shape(font, size, words, tracking = 0)
-      output = IO.popen([@textpath, File.join(@fonts, "#{font}.ttf"), size.to_s, tracking.to_s, words], &:read)
+      output = IO.popen([@textpath, @fonts.fetch(font), size.to_s, tracking.to_s, words], &:read)
       width, path_data = output.strip.split("\t", 2)
-      [width.to_f, path_data]
+      raise "textpath failed for #{font}" unless $?.success? && path_data && !path_data.empty?
+      [Float(width), path_data]
     end
 
     def text_at(font, size, words, left:, baseline:, fill:, tracking: 0, anchor: :start, klass: nil, opacity: nil)

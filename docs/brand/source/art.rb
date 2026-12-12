@@ -1,6 +1,6 @@
 #!/usr/bin/ruby
 # Draws asset_pipeline's README art into docs/brand/: the hero, the materials
-# chart, the feature tiles, the badge row and source/social.svg (link preview).
+# chart, the feature tiles, the badge row and social.svg (link preview).
 #
 # The material numbers are the real ones: UI::DesignTokens::Material steps in
 # src/ui/design_tokens.cr (blur 10/20/30/40/50, opacity .20/.40/.60/.73/.87) and
@@ -31,14 +31,14 @@ end
 
 # One frosted tile at (x, y, w, h): the backdrop blurred by `blur`, a fill at `opacity`, a rim.
 def glass(id, bd_id, x, y, w, h, r, blur, opacity, dark, extra = "")
-  tint = dark ? "#FFFFFF" : "#FFFFFF"
+  tint = dark ? "#23293A" : "#FFFFFF"
   <<-G
 <defs>
   <clipPath id="c#{id}"><rect x="#{x}" y="#{y}" width="#{w}" height="#{h}" rx="#{r}"/></clipPath>
   <filter id="b#{id}" filterUnits="userSpaceOnUse" x="-400" y="-400" width="2400" height="1600" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="#{blur}"/></filter>
 </defs>
 <g clip-path="url(#c#{id})"><g filter="url(#b#{id})"><use href="##{bd_id}"/></g>
-  <rect x="#{x}" y="#{y}" width="#{w}" height="#{h}" fill="#{tint}" opacity="#{(opacity * (dark ? 0.32 : 0.55)).round(3)}"/></g>
+  <rect x="#{x}" y="#{y}" width="#{w}" height="#{h}" fill="#{tint}" opacity="#{opacity}"/></g>
 <rect x="#{x + 0.75}" y="#{y + 0.75}" width="#{w - 1.5}" height="#{h - 1.5}" rx="#{r}" fill="none" stroke="#FFFFFF" stroke-opacity="#{dark ? 0.35 : 0.8}" stroke-width="1.5"/>
 #{extra}
   G
@@ -85,7 +85,7 @@ def hero(p, mode)
                 subline: ["Frosted glass, hashed assets and a design system,", "from one shard."]) +
     %(<g transform="translate(700 50)">#{hero_motif(p, dark)}</g>)
   K.write("hero-#{mode}.svg", K.svg(1280, 440, "Asset Pipeline",
-    "A macOS-style window of thin frosted glass and a second window of regular frosted glass float over drifting colored shapes; the shapes blur differently behind each material.", DRIFT, body))
+    "A macOS-style window of ultra-thin frosted glass and a second window of regular frosted glass float over drifting colored shapes; the shapes blur differently behind each material.", DRIFT, body))
 end
 
 def materials(p, mode)

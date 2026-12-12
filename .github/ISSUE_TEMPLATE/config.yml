@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/amberframework/asset_pipeline/security/advisories/new
-    about: Report it privately through GitHub's private vulnerability reporting, as SECURITY.md describes. Never in a public issue.
+    url: mailto:agent_c@agentc.consulting
+    about: Email the maintainers privately as described in SECURITY.md.
   - name: Ask a question or float an early idea
     url: https://github.com/amberframework/amber/discussions
     about: Questions and ideas that are not yet an agreed change go to Discussions. Open an issue once there is a defect or an agreed change.

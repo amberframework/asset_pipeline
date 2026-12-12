@@ -1,10 +1,20 @@
-<!-- A person decides the merge. Keep every heading; write "None" under one that has nothing. The Contributor process check reads the Issue section. -->
+<!-- Keep each heading. Link the issue with Closes #N or Part of #N. For a typo or broken link, explain the correction after No issue: -->
 
 ## Issue
-Closes #<!-- number -->. <!-- An issue you claimed with /claim. For an issue with several items, write "Part of #N" and name the items. For a typo or a broken link, replace this line with: No issue: <why, in a few words> -->
+Closes #<!-- number -->
 
 ## What
 <!-- One to three sentences naming what this changes. -->
+
+## Scope
+<!-- State what behavior changes and where. -->
+
+## Files in reading order
+<!-- List each changed path and its purpose. -->
+
+## Boundaries
+| Input | Accepted edge | One step outside | Missing input | Expected result |
+|---|---|---|---|---|
 
 ## Why
 <!-- The problem and its evidence (failing spec, measurement, report), readable without opening the issue. -->
