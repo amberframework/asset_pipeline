@@ -13,6 +13,11 @@ module AssetPipeline::WebMCP
     getter input_schema : Schema
 
     # Derives the input contract and checks the name and route at declaration time.
+    # Raises `ArgumentError` for a name outside 1–128 ASCII letters, digits,
+    # underscores, periods or hyphens, an empty description, or an invalid
+    # root-relative endpoint. `Schema` also raises `ArgumentError` for recursion
+    # and duplicate or reserved JSON keys. Unsupported field types, converters
+    # and rooted fields fail at compile time. See the [tool declaration example](https://github.com/amberframework/asset_pipeline/blob/main/docs/webmcp.md#declare-the-tool-in-a-view).
     def initialize(input : JSON::Serializable.class, @tool_name : String, @description : String, @endpoint : String)
       if !@tool_name.matches?(/\A[a-zA-Z0-9_.-]{1,128}\z/) || @description.empty?
         raise ArgumentError.new("Invalid WebMCP tool name or description")

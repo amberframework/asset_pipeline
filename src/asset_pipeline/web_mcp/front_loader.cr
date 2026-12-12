@@ -9,6 +9,7 @@ module AssetPipeline
 
     # Renders one page's WebMCP declarations as a self-contained ES module.
     # The optional nonce belongs to the current response's CSP.
+    # Raises `ArgumentError` for duplicate tool names on the same page.
     def render_web_mcp(list_of_tools : Array(WebMCP::Tool), *, nonce : String? = nil) : String
       return "" if list_of_tools.empty?
       if list_of_tools.map(&.tool_name).uniq!.size != list_of_tools.size
@@ -19,7 +20,14 @@ module AssetPipeline
       # Escape the HTML raw-text terminator. JSON.parse also preserves keys
       # such as __proto__ as data instead of object literal syntax.
       declarations = list_of_tools.to_json.to_json.gsub("<", "\\u003c")
-      %(<script type="module"#{attribute}>\n#{WEB_MCP_MODULE}\nregisterPageTools(JSON.parse(#{declarations}));\n</script>)
+      <<-HTML
+        <script type="module"#{attribute}>
+        #{WEB_MCP_MODULE}
+        registerPageTools(JSON.parse(#{declarations})).catch(error => {
+          console.warn("WebMCP registration failed", error);
+        });
+        </script>
+        HTML
     end
   end
 end

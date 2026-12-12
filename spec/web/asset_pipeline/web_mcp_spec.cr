@@ -92,6 +92,15 @@ describe AssetPipeline::WebMCP::Schema do
     end
 
     context "just past the boundary of finite schemas" do
+      it "requires a concrete floating-point type" do
+        status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+          require "../../src/asset_pipeline/web_mcp/schema"
+          AssetPipeline::WebMCP::Schema.new(Float)
+          CR
+        status.success?.should be_false
+        output.should contain("Unsupported WebMCP field type Float")
+      end
+
       it "rejects custom converters and rooted fields at compile time" do
         [%(converter: Time::EpochConverter), %(root: "data")].each do |option|
           status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
@@ -119,6 +128,13 @@ describe AssetPipeline::WebMCP::Schema do
 
       it "rejects an input that contains itself" do
         expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
+      end
+
+      it "honors a supplied ancestor list when checking recursion" do
+        AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, ["Other"]).to_json.should contain(%("tags"))
+        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPStoryFilter\z/) do
+          AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, ["WebMCPStoryFilter"])
+        end
       end
     end
   end
@@ -152,6 +168,7 @@ describe AssetPipeline::WebMCP::Tool do
     context "at the boundary of valid names and paths" do
       it "accepts the shortest and longest names and the root path" do
         story_tool(endpoint: "/").endpoint.should eq("/")
+        story_tool(endpoint: "/!?q=1").endpoint.should eq("/!?q=1")
         story_tool("x").tool_name.should eq("x")
         story_tool("a-Z.0_" + "x" * 122).tool_name.size.should eq(128)
       end

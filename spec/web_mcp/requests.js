@@ -1,6 +1,6 @@
 // Chrome wraps callback exceptions in OperationError. Exercise the very same
 // callback directly in the navigator-only page to check the original errors.
-const native = !!document.modelContext;
+const native = typeof document.modelContext?.registerTool === "function";
 const send = window.fetch;
 const attempts = [];
 let transport = send;

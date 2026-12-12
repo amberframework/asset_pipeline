@@ -25,6 +25,11 @@ await refuses({story_id: 0}, 403);
 await refuses({story_id: 254}, 403);
 const meta = document.querySelector('meta[name="_csrf"]');
 const token = meta.content;
+if (options.headers["X-CSRF-TOKEN"] !== token || options.headers.Accept !== "application/json" ||
+    options.headers["Content-Type"] !== "application/json") throw Error("Wrong JSON or CSRF headers");
+meta.remove();
+await refuses({story_id: 255}, 0, "Missing CSRF token");
+document.head.append(meta);
 meta.content = "";
 await refuses({story_id: 255}, 0, "Missing CSRF token");
 meta.content = "wrong";
@@ -32,6 +37,17 @@ await refuses({story_id: 255}, 403);
 meta.content = token;
 const anonymous = await send(url, {...options, credentials: "omit"});
 if (anonymous.status !== 401) throw Error("Expected HTTP 401");
+
+if (!native) {
+  const before = attempts.length;
+  transport = async () => new Response("{");
+  try {
+    await call({story_id: 255});
+    throw Error("Accepted malformed response JSON");
+  } catch (error) {
+    if (error.constructor !== SyntaxError || attempts.length !== before + 1) throw error;
+  }
+}
 
 // Even a rejected fetch with the validator's exact error must fail a
 // zero-attempt assertion. Use a valid input so execution reaches fetch.

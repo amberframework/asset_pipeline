@@ -1,6 +1,9 @@
 require "json"
 require "set"
 
+# Exposes typed page tools with `require "asset_pipeline/web_mcp"`.
+# Each `Tool` derives a `Schema` from the action's JSON input type.
+# `AssetPipeline::FrontLoader#render_web_mcp` registers the page's tools in the browser.
 module AssetPipeline::WebMCP
   # The JSON Schema subset generated for a tool's deserialization contract.
   class Schema
@@ -23,6 +26,10 @@ module AssetPipeline::WebMCP
     getter? additional_properties : Bool?
 
     # Derives a finite schema from the fields Crystal reads from JSON.
+    # Raises `ArgumentError` for recursive inputs, duplicate JSON keys, or
+    # keys named `_method` or `_csrf`. Unsupported types, multi-type unions
+    # other than a single type plus Nil, converters and rooted fields cause
+    # compile-time errors. See the [supported input example](https://github.com/amberframework/asset_pipeline/blob/main/docs/webmcp.md#declare-the-tool-in-a-view).
     def initialize(type : T.class, parents : Array(String) | Set(String) = Set(String).new) forall T
       kind : String
       {% begin %}

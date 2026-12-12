@@ -1,24 +1,43 @@
 const call = input => captured.execute(input);
-const valid = {byte: 1, signed: -1, unsigned: 1, single: 0.5, double: -0.25};
+const valid = {
+  int8: -1, int16: -1, int32: -1, byte: 1, uint16: 1, uint32: 1,
+  signed: -1, unsigned: 1, int128: -1, uint128: 1, single: 0.5, double: -0.25
+};
 const max = Number.MAX_SAFE_INTEGER;
-const bounds = {byte: [0, 255], signed: [-max, max], unsigned: [0, max],
-  single: [-max, max], double: [-max, max]};
+const bounds = {
+  int8: [-128, 127], int16: [-32768, 32767], int32: [-2147483648, 2147483647],
+  byte: [0, 255], uint16: [0, 65535], uint32: [0, 4294967295],
+  signed: [-max, max], unsigned: [0, max], int128: [-max, max], uint128: [0, max],
+  single: [-max, max], double: [-max, max]
+};
+
+async function roundTrip(input) {
+  const before = attempts.length;
+  const decoded = await call(input);
+  if (attempts.length !== before + 1 || attempts.at(-1).status !== 200 ||
+      attempts.at(-1).options.body !== JSON.stringify(input)) {
+    throw Error("Wrong request for " + JSON.stringify(input));
+  }
+  return decoded;
+}
+
 for (const [key, [low, high]] of Object.entries(bounds)) {
   const field = captured.inputSchema.properties[key];
-  if (field.minimum !== low || field.maximum !== high) throw Error("Wrong bounds for " + key);
+  const integer = key !== "single" && key !== "double";
+  if (field.type !== (integer ? "integer" : "number") ||
+      field.minimum !== low || field.maximum !== high) throw Error("Wrong schema for " + key);
   for (const value of [low, high, valid[key]]) {
     const input = {...valid, [key]: value};
-    const before = attempts.length;
-    const decoded = await call(input);
+    const decoded = await roundTrip(input);
     const expected = key === "single" ? Math.fround(value) : value;
-    if (attempts.length !== before + 1 || attempts.at(-1).status !== 200 ||
-        attempts.at(-1).options.body !== JSON.stringify(input) ||
+    if (typeof decoded[key] !== "number" ||
         (key === "single" ? Math.fround(decoded[key]) : decoded[key]) !== expected) {
       throw Error("Failed round trip for " + JSON.stringify(input));
     }
   }
-  await refuses({...valid, [key]: low - 1});
-  await refuses({...valid, [key]: high + 1});
+  for (const value of [low - 1, high + 1, null, "1", ...(integer ? [0.5] : [])]) {
+    await refuses({...valid, [key]: value});
+  }
   const missing = {...valid};
   delete missing[key];
   await refuses(missing);
@@ -28,13 +47,34 @@ for (const key of ["single", "double"]) {
     await refuses({...valid, [key]: value});
   }
 }
+
 const query = {...valid, filter: {tags: ["story"]}, weight: 0.25, archived: true};
-const echo = await call(query);
+const echo = await roundTrip(query);
 if (echo.filter.tags[0] !== "story" || echo.weight !== 0.25 || echo.archived !== true) {
   throw Error("Lost optional input");
 }
-for (const invalid of [{filter: []}, {filter: {}}, {filter: {tags: 1}}, {filter: {tags: [1]}},
-    {weight: "1"}, {weight: 1e20}, {archived: 1}]) {
+// Crystal omits nil fields on output. The request body above distinguishes
+// explicit null from omission before either is decoded as nil.
+for (const optional of [{}, {filter: null}, {weight: null}, {filter: null, weight: null}]) {
+  const decoded = await roundTrip({...valid, ...optional});
+  if ("filter" in decoded || "weight" in decoded || decoded.archived !== false) {
+    throw Error("Wrong nil or default value for " + JSON.stringify(optional));
+  }
+}
+for (const weight of [-max, max]) {
+  if ((await roundTrip({...query, weight})).weight !== weight) throw Error("Lost weight limit");
+}
+for (const tags of [[], [""], ["first", "second"]]) {
+  const decoded = await roundTrip({...query, filter: {tags}, archived: false});
+  if (JSON.stringify(decoded.filter.tags) !== JSON.stringify(tags) || decoded.archived !== false) {
+    throw Error("Lost tags or explicit false");
+  }
+}
+for (const input of [undefined, null, [], "object"]) await refuses(input);
+for (const invalid of [{filter: []}, {filter: {}}, {filter: {tags: [], extra: 1}},
+    {filter: {tags: null}}, {filter: {tags: 1}}, {filter: {tags: [null]}},
+    {filter: {tags: [1]}}, {filter: {tags: ["ok", 1]}}, {weight: "1"},
+    {weight: -max - 1}, {weight: max + 1}, {weight: 1e20}, {archived: 1}, {archived: null}]) {
   await refuses({...query, ...invalid});
 }
 return true;

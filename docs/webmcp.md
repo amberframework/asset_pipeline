@@ -122,8 +122,10 @@ The draft puts `registerTool` on `document.modelContext`. The module also
 supports browsers with the earlier `navigator.modelContext.registerTool`.
 It selects one context, forwards the execution abort signal, and registers
 without additional exposed origins. If registration is unavailable it returns
-quietly. Some browsers support registration before they support the console
-discovery and execution methods above.
+quietly. If the browser refuses a tool, the module logs a console warning
+with the tool name and browser error. Other tools can still register and
+ordinary page controls remain usable. Some browsers support registration
+before they support the console discovery and execution methods above.
 
 ## Verify
 
@@ -138,8 +140,8 @@ crystal-alpha build fixtures/web_mcp/transport.cr -o build/transport
 Supply the path and trusted executable SHA-256 for your pinned Chrome build.
 The browser spec uses a temporary profile, the DevTools pipe and experimental
 web platform features. It requires native discovery and execution for the
-first case. It then isolates the navigator-only and unsupported paths in
-separate pages. The transport fixture echoes the typed inputs it decodes
+first case. It then isolates registration failures, navigator fallback and absent
+APIs on separate pages. The transport fixture echoes the typed inputs it decodes
 from real browser requests. The [WebMCP job](../.github/workflows/core.yml)
 pins Chrome for Testing 158.0.8127.108 on Linux and checks both the archive
 and executable before running these cases.

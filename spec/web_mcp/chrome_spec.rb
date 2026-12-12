@@ -79,11 +79,13 @@ abort "Expected SERVER CHROME SHA256 TRANSPORT_SERVER" unless fixture && Digest:
 Dir.mktmpdir("webmcp") do |profile|
   requests = File.read(File.join(__dir__, "requests.js"))
   round_trip = requests + File.read(File.join(__dir__, "round_trip.js"))
-  navigator_only = <<~JS
-    Object.defineProperty(document, "modelContext", {value: undefined});
+  capture_tool = <<~JS
     Object.defineProperty(navigator, "modelContext", {value: {
       registerTool(tool) { window.captured = tool; }
     }});
+  JS
+  navigator_only = capture_tool + <<~JS
+    Object.defineProperty(document, "modelContext", {value: undefined});
   JS
   sample = IO.popen([server])
   browser = transport = nil
@@ -115,26 +117,94 @@ Dir.mktmpdir("webmcp") do |profile|
       JS
       puts "PASS navigator registration, session call, cancellation and expired session"
 
-      browser.visit(url, <<~JS)
-        for (const owner of [document, navigator]) Object.defineProperty(owner, "modelContext", {value: undefined});
+      observe = <<~JS
         window.errors = [];
+        window.warnings = [];
+        console.warn = (...args) => warnings.push(args);
         for (const event of ["error", "unhandledrejection"]) addEventListener(event, e => errors.push(e.type));
       JS
-      browser.check(<<~JS)
+      ordinary_action = <<~JS
         const output = document.querySelector("output");
         const updated = new Promise(resolve => new MutationObserver(resolve).observe(output, {childList: true}));
         document.querySelector("button").click();
         await updated;
-        return !errors.length && output.textContent === "Review chapter one";
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (errors.length) throw Error(errors.join(", "));
+        return output.textContent === "Review chapter one";
       JS
+      browser.visit(url, observe + <<~JS)
+        for (const owner of [document, navigator]) Object.defineProperty(owner, "modelContext", {value: undefined});
+      JS
+      browser.check(ordinary_action)
+      browser.check("return warnings.length === 0;")
       puts "PASS quiet fallback and ordinary page action"
+
+      # Exercise the generated module, including its top-level promise handler.
+      %w[reject throw readiness].each do |failure|
+        browser.visit(url, observe + <<~JS)
+          window.refusal = new DOMException("Registration denied", "NotAllowedError");
+          window.calls = [];
+          Object.defineProperty(navigator, "modelContext", {value: {
+            registerTool() { calls.push("unexpected fallback"); }
+          }});
+          Object.defineProperty(document, "modelContext", {value: {
+            registerTool({name}) {
+              calls.push(name);
+              if ("#{failure}" === "throw") throw refusal;
+              if ("#{failure}" === "reject") return Promise.reject(refusal);
+            },
+            waitForToolsUntil(ready) {
+              window.ready = ready;
+              if ("#{failure}" === "readiness") return Promise.reject(refusal);
+            }
+          }});
+        JS
+        browser.check(ordinary_action)
+        browser.check(<<~JS)
+          if (!(window.ready instanceof Promise)) throw Error("Missing readiness promise");
+          await window.ready;
+          const expected = "#{failure}" === "readiness"
+            ? "WebMCP registration failed" : "WebMCP registration failed for stories.find";
+          return calls.length === 1 && calls[0] === "stories.find" && warnings.length === 1 &&
+            warnings[0][0] === expected && warnings[0][1] === refusal && !errors.length;
+        JS
+        puts "PASS registration #{failure}, exact diagnostic, ordinary action and zero unhandled errors"
+      end
+
+      # Supply malformed declarations directly to the browser's second URL check.
+      browser.visit(url, observe + navigator_only)
+      registration = File.read(File.expand_path("../../src/asset_pipeline/web_mcp/register.js", __dir__))
+      browser.check(registration + <<~JS)
+        const calls = [];
+        navigator.modelContext.registerTool = ({name}) => {
+          calls.push(name);
+          if (name === "duplicate") throw Error("Already registered");
+        };
+        await registerPageTools([
+          {name: "relative", endpoint: "stories"},
+          {name: "remote", endpoint: "//example.invalid/stories"},
+          {name: "duplicate", endpoint: "/"},
+          {name: "sibling", endpoint: "/"}
+        ]);
+        if (calls.join() !== "duplicate,sibling" || warnings.length !== 3) return false;
+        for (const name of ["relative", "remote"]) {
+          const [, error] = warnings.find(([msg]) => msg === "WebMCP registration failed for " + name);
+          if (error.constructor !== TypeError || error.message !== "Invalid WebMCP endpoint") return false;
+        }
+        return warnings.some(([msg, e]) => msg === "WebMCP registration failed for duplicate" &&
+          e.message === "Already registered") && !errors.length;
+      JS
+      puts "PASS browser endpoint validation and independent sibling registration"
 
       transport = IO.popen([fixture])
       fixture_url = transport.readline.strip
       raise "Unexpected fixture URL" unless %r{\Ahttp://127\.0\.0\.1:\d+/\z}.match?(fixture_url)
-      browser.visit(fixture_url, navigator_only)
+      # A partial document API must still select the callable navigator API.
+      browser.visit(fixture_url, capture_tool + <<~JS)
+        Object.defineProperty(document, "modelContext", {value: {registerTool: null}});
+      JS
       browser.check(requests + File.read(File.join(__dir__, "transport.js")))
-      puts "PASS UInt8, Int64, UInt64, Float32 and Float64 JSON round trips and refusal boundaries"
+      puts "PASS Int/UInt 8, 16, 32, 64, 128, Float32/64, null, defaults, nested arrays and refusals"
     end
   ensure
     browser&.close
