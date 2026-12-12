@@ -35,9 +35,11 @@ jobs:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
+          # Exercise signing retries under a checkout path containing a space.
+          path: Open Source
           persist-credentials: false
       - name: Build, test and capture Trail Pack offscreen
-        working-directory: samples/open_vs_premium
+        working-directory: Open Source/samples/open_vs_premium
         run: |
           /usr/bin/time -l make build spec capture ios-check
           /usr/bin/time -l sh Tests/SigningRetry.sh

@@ -9,7 +9,9 @@ enum LaunchMode: Equatable {
             self = .interactive
             return
         }
-        guard arguments.count == 3 else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard arguments.count == 3, !arguments[2].isEmpty else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
         self = .capture(URL(fileURLWithPath: arguments[2]))
     }
 }

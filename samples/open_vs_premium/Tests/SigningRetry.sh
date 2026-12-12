@@ -19,11 +19,13 @@ SCRIPT
 chmod +x "$work/codesign"
 
 for phase in --force --verify; do
-    export bundle="$work/$phase.app"
+    # Keep checkout spaces out of Make's target list. The wrapper uses the absolute path.
+    relative_bundle="${work##*/}/$phase.app"
+    export bundle="$PWD/$relative_bundle"
     binary="$bundle/Contents/MacOS/TrailPack"
     test ! -e "$binary"
     export fail_at="$phase"
-    if make build BUNDLE="$bundle" > "$work/failure" 2>&1; then
+    if make build BUNDLE="$relative_bundle" > "$work/failure" 2>&1; then
         echo "Build accepted a failed $phase" >&2
         exit 1
     fi
@@ -33,7 +35,7 @@ for phase in --force --verify; do
 
     export fail_at=''
     : > "$trace"
-    make build BUNDLE="$bundle"
+    make build BUNDLE="$relative_bundle"
     test -x "$binary"
     /usr/bin/codesign --verify --strict "$bundle"
     printf '%s\n' --force --verify | cmp - "$trace"

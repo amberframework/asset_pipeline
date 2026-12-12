@@ -37,10 +37,12 @@ enum PackSpec {
 
         let capture = ["TrailPack", "--capture"]
         let folder = "Trail Pack screens"
-        let mode = try LaunchMode(arguments: capture + [folder])
-        precondition(mode == .capture(URL(fileURLWithPath: folder)), "wrong capture directory")
+        for path in ["x", folder] {
+            let mode = try LaunchMode(arguments: capture + [path])
+            precondition(mode == .capture(URL(fileURLWithPath: path)), "wrong capture directory")
+        }
 
-        for arguments in [capture, capture + [folder, "extra"]] {
+        for arguments in [capture, capture + [""], capture + [folder, "extra"]] {
             do {
                 _ = try LaunchMode(arguments: arguments)
                 preconditionFailure("accepted invalid capture arguments: \(arguments)")
@@ -48,6 +50,6 @@ enum PackSpec {
                 precondition(error.code == .fileWriteInvalidFileName, "wrong capture error: \(error)")
             }
         }
-        print("PASS interactive launch, one capture directory, exact Cocoa error for zero and two")
+        print("PASS interactive launch, single-character and spaced paths, exact Cocoa error for missing, empty and extra arguments")
     }
 }
