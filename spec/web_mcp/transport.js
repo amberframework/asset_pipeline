@@ -92,4 +92,14 @@ for (const tag of ["\uD800", "\uDBFF", "\uDC00", "\uDFFF", "a\uD800b", "\uDC00\u
 // A required property must survive JSON serialization.
 const hidden = Object.defineProperty({}, "tags", {value: ["ok"]});
 await refuses({...query, filter: hidden});
+// A nested serializer must not replace validated elements on the wire.
+let reads = 0;
+const tags = ["first", "second"];
+Object.defineProperty(tags, 0, {get() { return ++reads === 1 ? "first" : null; }});
+Object.defineProperty(tags, "toJSON", {value: () => [null]});
+const nested = await call({...query, filter: {tags}});
+if (reads !== 1 || nested.filter.tags.join() !== "first,second" ||
+    !attempts.at(-1).options.body.includes('"tags":["first","second"]')) {
+  throw Error("Callback did not preserve the validated nested array");
+}
 return true;

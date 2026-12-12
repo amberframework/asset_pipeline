@@ -1,26 +1,42 @@
-function matches(value, schema) {
+function invalidInput() {
+  throw new TypeError("Invalid WebMCP input");
+}
+
+// Copy only validated fields. Serializing the caller's object would invoke
+// getters a second time and let toJSON substitute an unchecked document.
+function snapshot(value, schema) {
   const kind = Array.isArray(schema.type) ? schema.type[0] : schema.type;
-  if (value === null) return Array.isArray(schema.type);
+  if (value === null) return Array.isArray(schema.type) ? null : invalidInput();
   if (kind === "object") {
-    return typeof value === "object" && !Array.isArray(value) &&
-      // JSON.stringify only includes enumerable own properties.
-      schema.required.every(key => Object.prototype.propertyIsEnumerable.call(value, key)) &&
-      Object.keys(value).every(key => Object.hasOwn(schema.properties, key) &&
-        matches(value[key], schema.properties[key]));
+    if (typeof value !== "object" || Array.isArray(value)) invalidInput();
+    const copy = Object.create(null);
+    for (const key of Object.keys(value)) {
+      if (!Object.hasOwn(schema.properties, key) ||
+          !Object.prototype.propertyIsEnumerable.call(value, key)) invalidInput();
+      copy[key] = snapshot(value[key], schema.properties[key]);
+    }
+    if (!schema.required.every(key => Object.hasOwn(copy, key))) invalidInput();
+    return copy;
   }
   if (kind === "array") {
-    if (!Array.isArray(value)) return false;
+    if (!Array.isArray(value)) invalidInput();
+    const copy = [];
     // every() skips holes, but JSON.stringify writes them as null.
-    for (let i = 0; i < value.length; i++) {
-      if (!Object.hasOwn(value, i) || !matches(value[i], schema.items)) return false;
+    const length = value.length;
+    for (let i = 0; i < length; i++) {
+      if (!Object.hasOwn(value, i)) invalidInput();
+      copy.push(snapshot(value[i], schema.items));
     }
-    return true;
+    return copy;
   }
-  if (kind === "integer") return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
-  if (kind === "number") return Number.isFinite(value) && value >= schema.minimum && value <= schema.maximum;
+  if (kind === "integer" || kind === "number") {
+    if (!Number.isFinite(value) || value < schema.minimum || value > schema.maximum ||
+        (kind === "integer" && !Number.isSafeInteger(value))) invalidInput();
+    return value;
+  }
   // JSON.stringify escapes lone surrogates, which Crystal's JSON reader rejects.
-  if (kind === "string") return typeof value === "string" && value.isWellFormed();
-  return typeof value === kind;
+  if (typeof value !== kind || (kind === "string" && !value.isWellFormed())) invalidInput();
+  return value;
 }
 
 async function registerPageTool(context, {name, description, inputSchema, endpoint}) {
@@ -31,10 +47,10 @@ async function registerPageTool(context, {name, description, inputSchema, endpoi
   await context.registerTool({
     name, description, inputSchema,
     async execute(input, {signal} = {}) {
-      if (!matches(input, inputSchema)) throw new TypeError("Invalid WebMCP input");
+      const validated = snapshot(input, inputSchema);
       const token = document.querySelector('meta[name="_csrf"]')?.content;
       if (!token) throw new Error("Missing CSRF token");
-      const body = JSON.stringify(input);
+      const body = JSON.stringify(validated);
       const response = await fetch(url, {
         method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error",
         headers: {"Content-Type": "application/json", "Accept": "application/json", "X-CSRF-TOKEN": token},

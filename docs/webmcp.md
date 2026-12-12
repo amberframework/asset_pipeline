@@ -38,7 +38,9 @@ Both actions check the editor's access to the requested story.
 
 ## Declare the tool in a view
 
-Add the opt-in require and share the action's input type with the view.
+FrontLoader previously had no WebMCP registration API. The optional require
+adds typed page tools while leaving existing default imports unchanged.
+Share the action's input type with the view.
 
 ```crystal
 require "asset_pipeline/web_mcp"
@@ -97,7 +99,9 @@ is also reserved because Amber uses it to cache the request body. This
 applies to field names and `JSON::Field` aliases. A nested `_json` is allowed.
 
 The browser checks that required fields are enumerable own properties and
-arrays have an entry at every index. Strings can include supplementary Unicode
+arrays have an entry at every index. The callback copies validated values
+into a new document, reading each field once and ignoring custom serializers.
+Strings can include supplementary Unicode
 characters. An unpaired UTF-16 surrogate fails validation before the POST.
 
 Integers must fit both their Crystal type and JavaScript's safe integer range.

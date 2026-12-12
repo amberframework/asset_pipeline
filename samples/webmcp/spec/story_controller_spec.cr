@@ -81,6 +81,12 @@ describe StoryController do
       dispatch(lookup_request(headers, "{ }", "/stories/preview")).status.should eq(HTTP::Status::FORBIDDEN)
     end
 
+    it "refuses the two-byte object that Amber leaves uncached" do
+      request = lookup_request(editor_headers, "{}", "/stories/preview")
+      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      request.params["_json"]?.should eq(nil)
+    end
+
     it "refuses a missing body even when all fields have defaults" do
       dispatch(lookup_request(editor_headers, "", "/stories/preview")).status.should eq(HTTP::Status::BAD_REQUEST)
     end
@@ -92,6 +98,12 @@ describe StoryController do
   end
 
   describe "#find" do
+    it "refuses a cached empty object because the story ID is required" do
+      request = lookup_request(editor_headers, "{ }")
+      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      request.params["_json"]?.should eq("{ }")
+    end
+
     it "uses the original story ID after Amber CSRF exhausts the stream" do
       document = %({"story_id":255}).ljust(64)
       request = lookup_request(editor_headers, document)

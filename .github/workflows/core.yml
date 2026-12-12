@@ -119,8 +119,7 @@ jobs:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - &install-linux-crystal
-        name: Install Crystal 1.22.3 (sha256-verified)
+      - name: Install Crystal 1.22.3 (sha256-verified)
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/$CRYSTAL_ARCHIVE"
@@ -148,8 +147,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/minecart-run"
           "$RUNNER_TEMP/minecart-run" --version
 
-      - &install-locked-shards
-        name: Install Mica and Beryl with Minecart, checking every checksum
+      - name: Install Mica and Beryl with Minecart, checking every checksum
         env:
           CRYSTAL: crystal
         run: make dependencies SHARDS="$RUNNER_TEMP/minecart-run"
@@ -182,24 +180,56 @@ jobs:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - *install-linux-crystal
+      - name: Install crystal-alpha and LLVM 21 from verified archives
+        env:
+          ALPHA_VERSION: 1.22.3-incremental-10
+          ALPHA_SHA256: 07df945fd39a777dd93dfd3a1c514ea2f206ebd33d27cdfd3fe9d8367f57fb9e
+          LLVM_PACKAGE: libllvm21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+          LLVM_SHA256: f1f058fff19f9d711c32b9efe5cd473dd2f0e7d5338d082fa5a25858322048cd
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          release="agent-crystal-$ALPHA_VERSION"
+          curl -fsSL --retry 3 -o alpha.tar.gz \
+            "https://github.com/crimson-knight/homebrew-agent-crystal/releases/download/$release/$release.x86_64_linux.bottle.1.tar.gz"
+          echo "$ALPHA_SHA256  alpha.tar.gz" | sha256sum -c -
+          curl -fsSL --retry 3 -o llvm.deb \
+            "https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-21/$LLVM_PACKAGE"
+          echo "$LLVM_SHA256  llvm.deb" | sha256sum -c -
+          tar -xzf alpha.tar.gz
+          dpkg-deb -x llvm.deb llvm
+          # Use Ubuntu's loader with the bottle's standard library and static GC.
+          # The original launcher contains paths that Homebrew fills in at install time.
+          root="$RUNNER_TEMP/agent-crystal/$ALPHA_VERSION"
+          mkdir alpha-bin
+          cat > alpha-bin/crystal-alpha <<EOF
+          #!/bin/sh
+          export CRYSTAL_PATH="lib:$root/share/agent-crystal/src"
+          export CRYSTAL_LIBRARY_PATH="$root/libexec/gc/lib"
+          exec /lib64/ld-linux-x86-64.so.2 --library-path "$RUNNER_TEMP/llvm/usr/lib/x86_64-linux-gnu" "$root/libexec/agent-crystal-bin" "\$@"
+          EOF
+          chmod +x alpha-bin/crystal-alpha
+          alpha-bin/crystal-alpha --version
+          echo "$RUNNER_TEMP/alpha-bin" >> "$GITHUB_PATH"
+          echo "CRYSTAL=crystal-alpha" >> "$GITHUB_ENV"
+
       - *install-linux-minecart
-      - *install-locked-shards
+
+      - name: Install locked library dependencies
+        run: make dependencies SHARDS="$RUNNER_TEMP/minecart-run"
 
       - name: Test the Amber V2 pipeline and build the story sample
         working-directory: samples/webmcp
-        env:
-          CRYSTAL: crystal
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/minecart-run" install --frozen
-          /usr/bin/time -v crystal spec -Dwithout_mt
-          /usr/bin/time -v crystal build -Dwithout_mt server.cr -o "$RUNNER_TEMP/story-sample"
+          /usr/bin/time -v crystal-alpha spec -Dwithout_mt
+          /usr/bin/time -v crystal-alpha build -Dwithout_mt server.cr -o "$RUNNER_TEMP/story-sample"
 
       - name: Build the typed transport fixture
         run: |
           set -euo pipefail
-          /usr/bin/time -v crystal build fixtures/web_mcp/transport.cr -o "$RUNNER_TEMP/transport"
+          /usr/bin/time -v crystal-alpha build fixtures/web_mcp/transport.cr -o "$RUNNER_TEMP/transport"
 
       - name: Verify Chrome for Testing and exercise native, navigator-only and unsupported pages
         env:

@@ -31,6 +31,27 @@ if (attempts.length !== 2 || request.status !== 200 || request.url.href !== loca
 }
 const absent = await send(request.url, {...request.options, body: null});
 if (absent.status !== 400) throw Error("Missing preview body must fail");
+const short = await send(request.url, {...request.options, body: "{}"});
+if (short.status !== 400) throw Error("Two-byte preview must fail before decoding");
+if (!native) {
+  // The callback should read each field once and send exactly that value.
+  let reads = 0;
+  const changing = {get story_id() { return ++reads === 1 ? 255 : 256; }};
+  let substitutions = 0;
+  const custom = Object.defineProperty({story_id: 255}, "toJSON", {
+    value() { substitutions++; return {story_id: 256}; }
+  });
+  for (const input of [changing, custom]) {
+    const before = attempts.length;
+    const response = await call(input);
+    if (attempts.length !== before + 1 || attempts.at(-1).options.body !== '{"story_id":255}' ||
+        response.story_id !== 255 || reads !== 1 || substitutions !== 0) {
+      throw Error("Callback sent a different story from the one it validated");
+    }
+  }
+  await refuses({get story_id() { return 256; }});
+  await refuses(Object.defineProperty({}, "toJSON", {value: () => ({story_id: 255})}));
+}
 await refuses({story_id: -1});
 await refuses({story_id: 256});
 await refuses({});
@@ -51,6 +72,7 @@ for (const [label, changes] of [
   ["below minimum", {body: '{"story_id":-1}'}],
   ["above maximum", {body: '{"story_id":256}'}],
   ["missing story_id", {body: "{}"}],
+  ["cached object missing story_id", {body: "{ }"}],
   ["null story_id", {body: '{"story_id":null}'}],
   ["extra key", {body: '{"story_id":255,"extra":1}'}],
   ["malformed JSON", {body: "{"}],

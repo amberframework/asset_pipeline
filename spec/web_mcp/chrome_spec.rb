@@ -104,6 +104,7 @@ Dir.mktmpdir("webmcp") do |profile|
       browser.visit(url, navigator_only)
       browser.check(round_trip)
       puts "PASS exact validator, CSRF and HTTP errors, rejected fetch sensitivity"
+      puts "PASS changing getter and custom serializer preserve the validated story"
       puts "PASS authenticated HTTP 400 boundaries, missing CSRF header and valid retry"
       browser.check(<<~JS)
         const abort = new AbortController();
@@ -210,6 +211,7 @@ Dir.mktmpdir("webmcp") do |profile|
       browser.check(requests + File.read(File.join(__dir__, "transport.js")))
       puts "PASS Int/UInt 8, 16, 32, 64, 128, Float32/64, null, defaults, dense and sparse array boundaries"
       puts "PASS paired UTF-16 echo, malformed string and hidden required field refusals before fetch"
+      puts "PASS nested array accessors and custom serializers preserve the validated elements"
     end
   ensure
     browser&.close

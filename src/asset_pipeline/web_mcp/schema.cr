@@ -27,6 +27,10 @@ module AssetPipeline::WebMCP
     getter? additional_properties : Bool?
 
     # Derives a finite schema from the fields Crystal reads from JSON.
+    # *parents* contains the active ancestor type names. Leave it empty
+    # for a root input. A nonempty set describes a nested object, where
+    # `_json` is an ordinary field. Each frame removes only its own entry
+    # on success or failure, preserving the caller's original set.
     # Raises `ArgumentError` for recursive inputs, duplicate JSON keys, or
     # keys named `_method` or `_csrf`, or a root key named `_json`.
     # Unsupported types, multi-type unions
