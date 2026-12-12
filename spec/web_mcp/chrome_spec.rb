@@ -2,6 +2,7 @@
 
 # Drive the rendered sample over Chrome's DevTools pipe using only stdlib.
 require "digest"
+require "io/nonblock"
 require "json"
 require "timeout"
 require "tmpdir"
@@ -10,6 +11,10 @@ class Browser
   def initialize(chrome, profile)
     commands, @writer = IO.pipe
     @reader, results = IO.pipe
+    # Ruby 3 creates nonblocking pipes. Chrome expects blocking descriptors
+    # and can close the DevTools connection between two commands otherwise.
+    commands.nonblock = false
+    results.nonblock = false
     @pid = spawn(chrome, "--remote-debugging-pipe", "--headless=new", "--disable-background-networking",
                  "--no-first-run", "--use-mock-keychain", "--password-store=basic",
                  "--enable-experimental-web-platform-features", "--user-data-dir=#{profile}",
