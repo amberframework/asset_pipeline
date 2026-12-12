@@ -8,9 +8,10 @@ Use the Apple Swift toolchain with the macOS SDK (tested with Swift 6.3.3). The 
 
 ```sh
 make build       # ad hoc signed ../../build/trail-pack/TrailPack.app
-make spec        # model boundaries, no window
+make spec        # checklist and capture argument boundaries, no window
 make capture     # run that binary offscreen, write six PNGs to ../../build/trail-pack/screens
 make ios-check   # arm64 iOS 17 simulator SDK type-check
+sh Tests/SigningRetry.sh  # fail signing and verification separately, then retry each build
 ```
 
 For an interactive session, use `make run`. The capture path runs the app with an ordered-out AppKit window. It exercises the one off switch via `NSSwitch.performClick`, checks that the pack is complete, then drives review and edit through the model. Inactive-window controls may appear gray. The compact capture is a resized Mac window. The iOS check requires an installed simulator SDK and verifies source compatibility only.

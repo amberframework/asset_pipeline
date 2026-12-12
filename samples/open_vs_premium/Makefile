@@ -2,12 +2,14 @@ ROOT := ../..
 KIT := $(ROOT)/swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit
 PIPELINE := $(ROOT)/src/ui/design_tokens/dist/AssetPipelineTokens.swift \
             $(KIT)/Surfaces/CornerShape.swift $(KIT)/Facades/APSKBrandProminentButtonStyle.swift
-APP := $(PIPELINE) $(wildcard Shared/*.swift) TrailPack.swift Capture.swift
+APP := $(PIPELINE) $(wildcard Shared/*.swift) TrailPack.swift LaunchMode.swift Capture.swift
 OUT := $(ROOT)/build/trail-pack
 BUNDLE := $(OUT)/TrailPack.app
 BINARY := $(BUNDLE)/Contents/MacOS/TrailPack
 SWIFTC := xcrun --sdk macosx swiftc -target arm64-apple-macosx14.0 -j 1 -parse-as-library -warnings-as-errors -module-cache-path $(OUT)/modules
 
+# The executable becomes usable only after signing and verification succeed.
+.DELETE_ON_ERROR:
 .PHONY: build run spec capture ios-check
 build: $(BINARY)
 
@@ -23,7 +25,7 @@ run: build
 
 spec:
 	mkdir -p $(OUT)
-	$(SWIFTC) Shared/Pack.swift Tests/PackSpec.swift -o $(OUT)/PackSpec
+	$(SWIFTC) Shared/Pack.swift LaunchMode.swift Tests/PackSpec.swift -o $(OUT)/PackSpec
 	$(OUT)/PackSpec
 
 capture: build

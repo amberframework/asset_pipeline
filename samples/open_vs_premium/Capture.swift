@@ -17,6 +17,7 @@ enum Capture {
         NSApplication.shared.setActivationPolicy(.prohibited)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let state = TripState()
+        let freshTrip = TripState()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 816, height: 512),
                               styleMask: .borderless, backing: .buffered, defer: false)
         let view = NSHostingView(rootView: Screen(state: state))
@@ -49,6 +50,7 @@ enum Capture {
         print("PASS native switch completed the pack")
         try snapshot("packed")
         state.pack.review()
+        guard state.pack.reviewing, freshTrip.pack == Pack() else { throw CaptureError.reviewFailed }
         try snapshot("review")
         try snapshot("review-dark", dark: true)
         state.pack.edit()
@@ -63,7 +65,7 @@ enum Capture {
     }
 
     private enum CaptureError: Error {
-        case switchUnavailable, waterStillMissing, editFailed
+        case switchUnavailable, waterStillMissing, reviewFailed, editFailed
     }
 }
 #endif

@@ -5,9 +5,8 @@ import SwiftUI
 enum Launcher {
     static func main() throws {
         #if os(macOS)
-        if CommandLine.arguments.dropFirst().first == "--capture" {
-            guard CommandLine.arguments.count == 3 else { throw CocoaError(.fileWriteInvalidFileName) }
-            try Capture.run(in: URL(fileURLWithPath: CommandLine.arguments[2]))
+        if case let .capture(folder) = try LaunchMode(arguments: CommandLine.arguments) {
+            try Capture.run(in: folder)
             return
         }
         #endif

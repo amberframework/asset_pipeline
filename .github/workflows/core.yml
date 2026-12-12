@@ -27,6 +27,21 @@ concurrency:
 # the version and its archive hash together.
 
 jobs:
+  trail-pack:
+    name: Trail Pack (macOS and iOS simulator SDK)
+    runs-on: macos-26
+    timeout-minutes: 14
+    steps:
+      - name: Check out the library
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build, test and capture Trail Pack offscreen
+        working-directory: samples/open_vs_premium
+        run: |
+          /usr/bin/time -l make build spec capture ios-check
+          /usr/bin/time -l sh Tests/SigningRetry.sh
+
   web:
     name: Web (${{ matrix.os }}, Crystal ${{ matrix.crystal_version }})
     runs-on: ${{ matrix.os }}
