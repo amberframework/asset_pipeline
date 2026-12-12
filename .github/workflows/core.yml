@@ -204,8 +204,18 @@ jobs:
             "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-linux64.zip"
           echo "$CHROME_ARCHIVE_SHA256  $archive" | sha256sum -c -
           unzip -q "$archive" -d "$RUNNER_TEMP"
+          # Ubuntu 24.04 restricts user namespaces. Grant them to this one
+          # root-owned browser path so Chrome can start its own sandbox.
+          sudo mkdir /opt/webmcp-chrome
+          sudo cp -R "$RUNNER_TEMP/chrome-linux64" /opt/webmcp-chrome/
+          sudo apparmor_parser -a <<'PROFILE'
+          abi <abi/4.0>,
+          profile webmcp-chrome /opt/webmcp-chrome/chrome-linux64/chrome flags=(unconfined) {
+            userns,
+          }
+          PROFILE
           /usr/bin/time -v ruby spec/web_mcp/chrome_spec.rb "$RUNNER_TEMP/story-sample" \
-            "$RUNNER_TEMP/chrome-linux64/chrome" "$CHROME_SHA256" "$RUNNER_TEMP/transport"
+            /opt/webmcp-chrome/chrome-linux64/chrome "$CHROME_SHA256" "$RUNNER_TEMP/transport"
 
   windows-static-assets:
     name: Static assets (Windows, Crystal 1.22.3)
