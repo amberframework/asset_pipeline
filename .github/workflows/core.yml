@@ -104,7 +104,7 @@ jobs:
   lock-checksums:
     name: shard.lock checksums (Minecart, --frozen)
     runs-on: ubuntu-24.04
-    env:
+    env: &verified-linux-tools
       CRYSTAL_VERSION: 1.22.3
       CRYSTAL_ARCHIVE: crystal-1.22.3-1-linux-x86_64-bundled.tar.gz
       CRYSTAL_SHA256: 140302ecb6316b6202895caf3a4764810a0d60b0ca2d81c8156891171dc2ff60
@@ -119,7 +119,8 @@ jobs:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Install Crystal 1.22.3 (sha256-verified)
+      - &install-linux-crystal
+        name: Install Crystal 1.22.3 (sha256-verified)
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/$CRYSTAL_ARCHIVE"
@@ -129,7 +130,8 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
 
-      - name: Install Minecart (sha256-verified)
+      - &install-linux-minecart
+        name: Install Minecart (sha256-verified)
         run: |
           set -euo pipefail
           bottle="$RUNNER_TEMP/$MINECART_BOTTLE"
@@ -146,7 +148,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/minecart-run"
           "$RUNNER_TEMP/minecart-run" --version
 
-      - name: Install Mica and Beryl with Minecart, checking every checksum
+      - &install-locked-shards
+        name: Install Mica and Beryl with Minecart, checking every checksum
         env:
           CRYSTAL: crystal
         run: make dependencies SHARDS="$RUNNER_TEMP/minecart-run"
@@ -169,6 +172,40 @@ jobs:
 
       - name: Confirm the install changed no tracked files
         run: git diff --exit-code
+
+  webmcp:
+    name: WebMCP (headless Chrome)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env: *verified-linux-tools
+    steps:
+      - name: Check out the library
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - *install-linux-crystal
+      - *install-linux-minecart
+      - *install-locked-shards
+
+      - name: Build the story sample and typed transport fixture
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v crystal build samples/webmcp/server.cr -o "$RUNNER_TEMP/story-sample"
+          /usr/bin/time -v crystal build fixtures/web_mcp/transport.cr -o "$RUNNER_TEMP/transport"
+
+      - name: Verify Chrome for Testing and exercise native, navigator-only and unsupported pages
+        env:
+          CHROME_VERSION: 158.0.8127.108
+          CHROME_ARCHIVE_SHA256: c45033a680172ec313e1bea4de474a068961d1a9672a49eb162b6ef3bf6c0f77
+          CHROME_SHA256: f3f2323c0b080998e7a0efc0b1ca449e665a3d485d0277cd3e3071fa73999dad
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/chrome-linux64.zip"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-linux64.zip"
+          echo "$CHROME_ARCHIVE_SHA256  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          /usr/bin/time -v ruby spec/web_mcp/chrome_spec.rb "$RUNNER_TEMP/story-sample" \
+            "$RUNNER_TEMP/chrome-linux64/chrome" "$CHROME_SHA256" "$RUNNER_TEMP/transport"
 
   windows-static-assets:
     name: Static assets (Windows, Crystal 1.22.3)

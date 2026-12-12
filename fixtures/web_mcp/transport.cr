@@ -1,0 +1,49 @@
+require "http/server"
+require "../../src/asset_pipeline/web_mcp"
+
+# Exercise numeric conversions without adding test fields to the sample action.
+struct TransportFilter
+  include JSON::Serializable
+
+  @[JSON::Field(key: "tags")]
+  getter list_of_tags : Array(String)
+end
+
+struct TransportInput
+  include JSON::Serializable
+  include JSON::Serializable::Strict
+
+  getter byte : UInt8
+  getter signed : Int64
+  getter unsigned : UInt64
+  getter single : Float32
+  getter double : Float64
+  getter filter : TransportFilter?
+  getter weight : Float64?
+  getter? archived : Bool = false
+end
+
+tool = AssetPipeline::WebMCP::Tool.new(TransportInput, "transport.echo", "Return the decoded input.", "/echo")
+scripts = AssetPipeline::FrontLoader.new.render_web_mcp([tool])
+server = HTTP::Server.new do |context|
+  request = context.request
+  response = context.response
+  if request.method == "GET" && request.path == "/"
+    response.content_type = "text/html"
+    response.print(%(<meta name="_csrf" content="fixture">#{scripts}))
+  elsif request.method == "POST" && request.path == "/echo" && (body = request.body)
+    begin
+      input = TransportInput.from_json(body)
+      response.content_type = "application/json"
+      response.print(input.to_json)
+    rescue JSON::ParseException
+      response.respond_with_status(400)
+    end
+  else
+    response.respond_with_status(404)
+  end
+end
+address = server.bind_tcp("127.0.0.1", 0)
+STDOUT.print("http://127.0.0.1:#{address.port}/\n")
+STDOUT.flush
+server.listen

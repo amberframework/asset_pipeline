@@ -86,8 +86,16 @@ The generator reads Crystal's typed instance variables. It handles strings,
 booleans, integers, floats, arrays and nested serializable objects.
 It honors `JSON::Field` keys, `ignore` and `ignore_deserialize`. Fields with
 defaults can be omitted. Nilable fields can also be null. The tool rejects
-undeclared keys and reserves `_method` and `_csrf`. For integers wider than
-JavaScript's safe range, use a string ID. Use plain input fields for custom
+undeclared keys and reserves `_method` and `_csrf`.
+
+Integers must fit both their Crystal type and JavaScript's safe integer range.
+Use a string for larger IDs. The tool also accepts finite `Float32` and
+`Float64` inputs from −9,007,199,254,740,991 through 9,007,199,254,740,991,
+including fractions. JavaScript can serialize a number such as `1e20` as an
+integer token that Crystal reads through `Int64`. The shared bounds prevent
+that overflow before the POST. Normal floating-point rounding still applies.
+
+Use plain input fields for custom
 converters, rooted fields, recursive models and multi-type unions. These
 layouts are unsupported.
 
@@ -123,11 +131,15 @@ discovery and execution methods above.
 crystal-alpha spec spec/web/asset_pipeline/web_mcp_spec.cr
 mkdir -p build
 crystal-alpha build samples/webmcp/server.cr -o build/story-sample
-/usr/bin/ruby spec/web_mcp/chrome_spec.rb ./build/story-sample "$CHROME" "$CHROME_SHA256"
+crystal-alpha build fixtures/web_mcp/transport.cr -o build/transport
+/usr/bin/ruby spec/web_mcp/chrome_spec.rb ./build/story-sample "$CHROME" "$CHROME_SHA256" ./build/transport
 ```
 
 Supply the path and trusted executable SHA-256 for your pinned Chrome build.
 The browser spec uses a temporary profile, the DevTools pipe and experimental
 web platform features. It requires native discovery and execution for the
 first case. It then isolates the navigator-only and unsupported paths in
-separate pages. Tested with Chrome 158.0.8127.108 on macOS.
+separate pages. The transport fixture echoes the typed inputs it decodes
+from real browser requests. The [WebMCP job](../.github/workflows/core.yml)
+pins Chrome for Testing 158.0.8127.108 on Linux and checks both the archive
+and executable before running these cases.

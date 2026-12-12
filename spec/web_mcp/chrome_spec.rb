@@ -69,11 +69,19 @@ class Browser
   end
 end
 
-server, chrome, checksum = ARGV
-abort "Expected SERVER CHROME SHA256" unless checksum && Digest::SHA256.file(chrome).hexdigest == checksum
+server, chrome, checksum, fixture = ARGV
+abort "Expected SERVER CHROME SHA256 TRANSPORT_SERVER" unless fixture && Digest::SHA256.file(chrome).hexdigest == checksum
 Dir.mktmpdir("webmcp") do |profile|
+  requests = File.read(File.join(__dir__, "requests.js"))
+  round_trip = requests + File.read(File.join(__dir__, "round_trip.js"))
+  navigator_only = <<~JS
+    Object.defineProperty(document, "modelContext", {value: undefined});
+    Object.defineProperty(navigator, "modelContext", {value: {
+      registerTool(tool) { window.captured = tool; }
+    }});
+  JS
   sample = IO.popen([server])
-  browser = nil
+  browser = transport = nil
   begin
     Timeout.timeout(60) do
       url = sample.readline.strip
@@ -81,28 +89,23 @@ Dir.mktmpdir("webmcp") do |profile|
       browser = Browser.new(chrome, profile)
       puts browser.call("Browser.getVersion").fetch("product")
       browser.visit(url)
-      browser.check(File.read(File.join(__dir__, "round_trip.js")))
+      browser.check(round_trip)
       puts "PASS native registration, schema, authenticated execution and refusal boundaries"
 
-      browser.visit(url, <<~JS)
-        Object.defineProperty(document, "modelContext", {value: undefined});
-        Object.defineProperty(navigator, "modelContext", {value: {
-          registerTool(tool) { window.captured = tool; }
-        }});
-      JS
+      browser.visit(url, navigator_only)
+      browser.check(round_trip)
+      puts "PASS exact validator, CSRF and HTTP errors, rejected fetch sensitivity"
       browser.check(<<~JS)
-        if (captured.name !== "stories.find") return false;
-        const result = await captured.execute({story_id: 255});
         const abort = new AbortController();
         abort.abort();
         try { await captured.execute({story_id: 255}, {signal: abort.signal}); }
-        catch (e) { return e.name === "AbortError" && result.title === "Review chapter one"; }
+        catch (e) { return e.name === "AbortError"; }
         return false;
       JS
       browser.call("Network.clearBrowserCookies")
       browser.check(<<~JS)
         try { await captured.execute({story_id: 255}); }
-        catch (e) { return e.message.includes("401"); }
+        catch (e) { return e.constructor === Error && e.message === "WebMCP request failed (401)"; }
         return false;
       JS
       puts "PASS navigator registration, session call, cancellation and expired session"
@@ -120,10 +123,19 @@ Dir.mktmpdir("webmcp") do |profile|
         return !errors.length && output.textContent === "Review chapter one";
       JS
       puts "PASS quiet fallback and ordinary page action"
+
+      transport = IO.popen([fixture])
+      fixture_url = transport.readline.strip
+      raise "Unexpected fixture URL" unless %r{\Ahttp://127\.0\.0\.1:\d+/\z}.match?(fixture_url)
+      browser.visit(fixture_url, navigator_only)
+      browser.check(requests + File.read(File.join(__dir__, "transport.js")))
+      puts "PASS UInt8, Int64, UInt64, Float32 and Float64 JSON round trips and refusal boundaries"
     end
   ensure
     browser&.close
-    Process.kill("TERM", sample.pid) unless sample.closed?
-    sample.close
+    [sample, transport].compact.each do |process|
+      Process.kill("TERM", process.pid) unless process.closed?
+      process.close
+    end
   end
 end
