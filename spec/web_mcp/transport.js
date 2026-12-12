@@ -71,6 +71,13 @@ for (const tags of [[], [""], ["first", "second"]]) {
   }
 }
 for (const input of [undefined, null, [], "object"]) await refuses(input);
+// JSON.stringify writes null for a hole. Even an inherited item is not an
+// element supplied by the caller.
+const gap = ["first", "middle", "last"];
+delete gap[1];
+for (const tags of [Array(1), gap, Object.setPrototypeOf(Array(1), ["inherited"])]) {
+  await refuses({...query, filter: {tags}});
+}
 for (const invalid of [{filter: []}, {filter: {}}, {filter: {tags: [], extra: 1}},
     {filter: {tags: null}}, {filter: {tags: 1}}, {filter: {tags: [null]}},
     {filter: {tags: [1]}}, {filter: {tags: ["ok", 1]}}, {weight: "1"},

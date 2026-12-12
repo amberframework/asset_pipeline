@@ -7,7 +7,14 @@ function matches(value, schema) {
       Object.keys(value).every(key => Object.hasOwn(schema.properties, key) &&
         matches(value[key], schema.properties[key]));
   }
-  if (kind === "array") return Array.isArray(value) && value.every(item => matches(item, schema.items));
+  if (kind === "array") {
+    if (!Array.isArray(value)) return false;
+    // every() skips holes, but JSON.stringify writes them as null.
+    for (let i = 0; i < value.length; i++) {
+      if (!Object.hasOwn(value, i) || !matches(value[i], schema.items)) return false;
+    }
+    return true;
+  }
   if (kind === "integer") return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
   if (kind === "number") return Number.isFinite(value) && value >= schema.minimum && value <= schema.maximum;
   return typeof value === kind;

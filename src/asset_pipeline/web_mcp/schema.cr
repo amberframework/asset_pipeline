@@ -30,7 +30,7 @@ module AssetPipeline::WebMCP
     # keys named `_method` or `_csrf`. Unsupported types, multi-type unions
     # other than a single type plus Nil, converters and rooted fields cause
     # compile-time errors. See the [supported input example](https://github.com/amberframework/asset_pipeline/blob/main/docs/webmcp.md#declare-the-tool-in-a-view).
-    def initialize(type : T.class, parents : Array(String) | Set(String) = Set(String).new) forall T
+    def initialize(type : T.class, parents : Set(String) = Set(String).new) forall T
       kind : String
       {% begin %}
         {% base = T.nilable? && T.union_types.size == 2 ? T.union_types.reject { |member| member == Nil }.first : T %}
@@ -58,10 +58,10 @@ module AssetPipeline::WebMCP
         {% elsif base < JSON::Serializable %}
           kind = "object"
           type_name = {{ base.stringify }}
-          ancestors = parents.is_a?(Array) ? Set(String).new(parents) : parents
-          raise ArgumentError.new("Recursive WebMCP input: #{type_name}") unless ancestors.add?(type_name)
           properties = {} of String => Schema
           required = [] of String
+          # Only the frame that inserted a type owns its removal.
+          raise ArgumentError.new("Recursive WebMCP input: #{type_name}") unless parents.add?(type_name)
           begin
             {% for field in base.instance_vars %}
               {% ann = field.annotation(JSON::Field) %}
@@ -76,14 +76,14 @@ module AssetPipeline::WebMCP
                 if properties.has_key?({{ key }})
                   raise ArgumentError.new("Duplicate WebMCP input key: " + {{ key }})
                 end
-                properties[{{ key }}] = Schema.new({{ field.type }}, ancestors)
+                properties[{{ key }}] = Schema.new({{ field.type }}, parents)
                 {% unless field.type.nilable? || field.has_default_value? %}
                   required << {{ key }}
                 {% end %}
               {% end %}
             {% end %}
           ensure
-            ancestors.delete(type_name)
+            parents.delete(type_name)
           end
           @properties = properties
           @list_of_required_keys = required

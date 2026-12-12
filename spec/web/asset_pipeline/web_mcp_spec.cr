@@ -14,7 +14,7 @@ struct WebMCPStoryQuery
   include JSON::Serializable::Strict
 
   @[JSON::Field(key: "storyId")]
-  getter story_id : Int32
+  getter story_id : UInt8
   getter filter : WebMCPStoryFilter?
   getter limit : UInt8 = 1
   getter weight : Float64?
@@ -27,7 +27,7 @@ struct WebMCPStoryQuery
   getter response_only : String = ""
 end
 
-private def story_tool(tool_name = "stories.find", endpoint = "/stories", description = "Find a story")
+private def story_tool(tool_name : String = "stories.find", endpoint : String = "/stories", description : String = "Find a story") : AssetPipeline::WebMCP::Tool
   AssetPipeline::WebMCP::Tool.new(WebMCPStoryQuery, tool_name, description, endpoint)
 end
 
@@ -60,9 +60,15 @@ end
 struct WebMCPDuplicateKey
   include JSON::Serializable
   @[JSON::Field(key: "storyId")]
-  getter first_id : Int32
+  getter first_id : UInt8
   @[JSON::Field(key: "storyId")]
-  getter second_id : Int32
+  getter second_id : UInt8
+end
+
+# Both this object and its child enter the ancestor set before the key fails.
+struct WebMCPNestedOverride
+  include JSON::Serializable
+  getter filter : WebMCPCsrfOverride
 end
 
 describe AssetPipeline::WebMCP::Schema do
@@ -89,6 +95,60 @@ describe AssetPipeline::WebMCP::Schema do
     it "allows the same nested type on separate branches" do
       schema = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair).to_json
       schema.scan(/"tags":/).size.should eq(2)
+    end
+
+    context "with a caller-owned ancestor set" do
+      it "detects the active parent at its child and releases it on return" do
+        parents = Set{"Other"}
+        original = parents.dup
+        parents.includes?("WebMCPNestedInput").should be_false
+        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) do
+          AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput, parents)
+        end
+        parents.should eq(original)
+        AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, parents).to_json.should contain(%("tags"))
+        parents.should eq(original)
+      end
+
+      it "preserves a caller's entry when the first nested field collides with it" do
+        parents = Set{"Other", "WebMCPStoryFilter"}
+        original = parents.dup
+        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPStoryFilter\z/) do
+          AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents)
+        end
+        parents.should eq(original)
+        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPStoryFilter\z/) do
+          AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, parents)
+        end
+        parents.should eq(original)
+        parents.delete("WebMCPStoryFilter").should be_true
+        schema = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents)
+        schema.to_json.scan(/"tags":/).size.should eq(2)
+        parents.should eq(Set{"Other"})
+      end
+
+      it "unwinds both frames on a reserved key and reuses the set for sibling fields" do
+        parents = Set{"Other"}
+        original = parents.dup
+        before = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents).to_json
+        before.scan(/"tags":/).size.should eq(2)
+        parents.should eq(original)
+        expect_raises(ArgumentError, /\AReserved Amber request parameter: _csrf\z/) do
+          AssetPipeline::WebMCP::Schema.new(WebMCPNestedOverride, parents)
+        end
+        parents.should eq(original)
+        AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents).to_json.should eq(before)
+        parents.should eq(original)
+      end
+
+      it "requires a set for the shared recursion path" do
+        status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+          require "../../src/asset_pipeline/web_mcp/schema"
+          AssetPipeline::WebMCP::Schema.new(String, ["Other"])
+          CR
+        status.success?.should be_false
+        output.should contain("to be Set(String), not Array(String)")
+      end
     end
 
     context "just past the boundary of finite schemas" do
@@ -129,13 +189,6 @@ describe AssetPipeline::WebMCP::Schema do
       it "rejects an input that contains itself" do
         expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
       end
-
-      it "honors a supplied ancestor list when checking recursion" do
-        AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, ["Other"]).to_json.should contain(%("tags"))
-        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPStoryFilter\z/) do
-          AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, ["WebMCPStoryFilter"])
-        end
-      end
     end
   end
 end
@@ -149,7 +202,7 @@ describe AssetPipeline::WebMCP::Tool do
       schema = tool.input_schema.to_json
       schema.should contain(%("required":["storyId"]))
       schema.should contain(%("additionalProperties":false))
-      schema.should contain(%("storyId":{"type":"integer","minimum":-2147483648,"maximum":2147483647}))
+      schema.should contain(%("storyId":{"type":"integer","minimum":0,"maximum":255}))
       schema.should contain(%("limit":{"type":"integer","minimum":0,"maximum":255}))
       schema.should contain(%("archived":{"type":"boolean"}))
       schema.should contain(%("weight":{"type":["number","null"],"minimum":-9007199254740991,"maximum":9007199254740991}))
@@ -160,9 +213,22 @@ describe AssetPipeline::WebMCP::Tool do
       WebMCPStoryQuery.from_json(%({"storyId":1,"limit":0})).limit.should eq(0)
       WebMCPStoryQuery.from_json(%({"storyId":1,"limit":255})).limit.should eq(255)
       WebMCPStoryQuery.from_json(%({"storyId":1})).limit.should eq(1)
-      expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":-1})) }
-      expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":256})) }
-      expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json("{}") }
+      expect_raises(JSON::SerializableError, /Can't read UInt8.*\n  parsing WebMCPStoryQuery#limit/) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":-1})) }
+      expect_raises(JSON::SerializableError, /Can't read UInt8.*\n  parsing WebMCPStoryQuery#limit/) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":256})) }
+    end
+
+    it "accepts only byte-sized story IDs under the declared alias" do
+      WebMCPStoryQuery.from_json(%({"storyId":0})).story_id.should eq(0_u8)
+      WebMCPStoryQuery.from_json(%({"storyId":255})).story_id.should eq(255_u8)
+      expect_raises(JSON::SerializableError, /Can't read UInt8.*\n  parsing WebMCPStoryQuery#storyId/) do
+        WebMCPStoryQuery.from_json(%({"storyId":-1}))
+      end
+      expect_raises(JSON::SerializableError, /Can't read UInt8.*\n  parsing WebMCPStoryQuery#storyId/) do
+        WebMCPStoryQuery.from_json(%({"storyId":256}))
+      end
+      expect_raises(JSON::SerializableError, /\AMissing JSON attribute: storyId\n/) do
+        WebMCPStoryQuery.from_json("{}")
+      end
     end
 
     context "at the boundary of valid names and paths" do

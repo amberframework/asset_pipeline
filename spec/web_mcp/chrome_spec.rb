@@ -102,6 +102,7 @@ Dir.mktmpdir("webmcp") do |profile|
       browser.visit(url, navigator_only)
       browser.check(round_trip)
       puts "PASS exact validator, CSRF and HTTP errors, rejected fetch sensitivity"
+      puts "PASS authenticated HTTP 400 boundaries, missing CSRF header and valid retry"
       browser.check(<<~JS)
         const abort = new AbortController();
         abort.abort();
@@ -204,7 +205,7 @@ Dir.mktmpdir("webmcp") do |profile|
         Object.defineProperty(document, "modelContext", {value: {registerTool: null}});
       JS
       browser.check(requests + File.read(File.join(__dir__, "transport.js")))
-      puts "PASS Int/UInt 8, 16, 32, 64, 128, Float32/64, null, defaults, nested arrays and refusals"
+      puts "PASS Int/UInt 8, 16, 32, 64, 128, Float32/64, null, defaults, dense and sparse array boundaries"
     end
   ensure
     browser&.close
