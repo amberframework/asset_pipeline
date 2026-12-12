@@ -31,6 +31,13 @@ private def story_tool(tool_name = "stories.find", endpoint = "/stories", descri
   AssetPipeline::WebMCP::Tool.new(WebMCPStoryQuery, tool_name, description, endpoint)
 end
 
+# Reusing a type in a sibling field is independent of recursion.
+struct WebMCPFilterPair
+  include JSON::Serializable
+  getter first : WebMCPStoryFilter
+  getter second : WebMCPStoryFilter
+end
+
 # A recursive JSON object cannot be represented by a finite inline schema.
 class WebMCPNestedInput
   include JSON::Serializable
@@ -52,14 +59,25 @@ describe AssetPipeline::WebMCP::Schema do
 
     context "at the boundary of exact JavaScript integers" do
       it "limits wider IDs to the safe range" do
-        AssetPipeline::WebMCP::Schema.new(Int64).to_json.should contain(%("maximum":9007199254740991))
-        AssetPipeline::WebMCP::Schema.new(UInt64).to_json.should contain(%("minimum":0))
+        AssetPipeline::WebMCP::Schema.new(Int64).to_json.should eq(%({"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}))
+        AssetPipeline::WebMCP::Schema.new(UInt64).to_json.should eq(%({"type":"integer","minimum":0,"maximum":9007199254740991}))
       end
+
+      it "bounds both floating types before JavaScript can emit oversized integer tokens" do
+        expected = %({"type":"number","minimum":-9007199254740991,"maximum":9007199254740991})
+        AssetPipeline::WebMCP::Schema.new(Float32).to_json.should eq(expected)
+        AssetPipeline::WebMCP::Schema.new(Float64).to_json.should eq(expected)
+      end
+    end
+
+    it "allows the same nested type on separate branches" do
+      schema = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair).to_json
+      schema.scan(/"tags":/).size.should eq(2)
     end
 
     context "just past the boundary of finite schemas" do
       it "rejects an input that contains itself" do
-        expect_raises(ArgumentError, /Recursive/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
+        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
       end
     end
   end
@@ -77,13 +95,15 @@ describe AssetPipeline::WebMCP::Tool do
       schema.should contain(%("storyId":{"type":"integer","minimum":-2147483648,"maximum":2147483647}))
       schema.should contain(%("limit":{"type":"integer","minimum":0,"maximum":255}))
       schema.should contain(%("archived":{"type":"boolean"}))
-      schema.should contain(%("weight":{"type":["number","null"]}))
+      schema.should contain(%("weight":{"type":["number","null"],"minimum":-9007199254740991,"maximum":9007199254740991}))
       schema.should contain(%("filter":{"type":["object","null"]))
       schema.should contain(%("tags":{"type":"array","items":{"type":"string"}}))
       schema.should_not contain("secret")
       schema.should_not contain("response_only")
+      WebMCPStoryQuery.from_json(%({"storyId":1,"limit":0})).limit.should eq(0)
       WebMCPStoryQuery.from_json(%({"storyId":1,"limit":255})).limit.should eq(255)
       WebMCPStoryQuery.from_json(%({"storyId":1})).limit.should eq(1)
+      expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":-1})) }
       expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json(%({"storyId":1,"limit":256})) }
       expect_raises(JSON::ParseException) { WebMCPStoryQuery.from_json("{}") }
     end
@@ -99,20 +119,20 @@ describe AssetPipeline::WebMCP::Tool do
     context "just past the boundary of a valid declaration" do
       it "rejects missing and malformed names and missing descriptions" do
         ["", "x" * 129, "space here", "é", "end\n"].each do |invalid|
-          expect_raises(ArgumentError) { story_tool(invalid) }
+          expect_raises(ArgumentError, /\AInvalid WebMCP tool name or description\z/) { story_tool(invalid) }
         end
-        expect_raises(ArgumentError) { story_tool(description: "") }
+        expect_raises(ArgumentError, /\AInvalid WebMCP tool name or description\z/) { story_tool(description: "") }
       end
 
       it "refuses to let a tool override the HTTP method" do
-        expect_raises(ArgumentError, /Reserved/) do
+        expect_raises(ArgumentError, /\AReserved Amber request parameter: _method\z/) do
           AssetPipeline::WebMCP::Tool.new(WebMCPMethodOverride, "find", "Find", "/stories")
         end
       end
 
       it "rejects missing and nonlocal paths" do
         ["", "//other", "/\\other", "/\n/other", "https://other", "relative", "/stories#private"].each do |invalid|
-          expect_raises(ArgumentError) { story_tool(endpoint: invalid) }
+          expect_raises(ArgumentError, /\AWebMCP requires a root-relative endpoint\z/) { story_tool(endpoint: invalid) }
         end
       end
     end
@@ -138,7 +158,7 @@ describe AssetPipeline::FrontLoader do
     context "just past the boundary of unique page names" do
       it "rejects the first duplicate" do
         loader = AssetPipeline::FrontLoader.new
-        expect_raises(ArgumentError) { loader.render_web_mcp([story_tool, story_tool]) }
+        expect_raises(ArgumentError, /\ADuplicate WebMCP tool name\z/) { loader.render_web_mcp([story_tool, story_tool]) }
       end
     end
 

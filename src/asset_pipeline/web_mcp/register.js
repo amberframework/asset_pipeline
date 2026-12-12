@@ -9,7 +9,7 @@ function matches(value, schema) {
   }
   if (kind === "array") return Array.isArray(value) && value.every(item => matches(item, schema.items));
   if (kind === "integer") return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
-  if (kind === "number") return Number.isFinite(value);
+  if (kind === "number") return Number.isFinite(value) && value >= schema.minimum && value <= schema.maximum;
   return typeof value === kind;
 }
 
