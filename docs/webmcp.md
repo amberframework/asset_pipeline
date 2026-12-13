@@ -208,6 +208,9 @@ before they support the console discovery and execution methods above.
 From the repository root, run the library specs and the
 [Amber integration spec](../samples/webmcp/spec/story_controller_spec.cr).
 Its request stream raises on a second read after EOF.
+The compile-error examples run `crystal-alpha` by default. Set `CRYSTAL`
+to the compiler executable when running a compatibility check with another
+toolchain.
 
 ```sh
 shards-alpha install --frozen

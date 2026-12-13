@@ -2,7 +2,7 @@
 #
 # Each compile-error spec writes a Crystal source snippet to a uniquely
 # named tempfile under `<repo>/tmp/compile-check/`, then invokes
-# `crystal build --no-codegen <path>` as a subprocess and asserts against
+# `crystal-alpha build --no-codegen <path>` as a subprocess and asserts against
 # the combined stdout+stderr. Tempfiles live inside the repo so Crystal's
 # relative-require resolution (`require "../../../src/ui"`) works.
 #
@@ -32,8 +32,9 @@ module Phase04CompileCheck
     path = write_source(snippet)
     combined = IO::Memory.new
     begin
+      # The compatibility matrix passes CRYSTAL through make test-web.
       status = Process.run(
-        "crystal",
+        ENV.fetch("CRYSTAL", "crystal-alpha"),
         ["build", "--no-codegen"] + flags + [path],
         output: combined,
         error: combined,
