@@ -104,6 +104,7 @@ Dir.mktmpdir("webmcp") do |profile|
       browser.visit(url, navigator_only)
       browser.check(round_trip)
       puts "PASS exact validator, CSRF and HTTP errors, rejected fetch sensitivity"
+      puts "PASS native and navigator preview boundaries, explicit IDs, authorization and zero-fetch refusals"
       puts "PASS changing getter and custom serializer preserve the validated story"
       puts "PASS authenticated HTTP 400 boundaries, missing CSRF header and valid retry"
       browser.check(<<~JS)

@@ -12,10 +12,14 @@ window.fetch = async (url, options) => {
   return response;
 };
 
-async function refuses(input, status = 0, message = "Invalid WebMCP input") {
+function refuses(input, status = 0, message = "Invalid WebMCP input") {
+  return refusesCall(call, input, status, message);
+}
+
+async function refusesCall(invoke, input, status = 0, message = "Invalid WebMCP input") {
   const before = attempts.length;
   try {
-    await call(input);
+    await invoke(input);
   } catch (error) {
     if (attempts.length !== before + (status ? 1 : 0)) {
       throw Error("Unexpected fetch attempt count for " + JSON.stringify(input));

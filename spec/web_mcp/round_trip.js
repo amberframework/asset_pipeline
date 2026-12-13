@@ -18,8 +18,12 @@ if (attempts.length !== 1 || status !== 200 || url.href !== location.origin + "/
   throw Error("request left the session contract");
 }
 const previewSchema = typeof preview.inputSchema === "string" ? JSON.parse(preview.inputSchema) : preview.inputSchema;
-if (previewSchema.required.length || !previewSchema.properties.story_id) throw Error("wrong preview schema");
-const defaultResult = await (native ? context.executeTool(preview, {}) : preview.execute({})).catch(error => {
+const id = previewSchema.properties.story_id;
+if (previewSchema.required.length || id.type !== "integer" || id.minimum !== 0 || id.maximum !== 255) {
+  throw Error("wrong preview schema");
+}
+const callPreview = input => native ? context.executeTool(preview, input) : preview.execute(input);
+const defaultResult = await callPreview({}).catch(error => {
   const attempt = attempts.at(-1);
   throw Error(`Preview sent ${attempt.options.body}, HTTP ${attempt.status}: ${error.message}`);
 });
@@ -28,6 +32,27 @@ const request = attempts.at(-1);
 if (attempts.length !== 2 || request.status !== 200 || request.url.href !== location.origin + "/stories/preview" ||
     request.options.body !== "{ }" || decoded.story_id !== 255 || decoded.title !== "Review chapter one") {
   throw Error("Default story did not round-trip through Amber");
+}
+// A default applies only to omission. Exercise the registered callback
+// before sending invalid requests directly to the same Amber action.
+for (const story_id of [-1, 256, null, "255", 1.5]) {
+  await refusesCall(callPreview, {story_id});
+}
+await refusesCall(callPreview, {extra: true});
+for (const story_id of [0, 254]) {
+  await refusesCall(callPreview, {story_id}, 403);
+  const denied = attempts.at(-1);
+  if (denied.url.href !== request.url.href || denied.options.body !== JSON.stringify({story_id})) {
+    throw Error("Wrong preview ID sent for authorization");
+  }
+}
+const beforePreview = attempts.length;
+const explicit = await callPreview({story_id: 255});
+const selected = typeof explicit === "string" ? JSON.parse(explicit) : explicit;
+const sent = attempts.at(-1);
+if (attempts.length !== beforePreview + 1 || sent.status !== 200 || sent.url.href !== request.url.href ||
+    sent.options.body !== '{"story_id":255}' || selected.story_id !== 255 || selected.title !== "Review chapter one") {
+  throw Error("Explicit preview ID did not round-trip");
 }
 const absent = await send(request.url, {...request.options, body: null});
 if (absent.status !== 400) throw Error("Missing preview body must fail");

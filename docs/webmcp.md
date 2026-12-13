@@ -19,10 +19,12 @@ crystal-alpha run -Dwithout_mt server.cr
 Open the printed loopback URL. The sample represents one fictional editor
 with access to story 255. The button works in an ordinary browser. In a
 secure context with the [December 10, 2026 WebMCP draft API](https://webmachinelearning.github.io/webmcp/#modelcontext),
-try the following in the page console.
+try the following in the page console. Discovery and execution require
+`getTools` and `executeTool` on the context that received the registration.
 
 ```js
-const context = document.modelContext ?? navigator.modelContext;
+const context = typeof document.modelContext?.registerTool === "function"
+  ? document.modelContext : navigator.modelContext;
 const tools = await context.getTools();
 const lookup = tools.find(tool => tool.name === "stories.find");
 await context.executeTool(lookup, {story_id: 255});
