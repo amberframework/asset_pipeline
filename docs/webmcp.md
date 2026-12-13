@@ -92,27 +92,58 @@ The generated `inputSchema` for this lookup is
 }
 ```
 
-The generator reads Crystal's typed instance variables. It handles strings,
-booleans, integers, floats, arrays and nested serializable objects.
-It honors `JSON::Field` keys, `ignore` and `ignore_deserialize`. Fields with
-defaults can be omitted. Nilable fields can also be null. The tool rejects
-undeclared keys and reserves `_method` and `_csrf`. At the root, `_json`
-is also reserved because Amber uses it to cache the request body. This
-applies to field names and `JSON::Field` aliases. A nested `_json` is allowed.
+The tool input must be a concrete class or struct that includes
+`JSON::Serializable`. The compiler reports `Unsupported WebMCP tool input`
+with the root type otherwise. These are the supported field types.
+
+| Crystal field | Generated JSON Schema |
+| --- | --- |
+| `String`, `Bool` | `string`, `boolean` |
+| `Int8`, `Int16`, `Int32`, `Int64`, `Int128` and their unsigned counterparts | `integer` with the narrower of the type and JavaScript bounds |
+| `Float32`, `Float64` | `number` within the JavaScript bounds below |
+| `Array(T)` | `array` with the schema for T in `items` |
+| `Hash(String, T)` | `object` with the schema for T in `additionalProperties` |
+| Enum | `string` with canonical underscored member names in `enum` |
+| Flags enum | `array` whose items are individual enum names. Use `[]` for no flags. |
+| Concrete serializable class or struct | `object` with `properties`, `required` and `additionalProperties: false` |
+| Tagged object union | `object` with one complete schema per alternative in `oneOf` |
+| Any supported T combined with Nil | Adds `null` to the type array and to the enum or alternatives when applicable |
+
+The generator honors `JSON::Field` keys, `ignore` and `ignore_deserialize`.
+Fields with defaults can be omitted. Nilable fields can also be null.
+Fixed objects reject undeclared keys and reserve `_method` and `_csrf`.
+At the root, `_json` is also reserved because Amber uses it to cache the
+request body. This applies to field names and aliases. A nested `_json`
+is allowed. Duplicate or reserved keys raise `ArgumentError` at declaration.
+
+For a union such as `Draft | Post`, give each object a required JSON field
+called `kind` with its own single-member enum. For example, use a `DraftTag`
+enum containing only `Draft` and a `PostTag` enum containing only `Post`.
+The browser checks `"kind":"draft"` or `"kind":"post"` before sending the
+matching fields. Crystal's enum reader enforces the same distinction.
+Tags must remain distinct when case and underscores are ignored.
+A defaulted, nullable or missing tag cannot identify a branch.
+
+Other field types fail compilation with `Unsupported WebMCP field type`
+and the offending type. These include abstract discriminator bases, modules,
+untagged unions, non-string map keys, standalone Nil and `JSON::Any`.
+Converters and rooted fields produce `WebMCP requires a plain JSON field`
+with the type and field name.
 
 When inspecting a generated schema in Crystal, read `collection_of_properties`.
 The JSON Schema key remains `properties`. Leave `collection_of_parent_types`
 empty for a root schema. During nested traversal the constructor temporarily
 adds each active type and restores the supplied set even when a field fails.
 
-Rendering allows **99 nested JSON objects and arrays** in the complete
+The compiler counts **99 nested JSON containers** in the complete
 declaration. The tools array and its tool object use two levels. Each
 object schema and its `properties` object use two more along a field path.
-A string schema uses one. A chain of 48 object schemas ending in a string
-therefore reaches level 99. Adding an array schema to that path reaches
-level 100 and raises `JSON::Error` with `Nesting of 100 is too deep`.
-This limit applies to the generated declaration, including any nested
-`type` or `required` arrays, independently of the request body limit.
+An array or map adds one before its child schema. A union adds two before
+each alternative. Terminal arrays such as `enum`, `required` and a nullable
+`type` count too. A chain of 48 objects ending in a string reaches 99.
+Adding an array or making that string nullable reaches 100. That and
+recursive inputs fail compilation with `WebMCP schema exceeds 99 JSON levels`.
+Rendering retains the same limit independently of the request body limit.
 
 The browser checks that required fields are enumerable own properties and
 arrays have an entry at every index. The callback copies validated values
@@ -126,12 +157,6 @@ Use a string for larger IDs. The tool also accepts finite `Float32` and
 including fractions. JavaScript can serialize a number such as `1e20` as an
 integer token that Crystal reads through `Int64`. The shared bounds prevent
 that overflow before the POST. Normal floating-point rounding still applies.
-
-Use one concrete type per field, optionally combined with Nil. A nullable
-object retains its declared fields. Two distinct object types in one union
-fail at compile time even when both include `JSON::Serializable`.
-Use plain fields for custom converters and rooted fields. Recursive models
-are unsupported.
 
 ## Read the POST behind Amber V2 CSRF
 

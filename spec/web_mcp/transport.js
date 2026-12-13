@@ -102,4 +102,30 @@ if (reads !== 1 || nested.filter.tags.join() !== "first,second" ||
     !attempts.at(-1).options.body.includes('"tags":["first","second"]')) {
   throw Error("Callback did not preserve the validated nested array");
 }
+// The tag selects the same branch in the browser and Crystal's JSON decoder.
+for (const entry of [null, {kind: "draft", text: ""}, {kind: "post", visible: false}]) {
+  const decoded = await roundTrip({...valid, entry});
+  if (JSON.stringify(decoded.entry ?? null) !== JSON.stringify(entry)) throw Error("Wrong entry");
+}
+for (const entry of [{}, {text: ""}, {kind: "draft"}, {kind: "post"}, {kind: null, text: ""},
+    {kind: "other", visible: true}, {kind: "draft", visible: true}, {kind: "post", text: ""},
+    {kind: "draft", text: "", visible: true}, Object.create({kind: "draft"})]) {
+  await refuses({...valid, entry});
+}
+let tagReads = 0;
+const entry = {get kind() { return ++tagReads === 1 ? "post" : "draft"; }, visible: true};
+if ((await call({...valid, entry})).entry.kind !== "post" || tagReads !== 1) {
+  throw Error("The discriminator was read twice");
+}
+for (const stages of [{}, {"": "first_draft"}, {["__proto__"]: "published", kind: null}]) {
+  const decoded = await roundTrip({...valid, stages});
+  if (JSON.stringify(decoded.stages) !== JSON.stringify(stages)) throw Error("Wrong stages");
+}
+for (const stages of [[], 1, {"\uD800": "published"}, {x: 0}, {x: "Published"},
+    {x: "first_draft", y: "missing"}, {x: undefined}]) await refuses({...valid, stages});
+for (const access of [[], ["read"], ["read", "write"]]) {
+  const decoded = await roundTrip({...valid, access});
+  if (JSON.stringify(decoded.access) !== JSON.stringify(access)) throw Error("Wrong access");
+}
+for (const access of ["read", ["read", "missing"], ["all"], [null]]) await refuses({...valid, access});
 return true;

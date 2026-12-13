@@ -9,13 +9,25 @@ function snapshot(value, schema) {
   if (value === null) return Array.isArray(schema.type) ? null : invalidInput();
   if (kind === "object") {
     if (typeof value !== "object" || Array.isArray(value)) invalidInput();
-    const copy = Object.create(null);
-    for (const key of Object.keys(value)) {
-      if (!Object.hasOwn(schema.properties, key) ||
-          !Object.prototype.propertyIsEnumerable.call(value, key)) invalidInput();
-      copy[key] = snapshot(value[key], schema.properties[key]);
+    const keys = Object.keys(value);
+    let tag;
+    if (schema.oneOf) {
+      if (!keys.includes("kind")) invalidInput();
+      // Keep the exact value used to select the branch, even for a getter.
+      tag = value.kind;
+      schema = schema.oneOf.find(branch => branch.properties?.kind.enum.includes(tag));
+      if (!schema) invalidInput();
     }
-    if (!schema.required.every(key => Object.hasOwn(copy, key))) invalidInput();
+    const copy = Object.create(null);
+    for (const key of keys) {
+      if (!key.isWellFormed() ||
+          !Object.prototype.propertyIsEnumerable.call(value, key)) invalidInput();
+      const field = schema.properties && Object.hasOwn(schema.properties, key)
+        ? schema.properties[key] : schema.additionalProperties;
+      if (!field) invalidInput();
+      copy[key] = snapshot(key === "kind" && tag !== undefined ? tag : value[key], field);
+    }
+    if (schema.required && !schema.required.every(key => Object.hasOwn(copy, key))) invalidInput();
     return copy;
   }
   if (kind === "array") {
@@ -34,6 +46,7 @@ function snapshot(value, schema) {
         (kind === "integer" && !Number.isSafeInteger(value))) invalidInput();
     return value;
   }
+  if (schema.enum && !schema.enum.includes(value)) invalidInput();
   // JSON.stringify escapes lone surrogates, which Crystal's JSON reader rejects.
   if (typeof value !== kind || (kind === "string" && !value.isWellFormed())) invalidInput();
   return value;

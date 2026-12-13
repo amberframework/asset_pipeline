@@ -38,12 +38,6 @@ struct WebMCPFilterPair
   getter second : WebMCPStoryFilter
 end
 
-# A recursive JSON object cannot be represented by a finite inline schema.
-class WebMCPNestedInput
-  include JSON::Serializable
-  getter child : WebMCPNestedInput?
-end
-
 # A payload must not choose the route's HTTP method.
 struct WebMCPMethodOverride
   include JSON::Serializable
@@ -87,24 +81,146 @@ struct WebMCPNestedOverride
   getter filter : WebMCPCsrfOverride
 end
 
+abstract class WebMCPShape
+  include JSON::Serializable
+  use_json_discriminator "type", {point: WebMCPPoint}
+  getter type : String
+end
+
+class WebMCPPoint < WebMCPShape
+  @[JSON::Field(key: "x")]
+  getter horizontal_position : UInt8
+end
+
+enum WebMCPStage
+  FirstDraft
+  Published
+end
+
+@[Flags]
+enum WebMCPAccess
+  Read
+  Write
+end
+
+enum WebMCPDraftTag
+  Draft
+end
+
+enum WebMCPPostTag
+  Post
+end
+
+struct WebMCPDraft
+  include JSON::Serializable
+  getter kind : WebMCPDraftTag
+  getter text : String
+end
+
+struct WebMCPPost
+  include JSON::Serializable
+  @[JSON::Field(key: "kind")]
+  getter post_kind : WebMCPPostTag
+  getter? visible : Bool
+end
+
+alias WebMCPEntry = WebMCPDraft | WebMCPPost
+
 describe AssetPipeline::WebMCP::Schema do
   describe ".new" do
     it "maps a primitive array to its element schema" do
       AssetPipeline::WebMCP::Schema.new(Array(String)).to_json.should eq(%({"type":"array","items":{"type":"string"}}))
     end
 
-    context "at the boundary of exact JavaScript integers" do
-      it "limits wider IDs to the safe range" do
+    context "with a supported field type" do
+      it "generates the String schema" do
+        AssetPipeline::WebMCP::Schema.new(String).to_json.should eq(%({"type":"string"}))
+      end
+
+      it "generates the Bool schema" do
+        AssetPipeline::WebMCP::Schema.new(Bool).to_json.should eq(%({"type":"boolean"}))
+      end
+
+      it "generates the Int8 schema" do
+        AssetPipeline::WebMCP::Schema.new(Int8).to_json.should eq(%({"type":"integer","minimum":-128,"maximum":127}))
+      end
+
+      it "generates the UInt8 schema" do
+        AssetPipeline::WebMCP::Schema.new(UInt8).to_json.should eq(%({"type":"integer","minimum":0,"maximum":255}))
+      end
+
+      it "generates the Int16 schema" do
+        AssetPipeline::WebMCP::Schema.new(Int16).to_json.should eq(%({"type":"integer","minimum":-32768,"maximum":32767}))
+      end
+
+      it "generates the UInt16 schema" do
+        AssetPipeline::WebMCP::Schema.new(UInt16).to_json.should eq(%({"type":"integer","minimum":0,"maximum":65535}))
+      end
+
+      it "generates the Int32 schema" do
+        AssetPipeline::WebMCP::Schema.new(Int32).to_json.should eq(%({"type":"integer","minimum":-2147483648,"maximum":2147483647}))
+      end
+
+      it "generates the UInt32 schema" do
+        AssetPipeline::WebMCP::Schema.new(UInt32).to_json.should eq(%({"type":"integer","minimum":0,"maximum":4294967295}))
+      end
+
+      it "generates the Int64 schema" do
         AssetPipeline::WebMCP::Schema.new(Int64).to_json.should eq(%({"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}))
+      end
+
+      it "generates the UInt64 schema" do
         AssetPipeline::WebMCP::Schema.new(UInt64).to_json.should eq(%({"type":"integer","minimum":0,"maximum":9007199254740991}))
+      end
+
+      it "generates the Int128 schema" do
         AssetPipeline::WebMCP::Schema.new(Int128).to_json.should eq(%({"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}))
+      end
+
+      it "generates the UInt128 schema" do
         AssetPipeline::WebMCP::Schema.new(UInt128).to_json.should eq(%({"type":"integer","minimum":0,"maximum":9007199254740991}))
       end
 
-      it "bounds both floating types before JavaScript can emit oversized integer tokens" do
-        expected = %({"type":"number","minimum":-9007199254740991,"maximum":9007199254740991})
-        AssetPipeline::WebMCP::Schema.new(Float32).to_json.should eq(expected)
-        AssetPipeline::WebMCP::Schema.new(Float64).to_json.should eq(expected)
+      it "generates the Float32 schema" do
+        AssetPipeline::WebMCP::Schema.new(Float32).to_json.should eq(%({"type":"number","minimum":-9007199254740991,"maximum":9007199254740991}))
+      end
+
+      it "generates the Float64 schema" do
+        AssetPipeline::WebMCP::Schema.new(Float64).to_json.should eq(%({"type":"number","minimum":-9007199254740991,"maximum":9007199254740991}))
+      end
+
+      it "preserves inherited and own fields on a concrete class" do
+        schema = AssetPipeline::WebMCP::Schema.new(WebMCPPoint)
+        schema.to_json.should eq(%({"type":"object","properties":{"type":{"type":"string"},"x":{"type":"integer","minimum":0,"maximum":255}},"required":["type","x"],"additionalProperties":false}))
+      end
+
+      it "describes the complete struct and its array alias" do
+        schema = AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter)
+        schema.to_json.should eq(%({"type":"object","properties":{"tags":{"type":"array","items":{"type":"string"}}},"required":["tags"],"additionalProperties":false}))
+      end
+
+      it "keeps nullable elements in a string-keyed map" do
+        schema = AssetPipeline::WebMCP::Schema.new(Hash(String, Bool?))
+        schema.to_json.should eq(%({"type":"object","additionalProperties":{"type":["boolean","null"]}}))
+      end
+
+      it "uses the wire names for an enum" do
+        AssetPipeline::WebMCP::Schema.new(WebMCPStage).to_json.should eq(%({"type":"string","enum":["first_draft","published"]}))
+      end
+
+      it "allows null in both constraints of a nullable enum" do
+        AssetPipeline::WebMCP::Schema.new(WebMCPStage?).to_json.should eq(%({"type":["string","null"],"enum":["first_draft","published",null]}))
+      end
+
+      it "lists the individual members of a flags enum" do
+        AssetPipeline::WebMCP::Schema.new(WebMCPAccess).to_json.should eq(%({"type":"array","items":{"type":"string","enum":["read","write"]}}))
+      end
+
+      it "preserves both distinct discriminator schemas and adds null only when requested" do
+        draft = %({"type":"object","properties":{"kind":{"type":"string","enum":["draft"]},"text":{"type":"string"}},"required":["kind","text"],"additionalProperties":false})
+        post = %({"type":"object","properties":{"kind":{"type":"string","enum":["post"]},"visible":{"type":"boolean"}},"required":["kind","visible"],"additionalProperties":false})
+        AssetPipeline::WebMCP::Schema.new(WebMCPEntry).to_json.should eq(%({"type":"object","oneOf":[#{draft},#{post}]}))
+        AssetPipeline::WebMCP::Schema.new(WebMCPEntry?).to_json.should eq(%({"type":["object","null"],"oneOf":[#{draft},#{post},{"type":"null"}]}))
       end
     end
 
@@ -114,14 +230,9 @@ describe AssetPipeline::WebMCP::Schema do
     end
 
     context "with a caller-owned ancestor set" do
-      it "detects the active parent at its child and releases it on return" do
+      it "restores a caller-owned set after visiting an array field" do
         collection_of_parent_types = Set{"Other"}
         original = collection_of_parent_types.dup
-        collection_of_parent_types.includes?("WebMCPNestedInput").should be_false
-        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) do
-          AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput, collection_of_parent_types)
-        end
-        collection_of_parent_types.should eq(original)
         schema = AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, collection_of_parent_types: collection_of_parent_types)
         collection_of_properties = schema.collection_of_properties
         raise "Missing filter properties" unless collection_of_properties
@@ -171,6 +282,62 @@ describe AssetPipeline::WebMCP::Schema do
       end
     end
 
+    context "with an unsupported input type" do
+      {
+        "JSON::Any"           => "JSON::Any",
+        "Nil"                 => "Nil",
+        "Char"                => "Char",
+        "Symbol"              => "Symbol",
+        "Int"                 => "Int",
+        "Number"              => "Number",
+        "Time"                => "Time",
+        "Hash(Int32, String)" => "Hash(Int32, String)",
+        "Set(String)"         => "Set(String)",
+        "Array(JSON::Any)"    => "JSON::Any",
+        "Hash(String, Time)"  => "Time",
+      }.each do |type, rejected|
+        it "refuses #{type} at compile time" do
+          status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+            require "../../src/asset_pipeline/web_mcp/schema"
+            AssetPipeline::WebMCP::Schema.new(#{type})
+            CR
+          status.success?.should be_false
+          output.should contain("Unsupported WebMCP field type #{rejected}")
+        end
+      end
+
+      ["Shape", "Envelope(Shape)", "Envelope(Shape?)", "ShapeModule", "Plain", "Any"].each do |type|
+        it "refuses #{type} before reflecting fields" do
+          status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+            require "../../src/asset_pipeline/web_mcp/schema"
+            abstract class Shape
+              include JSON::Serializable
+              use_json_discriminator "type", {point: Point}
+              getter type : String
+            end
+            class Point < Shape
+              @[JSON::Field(key: "x")]
+              getter horizontal_position : UInt8
+            end
+            module ShapeModule
+              include JSON::Serializable
+            end
+            class Plain
+            end
+            alias Any = JSON::Any
+            struct Envelope(T)
+              include JSON::Serializable
+              getter shape : T
+            end
+            AssetPipeline::WebMCP::Schema.new(#{type})
+            CR
+          status.success?.should be_false
+          rejected = type == "Any" ? "JSON::Any" : type.starts_with?("Envelope") ? "Shape" : type
+          output.should contain("Unsupported WebMCP field type #{rejected}")
+        end
+      end
+    end
+
     context "just past the boundary of finite schemas" do
       it "requires a concrete floating-point type" do
         status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
@@ -206,8 +373,17 @@ describe AssetPipeline::WebMCP::Schema do
         output.should contain("Unsupported WebMCP field type (Bool | String)")
       end
 
-      it "rejects an input that contains itself" do
-        expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) { AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput) }
+      it "rejects an input that contains itself at compile time" do
+        status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+          require "../../src/asset_pipeline/web_mcp/schema"
+          class WebMCPNestedInput
+            include JSON::Serializable
+            getter child : WebMCPNestedInput?
+          end
+          AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput)
+          CR
+        status.success?.should be_false
+        output.should contain("WebMCP schema exceeds 99 JSON levels")
       end
     end
 
@@ -230,7 +406,52 @@ describe AssetPipeline::WebMCP::Schema do
       end
     end
 
-    context "just past the boundary of one concrete object type" do
+    context "with a discriminator that cannot select exactly one object" do
+      {
+        "missing"   => "getter other : SecondTag",
+        "optional"  => "getter kind : SecondTag?",
+        "defaulted" => "getter kind : SecondTag = SecondTag::Post",
+        "ignored"   => "@[JSON::Field(ignore: true)]\n  getter kind : SecondTag",
+        "string"    => "getter kind : String",
+        "ambiguous" => "getter kind : EquivalentTag",
+        "multi-tag" => "getter kind : MultipleTags",
+        "flags"     => "getter kind : FlagTag",
+      }.each do |reason, declaration|
+        it "rejects a #{reason} discriminator" do
+          status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+            require "../../src/asset_pipeline/web_mcp/schema"
+            enum FirstTag
+              FirstDraft
+            end
+            enum SecondTag
+              Post
+            end
+            enum EquivalentTag
+              FIRST_DRAFT
+            end
+            enum MultipleTags
+              Post
+              Other
+            end
+            @[Flags]
+            enum FlagTag
+              Post
+            end
+            struct Draft
+              include JSON::Serializable
+              getter kind : FirstTag
+            end
+            struct Post
+              include JSON::Serializable
+              #{declaration}
+            end
+            AssetPipeline::WebMCP::Schema.new(Draft | Post)
+            CR
+          status.success?.should be_false
+          output.should contain("Unsupported WebMCP field type (Draft | Post)")
+        end
+      end
+
       it "rejects two serializable alternatives even when the field also permits nil" do
         ["DraftQuery | PublishedQuery", "DraftQuery | PublishedQuery | Nil"].each do |alternatives|
           status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
@@ -292,6 +513,37 @@ describe AssetPipeline::WebMCP::Tool do
       end
       expect_raises(JSON::SerializableError, /\AMissing JSON attribute: storyId\n/) do
         WebMCPStoryQuery.from_json("{}")
+      end
+    end
+
+    ["String", "Root", "RootModule", "Left | Right", "Left | Other"].each do |type|
+      it "rejects #{type} as a tool root" do
+        status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+          require "../../src/asset_pipeline/web_mcp/tool"
+          abstract class Root
+            include JSON::Serializable
+            use_json_discriminator "type", {left: Left, right: Right}
+            getter type : String
+          end
+          class Left < Root
+            getter left_id : UInt8
+          end
+          class Right < Root
+            getter right_id : UInt8
+          end
+          struct Other
+            include JSON::Serializable
+            getter other_id : UInt8
+          end
+          module RootModule
+            include JSON::Serializable
+          end
+          AssetPipeline::WebMCP::Tool.new(#{type}, "find", "Find", "/stories")
+          CR
+        status.success?.should be_false
+        # Crystal collapses sibling classes to the common discriminator base.
+        rejected = {"Left | Right" => "Root", "Left | Other" => "(Left | Other)"}.fetch(type, type)
+        output.should contain("Unsupported WebMCP tool input #{rejected}")
       end
     end
 
@@ -412,10 +664,28 @@ describe AssetPipeline::FrontLoader do
     end
 
     context "just past the boundary of declaration nesting" do
-      it "rejects the extra array schema at JSON level 100" do
-        tool = AssetPipeline::WebMCP::Tool.new(WebMCPEnvelope(Array(WebMCPDepth47)), "deep", "Read nested input", "/deep")
-        expect_raises(JSON::Error, /\ANesting of 100 is too deep\z/) do
-          AssetPipeline::FrontLoader.new.render_web_mcp([tool])
+      ["Array(String)", "String?", "Stage", "Hash(String, String)", "EmptyInput"].each do |leaf|
+        it "rejects #{leaf} reaching level 100 at compile time" do
+          status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+            require "../../src/asset_pipeline/web_mcp/tool"
+            struct EmptyInput
+              include JSON::Serializable
+            end
+            enum Stage
+              Open
+            end
+            struct Envelope(T)
+              include JSON::Serializable
+              getter child : T
+            end
+            alias Depth0 = #{leaf}
+            {% for level in 1..48 %}
+              alias Depth{{level}} = Envelope(Depth{{level - 1}})
+            {% end %}
+            AssetPipeline::WebMCP::Tool.new(Depth48, "deep", "Read nested input", "/deep")
+            CR
+          status.success?.should be_false
+          output.should contain("WebMCP schema exceeds 99 JSON levels")
         end
       end
     end

@@ -9,6 +9,37 @@ struct TransportFilter
   getter list_of_tags : Array(String)
 end
 
+enum TransportStage
+  FirstDraft
+  Published
+end
+
+@[Flags]
+enum TransportAccess
+  Read
+  Write
+end
+
+enum TransportDraftTag
+  Draft
+end
+
+enum TransportPostTag
+  Post
+end
+
+struct TransportDraft
+  include JSON::Serializable
+  getter kind : TransportDraftTag
+  getter text : String
+end
+
+struct TransportPost
+  include JSON::Serializable
+  getter kind : TransportPostTag
+  getter? visible : Bool
+end
+
 struct TransportInput
   include JSON::Serializable
   include JSON::Serializable::Strict
@@ -26,6 +57,10 @@ struct TransportInput
   getter single : Float32
   getter double : Float64
   getter filter : TransportFilter?
+  @[JSON::Field(key: "stages")]
+  getter collection_of_stages : Hash(String, TransportStage?)?
+  getter access : TransportAccess?
+  getter entry : (TransportDraft | TransportPost)?
   getter weight : Float64?
   getter? archived : Bool = false
 end
