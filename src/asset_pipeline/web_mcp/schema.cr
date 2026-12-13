@@ -41,7 +41,11 @@ module AssetPipeline::WebMCP
       kind : String
       {% begin %}
         {% base = T.nilable? && T.union_types.size == 2 ? T.union_types.reject { |member| member == Nil }.first : T %}
-        {% if base == String %}
+        # A union of serializable objects satisfies the same subtype check
+        # as each member, but its instance variable list can be empty.
+        {% if base.union? %}
+          {% raise "Unsupported WebMCP field type #{T}" %}
+        {% elsif base == String %}
           kind = "string"
         {% elsif base == Bool %}
           kind = "boolean"

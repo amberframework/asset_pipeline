@@ -222,6 +222,38 @@ describe AssetPipeline::WebMCP::Schema do
       AssetPipeline::WebMCP::Schema.new(Int128).minimum.class.should eq(Int64)
       AssetPipeline::WebMCP::Schema.new(String).maximum.should be_nil
     end
+
+    context "at the boundary of one concrete object type" do
+      it "keeps the required fields of a nullable object" do
+        schema = AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter?).to_json
+        schema.should eq(%({"type":["object","null"],"properties":{"tags":{"type":"array","items":{"type":"string"}}},"required":["tags"],"additionalProperties":false}))
+      end
+    end
+
+    context "just past the boundary of one concrete object type" do
+      it "rejects two serializable alternatives even when the field also permits nil" do
+        ["DraftQuery | PublishedQuery", "DraftQuery | PublishedQuery | Nil"].each do |alternatives|
+          status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
+            require "../../src/asset_pipeline/web_mcp/schema"
+            struct DraftQuery
+              include JSON::Serializable
+              getter draft_id : UInt8
+            end
+            struct PublishedQuery
+              include JSON::Serializable
+              getter publication_id : UInt8
+            end
+            struct StoryRequest
+              include JSON::Serializable
+              getter query : #{alternatives}
+            end
+            AssetPipeline::WebMCP::Schema.new(StoryRequest)
+            CR
+          status.success?.should be_false
+          output.should contain("Unsupported WebMCP field type (#{alternatives})")
+        end
+      end
+    end
   end
 end
 

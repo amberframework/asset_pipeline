@@ -127,9 +127,11 @@ including fractions. JavaScript can serialize a number such as `1e20` as an
 integer token that Crystal reads through `Int64`. The shared bounds prevent
 that overflow before the POST. Normal floating-point rounding still applies.
 
-Use plain input fields for custom
-converters, rooted fields, recursive models and multi-type unions. These
-layouts are unsupported.
+Use one concrete type per field, optionally combined with Nil. A nullable
+object retains its declared fields. Two distinct object types in one union
+fail at compile time even when both include `JSON::Serializable`.
+Use plain fields for custom converters and rooted fields. Recursive models
+are unsupported.
 
 ## Read the POST behind Amber V2 CSRF
 
