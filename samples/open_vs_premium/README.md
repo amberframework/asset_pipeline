@@ -8,13 +8,13 @@ Use the Apple Swift toolchain with the macOS SDK (tested with Swift 6.3.3). The 
 
 ```sh
 make build       # ad hoc signed ../../build/trail-pack/TrailPack.app
-make spec        # checklist, launch arguments and offscreen review screen tests
+make spec        # checklist, launch arguments and offscreen button and layout tests
 make capture     # run that binary offscreen, write six PNGs to ../../build/trail-pack/screens
 make ios-check   # arm64 iOS 17 simulator SDK type-check
 sh Tests/SigningRetry.sh  # fail signing and verification separately, then retry each build
 ```
 
-For an interactive session, use `make run`. The view spec measures the artwork and review tools at 699, 700 and 701 points, then triggers the SwiftUI **Restart demo** button at each width. The spec and capture use ordered-out AppKit windows. Capture exercises the one off switch via `NSSwitch.performClick`, checks that the pack is complete, then drives review and edit through the model. Inactive-window controls may appear gray. The compact capture is a resized Mac window. The iOS check requires an installed simulator SDK and verifies source compatibility only.
+For an interactive session, use `make run`. The view spec checks **Review trip** at three and four items, triggers it and **Edit list** through SwiftUI, then confirms removing Water disables review again. It measures the artwork and review tools at 699, 700 and 701 points, then triggers the SwiftUI **Restart demo** button at each width. The spec and capture use ordered-out AppKit windows. Capture exercises the one off switch via `NSSwitch.performClick`, checks that the pack is complete, then drives review and edit through the model. Inactive-window controls may appear gray. The compact capture is a resized Mac window. The iOS check requires an installed simulator SDK and verifies source compatibility only.
 
 ## How the two builds share code
 

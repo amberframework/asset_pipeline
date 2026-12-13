@@ -2,12 +2,28 @@ import SwiftUI
 
 /// Both editions render the same checklist. Presentation receives a read-only snapshot.
 protocol TrailPresentation {
+    #if os(macOS)
+    associatedtype PrimaryStyle: ViewModifier
+    func primaryStyle(for title: String) -> PrimaryStyle
+    #endif
     associatedtype Artwork: View
     associatedtype ReviewTools: View
     var edition: String { get }
     @ViewBuilder func artwork(for pack: Pack) -> Artwork
     @ViewBuilder func reviewTools(for pack: Pack) -> ReviewTools
 }
+
+#if os(macOS)
+struct TrailPrimaryStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content.buttonStyle(APSKBrandProminentButtonStyle(tint: AssetPipelineTokens.Color.success))
+    }
+}
+
+extension TrailPresentation {
+    func primaryStyle(for title: String) -> TrailPrimaryStyle { TrailPrimaryStyle() }
+}
+#endif
 
 struct OpenTrail: TrailPresentation {
     let edition = "Open source"
@@ -126,7 +142,7 @@ struct TrailView<Presentation: TrailPresentation>: View {
             Text(title).frame(maxWidth: .infinity)
         }
         #if os(macOS)
-        .buttonStyle(APSKBrandProminentButtonStyle(tint: Palette.success))
+        .modifier(presentation.primaryStyle(for: title))
         .keyboardShortcut(.defaultAction)
         #else
         .buttonStyle(.borderedProminent).tint(Palette.success).controlSize(.large)

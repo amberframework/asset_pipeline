@@ -1,6 +1,43 @@
 import AppKit
 import SwiftUI
 
+// Keep the actual button and prominent styling. Record its SwiftUI action and
+// enabled state on appearance and on each change to the disabled modifier.
+private struct PrimaryProbe: ViewModifier {
+    let style: RecordingStyle
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(style)
+    }
+}
+
+private struct RecordingStyle: PrimitiveButtonStyle {
+    let title: String
+    let trip: TestTrip
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .modifier(TrailPrimaryStyle())
+            .onChange(of: enabled, initial: true) {
+                trip.buttons.append((title, enabled, configuration))
+            }
+    }
+}
+
+@Observable
+private final class TestTrip: TrailPresentation {
+    var pack = Pack()
+    @ObservationIgnored var buttons: [(String, Bool, PrimitiveButtonStyleConfiguration)] = []
+    let edition = OpenTrail().edition
+
+    func artwork(for pack: Pack) -> some View { OpenTrail().artwork(for: pack) }
+    func reviewTools(for pack: Pack) -> some View { EmptyView() }
+    func primaryStyle(for title: String) -> PrimaryProbe {
+        PrimaryProbe(style: RecordingStyle(title: title, trip: self))
+    }
+}
+
 // Measure the rendered panels in one coordinate space, independent of the breakpoint.
 private final class ReviewProbe: TrailPresentation {
     let edition = OpenTrail().edition
@@ -41,6 +78,41 @@ private enum TrailViewSpec {
         checkReview(in: window, width: 699, expected: .vertical)
         checkReview(in: window, width: 700, expected: .horizontal)
         checkReview(in: window, width: 701, expected: .horizontal)
+        checkPrimaryButtons(in: window)
+    }
+
+    private static func checkPrimaryButtons(in window: NSWindow) {
+        @Bindable var trip = TestTrip()
+        let view = NSHostingView(rootView: TrailView(pack: $trip.pack, presentation: trip))
+        window.contentView = view
+
+        // Consume each registration once. A missing control or a stale enabled
+        // state must fail even when the previous screen had the same button.
+        func button(_ title: String, enabled: Bool) -> PrimitiveButtonStyleConfiguration {
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+            precondition(!window.isVisible)
+            precondition(trip.buttons.count == 1,
+                         "Expected exactly one \(title) button update at \(trip.pack.packed.count) items")
+            let (label, available, action) = trip.buttons.removeFirst()
+            precondition(label == title && available == enabled,
+                         "Expected \(title) enabled=\(enabled) at \(trip.pack.packed.count) items, got \(label) enabled=\(available)")
+            return action
+        }
+
+        precondition(trip.pack == Pack())
+        _ = button("Review trip", enabled: false)
+        trip.pack.set(.water, packed: true)
+        precondition(trip.pack.complete && !trip.pack.reviewing)
+        button("Review trip", enabled: true).trigger()
+        precondition(trip.pack.complete && trip.pack.reviewing, "Review trip failed to open review")
+        button("Edit list", enabled: true).trigger()
+        precondition(trip.pack.complete && !trip.pack.reviewing, "Edit list failed to restore the full checklist")
+        _ = button("Review trip", enabled: true)
+        trip.pack.set(.water, packed: false)
+        _ = button("Review trip", enabled: false)
+        precondition(trip.pack == Pack(), "Expected the original three items after editing")
+        print("PASS Review trip disabled at three, enabled at four, opened review, Edit list kept four, disabled at three")
     }
 
     private static func checkReview(in window: NSWindow, width: CGFloat, expected: Axis) {
