@@ -1,5 +1,5 @@
 name: asset_pipeline
-version: 0.44.0
+version: 0.44.1
 
 authors:
   - Seth Tucker <crimsonknightstudios@gmail.com>
@@ -11,7 +11,7 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.10.3"
+    version: "0.10.4"
   beryl:
     github: amberframework/beryl
     version: "0.2.10"

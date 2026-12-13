@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.44.1 (2026-12-13)
+
+asset_pipeline 0.44.1 moves to Mica 0.10.4. Its own code and API are
+unchanged, and Beryl stays at 0.2.10.
+
+- `mica` moves from 0.10.3 to 0.10.4. Mica 0.10.4 lets `crystal docs` build
+  for every program that requires `mica/hpack`, so an Amber app that uses
+  asset_pipeline can generate its API docs again. See the
+  [Mica 0.10.4 release notes](https://github.com/amberframework/mica/releases/tag/v0.10.4).
+
+### Upgrading
+
+Run `minecart update asset_pipeline`. An app that pins Mica itself moves
+that pin to 0.10.4.
+
 ## 0.44.0 (2026-12-12)
 
 asset_pipeline 0.44.0 brings the second wave of APIs that apps built on the
