@@ -1,24 +1,22 @@
-# Asset Pipeline
+<p align="center">
+<a href="#install">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-dark.svg">
+  <img alt="Asset Pipeline: a window of ultra-thin frosted glass and a window of regular frosted glass float over drifting colored shapes, which blur differently behind each material" src="docs/brand/hero-light.svg" width="100%">
+</picture>
+</a>
+</p>
 
-Asset Pipeline now covers two related jobs for Crystal applications:
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
+  <img alt="Crystal shard for web assets and a design system, with AppKit and UIKit renderers, MIT license" src="docs/brand/badges-light.svg">
+</picture>
+</p>
 
-1. a production web asset compiler for import maps, JavaScript, styles, images,
-   fonts, and other application-owned files
-2. a native UI and host-integration layer for Apple platforms, with HIG-driven
-   validation for macOS and iOS
-3. a web-first design-system proof with semantic tokens, opinionated
-   components, motion helpers, font handling, and screenshot validation
+Asset Pipeline is a Crystal shard for the whole front of an app: a web asset compiler, a token-driven design system, and a native UI layer that draws one view tree with AppKit and UIKit. It is the asset layer of [Amber V2](https://github.com/amberframework/amber).
 
-The native track is no longer hypothetical. As of April 17, 2026, the Apple
-validation ledger reports:
-
-- `61` implemented component or platform surfaces
-- `49` auditable HIG studies passing with notes
-- `16` intentionally skipped studies because they are system-owned shell or
-  extension surfaces rather than in-app views
-- `0` stale or invalid evidence rows in the current validation snapshot
-
-## Installation
+## Install
 
 Add the shard to your `shard.yml`:
 
@@ -26,13 +24,13 @@ Add the shard to your `shard.yml`:
 dependencies:
   asset_pipeline:
     github: amberframework/asset_pipeline
-    version: 0.43.0
+    version: 0.44.0
 ```
 
-Then run:
+Install with [Minecart](https://github.com/crimson-knight/shards) and commit the resulting `shard.lock` with its checksums.
 
 ```bash
-shards install
+minecart install
 ```
 
 The version is typed once, as `version:` in `shard.yml`. At a release, change it
@@ -42,7 +40,172 @@ there and run `ruby scripts/version_references.rb write`, which updates
 `ruby scripts/version_references.rb check` on every pull request and fails when
 any of them differs from `shard.yml`.
 
-### What each require loads
+## What is in the shard
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/features-dark.svg">
+  <img alt="Six tiles: static assets, import maps, native Apple UI, materials, the design system and validation" src="docs/brand/features-light.svg" width="100%">
+</picture>
+
+## Materials
+
+A material is what sits behind a surface: it blurs, saturates and lifts whatever is behind it. Asset Pipeline models it on two axes, so each platform gets what it draws best: a **role** on Apple platforms (a menu, a sidebar, a sheet) and a **thickness** on the web and Android.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/materials-dark.svg">
+  <img alt="Five frosted tiles from ultra thin to chrome blur the same colored shapes more as the step grows, with blur 10 to 50 and opacity .20 to .87. Below, eight Apple roles with their NSVisualEffectMaterial numbers" src="docs/brand/materials-light.svg" width="100%">
+</picture>
+
+On the web, macOS and iOS, apply a frosted material to a view with `with_effect`. On Android, use `UI::GlassBackground` instead. The Android renderer skips `with_effect`.
+
+```crystal
+panel = UI::VStack.new(spacing: 8.0)
+panel.corner_radius = 20.0
+panel.with_effect(UI::Effects::FrostedMaterial.new(thickness: :thin))
+```
+
+| Platform | How the material is drawn |
+|---|---|
+| Web | `backdrop-filter: blur() saturate() brightness()` from the material tokens, a `color-mix()` fill and a 1 px edge. Without backdrop filter support, the fill gains 25 percentage points of opacity, capped at 100% (thin goes from 40% to 65%). Reduced transparency uses the opaque panel color and turns off blur. |
+| macOS | `NSGlassEffectView` (Liquid Glass) on macOS 26 and later; `NSVisualEffectView` with the role's material before, or always with `NativeMaterial::Frosted` |
+| iOS | `UIVisualEffectView` with `UIGlassEffect` on iOS 26 and later; `UIBlurEffect` in the matching style before, or always with `NativeMaterial::Frosted` |
+| Linux (planned) | The [documented fallback](docs/web-design-system/effects.md#surfaces-material-corner-shape-patterns-avatar-build_plan-c5) specifies a translucent fill with the same edge. A GTK renderer is still pending. |
+
+The material fades in with its view over 150 ms, or a 100 ms cross-fade under Reduce Motion. The Apple window server or web compositor handles the blur.
+
+## Native UI, as it renders
+
+These are real captures of the AppKit renderer: `UI::ValidationScenes::SurfacesScene` drawn into a key window and photographed by the window server. In the first panel, **System** is Liquid Glass and **Frosted** is the classic material, over the same colored shapes.
+
+<table>
+<tr>
+<td width="50%" align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/native-frosted-dark.png">
+  <img alt="Two frosted panels over an orange circle and yellow and green pills on navy: the left one is Liquid Glass, the right one the classic frosted material" src="docs/brand/screenshots/native-frosted-light.png" width="400">
+</picture>
+<br><sub>Frosted material, settled. Dark and light follow your theme.</sub>
+</td>
+<td width="50%" align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/native-frosted-appearing-dark.png">
+  <img alt="The same two frosted panels caught mid-fade as they appear" src="docs/brand/screenshots/native-frosted-appearing-light.png" width="400">
+</picture>
+<br><sub>The same panels caught mid-fade.</sub>
+</td>
+</tr>
+</table>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/native-surfaces-dark.png">
+  <img alt="A macOS window titled Surfaces holding the frosted material panels, round and squircle corners, four background patterns and three circular avatars showing initials" src="docs/brand/screenshots/native-surfaces-light.png" width="100%">
+</picture>
+
+<sub>Captured on a Mac mini (macOS 27.2.1) at 1x by `scripts/surfaces_capture/capture_surfaces_scene.cr`. Reproduce them with the command in that file's header; they need a logged-in GUI session.</sub>
+
+The rest of the Apple work is validated with paired macOS and iOS studies against the Human Interface Guidelines. Open the [validation dashboard](docs/apple-native-validation/index.html) or read the [status overview](docs/APPLE_NATIVE_UI_STATUS.md) (a dated snapshot).
+
+## Web design system
+
+A vanilla-JS, token-driven design system that ships from the same shard as the native renderers. No Node, no bundler. Components render to strings, CSS variables drive light and dark themes, and motion, charts and form flows are first-party SVG and JavaScript.
+
+<table>
+<tr>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/web-dashboard-dark.png">
+  <img alt="The dashboard demo page: a sidebar, four summary cards and a table of launch work" src="docs/brand/screenshots/web-dashboard-light.png" width="100%">
+</picture>
+<br><sub>Dashboard: tables, filters, charts, a command palette.</sub>
+</td>
+<td width="50%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/web-pricing-dark.png">
+  <img alt="The pricing demo page: an order summary with a seats slider and add-on checkboxes above three plan cards" src="docs/brand/screenshots/web-pricing-light.png" width="100%">
+</picture>
+<br><sub>Pricing: real form states, validation and a live total.</sub>
+</td>
+</tr>
+</table>
+
+<sub>Headless Chrome at 1440 x 900, from the generated pages in [`output/`](output/) (`examples/web_design_system_demo.cr`).</sub>
+
+## How one view tree becomes four UIs
+
+```mermaid
+flowchart LR
+  Tree["UI::View tree<br/>VStack, Button, Label, effects"] --> Web["Web renderer<br/>HTML + CSS variables"]
+  Tree --> AppKit["AppKit renderer<br/>macOS"]
+  Tree --> UIKit["UIKit renderer<br/>iOS"]
+  Tree --> Android["Android renderer"]
+  Tokens["design tokens<br/>color, type, motion, material"] --> Web
+  Tokens --> AppKit
+  Tokens --> UIKit
+  Tokens --> Android
+  classDef tree fill:#2B3245,stroke:#DAB56E,color:#ECE7DD
+  classDef out fill:#3F7A5F,stroke:#DAB56E,color:#ECE7DD
+  class Tree,Tokens tree
+  class Web,AppKit,UIKit,Android out
+```
+
+## Static assets
+
+Amber V2 applications author files under `app/assets/` and compile them into
+`public/assets/`. Every emitted file is named from its SHA-256 content digest,
+including images, fonts, documents, WebAssembly, and other static files. CSS
+and JavaScript references to local dependencies are rewritten to the compiled
+URLs, and compressible files receive deterministic `.gz` siblings.
+
+```crystal
+require "asset_pipeline"
+
+compiler = AssetPipeline::StaticAssets::Compiler.new(
+  source_root: "app/assets",
+  output_root: "public/assets",
+  public_path: "/assets"
+)
+
+manifest = compiler.build
+puts manifest.path("images/logo.svg")
+puts manifest.integrity("stylesheets/app.css")
+```
+
+The manifest is written last, so a failed build cannot replace the last valid
+release contract. Use `compiler.check` (or
+`AssetPipeline::StaticAssets::Compiler.check(output_root: "public/assets")`)
+in deployment validation to detect missing, modified, or incorrectly
+precompressed output. Only files named by the prior manifest are pruned;
+unrelated files beneath `public/` are not deleted.
+
+## Native Apple example
+
+Here is the shape of the newer export-oriented API surface:
+
+```crystal
+shortcuts = UI::AppShortcuts.new(
+  "Asset Pipeline",
+  bundle_identifier: "com.example.asset-pipeline"
+)
+
+shortcuts.add_shortcut("Open Inbox") do |shortcut|
+  shortcut.add_phrase("Open my inbox")
+  shortcut.add_parameter("section", prompt: "Which section?", type: "string")
+end
+
+widgets = UI::Widgets.new("Asset Pipeline")
+widgets.add_widget("Daily Summary", identifier: "daily-summary")
+
+notifications = UI::NotificationsCatalog.new("Asset Pipeline")
+notifications.add_category("exports") do |category|
+  category.add_action("open", "Open Export", options: ["foreground"])
+end
+
+puts shortcuts.export_app_intents_scaffold
+puts widgets.export_widgetkit_scaffold
+puts notifications.export_swift_scaffold
+```
+
+## What each require loads
 
 | Require | Loads | Regular expressions |
 |---|---|---|
@@ -72,70 +235,16 @@ probe that uses `Regex` must show it.
 (`Array(FrameworkRegistry::ImportNameMatcher)`). The overload that takes
 `Array(Regex)` still works; an application that calls it links PCRE2.
 
-## What This Repo Does Now
+## Where to look
 
-### Native Apple UI
+- Native UI source: [`src/ui`](src/ui)
+- macOS host showcase: [`samples/cross_platform/macos_host/hig_showcase.cr`](samples/cross_platform/macos_host/hig_showcase.cr)
+- iOS host showcase: [`samples/cross_platform/ios_host/hig_bridge.cr`](samples/cross_platform/ios_host/hig_bridge.cr)
+- Web design system: [`docs/web-design-system/README.md`](docs/web-design-system/README.md)
+- Web and FrontLoader docs: [`docs/FRAMEWORK_INTEGRATION.md`](docs/FRAMEWORK_INTEGRATION.md), [`docs/USAGE_EXAMPLES.md`](docs/USAGE_EXAMPLES.md), [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md)
 
-The shard includes a large native-first UI surface with AppKit and UIKit
-renderers, host bridges, and validation studies for the Apple Human Interface
-Guidelines.
-
-Current native work includes:
-
-- opinionated default components with HIG-tuned spacing and framing
-- macOS and iOS showcase hosts for screenshot validation
-- native platform services such as windows, menu bars, status items, quick
-  actions, App Shortcuts, notifications, WidgetKit exports, and ActivityKit
-  exports
-- export-oriented scaffolds for system-owned surfaces instead of fake in-app
-  stand-ins
-
-### Legacy FrontLoader Asset Pipeline
-
-The original FrontLoader flow is still here for import maps and web assets.
-That part of the shard remains useful, but it is no longer the whole story.
-
-### Application Static Assets
-
-Amber V2 applications author files under `app/assets/` and compile them into
-`public/assets/`. Every emitted file is named from its SHA-256 content digest,
-including images, fonts, documents, WebAssembly, and other static files. CSS
-and JavaScript references to local dependencies are rewritten to the compiled
-URLs, and compressible files receive deterministic `.gz` siblings.
-
-```crystal
-require "asset_pipeline"
-
-compiler = AssetPipeline::StaticAssets::Compiler.new(
-  source_root: "app/assets",
-  output_root: "public/assets",
-  public_path: "/assets"
-)
-
-manifest = compiler.build
-puts manifest.path("images/logo.svg")
-puts manifest.integrity("stylesheets/app.css")
-```
-
-The manifest is written last, so a failed build cannot replace the last valid
-release contract. Use `compiler.check` (or
-`AssetPipeline::StaticAssets::Compiler.check(output_root: "public/assets")`)
-in deployment validation to detect missing, modified, or incorrectly
-precompressed output. Only files named by the prior manifest are pruned;
-unrelated files beneath `public/` are not deleted.
-
-### Web Design System
-
-A vanilla-JS, token-driven design system that ships from the same Crystal shard
-as the native renderers. No Node, no bundler, no Stimulus for canonical helpers.
-Components render to strings; CSS variables drive light/dark themes; motion,
-charts, and form flows are first-party SVG and JavaScript.
-
-The current proof includes reusable Crystal wrappers for command palette,
-schedule heatmap, payment/auth forms, theme switching, fields, pricing cards,
-tabs, carousel, dialog, and timeline patterns. Chrome DevTools audits cover
-keyboard behavior, sampled contrast, reduced motion, accessibility names, state
-captures, axe-core, IBM Equal Access, and a light/dark screenshot matrix.
+<details>
+<summary>For agents: read these first, in order</summary>
 
 Agents start here, in order:
 
@@ -164,84 +273,19 @@ Reference:
 - Axe-core accessibility audit: `scripts/axe_web_demo_audit.cr`
 - IBM Equal Access accessibility audit: `scripts/ibm_web_demo_audit.cr`
 
-## Native Apple Example
+</details>
 
-Here is the shape of the newer export-oriented API surface:
+> [!NOTE]
+> The original FrontLoader flow (import maps, automatic cache clearing) is still here and still supported. Web-only users: start with the three web docs above.
 
-```crystal
-shortcuts = UI::AppShortcuts.new(
-  "Asset Pipeline",
-  bundle_identifier: "com.example.asset-pipeline"
-)
+## Contribute
 
-shortcuts.add_shortcut("Open Inbox") do |shortcut|
-  shortcut.add_phrase("Open my inbox")
-  shortcut.add_parameter("section", prompt: "Which section?", type: "string")
-end
+Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) to get started. Ask to take an issue, then link it in your pull request. Report a vulnerability as [SECURITY.md](SECURITY.md) describes.
 
-widgets = UI::Widgets.new("Asset Pipeline")
-widgets.add_widget("Daily Summary", identifier: "daily-summary")
+## License
 
-notifications = UI::NotificationsCatalog.new("Asset Pipeline")
-notifications.add_category("exports") do |category|
-  category.add_action("open", "Open Export", options: ["foreground"])
-end
+MIT, see [LICENSE](LICENSE).
 
-puts shortcuts.export_app_intents_scaffold
-puts widgets.export_widgetkit_scaffold
-puts notifications.export_swift_scaffold
-```
+---
 
-## Where To Look
-
-- Native UI source: `src/ui`
-- macOS host showcase: `samples/cross_platform/macos_host/hig_showcase.cr`
-- iOS host showcase: `samples/cross_platform/ios_host/hig_bridge.cr`
-- Validation dashboard: `docs/apple-native-validation/index.html`
-- Apple native status overview: `docs/APPLE_NATIVE_UI_STATUS.md`
-- design-system web proof: `docs/web-design-system/README.md`
-- Web/frontloader docs: `docs/FRAMEWORK_INTEGRATION.md`,
-  `docs/USAGE_EXAMPLES.md`, `docs/API_REFERENCE.md`
-
-## Apple Validation Workflow
-
-The Apple work is validated with paired macOS and iOS studies against HIG
-reference imagery. The validation artifacts live under:
-
-```text
-.claude/skills/apple-platform-guide/validation/
-```
-
-That folder contains:
-
-- per-component reports
-- evidence manifests
-- generated screenshot pairs
-- the current HTML dashboard and historical snapshots
-
-For a browser-friendly stable path, open:
-
-- `docs/apple-native-validation/index.html`
-- `docs/apple-native-validation/history.html`
-
-## Legacy FrontLoader Notes
-
-For existing web-only users of Asset Pipeline:
-
-- import maps and FrontLoader remain supported
-- automatic cache clearing remains available
-- the older docs are still the right reference for purely web-asset usage
-
-Start with:
-
-- `docs/FRAMEWORK_INTEGRATION.md`
-- `docs/USAGE_EXAMPLES.md`
-- `docs/API_REFERENCE.md`
-- generated API docs in `docs/`
-
-## Status
-
-The Apple-native work is finally at the point where the repo should be treated
-as a real native UI and host-integration project, not just an experiment with
-screenshots. The remaining work is mostly around deeper platform packaging and
-contributor ergonomics, not whether the core surface exists.
+<p align="center"><a href="https://agentc.consulting"><sub>Maintained with <b>AgentC Consulting</b></sub></a></p>

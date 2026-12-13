@@ -1,11 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.44.0 (2026-12-12)
+
+asset_pipeline 0.44.0 brings the second wave of APIs that apps built on the
+earlier crimson-knight line of this library use: label tracking, line height
+and a trailing link; form section tabs, drawn toggle appearances and a color
+swatch picker; and interaction feedback, preview states and hovered and
+pressed button faces. It adds public APIs, and an app that uses none of
+them renders as before, so this is a minor release. Mica stays at 0.10.3
+and Beryl at 0.2.10.
+
+### Upgrade notes
+
+- **A trailing link opens only `http`, `https` and `mailto` URLs (#138).**
+  An app that sets a trailing link URL with any other scheme meets this:
+  such a URL (`javascript:`, `data:`, `file:`, a custom app scheme, text
+  with no scheme) keeps the link text and `#on_trailing_link_tap`, but the
+  web renders no `href` and macOS and iOS open nothing. On macOS, handle
+  such a destination in `#on_trailing_link_tap` (the web and iOS do not
+  call it); `UI::Label#trailing_link_destination` shows what will open.
+- **Tests that open windows run only with `AP_WINDOW_TESTS=1` (#111).**
+  A bare `swift test` or `make test-macos` now skips (XCTest) or reports
+  pending (Crystal) every test that puts a window on screen or posts key
+  events. To run them on a test Mac, set `AP_WINDOW_TESTS=1`
+  (`AP_WINDOW_TESTS=1 make test-macos`).
+- **The first view with an interaction look installs app-wide monitors on
+  macOS (#133).** Setting `interaction_feedback`, `preview_state` or a
+  button's hovered or pressed face installs one local mouse event monitor
+  and two notification observers for the app's lifetime. An app that sets
+  none of these installs nothing.
 
 ### Added
 
-- **Label tracking, line height and trailing link.** `UI::Label#tracking`
-  (points of kerning after every character), `#line_height` (baseline to
+- **Label tracking, line height and trailing link (#134, #138).**
+  `UI::Label#tracking` (points of kerning after every character), `#line_height` (baseline to
   baseline; the difference from the font's natural line height is added as
   line spacing) and `#trailing_link_text` with `#on_trailing_link_tap`,
   `#trailing_link_url` and `#trailing_link_color`, ported from the
@@ -13,7 +41,9 @@
   height draw on the plain AppKit label as kerning and line spacing; a
   label with a trailing link uses the SwiftUI text, where the link is a
   run inside the paragraph, and a screen update hands the mounted link the
-  next block without mounting it again. The web emits `letter-spacing`,
+  next block without mounting it again. iOS draws tracking, line height
+  and the trailing link's text, color and destination in the SwiftUI label
+  facade, without `#on_trailing_link_tap`. The web emits `letter-spacing`,
   `line-height` and an `<a>` (or an underlined `<span>`). A tracking
   outside ±`UI::Label::MAXIMUM_TRACKING_PT` (1000), or a line height not
   above zero or above `UI::Label::MAXIMUM_LINE_HEIGHT_PT` (10000), raises
@@ -25,7 +55,7 @@
   malformed input) keeps the link text and `#on_trailing_link_tap` but has
   no destination: no `href` on the web and nothing opened on macOS or iOS,
   as for an empty URL.
-- **Form section tabs.** `Form#add_section` takes `tab_shape:`
+- **Form section tabs (#132).** `Form#add_section` takes `tab_shape:`
   (`UI::TabShape` Angled, Rounded, Notched or Flush), `tab_icon:`,
   `panel_style:` and `tab_style:` (`UI::SurfaceStyle`). A section with a
   tab shape draws as a folder tab over a panel. On macOS such a form mounts
@@ -35,20 +65,21 @@
   in place. A form with no tabbed section keeps the SwiftUI form. On the
   web the tab is cut with `clip-path` and a cut tab casts its drop shadows
   through `filter: drop-shadow()`.
-- **Toggle appearances.** `UI::Toggle#appearance` (`UI::ToggleAppearance`
-  Native, Pill, Rocker, Slide or LampPill) with `track_color`, `knob_color`,
-  `on_color` and `lamp_color`. On macOS a drawn appearance mounts a
-  layer-drawn switch of fixed size (`APSKMachinedSwitch`): a press shows on
-  mouse-down and a flip moves the knob and assigns colors only. The web
-  draws it from a hidden checkbox with no script. Native stays the default.
-- **Color swatch picker.** `UI::ColorSwatch` and `UI::ColorSwatchPicker`
-  (a `UI::Picker` over named colors) with `UI::ColorSwatchPickerStyle`
+- **Toggle appearances (#132, #139).** `UI::Toggle#appearance`
+  (`UI::ToggleAppearance` Native, Pill, Rocker, Slide or LampPill) with
+  `track_color`, `knob_color`, `on_color` and `lamp_color`. On macOS a
+  drawn appearance mounts a layer-drawn switch of fixed size
+  (`APSKMachinedSwitch`): a press shows on mouse-down and lets go when the
+  pointer is dragged off it, and a flip moves the knob and assigns colors
+  only. The web draws it from a hidden checkbox with no script. Native stays the default.
+- **Color swatch picker (#132).** `UI::ColorSwatch` and
+  `UI::ColorSwatchPicker` (a `UI::Picker` over named colors) with `UI::ColorSwatchPickerStyle`
   SwatchButton, SwatchRow, NamedPopup or BezelLamp and a
   `selection_ring_color`. macOS draws the palette in the picker facade with
   colors resolved for the current appearance; the web draws a radio row or a
   `<details>` menu. Other platforms show the swatch names as a plain picker.
   An empty palette raises `UI::SurfaceCraftError`.
-- `UI::InteractionFeedback` (`None`, `Sink`, `Lift`, `Edge`) and
+- **Interaction feedback (#133).** `UI::InteractionFeedback` (`None`, `Sink`, `Lift`, `Edge`) and
   `UI::View#interaction_feedback`: an opt-in hover and press response.
   Sink moves the view down a point while pressed, Lift raises it two points
   over a soft shadow while hovered, Edge shows a two-point accent bar on the
@@ -74,7 +105,7 @@
 
 ### Changed
 
-- On macOS a list row's drawn label (`APSKDrawnLabel`) draws a text that
+- On macOS a list row's drawn label (`APSKDrawnLabel`, #132) draws a text that
   fits on one line into a bitmap of its own and shows it as its layer's
   contents, skipping the backing store Core Animation prepared for each
   display; a truncated, wrapped or struck-through text draws as before.
@@ -83,7 +114,7 @@
   main thread spent 37 to 63 samples in label display before the change
   and 12 to 18 after.
 - **A bare `swift test` or `make test-macos` puts no window on screen and
-  types nothing into the frontmost app.** Specs and tests that open windows
+  types nothing into the frontmost app (#111).** Specs and tests that open windows
   or post synthetic key events run only when `AP_WINDOW_TESTS=1`;
   anywhere else they skip (XCTest) or report pending (Crystal) before a
   window appears:
@@ -100,6 +131,17 @@
     Cmd-Tab among them) check `WindowTests.may_open?`
     (spec/native_macos/support/window_tests.cr).
   - On a test Mac: `AP_WINDOW_TESTS=1 swift test`, `AP_WINDOW_TESTS=1 make test-macos`.
+
+### Repository
+
+- `scripts/version_references.rb` keeps every published version reference
+  (shard.yml, `AssetPipeline::VERSION`, the README install snippet, the
+  amber-lsp API card) equal to one source; CI runs its check (#136).
+- The phase 6 cache spec asserts a cache hit and the render call count
+  instead of a wall-clock ratio (#141).
+- The tap-latency poster reports fewer rows on pull requests and holds the
+  whole Mac for less time, and the hosted report-only lane gets 60 minutes
+  (#123, #137).
 
 ## 0.43.0 (2026-12-10)
 
