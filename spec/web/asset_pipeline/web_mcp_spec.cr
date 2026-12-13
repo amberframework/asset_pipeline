@@ -620,7 +620,7 @@ end
 
 alias WebMCPDepth0 = String
 {% for level in 1..47 %}
-  alias WebMCPDepth{{level}} = WebMCPEnvelope(WebMCPDepth{{level - 1}})
+  alias WebMCPDepth{{ level }} = WebMCPEnvelope(WebMCPDepth{{ level - 1 }})
 {% end %}
 
 describe AssetPipeline::FrontLoader do
