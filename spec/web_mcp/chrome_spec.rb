@@ -108,12 +108,32 @@ Dir.mktmpdir("webmcp") do |profile|
       puts "PASS changing getter and custom serializer preserve the validated story"
       puts "PASS authenticated HTTP 400 boundaries, missing CSRF header and valid retry"
       browser.check(<<~JS)
-        const abort = new AbortController();
-        abort.abort();
-        try { await capturedTools.find(t => t.name === "stories.find").execute({story_id: 255}, {signal: abort.signal}); }
-        catch (e) { return e.name === "AbortError"; }
+        const lookup = capturedTools.find(t => t.name === "stories.find");
+        const controller = new AbortController();
+        const signal = controller.signal;
+        const send = window.fetch;
+        let forwarded;
+        window.fetch = (url, options) => {
+          forwarded = options.signal;
+          return send(url, options);
+        };
+        try {
+          const result = await lookup.execute({story_id: 255}, {signal});
+          if (forwarded !== signal || signal.aborted || result.story_id !== 255 ||
+              result.title !== "Review chapter one") return false;
+        } finally {
+          window.fetch = send;
+        }
+        const reason = new DOMException("Editor canceled story lookup", "AbortError");
+        controller.abort(reason);
+        if (!signal.aborted || signal.reason !== reason) return false;
+        try { await lookup.execute({story_id: 255}, {signal}); }
+        catch (error) {
+          return error === reason && error.name === "AbortError" && error.message === "Editor canceled story lookup";
+        }
         return false;
       JS
+      puts "PASS active signal and exact canceled signal reason"
       browser.call("Network.clearBrowserCookies")
       browser.check(<<~JS)
         try { await capturedTools.find(t => t.name === "stories.find").execute({story_id: 255}); }

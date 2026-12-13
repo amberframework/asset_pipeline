@@ -105,6 +105,15 @@ The JSON Schema key remains `properties`. Leave `collection_of_parent_types`
 empty for a root schema. During nested traversal the constructor temporarily
 adds each active type and restores the supplied set even when a field fails.
 
+Rendering allows **99 nested JSON objects and arrays** in the complete
+declaration. The tools array and its tool object use two levels. Each
+object schema and its `properties` object use two more along a field path.
+A string schema uses one. A chain of 48 object schemas ending in a string
+therefore reaches level 99. Adding an array schema to that path reaches
+level 100 and raises `JSON::Error` with `Nesting of 100 is too deep`.
+This limit applies to the generated declaration, including any nested
+`type` or `required` arrays, independently of the request body limit.
+
 The browser checks that required fields are enumerable own properties and
 arrays have an entry at every index. The callback copies validated values
 into a new document, reading each field once and ignoring custom serializers.
@@ -207,6 +216,11 @@ quietly. If the browser refuses a tool, the module logs a console warning
 with the tool name and browser error. Other tools can still register and
 ordinary page controls remain usable. Some browsers support registration
 before they support the console discovery and execution methods above.
+
+The callback also works when the browser omits the signal. An active
+signal is passed directly to `fetch`. If it is already canceled, the
+callback rejects with the caller's abort reason. Native execution can
+wrap a rejected callback in `OperationError`.
 
 ## Verify
 

@@ -328,6 +328,17 @@ describe AssetPipeline::WebMCP::Tool do
   end
 end
 
+# Each layer emits one schema object and one properties object.
+struct WebMCPEnvelope(T)
+  include JSON::Serializable
+  getter child : T
+end
+
+alias WebMCPDepth0 = String
+{% for level in 1..47 %}
+  alias WebMCPDepth{{level}} = WebMCPEnvelope(WebMCPDepth{{level - 1}})
+{% end %}
+
 describe AssetPipeline::FrontLoader do
   describe "#render_web_mcp" do
     it "keeps each render local to one page" do
@@ -357,6 +368,24 @@ describe AssetPipeline::FrontLoader do
       html.should contain(%(<script type="module" nonce="&quot; onload=&quot;bad">))
       html.scan(/<\/script>/i).size.should eq(1)
       html.should_not contain("<script>alert")
+    end
+
+    context "at the boundary of declaration nesting" do
+      it "renders the string leaf at JSON level 99" do
+        tool = AssetPipeline::WebMCP::Tool.new(WebMCPEnvelope(WebMCPDepth47), "deep", "Read nested input", "/deep")
+        html = AssetPipeline::FrontLoader.new.render_web_mcp([tool])
+        html.scan(/properties\\":/).size.should eq(48)
+        html.should contain(%(child\\":{\\"type\\":\\"string\\"}))
+      end
+    end
+
+    context "just past the boundary of declaration nesting" do
+      it "rejects the extra array schema at JSON level 100" do
+        tool = AssetPipeline::WebMCP::Tool.new(WebMCPEnvelope(Array(WebMCPDepth47)), "deep", "Read nested input", "/deep")
+        expect_raises(JSON::Error, /\ANesting of 100 is too deep\z/) do
+          AssetPipeline::FrontLoader.new.render_web_mcp([tool])
+        end
+      end
     end
   end
 end
