@@ -4,7 +4,7 @@
 # named tempfile under `<repo>/tmp/compile-check/`, then invokes
 # `crystal-alpha build --no-codegen <path>` as a subprocess and asserts against
 # the combined stdout+stderr. Tempfiles live inside the repo so Crystal's
-# relative-require resolution (`require "../../../src/ui"`) works.
+# relative-require resolution (`require "../../src/ui"`) works.
 #
 # File.tempfile reserves each path exclusively across concurrent compilers.
 # The ensure block removes the source even when the compiler cannot start.
