@@ -13,8 +13,11 @@ Closes #<!-- number -->
 <!-- List each changed path and its purpose. -->
 
 ## Boundaries
-| Input | Accepted edge | One step outside | Missing input | Expected result |
-|---|---|---|---|---|
+<!-- Give one row per input. Cite the standard and section or the code that sets the limit. Name the spec at `path:line` for each edge. Give one step below the minimum and one above the maximum, with the exact error class and message asserted. Include the result for missing input. Explain any unbounded edge. For changes without inputs, replace the table with “None” and explain why under Scope. -->
+
+| Input | Valid range | Source of the limit | Smallest valid | Largest valid | One step outside each, and the exact error asserted |
+|---|---|---|---|---|---|
+| | | | | | |
 
 ## Why
 <!-- The problem and its evidence (failing spec, measurement, report), readable without opening the issue. -->
@@ -27,7 +30,7 @@ Closes #<!-- number -->
 <!-- Each new or changed spec and what it covers. Paste the command and its result line. -->
 
 ## Checklist
-- [ ] I read the issue, its comments and linked pull requests again just before opening this
+- [ ] When an issue applies, I reread it, its comments and linked pull requests just before opening this PR. Otherwise I explained the typo or broken link under Issue.
 - [ ] The specs and `crystal-alpha tool format --check` pass on this pull request
 - [ ] Dependency changes are pinned to an exact version and the lock file carries the checksum
 - [ ] No debug output, secrets or unrelated files

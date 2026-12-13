@@ -56,7 +56,7 @@ A material is what sits behind a surface: it blurs, saturates and lifts whatever
   <img alt="Five frosted tiles from ultra thin to chrome blur the same colored shapes more as the step grows, with blur 10 to 50 and opacity .20 to .87. Below, eight Apple roles with their NSVisualEffectMaterial numbers" src="docs/brand/materials-light.svg" width="100%">
 </picture>
 
-One effect puts a material behind any view:
+On the web, macOS and iOS, apply a frosted material to a view with `with_effect`. On Android, use `UI::GlassBackground` instead. The Android renderer skips `with_effect`.
 
 ```crystal
 panel = UI::VStack.new(spacing: 8.0)
@@ -66,7 +66,7 @@ panel.with_effect(UI::Effects::FrostedMaterial.new(thickness: :thin))
 
 | Platform | How the material is drawn |
 |---|---|
-| Web | `backdrop-filter: blur() saturate() brightness()` from the material tokens, a `color-mix()` fill and a 1 px edge. A browser without `backdrop-filter`, or a person who asks for reduced transparency, gets a solid fill |
+| Web | `backdrop-filter: blur() saturate() brightness()` from the material tokens, a `color-mix()` fill and a 1 px edge. Without backdrop filter support, the fill gains 25 percentage points of opacity, capped at 100% (thin goes from 40% to 65%). Reduced transparency uses the opaque panel color and turns off blur. |
 | macOS | `NSGlassEffectView` (Liquid Glass) on macOS 26 and later; `NSVisualEffectView` with the role's material before, or always with `NativeMaterial::Frosted` |
 | iOS | `UIVisualEffectView` with `UIGlassEffect` on iOS 26 and later; `UIBlurEffect` in the matching style before, or always with `NativeMaterial::Frosted` |
 | Linux (planned) | The [documented fallback](docs/web-design-system/effects.md#surfaces-material-corner-shape-patterns-avatar-build_plan-c5) specifies a translucent fill with the same edge. A GTK renderer is still pending. |
@@ -98,7 +98,7 @@ These are real captures of the AppKit renderer: `UI::ValidationScenes::SurfacesS
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/native-surfaces-dark.png">
-  <img alt="A macOS window titled Surfaces holding the frosted material panels, round and squircle corners, four background patterns and three face-aware avatars" src="docs/brand/screenshots/native-surfaces-light.png" width="100%">
+  <img alt="A macOS window titled Surfaces holding the frosted material panels, round and squircle corners, four background patterns and three circular avatars showing initials" src="docs/brand/screenshots/native-surfaces-light.png" width="100%">
 </picture>
 
 <sub>Captured on a Mac mini (macOS 27.2.1) at 1x by `scripts/surfaces_capture/capture_surfaces_scene.cr`. Reproduce them with the command in that file's header; they need a logged-in GUI session.</sub>
