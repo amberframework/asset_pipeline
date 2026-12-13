@@ -58,6 +58,9 @@ class StoryController < Amber::Controller::Base
   # Applies the default only after decoding a complete JSON object.
   def preview : String
     return refuse(:bad_request) unless document = cached_document
+    # JSON::Serializable treats null like omission for a defaulted UInt8.
+    # Amber preserves the explicit null in its cached parameter list.
+    return refuse(:bad_request) if request.params["story_id"]? == "null"
     read_story(StoryPreview.from_json(document).story_id)
   rescue JSON::ParseException
     refuse(:bad_request)

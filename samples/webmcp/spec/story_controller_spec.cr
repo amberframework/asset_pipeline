@@ -91,8 +91,19 @@ describe StoryController do
       dispatch(lookup_request(editor_headers, "", "/stories/preview")).status.should eq(HTTP::Status::BAD_REQUEST)
     end
 
+    it "refuses an ID one below the UInt8 minimum instead of applying the default" do
+      request = lookup_request(editor_headers, %({"story_id":-1}), "/stories/preview")
+      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+      request.params["_json"]?.should eq(%({"story_id":-1}))
+    end
+
     it "refuses an ID one above the UInt8 maximum" do
       request = lookup_request(editor_headers, %({"story_id":256}), "/stories/preview")
+      dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
+    end
+
+    it "refuses a null ID instead of applying the default" do
+      request = lookup_request(editor_headers, %({"story_id":null}), "/stories/preview")
       dispatch(request).status.should eq(HTTP::Status::BAD_REQUEST)
     end
   end

@@ -33,6 +33,10 @@ const absent = await send(request.url, {...request.options, body: null});
 if (absent.status !== 400) throw Error("Missing preview body must fail");
 const short = await send(request.url, {...request.options, body: "{}"});
 if (short.status !== 400) throw Error("Two-byte preview must fail before decoding");
+for (const story_id of [-1, 256, null]) {
+  const response = await send(request.url, {...request.options, body: JSON.stringify({story_id})});
+  if (response.status !== 400) throw Error("Invalid preview ID applied the default: " + story_id);
+}
 if (!native) {
   // The callback should read each field once and send exactly that value.
   let reads = 0;

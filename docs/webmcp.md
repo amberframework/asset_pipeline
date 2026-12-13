@@ -143,6 +143,11 @@ For a tool with no required fields, the module sends an empty object as
 the sample must use the same spacing or other valid JSON whitespace.
 A missing body still returns HTTP 400.
 
+Crystal's JSON decoder applies a non-nil field's default to an explicit
+`null` as well as an omitted field. The preview action checks Amber's cached
+parameter for `null` so only omission selects the current story. The browser
+also rejects null for this non-nil field before dispatch.
+
 The [story action](../samples/webmcp/src/controllers/story_controller.cr)
 uses the complete document so a quoted ID or extra field still fails validation.
 
