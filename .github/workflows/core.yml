@@ -244,7 +244,9 @@ jobs:
         run: make dependencies SHARDS="$RUNNER_TEMP/minecart-run"
 
       - name: Exercise the default compiler for WebMCP compile-error specs
-        run: env -u CRYSTAL /usr/bin/time -v crystal-alpha spec spec/web/asset_pipeline/web_mcp_spec.cr
+        run: |
+          env -u CRYSTAL /usr/bin/time -v crystal-alpha spec \
+            spec/web/asset_pipeline/web_mcp_spec.cr spec/web/support/phase04_compile_check_spec.cr
 
       - name: Test the Amber V2 pipeline and build the story sample
         working-directory: samples/webmcp

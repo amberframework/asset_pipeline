@@ -115,46 +115,50 @@ describe AssetPipeline::WebMCP::Schema do
 
     context "with a caller-owned ancestor set" do
       it "detects the active parent at its child and releases it on return" do
-        parents = Set{"Other"}
-        original = parents.dup
-        parents.includes?("WebMCPNestedInput").should be_false
+        collection_of_parent_types = Set{"Other"}
+        original = collection_of_parent_types.dup
+        collection_of_parent_types.includes?("WebMCPNestedInput").should be_false
         expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPNestedInput\z/) do
-          AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput, parents)
+          AssetPipeline::WebMCP::Schema.new(WebMCPNestedInput, collection_of_parent_types)
         end
-        parents.should eq(original)
-        AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, parents).to_json.should contain(%("tags"))
-        parents.should eq(original)
+        collection_of_parent_types.should eq(original)
+        schema = AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, collection_of_parent_types: collection_of_parent_types)
+        collection_of_properties = schema.collection_of_properties
+        raise "Missing filter properties" unless collection_of_properties
+        collection_of_properties.has_key?("tags").should be_true
+        schema.to_json.should contain(%("properties":{"tags":))
+        collection_of_parent_types.should eq(original)
       end
 
       it "preserves a caller's entry when the first nested field collides with it" do
-        parents = Set{"Other", "WebMCPStoryFilter"}
-        original = parents.dup
+        collection_of_parent_types = Set{"Other", "WebMCPStoryFilter"}
+        original = collection_of_parent_types.dup
         expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPStoryFilter\z/) do
-          AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents)
+          AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, collection_of_parent_types)
         end
-        parents.should eq(original)
+        collection_of_parent_types.should eq(original)
         expect_raises(ArgumentError, /\ARecursive WebMCP input: WebMCPStoryFilter\z/) do
-          AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, parents)
+          AssetPipeline::WebMCP::Schema.new(WebMCPStoryFilter, collection_of_parent_types)
         end
-        parents.should eq(original)
-        parents.delete("WebMCPStoryFilter").should be_true
-        schema = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents)
+        collection_of_parent_types.should eq(original)
+        collection_of_parent_types.delete("WebMCPStoryFilter").should be_true
+        schema = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, collection_of_parent_types)
         schema.to_json.scan(/"tags":/).size.should eq(2)
-        parents.should eq(Set{"Other"})
+        collection_of_parent_types.should eq(Set{"Other"})
       end
 
       it "unwinds both frames on a reserved key and reuses the set for sibling fields" do
-        parents = Set{"Other"}
-        original = parents.dup
-        before = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents).to_json
+        collection_of_parent_types = Set{"Other"}
+        original = collection_of_parent_types.dup
+        before = AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, collection_of_parent_types).to_json
         before.scan(/"tags":/).size.should eq(2)
-        parents.should eq(original)
+        collection_of_parent_types.should eq(original)
         expect_raises(ArgumentError, /\AReserved Amber request parameter: _csrf\z/) do
-          AssetPipeline::WebMCP::Schema.new(WebMCPNestedOverride, parents)
+          AssetPipeline::WebMCP::Schema.new(WebMCPNestedOverride, collection_of_parent_types)
         end
-        parents.should eq(original)
-        AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, parents).to_json.should eq(before)
-        parents.should eq(original)
+        collection_of_parent_types.should eq(original)
+        AssetPipeline::WebMCP::Schema.new(WebMCPFilterPair, collection_of_parent_types).to_json.should eq(before)
+        collection_of_parent_types.should eq(original)
       end
 
       it "requires a set for the shared recursion path" do

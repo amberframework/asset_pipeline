@@ -20,14 +20,15 @@ module AssetPipeline::WebMCP
     getter maximum : UInt64?
     @[JSON::Field(key: "items")]
     getter element_schema : Schema?
-    getter properties : Hash(String, Schema)?
+    @[JSON::Field(key: "properties")]
+    getter collection_of_properties : Hash(String, Schema)?
     @[JSON::Field(key: "required")]
     getter list_of_required_keys : Array(String)?
     @[JSON::Field(key: "additionalProperties")]
     getter? additional_properties : Bool?
 
     # Derives a finite schema from the fields Crystal reads from JSON.
-    # *parents* contains the active ancestor type names. Leave it empty
+    # *collection_of_parent_types* contains the active ancestor type names. Leave it empty
     # for a root input. A nonempty set describes a nested object, where
     # `_json` is an ordinary field. Each frame removes only its own entry
     # on success or failure, preserving the caller's original set.
@@ -36,7 +37,7 @@ module AssetPipeline::WebMCP
     # Unsupported types, multi-type unions
     # other than a single type plus Nil, converters and rooted fields cause
     # compile-time errors. See the [supported input example](https://github.com/amberframework/asset_pipeline/blob/main/docs/webmcp.md#declare-the-tool-in-a-view).
-    def initialize(type : T.class, parents : Set(String) = Set(String).new) forall T
+    def initialize(type : T.class, collection_of_parent_types : Set(String) = Set(String).new) forall T
       kind : String
       {% begin %}
         {% base = T.nilable? && T.union_types.size == 2 ? T.union_types.reject { |member| member == Nil }.first : T %}
@@ -60,14 +61,14 @@ module AssetPipeline::WebMCP
           {% end %}
         {% elsif base < Array %}
           kind = "array"
-          @element_schema = Schema.new({{ base.type_vars.first }}, parents)
+          @element_schema = Schema.new({{ base.type_vars.first }}, collection_of_parent_types)
         {% elsif base < JSON::Serializable %}
           kind = "object"
           type_name = {{ base.stringify }}
-          properties = {} of String => Schema
-          required = [] of String
+          collection_of_properties = {} of String => Schema
+          list_of_required_keys = [] of String
           # Only the frame that inserted a type owns its removal.
-          raise ArgumentError.new("Recursive WebMCP input: #{type_name}") unless parents.add?(type_name)
+          raise ArgumentError.new("Recursive WebMCP input: #{type_name}") unless collection_of_parent_types.add?(type_name)
           begin
             {% for field in base.instance_vars %}
               {% ann = field.annotation(JSON::Field) %}
@@ -80,22 +81,22 @@ module AssetPipeline::WebMCP
                   raise ArgumentError.new("Reserved Amber request parameter: " + {{ key }})
                 {% elsif key == "_json" %}
                   # Amber copies only top-level fields into the parameter cache.
-                  raise ArgumentError.new("Reserved Amber request parameter: _json") if parents.size == 1
+                  raise ArgumentError.new("Reserved Amber request parameter: _json") if collection_of_parent_types.size == 1
                 {% end %}
-                if properties.has_key?({{ key }})
+                if collection_of_properties.has_key?({{ key }})
                   raise ArgumentError.new("Duplicate WebMCP input key: " + {{ key }})
                 end
-                properties[{{ key }}] = Schema.new({{ field.type }}, parents)
+                collection_of_properties[{{ key }}] = Schema.new({{ field.type }}, collection_of_parent_types)
                 {% unless field.type.nilable? || field.has_default_value? %}
-                  required << {{ key }}
+                  list_of_required_keys << {{ key }}
                 {% end %}
               {% end %}
             {% end %}
           ensure
-            parents.delete(type_name)
+            collection_of_parent_types.delete(type_name)
           end
-          @properties = properties
-          @list_of_required_keys = required
+          @collection_of_properties = collection_of_properties
+          @list_of_required_keys = list_of_required_keys
           @additional_properties = false
         {% else %}
           {% raise "Unsupported WebMCP field type #{T}" %}

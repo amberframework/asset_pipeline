@@ -100,6 +100,11 @@ undeclared keys and reserves `_method` and `_csrf`. At the root, `_json`
 is also reserved because Amber uses it to cache the request body. This
 applies to field names and `JSON::Field` aliases. A nested `_json` is allowed.
 
+When inspecting a generated schema in Crystal, read `collection_of_properties`.
+The JSON Schema key remains `properties`. Leave `collection_of_parent_types`
+empty for a root schema. During nested traversal the constructor temporarily
+adds each active type and restores the supplied set even when a field fails.
+
 The browser checks that required fields are enumerable own properties and
 arrays have an entry at every index. The callback copies validated values
 into a new document, reading each field once and ignoring custom serializers.
@@ -208,13 +213,14 @@ before they support the console discovery and execution methods above.
 From the repository root, run the library specs and the
 [Amber integration spec](../samples/webmcp/spec/story_controller_spec.cr).
 Its request stream raises on a second read after EOF.
-The compile-error examples run `crystal-alpha` by default. Set `CRYSTAL`
+The shared compile-error helper previously invoked `crystal` by name. It now
+runs `crystal-alpha` by default. Set `CRYSTAL`
 to the compiler executable when running a compatibility check with another
 toolchain.
 
 ```sh
 shards-alpha install --frozen
-crystal-alpha spec spec/web/asset_pipeline/web_mcp_spec.cr
+crystal-alpha spec spec/web/asset_pipeline/web_mcp_spec.cr spec/web/support/phase04_compile_check_spec.cr
 mkdir -p build
 (
   cd samples/webmcp
