@@ -54,14 +54,21 @@ if grep -qE -f <(printf '%s\n' "$patterns") "$paths_file"; then
 fi
 
 merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>/dev/null)" || decide run
+# A changed .cr file is read at the merge base and at the head. A file that
+# cannot be read at either commit (absent from both, or its blob cannot be
+# fetched into this partial clone) runs macOS.
 while IFS= read -r path; do
   case "$path" in *.cr) ;; *) continue ;; esac
+  found=0
   for commit in "$merge_base" "$HEAD_SHA"; do
-    if git cat-file -e "${commit}:${path}" 2>/dev/null &&
-       git show "${commit}:${path}" | grep -qE "$PLATFORM_CODE"; then
+    git cat-file -e "${commit}:${path}" 2>/dev/null || continue
+    found=1
+    source="$(git show "${commit}:${path}" 2>/dev/null)" || decide run
+    if printf '%s\n' "$source" | grep -qE "$PLATFORM_CODE"; then
       decide run
     fi
   done
+  [ "$found" -eq 1 ] || decide run
 done < "$paths_file"
 
 decide skip
