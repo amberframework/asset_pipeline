@@ -58,6 +58,7 @@ branch link-added; printf '@[Link("z")]\n' > src/app/linked.cr; h="$(commit link
 branch c-source;   printf 'int x;\n' > ext/shim.c;               h="$(commit c)";         pr "C source" run "$h"
 branch workflow;   printf '# x\n' >> .github/workflows/ci.yml;  h="$(commit wf)";        pr "workflow change" run "$h"
 branch manifest;   printf 'name: app\n' > shard.yml;            h="$(commit shard)";     pr "shard.yml change" run "$h"
+branch ios-flag;   printf '{%% if flag?(:ios) %%}{%% end %%}\n' >> src/app/plain.cr; h="$(commit ios)"; pr "flag?(:ios) added" run "$h"
 branch release-flag; printf '{%% if flag?(:release) %%}{%% end %%}\n' >> src/app/plain.cr; h="$(commit rel)"; pr "non-platform flag" skip "$h"
 # asset_pipeline paths: Apple native code, its specs, samples and audit inputs.
 path_case() { # name expected path
