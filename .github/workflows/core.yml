@@ -86,11 +86,12 @@ jobs:
             ^spec/native_(macos|ios)/
             ^spec/ui/
             ^samples/(cross_platform|initiative-cross-platform-ui-demo|initiative-cross-platform-ui-voyager|open_vs_premium|phase-08b-native-spike)/
-            ^scripts/(audit_|build_ios|build_native_bridge|check_objc_msgsend|cross_compile|regenerate_baselines|run_ios|visual_diff|cdp_probes/|surfaces_capture/|effects_capture/|icon_outline_check/)
+            ^scripts/(audit_|build_ios|build_native_bridge|check_default_require_linkage\.rb$|check_objc_msgsend|cross_compile|regenerate_baselines|run_ios|visual_diff|cdp_probes/|surfaces_capture/|effects_capture/|icon_outline_check/)
             ^vendor/audit/
             ^docs/initiative-cross-platform-ui/baselines/
             ^spikes/
-        run: echo "run=$( [ "$(bash scripts/ci_macos_decision.sh)" = run ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+        # Only an exact `skip` skips macOS; empty or failed output runs it.
+        run: if [ "$(bash scripts/ci_macos_decision.sh)" = skip ]; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
 
   trail-pack:
     name: Trail Pack (macOS and iOS simulator SDK)

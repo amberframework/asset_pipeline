@@ -75,6 +75,8 @@ path_case "asset catalog" run samples/other/Assets.xcassets/Contents.json
 path_case "Info.plist" run samples/other/Info.plist
 path_case "xcodegen project.yml" run samples/other/project.yml
 path_case "root Makefile" run Makefile
+path_case "linkage check the macOS web job runs" run scripts/check_default_require_linkage.rb
+path_case "other Ruby script" skip scripts/check_default_require_linkage_notes.md
 path_case "src/ui.cr" run src/ui.cr
 path_case "shared UI file" run src/ui/state.cr
 path_case "shared view" run src/ui/views/button.cr
