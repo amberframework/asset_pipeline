@@ -7,6 +7,10 @@ on:
   push:
     branches:
       - main
+      - 'release/**'
+    tags:
+      - '**'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,8 +31,71 @@ concurrency:
 # the version and its archive hash together.
 
 jobs:
+  # macOS runs on a pull request only when it changes platform-specific code
+  # (the MACOS_PATHS list below, or a .cr file holding OS flags or C
+  # bindings); scripts/ci_macos_decision.sh decides, and its test runs first.
+  # Pushes to main skip macOS; tags, release/** branches and manual runs run
+  # the full macOS suite, and pull requests from forks always run it.
+  macos-decision:
+    name: Decide whether macOS runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Test the macOS decision
+        run: bash scripts/ci_macos_decision_test.sh
+      - name: Decide
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Platform-specific paths (extended regular expressions, one per
+          # line), erring wide. Beyond the shared four lines: the Swift
+          # package, Xcode and SwiftPM manifests, every src/ui file except
+          # the web renderer (src/ui/renderers/web*) and the web fallbacks
+          # (src/ui/web/), the native app entry points, the native and audit
+          # specs, the Apple samples, the native build and audit scripts, the
+          # vendored audit engines, the visual baselines and spikes/. The same
+          # list sits in initiative-cross-platform-ui.yml, and
+          # scripts/ci_macos_decision_test.sh fails when the two differ.
+          MACOS_PATHS: |
+            ^\.github/workflows/
+            ^scripts/ci_macos_decision
+            ^shard\.(yml|lock)$
+            \.(c|h|m|mm|swift|s|S)$
+            ^Makefile$
+            ^swift/
+            (^|/)Package\.(swift|resolved)$
+            \.(xcodeproj|xcworkspace|xcassets|xcconfig|xcscheme|pbxproj|entitlements|plist|storyboard|xib|modulemap)(/|$)
+            (^|/)project\.yml$
+            ^src/ui\.cr$
+            ^src/ui/[^/]+$
+            ^src/ui/([^rw]|r[^e]|w[^e])
+            ^src/ui/renderers/([^w]|w[^e])
+            ^src/asset_pipeline/native_
+            ^spec/native_(macos|ios)/
+            ^spec/ui/
+            ^samples/(cross_platform|initiative-cross-platform-ui-demo|initiative-cross-platform-ui-voyager|open_vs_premium|phase-08b-native-spike)/
+            ^scripts/(audit_|build_ios|build_native_bridge|check_objc_msgsend|cross_compile|regenerate_baselines|run_ios|visual_diff|cdp_probes/|surfaces_capture/|effects_capture/|icon_outline_check/)
+            ^vendor/audit/
+            ^docs/initiative-cross-platform-ui/baselines/
+            ^spikes/
+        run: echo "run=$( [ "$(bash scripts/ci_macos_decision.sh)" = run ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+
   trail-pack:
     name: Trail Pack (macOS and iOS simulator SDK)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-26
     timeout-minutes: 14
     steps:
@@ -44,6 +111,9 @@ jobs:
           /usr/bin/time -l make build spec capture ios-check
           /usr/bin/time -l sh Tests/SigningRetry.sh
 
+  # The web suite's Linux cells always run; its macOS cells are the web-macos
+  # job below, which shares these steps through the web-steps anchor and keeps
+  # the same check names.
   web:
     name: Web (${{ matrix.os }}, Crystal ${{ matrix.crystal_version }})
     runs-on: ${{ matrix.os }}
@@ -58,20 +128,12 @@ jobs:
             crystal_version: 1.19.0
             crystal_archive: crystal-1.19.0-1-linux-x86_64-bundled.tar.gz
             crystal_sha256: ad56c419748b9b289aff61e17c44ff56aebebb14c4798ea0592ebe0ae30a4845
-          - os: macos-latest
-            crystal_version: 1.19.0
-            crystal_archive: crystal-1.19.0-1-darwin-universal.tar.gz
-            crystal_sha256: 08c5a11924b300669cca70f2f33cd7fc4f895e70c79d87da2396ce399e322bf7
           - os: ubuntu-24.04
             crystal_version: 1.22.3
             crystal_archive: crystal-1.22.3-1-linux-x86_64-bundled.tar.gz
             crystal_sha256: 140302ecb6316b6202895caf3a4764810a0d60b0ca2d81c8156891171dc2ff60
-          - os: macos-latest
-            crystal_version: 1.22.3
-            crystal_archive: crystal-1.22.3-1-darwin-universal.tar.gz
-            crystal_sha256: a37341e3caca06790bd89447e0c264d9f0d9824e0eae050e35bdebb027796433
 
-    steps:
+    steps: &web-steps
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -117,6 +179,27 @@ jobs:
 
       - name: Confirm tests did not change tracked files
         run: git diff --exit-code
+
+  web-macos:
+    name: Web (${{ matrix.os }}, Crystal ${{ matrix.crystal_version }})
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same Crystal floor and current release as the Linux cells.
+          - os: macos-latest
+            crystal_version: 1.19.0
+            crystal_archive: crystal-1.19.0-1-darwin-universal.tar.gz
+            crystal_sha256: 08c5a11924b300669cca70f2f33cd7fc4f895e70c79d87da2396ce399e322bf7
+          - os: macos-latest
+            crystal_version: 1.22.3
+            crystal_archive: crystal-1.22.3-1-darwin-universal.tar.gz
+            crystal_sha256: a37341e3caca06790bd89447e0c264d9f0d9824e0eae050e35bdebb027796433
+
+    steps: *web-steps
 
   lock-checksums:
     name: shard.lock checksums (Minecart, --frozen)
@@ -248,3 +331,18 @@ jobs:
         env:
           CRYSTAL: crystal
         run: scripts/check_regex_on_mica.sh
+
+  macos:
+    name: macOS
+    needs: [macos-decision, trail-pack, web-macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every macOS job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "a macOS job ended $result"; exit 1 ;; esac
+          done
