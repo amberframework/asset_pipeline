@@ -4,7 +4,8 @@
 # scripts/audit_harness_smoke.sh) and Phase 6/6.8/6.9's committed demo
 # baselines into an automated PR gate.
 #
-# Trigger:   pull_request -> feature/utility-first-css-asset-pipeline
+# Trigger:   pull_request -> feature/utility-first-css-asset-pipeline;
+#            tags, release/** branches and manual runs (full macOS suite).
 # Runner:    macOS (only target capable of Swift + xcodebuild + Crystal
 #            cross-compile for iOS in a single job).
 # Outputs:   PASS/FAIL on visual regression + a11y audits for the 4 demo
@@ -26,6 +27,12 @@ on:
   pull_request:
     branches:
       - feature/utility-first-css-asset-pipeline
+  push:
+    branches:
+      - 'release/**'
+    tags:
+      - '**'
+  workflow_dispatch:
 
 # Cancel superseded runs on the same PR to keep CI minutes bounded.
 concurrency:
@@ -44,6 +51,65 @@ env:
   AUDIT_CI: "1"
 
 jobs:
+  # macOS runs on a pull request only when it changes platform-specific code
+  # (the MACOS_PATHS list below, or a .cr file holding OS flags or C
+  # bindings); scripts/ci_macos_decision.sh decides, and its test runs first.
+  # Tags, release/** branches and manual runs run the full macOS suite, and
+  # pull requests from forks always run it. The web demo build and audit run
+  # on macOS for its toolchain (crystal-alpha from Homebrew, Chrome), so they
+  # are gated with the other macOS jobs.
+  macos-decision:
+    name: Decide whether macOS runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Test the macOS decision
+        run: bash scripts/ci_macos_decision_test.sh
+      - name: Decide
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Platform-specific paths (extended regular expressions, one per
+          # line), erring wide. core.yml explains each line; the two lists
+          # stay equal, and scripts/ci_macos_decision_test.sh fails when
+          # they differ.
+          MACOS_PATHS: |
+            ^\.github/workflows/
+            ^scripts/ci_macos_decision
+            ^shard\.(yml|lock)$
+            \.(c|h|m|mm|swift|s|S)$
+            ^Makefile$
+            ^swift/
+            (^|/)Package\.(swift|resolved)$
+            \.(xcodeproj|xcworkspace|xcassets|xcconfig|xcscheme|pbxproj|entitlements|plist|storyboard|xib|modulemap)(/|$)
+            (^|/)project\.yml$
+            ^src/ui\.cr$
+            ^src/ui/[^/]+$
+            ^src/ui/([^rw]|r[^e]|w[^e])
+            ^src/ui/renderers/([^w]|w[^e])
+            ^src/asset_pipeline/native_
+            ^spec/native_(macos|ios)/
+            ^spec/ui/
+            ^samples/(cross_platform|initiative-cross-platform-ui-demo|initiative-cross-platform-ui-voyager|open_vs_premium|phase-08b-native-spike)/
+            ^scripts/(audit_|build_ios|build_native_bridge|check_default_require_linkage\.rb$|check_objc_msgsend|cross_compile|regenerate_baselines|run_ios|visual_diff|cdp_probes/|surfaces_capture/|effects_capture/|icon_outline_check/)
+            ^vendor/audit/
+            ^docs/initiative-cross-platform-ui/baselines/
+            ^spikes/
+        # Only an exact `skip` skips macOS; empty or failed output runs it.
+        run: if [ "$(bash scripts/ci_macos_decision.sh)" = skip ]; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
+
   # ---------------------------------------------------------------------
   # Phase 10C.0 spec-lane jobs.
   #
@@ -115,6 +181,8 @@ jobs:
 
   test-web-macos:
     name: Spec lane (web, macOS)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     timeout-minutes: 20
     steps:
@@ -143,6 +211,8 @@ jobs:
 
   test-macos:
     name: Spec lane (macOS native)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     # The bridge and the bundled libgc target macOS 26.
     runs-on: macos-26
     timeout-minutes: 25
@@ -184,6 +254,8 @@ jobs:
 
   test-ios:
     name: Spec lane (iOS native)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     timeout-minutes: 10
     continue-on-error: true
@@ -209,6 +281,8 @@ jobs:
   # ---------------------------------------------------------------------
   build-web:
     name: Build (web demo)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     timeout-minutes: 25
     steps:
@@ -261,6 +335,8 @@ jobs:
 
   build-macos:
     name: Build (macOS demo)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     timeout-minutes: 25
     steps:
@@ -321,6 +397,8 @@ jobs:
 
   build-ios:
     name: Build (iOS simulator demo)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     timeout-minutes: 30
     steps:
@@ -381,7 +459,8 @@ jobs:
   # ---------------------------------------------------------------------
   audit-web:
     name: Audit web (I-1 visual + I-6 a11y)
-    needs: build-web
+    needs: [macos-decision, build-web]
+    if: ${{ !cancelled() && needs.build-web.result == 'success' && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     timeout-minutes: 20
     steps:
@@ -442,7 +521,8 @@ jobs:
 
   audit-macos:
     name: Audit macOS (I-1 visual)
-    needs: build-macos
+    needs: [macos-decision, build-macos]
+    if: ${{ !cancelled() && needs.build-macos.result == 'success' && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     timeout-minutes: 20
     steps:
@@ -523,7 +603,8 @@ jobs:
 
   audit-ios:
     name: Audit iOS (I-1 visual)
-    needs: build-ios
+    needs: [macos-decision, build-ios]
+    if: ${{ !cancelled() && needs.build-ios.result == 'success' && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
     runs-on: macos-14
     # ~100s per slug per the Phase 6.5 audit harness contract; budget
     # for 5 slugs + simulator boot.
@@ -593,3 +674,27 @@ jobs:
   # check is local to the job that could mutate the tree, which gives a
   # precise blame source when the guard fires.
   # ---------------------------------------------------------------------
+
+  # test-ios is a placeholder lane with continue-on-error: true, so the gate
+  # reports its result without failing on it, as the workflow did before.
+  macos:
+    name: macOS
+    needs: [macos-decision, test-web-macos, test-macos, test-ios, build-web, build-macos, build-ios, audit-web, audit-macos, audit-ios]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every macOS job passed or was skipped
+        env:
+          RESULTS: >-
+            ${{ needs.macos-decision.result }} ${{ needs.test-web-macos.result }}
+            ${{ needs.test-macos.result }} ${{ needs.build-web.result }}
+            ${{ needs.build-macos.result }} ${{ needs.build-ios.result }}
+            ${{ needs.audit-web.result }} ${{ needs.audit-macos.result }}
+            ${{ needs.audit-ios.result }}
+          TEST_IOS_RESULT: ${{ needs.test-ios.result }}
+        run: |
+          echo "test-ios (placeholder, not enforced) ended $TEST_IOS_RESULT"
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "a macOS job ended $result"; exit 1 ;; esac
+          done
