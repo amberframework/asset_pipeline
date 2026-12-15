@@ -906,7 +906,9 @@ under `build/latency-macos/runs/<stamp>/`.
   builds and runs the lane on `macos-26` with `--report-only`. Its timing
   does not hold steady (two runs of one commit: the rebuild row's pressed
   time was 1.5 s and 26 s at p50, against 1.9 ms on the mini), so it proves
-  the lane builds and runs, and never gates on timing.
+  the lane builds and runs, and never gates on timing. It runs only at
+  release time (tags, release/** branches, manual runs) until our own macOS
+  test VMs take over.
 
 ## iOS Simulator and Android emulator lanes
 
