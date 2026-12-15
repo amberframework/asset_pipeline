@@ -35,24 +35,14 @@ on:
       - "scripts/build_native_bridge.rb"
       - "scripts/check_tap_latency_for_open_branches.rb"
       - ".github/workflows/tap-latency-macos.yml"
+  # Release time: every push to a release/** branch and every tag runs the
+  # lane, with no path filter. Pushes to main would skip it, so they do not
+  # start it.
   push:
     branches:
-      - main
       - "release/**"
-    # Tag pushes run whatever the paths.
     tags:
       - "**"
-    paths:
-      - "src/ui/**"
-      - "src/ui.cr"
-      - "shard.yml"
-      - "shard.lock"
-      - "swift/**"
-      - "spec/native_macos/latency/**"
-      - "Makefile"
-      - "scripts/build_native_bridge.rb"
-      - "scripts/check_tap_latency_for_open_branches.rb"
-      - ".github/workflows/tap-latency-macos.yml"
   workflow_dispatch:
 
 permissions:

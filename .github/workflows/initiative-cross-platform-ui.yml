@@ -2,10 +2,11 @@
 #
 # Wraps Phase 6.5's audit harness (scripts/audit_harness.cr +
 # scripts/audit_harness_smoke.sh) and Phase 6/6.8/6.9's committed demo
-# baselines into an automated PR gate.
+# baselines into a release-time gate.
 #
-# Trigger:   pull_request -> feature/utility-first-css-asset-pipeline;
-#            tags, release/** branches and manual runs (full macOS suite).
+# Trigger:   tags, release/** branches and manual runs (full macOS suite);
+#            pull_request -> feature/utility-first-css-asset-pipeline runs the
+#            Linux lanes alone until our own macOS test VMs take over.
 # Runner:    macOS (only target capable of Swift + xcodebuild + Crystal
 #            cross-compile for iOS in a single job).
 # Outputs:   PASS/FAIL on visual regression + a11y audits for the 4 demo
@@ -72,8 +73,15 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-        # Only an exact `skip` skips macOS; empty or failed output runs it.
-        run: if [ "$(bash scripts/ci_macos_decision.sh)" = skip ]; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
+        # Only `run` or `skip` is accepted; anything else fails this job, and a
+        # failed decision runs macOS only on a release event.
+        run: |
+          decision="$(bash scripts/ci_macos_decision.sh)"
+          case "$decision" in
+            run) echo run=true >> "$GITHUB_OUTPUT" ;;
+            skip) echo run=false >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unexpected macOS decision: $decision"; exit 1 ;;
+          esac
 
   # ---------------------------------------------------------------------
   # Phase 10C.0 spec-lane jobs.
@@ -147,7 +155,7 @@ jobs:
   test-web-macos:
     name: Spec lane (web, macOS)
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     timeout-minutes: 20
     steps:
@@ -177,7 +185,7 @@ jobs:
   test-macos:
     name: Spec lane (macOS native)
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     # The bridge and the bundled libgc target macOS 26.
     runs-on: macos-26
     timeout-minutes: 25
@@ -220,7 +228,7 @@ jobs:
   test-ios:
     name: Spec lane (iOS native)
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     timeout-minutes: 10
     continue-on-error: true
@@ -247,7 +255,7 @@ jobs:
   build-web:
     name: Build (web demo)
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     timeout-minutes: 25
     steps:
@@ -301,7 +309,7 @@ jobs:
   build-macos:
     name: Build (macOS demo)
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     timeout-minutes: 25
     steps:
@@ -363,7 +371,7 @@ jobs:
   build-ios:
     name: Build (iOS simulator demo)
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     timeout-minutes: 30
     steps:
@@ -425,7 +433,7 @@ jobs:
   audit-web:
     name: Audit web (I-1 visual + I-6 a11y)
     needs: [macos-decision, build-web]
-    if: ${{ !cancelled() && needs.build-web.result == 'success' && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && needs.build-web.result == 'success' && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     timeout-minutes: 20
     steps:
@@ -487,7 +495,7 @@ jobs:
   audit-macos:
     name: Audit macOS (I-1 visual)
     needs: [macos-decision, build-macos]
-    if: ${{ !cancelled() && needs.build-macos.result == 'success' && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && needs.build-macos.result == 'success' && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     timeout-minutes: 20
     steps:
@@ -569,7 +577,7 @@ jobs:
   audit-ios:
     name: Audit iOS (I-1 visual)
     needs: [macos-decision, build-ios]
-    if: ${{ !cancelled() && needs.build-ios.result == 'success' && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && needs.build-ios.result == 'success' && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-14
     # ~100s per slug per the Phase 6.5 audit harness contract; budget
     # for 5 slugs + simulator boot.

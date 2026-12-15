@@ -50,13 +50,20 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-        # Only an exact `skip` skips macOS; empty or failed output runs it.
-        run: if [ "$(bash scripts/ci_macos_decision.sh)" = skip ]; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
+        # Only `run` or `skip` is accepted; anything else fails this job, and a
+        # failed decision runs macOS only on a release event.
+        run: |
+          decision="$(bash scripts/ci_macos_decision.sh)"
+          case "$decision" in
+            run) echo run=true >> "$GITHUB_OUTPUT" ;;
+            skip) echo run=false >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unexpected macOS decision: $decision"; exit 1 ;;
+          esac
 
   trail-pack:
     name: Trail Pack (macOS and iOS simulator SDK)
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-26
     timeout-minutes: 14
     steps:
@@ -144,7 +151,7 @@ jobs:
   web-macos:
     name: Web (${{ matrix.os }}, Crystal ${{ matrix.crystal_version }})
     needs: macos-decision
-    if: ${{ !cancelled() && (needs.macos-decision.result != 'success' || needs.macos-decision.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
