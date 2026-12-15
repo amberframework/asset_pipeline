@@ -17,6 +17,15 @@ RELEASE_EVENT = "github.event_name == 'workflow_dispatch' || startsWith(github.r
 # default-branch push to macOS.
 JOB_CONDITION = "(needs.#{DECISION_JOB}.outputs.run == 'true' || " \
                 "needs.#{DECISION_JOB}.result != 'success' && (#{RELEASE_EVENT}))"
+# The whole `if:` a gated macOS job carries, compared as one string, so no
+# extra clause can widen when macOS runs. A job listed below waits on an
+# earlier job's success as well, and carries exactly its listed string.
+JOB_IF = "${{ !cancelled() && #{JOB_CONDITION} }}"
+ACCEPTED_JOB_IF = {
+  "audit-web" => "${{ !cancelled() && needs.build-web.result == 'success' && #{JOB_CONDITION} }}",
+  "audit-macos" => "${{ !cancelled() && needs.build-macos.result == 'success' && #{JOB_CONDITION} }}",
+  "audit-ios" => "${{ !cancelled() && needs.build-ios.result == 'success' && #{JOB_CONDITION} }}",
+}.freeze
 DECIDE_ENV = { "EVENT_NAME" => "${{ github.event_name }}", "REF" => "${{ github.ref }}" }.freeze
 
 def load_workflow(path)
@@ -33,6 +42,10 @@ def job_condition_holds?(event, ref, result, run)
                .gsub("github.ref", ref.inspect)
                .gsub(/startsWith\(("[^"]*"), '([^']*)'\)/) { "#{Regexp.last_match(1)}.start_with?('#{Regexp.last_match(2)}')" }
   eval(expression) # a fixed expression whose inputs are string literals
+end
+
+def job_if_accepted?(id, condition)
+  condition.to_s.strip == ACCEPTED_JOB_IF.fetch(id, JOB_IF)
 end
 
 def decide_step(workflow, path)
@@ -62,6 +75,19 @@ ok = ->(name, condition) { condition ? puts("ok   #{name}") : (failures << name;
   got = job_condition_holds?(event, ref, result, run)
   ok.call("job condition: #{event} #{ref}, decision #{result} run=#{run.inspect} #{expected ? 'runs' : 'skips'} macOS",
           got == expected)
+end
+
+# The whole `if:` string: job, condition, accepted.
+[["unlisted-job", JOB_IF, true],
+ ["unlisted-job", "#{JOB_IF}\n", true],
+ ["unlisted-job", "${{ !cancelled() && github.actor == 'x' || #{JOB_CONDITION} }}", false],
+ ["unlisted-job", "${{ always() || !cancelled() && #{JOB_CONDITION} }}", false],
+ ["unlisted-job", "${{ #{JOB_CONDITION} }}", false],
+ ["audit-web", ACCEPTED_JOB_IF.fetch("audit-web"), true],
+ ["unlisted-job", ACCEPTED_JOB_IF.fetch("audit-web"), false],
+ ["unlisted-job", "", false]].each do |id, condition, expected|
+  ok.call("job if: #{id} #{condition.strip.inspect} is #{expected ? 'accepted' : 'refused'}",
+          job_if_accepted?(id, condition) == expected)
 end
 
 workflows.each do |path|
@@ -99,7 +125,7 @@ workflows.each do |path|
   macos_jobs.each do |id, job|
     ok.call("#{path}: #{id} runs on macOS", [job["runs-on"], job["strategy"]].to_s.match?(/macos/i))
     ok.call("#{path}: #{id} runs when the decision says run, or fails on a release event",
-            job["if"].to_s.start_with?("${{ !cancelled() && ") && job["if"].to_s.end_with?(" #{JOB_CONDITION} }}"))
+            job_if_accepted?(id, job["if"]))
   end
   ok.call("#{path}: gate runs always", gate["if"].to_s.include?("always()"))
   ok.call("#{path}: gate needs every gated job", (macos_jobs.keys + [DECISION_JOB]).all? { |id| Array(gate["needs"]).include?(id) })
