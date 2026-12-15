@@ -12,9 +12,10 @@ VMs take over, so macOS runs on the exact commit that gets tagged.
    `gh workflow run initiative-cross-platform-ui.yml -R amberframework/asset_pipeline --ref <release branch or commit's branch>`
    and `gh workflow run tap-latency-macos.yml -R amberframework/asset_pipeline --ref <release branch or commit's branch>`
    (or Actions > Core library, Cross-platform UI initiative CI, and Tap latency
-   (macOS) > Run workflow). A manual run tests the branch head, so confirm each
-   run's commit (`gh run list -R amberframework/asset_pipeline -w <file> -L 1 --json headSha`)
-   is the one you will tag. If the commit changes, run them again.
+   (macOS) > Run workflow). A manual run tests the branch head, so list each
+   file's manual run on the full SHA you will tag
+   (`gh run list -R amberframework/asset_pipeline --workflow <file> -e workflow_dispatch -c <full sha>`)
+   and confirm it passed. If the commit changes, run them again.
 3. Tag only the commit whose macOS runs passed, as `v<version>`, push the tag,
    and publish the GitHub release `asset_pipeline <version>` with the commit
    hash, the tarball and its sha256.
