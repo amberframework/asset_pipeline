@@ -127,9 +127,10 @@
       # a later call hands back the same root view, which the host moves into
       # the new window. An exception must not unwind through the Objective-C
       # frames, so a Crystal failure is logged and reported as a null view,
-      # which makes `run` return 1 on macOS. An Objective-C exception raised in here is not one: until
-      # crimson-knight/crystal#119 is fixed, the rescue below catches it as a
-      # malformed Crystal exception and the process crashes.
+      # which makes `run` return 1 on macOS. An Objective-C exception raised
+      # in here is not one: until crimson-knight/crystal#119 is fixed, the
+      # rescue below catches it as a malformed Crystal exception and the
+      # process crashes.
       def render_root_view : Void*
         if mounted_screen = @mounted_screen
           return mounted_screen.native_view.handle.ptr!
