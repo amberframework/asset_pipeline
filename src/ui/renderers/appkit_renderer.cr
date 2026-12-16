@@ -99,6 +99,13 @@
       fun nscolor_separator : Void*
       # Phase 6.12A — NSColor.controlAccentColor for SYSTEM_ACCENT.
       fun nscolor_control_accent : Void*
+      # A color with light and dark values that AppKit resolves against the
+      # appearance it draws in (#43).
+      fun ap_nscolor_for_appearances(light_r : Float64, light_g : Float64, light_b : Float64, light_a : Float64,
+                                     dark_r : Float64, dark_g : Float64, dark_b : Float64, dark_a : Float64) : Void*
+      # Fills a view's layer with a color, resolved again whenever the
+      # view's effective appearance changes (#43).
+      fun ap_view_layer_background_follows_appearance(view : Void*, color : Void*) : Void
       fun nsfont_system(size : Float64) : Void*
       fun nsfont_bold_system(size : Float64) : Void*
       fun nsfont_system_weight(size : Float64, weight : Float64) : Void*
@@ -513,7 +520,7 @@
                     # No backdrop — apply the dark-mode legibility fix (gaps.md iter-21).
                     # Tier 2 platform defaults: NSColor.windowBackgroundColor approximations
                     # for dark/light appearance in the offscreen capture path.
-                    if ENV["HIG_APPEARANCE"]? == "dark"
+                    if offscreen_dark?
                       LibObjCBridge.nscolor_rgba(0.12, 0.12, 0.12, 1.0) # Tier 2 dark
                     else
                       LibObjCBridge.nscolor_rgba(1.0, 1.0, 1.0, 1.0) # Tier 2 light
@@ -3334,8 +3341,6 @@
       # renders data-value labels and a connecting label strip.
       # -----------------------------------------------------------------
       def visit(view : UI::ChartView)
-        dark_mode = (ENV["HIG_APPEARANCE"]? == "dark")
-
         # Chart dimensions
         chart_w = 360.0
         chart_h = 220.0
@@ -3343,42 +3348,27 @@
         bar_spacing = 8.0
         label_h = 24.0 # height of category label row below bars
 
-        # Background colors keyed off appearance
-        bg_gray = dark_mode ? 0.12 : 1.0
-        bar_area_bg = dark_mode ? 0.16 : 0.97 # subtle off-white / dark card
-
-        # System blue for bars (tracks appearance automatically via RGBA)
-        bar_r = dark_mode ? 0.039 : 0.0
-        bar_g = dark_mode ? 0.518 : 0.478
-        bar_b = 1.0
-        bar_a = 1.0
-
-        # Accent for line chart: system orange
-        line_r = dark_mode ? 1.0 : 1.0
-        line_g = dark_mode ? 0.62 : 0.58
-        line_b = 0.0
-        line_a = 1.0
-
+        # Colors for the light and the dark appearance. In a live window they
+        # follow the window's appearance (`appearance_nscolor`, `fill_layer`);
+        # offscreen they take the HIG_APPEARANCE value.
+        bg_color = AppearanceColor.gray(light: 1.0, dark: 0.12)
+        bar_area_color = AppearanceColor.gray(light: 0.97, dark: 0.16) # subtle off-white / dark card
+        # System blue for bars
+        bar_color = AppearanceColor.new({0.0, 0.478, 1.0, 1.0}, {0.039, 0.518, 1.0, 1.0})
+        # Accent for line chart: system orange, and its stem at 35%
+        line_color = AppearanceColor.new({1.0, 0.58, 0.0, 1.0}, {1.0, 0.62, 0.0, 1.0})
+        stem_color = AppearanceColor.new({1.0, 0.58, 0.0, 0.35}, {1.0, 0.62, 0.0, 0.35})
         # Grid line gray
-        grid_gray = dark_mode ? 0.3 : 0.85
-
+        grid_color = AppearanceColor.gray(light: 0.85, dark: 0.3)
         # Label text gray (near-system label)
-        lbl_gray = dark_mode ? 0.92 : 0.08
+        label_color = AppearanceColor.gray(light: 0.08, dark: 0.92)
 
         # Outer container — VStack orientation vertical
         outer = alloc_init("NSStackView")
         LibObjCBridge.objc_send_long(outer, sel("setOrientation:"), 1_i64) # vertical
         LibObjCBridge.objc_send_1d(outer, sel("setSpacing:"), 6.0)
         LibObjCBridge.objc_send_long(outer, sel("setAlignment:"), 9_i64) # centerX
-        LibObjCBridge.objc_send_bool(outer, sel("setWantsLayer:"), 1)
-        outer_layer = LibObjCBridge.objc_send(outer, sel("layer"))
-        unless outer_layer.null?
-          bg_ns = LibObjCBridge.nscolor_rgba(bg_gray, bg_gray, bg_gray, 1.0)
-          unless bg_ns.null?
-            cg = LibObjCBridge.objc_send(bg_ns, sel("CGColor"))
-            LibObjCBridge.objc_send_void_id(outer_layer, sel("setBackgroundColor:"), cg) unless cg.null?
-          end
-        end
+        fill_layer(outer, appearance_nscolor(bg_color))
         LibObjCBridge.objc_constrain_size(outer, chart_w, chart_h)
 
         # Title label
@@ -3392,7 +3382,7 @@
           LibObjCBridge.objc_send_bool(title_tf, sel("setSelectable:"), 0)
           title_font = LibObjCBridge.nsfont_system_weight(14.0, 0.4) # Semibold weight 0.4
           LibObjCBridge.objc_send_id(title_tf, sel("setFont:"), title_font)
-          title_color = LibObjCBridge.nscolor_rgba(lbl_gray, lbl_gray, lbl_gray, 1.0)
+          title_color = appearance_nscolor(label_color)
           LibObjCBridge.objc_send_id(title_tf, sel("setTextColor:"), title_color)
           LibObjCBridge.objc_send_long(title_tf, sel("setAlignment:"), 2_i64) # center
           LibObjCBridge.objc_send_id(outer, sel("addArrangedSubview:"), title_tf)
@@ -3413,13 +3403,9 @@
           LibObjCBridge.objc_send_bool(plot_stack, sel("setWantsLayer:"), 1)
 
           # Subtle plot area background
+          fill_layer(plot_stack, appearance_nscolor(bar_area_color))
           plot_layer = LibObjCBridge.objc_send(plot_stack, sel("layer"))
           unless plot_layer.null?
-            pa_bg = LibObjCBridge.nscolor_rgba(bar_area_bg, bar_area_bg, bar_area_bg, 1.0)
-            unless pa_bg.null?
-              pa_cg = LibObjCBridge.objc_send(pa_bg, sel("CGColor"))
-              LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
-            end
             # token_radius(:lg) (8pt) — bar chart plot background corner.
             set_rounded_corner(plot_layer, token_radius(:lg))
           end
@@ -3454,18 +3440,15 @@
             bar_v = alloc_init("NSView")
             LibObjCBridge.objc_constrain_size(bar_v, bar_w, bar_h)
             LibObjCBridge.objc_send_bool(bar_v, sel("setWantsLayer:"), 1)
+            # Use custom color if data point has one, else system blue
+            bar_col_ns = if c = pt.color
+                           LibObjCBridge.nscolor_rgba(c.r, c.g, c.b, c.a)
+                         else
+                           appearance_nscolor(bar_color)
+                         end
+            fill_layer(bar_v, bar_col_ns)
             bar_layer = LibObjCBridge.objc_send(bar_v, sel("layer"))
             unless bar_layer.null?
-              # Use custom color if data point has one, else system blue
-              bar_col_ns = if c = pt.color
-                             LibObjCBridge.nscolor_rgba(c.r, c.g, c.b, c.a)
-                           else
-                             LibObjCBridge.nscolor_rgba(bar_r, bar_g, bar_b, bar_a)
-                           end
-              unless bar_col_ns.null?
-                bar_cg = LibObjCBridge.objc_send(bar_col_ns, sel("CGColor"))
-                LibObjCBridge.objc_send_void_id(bar_layer, sel("setBackgroundColor:"), bar_cg) unless bar_cg.null?
-              end
               # token_radius(:xs) (4pt) — individual bar corner.
               set_rounded_corner(bar_layer, token_radius(:xs))
             end
@@ -3483,7 +3466,7 @@
             # (smaller than the brand caption token, 12.5pt).
             lbl_font = LibObjCBridge.nsfont_system(10.0)
             LibObjCBridge.objc_send_id(lbl_tf, sel("setFont:"), lbl_font)
-            lbl_color = LibObjCBridge.nscolor_rgba(lbl_gray, lbl_gray, lbl_gray, 1.0)
+            lbl_color = appearance_nscolor(label_color)
             LibObjCBridge.objc_send_id(lbl_tf, sel("setTextColor:"), lbl_color)
             LibObjCBridge.objc_send_long(lbl_tf, sel("setAlignment:"), 2_i64) # center
             LibObjCBridge.objc_constrain_height(lbl_tf, label_h)
@@ -3501,13 +3484,9 @@
           LibObjCBridge.objc_send_1d(plot_stack, sel("setSpacing:"), 4.0)
           LibObjCBridge.objc_send_long(plot_stack, sel("setAlignment:"), 4_i64) # bottom
           LibObjCBridge.objc_send_bool(plot_stack, sel("setWantsLayer:"), 1)
+          fill_layer(plot_stack, appearance_nscolor(bar_area_color))
           plot_layer = LibObjCBridge.objc_send(plot_stack, sel("layer"))
           unless plot_layer.null?
-            pa_bg = LibObjCBridge.nscolor_rgba(bar_area_bg, bar_area_bg, bar_area_bg, 1.0)
-            unless pa_bg.null?
-              pa_cg = LibObjCBridge.objc_send(pa_bg, sel("CGColor"))
-              LibObjCBridge.objc_send_void_id(plot_layer, sel("setBackgroundColor:"), pa_cg) unless pa_cg.null?
-            end
             # token_radius(:lg) (8pt) — line chart plot background corner.
             set_rounded_corner(plot_layer, token_radius(:lg))
           end
@@ -3537,13 +3516,9 @@
             dot_size = 8.0
             LibObjCBridge.objc_constrain_size(dot_v, dot_size, dot_size)
             LibObjCBridge.objc_send_bool(dot_v, sel("setWantsLayer:"), 1)
+            fill_layer(dot_v, appearance_nscolor(line_color))
             dot_layer = LibObjCBridge.objc_send(dot_v, sel("layer"))
             unless dot_layer.null?
-              dot_col_ns = LibObjCBridge.nscolor_rgba(line_r, line_g, line_b, line_a)
-              unless dot_col_ns.null?
-                dot_cg = LibObjCBridge.objc_send(dot_col_ns, sel("CGColor"))
-                LibObjCBridge.objc_send_void_id(dot_layer, sel("setBackgroundColor:"), dot_cg) unless dot_cg.null?
-              end
               LibObjCBridge.objc_send_1d(dot_layer, sel("setCornerRadius:"), dot_size / 2.0)
             end
             LibObjCBridge.objc_send_id(col, sel("addArrangedSubview:"), dot_v)
@@ -3554,15 +3529,7 @@
               stem_v = alloc_init("NSView")
               stem_w = 2.0
               LibObjCBridge.objc_constrain_size(stem_v, stem_w, stem_h)
-              LibObjCBridge.objc_send_bool(stem_v, sel("setWantsLayer:"), 1)
-              stem_layer = LibObjCBridge.objc_send(stem_v, sel("layer"))
-              unless stem_layer.null?
-                stem_col = LibObjCBridge.nscolor_rgba(line_r, line_g, line_b, 0.35)
-                unless stem_col.null?
-                  stem_cg = LibObjCBridge.objc_send(stem_col, sel("CGColor"))
-                  LibObjCBridge.objc_send_void_id(stem_layer, sel("setBackgroundColor:"), stem_cg) unless stem_cg.null?
-                end
-              end
+              fill_layer(stem_v, appearance_nscolor(stem_color))
               LibObjCBridge.objc_send_id(col, sel("addArrangedSubview:"), stem_v)
             end
 
@@ -3578,7 +3545,7 @@
             # (smaller than the brand caption token, 12.5pt).
             lbl_font = LibObjCBridge.nsfont_system(10.0)
             LibObjCBridge.objc_send_id(lbl_tf, sel("setFont:"), lbl_font)
-            lbl_color = LibObjCBridge.nscolor_rgba(lbl_gray, lbl_gray, lbl_gray, 1.0)
+            lbl_color = appearance_nscolor(label_color)
             LibObjCBridge.objc_send_id(lbl_tf, sel("setTextColor:"), lbl_color)
             LibObjCBridge.objc_send_long(lbl_tf, sel("setAlignment:"), 2_i64)
             LibObjCBridge.objc_constrain_height(lbl_tf, label_h)
@@ -3592,14 +3559,9 @@
           # :pie or unknown — render a single labeled placeholder circle
           pie_v = alloc_init("NSView")
           LibObjCBridge.objc_constrain_size(pie_v, 120.0, 120.0)
-          LibObjCBridge.objc_send_bool(pie_v, sel("setWantsLayer:"), 1)
+          fill_layer(pie_v, appearance_nscolor(bar_color))
           pie_layer = LibObjCBridge.objc_send(pie_v, sel("layer"))
           unless pie_layer.null?
-            pie_col = LibObjCBridge.nscolor_rgba(bar_r, bar_g, bar_b, 1.0)
-            unless pie_col.null?
-              pie_cg = LibObjCBridge.objc_send(pie_col, sel("CGColor"))
-              LibObjCBridge.objc_send_void_id(pie_layer, sel("setBackgroundColor:"), pie_cg) unless pie_cg.null?
-            end
             # token_radius(:avatar_lg) (60pt) — pie chart circle (120pt diameter).
             LibObjCBridge.objc_send_1d(pie_layer, sel("setCornerRadius:"), token_radius(:avatar_lg))
           end
@@ -3609,15 +3571,7 @@
         # Grid reference baseline — thin separator strip at the bottom of plot area
         grid_v = alloc_init("NSView")
         LibObjCBridge.objc_constrain_size(grid_v, chart_w - 16.0, 1.0)
-        LibObjCBridge.objc_send_bool(grid_v, sel("setWantsLayer:"), 1)
-        grid_layer = LibObjCBridge.objc_send(grid_v, sel("layer"))
-        unless grid_layer.null?
-          grid_col = LibObjCBridge.nscolor_rgba(grid_gray, grid_gray, grid_gray, 1.0)
-          unless grid_col.null?
-            grid_cg = LibObjCBridge.objc_send(grid_col, sel("CGColor"))
-            LibObjCBridge.objc_send_void_id(grid_layer, sel("setBackgroundColor:"), grid_cg) unless grid_cg.null?
-          end
-        end
+        fill_layer(grid_v, appearance_nscolor(grid_color))
         LibObjCBridge.objc_send_id(outer, sel("addArrangedSubview:"), grid_v)
 
         # Accessibility label on the outer container
@@ -4607,12 +4561,55 @@
       record VisibleRowsRequest, stack : UI::VStack, scroll_pointer : Void*
       @visible_rows_request : VisibleRowsRequest? = nil
 
-      # Current appearance (light / dark) resolved from HIG_APPEARANCE — the
-      # same env var the validation capture harness sets before launching the
-      # host binary. Production apps should substitute their own runtime
-      # check (e.g. NSAppearance.currentAppearance.name).
-      private def current_appearance : Symbol
-        (ENV["HIG_APPEARANCE"]? == "dark") ? :dark : :light
+      # A color's sRGB components, each 0 to 1: red, green, blue, alpha.
+      alias RGBA = {Float64, Float64, Float64, Float64}
+
+      # A color with a value for the light and the dark appearance.
+      record AppearanceColor, light : RGBA, dark : RGBA do
+        # A gray with *light* and *dark* levels, opaque.
+        def self.gray(light : Float64, dark : Float64) : self
+          new({light, light, light, 1.0}, {dark, dark, dark, 1.0})
+        end
+      end
+
+      # Whether an offscreen render draws the dark appearance: the capture
+      # harness sets HIG_APPEARANCE before it launches the host binary. A
+      # renderer drawing into a live window does not read it; its colors
+      # come from `appearance_nscolor`, which follow the window.
+      private def offscreen_dark? : Bool
+        ENV["HIG_APPEARANCE"]? == "dark"
+      end
+
+      # The NSColor for *color*. In a live window it is a dynamic color that
+      # AppKit resolves against the appearance it draws in, so it follows the
+      # window's appearance and changes to it; offscreen it is the value for
+      # HIG_APPEARANCE.
+      private def appearance_nscolor(color : AppearanceColor) : Void*
+        if renders_for_a_live_window?
+          light = color.light
+          dark = color.dark
+          LibObjCBridge.ap_nscolor_for_appearances(light[0], light[1], light[2], light[3],
+            dark[0], dark[1], dark[2], dark[3])
+        else
+          value = offscreen_dark? ? color.dark : color.light
+          LibObjCBridge.nscolor_rgba(value[0], value[1], value[2], value[3])
+        end
+      end
+
+      # Fills the layer of *view_ptr* with *nscolor*. A layer takes a fixed
+      # CGColor, so in a live window the bridge resolves the color again each
+      # time the view's effective appearance changes; offscreen it is set
+      # once. Turns on the view's layer.
+      private def fill_layer(view_ptr : Void*, nscolor : Void*) : Nil
+        return if nscolor.null?
+        if renders_for_a_live_window?
+          LibObjCBridge.ap_view_layer_background_follows_appearance(view_ptr, nscolor)
+        else
+          LibObjCBridge.objc_send_bool(view_ptr, sel("setWantsLayer:"), 1)
+          layer = LibObjCBridge.objc_send(view_ptr, sel("layer"))
+          cg = LibObjCBridge.objc_send(nscolor, sel("CGColor"))
+          LibObjCBridge.objc_send_void_id(layer, sel("setBackgroundColor:"), cg) unless layer.null? || cg.null?
+        end
       end
 
       # Resolve a semantic brand color role to an NSColor pointer via the
@@ -4626,13 +4623,20 @@
       # system accent that follows the user's General > Accent choice and
       # the active appearance automatically), not the sentinel's zeroed
       # sRGB bake.
-      private def token_nscolor(role : Symbol, appearance : Symbol = current_appearance) : Void*
-        palette = appearance == :dark ? @design_tokens.colors_dark : @design_tokens.colors_light
-        color = palette.lookup(role) || palette.brand_primary
-        if color.system_accent?
-          LibObjCBridge.nscolor_control_accent
+      #
+      # In a live window the color carries both palettes' values and follows
+      # the window's appearance (`appearance_nscolor`); offscreen it is the
+      # HIG_APPEARANCE palette's.
+      private def token_nscolor(role : Symbol) : Void*
+        light = @design_tokens.colors_light.lookup(role) || @design_tokens.colors_light.brand_primary
+        dark = @design_tokens.colors_dark.lookup(role) || @design_tokens.colors_dark.brand_primary
+        if renders_for_a_live_window?
+          return LibObjCBridge.nscolor_control_accent if light.system_accent? || dark.system_accent?
+          appearance_nscolor(AppearanceColor.new({light.r, light.g, light.b, light.alpha}, {dark.r, dark.g, dark.b, dark.alpha}))
         else
-          LibObjCBridge.nscolor_rgba(color.r, color.g, color.b, color.alpha)
+          shown = offscreen_dark? ? dark : light
+          return LibObjCBridge.nscolor_control_accent if shown.system_accent?
+          LibObjCBridge.nscolor_rgba(shown.r, shown.g, shown.b, shown.alpha)
         end
       end
 
