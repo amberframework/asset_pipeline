@@ -252,6 +252,91 @@ void *nscolor_control_accent(void) {
 #endif
 }
 
+#if TARGET_OS_OSX
+// A color with a light and a dark value that AppKit resolves against the
+// appearance it draws in, so text and controls given it follow a window's
+// appearance, including a change while the app runs
+// (amberframework/asset_pipeline#43).
+void *ap_nscolor_for_appearances(double light_r, double light_g, double light_b, double light_a,
+                                 double dark_r, double dark_g, double dark_b, double dark_a) {
+    NSColor *light = [NSColor colorWithRed:light_r green:light_g blue:light_b alpha:light_a];
+    NSColor *dark = [NSColor colorWithRed:dark_r green:dark_g blue:dark_b alpha:dark_a];
+    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+        NSAppearanceName match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+        return [match isEqualToString:NSAppearanceNameDarkAqua] ? dark : light;
+    }];
+}
+
+// Keeps a view's layer background in step with the view's effective
+// appearance. A layer takes a CGColor, which is fixed once made, so the
+// filler watches -[NSView effectiveAppearance] (key-value observable; it
+// changes when the view moves into a window and when the window's or the
+// system's appearance changes) and resolves the color again each time.
+@interface APAppearanceLayerFill : NSObject
+- (instancetype)initWithView:(NSView *)view color:(NSColor *)color;
+- (void)stopWatching;
+@end
+
+@implementation APAppearanceLayerFill {
+    NSView *_view;   // not retained: the view owns this filler
+    NSColor *_color;
+    BOOL _watching;
+}
+
+- (instancetype)initWithView:(NSView *)view color:(NSColor *)color {
+    if ((self = [super init])) {
+        _view = view;
+        _color = [color retain];
+        _watching = YES;
+        [view addObserver:self forKeyPath:@"effectiveAppearance" options:NSKeyValueObservingOptionInitial context:NULL];
+    }
+    return self;
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    (void)keyPath; (void)object; (void)change; (void)context;
+    CALayer *layer = _view.layer;
+    if (!layer) return;
+    __block CGColorRef resolved = NULL;
+    NSColor *color = _color;
+    [_view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        resolved = CGColorRetain(color.CGColor);
+    }];
+    layer.backgroundColor = resolved;
+    CGColorRelease(resolved);
+}
+
+// Called before the view replaces this filler. When the view itself is
+// deallocated, Foundation drops its observers, so dealloc does not call this.
+- (void)stopWatching {
+    if (_watching) [_view removeObserver:self forKeyPath:@"effectiveAppearance"];
+    _watching = NO;
+}
+
+- (void)dealloc {
+    [_color release];
+    [super dealloc];
+}
+@end
+
+static char ap_appearance_layer_fill_key;
+
+// Fills *view_ptr*'s layer with *color_ptr* (an NSColor, typically one from
+// ap_nscolor_for_appearances) now and again whenever the view's effective
+// appearance changes. A later call on the same view replaces the fill.
+void ap_view_layer_background_follows_appearance(void *view_ptr, void *color_ptr) {
+    NSView *view = (NSView *)view_ptr;
+    NSColor *color = (NSColor *)color_ptr;
+    if (!view || !color) return;
+    view.wantsLayer = YES;
+    APAppearanceLayerFill *previous = objc_getAssociatedObject(view, &ap_appearance_layer_fill_key);
+    [previous stopWatching];
+    APAppearanceLayerFill *fill = [[APAppearanceLayerFill alloc] initWithView:view color:color];
+    objc_setAssociatedObject(view, &ap_appearance_layer_fill_key, fill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [fill release];
+}
+#endif
+
 // iOS-only alias for the same accent path, exposed under the more
 // UIKit-idiomatic name. Keeps the UIKit-renderer call site reading
 // like the surrounding UIColor.* family. On macOS it falls back to
