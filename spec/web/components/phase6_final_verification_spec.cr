@@ -1,6 +1,7 @@
 require "../spec_helper"
 
 # All major system components
+require "../../../src/components/elements/base/void_element"
 require "../../../src/components/elements/grouping/div"
 require "../../../src/components/elements/sections/headings"
 require "../../../src/components/elements/sections/header"
