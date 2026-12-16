@@ -310,7 +310,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     NSWindow *window = nil;
     id close_observer = nil;
     int exit_code = AP_APP_HOST_OK;
-    
+
     // An Objective-C exception from any of the host's own AppKit calls, the
     // window and menu setup included, must not unwind into Crystal's frames,
     // which cannot handle it: it is logged and the host returns 4. The cleanup
@@ -320,7 +320,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
         [app setDelegate:delegate];
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
         [app setMainMenu:ap_app_host_main_menu(window_title)];
-    
+
         NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                   NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
         NSRect frame = NSMakeRect(0, 0, width, height);
@@ -331,12 +331,12 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
         [window setReleasedWhenClosed:NO];
         ap_app_host_set_full_screen_limits(window);
         [window setTitle:window_title];
-    
+
         // The window paints its own background (windowBackgroundColor), which
         // follows the system appearance, including a change while the app runs.
         NSView *content = [[[NSView alloc] initWithFrame:frame] autorelease];
         [window setContentView:content];
-    
+
         // SIGTERM, SIGINT and SIGHUP stop the loop on the main queue instead
         // of killing the process, so Crystal still runs the app's shutdown.
         // The handler is an empty function rather than SIG_IGN, so processes
@@ -361,12 +361,12 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
             });
             dispatch_resume(signal_sources[i]);
         }
-    
+
         NSView *root = (NSView *)build_root_view(context);
         if (root) {
             [content addSubview:root];
             ap_app_host_pin_root(root, content);
-    
+
             close_observer = [[NSNotificationCenter defaultCenter]
                 addObserverForName:NSWindowWillCloseNotification
                             object:window
@@ -375,7 +375,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
                             (void)note;
                             ap_app_host_stop(app);
                         }];
-    
+
             [window center];
             [window makeKeyAndOrderFront:nil];
             [app activateIgnoringOtherApps:YES];
@@ -389,7 +389,7 @@ int ap_app_host_run(int argc, char **argv, const char *title, double width, doub
     }
     if (close_observer) [[NSNotificationCenter defaultCenter] removeObserver:close_observer];
     [window orderOut:nil];
-    
+
     for (int i = 0; i < installed_signal_count; i++) {
         dispatch_source_cancel(signal_sources[i]);
         dispatch_release(signal_sources[i]);
