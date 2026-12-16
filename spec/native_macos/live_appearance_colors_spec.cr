@@ -78,17 +78,27 @@ require "../../src/ui"
       end
     end
 
-    # The first visible sublayer of *view*'s layer that has a background
-    # color: the surface style's fill layer.
+    # The surface style's fill: the first visible layer with a background
+    # color under *view*'s layer (the style puts a surface layer at the
+    # bottom of the view's layer, and the fill inside it).
     def self.fill_layer(view : Void*) : Void*
       layer = Bridge.objc_send(view, sel("layer"))
       raise "the view has no layer" if layer.null?
-      enumerator = Bridge.objc_send(Bridge.objc_send(layer, sel("sublayers")), sel("objectEnumerator"))
+      filled_sublayer(layer) || raise "no filled sublayer"
+    end
+
+    def self.filled_sublayer(layer : Void*) : Void*?
+      sublayers = Bridge.objc_send(layer, sel("sublayers"))
+      return nil if sublayers.null?
+      enumerator = Bridge.objc_send(sublayers, sel("objectEnumerator"))
       until (sublayer = Bridge.objc_send(enumerator, sel("nextObject"))).null?
         next if Bridge.objc_send_ret_bool(sublayer, sel("isHidden")) != 0
         return sublayer unless Bridge.objc_send(sublayer, sel("backgroundColor")).null?
+        if found = filled_sublayer(sublayer)
+          return found
+        end
       end
-      raise "no filled sublayer"
+      nil
     end
 
     def self.cg_rgba(color : Void*) : Array(Float64)
