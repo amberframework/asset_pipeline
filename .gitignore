@@ -47,3 +47,15 @@ swift/AssetPipelineSwiftKit/.swiftpm/
 # Phase 4 R1: vendored CDP audit JS (axe-core, IBM accessibility-checker-engine)
 # is fetched on first harness run and cached under vendor/cdp/. Not committed.
 /vendor/cdp/
+
+# `crystal docs` output. The Pages workflow builds the API reference into _site/;
+# a local `crystal docs` run writes into docs/ next to the hand-written guides.
+/_site/
+/docs/[A-Z]*.html
+/docs/[A-Z]*/
+/docs/404.html
+/docs/index.html
+/docs/index.json
+/docs/search-index.js
+/docs/css/
+/docs/js/
