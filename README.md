@@ -49,7 +49,12 @@ any of them differs from `shard.yml`.
 
 ## Materials
 
-A material is what sits behind a surface: it blurs, saturates and lifts whatever is behind it. Asset Pipeline models it on two axes, so each platform gets what it draws best: a **role** on Apple platforms (a menu, a sidebar, a sheet) and a **thickness** on the web and Android.
+A material is what sits behind a surface: it blurs, saturates and lifts whatever is behind it. `UI::Effects::FrostedMaterial` carries two settings, and each platform reads the one it draws best:
+
+- **Thickness** (`thickness:`, ultra thin to chrome) sets the blur, fill and saturation on the web and Android, and picks the classic `UIBlurEffect` style on iOS.
+- **Apple role** (`apple_role:`, such as a menu, a sidebar or a sheet) picks the classic `NSVisualEffectView` material on macOS. iOS does not read it.
+
+On macOS 26 and iOS 26 and later, the default `native_material: :system_default` draws Liquid Glass instead (`NSGlassEffectView`, `UIGlassEffect`). Liquid Glass reads neither setting and draws without the 1 px edge. Pass `native_material: :frosted` to keep the classic material on every OS version.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/materials-dark.svg">
@@ -61,14 +66,14 @@ On the web, macOS and iOS, apply a frosted material to a view with `with_effect`
 ```crystal
 panel = UI::VStack.new(spacing: 8.0)
 panel.corner_radius = 20.0
-panel.with_effect(UI::Effects::FrostedMaterial.new(thickness: :thin))
+panel.with_effect(UI::Effects::FrostedMaterial.new(thickness: :thin, apple_role: :sidebar))
 ```
 
 | Platform | How the material is drawn |
 |---|---|
 | Web | `backdrop-filter: blur() saturate() brightness()` from the material tokens, a `color-mix()` fill and a 1 px edge. Without backdrop filter support, the fill gains 25 percentage points of opacity, capped at 100% (thin goes from 40% to 65%). Reduced transparency uses the opaque panel color and turns off blur. |
-| macOS | `NSGlassEffectView` (Liquid Glass) on macOS 26 and later; `NSVisualEffectView` with the role's material before, or always with `NativeMaterial::Frosted` |
-| iOS | `UIVisualEffectView` with `UIGlassEffect` on iOS 26 and later; `UIBlurEffect` in the matching style before, or always with `NativeMaterial::Frosted` |
+| macOS | `NSGlassEffectView` (Liquid Glass) on macOS 26 and later. Before 26, or always with `native_material: :frosted`: `NSVisualEffectView` with the material for `apple_role` (`:system_resolved` takes the popover material) |
+| iOS | `UIVisualEffectView` with `UIGlassEffect` (Liquid Glass) on iOS 26 and later. Before 26, or always with `native_material: :frosted`: `UIBlurEffect` in the style for `thickness` (`:ultra_thin` is `.systemUltraThinMaterial`, through `:chrome`, `.systemChromeMaterial`) |
 | Linux (planned) | The [documented fallback](docs/web-design-system/effects.md#surfaces-material-corner-shape-patterns-avatar-build_plan-c5) specifies a translucent fill with the same edge. A GTK renderer is still pending. |
 
 The material fades in with its view over 150 ms, or a 100 ms cross-fade under Reduce Motion. The Apple window server or web compositor handles the blur.
@@ -101,7 +106,19 @@ These are real captures of the AppKit renderer: `UI::ValidationScenes::SurfacesS
   <img alt="A macOS window titled Surfaces holding the frosted material panels, round and squircle corners, four background patterns and three circular avatars showing initials" src="docs/brand/screenshots/native-surfaces-light.png" width="100%">
 </picture>
 
-<sub>Captured on a Mac mini (macOS 27.2.1) at 1x by `scripts/surfaces_capture/capture_surfaces_scene.cr`. Reproduce them with the command in that file's header; they need a logged-in GUI session.</sub>
+<sub>Captured on a Mac mini (macOS 27.2.1) at 1x by `scripts/surfaces_capture/capture_surfaces_scene.cr`.</sub>
+
+To reproduce them, run these on a Mac from the repository root, while a user is logged in to the Mac's desktop: the tool opens a key window and the window server photographs it. The first line installs Mica and Beryl and builds the native bridge, which writes `build/native/macos/link_flags`.
+
+```sh
+make dependencies build/native/macos/link_flags
+clang -c scripts/surfaces_capture/capture_helper.m -o build/surfaces_capture_helper.o -fobjc-arc
+MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha build scripts/surfaces_capture/capture_surfaces_scene.cr -Dmacos \
+  -o build/capture_surfaces_scene --link-flags="$PWD/build/surfaces_capture_helper.o $(cat build/native/macos/link_flags)"
+build/capture_surfaces_scene OUT_DIR
+```
+
+The catalog captures are 2x, so on a Retina display run the last line as shown. On a 1x display, such as a Mac mini on a plain monitor, it stops with `the main screen is 1.0x; catalog captures are 2x`; run `build/capture_surfaces_scene OUT_DIR --allow-1x` there, as for the captures above. Each file name ends in the scale, such as `effect-08-frosted-material_light_settled@1x.png`.
 
 The rest of the Apple work is validated with paired macOS and iOS studies against the Human Interface Guidelines. Open the [validation dashboard](docs/apple-native-validation/index.html) or read the [status overview](docs/APPLE_NATIVE_UI_STATUS.md) (a dated snapshot).
 

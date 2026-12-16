@@ -3,8 +3,11 @@
 # a key window and writes PNGs of each section as the window server
 # composites it: mid-fade (the appear motion) and settled, in light and in
 # dark. The avatar's photo arrives from a `ui-work` worker, so the settled
-# capture waits for it. Needs a logged-in GUI session.
+# capture waits for it. Needs a logged-in GUI session. On a fresh checkout,
+# the first line installs Mica and Beryl and builds the native bridge's
+# link flags; `--allow-1x` is needed on a 1x display (the catalog is 2x).
 #
+#   make dependencies build/native/macos/link_flags
 #   clang -c scripts/surfaces_capture/capture_helper.m -o build/surfaces_capture_helper.o -fobjc-arc
 #   MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha build scripts/surfaces_capture/capture_surfaces_scene.cr -Dmacos \
 #     -o build/capture_surfaces_scene --link-flags="$PWD/build/surfaces_capture_helper.o $(cat build/native/macos/link_flags)"
