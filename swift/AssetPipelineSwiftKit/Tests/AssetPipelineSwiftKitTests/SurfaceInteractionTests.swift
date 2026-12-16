@@ -12,7 +12,15 @@ final class SurfaceInteractionTests: XCTestCase {
     private let hovered = CGColor(gray: 0.4, alpha: 1)
     private let pressed = CGColor(gray: 0.6, alpha: 1)
 
+    /// The sink look's content offset is zero under Reduce Motion, so the
+    /// tests pin it off instead of reading the host Mac's setting.
+    override func setUp() {
+        super.setUp()
+        APSKEffectEnvironment.reduceMotionOverride = false
+    }
+
     override func tearDown() {
+        APSKEffectEnvironment.reduceMotionOverride = nil
         APSKSurfaceInteractionRelay.release()
         super.tearDown()
     }
