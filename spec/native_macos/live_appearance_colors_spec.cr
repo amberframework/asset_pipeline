@@ -64,6 +64,58 @@ require "../../src/ui"
     def self.plot_area(chart_pointer : Void*) : Void*
       Bridge.objc_send(Bridge.objc_send(chart_pointer, sel("arrangedSubviews")), sel("firstObject"))
     end
+
+    # Sets the appearance AppKit resolves dynamic colors against while this
+    # thread draws (NSAppearance.currentAppearance), or clears it (nil).
+    def self.with_drawing_appearance(name : String, &)
+      klass = Bridge.objc_getClass("NSAppearance")
+      appearance = Bridge.objc_send_id(klass, sel("appearanceNamed:"), Bridge.nsstring_from_cstr(name))
+      Bridge.objc_send_id(klass, sel("setCurrentAppearance:"), appearance)
+      begin
+        yield
+      ensure
+        Bridge.objc_send_id(klass, sel("setCurrentAppearance:"), Pointer(Void).null)
+      end
+    end
+
+    # The first visible sublayer of *view*'s layer that has a background
+    # color: the surface style's fill layer.
+    def self.fill_layer(view : Void*) : Void*
+      layer = Bridge.objc_send(view, sel("layer"))
+      raise "the view has no layer" if layer.null?
+      enumerator = Bridge.objc_send(Bridge.objc_send(layer, sel("sublayers")), sel("objectEnumerator"))
+      until (sublayer = Bridge.objc_send(enumerator, sel("nextObject"))).null?
+        next if Bridge.objc_send_ret_bool(sublayer, sel("isHidden")) != 0
+        return sublayer unless Bridge.objc_send(sublayer, sel("backgroundColor")).null?
+      end
+      raise "no filled sublayer"
+    end
+
+    def self.cg_rgba(color : Void*) : Array(Float64)
+      count = LibCGColor.CGColorGetNumberOfComponents(color)
+      components = LibCGColor.CGColorGetComponents(color).to_slice(count).to_a
+      count == 2 ? [components[0], components[0], components[0], components[1]] : components
+    end
+
+    # The red, green, blue and alpha of the surface fill a live renderer
+    # draws for a label whose background is *role*.
+    def self.live_surface_fill(role : UI::ColorRole) : Array(Float64)
+      renderer = UI::AppKit::Renderer.new
+      renderer.renders_for_a_live_window = true
+      label = UI::Label.new("Inbox")
+      label.background_fill_color = role
+      native = renderer.render(label)
+      cg_rgba(Bridge.objc_send(fill_layer(native.handle.ptr!), sel("backgroundColor")))
+    end
+
+    def self.token_rgba(palette : UI::DesignTokens::ColorPalette, role : UI::ColorRole) : Array(Float64)
+      color = palette.lookup(role.token_name) || raise "no token for #{role}"
+      [color.r, color.g, color.b, color.alpha]
+    end
+
+    def self.should_match(got : Array(Float64), want : Array(Float64)) : Nil
+      got.zip(want).each { |(value, expected)| value.should be_close(expected, 0.005) }
+    end
   end
 
   describe UI::AppKit::Renderer do
@@ -101,6 +153,29 @@ require "../../src/ui"
           else
             ENV.delete("HIG_APPEARANCE")
           end
+        end
+      end
+    end
+
+    describe "design-token colors in a live window" do
+      it "fills a surface with the token's light or dark value, for the appearance it renders in" do
+        tokens = UI::DesignTokens::Tokens.default
+        LiveAppearanceColorsSpec.with_drawing_appearance("NSAppearanceNameDarkAqua") do
+          LiveAppearanceColorsSpec.should_match(LiveAppearanceColorsSpec.live_surface_fill(UI::ColorRole::SurfacePanel),
+            LiveAppearanceColorsSpec.token_rgba(tokens.colors_dark, UI::ColorRole::SurfacePanel))
+        end
+        LiveAppearanceColorsSpec.with_drawing_appearance("NSAppearanceNameAqua") do
+          LiveAppearanceColorsSpec.should_match(LiveAppearanceColorsSpec.live_surface_fill(UI::ColorRole::SurfacePanel),
+            LiveAppearanceColorsSpec.token_rgba(tokens.colors_light, UI::ColorRole::SurfacePanel))
+        end
+      end
+
+      it "fills a system-accent token with the person's accent color" do
+        UI::DesignTokens::Tokens.default.colors_light.lookup(:brand_primary).not_nil!.system_accent?.should be_true
+        LiveAppearanceColorsSpec.with_drawing_appearance("NSAppearanceNameDarkAqua") do
+          accent = LiveAppearanceColorsSpec::Bridge.objc_send(LiveAppearanceColorsSpec::Bridge.nscolor_control_accent, LiveAppearanceColorsSpec.sel("CGColor"))
+          LiveAppearanceColorsSpec.should_match(LiveAppearanceColorsSpec.live_surface_fill(UI::ColorRole::BrandPrimary),
+            LiveAppearanceColorsSpec.cg_rgba(accent))
         end
       end
     end

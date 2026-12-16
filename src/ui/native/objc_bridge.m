@@ -277,6 +277,9 @@ void *ap_nscolor_for_appearances(double light_r, double light_g, double light_b,
 - (void)stopWatching;
 @end
 
+// Marks this filler's own observation, so other notifications go to super.
+static void *ap_appearance_layer_fill_context = &ap_appearance_layer_fill_context;
+
 @implementation APAppearanceLayerFill {
     NSView *_view;   // not retained: the view owns this filler
     NSColor *_color;
@@ -288,13 +291,16 @@ void *ap_nscolor_for_appearances(double light_r, double light_g, double light_b,
         _view = view;
         _color = [color retain];
         _watching = YES;
-        [view addObserver:self forKeyPath:@"effectiveAppearance" options:NSKeyValueObservingOptionInitial context:NULL];
+        [view addObserver:self forKeyPath:@"effectiveAppearance" options:NSKeyValueObservingOptionInitial context:ap_appearance_layer_fill_context];
     }
     return self;
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    (void)keyPath; (void)object; (void)change; (void)context;
+    if (context != ap_appearance_layer_fill_context) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
     CALayer *layer = _view.layer;
     if (!layer) return;
     __block CGColorRef resolved = NULL;
@@ -309,7 +315,7 @@ void *ap_nscolor_for_appearances(double light_r, double light_g, double light_b,
 // Called before the view replaces this filler. When the view itself is
 // deallocated, Foundation drops its observers, so dealloc does not call this.
 - (void)stopWatching {
-    if (_watching) [_view removeObserver:self forKeyPath:@"effectiveAppearance"];
+    if (_watching) [_view removeObserver:self forKeyPath:@"effectiveAppearance" context:ap_appearance_layer_fill_context];
     _watching = NO;
 }
 
