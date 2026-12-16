@@ -27,12 +27,15 @@ module UI
     # the window closes or the user quits: 0 after a normal close or quit,
     # 1 when the root view could not be rendered, 2 when called off the main
     # thread, 3 when a host is already running, 4 when one of the host's own
-    # AppKit calls (setting up the menus and window, ordering it front,
-    # running the loop) raised an Objective-C exception. An Objective-C
-    # exception raised while the view block or the renderer runs still ends
-    # the process with a crash, until crimson-knight/crystal#119 is fixed.
-    # `width` and `height` must be finite and greater than zero; any other
-    # size raises `ArgumentError` before the host starts.
+    # AppKit calls (setting up the menus and the window, ordering it front)
+    # raised an Objective-C exception. An Objective-C exception raised once
+    # the loop runs does not reach `run`: one thrown from a main-queue block
+    # (`UI::MainQueue.post`) aborts the process (status 134), because
+    # libdispatch sits between the throw and the host, and AppKit swallows
+    # one thrown from a run-loop timer, so `run` later returns 0. An
+    # Objective-C exception raised while the view block or the renderer runs
+    # still ends the process with a crash, until crimson-knight/crystal#119
+    # is fixed.
     #
     # iOS: the root view fills the scene's window, inside the safe area.
     # `run` does not return. The block runs until it first renders a root
@@ -69,6 +72,11 @@ module UI
     # process with status 70 at once, without `will_terminate` or at_exit
     # handlers. The host writes its own failures to the platform log (NSLog)
     # as well, so they show even while the loop runs.
+    #
+    # On every platform, `width` and `height` must be finite and greater
+    # than zero; any other size raises `ArgumentError` before the host
+    # starts. iOS ignores the size (the window fills the scene) but checks it
+    # the same way, so one call works on both platforms.
     #
     # ```
     # exit UI::App.run(will_terminate: -> { Drafts.save_all }) { Drafts::MainView.new.build }

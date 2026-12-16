@@ -270,6 +270,28 @@ require "./support/window_tests"
         end
       end
 
+      # The accepted edges reach the host, which returns 2 here because the
+      # call comes from a thread other than the main one, so no window opens.
+      it "accepts the smallest positive and the largest finite window size" do
+        {0.0.next_float, Float64::MAX}.each do |points|
+          exit_code = -1
+          isolated = Fiber::ExecutionContext::Isolated.new("app-host-size-edge") do
+            exit_code = UI::App.run(width: points, height: points) { UI::VStack.new }
+          end
+          isolated.wait
+          exit_code.should eq(2)
+        end
+      end
+
+      it "refuses a size one step outside each edge, naming the dimension and the value" do
+        expect_raises(ArgumentError, "UI::App.run: width must be a finite number of points greater than zero, got 0.0") do
+          UI::App.run(width: 0.0.next_float.prev_float) { UI::VStack.new }
+        end
+        expect_raises(ArgumentError, "UI::App.run: height must be a finite number of points greater than zero, got Infinity") do
+          UI::App.run(height: Float64::MAX.next_float) { UI::VStack.new }
+        end
+      end
+
       it "patches the window's screen on UI::App.update_view, and shows a root that had to be mounted again" do
         result = AppHostSpec.run_fixture("update_view") { }
         AppHostSpec.expect_run(result, ["ready", "patched 1 mounted 0 root replaced false", "same root shown: true",
