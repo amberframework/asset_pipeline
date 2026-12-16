@@ -115,10 +115,10 @@ make dependencies build/native/macos/link_flags
 clang -c scripts/surfaces_capture/capture_helper.m -o build/surfaces_capture_helper.o -fobjc-arc
 MACOSX_DEPLOYMENT_TARGET=26.0 crystal-alpha build scripts/surfaces_capture/capture_surfaces_scene.cr -Dmacos \
   -o build/capture_surfaces_scene --link-flags="$PWD/build/surfaces_capture_helper.o $(cat build/native/macos/link_flags)"
-build/capture_surfaces_scene OUT_DIR --allow-1x
+build/capture_surfaces_scene OUT_DIR
 ```
 
-The catalog captures are 2x. On a 1x display, such as a Mac mini on a plain monitor, the tool stops with `the main screen is 1.0x; catalog captures are 2x` unless you pass `--allow-1x`; leave it out on a Retina display. Each file name ends in the scale, such as `effect-08-frosted-material_light_settled@1x.png`.
+The catalog captures are 2x, so on a Retina display run the last line as shown. On a 1x display, such as a Mac mini on a plain monitor, it stops with `the main screen is 1.0x; catalog captures are 2x`; run `build/capture_surfaces_scene OUT_DIR --allow-1x` there, as for the captures above. Each file name ends in the scale, such as `effect-08-frosted-material_light_settled@1x.png`.
 
 The rest of the Apple work is validated with paired macOS and iOS studies against the Human Interface Guidelines. Open the [validation dashboard](docs/apple-native-validation/index.html) or read the [status overview](docs/APPLE_NATIVE_UI_STATUS.md) (a dated snapshot).
 
