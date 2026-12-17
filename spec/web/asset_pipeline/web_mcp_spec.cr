@@ -39,6 +39,23 @@ class WebMCPPoint < WebMCPShape
   getter horizontal_position : UInt8
 end
 
+# A concrete discriminator base, its leaf subclass and a nullable holder.
+class WebMCPConcreteShape
+  include JSON::Serializable
+  use_json_discriminator "type", {point: WebMCPConcretePoint}
+  getter type : String
+end
+
+class WebMCPConcretePoint < WebMCPConcreteShape
+  @[JSON::Field(key: "x")]
+  getter horizontal_position : UInt8
+end
+
+struct WebMCPConcretePointEnvelope
+  include JSON::Serializable
+  getter shape : WebMCPConcretePoint?
+end
+
 private def story_tool(tool_name : String = "stories.find", endpoint : String = "/stories", description : String = "Find a story") : AssetPipeline::WebMCP::Tool
   AssetPipeline::WebMCP::Tool.new(WebMCPStoryQuery, tool_name, description, endpoint)
 end
@@ -249,8 +266,23 @@ describe AssetPipeline::WebMCP::Schema do
       end
     end
 
+    it "keeps a leaf subclass's required field, root and nullable, when its discriminator base is concrete" do
+      point = %({"type":"object","properties":{"type":{"type":"string"},"x":{"type":"integer","minimum":0,"maximum":255}},"required":["type","x"],"additionalProperties":false})
+      AssetPipeline::WebMCP::Schema.new(WebMCPConcretePoint).to_json.should eq(point)
+      nullable = point.sub(%("type":"object"), %("type":["object","null"]))
+      AssetPipeline::WebMCP::Schema.new(WebMCPConcretePointEnvelope).to_json.should eq(%({"type":"object","properties":{"shape":#{nullable}},"required":[],"additionalProperties":false}))
+    end
+
     context "just past the boundary of a concrete subclass" do
-      {"Shape" => "Shape", "Envelope(Shape)" => "Shape", "Envelope(Shape?)" => "Shape", "ShapeModule" => "ShapeModule"}.each do |type, rejected|
+      {
+        "Shape"                    => "Shape",
+        "Envelope(Shape)"          => "Shape",
+        "Envelope(Shape?)"         => "Shape",
+        "ShapeModule"              => "ShapeModule",
+        "ConcreteShape"            => "ConcreteShape",
+        "Envelope(ConcreteShape)"  => "ConcreteShape",
+        "Envelope(ConcreteShape?)" => "ConcreteShape",
+      }.each do |type, rejected|
         it "rejects #{type} before reflecting its fields" do
           status, output = Phase04CompileCheck.run(<<-CR, ["--no-color"])
             require "../../src/asset_pipeline/web_mcp/schema"
@@ -265,6 +297,15 @@ describe AssetPipeline::WebMCP::Schema do
             end
             module ShapeModule
               include JSON::Serializable
+            end
+            class ConcreteShape
+              include JSON::Serializable
+              use_json_discriminator "type", {point: ConcretePoint}
+              getter type : String
+            end
+            class ConcretePoint < ConcreteShape
+              @[JSON::Field(key: "x")]
+              getter horizontal_position : UInt8
             end
             struct Envelope(T)
               include JSON::Serializable

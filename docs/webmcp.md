@@ -130,8 +130,9 @@ that overflow before the POST. Normal floating-point rounding still applies.
 Use one concrete type per field, optionally combined with Nil. A nullable
 object retains its declared fields. Two distinct object types in one union
 fail at compile time even when both include `JSON::Serializable`.
-Abstract classes and modules fail at compile time too, including an abstract
-base that uses `use_json_discriminator`: declare the concrete subclass instead.
+Abstract classes, modules and any class that has subclasses fail at compile
+time too, including a concrete or abstract base that uses
+`use_json_discriminator`: declare the leaf subclass instead.
 Use plain fields for custom converters and rooted fields. Recursive models
 are unsupported.
 

@@ -34,7 +34,7 @@ module AssetPipeline::WebMCP
     # on success or failure, preserving the caller's original set.
     # Raises `ArgumentError` for recursive inputs, duplicate JSON keys, or
     # keys named `_method` or `_csrf`, or a root key named `_json`.
-    # Unsupported types, abstract types and modules, multi-type unions
+    # Unsupported types, abstract types, classes with subclasses, modules, multi-type unions
     # other than a single type plus Nil, converters and rooted fields cause
     # compile-time errors. See the [supported input example](https://github.com/amberframework/asset_pipeline/blob/main/docs/webmcp.md#declare-the-tool-in-a-view).
     def initialize(type : T.class, collection_of_parent_types : Set(String) = Set(String).new) forall T
@@ -45,9 +45,10 @@ module AssetPipeline::WebMCP
         # as each member, but its instance variable list can be empty.
         {% if base.union? %}
           {% raise "Unsupported WebMCP field type #{T}" %}
-        {% elsif base.abstract? || base.module? %}
-          # An abstract discriminator base decodes into subclasses whose
-          # required fields it does not declare, so its own fields are incomplete.
+        {% elsif base.abstract? || base.module? || (base.class? && !base.all_subclasses.empty?) %}
+          # A base class, abstract or concrete, can decode into subclasses whose
+          # required fields it does not declare, for example through
+          # `use_json_discriminator`, so its own fields are incomplete.
           {% raise "Unsupported WebMCP field type #{base}" %}
         {% elsif base == String %}
           kind = "string"
