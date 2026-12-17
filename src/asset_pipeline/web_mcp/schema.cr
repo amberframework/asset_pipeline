@@ -45,10 +45,11 @@ module AssetPipeline::WebMCP
         # as each member, but its instance variable list can be empty.
         {% if base.union? %}
           {% raise "Unsupported WebMCP field type #{T}" %}
-        {% elsif base.abstract? || base.module? || (base.class? && !base.all_subclasses.empty?) %}
+        {% elsif base.abstract? || base.module? || !base.all_subclasses.empty? %}
           # A base class, abstract or concrete, can decode into subclasses whose
           # required fields it does not declare, for example through
-          # `use_json_discriminator`, so its own fields are incomplete.
+          # `use_json_discriminator`, so its own fields are incomplete. Inside a
+          # nullable union the base is a virtual type, where `class?` is false.
           {% raise "Unsupported WebMCP field type #{base}" %}
         {% elsif base == String %}
           kind = "string"
