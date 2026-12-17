@@ -172,7 +172,7 @@ jobs:
   lock-checksums:
     name: shard.lock checksums (Minecart, --frozen)
     runs-on: ubuntu-24.04
-    env:
+    env: &verified-linux-tools
       CRYSTAL_VERSION: 1.22.3
       CRYSTAL_ARCHIVE: crystal-1.22.3-1-linux-x86_64-bundled.tar.gz
       CRYSTAL_SHA256: 140302ecb6316b6202895caf3a4764810a0d60b0ca2d81c8156891171dc2ff60
@@ -197,7 +197,8 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
 
-      - name: Install Minecart (sha256-verified)
+      - &install-linux-minecart
+        name: Install Minecart (sha256-verified)
         run: |
           set -euo pipefail
           bottle="$RUNNER_TEMP/$MINECART_BOTTLE"
@@ -237,6 +238,106 @@ jobs:
 
       - name: Confirm the install changed no tracked files
         run: git diff --exit-code
+
+  webmcp:
+    name: WebMCP (headless Chrome)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env: *verified-linux-tools
+    steps:
+      - name: Check out the library
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+        with:
+          persist-credentials: false
+
+      - name: Install crystal-alpha and LLVM 21 from verified archives
+        env:
+          ALPHA_VERSION: 1.22.3-incremental-10
+          ALPHA_SHA256: 07df945fd39a777dd93dfd3a1c514ea2f206ebd33d27cdfd3fe9d8367f57fb9e
+          LLVM_PACKAGE: libllvm21_21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70_amd64.deb
+          LLVM_SHA256: f1f058fff19f9d711c32b9efe5cd473dd2f0e7d5338d082fa5a25858322048cd
+          PATCHELF_PACKAGE: patchelf_0.18.0-1.1build1_amd64.deb
+          PATCHELF_SHA256: 962a43e33cd56061522554898557a038ccbb8aa4e1e0f421b2d6f6adf1f80c60
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          release="agent-crystal-$ALPHA_VERSION"
+          curl -fsSL --retry 3 -o alpha.tar.gz \
+            "https://github.com/crimson-knight/homebrew-agent-crystal/releases/download/$release/$release.x86_64_linux.bottle.1.tar.gz"
+          echo "$ALPHA_SHA256  alpha.tar.gz" | sha256sum -c -
+          curl -fsSL --retry 3 -o llvm.deb \
+            "https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-21/$LLVM_PACKAGE"
+          echo "$LLVM_SHA256  llvm.deb" | sha256sum -c -
+          curl -fsSL --retry 3 -o patchelf.deb \
+            "https://archive.ubuntu.com/ubuntu/pool/universe/p/patchelf/$PATCHELF_PACKAGE"
+          echo "$PATCHELF_SHA256  patchelf.deb" | sha256sum -c -
+          tar -xzf alpha.tar.gz
+          dpkg-deb -x llvm.deb llvm
+          dpkg-deb -x patchelf.deb patchelf
+          # Codegen workers re-execute /proc/self/exe. Relocate the bottle
+          # so that path names the compiler itself even in child processes.
+          root="$RUNNER_TEMP/agent-crystal/$ALPHA_VERSION"
+          patchelf/usr/bin/patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 \
+            --set-rpath "$RUNNER_TEMP/llvm/usr/lib/x86_64-linux-gnu" "$root/libexec/agent-crystal-bin"
+          mkdir alpha-bin
+          cat > alpha-bin/crystal-alpha <<EOF
+          #!/bin/sh
+          export CRYSTAL_PATH="lib:$root/share/agent-crystal/src"
+          export CRYSTAL_LIBRARY_PATH="$root/libexec/gc/lib"
+          exec "$root/libexec/agent-crystal-bin" "\$@"
+          EOF
+          chmod +x alpha-bin/crystal-alpha
+          alpha-bin/crystal-alpha --version
+          echo "$RUNNER_TEMP/alpha-bin" >> "$GITHUB_PATH"
+          echo "CRYSTAL=crystal-alpha" >> "$GITHUB_ENV"
+
+      - *install-linux-minecart
+
+      - name: Install locked library dependencies
+        run: make dependencies SHARDS="$RUNNER_TEMP/minecart-run"
+
+      - name: Exercise the default compiler for WebMCP compile-error specs
+        run: |
+          env -u CRYSTAL /usr/bin/time -v crystal-alpha spec \
+            spec/web/asset_pipeline/web_mcp_spec.cr spec/web/support/phase04_compile_check_spec.cr
+
+      - name: Test the Amber V2 pipeline and build the story sample
+        working-directory: samples/webmcp
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/minecart-run" install --frozen
+          /usr/bin/time -v crystal-alpha spec -Dwithout_mt
+          /usr/bin/time -v crystal-alpha build -Dwithout_mt server.cr -o "$RUNNER_TEMP/story-sample"
+
+      - name: Build the typed transport fixture
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v crystal-alpha build fixtures/web_mcp/transport.cr -o "$RUNNER_TEMP/transport"
+
+      - name: Verify Chrome for Testing and exercise native, navigator-only and unsupported pages
+        env:
+          CHROME_VERSION: 158.0.8127.108
+          CHROME_ARCHIVE_SHA256: c45033a680172ec313e1bea4de474a068961d1a9672a49eb162b6ef3bf6c0f77
+          CHROME_SHA256: f3f2323c0b080998e7a0efc0b1ca449e665a3d485d0277cd3e3071fa73999dad
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/chrome-linux64.zip"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-linux64.zip"
+          echo "$CHROME_ARCHIVE_SHA256  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          # Ubuntu 24.04 restricts user namespaces. Grant them to this one
+          # root-owned browser path so Chrome can start its own sandbox.
+          sudo mkdir /opt/webmcp-chrome
+          sudo cp -R "$RUNNER_TEMP/chrome-linux64" /opt/webmcp-chrome/
+          sudo apparmor_parser -a <<'PROFILE'
+          abi <abi/4.0>,
+          profile webmcp-chrome /opt/webmcp-chrome/chrome-linux64/chrome flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          /usr/bin/time -v ruby spec/web_mcp/chrome_spec.rb "$RUNNER_TEMP/story-sample" \
+            /opt/webmcp-chrome/chrome-linux64/chrome "$CHROME_SHA256" "$RUNNER_TEMP/transport"
 
   windows-static-assets:
     name: Static assets (Windows, Crystal 1.22.3)

@@ -1,0 +1,5 @@
+/lib/
+/.shards/
+/.claude/.ai-docs-info.yml
+/.claude/skills/*--docs/
+/.claude/skills/*--guides/

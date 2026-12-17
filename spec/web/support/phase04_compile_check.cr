@@ -2,45 +2,36 @@
 #
 # Each compile-error spec writes a Crystal source snippet to a uniquely
 # named tempfile under `<repo>/tmp/compile-check/`, then invokes
-# `crystal build --no-codegen <path>` as a subprocess and asserts against
+# `crystal-alpha build --no-codegen <path>` as a subprocess and asserts against
 # the combined stdout+stderr. Tempfiles live inside the repo so Crystal's
-# relative-require resolution (`require "../../../src/ui"`) works.
+# relative-require resolution (`require "../../src/ui"`) works.
 #
-# The counter is an Atomic(Int32) so parallel spec runners cannot collide
-# on tempfile paths. Tempfiles are deleted in an ensure block; a failed
-# example never leaves litter under tmp/compile-check/.
+# File.tempfile reserves each path exclusively across concurrent compilers.
+# The ensure block removes the source even when the compiler cannot start.
 
 module Phase04CompileCheck
   PROJECT_ROOT = File.expand_path("../../..", __DIR__)
   TEMP_DIR     = File.join(PROJECT_ROOT, "tmp", "compile-check")
 
-  @@counter = Atomic(Int32).new(0)
-
-  def self.next_id : Int32
-    @@counter.add(1)
-  end
-
-  def self.write_source(snippet : String) : String
-    Dir.mkdir_p(TEMP_DIR) unless Dir.exists?(TEMP_DIR)
-    path = File.join(TEMP_DIR,
-      "asset-pipeline-compile-check-#{Process.pid}-#{next_id}.cr")
-    File.write(path, snippet)
-    path
-  end
-
+  # Checks *snippet* with the selected compiler and returns its status and diagnostics.
   def self.run(snippet : String, flags : Array(String) = [] of String) : {Process::Status, String}
-    path = write_source(snippet)
+    Dir.mkdir_p(TEMP_DIR)
     combined = IO::Memory.new
+    source = File.tempfile("asset-pipeline-compile-check-#{Process.pid}-", ".cr", dir: TEMP_DIR)
     begin
+      source << snippet
+      source.close
+      # The compatibility matrix passes CRYSTAL through make test-web.
       status = Process.run(
-        "crystal",
-        ["build", "--no-codegen"] + flags + [path],
+        ENV.fetch("CRYSTAL", "crystal-alpha"),
+        ["build", "--no-codegen"] + flags + [source.path],
         output: combined,
         error: combined,
       )
       {status, combined.to_s}
     ensure
-      File.delete(path) if File.exists?(path)
+      source.close unless source.closed?
+      source.delete
     end
   end
 end
