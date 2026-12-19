@@ -3338,53 +3338,131 @@ end
 
 describe UI::Gauge do
   describe "#progress_fraction" do
-    it "is 0 at the minimum and 1 at the maximum, and holds there one step past either end" do
-      UI::Gauge.new(value: 0.0).progress_fraction.should eq(0.0)
-      UI::Gauge.new(value: 100.0).progress_fraction.should eq(1.0)
-      UI::Gauge.new(value: 0.0.prev_float).progress_fraction.should eq(0.0)
-      UI::Gauge.new(value: 100.0.next_float).progress_fraction.should eq(1.0)
+    it "is the share of the range the value covers" do
+      UI::Gauge.new(value: 25.0).progress_fraction.should eq(0.25)
     end
 
-    it "is 0, and the value is the minimum, when the maximum is not above the minimum" do
-      gauge = UI::Gauge.new(value: 50.0, minimum_value: 10.0, maximum_value: 10.0)
-      gauge.progress_fraction.should eq(0.0)
-      gauge.normalized_value.should eq(10.0)
+    context "at the boundary: the minimum and the maximum" do
+      it "is 0 at the minimum and 1 at the maximum" do
+        UI::Gauge.new(value: 0.0).progress_fraction.should eq(0.0)
+        UI::Gauge.new(value: 100.0).progress_fraction.should eq(1.0)
+      end
+    end
+
+    context "just past the boundary: one step past either end, and an empty or reversed range" do
+      it "holds at 0 and 1 one float step past either end" do
+        UI::Gauge.new(value: 0.0.prev_float).progress_fraction.should_not be < 0.0
+        UI::Gauge.new(value: 0.0.prev_float).progress_fraction.should eq(0.0)
+        UI::Gauge.new(value: 100.0.next_float).progress_fraction.should eq(1.0)
+      end
+
+      it "is 0, and the value is the minimum, when the maximum is not above the minimum" do
+        [10.0, 9.0].each do |maximum_value|
+          gauge = UI::Gauge.new(value: 50.0, minimum_value: 10.0, maximum_value: maximum_value)
+          gauge.progress_fraction.should eq(0.0)
+          gauge.normalized_value.should eq(10.0)
+        end
+      end
     end
   end
 
   describe "#normalized_value" do
-    it "holds a value past either end at that end" do
-      UI::Gauge.new(value: -1.0).normalized_value.should eq(0.0)
-      UI::Gauge.new(value: 101.0).normalized_value.should eq(100.0)
+    it "keeps a value inside the range" do
+      UI::Gauge.new(value: 25.0).normalized_value.should eq(25.0)
+    end
+
+    context "at the boundary: the minimum and the maximum" do
+      it "keeps both" do
+        UI::Gauge.new(value: 0.0).normalized_value.should eq(0.0)
+        UI::Gauge.new(value: 100.0).normalized_value.should eq(100.0)
+      end
+    end
+
+    context "just past the boundary: one float step past either end" do
+      it "holds the value at that end" do
+        UI::Gauge.new(value: 0.0.prev_float).normalized_value.should_not be < 0.0
+        UI::Gauge.new(value: 0.0.prev_float).normalized_value.should eq(0.0)
+        UI::Gauge.new(value: 100.0.next_float).normalized_value.should eq(100.0)
+      end
     end
   end
 end
 
 describe UI::ActivityRing do
   describe "#progress_fraction" do
-    it "is 0 at the minimum and 1 at the maximum, and holds there one step past either end" do
-      UI::ActivityRing.new(value: 0.0).progress_fraction.should eq(0.0)
-      UI::ActivityRing.new(value: 100.0).progress_fraction.should eq(1.0)
-      UI::ActivityRing.new(value: 0.0.prev_float).progress_fraction.should eq(0.0)
-      UI::ActivityRing.new(value: 100.0.next_float).progress_fraction.should eq(1.0)
+    it "is the share of the range the value covers" do
+      UI::ActivityRing.new(value: 25.0).progress_fraction.should eq(0.25)
     end
 
-    it "is 0, and the value is the minimum, when the maximum is not above the minimum" do
-      ring = UI::ActivityRing.new(value: 50.0, minimum_value: 10.0, maximum_value: 9.0)
-      ring.progress_fraction.should eq(0.0)
-      ring.normalized_value.should eq(10.0)
+    context "at the boundary: the minimum and the maximum" do
+      it "is 0 at the minimum and 1 at the maximum" do
+        UI::ActivityRing.new(value: 0.0).progress_fraction.should eq(0.0)
+        UI::ActivityRing.new(value: 100.0).progress_fraction.should eq(1.0)
+      end
+    end
+
+    context "just past the boundary: one step past either end, and an empty or reversed range" do
+      it "holds at 0 and 1 one float step past either end" do
+        UI::ActivityRing.new(value: 0.0.prev_float).progress_fraction.should_not be < 0.0
+        UI::ActivityRing.new(value: 0.0.prev_float).progress_fraction.should eq(0.0)
+        UI::ActivityRing.new(value: 100.0.next_float).progress_fraction.should eq(1.0)
+      end
+
+      it "is 0, and the value is the minimum, when the maximum is not above the minimum" do
+        [10.0, 9.0].each do |maximum_value|
+          ring = UI::ActivityRing.new(value: 50.0, minimum_value: 10.0, maximum_value: maximum_value)
+          ring.progress_fraction.should eq(0.0)
+          ring.normalized_value.should eq(10.0)
+        end
+      end
+    end
+  end
+
+  describe "#normalized_value" do
+    it "keeps a value inside the range" do
+      UI::ActivityRing.new(value: 25.0).normalized_value.should eq(25.0)
+    end
+
+    context "at the boundary: the minimum and the maximum" do
+      it "keeps both" do
+        UI::ActivityRing.new(value: 0.0).normalized_value.should eq(0.0)
+        UI::ActivityRing.new(value: 100.0).normalized_value.should eq(100.0)
+      end
+    end
+
+    context "just past the boundary: one float step past either end" do
+      it "holds the value at that end" do
+        UI::ActivityRing.new(value: 0.0.prev_float).normalized_value.should_not be < 0.0
+        UI::ActivityRing.new(value: 0.0.prev_float).normalized_value.should eq(0.0)
+        UI::ActivityRing.new(value: 100.0.next_float).normalized_value.should eq(100.0)
+      end
     end
   end
 end
 
 describe UI::Theme do
   describe "#to_css_custom_properties" do
-    it "writes channels of 0 and 1 as 0 and 255 and clamps one 1/255 step past either end to the same" do
+    it "writes a mid channel" do
       theme = UI::Theme.new
-      theme.primary = UI::ThemeColor.new(r: 1.0, g: 0.0, b: 1.0)
-      theme.to_css_custom_properties.should contain("--md-sys-color-primary: rgba(255, 0, 255, 1.0);")
-      theme.primary = UI::ThemeColor.new(r: 256.0 / 255.0, g: -1.0 / 255.0, b: 1.0)
-      theme.to_css_custom_properties.should contain("--md-sys-color-primary: rgba(255, 0, 255, 1.0);")
+      theme.primary = UI::ThemeColor.new(r: 0.2, g: 0.4, b: 0.6)
+      theme.to_css_custom_properties.should contain("--md-sys-color-primary: rgba(51, 102, 153, 1.0);")
+    end
+
+    context "at the boundary: channels 0 and 1" do
+      it "writes them as 0 and 255" do
+        theme = UI::Theme.new
+        theme.primary = UI::ThemeColor.new(r: 1.0, g: 0.0, b: 1.0)
+        theme.to_css_custom_properties.should contain("--md-sys-color-primary: rgba(255, 0, 255, 1.0);")
+      end
+    end
+
+    context "just past the boundary: one 1/255 step past either end" do
+      it "clamps each channel to 0..255" do
+        theme = UI::Theme.new
+        theme.primary = UI::ThemeColor.new(r: 256.0 / 255.0, g: -1.0 / 255.0, b: 1.0)
+        theme.to_css_custom_properties.should_not contain("rgba(256")
+        theme.to_css_custom_properties.should contain("--md-sys-color-primary: rgba(255, 0, 255, 1.0);")
+      end
     end
   end
 end

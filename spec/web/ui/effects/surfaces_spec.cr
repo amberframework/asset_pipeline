@@ -396,22 +396,51 @@ end
 
 describe UI::Avatar do
   describe "#initialize" do
-    it "accepts a diameter of 16 and 512 points and refuses the next float outside each" do
-      UI::Avatar.new(diameter: 16.0).diameter.should eq(16.0)
-      UI::Avatar.new(diameter: 512.0).diameter.should eq(512.0)
-      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { UI::Avatar.new(diameter: 16.0.prev_float) }
-      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { UI::Avatar.new(diameter: 512.0.next_float) }
+    it "keeps the default 40-point diameter" do
+      UI::Avatar.new.diameter.should eq(40.0)
+    end
+
+    context "at the boundary: 16 and 512 points" do
+      it "accepts both edges" do
+        UI::Avatar.new(diameter: 16.0).diameter.should eq(16.0)
+        UI::Avatar.new(diameter: 512.0).diameter.should eq(512.0)
+      end
+    end
+
+    context "just past the boundary: the next float outside, and non-finite diameters" do
+      it "refuses each with ArgumentError" do
+        [16.0.prev_float, 512.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |diameter|
+          expect_raises(ArgumentError, /\AUI::Avatar diameter must be 16\.0 to 512\.0 points, got /) { UI::Avatar.new(diameter: diameter) }
+        end
+      end
     end
   end
 
   describe "#diameter=" do
-    it "applies the same range and keeps the last good diameter after a refusal" do
+    it "sets a diameter inside the range" do
       avatar = UI::Avatar.new(diameter: 40.0)
-      avatar.diameter = 16.0
-      avatar.diameter = 512.0
-      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { avatar.diameter = 16.0.prev_float }
-      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { avatar.diameter = 512.0.next_float }
-      avatar.diameter.should eq(512.0)
+      avatar.diameter = 64.0
+      avatar.diameter.should eq(64.0)
+    end
+
+    context "at the boundary: 16 and 512 points" do
+      it "accepts both edges" do
+        avatar = UI::Avatar.new(diameter: 40.0)
+        avatar.diameter = 16.0
+        avatar.diameter.should eq(16.0)
+        avatar.diameter = 512.0
+        avatar.diameter.should eq(512.0)
+      end
+    end
+
+    context "just past the boundary: the next float outside, and non-finite diameters" do
+      it "refuses each and keeps the last good diameter" do
+        avatar = UI::Avatar.new(diameter: 512.0)
+        [16.0.prev_float, 512.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |diameter|
+          expect_raises(ArgumentError, /\AUI::Avatar diameter must be 16\.0 to 512\.0 points, got /) { avatar.diameter = diameter }
+        end
+        avatar.diameter.should eq(512.0)
+      end
     end
   end
 end
