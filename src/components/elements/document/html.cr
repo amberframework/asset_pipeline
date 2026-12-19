@@ -7,20 +7,20 @@ module Components
       def initialize(**attrs)
         super("html", **attrs)
       end
-      
+
       # Override render to include DOCTYPE
       def render : String
         "<!DOCTYPE html>#{super}"
       end
-      
+
       # Validate HTML-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "lang"
           # Language tags should follow BCP 47 format (simplified validation)
-          unless value.to_s.match(/^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?(-[a-zA-Z0-9]{1,8})*$/)
+          unless value.to_s.match(/\A[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?(-[a-zA-Z0-9]{1,8})*\z/)
             raise ArgumentError.new("Invalid language tag format: #{value}")
           end
         when "xmlns"

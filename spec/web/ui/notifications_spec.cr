@@ -113,30 +113,56 @@ end
 
 describe UI::NotificationAction do
   describe "#initialize" do
-    it "accepts a one-character identifier and title and refuses empty and whitespace-only ones" do
-      action = UI::NotificationAction.new("a", "b")
-      {action.identifier, action.title}.should eq({"a", "b"})
-      ["", " \t\n"].each do |blank|
-        expect_raises(ArgumentError, /notification action identifier cannot be blank/) { UI::NotificationAction.new(blank, "b") }
-        expect_raises(ArgumentError, /notification action title cannot be blank/) { UI::NotificationAction.new("a", blank) }
+    it "keeps an identifier, a title and a kind" do
+      action = UI::NotificationAction.new("reply", "Reply", kind: "text_input")
+      {action.identifier, action.title, action.kind}.should eq({"reply", "Reply", "text_input"})
+    end
+
+    context "at the boundary: a one-character identifier, title and kind" do
+      it "accepts each" do
+        action = UI::NotificationAction.new("a", "b", kind: "x")
+        {action.identifier, action.title, action.kind}.should eq({"a", "b", "x"})
+      end
+
+      it "keeps a kind of letters, digits and underscores, written in snake case" do
+        UI::NotificationAction.new("a", "b", kind: "Text Input").kind.should eq("text_input")
       end
     end
 
-    it "keeps a kind of letters, digits and underscores, and falls back to default for one with none" do
-      UI::NotificationAction.new("a", "b", kind: "Text Input").kind.should eq("text_input")
-      UI::NotificationAction.new("a", "b", kind: "x").kind.should eq("x")
-      UI::NotificationAction.new("a", "b", kind: "--").kind.should eq("default")
-      UI::NotificationAction.new("a", "b", kind: "").kind.should eq("default")
+    context "just past the boundary: empty and whitespace-only text, and a kind with no letters or digits" do
+      it "refuses a blank identifier or title with ArgumentError" do
+        ["", " \t\n"].each do |blank|
+          expect_raises(ArgumentError, /notification action identifier cannot be blank/) { UI::NotificationAction.new(blank, "b") }
+          expect_raises(ArgumentError, /notification action title cannot be blank/) { UI::NotificationAction.new("a", blank) }
+        end
+      end
+
+      it "falls back to the default kind for a kind with none" do
+        UI::NotificationAction.new("a", "b", kind: "--").kind.should_not eq("--")
+        UI::NotificationAction.new("a", "b", kind: "--").kind.should eq("default")
+        UI::NotificationAction.new("a", "b", kind: "").kind.should eq("default")
+      end
     end
   end
 end
 
 describe UI::NotificationCategory do
   describe "#initialize" do
-    it "accepts a one-character identifier and refuses empty and whitespace-only ones" do
-      UI::NotificationCategory.new("a").identifier.should eq("a")
-      ["", " \t\n"].each do |blank|
-        expect_raises(ArgumentError, /notification category identifier cannot be blank/) { UI::NotificationCategory.new(blank) }
+    it "keeps an identifier" do
+      UI::NotificationCategory.new("message").identifier.should eq("message")
+    end
+
+    context "at the boundary: a one-character identifier" do
+      it "accepts it" do
+        UI::NotificationCategory.new("a").identifier.should eq("a")
+      end
+    end
+
+    context "just past the boundary: empty and whitespace-only identifiers" do
+      it "refuses each with ArgumentError" do
+        ["", " \t\n"].each do |blank|
+          expect_raises(ArgumentError, /notification category identifier cannot be blank/) { UI::NotificationCategory.new(blank) }
+        end
       end
     end
   end
@@ -144,16 +170,32 @@ end
 
 describe UI::NotificationRequest do
   describe "#effective_delay_seconds" do
-    it "keeps any delay above zero and uses 0.25 seconds at zero and below" do
-      UI::NotificationRequest.new("t", "b", delay_seconds: 0.0.next_float).effective_delay_seconds.should eq(0.0.next_float)
-      UI::NotificationRequest.new("t", "b", delay_seconds: 0.0).effective_delay_seconds.should eq(0.25)
-      UI::NotificationRequest.new("t", "b", delay_seconds: -1.0).effective_delay_seconds.should eq(0.25)
+    it "keeps a delay of a few seconds" do
+      UI::NotificationRequest.new("t", "b", delay_seconds: 5.0).effective_delay_seconds.should eq(5.0)
     end
 
-    it "keeps a repeating delay of 60 seconds and raises one a float step under 60 to 60" do
-      UI::NotificationRequest.new("t", "b", delay_seconds: 60.0, repeats: true).effective_delay_seconds.should eq(60.0)
-      UI::NotificationRequest.new("t", "b", delay_seconds: 60.0.prev_float, repeats: true).effective_delay_seconds.should eq(60.0)
-      UI::NotificationRequest.new("t", "b", delay_seconds: 0.0, repeats: true).effective_delay_seconds.should eq(60.0)
+    context "at the boundary: the smallest delay above zero, and 60 seconds when repeating" do
+      it "keeps any delay above zero" do
+        UI::NotificationRequest.new("t", "b", delay_seconds: 0.0.next_float).effective_delay_seconds.should eq(0.0.next_float)
+      end
+
+      it "keeps a repeating delay of 60 seconds" do
+        UI::NotificationRequest.new("t", "b", delay_seconds: 60.0, repeats: true).effective_delay_seconds.should eq(60.0)
+      end
+    end
+
+    context "just past the boundary: zero and below, and a repeating delay under 60 seconds" do
+      it "uses 0.25 seconds at zero and below" do
+        UI::NotificationRequest.new("t", "b", delay_seconds: 0.0).effective_delay_seconds.should_not eq(0.0)
+        UI::NotificationRequest.new("t", "b", delay_seconds: 0.0).effective_delay_seconds.should eq(0.25)
+        UI::NotificationRequest.new("t", "b", delay_seconds: -1.0).effective_delay_seconds.should eq(0.25)
+      end
+
+      it "raises a repeating delay a float step under 60 to 60" do
+        UI::NotificationRequest.new("t", "b", delay_seconds: 60.0.prev_float, repeats: true).effective_delay_seconds.should_not eq(60.0.prev_float)
+        UI::NotificationRequest.new("t", "b", delay_seconds: 60.0.prev_float, repeats: true).effective_delay_seconds.should eq(60.0)
+        UI::NotificationRequest.new("t", "b", delay_seconds: 0.0, repeats: true).effective_delay_seconds.should eq(60.0)
+      end
     end
   end
 end

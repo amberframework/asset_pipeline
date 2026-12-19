@@ -237,14 +237,30 @@ end
 
 describe UI::DesignTokens::ColorMath do
   describe ".mix" do
-    it "treats a fraction below 0 as 0 and above 1 as 1" do
-      from = UI::DesignTokens::Color.oklch(0.45, 0.18, 28.0)
-      toward = UI::DesignTokens::Color.oklch(0.15, 0.025, 260.0)
-      math = UI::DesignTokens::ColorMath
-      math.mix(from, toward, 0.0.prev_float).to_hex.should eq(math.mix(from, toward, 0.0).to_hex)
-      math.mix(from, toward, 1.0.next_float).to_hex.should eq(math.mix(from, toward, 1.0).to_hex)
-      math.mix(from, toward, -5.0).to_hex.should eq(from.to_hex)
-      math.mix(from, toward, 5.0).to_hex.should eq(toward.to_hex)
+    from = UI::DesignTokens::Color.oklch(0.45, 0.18, 28.0)
+    toward = UI::DesignTokens::Color.oklch(0.15, 0.025, 260.0)
+    math = UI::DesignTokens::ColorMath
+
+    it "mixes halfway at 0.5" do
+      math.mix(from, toward, 0.5).to_hex.should_not eq(from.to_hex)
+      math.mix(from, toward, 0.5).to_hex.should_not eq(toward.to_hex)
+    end
+
+    context "at the boundary: fractions 0 and 1" do
+      it "gives the first color at 0 and the second at 1" do
+        math.mix(from, toward, 0.0).to_hex.should eq(from.to_hex)
+        math.mix(from, toward, 1.0).to_hex.should eq(toward.to_hex)
+      end
+    end
+
+    context "just past the boundary: below 0 and above 1" do
+      it "treats a fraction below 0 as 0 and above 1 as 1" do
+        math.mix(from, toward, 0.0.prev_float).to_hex.should eq(math.mix(from, toward, 0.0).to_hex)
+        math.mix(from, toward, 1.0.next_float).to_hex.should eq(math.mix(from, toward, 1.0).to_hex)
+        math.mix(from, toward, -5.0).to_hex.should_not eq(toward.to_hex)
+        math.mix(from, toward, -5.0).to_hex.should eq(from.to_hex)
+        math.mix(from, toward, 5.0).to_hex.should eq(toward.to_hex)
+      end
     end
   end
 end
@@ -253,21 +269,30 @@ describe UI::DesignTokens::ThemeColors do
   describe "#initialize" do
     palette = UI::DesignTokens::Tokens.default.colors_light
 
-    it "accepts every StateTint fraction at 0.0 and 1.0" do
-      UI::DesignTokens::ThemeColors.new(palette, UI::DesignTokens::StateTint.new(0.0, 0.0, 0.0, 0.0)).state_tint.hover_fraction.should eq(0.0)
-      UI::DesignTokens::ThemeColors.new(palette, UI::DesignTokens::StateTint.new(1.0, 1.0, 1.0, 1.0)).state_tint.selection_fraction.should eq(1.0)
+    it "takes the default state tint" do
+      default_tint = UI::DesignTokens::Tokens.default.state_tint
+      UI::DesignTokens::ThemeColors.new(palette, default_tint).state_tint.hover_fraction.should eq(default_tint.hover_fraction)
     end
 
-    it "refuses each fraction one float step below 0.0 and above 1.0" do
-      {0.0.prev_float, 1.0.next_float}.each do |outside|
-        [
-          UI::DesignTokens::StateTint.new(hover_fraction: outside),
-          UI::DesignTokens::StateTint.new(pressed_fraction: outside),
-          UI::DesignTokens::StateTint.new(disabled_fraction: outside),
-          UI::DesignTokens::StateTint.new(selection_fraction: outside),
-        ].each do |state_tint|
-          expect_raises(ArgumentError, /StateTint fractions are shares of a mix, from 0.0 to 1.0/) do
-            UI::DesignTokens::ThemeColors.new(palette, state_tint)
+    context "at the boundary: every StateTint fraction at 0.0 and 1.0" do
+      it "accepts both edges" do
+        UI::DesignTokens::ThemeColors.new(palette, UI::DesignTokens::StateTint.new(0.0, 0.0, 0.0, 0.0)).state_tint.hover_fraction.should eq(0.0)
+        UI::DesignTokens::ThemeColors.new(palette, UI::DesignTokens::StateTint.new(1.0, 1.0, 1.0, 1.0)).state_tint.selection_fraction.should eq(1.0)
+      end
+    end
+
+    context "just past the boundary: one float step outside, and non-finite fractions" do
+      it "refuses each fraction with ArgumentError" do
+        [0.0.prev_float, 1.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |outside|
+          [
+            UI::DesignTokens::StateTint.new(hover_fraction: outside),
+            UI::DesignTokens::StateTint.new(pressed_fraction: outside),
+            UI::DesignTokens::StateTint.new(disabled_fraction: outside),
+            UI::DesignTokens::StateTint.new(selection_fraction: outside),
+          ].each do |state_tint|
+            expect_raises(ArgumentError, /\AStateTint fractions are shares of a mix, from 0\.0 to 1\.0; got /) do
+              UI::DesignTokens::ThemeColors.new(palette, state_tint)
+            end
           end
         end
       end
@@ -277,11 +302,23 @@ end
 
 describe UI::DesignTokens::WebGenerator do
   describe ".generate" do
-    it "writes the material intensity at 0 and 2, and clamps one step past either end to the edge" do
-      generated_css_for_intensity(0.0).should contain("--ap-material-intensity: 0;")
-      generated_css_for_intensity(-0.5).should contain("--ap-material-intensity: 0;")
-      generated_css_for_intensity(2.0).should contain("--ap-material-intensity: 2;")
-      generated_css_for_intensity(2.5).should contain("--ap-material-intensity: 2;")
+    it "writes a material intensity inside the range as given" do
+      generated_css_for_intensity(1.5).should contain("--ap-material-intensity: 1.5;")
+    end
+
+    context "at the boundary: intensity 0 and 2" do
+      it "writes both edges" do
+        generated_css_for_intensity(0.0).should contain("--ap-material-intensity: 0;")
+        generated_css_for_intensity(2.0).should contain("--ap-material-intensity: 2;")
+      end
+    end
+
+    context "just past the boundary: the smallest written step past either end" do
+      it "clamps -0.000001 to 0 and 2.000001 to 2" do
+        generated_css_for_intensity(-0.000001).should_not contain("--ap-material-intensity: -")
+        generated_css_for_intensity(-0.000001).should contain("--ap-material-intensity: 0;")
+        generated_css_for_intensity(2.000001).should contain("--ap-material-intensity: 2;")
+      end
     end
   end
 end

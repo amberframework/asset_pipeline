@@ -332,30 +332,36 @@ end
 
 describe UI::Effect::CustomProperty do
   describe "#initialize" do
-    context "the property name" do
+    it "keeps a kebab property name and a CSS length" do
+      property = UI::Effect::CustomProperty.new("--ap-shimmer-band", "30%")
+      property.property_name.should eq("--ap-shimmer-band")
+      property.css_value.should eq("30%")
+    end
+
+    context "at the boundary: the shortest property name and a one-character CSS value" do
       it "accepts the shortest name, --ap-a, and a multi-segment kebab name" do
         UI::Effect::CustomProperty.new("--ap-a", "1").property_name.should eq("--ap-a")
         UI::Effect::CustomProperty.new("--ap-band-2-width", "1").property_name.should eq("--ap-band-2-width")
       end
 
-      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline" do
-        ["--ap-", "--ap-a-", "--ap-a--b", "--ap-Band", "--ap-a\n"].each do |property_name|
-          expect_raises(UI::Effect::InvalidWebAttributeError, /must look like --ap-name-in-kebab-case/) do
-            UI::Effect::CustomProperty.new(property_name, "1")
-          end
-        end
-      end
-    end
-
-    context "the CSS value" do
       it "accepts a one-character value and every punctuation mark the set allows" do
         UI::Effect::CustomProperty.new("--ap-a", "0").css_value.should eq("0")
         UI::Effect::CustomProperty.new("--ap-a", "a .,%()/#+-_*").css_value.should eq("a .,%()/#+-_*")
       end
+    end
 
-      it "refuses an empty value and each character one step outside the set" do
-        ["", ";", ":", "\"", "'", "{", "<", "\n"].each do |css_value|
-          expect_raises(UI::Effect::InvalidWebAttributeError, /characters CSS values do not need/) do
+    context "just past the boundary: property names and CSS values one step outside" do
+      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline in the name" do
+        ["--ap-", "--ap-a-", "--ap-a--b", "--ap-Band", "--ap-a\n"].each do |property_name|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /must look like --ap-name-in-kebab-case\z/) do
+            UI::Effect::CustomProperty.new(property_name, "1")
+          end
+        end
+      end
+
+      it "refuses an empty value, each character one step outside the set, and a valid value with a trailing newline" do
+        ["", ";", ":", "\"", "'", "{", "<", "\n", "0\n"].each do |css_value|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /has a value with characters CSS values do not need: /) do
             UI::Effect::CustomProperty.new("--ap-a", css_value)
           end
         end
@@ -366,14 +372,27 @@ end
 
 describe UI::Effect::DataAttribute do
   describe "#initialize" do
-    context "the attribute name" do
+    it "keeps a kebab attribute name and value" do
+      attribute = UI::Effect::DataAttribute.new("data-ap-trigger", "while-busy")
+      attribute.attribute_name.should eq("data-ap-trigger")
+      attribute.attribute_value.should eq("while-busy")
+    end
+
+    context "at the boundary: the shortest attribute name and a one-character value" do
       it "accepts the shortest name, data-ap-a" do
         UI::Effect::DataAttribute.new("data-ap-a", "b").attribute_name.should eq("data-ap-a")
       end
 
-      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline" do
+      it "accepts a one-character value and a multi-segment kebab value" do
+        UI::Effect::DataAttribute.new("data-ap-a", "b").attribute_value.should eq("b")
+        UI::Effect::DataAttribute.new("data-ap-a", "while-busy-2").attribute_value.should eq("while-busy-2")
+      end
+    end
+
+    context "just past the boundary: attribute names and values one step outside" do
+      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline in the name" do
         ["data-ap-", "data-ap-a-", "data-ap-A", "data-ap-a\n"].each do |attribute_name|
-          expect_raises(UI::Effect::InvalidWebAttributeError, /must look like data-ap-name-in-kebab-case/) do
+          expect_raises(UI::Effect::InvalidWebAttributeError, /must look like data-ap-name-in-kebab-case\z/) do
             UI::Effect::DataAttribute.new(attribute_name, "b")
           end
         end
@@ -382,22 +401,15 @@ describe UI::Effect::DataAttribute do
       it "refuses each of the four names the renderer and runtime own" do
         UI::Effect::DataAttribute::LIST_OF_RESERVED_NAMES.size.should eq(4)
         UI::Effect::DataAttribute::LIST_OF_RESERVED_NAMES.each do |attribute_name|
-          expect_raises(UI::Effect::InvalidWebAttributeError, /belongs to the web renderer and runtime/) do
+          expect_raises(UI::Effect::InvalidWebAttributeError, /belongs to the web renderer and runtime, not to an effect\z/) do
             UI::Effect::DataAttribute.new(attribute_name, "b")
           end
         end
       end
-    end
 
-    context "the attribute value" do
-      it "accepts a one-character value and a multi-segment kebab value" do
-        UI::Effect::DataAttribute.new("data-ap-a", "b").attribute_value.should eq("b")
-        UI::Effect::DataAttribute.new("data-ap-a", "while-busy-2").attribute_value.should eq("while-busy-2")
-      end
-
-      it "refuses an empty value, a trailing hyphen, an uppercase letter and a space" do
-        ["", "busy-", "Busy", "a b"].each do |attribute_value|
-          expect_raises(UI::Effect::InvalidWebAttributeError, /needs a kebab-case value/) do
+      it "refuses an empty value, a trailing hyphen, an uppercase letter, a space and a trailing newline" do
+        ["", "busy-", "Busy", "a b", "b\n"].each do |attribute_value|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /needs a kebab-case value, got /) do
             UI::Effect::DataAttribute.new("data-ap-a", attribute_value)
           end
         end
@@ -408,15 +420,23 @@ end
 
 describe UI::Effect::WebAttributes do
   describe "#initialize" do
-    it "accepts a one-letter effect name and a kebab name with digits after the first letter" do
-      UI::Effect::WebAttributes.new("a").effect_name.should eq("a")
-      UI::Effect::WebAttributes.new("glow2-ring").effect_name.should eq("glow2-ring")
+    it "keeps a kebab effect name" do
+      UI::Effect::WebAttributes.new("sweeping-shimmer").effect_name.should eq("sweeping-shimmer")
     end
 
-    it "refuses an empty name, a leading digit, a trailing hyphen and a trailing newline" do
-      ["", "2glow", "glow-", "glow\n"].each do |effect_name|
-        expect_raises(UI::Effect::InvalidWebAttributeError, /must be kebab-case/) do
-          UI::Effect::WebAttributes.new(effect_name)
+    context "at the boundary: a one-letter effect name" do
+      it "accepts a one-letter effect name and a kebab name with digits after the first letter" do
+        UI::Effect::WebAttributes.new("a").effect_name.should eq("a")
+        UI::Effect::WebAttributes.new("glow2-ring").effect_name.should eq("glow2-ring")
+      end
+    end
+
+    context "just past the boundary: effect names one step outside" do
+      it "refuses an empty name, a leading digit, a trailing hyphen and a trailing newline" do
+        ["", "2glow", "glow-", "glow\n"].each do |effect_name|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /must be kebab-case, for example "sweeping-shimmer"\z/) do
+            UI::Effect::WebAttributes.new(effect_name)
+          end
         end
       end
     end
