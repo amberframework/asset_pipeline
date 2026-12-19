@@ -138,3 +138,25 @@ none is documented as limited, so none is filed as a defect.
 | reactive | number of sessions and registered components | grow without a cap until the session closes | src/components/reactive/reactive_handler.cr:26-33 |
 | design_system | `Skeleton` `count` upper edge | renders exactly as many items as asked, up to Int32::MAX | src/components/design_system/primitives.cr:1490 |
 | css/parser | `duration-X` | any text X becomes `Xms` | src/components/css/engine/css_parser.cr:164 |
+
+## UI: the cross-platform view system
+
+Each row is one public input limit, the result at and past its edges, and the
+spec that proves it. "Next float" means `Float64#next_float` / `#prev_float`,
+the smallest step past an edge. Specs live under spec/web/ui/.
+
+### Effects: busy indicators
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Effects | `SweepingShimmer` `band_width_fraction` | 0.05 to 0.9 | next float below 0.05 or above 0.9 → `UI::Effects::InvalidOptionError` /band_width_fraction must be 0.05 to 0.9/ | src/ui/effects/sweeping_shimmer.cr:25 | effects/busy_indicators_spec.cr `UI::Effects::SweepingShimmer` `#initialize` "accepts a band_width_fraction of 0.05 …" and "… of 0.9 …" |
+| Effects | `FlowingGradient` color count | 2 to 6 colors | 1 or 7 → `InvalidOptionError` /takes 2 to 6 colors, got N/ | src/ui/effects/flowing_gradient.cr:31 | effects/busy_indicators_spec.cr `UI::Effects::FlowingGradient` "accepts two colors and refuses one", "accepts six colors and refuses seven" |
+| Effects | `PulseRing` `ring_scale` | 1.5 to 4.0 | next float outside → `InvalidOptionError` /ring_scale must be 1.5 to 4/ | src/ui/effects/pulse_ring.cr:28 | effects/busy_indicators_spec.cr `UI::Effects::PulseRing` "accepts a ring_scale of 1.5 …", "… of 4.0 …" |
+| Effects | `DotRing` `dot_count` | 6 to 16 | 5 or 17 → `InvalidOptionError` /dot_count must be 6 to 16, got N/ | src/ui/effects/dot_ring.cr:26 | effects/busy_indicators_spec.cr `UI::Effects::DotRing` "accepts 6 and 16 dots and refuses 5 and 17" |
+| Effects | `DotRing` `dot_diameter` | 1.0 to 12.0 points | next float outside → `InvalidOptionError` /dot_diameter must be 1 to 12 points/ | src/ui/effects/dot_ring.cr:29 | effects/busy_indicators_spec.cr `UI::Effects::DotRing` "accepts 1 and 12 points …" |
+| Effects | `StaggeredEntrance` `offset_points` | 4.0 to 16.0 | next float outside → `InvalidOptionError` /offset_points must be 4 to 16/ | src/ui/effects/staggered_entrance.cr:23 | effects/busy_indicators_spec.cr `UI::Effects::StaggeredEntrance` "accepts offset_points of 4 and 16 …" |
+| Effects | `MarqueeScroll` `copy_count` | 2 to Int32::MAX (no upper limit) | 1 → `ArgumentError` /holds at least two copies, not 1/ | src/ui/effects/marquee_scroll.cr:21 | effects/busy_indicators_spec.cr `UI::Effects::MarqueeScroll` "accepts two copies and refuses one …", "has no upper limit …" |
+| Views | `Marquee#copy_count_to_cover(period)` | result ≥ 2 | period ≤ 0 → 2 (fallback); a period as wide as the window → 2 | src/ui/views/marquee.cr:42 | effects/busy_indicators_spec.cr `UI::Marquee` `#copy_count_to_cover` |
+| Views | `Marquee#item_rounds_per_copy` | result ≥ 1 | zero spacing → 1 (fallback) | src/ui/views/marquee.cr:53 | effects/busy_indicators_spec.cr `UI::Marquee` `#item_rounds_per_copy` |
+| Views | `DotRingLoader#dot_diameter` (15% of `diameter`) | 1.0 to 12.0 | diameter past 80 → 12.0; diameter 0 or below → 1.0 (clamp) | src/ui/views/dot_ring_loader.cr:26 | effects/busy_indicators_spec.cr `UI::DotRingLoader` `#dot_diameter` |
+| Views | `DotRingLoader#dot_ring` `dot_count` | 6 to 16 | 5 or 17 → `InvalidOptionError` from `DotRing` | src/ui/effects/dot_ring.cr:26 | effects/busy_indicators_spec.cr `UI::DotRingLoader` `#dot_ring` |

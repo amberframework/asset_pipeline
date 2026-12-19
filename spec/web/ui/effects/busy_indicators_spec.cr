@@ -352,3 +352,184 @@ describe "ap-controls.js core effects" do
     section.should_not contain("setInterval")
   end
 end
+
+private def busy_limits_color_list(count : Int32) : Array(UI::Color)
+  Array(UI::Color).new(count) { |index| UI::Color.new(r: index / 8.0, g: 0.4, b: 0.6) }
+end
+
+describe UI::Effects::SweepingShimmer do
+  describe "#initialize" do
+    context "at the lower edge" do
+      it "accepts a band_width_fraction of 0.05 and refuses the next float below it" do
+        UI::Effects::SweepingShimmer.new(band_width_fraction: 0.05).band_width_fraction.should eq(0.05)
+        expect_raises(UI::Effects::InvalidOptionError, /band_width_fraction must be 0.05 to 0.9/) do
+          UI::Effects::SweepingShimmer.new(band_width_fraction: 0.05.prev_float)
+        end
+      end
+    end
+
+    context "at the upper edge" do
+      it "accepts a band_width_fraction of 0.9 and refuses the next float above it" do
+        UI::Effects::SweepingShimmer.new(band_width_fraction: 0.9).band_width_fraction.should eq(0.9)
+        expect_raises(UI::Effects::InvalidOptionError, /band_width_fraction must be 0.05 to 0.9/) do
+          UI::Effects::SweepingShimmer.new(band_width_fraction: 0.9.next_float)
+        end
+      end
+    end
+  end
+end
+
+describe UI::Effects::FlowingGradient do
+  describe "#initialize" do
+    context "at the lower edge" do
+      it "accepts two colors and refuses one" do
+        UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(2)).list_of_colors.size.should eq(2)
+        expect_raises(UI::Effects::InvalidOptionError, /takes 2 to 6 colors, got 1/) do
+          UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(1))
+        end
+      end
+    end
+
+    context "at the upper edge" do
+      it "accepts six colors and refuses seven" do
+        UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(6)).list_of_colors.size.should eq(6)
+        expect_raises(UI::Effects::InvalidOptionError, /takes 2 to 6 colors, got 7/) do
+          UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(7))
+        end
+      end
+    end
+  end
+end
+
+describe UI::Effects::PulseRing do
+  describe "#initialize" do
+    context "at the lower edge" do
+      it "accepts a ring_scale of 1.5 and refuses the next float below it" do
+        UI::Effects::PulseRing.new(ring_scale: 1.5).ring_scale.should eq(1.5)
+        expect_raises(UI::Effects::InvalidOptionError, /ring_scale must be 1.5 to 4/) do
+          UI::Effects::PulseRing.new(ring_scale: 1.5.prev_float)
+        end
+      end
+    end
+
+    context "at the upper edge" do
+      it "accepts a ring_scale of 4.0 and refuses the next float above it" do
+        UI::Effects::PulseRing.new(ring_scale: 4.0).ring_scale.should eq(4.0)
+        expect_raises(UI::Effects::InvalidOptionError, /ring_scale must be 1.5 to 4/) do
+          UI::Effects::PulseRing.new(ring_scale: 4.0.next_float)
+        end
+      end
+    end
+  end
+end
+
+describe UI::Effects::DotRing do
+  describe "#initialize" do
+    context "dot_count" do
+      it "accepts 6 and 16 dots and refuses 5 and 17" do
+        UI::Effects::DotRing.new(dot_count: 6).dot_count.should eq(6)
+        UI::Effects::DotRing.new(dot_count: 16).dot_count.should eq(16)
+        expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 5/) do
+          UI::Effects::DotRing.new(dot_count: 5)
+        end
+        expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 17/) do
+          UI::Effects::DotRing.new(dot_count: 17)
+        end
+      end
+    end
+
+    context "dot_diameter" do
+      it "accepts 1 and 12 points and refuses the next float outside each" do
+        UI::Effects::DotRing.new(dot_diameter: 1.0).dot_diameter.should eq(1.0)
+        UI::Effects::DotRing.new(dot_diameter: 12.0).dot_diameter.should eq(12.0)
+        expect_raises(UI::Effects::InvalidOptionError, /dot_diameter must be 1 to 12 points/) do
+          UI::Effects::DotRing.new(dot_diameter: 1.0.prev_float)
+        end
+        expect_raises(UI::Effects::InvalidOptionError, /dot_diameter must be 1 to 12 points/) do
+          UI::Effects::DotRing.new(dot_diameter: 12.0.next_float)
+        end
+      end
+    end
+  end
+end
+
+describe UI::Effects::StaggeredEntrance do
+  describe "#initialize" do
+    it "accepts offset_points of 4 and 16 and refuses the next float outside each" do
+      UI::Effects::StaggeredEntrance.new(offset_points: 4.0).offset_points.should eq(4.0)
+      UI::Effects::StaggeredEntrance.new(offset_points: 16.0).offset_points.should eq(16.0)
+      expect_raises(UI::Effects::InvalidOptionError, /offset_points must be 4 to 16/) do
+        UI::Effects::StaggeredEntrance.new(offset_points: 4.0.prev_float)
+      end
+      expect_raises(UI::Effects::InvalidOptionError, /offset_points must be 4 to 16/) do
+        UI::Effects::StaggeredEntrance.new(offset_points: 16.0.next_float)
+      end
+    end
+  end
+end
+
+describe UI::Effects::MarqueeScroll do
+  describe "#initialize" do
+    context "at the lower edge" do
+      it "accepts two copies and refuses one with ArgumentError" do
+        UI::Effects::MarqueeScroll.new(copy_count: 2).copy_count.should eq(2)
+        expect_raises(ArgumentError, /holds at least two copies, not 1/) do
+          UI::Effects::MarqueeScroll.new(copy_count: 1)
+        end
+      end
+    end
+
+    context "at the upper edge" do
+      it "has no upper limit: Int32::MAX copies is accepted" do
+        UI::Effects::MarqueeScroll.new(copy_count: Int32::MAX).copy_count.should eq(Int32::MAX)
+      end
+    end
+  end
+end
+
+describe UI::Marquee do
+  describe "#copy_count_to_cover" do
+    it "never asks for fewer than two copies, and falls back to two for a period that is not above zero" do
+      marquee = UI::Marquee.new(["One", "Two"], width: 300.0)
+      marquee.copy_count_to_cover(300.0).should eq(2)
+      marquee.copy_count_to_cover(299.0).should eq(3)
+      marquee.copy_count_to_cover(10_000.0).should eq(2)
+      marquee.copy_count_to_cover(0.0).should eq(2)
+      marquee.copy_count_to_cover(-1.0).should eq(2)
+    end
+  end
+
+  describe "#item_rounds_per_copy" do
+    it "repeats the items at least once, and once when the items have no spacing" do
+      marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
+      marquee.item_spacing = 32.0
+      marquee.item_rounds_per_copy.should eq(1)
+      marquee.item_spacing = 31.0
+      marquee.item_rounds_per_copy.should eq(2)
+      marquee.item_spacing = 0.0
+      marquee.item_rounds_per_copy.should eq(1)
+    end
+  end
+end
+
+describe UI::DotRingLoader do
+  describe "#dot_diameter" do
+    it "gives 15% of the ring, held between 1 and 12 points" do
+      UI::DotRingLoader.new(diameter: 80.0).dot_diameter.should eq(12.0)
+      UI::DotRingLoader.new(diameter: 80.0.next_float).dot_diameter.should eq(12.0)
+      UI::DotRingLoader.new(diameter: 1_000.0).dot_diameter.should eq(12.0)
+      UI::DotRingLoader.new(diameter: 20.0).dot_diameter.should eq(3.0)
+      UI::DotRingLoader.new(diameter: 0.0).dot_diameter.should eq(1.0)
+      UI::DotRingLoader.new(diameter: -10.0).dot_diameter.should eq(1.0)
+    end
+  end
+
+  describe "#dot_ring" do
+    it "builds a ring from 6 and 16 dots and passes DotRing's refusal of 5 and 17 through" do
+      UI::DotRingLoader.new(dot_count: 6).dot_ring.dot_count.should eq(6)
+      UI::DotRingLoader.new(dot_count: 16).dot_ring.dot_count.should eq(16)
+      expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 5/) { UI::DotRingLoader.new(dot_count: 5).dot_ring }
+      expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 17/) { UI::DotRingLoader.new(dot_count: 17).dot_ring }
+    end
+  end
+end
