@@ -2,6 +2,7 @@ require "../../spec_helper"
 require "../../../../src/components/elements/document/script"
 require "../../../../src/components/elements/document/style"
 require "../../../../src/components/elements/embedded/media"
+require "../../../../src/components/safe/safe_html"
 
 describe Components::Elements::Script do
   describe ".static reason" do
@@ -83,6 +84,28 @@ describe Components::Elements::Iframe do
       it "refuses an empty and a whitespace-only reason" do
         {"", " "}.each do |reason|
           expect_raises(ArgumentError, /\AIframe#set_srcdoc requires a non-empty `reason:` /) { Components::Elements::Iframe.new.set_srcdoc("<p>x</p>", reason: reason) }
+        end
+      end
+    end
+  end
+end
+
+describe Components::SafeHTML do
+  describe ".unsafe reason" do
+    it "keeps the markup it vouches for" do
+      Components::SafeHTML.unsafe("<b>x</b>", reason: "trusted markup").to_s.should eq("<b>x</b>")
+    end
+
+    context "at the boundary: a one-character reason" do
+      it "accepts a one-character reason" do
+        Components::SafeHTML.unsafe("<b>x</b>", reason: "r").to_s.should eq("<b>x</b>")
+      end
+    end
+
+    context "just past the boundary: an empty and a whitespace-only reason" do
+      it "refuses an empty and a whitespace-only reason" do
+        {"", " "}.each do |reason|
+          expect_raises(ArgumentError, /\ASafeHTML\.unsafe requires a non-empty `reason:` /) { Components::SafeHTML.unsafe("<b>x</b>", reason: reason) }
         end
       end
     end
