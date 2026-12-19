@@ -716,48 +716,48 @@ module Components
 
     class Section < PrimitiveComponent
       component_css <<-CSS
-      .am-section {
-        display: grid;
-        gap: 1rem;
-        min-width: 0;
-      }
+        .am-section {
+          display: grid;
+          gap: 1rem;
+          min-width: 0;
+        }
 
-      .am-section--compact {
-        gap: 0.625rem;
-      }
+        .am-section--compact {
+          gap: 0.625rem;
+        }
 
-      .am-section--spacious {
-        gap: 1.5rem;
-      }
+        .am-section--spacious {
+          gap: 1.5rem;
+        }
 
-      .am-section__header {
-        display: grid;
-        gap: 0.375rem;
-      }
+        .am-section__header {
+          display: grid;
+          gap: 0.375rem;
+        }
 
-      .am-section__title {
-        color: var(--ap-color-text-primary);
-        font-size: 1.375rem;
-        font-weight: var(--ap-type-heading-weight);
-        letter-spacing: 0;
-        line-height: 1.2;
-        margin: 0;
-      }
+        .am-section__title {
+          color: var(--ap-color-text-primary);
+          font-size: 1.375rem;
+          font-weight: var(--ap-type-heading-weight);
+          letter-spacing: 0;
+          line-height: 1.2;
+          margin: 0;
+        }
 
-      .am-section__subtitle,
-      .am-section__body {
-        color: var(--ap-color-text-secondary);
-        line-height: 1.55;
-      }
+        .am-section__subtitle,
+        .am-section__body {
+          color: var(--ap-color-text-secondary);
+          line-height: 1.55;
+        }
 
-      .am-section__subtitle {
-        margin: 0;
-      }
+        .am-section__subtitle {
+          margin: 0;
+        }
 
-      .am-section__body {
-        min-width: 0;
-      }
-      CSS
+        .am-section__body {
+          min-width: 0;
+        }
+        CSS
 
       def render_content : String
         return render_compatibility_content if @attributes["compatibility_markup"]? == "demo"
@@ -836,65 +836,65 @@ module Components
 
     class Panel < PrimitiveComponent
       component_css <<-CSS
-      .am-panel {
-        background: var(--ap-color-surface-panel);
-        border: 1px solid var(--ap-color-border-subtle);
-        border-radius: var(--ap-radius-card);
-        corner-shape: var(--ap-corner-shape);
-        color: var(--ap-color-text-primary);
-        display: grid;
-        gap: 1rem;
-        min-width: 0;
-        padding: 1rem;
-      }
+        .am-panel {
+          background: var(--ap-color-surface-panel);
+          border: 1px solid var(--ap-color-border-subtle);
+          border-radius: var(--ap-radius-card);
+          corner-shape: var(--ap-corner-shape);
+          color: var(--ap-color-text-primary);
+          display: grid;
+          gap: 1rem;
+          min-width: 0;
+          padding: 1rem;
+        }
 
-      .am-panel--raised {
-        box-shadow: var(--ap-elevation-raised);
-      }
+        .am-panel--raised {
+          box-shadow: var(--ap-elevation-raised);
+        }
 
-      .am-panel--brand {
-        border-color: var(--ap-color-brand-primary);
-      }
+        .am-panel--brand {
+          border-color: var(--ap-color-brand-primary);
+        }
 
-      .am-panel--success {
-        border-color: var(--ap-color-success-border);
-      }
+        .am-panel--success {
+          border-color: var(--ap-color-success-border);
+        }
 
-      .am-panel--warning {
-        border-color: var(--ap-color-warning-border);
-      }
+        .am-panel--warning {
+          border-color: var(--ap-color-warning-border);
+        }
 
-      .am-panel--danger {
-        border-color: var(--ap-color-danger-border);
-      }
+        .am-panel--danger {
+          border-color: var(--ap-color-danger-border);
+        }
 
-      .am-panel--info {
-        border-color: var(--ap-color-info-border);
-      }
+        .am-panel--info {
+          border-color: var(--ap-color-info-border);
+        }
 
-      .am-panel__header {
-        display: grid;
-        gap: 0.35rem;
-      }
+        .am-panel__header {
+          display: grid;
+          gap: 0.35rem;
+        }
 
-      .am-panel__title {
-        font-size: 1.125rem;
-        font-weight: var(--ap-type-heading-weight);
-        letter-spacing: 0;
-        line-height: 1.25;
-        margin: 0;
-      }
+        .am-panel__title {
+          font-size: 1.125rem;
+          font-weight: var(--ap-type-heading-weight);
+          letter-spacing: 0;
+          line-height: 1.25;
+          margin: 0;
+        }
 
-      .am-panel__subtitle,
-      .am-panel__body {
-        color: var(--ap-color-text-secondary);
-        line-height: 1.55;
-      }
+        .am-panel__subtitle,
+        .am-panel__body {
+          color: var(--ap-color-text-secondary);
+          line-height: 1.55;
+        }
 
-      .am-panel__subtitle {
-        margin: 0;
-      }
-      CSS
+        .am-panel__subtitle {
+          margin: 0;
+        }
+        CSS
 
       def render_content : String
         return render_compatibility_content if @attributes["compatibility_markup"]? == "demo"
@@ -1234,53 +1234,53 @@ module Components
 
     class Badge < PrimitiveComponent
       component_css <<-CSS
-      .am-badge {
-        align-items: center;
-        background: var(--ap-color-state-selected);
-        border: 1px solid var(--ap-color-border-subtle);
-        border-radius: 999px;
-        color: var(--ap-color-text-primary);
-        display: inline-flex;
-        font-size: 0.75rem;
-        font-weight: 720;
-        gap: 0.35rem;
-        line-height: 1;
-        min-height: 1.5rem;
-        padding: 0.25rem 0.55rem;
-        vertical-align: middle;
-        white-space: nowrap;
-      }
+        .am-badge {
+          align-items: center;
+          background: var(--ap-color-state-selected);
+          border: 1px solid var(--ap-color-border-subtle);
+          border-radius: 999px;
+          color: var(--ap-color-text-primary);
+          display: inline-flex;
+          font-size: 0.75rem;
+          font-weight: 720;
+          gap: 0.35rem;
+          line-height: 1;
+          min-height: 1.5rem;
+          padding: 0.25rem 0.55rem;
+          vertical-align: middle;
+          white-space: nowrap;
+        }
 
-      .am-badge--brand {
-        background: var(--ap-color-state-selected);
-        border-color: var(--ap-color-brand-primary);
-        color: var(--ap-color-brand-primary-active);
-      }
+        .am-badge--brand {
+          background: var(--ap-color-state-selected);
+          border-color: var(--ap-color-brand-primary);
+          color: var(--ap-color-brand-primary-active);
+        }
 
-      .am-badge--success {
-        background: var(--ap-color-success-bg);
-        border-color: var(--ap-color-success-border);
-        color: var(--ap-color-success-text);
-      }
+        .am-badge--success {
+          background: var(--ap-color-success-bg);
+          border-color: var(--ap-color-success-border);
+          color: var(--ap-color-success-text);
+        }
 
-      .am-badge--warning {
-        background: var(--ap-color-warning-bg);
-        border-color: var(--ap-color-warning-border);
-        color: var(--ap-color-warning-text);
-      }
+        .am-badge--warning {
+          background: var(--ap-color-warning-bg);
+          border-color: var(--ap-color-warning-border);
+          color: var(--ap-color-warning-text);
+        }
 
-      .am-badge--danger {
-        background: var(--ap-color-danger-bg);
-        border-color: var(--ap-color-danger-border);
-        color: var(--ap-color-danger-text);
-      }
+        .am-badge--danger {
+          background: var(--ap-color-danger-bg);
+          border-color: var(--ap-color-danger-border);
+          color: var(--ap-color-danger-text);
+        }
 
-      .am-badge--info {
-        background: var(--ap-color-info-bg);
-        border-color: var(--ap-color-info-border);
-        color: var(--ap-color-info-text);
-      }
-      CSS
+        .am-badge--info {
+          background: var(--ap-color-info-bg);
+          border-color: var(--ap-color-info-border);
+          color: var(--ap-color-info-text);
+        }
+        CSS
 
       def render_content : String
         tone = @attributes["tone"]? || "neutral"
@@ -1304,50 +1304,50 @@ module Components
 
     class Alert < PrimitiveComponent
       component_css <<-CSS
-      .am-alert {
-        background: var(--ap-color-surface-panel);
-        border: 1px solid var(--ap-color-border-subtle);
-        border-radius: var(--ap-radius-card);
-        corner-shape: var(--ap-corner-shape);
-        color: var(--ap-color-text-primary);
-        display: grid;
-        gap: 0.5rem;
-        padding: 0.875rem 1rem;
-      }
+        .am-alert {
+          background: var(--ap-color-surface-panel);
+          border: 1px solid var(--ap-color-border-subtle);
+          border-radius: var(--ap-radius-card);
+          corner-shape: var(--ap-corner-shape);
+          color: var(--ap-color-text-primary);
+          display: grid;
+          gap: 0.5rem;
+          padding: 0.875rem 1rem;
+        }
 
-      .am-alert--success {
-        background: var(--ap-color-success-bg);
-        border-color: var(--ap-color-success-border);
-        color: var(--ap-color-success-text);
-      }
+        .am-alert--success {
+          background: var(--ap-color-success-bg);
+          border-color: var(--ap-color-success-border);
+          color: var(--ap-color-success-text);
+        }
 
-      .am-alert--warning {
-        background: var(--ap-color-warning-bg);
-        border-color: var(--ap-color-warning-border);
-        color: var(--ap-color-warning-text);
-      }
+        .am-alert--warning {
+          background: var(--ap-color-warning-bg);
+          border-color: var(--ap-color-warning-border);
+          color: var(--ap-color-warning-text);
+        }
 
-      .am-alert--danger {
-        background: var(--ap-color-danger-bg);
-        border-color: var(--ap-color-danger-border);
-        color: var(--ap-color-danger-text);
-      }
+        .am-alert--danger {
+          background: var(--ap-color-danger-bg);
+          border-color: var(--ap-color-danger-border);
+          color: var(--ap-color-danger-text);
+        }
 
-      .am-alert--info {
-        background: var(--ap-color-info-bg);
-        border-color: var(--ap-color-info-border);
-        color: var(--ap-color-info-text);
-      }
+        .am-alert--info {
+          background: var(--ap-color-info-bg);
+          border-color: var(--ap-color-info-border);
+          color: var(--ap-color-info-text);
+        }
 
-      .am-alert__title {
-        font-weight: 760;
-        line-height: 1.25;
-      }
+        .am-alert__title {
+          font-weight: 760;
+          line-height: 1.25;
+        }
 
-      .am-alert__body {
-        line-height: 1.5;
-      }
-      CSS
+        .am-alert__body {
+          line-height: 1.5;
+        }
+        CSS
 
       def render_content : String
         id = @attributes["id"]? || component_id
