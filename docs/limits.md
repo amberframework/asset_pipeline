@@ -45,6 +45,19 @@ Each row is one public input limit in the core slice (`src/asset_pipeline.cr`,
 | Gzip | `GzipCoding.encode` input size | 0 bytes, 1 byte, 70,000 incompressible bytes round-trip | (no refusal) | src/asset_pipeline/gzip_coding.cr:28 | spec/web/asset_pipeline/gzip_coding_spec.cr `.encode` / "round-trips empty input, one byte and bytes that do not compress" |
 | Gzip | `GzipCoding.decode` stream | one complete gzip member | cut short by 9 bytes, one damaged byte, not gzip → `InvalidStreamError` | src/asset_pipeline/gzip_coding.cr:47-62 | same file, `.decode` / "raises InvalidStreamError for a stream that is cut short, damaged or not gzip" |
 
+### Text scanning
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Text scanning | `TextScanning.sha256_hex_digest?` length | exactly 64 bytes | 63 and 65 → `false` | src/asset_pipeline/text_scanning.cr:215 | spec/web/asset_pipeline/text_scanning_spec.cr "AssetPipeline::TextScanning limits" `.sha256_hex_digest?` / "accepts exactly 64 hexadecimal digits", "refuses 63 and 65 digits" |
+| Text scanning | `TextScanning.sha256_hex_digest?` digits | `0`–`9`, `a`–`f` | `/`, `:`, `` ` ``, `g`, `A` → `false` | src/asset_pipeline/text_scanning.cr:216 | same / "accepts 0, 9, a and f", "refuses /, :, ` and g, and uppercase A" |
+| Text scanning | `TextScanning.ensure_valid_utf8!` bytes, on both sides of the 8-byte ASCII stride | `0x00`–`0x7f` at byte 7 and byte 8; any valid UTF-8 | a lone `0x80` at byte 7 or byte 8 → `ArgumentError`, `/\AText scan error: subject is not valid UTF-8\z/` | src/asset_pipeline/text_scanning.cr:40-62 | same, `.ensure_valid_utf8!` / "accepts 0x7f as the last byte of a word and as the first tail byte", "refuses a lone 0x80 as the last byte of a word and as the first tail byte" |
+| Text scanning | `TextScanning.literal_at?` position | `0` up to `bytesize - literal.bytesize` | `-1` and one past the last fit → `false` | src/asset_pipeline/text_scanning.cr:183 | same, `.literal_at?` / "finds the literal at byte 0 and at the last position it fits", "answers false for -1 and for one past the last position it fits" |
+| Text scanning | `TextScanning.byte_at` position | `0` up to `bytesize - 1` | `bytesize` → `nil` | src/asset_pipeline/text_scanning.cr:148 | same, `.byte_at` / "returns the first and the last byte", "returns nil" |
+| Text scanning | `TextScanning.literal_index` offset | `0` up to `bytesize - literal.bytesize` | one past → `nil` | src/asset_pipeline/text_scanning.cr:162 | same, `.literal_index` / "finds a literal that ends the text", "returns nil" |
+| Text scanning | `TextScanning.stimulus_controller_class_name?` | `[A-Z][a-zA-Z0-9_]*Controller`, shortest `AController`, one final `\n` allowed | `Controller`, `aController`, two final newlines → `false` | src/asset_pipeline/text_scanning.cr:201 | same, `.stimulus_controller_class_name?` / "accepts one uppercase letter before Controller, with at most one final newline", "refuses Controller alone, a lowercase start and a second final newline" |
+| Text scanning | `TextScanning.ascii_class_name?` first byte | `A`–`Z`, one byte or more | `""`, `@`, `[` → `false`; invalid UTF-8 → `ArgumentError` | src/asset_pipeline/text_scanning.cr:302 | same, `.ascii_class_name?` / "accepts a single A and a single Z", "refuses the empty name, @ and [", "raises ArgumentError" |
+
 ## Components: caches, elements, CSS, reactive and safe values
 
 Every public input limit in `src/components.cr` and `src/components/**`, with the spec that proves

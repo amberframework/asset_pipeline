@@ -646,3 +646,148 @@ describe "the faster scanning forms" do
     end
   end
 end
+
+private def ascii_text_with(byte : UInt8, at position : Int32, size : Int32) : String
+  bytes = Bytes.new(size, 'a'.ord.to_u8)
+  bytes[position] = byte
+  String.new(bytes)
+end
+
+describe "AssetPipeline::TextScanning limits" do
+  describe ".sha256_hex_digest?" do
+    context "at the edges of the digest length" do
+      it "accepts exactly 64 hexadecimal digits" do
+        AssetPipeline::TextScanning.sha256_hex_digest?("0" * 64).should be_true
+      end
+    end
+
+    context "just past the edges of the digest length" do
+      it "refuses 63 and 65 digits" do
+        AssetPipeline::TextScanning.sha256_hex_digest?("0" * 63).should be_false
+        AssetPipeline::TextScanning.sha256_hex_digest?("0" * 65).should be_false
+      end
+    end
+
+    context "at the edges of the digit ranges" do
+      it "accepts 0, 9, a and f" do
+        {'0', '9', 'a', 'f'}.each do |digit|
+          AssetPipeline::TextScanning.sha256_hex_digest?(digit.to_s * 64).should be_true
+        end
+      end
+    end
+
+    context "just past the edges of the digit ranges" do
+      it "refuses /, :, ` and g, and uppercase A" do
+        {'/', ':', '`', 'g', 'A'}.each do |digit|
+          AssetPipeline::TextScanning.sha256_hex_digest?(digit.to_s * 64).should be_false
+        end
+      end
+    end
+  end
+
+  describe ".ensure_valid_utf8!" do
+    context "at the ASCII edge, on both sides of the eight-byte stride" do
+      it "accepts 0x7f as the last byte of a word and as the first tail byte" do
+        AssetPipeline::TextScanning.ensure_valid_utf8!(ascii_text_with(0x7f_u8, at: 7, size: 9))
+        AssetPipeline::TextScanning.ensure_valid_utf8!(ascii_text_with(0x7f_u8, at: 8, size: 9))
+      end
+    end
+
+    context "just past the ASCII edge" do
+      it "refuses a lone 0x80 as the last byte of a word and as the first tail byte" do
+        [7, 8].each do |position|
+          expect_raises(ArgumentError, /\AText scan error: subject is not valid UTF-8\z/) do
+            AssetPipeline::TextScanning.ensure_valid_utf8!(ascii_text_with(0x80_u8, at: position, size: 9))
+          end
+        end
+      end
+    end
+  end
+
+  describe ".literal_at?" do
+    context "at the edges of the position" do
+      it "finds the literal at byte 0 and at the last position it fits" do
+        AssetPipeline::TextScanning.literal_at?("abcab", 0, "ab").should be_true
+        AssetPipeline::TextScanning.literal_at?("abcab", 3, "ab").should be_true
+      end
+    end
+
+    context "just past the edges of the position" do
+      it "answers false for -1 and for one past the last position it fits" do
+        AssetPipeline::TextScanning.literal_at?("abcab", -1, "ab").should be_false
+        AssetPipeline::TextScanning.literal_at?("abcab", 4, "ab").should be_false
+      end
+    end
+  end
+
+  describe ".byte_at" do
+    context "at the edges of the text" do
+      it "returns the first and the last byte" do
+        AssetPipeline::TextScanning.byte_at("abc", 0).should eq('a'.ord.to_u8)
+        AssetPipeline::TextScanning.byte_at("abc", 2).should eq('c'.ord.to_u8)
+      end
+    end
+
+    context "just past the end of the text" do
+      it "returns nil" do
+        AssetPipeline::TextScanning.byte_at("abc", 3).should be_nil
+      end
+    end
+  end
+
+  describe ".literal_index" do
+    context "at the last offset where the literal fits" do
+      it "finds a literal that ends the text" do
+        AssetPipeline::TextScanning.literal_index("xxab", "ab", 2).should eq(2)
+      end
+    end
+
+    context "just past the last offset where the literal fits" do
+      it "returns nil" do
+        AssetPipeline::TextScanning.literal_index("xxab", "ab", 3).should be_nil
+      end
+    end
+  end
+
+  describe ".stimulus_controller_class_name?" do
+    context "at the shortest accepted name" do
+      it "accepts one uppercase letter before Controller, with at most one final newline" do
+        AssetPipeline::TextScanning.stimulus_controller_class_name?("AController").should be_true
+        AssetPipeline::TextScanning.stimulus_controller_class_name?("AController\n").should be_true
+      end
+    end
+
+    context "just past the shortest accepted name" do
+      it "refuses Controller alone, a lowercase start and a second final newline" do
+        AssetPipeline::TextScanning.stimulus_controller_class_name?("Controller").should be_false
+        AssetPipeline::TextScanning.stimulus_controller_class_name?("aController").should be_false
+        AssetPipeline::TextScanning.stimulus_controller_class_name?("AController\n\n").should be_false
+      end
+    end
+  end
+
+  describe ".ascii_class_name?" do
+    context "at the edges of the first letter" do
+      it "accepts a single A and a single Z" do
+        AssetPipeline::TextScanning.ascii_class_name?("A").should be_true
+        AssetPipeline::TextScanning.ascii_class_name?("Z").should be_true
+      end
+    end
+
+    context "just past the edges of the first letter" do
+      it "refuses the empty name, @ and [" do
+        AssetPipeline::TextScanning.ascii_class_name?("").should be_false
+        AssetPipeline::TextScanning.ascii_class_name?("@").should be_false
+        AssetPipeline::TextScanning.ascii_class_name?("[").should be_false
+      end
+    end
+
+    context "with text that is not valid UTF-8" do
+      it "raises ArgumentError" do
+        expect_raises(ArgumentError, /\AText scan error: subject is not valid UTF-8\z/) do
+          AssetPipeline::TextScanning.ascii_class_name?(String.new(Bytes[0x41, 0xff]))
+        end
+      end
+    end
+  end
+end
