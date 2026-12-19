@@ -1380,43 +1380,43 @@ module Components
 
     class EmptyState < PrimitiveComponent
       component_css <<-CSS
-      .am-empty-state {
-        align-items: center;
-        border: 1px dashed var(--ap-color-border-default);
-        border-radius: var(--ap-radius-card);
-        corner-shape: var(--ap-corner-shape);
-        color: var(--ap-color-text-secondary);
-        display: grid;
-        gap: 0.75rem;
-        justify-items: center;
-        min-width: 0;
-        padding: clamp(1.5rem, 4vw, 2.5rem);
-        text-align: center;
-      }
+        .am-empty-state {
+          align-items: center;
+          border: 1px dashed var(--ap-color-border-default);
+          border-radius: var(--ap-radius-card);
+          corner-shape: var(--ap-corner-shape);
+          color: var(--ap-color-text-secondary);
+          display: grid;
+          gap: 0.75rem;
+          justify-items: center;
+          min-width: 0;
+          padding: clamp(1.5rem, 4vw, 2.5rem);
+          text-align: center;
+        }
 
-      .am-empty-state__title {
-        color: var(--ap-color-text-primary);
-        font-size: 1.25rem;
-        font-weight: var(--ap-type-heading-weight);
-        letter-spacing: 0;
-        line-height: 1.2;
-        margin: 0;
-      }
+        .am-empty-state__title {
+          color: var(--ap-color-text-primary);
+          font-size: 1.25rem;
+          font-weight: var(--ap-type-heading-weight);
+          letter-spacing: 0;
+          line-height: 1.2;
+          margin: 0;
+        }
 
-      .am-empty-state__body {
-        line-height: 1.55;
-        margin: 0;
-        max-width: 42rem;
-      }
+        .am-empty-state__body {
+          line-height: 1.55;
+          margin: 0;
+          max-width: 42rem;
+        }
 
-      .am-empty-state__actions {
-        align-items: center;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.625rem;
-        justify-content: center;
-      }
-      CSS
+        .am-empty-state__actions {
+          align-items: center;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.625rem;
+          justify-content: center;
+        }
+        CSS
 
       def render_content : String
         return render_compatibility_content if @attributes["compatibility_markup"]? == "demo"
@@ -1534,73 +1534,73 @@ module Components
 
     class Toast < PrimitiveComponent
       component_css <<-CSS
-      .am-toast {
-        align-items: start;
-        background: var(--ap-color-surface-elevated);
-        border: 1px solid var(--ap-color-border-subtle);
-        border-radius: var(--ap-radius-card);
-        corner-shape: var(--ap-corner-shape);
-        box-shadow: var(--ap-elevation-overlay);
-        color: var(--ap-color-text-primary);
-        display: grid;
-        gap: 0.25rem 0.75rem;
-        grid-template-columns: minmax(0, 1fr) auto;
-        max-width: min(28rem, calc(100vw - 2rem));
-        padding: 0.875rem;
-      }
+        .am-toast {
+          align-items: start;
+          background: var(--ap-color-surface-elevated);
+          border: 1px solid var(--ap-color-border-subtle);
+          border-radius: var(--ap-radius-card);
+          corner-shape: var(--ap-corner-shape);
+          box-shadow: var(--ap-elevation-overlay);
+          color: var(--ap-color-text-primary);
+          display: grid;
+          gap: 0.25rem 0.75rem;
+          grid-template-columns: minmax(0, 1fr) auto;
+          max-width: min(28rem, calc(100vw - 2rem));
+          padding: 0.875rem;
+        }
 
-      .am-toast--success {
-        border-color: var(--ap-color-success-border);
-      }
+        .am-toast--success {
+          border-color: var(--ap-color-success-border);
+        }
 
-      .am-toast--warning {
-        border-color: var(--ap-color-warning-border);
-      }
+        .am-toast--warning {
+          border-color: var(--ap-color-warning-border);
+        }
 
-      .am-toast--danger {
-        border-color: var(--ap-color-danger-border);
-      }
+        .am-toast--danger {
+          border-color: var(--ap-color-danger-border);
+        }
 
-      .am-toast--info {
-        border-color: var(--ap-color-info-border);
-      }
+        .am-toast--info {
+          border-color: var(--ap-color-info-border);
+        }
 
-      .am-toast__title {
-        font-weight: 760;
-        line-height: 1.25;
-      }
+        .am-toast__title {
+          font-weight: 760;
+          line-height: 1.25;
+        }
 
-      .am-toast__body {
-        color: var(--ap-color-text-secondary);
-        grid-column: 1;
-        line-height: 1.45;
-      }
+        .am-toast__body {
+          color: var(--ap-color-text-secondary);
+          grid-column: 1;
+          line-height: 1.45;
+        }
 
-      .am-toast__dismiss {
-        align-items: center;
-        appearance: none;
-        background: transparent;
-        border: 0;
-        border-radius: var(--ap-radius-control);
-        corner-shape: var(--ap-corner-shape);
-        color: var(--ap-color-text-secondary);
-        cursor: pointer;
-        display: inline-flex;
-        font: inherit;
-        grid-column: 2;
-        grid-row: 1 / span 2;
-        justify-content: center;
-        min-height: 2rem;
-        min-width: 2rem;
-        padding: 0.25rem;
-      }
+        .am-toast__dismiss {
+          align-items: center;
+          appearance: none;
+          background: transparent;
+          border: 0;
+          border-radius: var(--ap-radius-control);
+          corner-shape: var(--ap-corner-shape);
+          color: var(--ap-color-text-secondary);
+          cursor: pointer;
+          display: inline-flex;
+          font: inherit;
+          grid-column: 2;
+          grid-row: 1 / span 2;
+          justify-content: center;
+          min-height: 2rem;
+          min-width: 2rem;
+          padding: 0.25rem;
+        }
 
-      .am-toast__dismiss:focus,
-      .am-toast__dismiss:focus-visible {
-        outline: 2px solid var(--ap-color-focus-ring-solid);
-        outline-offset: 2px;
-      }
-      CSS
+        .am-toast__dismiss:focus,
+        .am-toast__dismiss:focus-visible {
+          outline: 2px solid var(--ap-color-focus-ring-solid);
+          outline-offset: 2px;
+        }
+        CSS
 
       def render_content : String
         id = @attributes["id"]? || component_id
@@ -1641,52 +1641,52 @@ module Components
 
     class Progress < PrimitiveComponent
       component_css <<-CSS
-      .am-progress-field {
-        display: grid;
-        gap: 0.45rem;
-      }
+        .am-progress-field {
+          display: grid;
+          gap: 0.45rem;
+        }
 
-      .am-progress-field__row {
-        align-items: center;
-        display: flex;
-        gap: 0.75rem;
-        justify-content: space-between;
-      }
+        .am-progress-field__row {
+          align-items: center;
+          display: flex;
+          gap: 0.75rem;
+          justify-content: space-between;
+        }
 
-      .am-progress-field__label {
-        color: var(--ap-color-text-primary);
-        font-weight: 680;
-        line-height: 1.3;
-      }
+        .am-progress-field__label {
+          color: var(--ap-color-text-primary);
+          font-weight: 680;
+          line-height: 1.3;
+        }
 
-      .am-progress-field__value {
-        color: var(--ap-color-text-secondary);
-        font-size: 0.875rem;
-        line-height: 1.3;
-      }
+        .am-progress-field__value {
+          color: var(--ap-color-text-secondary);
+          font-size: 0.875rem;
+          line-height: 1.3;
+        }
 
-      .am-progress {
-        accent-color: var(--ap-color-brand-primary);
-        block-size: 0.75rem;
-        inline-size: 100%;
-      }
+        .am-progress {
+          accent-color: var(--ap-color-brand-primary);
+          block-size: 0.75rem;
+          inline-size: 100%;
+        }
 
-      .am-progress--success {
-        accent-color: var(--ap-color-success-indicator);
-      }
+        .am-progress--success {
+          accent-color: var(--ap-color-success-indicator);
+        }
 
-      .am-progress--warning {
-        accent-color: var(--ap-color-warning-indicator);
-      }
+        .am-progress--warning {
+          accent-color: var(--ap-color-warning-indicator);
+        }
 
-      .am-progress--danger {
-        accent-color: var(--ap-color-danger-indicator);
-      }
+        .am-progress--danger {
+          accent-color: var(--ap-color-danger-indicator);
+        }
 
-      .am-progress--info {
-        accent-color: var(--ap-color-info-indicator);
-      }
-      CSS
+        .am-progress--info {
+          accent-color: var(--ap-color-info-indicator);
+        }
+        CSS
 
       def render_content : String
         return render_compatibility_content if @attributes["compatibility_markup"]? == "demo"
@@ -1821,24 +1821,24 @@ module Components
 
     class Disclosure < PrimitiveComponent
       component_css <<-CSS
-      .am-disclosure {
-        display: grid;
-        gap: 0.75rem;
-        min-width: 0;
-      }
+        .am-disclosure {
+          display: grid;
+          gap: 0.75rem;
+          min-width: 0;
+        }
 
-      .am-disclosure__panel {
-        border: 1px solid var(--ap-color-border-subtle);
-        border-radius: var(--ap-radius-card);
-        corner-shape: var(--ap-corner-shape);
-        color: var(--ap-color-text-secondary);
-        padding: 0.875rem 1rem;
-      }
+        .am-disclosure__panel {
+          border: 1px solid var(--ap-color-border-subtle);
+          border-radius: var(--ap-radius-card);
+          corner-shape: var(--ap-corner-shape);
+          color: var(--ap-color-text-secondary);
+          padding: 0.875rem 1rem;
+        }
 
-      .am-disclosure__panel[hidden] {
-        display: none;
-      }
-      CSS
+        .am-disclosure__panel[hidden] {
+          display: none;
+        }
+        CSS
 
       def render_content : String
         return render_compatibility_content if @attributes["compatibility_markup"]? == "demo"
@@ -1877,33 +1877,33 @@ module Components
 
     class ValidatedForm < PrimitiveComponent
       component_css <<-CSS
-      .am-form {
-        display: grid;
-        gap: 1rem;
-      }
+        .am-form {
+          display: grid;
+          gap: 1rem;
+        }
 
-      .am-form-status {
-        background: var(--ap-color-surface-elevated);
-        border: 1px solid var(--ap-color-border-subtle);
-        border-radius: var(--ap-radius-card);
-        corner-shape: var(--ap-corner-shape);
-        color: var(--ap-color-text-secondary);
-        line-height: 1.5;
-        padding: 0.75rem 0.875rem;
-      }
+        .am-form-status {
+          background: var(--ap-color-surface-elevated);
+          border: 1px solid var(--ap-color-border-subtle);
+          border-radius: var(--ap-radius-card);
+          corner-shape: var(--ap-corner-shape);
+          color: var(--ap-color-text-secondary);
+          line-height: 1.5;
+          padding: 0.75rem 0.875rem;
+        }
 
-      .am-form-status[data-state="success"] {
-        background: var(--ap-color-success-bg);
-        border-color: var(--ap-color-success-border);
-        color: var(--ap-color-success-text);
-      }
+        .am-form-status[data-state="success"] {
+          background: var(--ap-color-success-bg);
+          border-color: var(--ap-color-success-border);
+          color: var(--ap-color-success-text);
+        }
 
-      .am-form-status[data-state="error"] {
-        background: var(--ap-color-danger-bg);
-        border-color: var(--ap-color-danger-border);
-        color: var(--ap-color-danger-text);
-      }
-      CSS
+        .am-form-status[data-state="error"] {
+          background: var(--ap-color-danger-bg);
+          border-color: var(--ap-color-danger-border);
+          color: var(--ap-color-danger-text);
+        }
+        CSS
 
       def render_content : String
         id = @attributes["id"]? || component_id
