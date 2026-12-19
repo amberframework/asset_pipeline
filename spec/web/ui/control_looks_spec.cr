@@ -282,3 +282,32 @@ describe UI::ColorSwatchPicker do
     plain.strings.has_key?(:setSwatchAppearance).should be_false
   end
 end
+
+private def swatch_limit_palette(count : Int32) : Array(UI::ColorSwatch)
+  Array(UI::ColorSwatch).new(count) { |index| UI::ColorSwatch.new(color_name: "Swatch #{index}", swatch_color: UI::Color.new(r: index / 10.0, g: 0.5, b: 0.25)) }
+end
+
+describe UI::ColorSwatchPicker do
+  describe ".names_of" do
+    it "accepts a palette of one swatch and refuses an empty one" do
+      UI::ColorSwatchPicker.names_of(swatch_limit_palette(1)).should eq(["Swatch 0"])
+      expect_raises(UI::SurfaceCraftError, /needs at least one swatch/) do
+        UI::ColorSwatchPicker.names_of(swatch_limit_palette(0))
+      end
+    end
+  end
+
+  describe "#selected_swatch" do
+    it "finds the swatch at 0 and at the last index, and gives nil at -1 and at the palette size" do
+      picker = UI::ColorSwatchPicker.new(swatch_limit_palette(3))
+      picker.selected_index = 0
+      picker.selected_swatch.try(&.color_name).should eq("Swatch 0")
+      picker.selected_index = 2
+      picker.selected_swatch.try(&.color_name).should eq("Swatch 2")
+      picker.selected_index = -1
+      picker.selected_swatch.should be_nil
+      picker.selected_index = 3
+      picker.selected_swatch.should be_nil
+    end
+  end
+end

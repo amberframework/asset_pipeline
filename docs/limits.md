@@ -194,3 +194,20 @@ the smallest step past an edge. Specs live under spec/web/ui/.
 | Design tokens | `StateTint` fractions (hover, pressed, disabled, selection) via `ThemeColors.new` | 0.0 to 1.0 each | next float outside → `ArgumentError` /StateTint fractions are shares of a mix, from 0.0 to 1.0/ | src/ui/design_tokens/theme_colors.cr:130 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::ThemeColors` `#initialize` (both `it`s) |
 | Design tokens | `WebGenerator` material intensity | 0 to 2 | -0.5 → 0, 2.5 → 2 (clamp) | src/ui/design_tokens/generators/web_generator.cr:95 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::WebGenerator` `.generate` |
 | Design tokens | `Material#thickness_for_brand` buckets | ≤0.3, ≤0.7, ≤1.3, ≥1.8 | 0.30001 / 0.70001 move up a bucket | src/ui/design_tokens/material.cr:198 | design_tokens/material_spec.cr `#thickness_for_brand quantizer` (existing) |
+
+### Views
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Views | `Avatar` `diameter` (constructor and setter) | 16.0 to 512.0 points | next float outside → `ArgumentError` /diameter must be 16.0 to 512.0 points/ | src/ui/views/avatar.cr:37 | effects/surfaces_spec.cr `UI::Avatar` `#initialize`, `#diameter=` |
+| Views | `Label#tracking=` | -1000.0 to 1000.0, finite | 1000.5, -1000.5, NaN, ±infinity → `UI::TypographyError` | src/ui/views/label.cr:111 | label_text_craft_spec.cr `UI::Label` "takes tracking out to the limit either way …" (existing) |
+| Views | `Label#line_height=` | nil, or above 0 to 10000.0 | 0, negative, 10000.5, NaN, infinity → `UI::TypographyError` | src/ui/views/label.cr:114 | label_text_craft_spec.cr `UI::Label` "takes a line height up to the limit …", "takes a line height just above zero …" (existing) |
+| Views | `LinearGradient` stop count | 2 or more | 0 or 1 → `UI::SurfaceCraftError` /at least two stops/ | src/ui/view.cr:368 | surface_style_spec.cr `UI::LinearGradient` "requires at least two stops" (existing), "refuses a stop one float step before …" |
+| Views | `LinearGradient` stop position | 0.0 to 1.0 | next float outside → `SurfaceCraftError` /must be between 0 and 1/ | src/ui/view.cr:371 | surface_style_spec.cr `UI::LinearGradient` `#initialize` "refuses a position one float step below 0 or above 1" |
+| Views | `LinearGradient` stop order | each ≥ the one before (equal allowed) | one float step lower → `SurfaceCraftError` /must be in ascending order/ | src/ui/view.cr:374 | surface_style_spec.cr `UI::LinearGradient` `#initialize` "accepts two stops …", "refuses a stop one float step before …" |
+| Views | `Accordion#open_index=` | nil, or 0 to sections - 1 | -1 or the section count → `UI::Accordion::SectionOutOfRangeError` /open_index N is outside the accordion's M sections/ | src/ui/views/accordion.cr:81 | overlays/overlays_spec.cr `UI::Accordion` `#open_index=` (three `it`s) |
+| Views | `ColorSwatchPicker.names_of` palette size | 1 or more | 0 → `SurfaceCraftError` /needs at least one swatch/ | src/ui/views/color_swatch_picker.cr:60 | control_looks_spec.cr `UI::ColorSwatchPicker` `.names_of` |
+| Views | `ColorSwatchPicker#selected_swatch` index | 0 to size - 1 | -1 or size → nil | src/ui/views/color_swatch_picker.cr:65 | control_looks_spec.cr `UI::ColorSwatchPicker` `#selected_swatch` |
+| Views | `Gauge` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/gauge.cr:56, :166 | views_spec.cr `UI::Gauge` `#progress_fraction`, `#normalized_value` |
+| Views | `ActivityRing` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/activity_ring.cr:55, :165 | views_spec.cr `UI::ActivityRing` `#progress_fraction` |
+| Theme | `Theme#to_css_custom_properties` channels | 0 to 255 | past either end → clamped | src/ui/theme.cr:265 | views_spec.cr `UI::Theme` `#to_css_custom_properties` |

@@ -342,3 +342,39 @@ describe "ap-overlays.css" do
     css.should contain("max-block-size: calc(100vh - 16px)")
   end
 end
+
+describe UI::Accordion do
+  describe "#open_index=" do
+    context "at the lower edge" do
+      it "accepts 0 and refuses -1" do
+        faq = OverlaysSpecSupport.faq(open_index: nil)
+        faq.open_index = 0
+        faq.open_index.should eq(0)
+        expect_raises(UI::Accordion::SectionOutOfRangeError, /open_index -1 is outside the accordion's 3 sections/) do
+          faq.open_index = -1
+        end
+      end
+    end
+
+    context "at the upper edge" do
+      it "accepts the last section's index and refuses the section count" do
+        faq = OverlaysSpecSupport.faq(open_index: nil)
+        faq.open_index = 2
+        faq.open_index.should eq(2)
+        expect_raises(UI::Accordion::SectionOutOfRangeError, /open_index 3 is outside the accordion's 3 sections/) do
+          faq.open_index = 3
+        end
+        faq.open_index.should eq(2)
+      end
+    end
+
+    it "refuses every index on an accordion with no sections, and takes nil" do
+      empty = UI::Accordion.new(group_name: "empty")
+      expect_raises(UI::Accordion::SectionOutOfRangeError, /open_index 0 is outside the accordion's 0 sections/) do
+        empty.open_index = 0
+      end
+      empty.open_index = nil
+      empty.open_index.should be_nil
+    end
+  end
+end
