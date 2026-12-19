@@ -59,6 +59,17 @@ describe Components::CSS::Engine::Parser do
     end
   end
 
+  describe ".parse_utility border-N" do
+    it "gives a width for border-0 and border-2" do
+      utility("border-0").should eq({"border-width" => "0px"})
+      utility("border-2").should eq({"border-width" => "2px"})
+    end
+
+    it "returns nil for a signed width, which is looked up as a color" do
+      utility("border--1").should be_nil
+    end
+  end
+
   describe ".parse_utility scale-N and rotate-N" do
     it "accepts scale-0 and refuses a signed scale" do
       utility("scale-0").should eq({"transform" => "scale(0.0)"})

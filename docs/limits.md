@@ -120,6 +120,7 @@ exact error class and message pattern, or the documented fallback.
 | css/parser | `opacity-N` (configured set) | 0 to 100 in the configured steps | "opacity-101", "opacity-15" → nil | src/components/css/engine/css_parser.cr:149; config/css_config.cr:327 | css/engine/css_parser_limits_spec.cr `.parse_utility opacity-N` |
 | css/parser | `scale-N` | unsigned digits, 0 included | "scale--1" → nil | src/components/css/engine/css_parser.cr:193 | css/engine/css_parser_limits_spec.cr `.parse_utility scale-N and rotate-N` |
 | css/parser | `rotate-N` | signed whole degrees | "rotate-1.5" → nil | src/components/css/engine/css_parser.cr:195 | css/engine/css_parser_limits_spec.cr `.parse_utility scale-N and rotate-N` |
+| css/parser | `border-N` width (#173) | unsigned digits, 0 included → `Npx` (returned nil before #173) | "border--1" → nil (looked up as a color) | src/components/css/engine/css_parser.cr:127-130 | css/engine/css_parser_limits_spec.cr `.parse_utility border-N` |
 | css/registry | `ComponentCSSRegistry.scoped` scope selector | nil (unscoped) or a non-blank selector without braces, one character and up | "", " ", ".a{", ".a}" → `ArgumentError` /component_css scope must be a CSS selector/ | src/components/css/component_css_registry.cr:24 | css/engine/css_parser_limits_spec.cr `ComponentCSSRegistry` › `.scoped` |
 
 ### Needs a platform lane
