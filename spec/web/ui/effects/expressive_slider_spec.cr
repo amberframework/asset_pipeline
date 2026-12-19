@@ -201,4 +201,10 @@ describe "UI::Web::Renderer expressive slider position" do
     slider.style = UI::SliderStyle::Expressive
     ExpressiveSliderWebSpec.render(slider).should contain("--ap-slider-value: 0%")
   end
+
+  it "places the handle at 0% when the maximum is below the minimum" do
+    slider = UI::Slider.new(10.0, 5.0, 7.0)
+    slider.style = UI::SliderStyle::Expressive
+    ExpressiveSliderWebSpec.render(slider).should contain("--ap-slider-value: 0%")
+  end
 end

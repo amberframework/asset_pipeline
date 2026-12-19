@@ -126,11 +126,22 @@ end
 
 describe UI::Icons::PathData do
   describe ".parse" do
-    it "accepts the arc flags 0 and 1 and refuses 2 and a minus sign" do
-      UI::Icons::PathData.parse("M0 0A5 5 0 0 0 10 0").size.should be > 1
-      UI::Icons::PathData.parse("M0 0A5 5 0 1 1 10 0").size.should be > 1
-      expect_raises(UI::Icons::PathDataError, /arc flag must be 0 or 1/) { UI::Icons::PathData.parse("M0 0A5 5 0 2 0 10 0") }
-      expect_raises(UI::Icons::PathDataError, /arc flag must be 0 or 1/) { UI::Icons::PathData.parse("M0 0A5 5 0 0 -1 10 0") }
+    it "reads an arc command" do
+      UI::Icons::PathData.parse("M0 0A5 5 0 0 1 10 0").size.should be > 1
+    end
+
+    context "at the boundary: arc flags 0 and 1" do
+      it "accepts both flags" do
+        UI::Icons::PathData.parse("M0 0A5 5 0 0 0 10 0").size.should be > 1
+        UI::Icons::PathData.parse("M0 0A5 5 0 1 1 10 0").size.should be > 1
+      end
+    end
+
+    context "just past the boundary: flag 2 and a minus sign" do
+      it "refuses each with PathDataError" do
+        expect_raises(UI::Icons::PathDataError, /arc flag must be 0 or 1/) { UI::Icons::PathData.parse("M0 0A5 5 0 2 0 10 0") }
+        expect_raises(UI::Icons::PathDataError, /arc flag must be 0 or 1/) { UI::Icons::PathData.parse("M0 0A5 5 0 0 -1 10 0") }
+      end
     end
   end
 end

@@ -483,12 +483,33 @@ end
 
 describe UI::Action do
   describe "#report_progress" do
-    it "passes 0 and 1 through and clamps one float step past either end to that end" do
+    it "passes a fraction inside 0 to 1 through" do
       list_of_heard = [] of Float64
-      action = ReportEachFraction.new([0.0, 1.0, 0.0.prev_float, 1.0.next_float, -3.0, 7.0])
+      action = ReportEachFraction.new([0.5])
       action.progress_listener = ->(fraction : Float64) { list_of_heard << fraction; nil }
       action.perform
-      list_of_heard.should eq([0.0, 1.0, 0.0, 1.0, 0.0, 1.0])
+      list_of_heard.should eq([0.5])
+    end
+
+    context "at the boundary: fractions 0 and 1" do
+      it "passes both through" do
+        list_of_heard = [] of Float64
+        action = ReportEachFraction.new([0.0, 1.0])
+        action.progress_listener = ->(fraction : Float64) { list_of_heard << fraction; nil }
+        action.perform
+        list_of_heard.should eq([0.0, 1.0])
+      end
+    end
+
+    context "just past the boundary: one float step past either end, and far past it" do
+      it "clamps each to the nearer end" do
+        list_of_heard = [] of Float64
+        action = ReportEachFraction.new([0.0.prev_float, 1.0.next_float, -3.0, 7.0])
+        action.progress_listener = ->(fraction : Float64) { list_of_heard << fraction; nil }
+        action.perform
+        list_of_heard.should_not contain(7.0)
+        list_of_heard.should eq([0.0, 1.0, 0.0, 1.0])
+      end
     end
   end
 end

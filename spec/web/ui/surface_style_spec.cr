@@ -109,26 +109,38 @@ describe UI::LinearGradient do
   describe "#initialize" do
     panel = UI::ColorRole::SurfacePanel
 
-    it "accepts two stops at positions 0 and 1, and equal neighboring positions" do
-      UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 1.0)]).list_of_stops.size.should eq(2)
-      UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5)]).list_of_stops.size.should eq(2)
+    it "keeps three ascending stops" do
+      UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 1.0)]).list_of_stops.size.should eq(3)
     end
 
-    it "refuses a position one float step below 0 or above 1" do
-      expect_raises(UI::SurfaceCraftError, /must be between 0 and 1/) do
-        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0.prev_float), UI::GradientStop.new(panel, 1.0)])
-      end
-      expect_raises(UI::SurfaceCraftError, /must be between 0 and 1/) do
-        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 1.0.next_float)])
+    context "at the boundary: two stops at positions 0 and 1, and equal neighboring positions" do
+      it "accepts each" do
+        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 1.0)]).list_of_stops.size.should eq(2)
+        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5)]).list_of_stops.size.should eq(2)
       end
     end
 
-    it "refuses a stop one float step before the stop ahead of it, and zero stops" do
-      expect_raises(UI::SurfaceCraftError, /must be in ascending order/) do
-        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5.prev_float)])
+    context "just past the boundary: positions outside 0 to 1, out of order, and too few stops" do
+      it "refuses a position one float step below 0 or above 1, or not finite" do
+        [0.0.prev_float, 1.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |position|
+          expect_raises(UI::SurfaceCraftError, /\AGradient stop positions must be between 0 and 1\z/) do
+            UI::LinearGradient.new([UI::GradientStop.new(panel, position), UI::GradientStop.new(panel, 1.0)])
+          end
+        end
       end
-      expect_raises(UI::SurfaceCraftError, /at least two stops/) do
-        UI::LinearGradient.new([] of UI::GradientStop)
+
+      it "refuses a stop one float step before the stop ahead of it" do
+        expect_raises(UI::SurfaceCraftError, /\AGradient stop positions must be in ascending order\z/) do
+          UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5.prev_float)])
+        end
+      end
+
+      it "refuses zero stops and one stop" do
+        [[] of UI::GradientStop, [UI::GradientStop.new(panel, 0.0)]].each do |list_of_stops|
+          expect_raises(UI::SurfaceCraftError, /\AA linear gradient requires at least two stops\z/) do
+            UI::LinearGradient.new(list_of_stops)
+          end
+        end
       end
     end
   end
