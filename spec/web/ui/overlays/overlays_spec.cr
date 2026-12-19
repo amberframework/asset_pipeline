@@ -345,36 +345,48 @@ end
 
 describe UI::Accordion do
   describe "#open_index=" do
-    context "at the lower edge" do
-      it "accepts 0 and refuses -1" do
+    # The API declares open_index as Int32?, so these edges stay Int32.
+    it "opens a middle section" do
+      faq = OverlaysSpecSupport.faq(open_index: nil)
+      faq.open_index = 1
+      faq.open_index.should eq(1)
+    end
+
+    context "at the boundary: the first and last sections, and nil" do
+      it "accepts 0 and the last section's index" do
         faq = OverlaysSpecSupport.faq(open_index: nil)
         faq.open_index = 0
         faq.open_index.should eq(0)
-        expect_raises(UI::Accordion::SectionOutOfRangeError, /open_index -1 is outside the accordion's 3 sections/) do
-          faq.open_index = -1
-        end
+        faq.open_index = 2
+        faq.open_index.should eq(2)
+      end
+
+      it "takes nil on an accordion with no sections" do
+        empty = UI::Accordion.new(group_name: "empty")
+        empty.open_index = nil
+        empty.open_index.should be_nil
       end
     end
 
-    context "at the upper edge" do
-      it "accepts the last section's index and refuses the section count" do
+    context "just past the boundary: -1, the section count, and any index with no sections" do
+      it "refuses -1 and the section count and keeps the open section" do
         faq = OverlaysSpecSupport.faq(open_index: nil)
         faq.open_index = 2
-        faq.open_index.should eq(2)
-        expect_raises(UI::Accordion::SectionOutOfRangeError, /open_index 3 is outside the accordion's 3 sections/) do
+        expect_raises(UI::Accordion::SectionOutOfRangeError, /\Aopen_index -1 is outside the accordion's 3 sections/) do
+          faq.open_index = -1
+        end
+        expect_raises(UI::Accordion::SectionOutOfRangeError, /\Aopen_index 3 is outside the accordion's 3 sections/) do
           faq.open_index = 3
         end
         faq.open_index.should eq(2)
       end
-    end
 
-    it "refuses every index on an accordion with no sections, and takes nil" do
-      empty = UI::Accordion.new(group_name: "empty")
-      expect_raises(UI::Accordion::SectionOutOfRangeError, /open_index 0 is outside the accordion's 0 sections/) do
-        empty.open_index = 0
+      it "refuses index 0 on an accordion with no sections" do
+        empty = UI::Accordion.new(group_name: "empty")
+        expect_raises(UI::Accordion::SectionOutOfRangeError, /\Aopen_index 0 is outside the accordion's 0 sections/) do
+          empty.open_index = 0
+        end
       end
-      empty.open_index = nil
-      empty.open_index.should be_nil
     end
   end
 end

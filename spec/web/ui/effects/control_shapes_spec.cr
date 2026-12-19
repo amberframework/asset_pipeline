@@ -293,14 +293,24 @@ end
 
 describe UI::Effects::PressSqueeze do
   describe "#initialize" do
-    it "accepts a scale of 0.85 and 0.99 and refuses the next float outside each" do
-      UI::Effects::PressSqueeze.new(scale: 0.85).scale.should eq(0.85)
-      UI::Effects::PressSqueeze.new(scale: 0.99).scale.should eq(0.99)
-      expect_raises(UI::Effects::InvalidOptionError, /scale must be 0.85 to 0.99/) do
-        UI::Effects::PressSqueeze.new(scale: 0.85.prev_float)
+    it "keeps the default scale of 0.97" do
+      UI::Effects::PressSqueeze.new.scale.should eq(0.97)
+    end
+
+    context "at the boundary: scale 0.85 and 0.99" do
+      it "accepts both edges" do
+        UI::Effects::PressSqueeze.new(scale: 0.85).scale.should eq(0.85)
+        UI::Effects::PressSqueeze.new(scale: 0.99).scale.should eq(0.99)
       end
-      expect_raises(UI::Effects::InvalidOptionError, /scale must be 0.85 to 0.99/) do
-        UI::Effects::PressSqueeze.new(scale: 0.99.next_float)
+    end
+
+    context "just past the boundary: the next float outside, and non-finite values" do
+      it "refuses each with InvalidOptionError" do
+        [0.85.prev_float, 0.99.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |scale|
+          expect_raises(UI::Effects::InvalidOptionError, /\APressSqueeze scale must be 0\.85 to 0\.99, got /) do
+            UI::Effects::PressSqueeze.new(scale: scale)
+          end
+        end
       end
     end
   end
@@ -308,14 +318,24 @@ end
 
 describe UI::Effects::LitButton do
   describe "#initialize" do
-    it "accepts a corner_radius of 0 and 32 and refuses the next float outside each" do
-      UI::Effects::LitButton.new(corner_radius: 0.0).corner_radius.should eq(0.0)
-      UI::Effects::LitButton.new(corner_radius: 32.0).corner_radius.should eq(32.0)
-      expect_raises(UI::Effects::InvalidOptionError, /corner_radius must be 0.0 to 32.0/) do
-        UI::Effects::LitButton.new(corner_radius: 0.0.prev_float)
+    it "keeps the default corner_radius of 10" do
+      UI::Effects::LitButton.new.corner_radius.should eq(10.0)
+    end
+
+    context "at the boundary: corner_radius 0 and 32" do
+      it "accepts both edges" do
+        UI::Effects::LitButton.new(corner_radius: 0.0).corner_radius.should eq(0.0)
+        UI::Effects::LitButton.new(corner_radius: 32.0).corner_radius.should eq(32.0)
       end
-      expect_raises(UI::Effects::InvalidOptionError, /corner_radius must be 0.0 to 32.0/) do
-        UI::Effects::LitButton.new(corner_radius: 32.0.next_float)
+    end
+
+    context "just past the boundary: the next float outside, and non-finite values" do
+      it "refuses each with InvalidOptionError" do
+        [0.0.prev_float, 32.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |corner_radius|
+          expect_raises(UI::Effects::InvalidOptionError, /\ALitButton corner_radius must be 0\.0 to 32\.0, got /) do
+            UI::Effects::LitButton.new(corner_radius: corner_radius)
+          end
+        end
       end
     end
   end

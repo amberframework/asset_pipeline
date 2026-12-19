@@ -206,19 +206,24 @@ module UI
         rgb(r, g, b, alpha)
       end
 
-      # Construct from a CSS-style oklch() string: "oklch(0.52 0.16 50)" or
-      # "oklch(0.66 0.15 50 / 0.58)". Whitespace-tolerant.
+      # Constructs from a CSS-style oklch() string: "oklch(0.52 0.16 50)" or
+      # "oklch(0.66 0.15 50 / 0.58)". Whitespace-tolerant. Raises
+      # `ArgumentError` "Invalid oklch() literal: <css>" unless the literal
+      # holds exactly three numbers and, after a `/`, one more (#198).
       def self.parse_oklch(css : String) : Color
         text = css.strip
-        inner = text.sub(/^oklch\(/i, "").sub(/\)$/, "").strip
+        inner = text.sub(/\Aoklch\(/i, "").sub(/\)\z/, "").strip
         alpha = 1.0
         if slash_index = inner.index('/')
-          alpha = inner[(slash_index + 1)..].strip.to_f
+          alpha = inner[(slash_index + 1)..].strip.to_f? || raise ArgumentError.new("Invalid oklch() literal: #{css}")
           inner = inner[0...slash_index].strip
         end
-        parts = inner.split(/\s+/).map(&.to_f)
-        raise ArgumentError.new("Invalid oklch() literal: #{css}") unless parts.size == 3
-        oklch(parts[0], parts[1], parts[2], alpha)
+        list_of_words = inner.split(/\s+/, remove_empty: true)
+        list_of_components = list_of_words.compact_map(&.to_f?)
+        unless list_of_words.size == 3 && list_of_components.size == 3
+          raise ArgumentError.new("Invalid oklch() literal: #{css}")
+        end
+        oklch(list_of_components[0], list_of_components[1], list_of_components[2], alpha)
       end
 
       # CSS `oklch(L C H / alpha)` string. Component digits are formatted with
