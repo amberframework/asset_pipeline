@@ -1436,6 +1436,9 @@ module Components
     end
 
     class Skeleton < PrimitiveComponent
+      # Bounds the placeholder markup generated from a page-supplied count.
+      MAX_COUNT = 100_u8
+
       component_css <<-CSS
       .am-visually-hidden {
         border: 0;
@@ -1487,9 +1490,9 @@ module Components
 
       def render_content : String
         label = @attributes["label"]? || "Loading"
-        count = (@attributes["count"]? || "3").to_i? || 3
+        requested = (@attributes["count"]? || "3").to_i? || 3
+        count = requested.clamp(1, MAX_COUNT).to_u8
         shape = @attributes["shape"]? || "text"
-        count = 1 if count < 1
 
         String.build do |io|
           io << %(<div class="#{root_classes("am-skeleton")}" data-component="skeleton" role="status" aria-label="#{escaped(label)}">)
