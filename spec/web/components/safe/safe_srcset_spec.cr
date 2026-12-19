@@ -42,3 +42,32 @@ describe Components::SafeSrcSet do
     end
   end
 end
+
+describe Components::SafeSrcSet do
+  describe ".parse! descriptor grammar" do
+    it "accepts the smallest whole and fractional descriptors of both kinds" do
+      Components::SafeSrcSet.parse!("a.jpg 0w, b.jpg 1x, c.jpg 1.5x, d.jpg 1.5w").to_s.should eq("a.jpg 0w, b.jpg 1x, c.jpg 1.5x, d.jpg 1.5w")
+    end
+
+    it "refuses a fraction without a leading digit, a trailing dot, a sign and an uppercase unit" do
+      {".5x", "1.x", "-1x", "1X"}.each do |descriptor|
+        expect_raises(Components::SafeSrcSet::UnsafeSrcSetError, /invalid descriptor "#{Regex.escape(descriptor)}"/) do
+          Components::SafeSrcSet.parse!("a.jpg #{descriptor}")
+        end
+      end
+    end
+
+    it "refuses a second descriptor on one candidate" do
+      expect_raises(Components::SafeSrcSet::UnsafeSrcSetError, /invalid descriptor "1x 2x"/) do
+        Components::SafeSrcSet.parse!("a.jpg 1x 2x")
+      end
+    end
+  end
+
+  describe ".parse! candidate count" do
+    it "accepts one candidate and refuses a value of only separators" do
+      Components::SafeSrcSet.parse!("a.jpg").to_s.should eq("a.jpg")
+      expect_raises(Components::SafeSrcSet::UnsafeSrcSetError, /empty srcset/) { Components::SafeSrcSet.parse!(" , ,") }
+    end
+  end
+end

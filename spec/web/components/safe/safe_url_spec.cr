@@ -116,3 +116,47 @@ describe Components::SafeURL do
     end
   end
 end
+
+describe Components::SafeURL do
+  describe ".parse! scheme allowlist" do
+    it "accepts each allowed scheme in any case" do
+      {"http://x", "HTTPS://x", "mailto:a@b.c", "Tel:+1"}.each do |url|
+        Components::SafeURL.parse!(url).to_s.should eq(url)
+      end
+    end
+
+    it "refuses a one-letter scheme and a scheme one step from the list" do
+      expect_raises(Components::SafeURL::UnsafeURLError, /scheme "a" is not allowed/) { Components::SafeURL.parse!("a:x") }
+      expect_raises(Components::SafeURL::UnsafeURLError, /scheme "ftp" is not allowed/) { Components::SafeURL.parse!("ftp://x") }
+    end
+
+    it "treats a colon after a digit-led name as a relative URL" do
+      Components::SafeURL.parse!("1a:x").to_s.should eq("1a:x")
+    end
+  end
+
+  describe ".parse! control-character stripping" do
+    context "at the C0 edge" do
+      it "strips U+001F and keeps an inner U+0020" do
+        Components::SafeURL.parse!("h\u{1F}ttps://x/a b").to_s.should eq("https://x/a b")
+      end
+    end
+
+    context "at the DEL edge" do
+      it "keeps U+007E, strips U+007F and keeps U+0080" do
+        Components::SafeURL.parse!("/~\u{7F}\u{80}").to_s.should eq("/~\u{80}")
+      end
+    end
+
+    it "refuses a URL that is only control characters and spaces" do
+      expect_raises(Components::SafeURL::UnsafeURLError, /empty URL/) { Components::SafeURL.parse!("\u{1F}\u{7F} ") }
+    end
+  end
+
+  describe ".unsafe reason" do
+    it "accepts a one-character reason and refuses a blank one" do
+      Components::SafeURL.unsafe("custom:x", reason: "r").to_s.should eq("custom:x")
+      expect_raises(ArgumentError, /requires a non-empty `reason:`/) { Components::SafeURL.unsafe("custom:x", reason: " ") }
+    end
+  end
+end
