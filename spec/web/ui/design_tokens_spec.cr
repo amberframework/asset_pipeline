@@ -245,9 +245,9 @@ describe UI::DesignTokens::Color do
       end
     end
 
-    context "just past the boundary: no text, no components, two and four components, a word that is not a number, and NaN or infinity" do
+    context "just past the boundary: no text, no components, two and four components, a word that is not a number, NaN or infinity, and a prefix or suffix next to a line break" do
       it "refuses each with ArgumentError (#198)" do
-        ["", "oklch()", "oklch(0.5 0.1)", "oklch(0.5 0.1 30 40)", "oklch(0.5 0.1 x)", "oklch(0.5 0.1 30 / x)", "oklch(nan 0.1 30)", "oklch(0.5 inf 30)", "oklch(0.5 0.1 -Infinity)", "oklch(0.5 0.1 30 / nan)"].each do |css|
+        ["", "oklch()", "oklch(0.5 0.1)", "oklch(0.5 0.1 30 40)", "oklch(0.5 0.1 x)", "oklch(0.5 0.1 30 / x)", "oklch(nan 0.1 30)", "oklch(0.5 inf 30)", "oklch(0.5 0.1 -Infinity)", "oklch(0.5 0.1 30 / nan)", "oklch(0.5 0.1)\n30", "0.5 0.1\noklch(30)"].each do |css|
           expect_raises(ArgumentError, /\AInvalid oklch\(\) literal: #{Regex.escape(css)}\z/) { UI::DesignTokens::Color.parse_oklch(css) }
         end
       end
