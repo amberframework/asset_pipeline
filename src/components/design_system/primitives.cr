@@ -1463,60 +1463,64 @@ module Components
     end
 
     class Skeleton < PrimitiveComponent
+      # Twenty text rows fill about 30 rem with the default height and gap.
+      # Bound the placeholder list before allocating any of its markup.
+      MAX_COUNT = 20_u8
+
       component_css <<-CSS
-      .am-visually-hidden {
-        border: 0;
-        clip: rect(0 0 0 0);
-        height: 1px;
-        margin: -1px;
-        overflow: hidden;
-        padding: 0;
-        position: absolute;
-        white-space: nowrap;
-        width: 1px;
-      }
-
-      .am-skeleton {
-        display: grid;
-        gap: 0.625rem;
-        width: 100%;
-      }
-
-      .am-skeleton__item {
-        animation: am-skeleton-pulse 1.2s ease-in-out infinite;
-        background: linear-gradient(90deg, var(--ap-color-surface-sunken), var(--ap-color-state-hover), var(--ap-color-surface-sunken));
-        background-size: 200% 100%;
-        border-radius: var(--ap-radius-control);
-        corner-shape: var(--ap-corner-shape);
-        display: block;
-        min-height: 0.875rem;
-        width: 100%;
-      }
-
-      .am-skeleton__item--short {
-        width: 62%;
-      }
-
-      .am-skeleton__item--block {
-        min-height: 5rem;
-      }
-
-      @keyframes am-skeleton-pulse {
-        to { background-position: -200% 0; }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .am-skeleton__item {
-          animation: none;
+        .am-visually-hidden {
+          border: 0;
+          clip: rect(0 0 0 0);
+          height: 1px;
+          margin: -1px;
+          overflow: hidden;
+          padding: 0;
+          position: absolute;
+          white-space: nowrap;
+          width: 1px;
         }
-      }
-      CSS
+
+        .am-skeleton {
+          display: grid;
+          gap: 0.625rem;
+          width: 100%;
+        }
+
+        .am-skeleton__item {
+          animation: am-skeleton-pulse 1.2s ease-in-out infinite;
+          background: linear-gradient(90deg, var(--ap-color-surface-sunken), var(--ap-color-state-hover), var(--ap-color-surface-sunken));
+          background-size: 200% 100%;
+          border-radius: var(--ap-radius-control);
+          corner-shape: var(--ap-corner-shape);
+          display: block;
+          min-height: 0.875rem;
+          width: 100%;
+        }
+
+        .am-skeleton__item--short {
+          width: 62%;
+        }
+
+        .am-skeleton__item--block {
+          min-height: 5rem;
+        }
+
+        @keyframes am-skeleton-pulse {
+          to { background-position: -200% 0; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .am-skeleton__item {
+            animation: none;
+          }
+        }
+        CSS
 
       def render_content : String
         label = @attributes["label"]? || "Loading"
-        count = (@attributes["count"]? || "3").to_i? || 3
+        requested_count = (@attributes["count"]? || "3").to_i32? || 3
+        count = requested_count.clamp(1, MAX_COUNT.to_i).to_u8
         shape = @attributes["shape"]? || "text"
-        count = 1 if count < 1
 
         String.build do |io|
           io << %(<div class="#{root_classes("am-skeleton")}" data-component="skeleton" role="status" aria-label="#{escaped(label)}">)

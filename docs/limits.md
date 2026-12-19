@@ -226,6 +226,12 @@ The examples below use `photo.jpg` and assert the exact message for each candida
 | elements/document | `Script.static`, `Style.css` reason | non-blank | blank → `ArgumentError` /requires a non-empty `reason:`/ | src/components/elements/document/script.cr:43; style.cr:37 | safe/script_element_safety_spec.cr existing `Script.static requires a non-empty reason`; safe/style_element_safety_spec.cr existing `Style.css requires a non-empty reason` |
 | elements/embedded | `Iframe.srcdoc`, `Iframe#set_srcdoc` reason | non-blank | blank → `ArgumentError` /requires a non-empty `reason:`/ | src/components/elements/embedded/media.cr:187, :200 | safe/iframe_srcdoc_safety_spec.cr existing `Iframe.srcdoc requires a non-empty reason`, `#set_srcdoc requires a non-empty reason` |
 
+### Design system: Skeleton
+
+| Input | Valid range | Source of the limit | Smallest valid | Largest valid | One step outside each, and the exact error asserted | Spec |
+|---|---|---|---|---|---|---|
+| `Skeleton` `count` | 1–20 rendered placeholders (`Skeleton::MAX_COUNT`) | src/components/design_system/primitives.cr:1468, src/components/design_system/primitives.cr:1521, src/components/design_system/primitives.cr:1522. This component caps a loading preview at about 30 rem of default text rows. | `1` | `20` | `Int32::MIN` through `0` → 1. `21` through `Int32::MAX` → 20 for text and block shapes. Missing, empty, non-integer, `-2147483649` or `2147483648` → 3 because the count defaults to three when Int32 parsing fails. | spec/web/components/design_system/skeleton_limits_spec.cr:20, spec/web/components/design_system/skeleton_limits_spec.cr:25, spec/web/components/design_system/skeleton_limits_spec.cr:30, spec/web/components/design_system/skeleton_limits_spec.cr:34, spec/web/components/design_system/skeleton_limits_spec.cr:40, spec/web/components/design_system/skeleton_limits_spec.cr:46, spec/web/components/design_system/skeleton_limits_spec.cr:50, spec/web/components/design_system/skeleton_limits_spec.cr:56, spec/web/components/design_system/skeleton_limits_spec.cr:62, spec/web/components/design_system/skeleton_limits_spec.cr:67, spec/web/components/design_system/skeleton_limits_spec.cr:73 |
+
 ### Variants and design system
 
 | Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
@@ -234,7 +240,6 @@ The examples below use `photo.jpg` and assert the exact message for each candida
 | variants | `ComponentVariant` `emphasis` | solid, soft, outline, ghost | "filled" → /Invalid emphasis/ | src/components/variants/component_variant.cr:4, :19 | variants/component_variant_limits_spec.cr `#emphasis` |
 | variants | `ComponentVariant` `size` | sm, md, lg | "xl" → /Invalid size/ | src/components/variants/component_variant.cr:5, :20 | variants/component_variant_limits_spec.cr `#size` |
 | variants | `ComponentVariant` `state` | default, hover, active, selected, disabled, loading, invalid, empty | "focus" → /Invalid state/ | src/components/variants/component_variant.cr:6, :21 | variants/component_variant_limits_spec.cr `#state` |
-| design_system | `Skeleton` `count` (clamp) | 1 and up; no upper bound | "0", "-1" → clamped to 1 item; not an integer, "" or past Int32::MAX → 3 items | src/components/design_system/primitives.cr:1517-1519 | design_system/primitives_spec.cr `Skeleton` › `#count` |
 | design_system | `heading_level` (Section, Panel, EmptyState and others) | "1" to "6" → h1 to h6 | "0", "7", "one" → falls back to h2 | src/components/design_system/primitives.cr:20-30 | design_system/primitives_spec.cr `Components::DesignSystem heading levels` |
 | design_system | `LayoutGrid` `kind` | grid, two, three, four, metric (case-sensitive) | "Grid", "carousel" → `ArgumentError` /Unknown layout grid kind/ | src/components/design_system/primitives.cr:998 | design_system/primitives_spec.cr `LayoutGrid` › `#kind`; existing `rejects unknown LayoutGrid kinds` |
 | design_system | `LandingHero` `title` | one non-blank character and up | " " → `ArgumentError` /LandingHero requires a non-empty title/ | src/components/design_system/primitives.cr:239 | design_system/primitives_spec.cr `LandingHero` › `#title` |
@@ -265,7 +270,6 @@ none is documented as limited, so none is filed as a defect.
 |---|---|---|---|
 | reactive | WebSocket message and HTTP fallback body size | read whole (`gets_to_end`, `JSON.parse`) with no byte cap | src/components/reactive/reactive_handler.cr:91, :156 |
 | reactive | number of sessions and registered components | grow without a cap until the session closes | src/components/reactive/reactive_handler.cr:26-33 |
-| design_system | `Skeleton` `count` upper edge | renders exactly as many items as asked, up to Int32::MAX | src/components/design_system/primitives.cr:1517 |
 | css/parser | `duration-X` | any text X becomes `Xms` | src/components/css/engine/css_parser.cr:164 |
 
 ## UI: the cross-platform view system
