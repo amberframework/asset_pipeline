@@ -33,24 +33,41 @@ module UI
       UI::Effects::MarqueeScroll.new(motion: motion, copy_count: copy_count)
     end
 
+    # The most copies `copy_count_to_cover` asks for, so a period measured
+    # near zero yields a bounded strip instead of an Int32 overflow (#194).
+    MAXIMUM_COPY_COUNT = 1_000_u16
+
+    # The most rounds `item_rounds_per_copy` asks for, for the same reason.
+    MAXIMUM_ITEM_ROUNDS = 1_000_u16
+
     # How many copies a strip needs when one period (a copy and its gap) is
     # *period* points wide: enough that the window, slid on by up to one
-    # period, still ends inside the strip. A period that could not be
-    # measured gets the two copies a seamless loop needs at least.
+    # period, still ends inside the strip, and at most `MAXIMUM_COPY_COUNT`.
+    # A period that could not be measured, or a width that is not above
+    # zero, gets the two copies a seamless loop needs at least.
     def copy_count_to_cover(period : Float64) : Int32
       return 2 unless period > 0.0
-      Math.max((width / period).ceil.to_i + 1, 2)
+      copies_across = width / period
+      # Not above zero covers NaN, zero and every negative quotient, so the
+      # ceiling below is always between 1 and MAXIMUM_COPY_COUNT.
+      return 2 unless copies_across > 0.0
+      return MAXIMUM_COPY_COUNT.to_i32 unless copies_across < MAXIMUM_COPY_COUNT
+      (copies_across.ceil.to_i32 + 1).clamp(2, MAXIMUM_COPY_COUNT.to_i32)
     end
 
     # How many times each copy repeats the items so that one copy and its
     # gap cover the window without measuring any text, for a renderer that
     # cannot measure it (the web's markup, the fallback strip). Each item is
     # followed by one gap, so one round of the items is at least
-    # `item_spacing` times their count wide, whatever the font.
+    # `item_spacing` times their count wide, whatever the font. It asks for
+    # at most `MAXIMUM_ITEM_ROUNDS`.
     def item_rounds_per_copy : Int32
       round_floor = item_spacing * list_of_items.size
       return 1 unless round_floor > 0.0
-      Math.max((width / round_floor).ceil.to_i, 1)
+      rounds_across = width / round_floor
+      return 1 unless rounds_across > 0.0
+      return MAXIMUM_ITEM_ROUNDS.to_i32 unless rounds_across < MAXIMUM_ITEM_ROUNDS
+      rounds_across.ceil.to_i32.clamp(1, MAXIMUM_ITEM_ROUNDS.to_i32)
     end
 
     # One copy of the items, *rounds* times over, with the item spacing after
