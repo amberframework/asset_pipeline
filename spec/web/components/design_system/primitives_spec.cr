@@ -986,3 +986,70 @@ describe "Components::DesignSystem generic primitives" do
     expect_no_bootstrap_shaped_classes(html)
   end
 end
+
+private def skeleton_item_count(count : String?) : Int32
+  skeleton = count ? Components::DesignSystem::Skeleton.new(count: count) : Components::DesignSystem::Skeleton.new
+  skeleton.render.to_s.scan(%(aria-hidden="true"></span>)).size
+end
+
+describe Components::DesignSystem::Skeleton do
+  describe "#count" do
+    it "renders 3 items by default and for a value that is not an integer" do
+      skeleton_item_count(nil).should eq(3)
+      skeleton_item_count("many").should eq(3)
+      skeleton_item_count("").should eq(3)
+    end
+
+    context "at the lower edge" do
+      it "renders 1 item for 1" do
+        skeleton_item_count("1").should eq(1)
+      end
+
+      it "clamps 0 and -1 up to 1 item" do
+        skeleton_item_count("0").should eq(1)
+        skeleton_item_count("-1").should eq(1)
+      end
+    end
+
+    it "falls back to 3 items past Int32::MAX, where the parse fails" do
+      skeleton_item_count("2147483648").should eq(3)
+    end
+  end
+end
+
+describe "Components::DesignSystem heading levels" do
+  it "renders h1 through h6 for heading_level 1 through 6" do
+    (1..6).each do |level|
+      Components::DesignSystem::Section.new(id: "s", title: "T", heading_level: level.to_s).render.should contain(%(<h#{level} class="am-section__title"))
+    end
+  end
+
+  it "falls back to h2 for 0, 7 and a non-number" do
+    {"0", "7", "one"}.each do |level|
+      Components::DesignSystem::Section.new(id: "s", title: "T", heading_level: level).render.should contain(%(<h2 class="am-section__title"))
+    end
+  end
+end
+
+describe Components::DesignSystem::LayoutGrid do
+  describe "#kind" do
+    it "accepts each of the five kinds" do
+      {"grid" => "am-grid", "two" => "am-two-col", "three" => "am-three-col", "four" => "am-four-col", "metric" => "am-metric-grid"}.each do |kind, css_class|
+        Components::DesignSystem::LayoutGrid.new(kind: kind).render.should contain(%(class="#{css_class}"))
+      end
+    end
+
+    it "refuses a kind outside the set, compared case-sensitively" do
+      expect_raises(ArgumentError, /Unknown layout grid kind: Grid/) { Components::DesignSystem::LayoutGrid.new(kind: "Grid").render }
+    end
+  end
+end
+
+describe Components::DesignSystem::LandingHero do
+  describe "#title" do
+    it "accepts a one-character title and refuses a blank one" do
+      Components::DesignSystem::LandingHero.new(title: "T").render.should contain(">T</h1>")
+      expect_raises(ArgumentError, /LandingHero requires a non-empty title/) { Components::DesignSystem::LandingHero.new(title: " ") }
+    end
+  end
+end
