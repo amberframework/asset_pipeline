@@ -199,6 +199,17 @@ describe UI::DesignTokens::Color do
       end
     end
 
+    context "at the boundary: the first and last character of each hex digit range" do
+      it "accepts 0, 9, a, f, A and F in every pair, the alpha pair included" do
+        UI::DesignTokens::Color.hex("#000000").to_hex.should eq("#000000")
+        UI::DesignTokens::Color.hex("#ffffff").to_hex.should eq("#ffffff")
+        UI::DesignTokens::Color.hex("#FFFFFF").to_hex.should eq("#ffffff")
+        UI::DesignTokens::Color.hex("09afAF").to_hex.should eq("#09afaf")
+        UI::DesignTokens::Color.hex("#00000000").to_hex.should eq("#00000000")
+        UI::DesignTokens::Color.hex("#ffffff9A").to_hex.should eq("#ffffff9a")
+      end
+    end
+
     context "just past the boundary: no digits, five, seven and nine digits" do
       it "refuses each with ArgumentError" do
         ["", "#", "#a0b1c", "#a0b1c2d", "#a0b1c2d3e"].each do |value|
@@ -207,9 +218,17 @@ describe UI::DesignTokens::Color do
       end
     end
 
-    it "refuses a sign, whitespace or any other non-hex character in a digit pair (#182)" do
-      ["#-1ffff", "#+fffff", " 1 2 3", "#a0b1c ", "#a0b1g2"].each do |value|
-        expect_raises(ArgumentError, /Invalid hex color/) { UI::DesignTokens::Color.hex(value) }
+    context "just past the boundary: the character one step outside each hex digit range (#182)" do
+      it "refuses /, :, @, G, ` and g in a color pair, and in the alpha pair" do
+        ["#/00000", "#:00000", "#@00000", "#G00000", "#`00000", "#g00000", "#a0b1c2g0", "#a0b1c2/0"].each do |value|
+          expect_raises(ArgumentError, "Invalid hex color: #{value}") { UI::DesignTokens::Color.hex(value) }
+        end
+      end
+
+      it "refuses a sign, whitespace or any other non-hex character in a digit pair" do
+        ["#-1ffff", "#+fffff", " 1 2 3", "#a0b1c ", "#a0b1g2", "#a0b1c2-1"].each do |value|
+          expect_raises(ArgumentError, "Invalid hex color: #{value}") { UI::DesignTokens::Color.hex(value) }
+        end
       end
     end
   end
