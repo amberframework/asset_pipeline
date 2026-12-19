@@ -469,3 +469,26 @@ describe "logging from ui-work" do
     done.should be_true
   end
 end
+
+# Reports each fraction it was built with, in order.
+private class ReportEachFraction < UI::Action
+  def initialize(@list_of_fractions : Array(Float64))
+  end
+
+  def perform : UI::ActionOutcome
+    @list_of_fractions.each { |fraction| report_progress(fraction) }
+    UI::ActionOutcome::Success.new
+  end
+end
+
+describe UI::Action do
+  describe "#report_progress" do
+    it "passes 0 and 1 through and clamps one float step past either end to that end" do
+      list_of_heard = [] of Float64
+      action = ReportEachFraction.new([0.0, 1.0, 0.0.prev_float, 1.0.next_float, -3.0, 7.0])
+      action.progress_listener = ->(fraction : Float64) { list_of_heard << fraction; nil }
+      action.perform
+      list_of_heard.should eq([0.0, 1.0, 0.0, 1.0, 0.0, 1.0])
+    end
+  end
+end

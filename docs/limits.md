@@ -211,3 +211,13 @@ the smallest step past an edge. Specs live under spec/web/ui/.
 | Views | `Gauge` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/gauge.cr:56, :166 | views_spec.cr `UI::Gauge` `#progress_fraction`, `#normalized_value` |
 | Views | `ActivityRing` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/activity_ring.cr:55, :165 | views_spec.cr `UI::ActivityRing` `#progress_fraction` |
 | Theme | `Theme#to_css_custom_properties` channels | 0 to 255 | past either end → clamped | src/ui/theme.cr:265 | views_spec.cr `UI::Theme` `#to_css_custom_properties` |
+
+### Layout, windows and actions
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Layout | `AspectRatio` terms | above 0 to Float64::MAX, finite | 0, NaN, infinity → `ArgumentError` /terms must be finite and greater than 0/ | src/ui/layout/aspect_ratio.cr:28 | layout/layout_utilities_spec.cr `UI::AspectRatio` `.new` contexts "at the lower edge", "at the upper edge" |
+| Layout | `CounterStyle#representation` Chinese styles | -9999 to 9999 | -10000 or 10000 → cjk-decimal fallback | src/ui/layout/counter_style.cr:11 | layout/layout_utilities_spec.cr `UI::CounterStyle` `#representation` "writes Chinese numerals at -9999 and 9999 …" |
+| Windows | `WindowSize#clamp` | minimum to maximum per side | next float outside → held at the bound; crossed bounds → maximum wins; nil bound → unchanged | src/ui/windows.cr:18 | windows_spec.cr `UI::WindowSize` `#clamp` (three `it`s) |
+| Windows | `Windows#configure` width/height pairs | both or neither | one alone → `ArgumentError` /window width and height must be provided together/ | src/ui/windows.cr:158 | windows_spec.cr `UI::Windows` `#configure` |
+| Actions | `Action#report_progress` fraction | 0.0 to 1.0 | next float outside, -3, 7 → clamped | src/ui/action.cr:58 | action_contract_spec.cr `UI::Action` `#report_progress` |
