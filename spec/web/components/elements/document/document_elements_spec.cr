@@ -258,42 +258,57 @@ describe "Document Elements" do
 end
 
 describe Components::Elements::Html do
-  # An empty lang is refused today, although the HTML Living Standard (3.2.6.2)
-  # allows "" and the full BCP 47 grammar; issue #201 tracks the change.
+  # HTML Living Standard §3.2.6.2 (lang) and RFC 5646 §2.1 (Language-Tag).
   describe "#lang" do
-    it "keeps a region-qualified tag" do
-      Components::Elements::Html.new(lang: "en-US")["lang"].should eq("en-US")
+    it "renders an explicitly unknown language and leaves an omitted one absent" do
+      html = Components::Elements::Html.new
+      html.set_attribute("lang", nil)["lang"].should be_nil
+      Components::Elements::Html.new(lang: "").render.should contain(%(lang=""))
     end
 
-    context "at the boundary: two- and three-letter primary subtags, one- and eight-character trailing subtags" do
-      it "accepts two and three letters" do
-        Components::Elements::Html.new(lang: "en")["lang"].should eq("en")
-        Components::Elements::Html.new(lang: "eng")["lang"].should eq("eng")
+    it "bounds the bytes allocated by repeated id and language updates" do
+      html = Components::Elements::Html.new(id: "a", lang: "en")
+      html.set_attribute("lang", "zh-cmn-Hans-CN")
+      before = GC.stats.total_bytes
+      32_u8.times { html.set_attribute("id", "b").set_attribute("lang", "zh-cmn-Hans-CN") }
+      (GC.stats.total_bytes - before).should be < 262144_u64
+      html["lang"].should eq("zh-cmn-Hans-CN")
+    end
+
+    context "at the boundary of a language tag" do
+      it "accepts 2–8 letter primary subtags and up to three extlangs after 2–3 letters" do
+        {"en", "eng", "engl", "abcde", "abcdefgh", "zh-cmn", "abc-def-ghi-jkl"}.each do |tag|
+          Components::Elements::Html.new(lang: tag)["lang"].should eq(tag)
+        end
       end
 
-      it "accepts a one-character and an eight-character subtag" do
-        Components::Elements::Html.new(lang: "en-U")["lang"].should eq("en-U")
-        Components::Elements::Html.new(lang: "en-12345678")["lang"].should eq("en-12345678")
+      it "keeps script, region, variant, extension and private-use edges" do
+        {"en-US", "en-Latn", "es-419", "zh-cmn-Hans-CN", "de-1901", "en-abcde", "en-12345678",
+         "de-a-ab-0-12345678", "en-x-a", "X-12345678", "x-klingon", "en-Latn-US-1996-u-ca-gregory-x-a"}.each do |tag|
+          Components::Elements::Html.new(lang: tag)["lang"].should eq(tag)
+        end
+      end
+
+      it "keeps all irregular and regular grandfathered tags in either ASCII case" do
+        %w[en-GB-oed i-ami i-bnn i-default i-enochian i-hak i-klingon i-lux i-mingo i-navajo
+          i-pwn i-tao i-tay i-tsu sgn-BE-FR sgn-BE-NL sgn-CH-DE art-lojban cel-gaulish no-bok
+          no-nyn zh-guoyu zh-hakka zh-min zh-min-nan zh-xiang].each do |tag|
+          {tag, tag.upcase}.each { |value| Components::Elements::Html.new(lang: value)["lang"].should eq(value) }
+        end
       end
     end
 
-    context "just past the boundary: empty, one and four letters, and empty and nine-character subtags" do
-      it "refuses an empty tag" do
-        expect_raises(ArgumentError, /\AInvalid language tag format: \z/) { Components::Elements::Html.new(lang: "") }
-      end
-
-      it "refuses one and four letters" do
-        expect_raises(ArgumentError, /\AInvalid language tag format: e\z/) { Components::Elements::Html.new(lang: "e") }
-        expect_raises(ArgumentError, /\AInvalid language tag format: engl\z/) { Components::Elements::Html.new(lang: "engl") }
-      end
-
-      it "refuses a tag followed by a newline" do
-        expect_raises(ArgumentError, /\AInvalid language tag format: en\n\z/) { Components::Elements::Html.new(lang: "en\n") }
-      end
-
-      it "refuses an empty and a nine-character subtag" do
-        expect_raises(ArgumentError, /\AInvalid language tag format: en-\z/) { Components::Elements::Html.new(lang: "en-") }
-        expect_raises(ArgumentError, /\AInvalid language tag format: en-123456789\z/) { Components::Elements::Html.new(lang: "en-123456789") }
+    context "just past the boundary of a language tag" do
+      it "refuses invalid lengths, token order, non-ASCII letters and incomplete sequences" do
+        html = Components::Elements::Html.new(lang: "en")
+        {" ", "e", "abcdefghi", "en-", "en\n", "en_US", "en-123456789", "en-abc-def-ghi-jkl",
+         "abcd-efg", "en-A1bc", "en-Latn-12", "en-Latn-A2aa", "en-US-Latn", "en-US-abc",
+         "en-U", "en-a-b", "en-u-123456789", "x", "x-", "en-x", "x-123456789", "i-unknown",
+         "i-Klingon", "éñ"}.each do |tag|
+          error = expect_raises(ArgumentError) { html.set_attribute("lang", tag) }
+          error.message.should eq("Invalid language tag format: #{tag}")
+          html["lang"].should eq("en")
+        end
       end
     end
   end
