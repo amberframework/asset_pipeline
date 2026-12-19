@@ -92,31 +92,37 @@ end
 
 describe "AssetPipeline::CLI::AmberGenerator limits" do
   describe ".run" do
-    context "just below the smallest argument count" do
+    it "creates the shim for a typical controller and action" do
+      generator_exit_code(["generate", "sign_in", "index"]).should eq(0)
+    end
+
+    context "just past the boundary: no arguments" do
       it "prints usage and exits 1 with no arguments" do
         err = IO::Memory.new
         generator_exit_code([] of String, err).should eq(1)
+        err.to_s.should_not be_empty
         err.to_s.should match(/asset_pipeline_amber/)
       end
     end
 
-    context "at the generate argument count" do
+    context "at the boundary: exactly 2 generate arguments" do
       it "creates the shim for exactly 2 arguments" do
         generator_exit_code(["generate", "a", "b"]).should eq(0)
       end
     end
 
-    context "just past the generate argument count" do
+    context "just past the boundary: 1 and 3 generate arguments" do
       it "exits 1 for 1 and for 3 arguments" do
         [["generate", "a"], ["generate", "a", "b", "c"]].each do |args|
           err = IO::Memory.new
           generator_exit_code(args, err).should eq(1)
+          err.to_s.should_not be_empty
           err.to_s.should match(/\Agenerate requires exactly 2 args: <controller> <action>\n/)
         end
       end
     end
 
-    context "at the edges of a snake_case identifier" do
+    context "at the boundary: the edges of a snake_case identifier" do
       it "accepts one letter, a through z, and trailing digits and underscores" do
         ["a", "z", "z9_"].each do |identifier|
           generator_exit_code(["generate", identifier, identifier]).should eq(0)
@@ -124,11 +130,21 @@ describe "AssetPipeline::CLI::AmberGenerator limits" do
       end
     end
 
-    context "just past the edges of a snake_case identifier" do
+    context "just past the boundary: the edges of a snake_case identifier" do
       it "exits 1 for an empty, uppercase, digit-first or hyphenated name" do
         ["", "A", "9a", "_a", "a-b", "a{"].each do |identifier|
           err = IO::Memory.new
           generator_exit_code(["generate", identifier, "index"], err).should eq(1)
+          err.to_s.should_not be_empty
+          err.to_s.should match(/\Acontroller and action must be snake_case identifiers \(a-z 0-9 _\)\n\z/)
+        end
+      end
+
+      it "exits 1 for the same names as the action, with a valid controller" do
+        ["", "A", "9a", "_a", "a-b", "a{"].each do |identifier|
+          err = IO::Memory.new
+          generator_exit_code(["generate", "index", identifier], err).should eq(1)
+          err.to_s.should_not be_empty
           err.to_s.should match(/\Acontroller and action must be snake_case identifiers \(a-z 0-9 _\)\n\z/)
         end
       end

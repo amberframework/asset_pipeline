@@ -58,15 +58,24 @@ end
 
 describe "AssetPipeline::ImportMap limits" do
   describe "#add_scope" do
-    context "at the shortest accepted scope keys" do
+    it "maps a name to a URL inside a scope" do
+      import_map = AssetPipeline::ImportMap.new
+      import_map.add_scope("/admin/", "lib", "lib.js")
+      import_map.build_import_map_json.should contain(%("/admin/"))
+    end
+
+    context "at the boundary: the shortest accepted scope keys" do
       it "accepts /, ./ and ../" do
         import_map = AssetPipeline::ImportMap.new
         ["/", "./", "../"].each { |scope| import_map.add_scope(scope, "lib", "lib.js") }
-        import_map.build_import_map_json.should contain(%("../"))
+        json = import_map.build_import_map_json
+        json.should contain(%("/"))
+        json.should contain(%("./"))
+        json.should contain(%("../"))
       end
     end
 
-    context "just past the shortest accepted scope keys" do
+    context "just past the boundary: shorter scope keys" do
       it "refuses the empty key, . and .." do
         ["", ".", ".."].each do |scope|
           expect_raises(Exception, /\AScope key must start with `\/`, `\.\/`, or `\.\.\/`\z/) do
