@@ -9,76 +9,155 @@ private def utility(class_name : String) : Hash(String, String)?
 end
 
 describe Components::CSS::Engine::Parser do
-  describe ".parse_utility line-clamp-N" do
-    context "at the lower edge" do
+  describe ".parse_utility" do
+    it "clamps to 3 lines for line-clamp-3" do
+      utility("line-clamp-3").try(&.["-webkit-line-clamp"]).should eq("3")
+    end
+
+    # No upper bound: the count is kept as text and never parsed.
+    context "at the boundary: line-clamp-1, and a count past Int32::MAX with no upper bound" do
       it "clamps to 1 line for line-clamp-1" do
         utility("line-clamp-1").try(&.["-webkit-line-clamp"]).should eq("1")
       end
 
-      it "returns nil for line-clamp-0 and a leading zero" do
-        utility("line-clamp-0").should be_nil
-        utility("line-clamp-01").should be_nil
+      it "takes a count past Int32::MAX as text, since it is never parsed" do
+        utility("line-clamp-99999999999").try(&.["-webkit-line-clamp"]).should eq("99999999999")
       end
     end
 
-    it "takes a count past Int32::MAX as text, since it is never parsed" do
-      utility("line-clamp-99999999999").try(&.["-webkit-line-clamp"]).should eq("99999999999")
+    context "just past the boundary: line-clamp-0, a leading zero, and an empty count" do
+      it "returns nil for line-clamp-0, a leading zero and an empty count" do
+        utility("line-clamp-0").should be_nil
+        utility("line-clamp-01").should be_nil
+        utility("line-clamp-").should be_nil
+      end
     end
-  end
 
-  describe ".parse_utility aspect-[W/H]" do
-    it "accepts whole and decimal sides, including zero" do
+    it "maps a 16 by 9 ratio" do
       utility("aspect-[16/9]").should eq({"aspect-ratio" => "16 / 9"})
-      utility("aspect-[1.5/0]").should eq({"aspect-ratio" => "1.5 / 0"})
     end
 
-    it "returns nil for a signed, an empty and a dot-led side" do
-      {"aspect-[-1/1]", "aspect-[/1]", "aspect-[.5/1]"}.each { |class_name| utility(class_name).should be_nil }
-    end
-  end
-
-  describe ".parse_utility z-N" do
-    it "accepts each configured step from 0 to 50 and auto" do
-      {"auto", "0", "10", "20", "30", "40", "50"}.each { |step| utility("z-#{step}").should eq({"z-index" => step}) }
+    context "at the boundary: aspect-[W/H] with whole and decimal sides, including zero" do
+      it "accepts whole and decimal sides, including zero" do
+        utility("aspect-[16/9]").should eq({"aspect-ratio" => "16 / 9"})
+        utility("aspect-[1.5/0]").should eq({"aspect-ratio" => "1.5 / 0"})
+      end
     end
 
-    it "returns nil one step outside the configured set" do
-      {"z-5", "z-60", "z--10"}.each { |class_name| utility(class_name).should be_nil }
-    end
-  end
-
-  describe ".parse_utility opacity-N" do
-    it "maps the edges 0 and 100" do
-      utility("opacity-0").should eq({"opacity" => "0"})
-      utility("opacity-100").should eq({"opacity" => "1"})
+    context "just past the boundary: aspect-[W/H] with a signed, an empty and a dot-led side" do
+      it "returns nil for a signed, an empty and a dot-led side" do
+        {"aspect-[-1/1]", "aspect-[/1]", "aspect-[.5/1]"}.each { |class_name| utility(class_name).should be_nil }
+      end
     end
 
-    it "returns nil for 101 and a step outside the configured set" do
-      utility("opacity-101").should be_nil
-      utility("opacity-15").should be_nil
+    it "maps z-10" do
+      utility("z-10").should eq({"z-index" => "10"})
     end
-  end
 
-  describe ".parse_utility border-N" do
-    it "gives a width for border-0 and border-2" do
-      utility("border-0").should eq({"border-width" => "0px"})
+    context "at the boundary: z-N at each configured step from 0 to 50, and auto" do
+      it "accepts each configured step from 0 to 50 and auto" do
+        {"auto", "0", "10", "20", "30", "40", "50"}.each { |step| utility("z-#{step}").should eq({"z-index" => step}) }
+      end
+    end
+
+    context "just past the boundary: z-N steps outside the configured set" do
+      it "returns nil one step outside the configured set" do
+        {"z-5", "z-60", "z--10", "z-"}.each { |class_name| utility(class_name).should be_nil }
+      end
+    end
+
+    it "maps opacity-50" do
+      utility("opacity-50").should eq({"opacity" => "0.5"})
+    end
+
+    context "at the boundary: opacity-0 and opacity-100" do
+      it "maps the edges 0 and 100" do
+        utility("opacity-0").should eq({"opacity" => "0"})
+        utility("opacity-100").should eq({"opacity" => "1"})
+      end
+    end
+
+    context "just past the boundary: opacity--1, opacity-101, and an unconfigured step" do
+      it "returns nil for -1, 101 and a step outside the configured set" do
+        utility("opacity--1").should be_nil
+        utility("opacity-101").should be_nil
+        utility("opacity-15").should be_nil
+      end
+    end
+
+    it "gives a 2px width for border-2" do
       utility("border-2").should eq({"border-width" => "2px"})
     end
 
-    it "returns nil for a signed width, which is looked up as a color" do
-      utility("border--1").should be_nil
-    end
-  end
+    # No upper bound: the width is kept as text and never parsed.
+    context "at the boundary: border-0, and a width past Int32::MAX with no upper bound" do
+      it "gives a width for border-0" do
+        utility("border-0").should eq({"border-width" => "0px"})
+      end
 
-  describe ".parse_utility scale-N and rotate-N" do
-    it "accepts scale-0 and refuses a signed scale" do
-      utility("scale-0").should eq({"transform" => "scale(0.0)"})
-      utility("scale--1").should be_nil
+      it "takes a width past Int32::MAX as text, since it is never parsed" do
+        utility("border-99999999999").should eq({"border-width" => "99999999999px"})
+      end
     end
 
-    it "accepts a signed whole rotation and refuses a fractional one" do
-      utility("rotate--45").should eq({"transform" => "rotate(-45deg)"})
-      utility("rotate-1.5").should be_nil
+    context "just past the boundary: a signed, an empty, and a newline-terminated border-N" do
+      it "returns nil for a signed width, which is looked up as a color" do
+        utility("border--1").should be_nil
+      end
+
+      it "returns nil for an empty width and a width followed by a newline" do
+        utility("border-").should be_nil
+        utility("border-2\n").should be_nil
+      end
+    end
+
+    it "maps scale-150 to a factor of 1.5" do
+      utility("scale-150").should eq({"transform" => "scale(1.5)"})
+    end
+
+    # No business upper bound: the largest accepted N is the largest that still parses as a Float64.
+    context "at the boundary: scale-0, and 1e308 written out" do
+      it "accepts scale-0" do
+        utility("scale-0").should eq({"transform" => "scale(0.0)"})
+      end
+
+      it "accepts the 309-digit 1e308, the last power of ten below Float64::MAX" do
+        utility("scale-1#{"0" * 308}").should eq({"transform" => "scale(1.0e+306)"})
+      end
+    end
+
+    context "just past the boundary: a signed, a fractional, an empty and a past-Float64::MAX scale-N" do
+      it "returns nil for a signed, a fractional and an empty scale" do
+        {"scale--1", "scale-1.5", "scale-"}.each { |class_name| utility(class_name).should be_nil }
+      end
+
+      it "returns nil for 2e308 written out, past Float64::MAX, instead of raising" do
+        utility("scale-2#{"0" * 308}").should be_nil
+      end
+    end
+
+    it "maps rotate-45" do
+      utility("rotate-45").should eq({"transform" => "rotate(45deg)"})
+    end
+
+    # No lower or upper bound: the degrees are kept as text and never parsed.
+    context "at the boundary: rotate-0 and whole degrees past Int32 on either side, with no lower or upper bound" do
+      it "accepts rotate-0 and a signed whole rotation" do
+        utility("rotate-0").should eq({"transform" => "rotate(0deg)"})
+        utility("rotate--45").should eq({"transform" => "rotate(-45deg)"})
+      end
+
+      it "keeps degrees past Int32::MAX and Int32::MIN as text" do
+        utility("rotate-99999999999").should eq({"transform" => "rotate(99999999999deg)"})
+        utility("rotate--99999999999").should eq({"transform" => "rotate(-99999999999deg)"})
+      end
+    end
+
+    context "just past the boundary: a fractional and an empty rotate-N" do
+      it "returns nil for a fractional and an empty rotation" do
+        utility("rotate-1.5").should be_nil
+        utility("rotate-").should be_nil
+      end
     end
   end
 end
@@ -89,14 +168,18 @@ describe Components::CSS::ComponentCSSRegistry do
       Components::CSS::ComponentCSSRegistry.scoped(".a{}", nil).should eq(".a{}")
     end
 
-    it "wraps the CSS for a one-character selector" do
-      Components::CSS::ComponentCSSRegistry.scoped("p{}", "a").should eq("@scope (a) {\np{}\n}")
+    context "at the boundary: a one-character selector" do
+      it "wraps the CSS for a one-character selector" do
+        Components::CSS::ComponentCSSRegistry.scoped("p{}", "a").should eq("@scope (a) {\np{}\n}")
+      end
     end
 
-    it "refuses an empty, a blank and a brace-bearing scope" do
-      {"", " ", ".a{", ".a}"}.each do |scope_root|
-        expect_raises(ArgumentError, /component_css scope must be a CSS selector, got #{Regex.escape(scope_root.inspect)}/) do
-          Components::CSS::ComponentCSSRegistry.scoped("p{}", scope_root)
+    context "just past the boundary: an empty, a blank and a brace-bearing scope" do
+      it "refuses an empty, a blank and a brace-bearing scope" do
+        {"", " ", ".a{", ".a}"}.each do |scope_root|
+          expect_raises(ArgumentError, /\Acomponent_css scope must be a CSS selector, got #{Regex.escape(scope_root.inspect)}/) do
+            Components::CSS::ComponentCSSRegistry.scoped("p{}", scope_root)
+          end
         end
       end
     end
