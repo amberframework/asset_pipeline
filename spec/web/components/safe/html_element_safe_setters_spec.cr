@@ -82,6 +82,22 @@ describe "SafeHTML v1 — typed URL/style setters (docs/SAFE_HTML_V1.md)" do
         Components::Elements::Meta.safe_refresh(-1, Components::SafeURL.parse!("/x"))
       end
     end
+
+    context "at the edges of seconds" do
+      it "accepts 0, the lower edge" do
+        Components::Elements::Meta.safe_refresh(0, Components::SafeURL.parse!("/x")).render.should contain(%(content="0; url=/x"))
+      end
+
+      it "accepts Int32::MAX, the upper edge of the declared type" do
+        Components::Elements::Meta.safe_refresh(Int32::MAX, Components::SafeURL.parse!("/x")).render.should contain(%(content="2147483647; url=/x"))
+      end
+
+      it "refuses Int32::MIN with the same error as -1" do
+        expect_raises(ArgumentError, /seconds must be >= 0/) do
+          Components::Elements::Meta.safe_refresh(Int32::MIN, Components::SafeURL.parse!("/x"))
+        end
+      end
+    end
   end
 
   describe "falsifiability: the typed setters reject plain strings at compile time" do
