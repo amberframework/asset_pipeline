@@ -21,7 +21,7 @@ module Components
       # Validate video-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "controls", "autoplay", "loop", "muted", "playsinline"
           # Boolean attributes
@@ -38,7 +38,7 @@ module Components
         end
       end
     end
-    
+
     # Represents the <audio> element - audio content
     class Audio < ContainerElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2): `src` is URL-bearing.
@@ -55,7 +55,7 @@ module Components
       # Validate audio-specific attributes (similar to video)
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "controls", "autoplay", "loop", "muted"
           # Boolean attributes
@@ -72,7 +72,7 @@ module Components
         end
       end
     end
-    
+
     # Represents the <source> element - media resource
     class Source < VoidElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2): `src` is URL-bearing.
@@ -89,11 +89,11 @@ module Components
       # Validate source-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "type"
           # Should be a valid MIME type
-          unless value.to_s.match(/^[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*$/)
+          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
             raise ArgumentError.new("Invalid MIME type format: #{value}")
           end
         when "media"
@@ -101,7 +101,7 @@ module Components
         end
       end
     end
-    
+
     # Represents the <track> element - text track for media
     class Track < VoidElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2): `src` (the WebVTT file
@@ -119,7 +119,7 @@ module Components
       # Validate track-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "kind"
           valid_kinds = ["subtitles", "captions", "descriptions", "chapters", "metadata"]
@@ -131,7 +131,7 @@ module Components
         end
       end
     end
-    
+
     # Represents the <iframe> element - nested browsing context
     class Iframe < ContainerElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2): `src` loads an entire
@@ -258,10 +258,10 @@ module Components
         when "sandbox"
           # Can be empty or space-separated list of allowed features
           valid_tokens = ["allow-downloads", "allow-forms", "allow-modals",
-                         "allow-orientation-lock", "allow-pointer-lock",
-                         "allow-popups", "allow-popups-to-escape-sandbox",
-                         "allow-presentation", "allow-same-origin",
-                         "allow-scripts", "allow-top-navigation"]
+                          "allow-orientation-lock", "allow-pointer-lock",
+                          "allow-popups", "allow-popups-to-escape-sandbox",
+                          "allow-presentation", "allow-same-origin",
+                          "allow-scripts", "allow-top-navigation"]
           # Validate tokens if needed
         when "loading"
           valid_values = ["lazy", "eager"]
@@ -285,7 +285,7 @@ module Components
       # enforces this invariant generically, for `srcdoc` and any future
       # HTML-document-valued attribute alike.
     end
-    
+
     # Represents the <embed> element - external content
     class Embed < VoidElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2): `src` is URL-bearing.
@@ -302,17 +302,17 @@ module Components
       # Validate embed-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "type"
           # Should be a valid MIME type
-          unless value.to_s.match(/^[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*$/)
+          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
             raise ArgumentError.new("Invalid MIME type format: #{value}")
           end
         end
       end
     end
-    
+
     # Represents the <object> element - external resource
     class Object < ContainerElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.2/§8(d), closed 2026-07-08):
@@ -348,27 +348,27 @@ module Components
       # Validate object-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "type"
           # Should be a valid MIME type
-          unless value.to_s.match(/^[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*$/)
+          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
             raise ArgumentError.new("Invalid MIME type format: #{value}")
           end
         end
       end
     end
-    
+
     # Represents the <param> element - parameter for object
     class Param < VoidElement
       def initialize(**attrs)
         super("param", **attrs)
       end
-      
+
       # Validate param-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
-        
+
         case name
         when "name", "value"
           # Both are required for param element
@@ -378,14 +378,14 @@ module Components
         end
       end
     end
-    
+
     # Represents the <canvas> element - graphics canvas
     class Canvas < ContainerElement
       def initialize(**attrs)
         super("canvas", **attrs)
       end
     end
-    
+
     # Represents the <svg> element - scalable vector graphics
     class Svg < ContainerElement
       # SafeHTML v1 (docs/SAFE_HTML_V1.md §3.6): `<svg>` is HTML5
@@ -413,7 +413,7 @@ module Components
         super("svg", **attrs)
       end
     end
-    
+
     # Represents the <picture> element - multiple image sources
     class Picture < ContainerElement
       def initialize(**attrs)

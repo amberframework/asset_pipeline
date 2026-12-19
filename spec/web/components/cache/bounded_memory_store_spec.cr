@@ -209,8 +209,12 @@ describe Components::Cache::MemoryCacheStore do
     end
   end
 
-  describe "#maximum_bytes at its edges" do
-    context "at the upper edge" do
+  describe "#maximum_bytes" do
+    it "reports the budget the store was built with" do
+      store_of(4096_i64).maximum_bytes.should eq(4096_i64)
+    end
+
+    context "at the boundary: an entry whose charge equals the whole budget" do
       it "stores an entry whose charge equals the whole budget" do
         store = store_of(1_i64 + 10 + OVERHEAD)
         store.write("k", "v" * 10)
@@ -218,19 +222,33 @@ describe Components::Cache::MemoryCacheStore do
         store.stored_bytes.should eq(store.maximum_bytes)
       end
 
+      it "stores the smallest possible entry, an empty key with an empty value, in a budget of exactly its charge" do
+        store = store_of(OVERHEAD.to_i64)
+        store.write("", "")
+        store.exists?("").should be_true
+        store.stored_bytes.should eq(OVERHEAD)
+      end
+
+      it "stores a 1-byte key with an empty value in a budget of exactly its charge" do
+        store = store_of(1_i64 + OVERHEAD)
+        store.write("k", "")
+        store.exists?("k").should be_true
+      end
+    end
+
+    context "just past the boundary: an entry one byte larger than the whole budget" do
       it "refuses an entry one byte larger than the whole budget" do
         store = store_of(1_i64 + 10 + OVERHEAD - 1)
         store.write("k", "v" * 10)
         store.exists?("k").should be_false
         store.stored_bytes.should eq(0)
       end
-    end
 
-    context "at the lower edge" do
-      it "stores the smallest possible entry in a budget of exactly its charge" do
-        store = store_of(1_i64 + OVERHEAD)
-        store.write("k", "")
-        store.exists?("k").should be_true
+      it "refuses the smallest possible entry in a budget one byte below its charge" do
+        store = store_of(OVERHEAD.to_i64 - 1)
+        store.write("", "")
+        store.exists?("").should be_false
+        store.stored_bytes.should eq(0)
       end
 
       it "treats a negative budget as zero and stores nothing" do
@@ -249,7 +267,15 @@ describe Components::Cache::MemoryCacheStore do
       Components::Cache::MemoryCacheStore::FORGOTTEN_KEY_LIMIT.should eq(4096)
     end
 
-    context "at the upper edge" do
+    context "at the boundary: 0 cleared keys" do
+      it "stores an unrelated render when no key was cleared since it began" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        store.write_unless_cleared("unrelated", "fresh", generation).should be_true
+      end
+    end
+
+    context "at the boundary: 4096 cleared keys" do
       it "still stores an unrelated render begun before 4096 clears" do
         store = store_of(1_048_576_i64)
         generation = store.current_generation
@@ -258,7 +284,7 @@ describe Components::Cache::MemoryCacheStore do
       end
     end
 
-    context "one step outside the upper edge" do
+    context "just past the boundary: 4097 cleared keys" do
       it "refuses an unrelated render begun before 4097 clears, since it can no longer be checked" do
         store = store_of(1_048_576_i64)
         generation = store.current_generation
@@ -274,7 +300,15 @@ describe Components::Cache::MemoryCacheStore do
       Components::Cache::MemoryCacheStore::FORGOTTEN_PREFIX_LIMIT.should eq(256)
     end
 
-    context "at the upper edge" do
+    context "at the boundary: 0 cleared prefixes" do
+      it "stores an unrelated render when no prefix was cleared since it began" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        store.write_unless_cleared("unrelated", "fresh", generation).should be_true
+      end
+    end
+
+    context "at the boundary: 256 cleared prefixes" do
       it "still stores an unrelated render begun before 256 prefix clears" do
         store = store_of(1_048_576_i64)
         generation = store.current_generation
@@ -283,7 +317,7 @@ describe Components::Cache::MemoryCacheStore do
       end
     end
 
-    context "one step outside the upper edge" do
+    context "just past the boundary: 257 cleared prefixes" do
       it "refuses an unrelated render begun before 257 prefix clears" do
         store = store_of(1_048_576_i64)
         generation = store.current_generation
