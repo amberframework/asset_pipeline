@@ -42,9 +42,9 @@ exact error class and message pattern, or the documented fallback.
 | elements/forms | `Textarea` `rows`, `cols` | "1" to "2147483647" | "0" → /must be at least 1/; "-1" → /must be a positive integer/; "2147483648" → /Invalid Int32/ | src/components/elements/forms/form_controls.cr:24 | elements/forms/form_controls_limits_spec.cr `Textarea` › `#rows`, `#cols` |
 | elements/forms | `Textarea` `wrap` | soft, hard | "off" → /Invalid wrap value: off/ | src/components/elements/forms/form_controls.cr:31 | elements/forms/form_controls_limits_spec.cr `Textarea` › `#wrap` |
 | elements/forms | `Select` `size` | "1" and up; no upper bound (never parsed, "99999999999" kept) | "-1" → /size must be a positive integer/; "0", "00" → /size must be at least 1/ (accepted before #171) | src/components/elements/forms/form_controls.cr:53-60 | elements/forms/form_controls_limits_spec.cr `Select` › `#size` |
-| elements/forms | `Progress` `value`, `max` | "0", ".5", any unsigned decimal | "-1" → /must be a number/ (the "must be non-negative" check at :233 is unreachable); "1.", "" → /must be a number/ | src/components/elements/forms/form_controls.cr:228-235 | elements/forms/form_controls_limits_spec.cr `Progress` |
-| elements/forms | `Meter` `value`, `min`, `max`, `low`, `high`, `optimum` | signed decimals such as "-1.5" | "-", "1.", "--1" → /must be a number/ | src/components/elements/forms/form_controls.cr:251 | elements/forms/form_controls_limits_spec.cr `Meter` |
-| elements/forms | `Optgroup` `label` | one character and up | "" → /optgroup requires a label attribute/ | src/components/elements/forms/form_controls.cr:98 | elements/forms/form_controls_limits_spec.cr `Optgroup` › `#label` |
+| elements/forms | `Progress` `value`, `max` | "0", ".5", any unsigned decimal | "-1" → /must be a number/ (the "must be non-negative" check at :237 is unreachable); "1.", "" → /must be a number/ | src/components/elements/forms/form_controls.cr:232-239 | elements/forms/form_controls_limits_spec.cr `Progress` |
+| elements/forms | `Meter` `value`, `min`, `max`, `low`, `high`, `optimum` | signed decimals such as "-1.5" | "-", "1.", "--1" → /must be a number/ | src/components/elements/forms/form_controls.cr:255 | elements/forms/form_controls_limits_spec.cr `Meter` |
+| elements/forms | `Optgroup` `label` | one character and up | "" → /optgroup requires a label attribute/ | src/components/elements/forms/form_controls.cr:102 | elements/forms/form_controls_limits_spec.cr `Optgroup` › `#label` |
 
 ### Elements: global attributes, lists and document elements
 
@@ -120,7 +120,7 @@ exact error class and message pattern, or the documented fallback.
 | css/parser | `opacity-N` (configured set) | 0 to 100 in the configured steps | "opacity-101", "opacity-15" → nil | src/components/css/engine/css_parser.cr:149; config/css_config.cr:327 | css/engine/css_parser_limits_spec.cr `.parse_utility opacity-N` |
 | css/parser | `scale-N` | unsigned digits, 0 included | "scale--1" → nil | src/components/css/engine/css_parser.cr:193 | css/engine/css_parser_limits_spec.cr `.parse_utility scale-N and rotate-N` |
 | css/parser | `rotate-N` | signed whole degrees | "rotate-1.5" → nil | src/components/css/engine/css_parser.cr:195 | css/engine/css_parser_limits_spec.cr `.parse_utility scale-N and rotate-N` |
-| css/parser | `border-N` width (#173) | unsigned digits, 0 included → `Npx` (returned nil before #173) | "border--1" → nil (looked up as a color) | src/components/css/engine/css_parser.cr:127-130 | css/engine/css_parser_limits_spec.cr `.parse_utility border-N` |
+| css/parser | `border-N` width (#173) | unsigned digits, 0 included → `Npx` (returned nil before #173) | "border--1" → nil (looked up as a color) | src/components/css/engine/css_parser.cr:129-134 | css/engine/css_parser_limits_spec.cr `.parse_utility border-N` |
 | css/registry | `ComponentCSSRegistry.scoped` scope selector | nil (unscoped) or a non-blank selector without braces, one character and up | "", " ", ".a{", ".a}" → `ArgumentError` /component_css scope must be a CSS selector/ | src/components/css/component_css_registry.cr:24 | css/engine/css_parser_limits_spec.cr `ComponentCSSRegistry` › `.scoped` |
 
 ### Needs a platform lane
