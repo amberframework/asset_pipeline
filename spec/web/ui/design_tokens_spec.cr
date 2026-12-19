@@ -197,6 +197,12 @@ describe UI::DesignTokens::Color do
         expect_raises(ArgumentError, /Invalid hex color: #{value}/) { UI::DesignTokens::Color.hex(value) }
       end
     end
+
+    it "refuses a sign, whitespace or any other non-hex character in a digit pair (#182)" do
+      ["#-1ffff", "#+fffff", " 1 2 3", "#a0b1c ", "#a0b1g2"].each do |value|
+        expect_raises(ArgumentError, /Invalid hex color/) { UI::DesignTokens::Color.hex(value) }
+      end
+    end
   end
 
   describe ".parse_oklch" do

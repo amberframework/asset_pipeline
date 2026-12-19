@@ -187,3 +187,18 @@ describe "the expressive slider on the web" do
     end
   end
 end
+
+describe "UI::Web::Renderer expressive slider position" do
+  it "places the handle at 0% and 100% at the ends and holds a value one unit past either end there" do
+    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(0.0)).should contain("--ap-slider-value: 0.0%")
+    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(100.0)).should contain("--ap-slider-value: 100.0%")
+    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(-1.0)).should contain("--ap-slider-value: 0.0%")
+    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(101.0)).should contain("--ap-slider-value: 100.0%")
+  end
+
+  it "places the handle at 0% when the maximum is not above the minimum" do
+    slider = UI::Slider.new(5.0, 5.0, 5.0)
+    slider.style = UI::SliderStyle::Expressive
+    ExpressiveSliderWebSpec.render(slider).should contain("--ap-slider-value: 0%")
+  end
+end

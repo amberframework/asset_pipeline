@@ -356,3 +356,37 @@ describe "Layout/ Swift folder" do
     check.list_of_findings.map(&.to_s).should eq([] of String)
   end
 end
+
+describe UI::AspectRatio do
+  describe ".new" do
+    context "at the lower edge" do
+      it "accepts the smallest positive float as either term and refuses 0" do
+        UI::AspectRatio.new(0.0.next_float, 1.0).width.should eq(0.0.next_float)
+        UI::AspectRatio.new(1.0, 0.0.next_float).height.should eq(0.0.next_float)
+        expect_raises(ArgumentError, /terms must be finite and greater than 0/) { UI::AspectRatio.new(0.0, 1.0) }
+        expect_raises(ArgumentError, /terms must be finite and greater than 0/) { UI::AspectRatio.new(1.0, 0.0) }
+      end
+    end
+
+    context "at the upper edge" do
+      it "accepts Float64::MAX as either term and refuses infinity and NaN" do
+        UI::AspectRatio.new(Float64::MAX, 1.0).width.should eq(Float64::MAX)
+        UI::AspectRatio.new(1.0, Float64::MAX).height.should eq(Float64::MAX)
+        expect_raises(ArgumentError, /terms must be finite and greater than 0/) { UI::AspectRatio.new(1.0, Float64::INFINITY) }
+        expect_raises(ArgumentError, /terms must be finite and greater than 0/) { UI::AspectRatio.new(Float64::NAN, 1.0) }
+      end
+    end
+  end
+end
+
+describe UI::CounterStyle do
+  describe "#representation" do
+    it "writes Chinese numerals at -9999 and 9999 and falls back to cjk-decimal at -10000 and 10000" do
+      style = UI::CounterStyle::SimpChineseInformal
+      style.representation(9_999).should eq("九千九百九十九")
+      style.representation(-9_999).should eq("负九千九百九十九")
+      style.representation(10_000).should eq("一〇〇〇〇")
+      style.representation(-10_000).should eq("-一〇〇〇〇")
+    end
+  end
+end

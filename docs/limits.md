@@ -183,13 +183,14 @@ the smallest step past an edge. Specs live under spec/web/ui/.
 
 | Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
 |---|---|---|---|---|---|
-| Design tokens | `Color.hex` digit count | 6 or 8 hex digits, `#` optional | 5, 7 or 9 → `ArgumentError` /Invalid hex color: …/ | src/ui/design_tokens.cr:197 | design_tokens_spec.cr `UI::DesignTokens::Color` `.hex` "accepts six and eight digits …", "refuses five, seven and nine digits" |
-| Design tokens | `Color.parse_oklch` component count | 3 (plus optional `/ alpha`) | 2 or 4 → `ArgumentError` /Invalid oklch\(\) literal/ | src/ui/design_tokens.cr:216 | design_tokens_spec.cr `UI::DesignTokens::Color` `.parse_oklch` |
-| Design tokens | `Color#to_hex` channels | 0.0 to 1.0 → 00 to ff | one 1/255 step past either end → clamped to 00 / ff | src/ui/design_tokens.cr:275 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the channel edges" |
-| Design tokens | `Color#to_hex` alpha | below 1.0 → `aa` suffix | 1.0 and above → no suffix; below 0 → `00` (clamp) | src/ui/design_tokens.cr:287 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the alpha edges" |
-| Design tokens | `Color#to_rgba_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:242 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgba_css` |
-| Design tokens | `Color#to_rgb_triple_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:259 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgb_triple_css` |
-| Design tokens | `Color#to_android_argb` channels and alpha | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:308 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_android_argb` |
+| Design tokens | `Color.hex` digit count | 6 or 8 hex digits, `#` optional | 5, 7 or 9 → `ArgumentError` /Invalid hex color: …/ | src/ui/design_tokens.cr:200 | design_tokens_spec.cr `UI::DesignTokens::Color` `.hex` "accepts six and eight digits …", "refuses five, seven and nine digits" |
+| Design tokens | `Color.hex` digit characters | `0-9a-fA-F` only | a sign, whitespace or `g` → `ArgumentError` /Invalid hex color/ (fixed in #182; before the fix a sign or space was accepted) | src/ui/design_tokens.cr:200 | design_tokens_spec.cr `UI::DesignTokens::Color` `.hex` "refuses a sign, whitespace or any other non-hex character in a digit pair (#182)" |
+| Design tokens | `Color.parse_oklch` component count | 3 (plus optional `/ alpha`) | 2 or 4 → `ArgumentError` /Invalid oklch\(\) literal/ | src/ui/design_tokens.cr:220 | design_tokens_spec.cr `UI::DesignTokens::Color` `.parse_oklch` |
+| Design tokens | `Color#to_hex` channels | 0.0 to 1.0 → 00 to ff | one 1/255 step past either end → clamped to 00 / ff | src/ui/design_tokens.cr:279 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the channel edges" |
+| Design tokens | `Color#to_hex` alpha | below 1.0 → `aa` suffix | 1.0 and above → no suffix; below 0 → `00` (clamp) | src/ui/design_tokens.cr:291 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the alpha edges" |
+| Design tokens | `Color#to_rgba_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:246 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgba_css` |
+| Design tokens | `Color#to_rgb_triple_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:263 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgb_triple_css` |
+| Design tokens | `Color#to_android_argb` channels and alpha | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:312 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_android_argb` |
 | Design tokens | `ColorMath.mix` fraction | 0.0 to 1.0 | next float outside, -5, 5 → clamped to the nearer end | src/ui/design_tokens/theme_colors.cr:58 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::ColorMath` `.mix` |
 | Design tokens | `StateTint` fractions (hover, pressed, disabled, selection) via `ThemeColors.new` | 0.0 to 1.0 each | next float outside → `ArgumentError` /StateTint fractions are shares of a mix, from 0.0 to 1.0/ | src/ui/design_tokens/theme_colors.cr:130 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::ThemeColors` `#initialize` (both `it`s) |
 | Design tokens | `WebGenerator` material intensity | 0 to 2 | -0.5 → 0, 2.5 → 2 (clamp) | src/ui/design_tokens/generators/web_generator.cr:95 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::WebGenerator` `.generate` |
@@ -211,3 +212,55 @@ the smallest step past an edge. Specs live under spec/web/ui/.
 | Views | `Gauge` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/gauge.cr:56, :166 | views_spec.cr `UI::Gauge` `#progress_fraction`, `#normalized_value` |
 | Views | `ActivityRing` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/activity_ring.cr:55, :165 | views_spec.cr `UI::ActivityRing` `#progress_fraction` |
 | Theme | `Theme#to_css_custom_properties` channels | 0 to 255 | past either end → clamped | src/ui/theme.cr:265 | views_spec.cr `UI::Theme` `#to_css_custom_properties` |
+
+### Layout, windows and actions
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Layout | `AspectRatio` terms | above 0 to Float64::MAX, finite | 0, NaN, infinity → `ArgumentError` /terms must be finite and greater than 0/ | src/ui/layout/aspect_ratio.cr:28 | layout/layout_utilities_spec.cr `UI::AspectRatio` `.new` contexts "at the lower edge", "at the upper edge" |
+| Layout | `CounterStyle#representation` Chinese styles | -9999 to 9999 | -10000 or 10000 → cjk-decimal fallback | src/ui/layout/counter_style.cr:11 | layout/layout_utilities_spec.cr `UI::CounterStyle` `#representation` "writes Chinese numerals at -9999 and 9999 …" |
+| Windows | `WindowSize#clamp` | minimum to maximum per side | next float outside → held at the bound; crossed bounds → maximum wins; nil bound → unchanged | src/ui/windows.cr:18 | windows_spec.cr `UI::WindowSize` `#clamp` (three `it`s) |
+| Windows | `Windows#configure` width/height pairs | both or neither | one alone → `ArgumentError` /window width and height must be provided together/ | src/ui/windows.cr:158 | windows_spec.cr `UI::Windows` `#configure` |
+| Actions | `Action#report_progress` fraction | 0.0 to 1.0 | next float outside, -3, 7 → clamped | src/ui/action.cr:58 | action_contract_spec.cr `UI::Action` `#report_progress` |
+
+### Web renderer, icons and platform services
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Web renderer | `PageControl` `current` | 0 to total - 1 | -1 or total → held at the nearer end | src/ui/renderers/web_renderer.cr:2325 | renderers/web_renderer_spec.cr "UI::Web::Renderer PageControl limits" "names the first and last page …" |
+| Web renderer | `PageControl` `total` | 1 or more | 0 or below → 1 | src/ui/renderers/web_renderer.cr:2324 | renderers/web_renderer_spec.cr "UI::Web::Renderer PageControl limits" "draws one page for a total of 1 …" |
+| Web renderer | `RatingIndicator` `value` | 0 to max | next float outside → held at that end; max 0 → no stars | src/ui/renderers/web_renderer.cr:2426 | renderers/web_renderer_spec.cr "UI::Web::Renderer RatingIndicator limits" (both `it`s) |
+| Web renderer | expressive `Slider` position | minimum to maximum → 0% to 100% | one unit outside (-1, 101 on 0..100) → 0% / 100%; maximum ≤ minimum → 0% | src/ui/renderers/web/expressive_slider.cr:62 | effects/expressive_slider_spec.cr "UI::Web::Renderer expressive slider position" (both `it`s) |
+| Icons | `PathData.parse` arc flags | `0` or `1` | `2`, `-` → `UI::Icons::PathDataError` /arc flag must be 0 or 1/ | src/ui/icons/path_data.cr:167 | icons/path_data_spec.cr `UI::Icons::PathData` `.parse` "accepts the arc flags 0 and 1 …" |
+| Quick actions | `QuickAction` type and title | 1+ non-whitespace characters | empty or whitespace only → `ArgumentError` /quick action (type\|title) cannot be blank/ | src/ui/quick_actions.cr:19, :20 | quick_actions_spec.cr `UI::QuickAction` `#initialize` |
+| Live activities | `LiveActivityUpdateIntent` identifier | 1+ non-whitespace characters | empty or whitespace only → `ArgumentError` /update intent identifier cannot be blank/ | src/ui/live_activities.cr:27 | live_activities_spec.cr `UI::LiveActivityUpdateIntent` `#initialize` |
+| Live activities | `LiveActivity` attributes type | 1+ non-whitespace characters | empty or whitespace only → `ArgumentError` /attributes type cannot be blank/ | src/ui/live_activities.cr:64 | live_activities_spec.cr `UI::LiveActivity` `#initialize` |
+| Notifications | `NotificationAction` identifier and title | 1+ non-whitespace characters | empty or whitespace only → `ArgumentError` /notification action (identifier\|title) cannot be blank/ | src/ui/notifications.cr:67, :68 | notifications_spec.cr `UI::NotificationAction` `#initialize` "accepts a one-character identifier …" |
+| Notifications | `NotificationAction` kind | `[a-z0-9_]` after normalizing | no letters or digits → "default" (fallback) | src/ui/notifications.cr:118 | notifications_spec.cr `UI::NotificationAction` `#initialize` "keeps a kind of letters …" |
+| Notifications | `NotificationCategory` identifier | 1+ non-whitespace characters | empty or whitespace only → `ArgumentError` /notification category identifier cannot be blank/ | src/ui/notifications.cr:180 | notifications_spec.cr `UI::NotificationCategory` `#initialize` |
+| Notifications | `NotificationRequest#effective_delay_seconds` | above 0 (one-shot); 60 and up (repeating) | 0 or below → 0.25; repeating under 60 → 60 | src/ui/notifications.cr:43 | notifications_spec.cr `UI::NotificationRequest` `#effective_delay_seconds` (both `it`s) |
+
+### Needs a platform lane
+
+These limits live in AppKit, UIKit or Android (JNI) code, or only compile for
+an Apple target, so no web spec proves them.
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) |
+|---|---|---|---|---|
+| App | `UI::App.run` `width`, `height` | finite, above 0 | 0, negative, NaN, infinity → `ArgumentError` /must be a finite number of points greater than zero/ (compiles only for -Dmacos / iOS) | src/ui/app.cr:113 |
+| Actions | `ActionWorkers.worker_count` | performance cores, or CPU count - 1, at least 1 | (machine-dependent) | src/ui/action.cr:163 |
+| Fonts | `FontRegistry.register_bundled_font_file` | a .ttf/.otf path on macOS and iOS | other platforms → false | src/ui/font_registry.cr:10 |
+| AppKit | `PageControl` `current` | 0 to total - 1 | held at the nearer end | src/ui/renderers/appkit_renderer.cr:4115 |
+| AppKit | chart bar and column width | 8 to 60 points | clamped | src/ui/renderers/appkit_renderer.cr:3420, :3496 |
+| AppKit | visible-rows spare row pool | 16 rows | further rows are not kept | src/ui/renderers/appkit/visible_rows.cr:130 |
+| AppKit | visible-rows idle measuring budget | 4 ms per pass | measuring stops for the pass | src/ui/renderers/appkit/visible_rows.cr:112 |
+| UIKit | `PageControl` `current` | 0 to total - 1 | held at the nearer end | src/ui/renderers/uikit_renderer.cr:3674 |
+| UIKit | `RatingIndicator` `value` | 0 to max | held at that end | src/ui/renderers/uikit_renderer.cr:3852 |
+| UIKit | chart bar and column width | 8 to 56 points | clamped | src/ui/renderers/uikit_renderer.cr:2977, :3048 |
+| UIKit | map zoom level | 1 to 18 | clamped | src/ui/renderers/uikit_renderer.cr:4209 |
+| Android | slider step count | 1 to 10000 | clamped | src/ui/renderers/android_renderer.cr:886 |
+| Android | progress value | 0 to 10000 | clamped | src/ui/renderers/android_renderer.cr:1013 |
+| Android | `Picker` `selected_index` | 0 to options - 1 | held at the nearer end | src/ui/renderers/android_renderer.cr:1198 |
+| Android | `PageControl` `current` | 0 to total - 1 | held at the nearer end | src/ui/renderers/android_renderer.cr:1536 |
+| Android | `RatingIndicator` `value` | 0 to max | held at that end | src/ui/renderers/android_renderer.cr:1628 |
+| Android | color channels and alpha | 0 to 255 | clamped | src/ui/renderers/android_renderer.cr:3187 |

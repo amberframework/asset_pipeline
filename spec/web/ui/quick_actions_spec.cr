@@ -47,3 +47,16 @@ describe UI::QuickActionsCatalog do
     catalog.is_applied.should be_false
   end
 end
+
+describe UI::QuickAction do
+  describe "#initialize" do
+    it "accepts a one-character type and title and refuses empty and whitespace-only ones" do
+      action = UI::QuickAction.new("a", "b")
+      {action.type, action.title}.should eq({"a", "b"})
+      ["", " \t\n"].each do |blank|
+        expect_raises(ArgumentError, /quick action type cannot be blank/) { UI::QuickAction.new(blank, "b") }
+        expect_raises(ArgumentError, /quick action title cannot be blank/) { UI::QuickAction.new("a", blank) }
+      end
+    end
+  end
+end

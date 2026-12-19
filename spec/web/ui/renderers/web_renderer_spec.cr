@@ -997,3 +997,33 @@ describe UI::Web::Renderer do
     end
   end
 end
+
+describe "UI::Web::Renderer PageControl limits" do
+  it "names the first and last page for current 0 and total - 1, and holds -1 and total at those ends" do
+    render(UI::PageControl.new(total: 4, current: 0)).should contain(%(aria-label="Page 1 of 4"))
+    render(UI::PageControl.new(total: 4, current: 3)).should contain(%(aria-label="Page 4 of 4"))
+    render(UI::PageControl.new(total: 4, current: -1)).should contain(%(aria-label="Page 1 of 4"))
+    render(UI::PageControl.new(total: 4, current: 4)).should contain(%(aria-label="Page 4 of 4"))
+  end
+
+  it "draws one page for a total of 1, and for a total of 0 or less" do
+    render(UI::PageControl.new(total: 1)).should contain(%(aria-label="Page 1 of 1"))
+    render(UI::PageControl.new(total: 0)).should contain(%(aria-label="Page 1 of 1"))
+    render(UI::PageControl.new(total: -3)).should contain(%(aria-label="Page 1 of 1"))
+  end
+end
+
+describe "UI::Web::Renderer RatingIndicator limits" do
+  it "fills 0 and max stars at the ends and holds a value one step past either end there" do
+    render(UI::RatingIndicator.new(value: 0.0, max: 5)).should contain(%(aria-label="0 out of 5 stars"))
+    render(UI::RatingIndicator.new(value: 5.0, max: 5)).should contain(%(aria-label="5 out of 5 stars"))
+    render(UI::RatingIndicator.new(value: 0.0.prev_float, max: 5)).should contain(%(aria-label="0 out of 5 stars"))
+    render(UI::RatingIndicator.new(value: 5.0.next_float, max: 5)).should contain(%(aria-label="5 out of 5 stars"))
+  end
+
+  it "draws no stars for a max of 0" do
+    html = render(UI::RatingIndicator.new(value: 3.0, max: 0))
+    html.should contain(%(aria-label="0 out of 0 stars"))
+    html.should_not contain("data-star")
+  end
+end
