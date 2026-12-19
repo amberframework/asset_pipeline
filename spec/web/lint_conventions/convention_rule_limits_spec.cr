@@ -19,13 +19,13 @@ end
 
 describe "convention rule limits" do
   describe "ControllerClassNamingRule#check" do
-    context "at the shortest accepted class name" do
+    context "at the boundary: the shortest accepted class name" do
       it "accepts a class named exactly Controller" do
         controller_diagnostics("Controller").should be_empty
       end
     end
 
-    context "just past the accepted suffix" do
+    context "just past the boundary: one letter short or over" do
       it "flags Controlle and Controllers" do
         ["Controlle", "Controllers"].each do |class_name|
           diagnostics = controller_diagnostics(class_name)
@@ -38,24 +38,26 @@ describe "convention rule limits" do
   end
 
   describe "ScreenClassNamingRule#check" do
-    context "at the shortest accepted class name" do
+    context "at the boundary: the shortest accepted class name" do
       it "accepts a class named exactly Screen" do
         screen_diagnostics("Screen").should be_empty
       end
     end
 
-    context "just past the accepted suffix" do
+    context "just past the boundary: one letter short or over" do
       it "flags Scree and Screens" do
         ["Scree", "Screens"].each do |class_name|
-          screen_diagnostics(class_name).first.message
-            .should match(/\AClass '#{class_name}' inherits UI::Screen but does not end in 'Screen'\z/)
+          diagnostics = screen_diagnostics(class_name)
+          diagnostics.size.should eq(1)
+          diagnostics.first.message.should match(/\AClass '#{class_name}' inherits UI::Screen but does not end in 'Screen'\z/)
+          diagnostics.first.line.should eq(1)
         end
       end
     end
   end
 
   describe "SpecPlatformDirectoryRule#check" do
-    context "at the allowed directories" do
+    context "at the boundary: the allowed directories" do
       it "accepts each platform directory and the root spec helper" do
         ["spec/web/a.cr", "spec/native_macos/a.cr", "spec/native_ios/a.cr", "spec/native_android/a.cr",
          "spec/spec_helper.cr"].each do |file_path|
@@ -64,11 +66,13 @@ describe "convention rule limits" do
       end
     end
 
-    context "just past the allowed directories" do
+    context "just past the boundary: beside the allowed directories" do
       it "flags a sibling directory, a prefix without its slash and another root file" do
         ["spec/webx/a.cr", "spec/web.cr", "spec/other_helper.cr"].each do |file_path|
-          spec_path_diagnostics(file_path).first.message
-            .should match(/\ASpec file '#{Regex.escape(file_path)}' lives outside the platform-aware tree\./)
+          diagnostics = spec_path_diagnostics(file_path)
+          diagnostics.size.should eq(1)
+          diagnostics.first.message.should match(/\ASpec file '#{Regex.escape(file_path)}' lives outside the platform-aware tree\./)
+          diagnostics.first.line.should eq(1)
         end
       end
     end
@@ -82,18 +86,32 @@ describe "convention rule limits" do
   end
 
   describe "ConventionConfig.load" do
-    it "falls back to the default approved roots when the file is missing" do
-      path = File.join(Dir.tempdir, "lint_conventions_missing_#{Random::Secure.hex(6)}.yml")
-      ConventionConfig.load(path).view_subclass_approved_roots.should eq(ConventionConfig::DEFAULT_VIEW_SUBCLASS_APPROVED_ROOTS)
+    context "at the boundary: a single approved root" do
+      it "returns the one configured root in place of the defaults" do
+        path = File.join(Dir.tempdir, "lint_conventions_single_#{Random::Secure.hex(6)}.yml")
+        File.write(path, "view_subclass:\n  approved_roots: [\"custom/\"]\n")
+        begin
+          ConventionConfig.load(path).view_subclass_approved_roots.should eq(["custom/"])
+        ensure
+          File.delete?(path)
+        end
+      end
     end
 
-    it "falls back to the default approved roots when the list is empty" do
-      path = File.join(Dir.tempdir, "lint_conventions_empty_#{Random::Secure.hex(6)}.yml")
-      File.write(path, "view_subclass:\n  approved_roots: []\n")
-      begin
+    context "just past the boundary: no file or an empty list" do
+      it "falls back to the default approved roots when the file is missing" do
+        path = File.join(Dir.tempdir, "lint_conventions_missing_#{Random::Secure.hex(6)}.yml")
         ConventionConfig.load(path).view_subclass_approved_roots.should eq(ConventionConfig::DEFAULT_VIEW_SUBCLASS_APPROVED_ROOTS)
-      ensure
-        File.delete?(path)
+      end
+
+      it "falls back to the default approved roots when the list is empty" do
+        path = File.join(Dir.tempdir, "lint_conventions_empty_#{Random::Secure.hex(6)}.yml")
+        File.write(path, "view_subclass:\n  approved_roots: []\n")
+        begin
+          ConventionConfig.load(path).view_subclass_approved_roots.should eq(ConventionConfig::DEFAULT_VIEW_SUBCLASS_APPROVED_ROOTS)
+        ensure
+          File.delete?(path)
+        end
       end
     end
   end
