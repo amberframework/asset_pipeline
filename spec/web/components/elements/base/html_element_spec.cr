@@ -209,65 +209,112 @@ describe Components::Elements::ContainerElement do
     element.can_have_children?.should be_true
   end
 end
+
 describe Components::Elements::HTMLElement do
   describe "#set_attribute name grammar" do
-    it "refuses an empty name" do
-      expect_raises(ArgumentError, /attribute name cannot be empty/) { TestContainerElement.new.set_attribute("", "x") }
+    it "keeps a data attribute" do
+      TestContainerElement.new.set_attribute("data-a", "x")["data-a"].should eq("x")
     end
 
-    context "at the C0 control and space edge" do
-      it "refuses U+001F and U+0020 and accepts U+0021" do
-        expect_raises(ArgumentError, /malformed attribute name/) { TestContainerElement.new.set_attribute("data-a\u{1F}", "x") }
-        expect_raises(ArgumentError, /malformed attribute name/) { TestContainerElement.new.set_attribute("data-a ", "x") }
+    context "at the boundary: one character, U+0021, U+007E and U+00A0" do
+      it "accepts a one-character name" do
+        TestContainerElement.new.set_attribute("a", "x")["a"].should eq("x")
+      end
+
+      it "accepts U+0021, the first character past the C0 controls and space" do
         TestContainerElement.new.set_attribute("data-a!", "x")["data-a!"].should eq("x")
+      end
+
+      it "accepts U+007E below DEL and U+00A0 above the C1 controls" do
+        TestContainerElement.new.set_attribute("data-a~", "x")["data-a~"].should eq("x")
+        TestContainerElement.new.set_attribute("data-a\u{A0}", "x")["data-a\u{A0}"].should eq("x")
       end
     end
 
-    context "at the DEL and C1 control edges" do
-      it "accepts U+007E, refuses U+007F through U+009F, and accepts U+00A0" do
-        TestContainerElement.new.set_attribute("data-a~", "x")["data-a~"].should eq("x")
-        expect_raises(ArgumentError, /malformed attribute name/) { TestContainerElement.new.set_attribute("data-a\u{7F}", "x") }
-        expect_raises(ArgumentError, /malformed attribute name/) { TestContainerElement.new.set_attribute("data-a\u{9F}", "x") }
-        TestContainerElement.new.set_attribute("data-a\u{A0}", "x")["data-a\u{A0}"].should eq("x")
+    context "just past the boundary: empty, U+0000, U+001F, U+0020, U+007F to U+009F, and the seven syntax characters" do
+      it "refuses an empty name" do
+        expect_raises(ArgumentError, /\ASafeHTML ban: attribute name cannot be empty\.\z/) { TestContainerElement.new.set_attribute("", "x") }
+      end
+
+      it "refuses U+0000, U+001F and U+0020" do
+        {"data-a\u{0}", "data-a\u{1F}", "data-a "}.each do |name|
+          expect_raises(ArgumentError, /\ASafeHTML ban: malformed attribute name /) { TestContainerElement.new.set_attribute(name, "x") }
+        end
+      end
+
+      it "refuses U+007F and U+009F" do
+        {"data-a\u{7F}", "data-a\u{9F}"}.each do |name|
+          expect_raises(ArgumentError, /\ASafeHTML ban: malformed attribute name /) { TestContainerElement.new.set_attribute(name, "x") }
+        end
+      end
+
+      it "refuses each of / \\ > < \" ' = inside the printable ASCII range" do
+        {'/', '\\', '>', '<', '"', '\'', '='}.each do |char|
+          expect_raises(ArgumentError, /\ASafeHTML ban: malformed attribute name /) { TestContainerElement.new.set_attribute("data-a#{char}", "x") }
+        end
       end
     end
   end
 
   describe "#set_attribute event-handler ban" do
-    it "accepts a two-letter on and an on followed by a digit" do
-      TestContainerElement.new.set_attribute("on", "x")["on"].should eq("x")
-      TestContainerElement.new.set_attribute("on1", "x")["on1"].should eq("x")
+    it "keeps a name that holds on after its first character" do
+      TestContainerElement.new.set_attribute("data-onx", "x")["data-onx"].should eq("x")
     end
 
-    it "refuses on followed by one letter, in any case" do
-      expect_raises(ArgumentError, /inline event-handler attribute "onx" is forbidden/) { TestContainerElement.new.set_attribute("onx", "x") }
-      expect_raises(ArgumentError, /inline event-handler attribute "ONCLICK" is forbidden/) { TestContainerElement.new.set_attribute("ONCLICK", "x") }
+    context "at the boundary: on alone and on followed by a digit" do
+      it "accepts a two-letter on and an on followed by a digit" do
+        TestContainerElement.new.set_attribute("on", "x")["on"].should eq("x")
+        TestContainerElement.new.set_attribute("on1", "x")["on1"].should eq("x")
+      end
+    end
+
+    context "just past the boundary: on followed by one letter" do
+      it "refuses on followed by one letter, in any case" do
+        expect_raises(ArgumentError, /inline event-handler attribute "onx" is forbidden/) { TestContainerElement.new.set_attribute("onx", "x") }
+        expect_raises(ArgumentError, /inline event-handler attribute "ONCLICK" is forbidden/) { TestContainerElement.new.set_attribute("ONCLICK", "x") }
+      end
     end
   end
 
   describe "#tabindex" do
-    it "accepts -1, 0 and a value past Int32::MAX, since it is matched and not parsed" do
-      {"-1", "0", "99999999999"}.each do |value|
-        TestContainerElement.new.set_attribute("tabindex", value)["tabindex"].should eq(value)
+    it "keeps a tabindex of 3" do
+      TestContainerElement.new.set_attribute("tabindex", "3")["tabindex"].should eq("3")
+    end
+
+    context "at the boundary: -1, 0 and a value past Int32::MAX" do
+      it "accepts -1, 0 and a value past Int32::MAX, since it is matched and not parsed" do
+        {"-1", "0", "99999999999"}.each do |value|
+          TestContainerElement.new.set_attribute("tabindex", value)["tabindex"].should eq(value)
+        end
       end
     end
 
-    it "refuses an explicit plus sign, a decimal and an empty value" do
-      {"+1", "1.0", ""}.each do |value|
-        expect_raises(ArgumentError, /tabindex must be an integer/) { TestContainerElement.new.set_attribute("tabindex", value) }
+    context "just past the boundary: a plus sign, a decimal and empty" do
+      it "refuses an explicit plus sign, a decimal and an empty value" do
+        {"+1", "1.0", ""}.each do |value|
+          expect_raises(ArgumentError, /\Atabindex must be an integer\z/) { TestContainerElement.new.set_attribute("tabindex", value) }
+        end
       end
     end
   end
 
   describe "#id" do
-    it "accepts a one-character id and an id holding a tab" do
-      TestContainerElement.new.set_attribute("id", "a")["id"].should eq("a")
-      TestContainerElement.new.set_attribute("id", "a\tb")["id"].should eq("a\tb")
+    it "keeps an id" do
+      TestContainerElement.new.set_attribute("id", "main")["id"].should eq("main")
     end
 
-    it "refuses an empty id and an id holding a space" do
-      expect_raises(ArgumentError, /ID cannot be empty/) { TestContainerElement.new.set_attribute("id", "") }
-      expect_raises(ArgumentError, /ID cannot contain spaces/) { TestContainerElement.new.set_attribute("id", "a b") }
+    context "at the boundary: one character, and a tab inside" do
+      it "accepts a one-character id and an id holding a tab" do
+        TestContainerElement.new.set_attribute("id", "a")["id"].should eq("a")
+        TestContainerElement.new.set_attribute("id", "a\tb")["id"].should eq("a\tb")
+      end
+    end
+
+    context "just past the boundary: empty, and a space inside" do
+      it "refuses an empty id and an id holding a space" do
+        expect_raises(ArgumentError, /\AID cannot be empty\z/) { TestContainerElement.new.set_attribute("id", "") }
+        expect_raises(ArgumentError, /\AID cannot contain spaces\z/) { TestContainerElement.new.set_attribute("id", "a b") }
+      end
     end
   end
 end

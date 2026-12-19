@@ -256,37 +256,59 @@ describe "Document Elements" do
     end
   end
 end
+
 describe Components::Elements::Html do
   describe "#lang" do
-    context "at the primary subtag edges" do
+    it "keeps a region-qualified tag" do
+      Components::Elements::Html.new(lang: "en-US")["lang"].should eq("en-US")
+    end
+
+    context "at the boundary: two- and three-letter primary subtags, one- and eight-character trailing subtags" do
       it "accepts two and three letters" do
         Components::Elements::Html.new(lang: "en")["lang"].should eq("en")
         Components::Elements::Html.new(lang: "eng")["lang"].should eq("eng")
       end
 
-      it "refuses one and four letters" do
-        expect_raises(ArgumentError, /Invalid language tag format: e$/) { Components::Elements::Html.new(lang: "e") }
-        expect_raises(ArgumentError, /Invalid language tag format: engl$/) { Components::Elements::Html.new(lang: "engl") }
-      end
-    end
-
-    context "at the trailing subtag edges" do
       it "accepts a one-character and an eight-character subtag" do
         Components::Elements::Html.new(lang: "en-U")["lang"].should eq("en-U")
         Components::Elements::Html.new(lang: "en-12345678")["lang"].should eq("en-12345678")
       end
+    end
+
+    context "just past the boundary: empty, one and four letters, and empty and nine-character subtags" do
+      it "refuses an empty tag" do
+        expect_raises(ArgumentError, /\AInvalid language tag format: \z/) { Components::Elements::Html.new(lang: "") }
+      end
+
+      it "refuses one and four letters" do
+        expect_raises(ArgumentError, /\AInvalid language tag format: e\z/) { Components::Elements::Html.new(lang: "e") }
+        expect_raises(ArgumentError, /\AInvalid language tag format: engl\z/) { Components::Elements::Html.new(lang: "engl") }
+      end
 
       it "refuses an empty and a nine-character subtag" do
-        expect_raises(ArgumentError, /Invalid language tag format: en-$/) { Components::Elements::Html.new(lang: "en-") }
-        expect_raises(ArgumentError, /Invalid language tag format: en-123456789$/) { Components::Elements::Html.new(lang: "en-123456789") }
+        expect_raises(ArgumentError, /\AInvalid language tag format: en-\z/) { Components::Elements::Html.new(lang: "en-") }
+        expect_raises(ArgumentError, /\AInvalid language tag format: en-123456789\z/) { Components::Elements::Html.new(lang: "en-123456789") }
       end
     end
   end
 
   describe "#xmlns" do
-    it "accepts only the XHTML namespace" do
+    it "keeps the XHTML namespace" do
       Components::Elements::Html.new(xmlns: "http://www.w3.org/1999/xhtml")["xmlns"].should eq("http://www.w3.org/1999/xhtml")
-      expect_raises(ArgumentError, /Invalid xmlns value/) { Components::Elements::Html.new(xmlns: "http://www.w3.org/1999/xhtml/") }
+    end
+
+    context "at the boundary: exactly the XHTML namespace" do
+      it "accepts only the XHTML namespace" do
+        Components::Elements::Html.new(xmlns: "http://www.w3.org/1999/xhtml")["xmlns"].should eq("http://www.w3.org/1999/xhtml")
+      end
+    end
+
+    context "just past the boundary: a trailing slash, and empty" do
+      it "refuses a trailing slash and an empty value" do
+        {"http://www.w3.org/1999/xhtml/", ""}.each do |xmlns|
+          expect_raises(ArgumentError, /\AInvalid xmlns value\. Use 'http:\/\/www\.w3\.org\/1999\/xhtml' for XHTML\z/) { Components::Elements::Html.new(xmlns: xmlns) }
+        end
+      end
     end
   end
 end
