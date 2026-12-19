@@ -299,6 +299,8 @@ Reference:
 
 Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) to get started. Ask to take an issue, then link it in your pull request. Report a vulnerability as [SECURITY.md](SECURITY.md) describes.
 
+Line coverage of `src/` is measured with kcov on Linux in CI (`scripts/coverage.sh`, over the `spec/web` suite that `make test-web` runs); `.coverage-floor` holds the floor, and a pull request that drops coverage below it fails. Raise the floor when coverage rises.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
