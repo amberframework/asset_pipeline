@@ -11,6 +11,10 @@ private class LimitComponent < Components::Component
   def render_content : String
     "ready"
   end
+
+  def increment(_event : JSON::Any) : Nil
+    raise "Counter unavailable"
+  end
 end
 
 private def post_action(handler : LimitHandler, body : IO?, headers : HTTP::Headers = HTTP::Headers.new) : HTTP::Status
@@ -74,6 +78,13 @@ end
 
 describe Components::Reactive::ReactiveHandler do
   describe ".new" do
+    it "keeps existing path and fallback options alongside the limits" do
+      handler = LimitHandler.new("/stream", "/action", false, max_sessions: 3_u16)
+      handler.websocket_path.should eq("/stream")
+      handler.enable_http_fallback?.should be_false
+      handler.max_sessions.should eq(3_u16)
+    end
+
     context "at the boundary: representable byte limits" do
       it "allows a zero budget and the largest IO::Memory payload without preallocation" do
         empty = LimitHandler.new(max_body_bytes: 0_u32, max_message_bytes: 0_u32)
@@ -101,6 +112,29 @@ describe Components::Reactive::ReactiveHandler do
   end
 
   describe "#call" do
+    it "processes an ordinary ping on the upgraded connection" do
+      wire = exchange_frames(LimitHandler.new, &.send(%({"type":"ping"})))
+      read_reply(wire).should eq(%({"type":"pong"}))
+    end
+
+    it "preserves action errors on both transports and leaves the socket usable" do
+      component = LimitComponent.new
+      LimitHandler.register_component(component)
+      begin
+        action = %({"type":"action","componentId":#{component.component_id.to_json},"method":"increment","event":{}})
+        handler = LimitHandler.new
+        post_action(handler, IO::Memory.new(action)).should eq(HTTP::Status::BAD_REQUEST)
+        wire = exchange_frames(handler) do |client|
+          client.send(action)
+          client.send(%({"type":"ping"}))
+        end
+        read_reply(wire).should contain("Action failed: Counter unavailable")
+        read_reply(wire).should eq(%({"type":"pong"}))
+      ensure
+        LimitHandler.unregister_component(component.component_id)
+      end
+    end
+
     context "at the boundary: HTTP fallback" do
       it "passes a minimal action to component lookup within a custom limit" do
         action = %({"componentId":"a","method":"b"})
@@ -143,6 +177,12 @@ describe Components::Reactive::ReactiveHandler do
         headers = HTTP::Headers{"Content-Length" => "9223372036854775807"}
         post_action(LimitHandler.new, body, headers).should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
         body.pos.should eq(0)
+      end
+
+      it "rejects an action with missing fields before component lookup" do
+        response = post_action(LimitHandler.new, IO::Memory.new("{}"))
+        response.should_not eq(HTTP::Status::NOT_FOUND)
+        response.should eq(HTTP::Status::BAD_REQUEST)
       end
     end
 
@@ -275,6 +315,16 @@ end
 
 describe Components::Reactive::ReactiveHandler do
   describe ".active_sessions" do
+    it "counts registered sessions and excludes a socket that only pings" do
+      with_live_socket(LimitHandler.new) do |client|
+        client.send(%({"type":"ping"}))
+        read_reply(client).should contain("pong")
+        LimitHandler.active_sessions.should eq(0)
+        register_session(client, "ready").should contain("registered")
+        LimitHandler.active_sessions.should eq(1)
+      end
+    end
+
     context "at the boundary: one socket per session" do
       it "keeps one ID per live socket and frees it on disconnect" do
         handler = LimitHandler.new
@@ -361,7 +411,9 @@ describe Components::Reactive::ReactiveHandler do
 
       it "rejects empty and missing IDs before mutating the registry" do
         with_live_socket(LimitHandler.new) do |client|
-          register_session(client, "").should contain("sessionId must be nonempty")
+          error = register_session(client, "")
+          error.should_not contain("registered")
+          error.should contain("sessionId must be nonempty")
           client.send(%({"type":"register","components":[]}))
           read_reply(client).should contain("sessionId must be nonempty")
           LimitHandler.active_sessions.should eq(0)
@@ -371,6 +423,17 @@ describe Components::Reactive::ReactiveHandler do
   end
 
   describe ".register_component" do
+    it "makes a registered component available for an HTTP action" do
+      component = LimitComponent.new
+      LimitHandler.register_component(component)
+      begin
+        post_action(LimitHandler.new, padded_action(component, 256)).should eq(HTTP::Status::OK)
+      ensure
+        LimitHandler.unregister_component(component.component_id)
+      end
+      post_action(LimitHandler.new, padded_action(component, 256)).should eq(HTTP::Status::NOT_FOUND)
+    end
+
     context "at the boundary: default component capacity" do
       it "admits 10,000 components, permits an existing ID and refuses the next new ID" do
         initial = LimitHandler.registered_components
@@ -423,6 +486,55 @@ describe Components::Reactive::ReactiveHandler do
           LimitHandler.unregister_component(component.component_id)
           LimitHandler.unregister_component(extra.component_id)
           LimitHandler.new(max_components: LimitHandler::DEFAULT_MAX_COMPONENTS)
+        end
+      end
+    end
+  end
+
+  describe ".broadcast_update" do
+    it "routes a component update to the registered socket" do
+      component = LimitComponent.new
+      LimitHandler.register_component(component)
+      begin
+        with_live_socket(LimitHandler.new) do |client|
+          client.send(%({"type":"register","sessionId":"viewer","components":[#{component.component_id.to_json}]}))
+          read_reply(client).should contain("registered")
+          LimitHandler.broadcast_update(component.component_id, "updated")
+          read_reply(client).should contain(%("html":"updated"))
+        end
+      ensure
+        LimitHandler.unregister_component(component.component_id)
+      end
+    end
+
+    context "at the boundary: a single remaining slot" do
+      it "sends no update to an empty subscription list" do
+        with_live_socket(LimitHandler.new(max_sessions: 1_u16)) do |client|
+          register_session(client, "viewer").should contain("registered")
+          LimitHandler.broadcast_update("missing", "ignored")
+          client.send(%({"type":"ping"}))
+          read_reply(client).should eq(%({"type":"pong"}))
+        end
+      end
+    end
+
+    context "just past the boundary: a replaced subscription" do
+      it "stops sending to the component removed on re-registration" do
+        component = LimitComponent.new
+        LimitHandler.register_component(component)
+        begin
+          with_live_socket(LimitHandler.new) do |client|
+            client.send(%({"type":"register","sessionId":"viewer","components":[#{component.component_id.to_json}]}))
+            read_reply(client).should contain("registered")
+            register_session(client, "viewer").should contain("registered")
+            LimitHandler.broadcast_update(component.component_id, "stale")
+            client.send(%({"type":"ping"}))
+            reply = read_reply(client)
+            reply.should_not contain("stale")
+            reply.should eq(%({"type":"pong"}))
+          end
+        ensure
+          LimitHandler.unregister_component(component.component_id)
         end
       end
     end

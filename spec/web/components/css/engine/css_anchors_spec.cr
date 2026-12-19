@@ -9,6 +9,16 @@ end
 
 describe Components::CSS::Engine::Parser do
   describe ".parse_utility" do
+    it "maps a complete border width to pixels" do
+      parse_class("border-2").should eq({"border-width" => "2px"})
+    end
+
+    context "just past the boundary: a newline after a numeric suffix" do
+      it "refuses a border width followed by a line feed" do
+        parse_class("border-2\n").should be_nil
+      end
+    end
+
     context "at the boundary: one complete utility after modifiers" do
       it "keeps a prefixed utility and rejects an empty base class" do
         parse_class("sm:hover:border-2").should eq({"border-width" => "2px"})
@@ -48,6 +58,20 @@ end
 
 describe Components::CSS::Engine::Rule do
   describe "#set_attribute_selector" do
+    it "adds an attribute to the selector" do
+      rule = Components::CSS::Engine::Rule.new(".p-1")
+      rule.set_attribute_selector("[hidden]").attribute_selector.should eq("[hidden]")
+    end
+
+    context "just past the boundary: an empty suffix" do
+      it "leaves no previous attribute in the full selector" do
+        rule = Components::CSS::Engine::Rule.new(".p-1")
+        rule.set_attribute_selector("[hidden]").set_attribute_selector("")
+        rule.full_selector.should_not contain("[hidden]")
+        rule.full_selector.should eq(".p-1")
+      end
+    end
+
     context "at the boundary: a complete attribute selector" do
       it "preserves both the raw selector and the attribute builder" do
         rule = Components::CSS::Engine::Rule.new(".p-1")
@@ -58,6 +82,12 @@ describe Components::CSS::Engine::Rule do
   end
 
   describe "#matches_class?" do
+    it "treats a literal dot in a class name as part of the name" do
+      rule = Components::CSS::Engine::Rule.new(".p-0.5")
+      rule.matches_class?("p-0.5").should be_true
+      rule.matches_class?("p-0x5").should be_false
+    end
+
     context "at the boundary: a complete selector or a class with a suffix" do
       it "keeps exact, pseudo, attribute, child and descendant matches" do
         {".p-1", ".p-1:hover", ".p-1[hidden]", ".p-1>p", ".p-1 p", ".p-1\np"}.each do |selector|

@@ -120,6 +120,11 @@ module Components
       class CapacityError < Exception
       end
 
+      # Application callbacks may raise their own exceptions. Preserve the cause
+      # while reporting the existing transport-specific error to the client.
+      private class ActionError < Exception
+      end
+
       # Configuration
       getter max_sessions : UInt16
       property websocket_path : String
@@ -204,7 +209,7 @@ module Components
         # Only replace the receive loop after a successful upgrade.
         HTTP::WebSocketHandler.new { }.call(context)
         return unless context.response.status == HTTP::Status::SWITCHING_PROTOCOLS
-        context.response.upgrade_handler = ->(io : IO) { run_socket(io) }
+        context.response.upgrade_handler = Proc(IO, Nil).new { |io| run_socket(io) }
       end
 
       private def run_socket(io : IO) : Nil
@@ -242,6 +247,8 @@ module Components
         else
           send_error(session, "Unknown message type: #{incoming.message_type}")
         end
+      rescue ex : ActionError
+        send_error(session, ex.message || "Action failed")
       rescue ex : JSON::ParseException | ArgumentError
         send_error(session, "Failed to process message: #{ex.message}")
       end
@@ -303,7 +310,7 @@ module Components
           response.status = HTTP::Status::NOT_FOUND
           response.print(ActionFailure.new("Component not found").to_json)
         end
-      rescue ex
+      rescue ex : JSON::ParseException | ArgumentError | IO::Error | ActionError
         context.response.status = HTTP::Status::BAD_REQUEST
         context.response.print(ActionFailure.new(ex.message || "Invalid action").to_json)
       end
@@ -334,7 +341,7 @@ module Components
           component.reset_changed
         end
       rescue ex
-        send_error(session, "Action failed: #{ex.message}")
+        raise ActionError.new("Action failed: #{ex.message}", cause: ex)
       end
 
       private def execute_component_action_http(
@@ -359,6 +366,8 @@ module Components
         end
 
         {html: component.render.to_s, state: state}
+      rescue ex
+        raise ActionError.new(ex.message, cause: ex)
       end
 
       private def dispatch_action(component : Component, method : String, event_data : JSON::Any) : Bool
