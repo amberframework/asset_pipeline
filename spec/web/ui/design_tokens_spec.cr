@@ -221,13 +221,13 @@ describe UI::DesignTokens::Color do
     context "just past the boundary: the character one step outside each hex digit range (#182)" do
       it "refuses /, :, @, G, ` and g in a color pair, and in the alpha pair" do
         ["#/00000", "#:00000", "#@00000", "#G00000", "#`00000", "#g00000", "#a0b1c2g0", "#a0b1c2/0"].each do |value|
-          expect_raises(ArgumentError, "Invalid hex color: #{value}") { UI::DesignTokens::Color.hex(value) }
+          expect_raises(ArgumentError, /\AInvalid hex color: #{Regex.escape(value)}\z/) { UI::DesignTokens::Color.hex(value) }
         end
       end
 
       it "refuses a sign, whitespace or any other non-hex character in a digit pair" do
         ["#-1ffff", "#+fffff", " 1 2 3", "#a0b1c ", "#a0b1g2", "#a0b1c2-1"].each do |value|
-          expect_raises(ArgumentError, "Invalid hex color: #{value}") { UI::DesignTokens::Color.hex(value) }
+          expect_raises(ArgumentError, /\AInvalid hex color: #{Regex.escape(value)}\z/) { UI::DesignTokens::Color.hex(value) }
         end
       end
     end
