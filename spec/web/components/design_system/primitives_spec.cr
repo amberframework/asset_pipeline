@@ -986,3 +986,117 @@ describe "Components::DesignSystem generic primitives" do
     expect_no_bootstrap_shaped_classes(html)
   end
 end
+
+private def skeleton_item_count(count : String?) : UInt8
+  skeleton = count ? Components::DesignSystem::Skeleton.new(count: count) : Components::DesignSystem::Skeleton.new
+  skeleton.render.to_s.scan(%(aria-hidden="true"></span>)).size.to_u8
+end
+
+describe Components::DesignSystem::Skeleton do
+  describe "#count" do
+    it "renders 3 items by default and for a value that is not an integer" do
+      skeleton_item_count(nil).should eq(3_u8)
+      skeleton_item_count("many").should eq(3_u8)
+      skeleton_item_count("").should eq(3_u8)
+    end
+
+    # No upper bound today: a large count renders that many items (#197).
+    context "at the boundary: 1, and Int32::MIN clamped up to 1" do
+      it "renders 1 item for 1" do
+        skeleton_item_count("1").should eq(1_u8)
+      end
+
+      it "clamps 0, -1 and Int32::MIN up to 1 item" do
+        skeleton_item_count("0").should eq(1_u8)
+        skeleton_item_count("-1").should eq(1_u8)
+        skeleton_item_count(Int32::MIN.to_s).should eq(1_u8)
+      end
+    end
+
+    context "just past the boundary: past Int32 on either side, where the parse fails" do
+      it "falls back to 3 items past Int32::MAX and below Int32::MIN" do
+        skeleton_item_count("2147483648").should eq(3_u8)
+        skeleton_item_count("-2147483649").should eq(3_u8)
+        "2147483648".to_i?.should be_nil
+      end
+    end
+  end
+end
+
+describe "Components::DesignSystem heading levels" do
+  describe "#heading_level" do
+    it "renders h3 for heading_level 3" do
+      Components::DesignSystem::Section.new(id: "s", title: "T", heading_level: "3").render.should contain(%(<h3 class="am-section__title"))
+    end
+
+    context "at the boundary: heading_level 1 through 6, and omitted" do
+      it "renders h1 through h6 for heading_level 1 through 6" do
+        (1..6).each do |level|
+          Components::DesignSystem::Section.new(id: "s", title: "T", heading_level: level.to_s).render.should contain(%(<h#{level} class="am-section__title"))
+        end
+      end
+
+      it "renders h2 when heading_level is omitted" do
+        Components::DesignSystem::Section.new(id: "s", title: "T").render.should contain(%(<h2 class="am-section__title"))
+      end
+    end
+
+    context "just past the boundary: 0, 7, a non-number and empty" do
+      it "falls back to h2 for 0, 7, a non-number and an empty level" do
+        {"0", "7", "one", ""}.each do |level|
+          rendered = Components::DesignSystem::Section.new(id: "s", title: "T", heading_level: level).render
+          rendered.should contain(%(<h2 class="am-section__title"))
+          rendered.should_not contain(%(<h#{level} ))
+        end
+      end
+    end
+  end
+end
+
+describe Components::DesignSystem::LayoutGrid do
+  describe "#kind" do
+    it "renders a two-column grid" do
+      Components::DesignSystem::LayoutGrid.new(kind: "two").render.should contain(%(class="am-two-col"))
+    end
+
+    context "at the boundary: each of the five kinds" do
+      it "accepts each of the five kinds" do
+        {"grid" => "am-grid", "two" => "am-two-col", "three" => "am-three-col", "four" => "am-four-col", "metric" => "am-metric-grid"}.each do |kind, css_class|
+          Components::DesignSystem::LayoutGrid.new(kind: kind).render.should contain(%(class="#{css_class}"))
+        end
+      end
+    end
+
+    context "just past the boundary: a kind outside the set, and empty" do
+      it "refuses a kind outside the set, compared case-sensitively" do
+        expect_raises(ArgumentError, /\AUnknown layout grid kind: Grid\z/) { Components::DesignSystem::LayoutGrid.new(kind: "Grid").render }
+      end
+
+      it "refuses an empty kind" do
+        expect_raises(ArgumentError, /\AUnknown layout grid kind: \z/) { Components::DesignSystem::LayoutGrid.new(kind: "").render }
+      end
+    end
+  end
+end
+
+describe Components::DesignSystem::LandingHero do
+  describe "#title" do
+    it "renders its title" do
+      Components::DesignSystem::LandingHero.new(title: "Welcome").render.should contain(">Welcome</h1>")
+    end
+
+    context "at the boundary: a one-character title" do
+      it "accepts a one-character title" do
+        Components::DesignSystem::LandingHero.new(title: "T").render.should contain(">T</h1>")
+      end
+    end
+
+    context "just past the boundary: an empty and a blank title" do
+      it "refuses an empty and a one-space title" do
+        {"", " "}.each do |title|
+          expect_raises(ArgumentError, /\ALandingHero requires a non-empty title\z/) { Components::DesignSystem::LandingHero.new(title: title) }
+        end
+      end
+    end
+  end
+end
