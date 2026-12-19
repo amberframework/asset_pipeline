@@ -63,6 +63,9 @@ cp "$repository/scripts/coverage.sh" "$repository/scripts/coverage_report.cr" "$
 : > "$project/spec/two_spec.cr"
 
 export REAL_CRYSTAL="$real_crystal" STUB_LOG="$scratch/log"
+# A cache of its own, so test runs on a shared machine never race on the
+# compiled `crystal run` program.
+export CRYSTAL_CACHE_DIR="$scratch/crystal-cache"
 export PATH="$scratch/bin:$PATH"
 unset CRYSTAL GITHUB_STEP_SUMMARY
 
@@ -117,7 +120,9 @@ if grep '^build ' "$STUB_LOG" | grep -q '_spec\.cr'; then list_of_failures+=("no
 expect "named spec files are the only ones measured" 0 "STUB_GROUP_JSON_1=$half" -- spec/two_spec.cr
 expect_output "a named spec file is required" "entry: require \"../spec/two_spec.cr\""
 if grep -qF "one_spec.cr" "$STUB_LOG"; then list_of_failures+=("an unnamed spec file stays out"); else passes=$((passes + 1)); fi
+mkdir -p "$project/coverage" && echo keep > "$project/coverage/earlier-output"
 expect "a named spec file that does not exist fails" 64 "STUB_GROUP_JSON_1=$half" -- spec/none_spec.cr
+if [ -f "$project/coverage/earlier-output" ]; then passes=$((passes + 1)); else list_of_failures+=("a refused spec file leaves the earlier output alone"); fi
 expect "a named spec file written ./spec/... is accepted" 0 "STUB_GROUP_JSON_1=$half" -- ./spec/two_spec.cr
 expect "a named spec file outside this folder is refused" 64 "STUB_GROUP_JSON_1=$half" -- "$project/spec/two_spec.cr"
 expect "COVERAGE_BUILD_FLAGS reach the build" 0 "STUB_GROUP_JSON_1=$half" "COVERAGE_BUILD_FLAGS=-Dalpha --link-flags=-s"
@@ -145,8 +150,14 @@ expect_output "the merged report is read" "543 of 1000 lines"
 printf '#!/usr/bin/env bash\necho spec/a/one_spec.cr\nexit 3\n' > "$project/scripts/groups"
 expect "a failing groups command fails before any build" 64 COVERAGE_GROUPS_COMMAND=scripts/groups "STUB_GROUP_JSON_1=$half"
 expect_no_build "a failing groups command builds nothing"
+expect "a groups pipeline whose first stage fails fails" 64 "COVERAGE_GROUPS_COMMAND=false | echo spec/a/one_spec.cr" "STUB_GROUP_JSON_1=$half"
+expect_no_build "a failing groups pipeline builds nothing"
+expect "a groups command that prints one group is read without a merge" 0 "COVERAGE_GROUPS_COMMAND=echo spec/two_spec.cr" "STUB_GROUP_JSON_1=$half"
+expect_output "one printed group is measured on its own" "543 of 1000 lines"
+if grep -q '^merge ' "$STUB_LOG"; then list_of_failures+=("one printed group is not merged"); else passes=$((passes + 1)); fi
 printf '#!/usr/bin/env bash\necho\necho " "\n' > "$project/scripts/groups"
 expect "a groups command that prints only blank lines fails" 64 COVERAGE_GROUPS_COMMAND=scripts/groups
+expect_no_build "a groups command that prints only blank lines builds nothing"
 
 expect "a failing spec fails the run with its status" 5 "STUB_GROUP_JSON_1=$half" STUB_KCOV_STATUS_1=5
 expect_output "a failing spec still prints the coverage it reached" "543 of 1000 lines"
@@ -173,6 +184,9 @@ for unsafe in . .. /tmp ../x a/../b; do
   expect "COVERAGE_DIR=$unsafe is refused" 64 "STUB_GROUP_JSON_1=$half" "COVERAGE_DIR=$unsafe"
   expect_no_build "COVERAGE_DIR=$unsafe builds nothing"
 done
+rm -rf "$project/coverage"
+expect "an empty COVERAGE_DIR falls back to coverage" 0 "STUB_GROUP_JSON_1=$half" "COVERAGE_DIR="
+if [ -f "$project/coverage/specs-1.cr" ]; then passes=$((passes + 1)); else list_of_failures+=("an empty COVERAGE_DIR writes to coverage/"); fi
 expect "COVERAGE_DIR=out/cov is used" 0 "STUB_GROUP_JSON_1=$half" "COVERAGE_DIR=out/cov"
 if [ -d "$project/out/cov" ]; then passes=$((passes + 1)); else list_of_failures+=("COVERAGE_DIR=out/cov holds the output"); fi
 expect_output "a deeper COVERAGE_DIR requires back to the project" "entry: require \"../../spec/a/one_spec.cr\""
