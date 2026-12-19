@@ -49,11 +49,12 @@ describe Components::SafeSrcSet do
       Components::SafeSrcSet.parse!("a.jpg 2x").to_s.should eq("a.jpg 2x")
     end
 
-    # "0w" and "1.5w" are accepted by the current descriptor pattern; the HTML Living Standard
-    # (4.8.4.2.1) allows only integers above zero for w descriptors. Tracked in #196.
+    # "0w", "1.5w" and "0x" are accepted by the current descriptor pattern; the HTML Living Standard
+    # (4.8.4.2.1) allows only integers above zero for w descriptors and densities above zero for x
+    # descriptors. Tracked in #196.
     context "at the boundary: the smallest whole and fractional descriptors of both kinds" do
       it "accepts the smallest whole and fractional descriptors of both kinds" do
-        Components::SafeSrcSet.parse!("a.jpg 0w, b.jpg 1x, c.jpg 1.5x, d.jpg 1.5w").to_s.should eq("a.jpg 0w, b.jpg 1x, c.jpg 1.5x, d.jpg 1.5w")
+        Components::SafeSrcSet.parse!("a.jpg 0w, b.jpg 0x, c.jpg 1.5x, d.jpg 1.5w").to_s.should eq("a.jpg 0w, b.jpg 0x, c.jpg 1.5x, d.jpg 1.5w")
       end
     end
 
@@ -86,8 +87,10 @@ describe Components::SafeSrcSet do
     end
 
     context "just past the boundary: no candidates" do
-      it "refuses a value of only separators" do
-        expect_raises(Components::SafeSrcSet::UnsafeSrcSetError, /empty srcset/) { Components::SafeSrcSet.parse!(" , ,") }
+      it "refuses a value of only separators and an empty value" do
+        {" , ,", ""}.each do |value|
+          expect_raises(Components::SafeSrcSet::UnsafeSrcSetError, /\ASafeSrcSet: empty srcset\z/) { Components::SafeSrcSet.parse!(value) }
+        end
       end
     end
   end
