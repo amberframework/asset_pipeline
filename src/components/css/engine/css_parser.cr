@@ -7,10 +7,35 @@ module Components
         def self.parse_utility(class_name : String, config : Config) : Hash(String, String)?
           # Remove any prefix modifiers (hover:, sm:, etc.)
           base_class = class_name.split(":").last
+          parse_spacing(base_class, config) ||
+            parse_display_and_position(base_class) ||
+            parse_flex(base_class) ||
+            parse_alignment_and_gap(base_class, config) ||
+            parse_dimensions(base_class, config) ||
+            parse_typography(base_class, config) ||
+            parse_colors(base_class, config) ||
+            parse_borders_and_shadows(base_class, config) ||
+            parse_effects(base_class, config) ||
+            parse_timing(base_class) ||
+            parse_transforms(base_class, config) ||
+            parse_accessibility_and_layout(base_class, config)
+        end
 
-          # Parse different utility types
+        private def self.parse_accessibility_and_layout(base_class : String, config : Config) : Hash(String, String)?
+          parse_visibility_and_cursor(base_class) ||
+            parse_ring(base_class, config) ||
+            parse_outline_and_minimum_size(base_class, config) ||
+            parse_logical_spacing(base_class, config) ||
+            parse_container_and_scroll_padding(base_class, config) ||
+            parse_scroll_margin(base_class, config) ||
+            parse_interaction(base_class) ||
+            parse_control_colors(base_class, config) ||
+            parse_layout(base_class) ||
+            parse_overflow_and_text(base_class)
+        end
+
+        private def self.parse_spacing(base_class : String, config : Config) : Hash(String, String)?
           case base_class
-          # Spacing utilities (margin, padding)
           when /^m-(.+)$/
             parse_margin($1, config)
           when /^mx-(.+)$/
@@ -27,7 +52,11 @@ module Components
             parse_padding_y($1, config)
           when /^pt-(.+)$/, /^pr-(.+)$/, /^pb-(.+)$/, /^pl-(.+)$/
             parse_padding_side(base_class, config)
-            # Display & positioning
+          end
+        end
+
+        private def self.parse_display_and_position(base_class : String) : Hash(String, String)?
+          case base_class
           when "block"
             {"display" => "block"}
           when "inline-block"
@@ -50,7 +79,11 @@ module Components
             {"position" => "fixed"}
           when "sticky"
             {"position" => "sticky"}
-            # Flexbox
+          end
+        end
+
+        private def self.parse_flex(base_class : String) : Hash(String, String)?
+          case base_class
           when "flex-row"
             {"flex-direction" => "row"}
           when "flex-col"
@@ -59,6 +92,11 @@ module Components
             {"flex-wrap" => "wrap"}
           when "flex-nowrap"
             {"flex-wrap" => "nowrap"}
+          end
+        end
+
+        private def self.parse_alignment_and_gap(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when "items-center"
             {"align-items" => "center"}
           when "items-start"
@@ -79,7 +117,11 @@ module Components
             if value = config.spacing[$1]?
               {"gap" => value}
             end
-            # Width & Height
+          end
+        end
+
+        private def self.parse_dimensions(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when "w-full"
             {"width" => "100%"}
           when "w-auto"
@@ -100,7 +142,11 @@ module Components
             {"min-width" => "100%"}
           when "max-w-full"
             {"max-width" => "100%"}
-            # Typography
+          end
+        end
+
+        private def self.parse_typography(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when /^font-(.+)$/
             parse_font($1, config)
           when /^leading-(.+)$/
@@ -111,7 +157,11 @@ module Components
             if value = config.letter_spacing[$1]?
               {"letter-spacing" => value}
             end
-            # Opinionated design-system visual utilities
+          end
+        end
+
+        private def self.parse_colors(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when "bg-gradient-brand"
             {"background-image" => "linear-gradient(135deg, var(--ap-color-brand-primary), var(--ap-color-brand-accent))"}
           when "bg-size-200"
@@ -123,7 +173,12 @@ module Components
             end
           when /^text-(.+)$/
             parse_text($1, config)
-            # Borders. A digit-only suffix is a width, so it is matched before the color lookup.
+          end
+        end
+
+        private def self.parse_borders_and_shadows(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
+          # Borders. A digit-only suffix is a width, so it is matched before the color lookup.
           when "border"
             {"border-width" => "1px"}
           when /^border-(\d+)$/
@@ -144,8 +199,11 @@ module Components
             if value = config.shadows[size]?
               {"box-shadow" => value}
             end
+          end
+        end
 
-            # Opacity
+        private def self.parse_effects(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when /^opacity-(.+)$/
             if value = config.opacity[$1]?
               {"opacity" => value}
@@ -161,6 +219,11 @@ module Components
             if value = config.transitions[type]?
               {"transition" => value}
             end
+          end
+        end
+
+        private def self.parse_timing(base_class : String) : Hash(String, String)?
+          case base_class
           when /^duration-(.+)$/
             {
               "transition-duration" => case $1
@@ -180,6 +243,11 @@ module Components
               else                   "var(--ap-motion-ease-standard)"
               end,
             }
+          end
+        end
+
+        private def self.parse_transforms(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when "transform"
             {"transform" => "translateZ(0)"}
           when /^translate-y-(.+)$/
@@ -200,7 +268,11 @@ module Components
             {"animation" => "ap-row-exit var(--ap-motion-duration-fast) var(--ap-motion-ease-standard) both"}
           when "animate-section-in"
             {"animation" => "ap-section-reveal var(--ap-motion-duration-slow) var(--ap-motion-ease-emphasized) both"}
-            # Overflow
+          end
+        end
+
+        private def self.parse_visibility_and_cursor(base_class : String) : Hash(String, String)?
+          case base_class
           when "overflow-hidden"
             {"overflow" => "hidden"}
           when "overflow-auto"
@@ -240,7 +312,12 @@ module Components
               "clip"        => "auto",
               "white-space" => "normal",
             }
-            # Focus ring utilities (WCAG 2.4.7)
+          end
+        end
+
+        private def self.parse_ring(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
+          # Focus ring utilities (WCAG 2.4.7)
           when "ring"
             {"box-shadow" => "0 0 0 3px oklch(0.623 0.214 259.815 / 0.5)"}
           when "ring-0"
@@ -259,6 +336,11 @@ module Components
             if color = config.get_color($1)
               {"box-shadow" => "0 0 0 3px #{color}"}
             end
+          end
+        end
+
+        private def self.parse_outline_and_minimum_size(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when /^outline-(\d+)$/
             {"outline-width" => "#{$1}px"}
           when "outline-none"
@@ -278,7 +360,11 @@ module Components
             if value = config.spacing[$1]?
               {"min-height" => value}
             end
-            # Logical property utilities (ms/me = margin-inline, ps/pe = padding-inline)
+          end
+        end
+
+        private def self.parse_logical_spacing(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when /^ms-(.+)$/
             if value = config.spacing[$1]?
               {"margin-inline-start" => value}
@@ -295,7 +381,11 @@ module Components
             if value = config.spacing[$1]?
               {"padding-inline-end" => value}
             end
-            # Container query utility
+          end
+        end
+
+        private def self.parse_container_and_scroll_padding(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when "container"
             {"container-type" => "inline-size"}
             # Scroll padding/margin (WCAG 2.4.11 Focus Not Obscured)
@@ -311,6 +401,11 @@ module Components
             if value = config.spacing[$1]?
               {"scroll-padding-bottom" => value}
             end
+          end
+        end
+
+        private def self.parse_scroll_margin(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when /^scroll-m-(.+)$/
             if value = config.spacing[$1]?
               {"scroll-margin" => value}
@@ -323,7 +418,12 @@ module Components
             if value = config.spacing[$1]?
               {"scroll-margin-bottom" => value}
             end
-            # Touch action (WCAG 2.5.2)
+          end
+        end
+
+        private def self.parse_interaction(base_class : String) : Hash(String, String)?
+          case base_class
+          # Touch action (WCAG 2.5.2)
           when "touch-auto"
             {"touch-action" => "auto"}
           when "touch-none"
@@ -349,7 +449,11 @@ module Components
             {"forced-color-adjust" => "auto"}
           when "forced-color-adjust-none"
             {"forced-color-adjust" => "none"}
-            # Accent color
+          end
+        end
+
+        private def self.parse_control_colors(base_class : String, config : Config) : Hash(String, String)?
+          case base_class
           when "accent-auto"
             {"accent-color" => "auto"}
           when /^accent-(.+)$/
@@ -361,8 +465,12 @@ module Components
             if color = config.get_color($1)
               {"caret-color" => color}
             end
-            # Layout utilities (BUILD_PLAN C2)
-            # Center anything: `grid place-items-center`
+          end
+        end
+
+        private def self.parse_layout(base_class : String) : Hash(String, String)?
+          case base_class
+          # Center anything: `grid place-items-center`
           when /^place-items-(start|end|center|stretch|baseline)$/
             {"place-items" => $1}
           when /^place-content-(start|end|center|stretch|between|around|evenly)$/
@@ -393,7 +501,11 @@ module Components
             {"aspect-ratio" => "16 / 9"}
           when /^aspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]$/
             {"aspect-ratio" => "#{$1} / #{$2}"}
-            # Scrollbar gutter: no sideways shift when a scrollbar appears
+          end
+        end
+
+        private def self.parse_overflow_and_text(base_class : String) : Hash(String, String)?
+          case base_class
           when "scrollbar-gutter-auto"
             {"scrollbar-gutter" => "auto"}
           when "scrollbar-gutter-stable"
@@ -413,8 +525,6 @@ module Components
             # List counter styles, including the Chinese formal numerals
           when /^list-(none|disc|decimal|cjk-decimal|simp-chinese-informal|simp-chinese-formal|trad-chinese-informal|trad-chinese-formal)$/
             {"list-style-type" => $1}
-          else
-            nil
           end
         end
 
