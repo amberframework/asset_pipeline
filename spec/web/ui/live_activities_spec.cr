@@ -93,3 +93,25 @@ describe UI::LiveActivities do
     scaffold.should eq(live_activities.export_activitykit_scaffold)
   end
 end
+
+describe UI::LiveActivityUpdateIntent do
+  describe "#initialize" do
+    it "accepts a one-character identifier and refuses empty and whitespace-only ones" do
+      UI::LiveActivityUpdateIntent.new("a").identifier.should eq("a")
+      ["", " \t\n"].each do |blank|
+        expect_raises(ArgumentError, /update intent identifier cannot be blank/) { UI::LiveActivityUpdateIntent.new(blank) }
+      end
+    end
+  end
+end
+
+describe UI::LiveActivity do
+  describe "#initialize" do
+    it "accepts a one-character attributes type and refuses empty and whitespace-only ones" do
+      UI::LiveActivity.new("a").attributes_type.should eq("a")
+      ["", " \t\n"].each do |blank|
+        expect_raises(ArgumentError, /attributes type cannot be blank/) { UI::LiveActivity.new(blank) }
+      end
+    end
+  end
+end

@@ -110,3 +110,50 @@ describe UI::NotificationsCatalog do
     catalog.categories.should be_empty
   end
 end
+
+describe UI::NotificationAction do
+  describe "#initialize" do
+    it "accepts a one-character identifier and title and refuses empty and whitespace-only ones" do
+      action = UI::NotificationAction.new("a", "b")
+      {action.identifier, action.title}.should eq({"a", "b"})
+      ["", " \t\n"].each do |blank|
+        expect_raises(ArgumentError, /notification action identifier cannot be blank/) { UI::NotificationAction.new(blank, "b") }
+        expect_raises(ArgumentError, /notification action title cannot be blank/) { UI::NotificationAction.new("a", blank) }
+      end
+    end
+
+    it "keeps a kind of letters, digits and underscores, and falls back to default for one with none" do
+      UI::NotificationAction.new("a", "b", kind: "Text Input").kind.should eq("text_input")
+      UI::NotificationAction.new("a", "b", kind: "x").kind.should eq("x")
+      UI::NotificationAction.new("a", "b", kind: "--").kind.should eq("default")
+      UI::NotificationAction.new("a", "b", kind: "").kind.should eq("default")
+    end
+  end
+end
+
+describe UI::NotificationCategory do
+  describe "#initialize" do
+    it "accepts a one-character identifier and refuses empty and whitespace-only ones" do
+      UI::NotificationCategory.new("a").identifier.should eq("a")
+      ["", " \t\n"].each do |blank|
+        expect_raises(ArgumentError, /notification category identifier cannot be blank/) { UI::NotificationCategory.new(blank) }
+      end
+    end
+  end
+end
+
+describe UI::NotificationRequest do
+  describe "#effective_delay_seconds" do
+    it "keeps any delay above zero and uses 0.25 seconds at zero and below" do
+      UI::NotificationRequest.new("t", "b", delay_seconds: 0.0.next_float).effective_delay_seconds.should eq(0.0.next_float)
+      UI::NotificationRequest.new("t", "b", delay_seconds: 0.0).effective_delay_seconds.should eq(0.25)
+      UI::NotificationRequest.new("t", "b", delay_seconds: -1.0).effective_delay_seconds.should eq(0.25)
+    end
+
+    it "keeps a repeating delay of 60 seconds and raises one a float step under 60 to 60" do
+      UI::NotificationRequest.new("t", "b", delay_seconds: 60.0, repeats: true).effective_delay_seconds.should eq(60.0)
+      UI::NotificationRequest.new("t", "b", delay_seconds: 60.0.prev_float, repeats: true).effective_delay_seconds.should eq(60.0)
+      UI::NotificationRequest.new("t", "b", delay_seconds: 0.0, repeats: true).effective_delay_seconds.should eq(60.0)
+    end
+  end
+end
