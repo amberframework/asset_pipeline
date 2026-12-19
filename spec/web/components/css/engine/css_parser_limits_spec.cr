@@ -108,6 +108,7 @@ describe Components::CSS::Engine::Parser do
       it "returns nil for an empty width and a width followed by a newline" do
         utility("border-").should be_nil
         utility("border-2\n").should be_nil
+        utility("border-red-500\n").should be_nil
       end
     end
 
