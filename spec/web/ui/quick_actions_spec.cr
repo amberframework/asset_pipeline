@@ -50,12 +50,24 @@ end
 
 describe UI::QuickAction do
   describe "#initialize" do
-    it "accepts a one-character type and title and refuses empty and whitespace-only ones" do
-      action = UI::QuickAction.new("a", "b")
-      {action.type, action.title}.should eq({"a", "b"})
-      ["", " \t\n"].each do |blank|
-        expect_raises(ArgumentError, /quick action type cannot be blank/) { UI::QuickAction.new(blank, "b") }
-        expect_raises(ArgumentError, /quick action title cannot be blank/) { UI::QuickAction.new("a", blank) }
+    it "keeps a type and a title" do
+      action = UI::QuickAction.new("compose", "New Message")
+      {action.type, action.title}.should eq({"compose", "New Message"})
+    end
+
+    context "at the boundary: a one-character type and title" do
+      it "accepts both" do
+        action = UI::QuickAction.new("a", "b")
+        {action.type, action.title}.should eq({"a", "b"})
+      end
+    end
+
+    context "just past the boundary: empty and whitespace-only type and title" do
+      it "refuses each with ArgumentError" do
+        ["", " \t\n"].each do |blank|
+          expect_raises(ArgumentError, /quick action type cannot be blank/) { UI::QuickAction.new(blank, "b") }
+          expect_raises(ArgumentError, /quick action title cannot be blank/) { UI::QuickAction.new("a", blank) }
+        end
       end
     end
   end

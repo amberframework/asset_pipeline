@@ -191,7 +191,7 @@ module UI
         new(l: l, c: c, h: h, r: r, g: g, b: b, alpha: alpha)
       end
 
-      # Construct from a "#rrggbb" or "#rrggbbaa" hex string. Raises
+      # Constructs from a "#rrggbb" or "#rrggbbaa" hex string. Raises
       # `ArgumentError` for any other length or a character that is not a
       # hex digit (`String#to_i(16)` alone would take a sign or spaces).
       def self.hex(value : String) : Color
