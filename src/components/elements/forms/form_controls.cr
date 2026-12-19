@@ -22,7 +22,7 @@ module Components
 
         case name
         when "rows", "cols"
-          unless value.to_s.match(/^\d+$/)
+          unless value.to_s.match(/\A\d+\z/)
             raise ArgumentError.new("#{name} must be a positive integer")
           end
           if value.to_i < 1
@@ -51,7 +51,7 @@ module Components
 
         case name
         when "size"
-          unless value.to_s.match(/^\d+$/)
+          unless value.to_s.match(/\A\d+\z/)
             raise ArgumentError.new("size must be a positive integer")
           end
           # Never parsed as a number, so a large size still works; all zeros is the one value below 1.
@@ -231,7 +231,7 @@ module Components
         case name
         when "value", "max"
           # Should be numeric
-          unless value.to_s.match(/^\d*\.?\d+$/)
+          unless value.to_s.match(/\A\d*\.?\d+\z/)
             raise ArgumentError.new("#{name} must be a number")
           end
           if value.to_f < 0
@@ -254,7 +254,7 @@ module Components
         case name
         when "value", "min", "max", "low", "high", "optimum"
           # Should be numeric
-          unless value.to_s.match(/^-?\d*\.?\d+$/)
+          unless value.to_s.match(/\A-?\d*\.?\d+\z/)
             raise ArgumentError.new("#{name} must be a number")
           end
         end

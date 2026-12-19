@@ -18,6 +18,9 @@ module Components
         name == "action"
       end
 
+      # Form method keywords, compared after downcasing.
+      VALID_METHODS = {"get", "post", "dialog"}
+
       # Validate form-specific attributes
       protected def validate_attribute(name : String, value : String?)
         super
@@ -25,8 +28,7 @@ module Components
         case name
         when "method"
           # HTML method keywords are case-insensitive.
-          valid_methods = ["get", "post", "dialog"]
-          unless valid_methods.includes?(value.to_s.downcase)
+          unless VALID_METHODS.includes?(value.to_s.downcase)
             raise ArgumentError.new("Invalid form method: #{value}")
           end
         when "enctype"
