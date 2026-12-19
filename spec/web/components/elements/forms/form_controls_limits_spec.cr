@@ -100,44 +100,60 @@ describe Components::Elements::Select do
   end
 end
 
-# max="0" is accepted today, although the HTML Living Standard (4.10.13)
-# requires max greater than zero; issue #199 tracks the change.
+# HTML Living Standard §4.10.13 and §2.3.4.3. Value may be zero,
+# while the maximum must be strictly positive.
 describe Components::Elements::Progress do
-  {"value", "max"}.each do |name|
-    describe "##{name}" do
-      it "keeps a value of 0.25" do
-        Components::Elements::Progress.new.set_attribute(name, "0.25")[name].should eq("0.25")
-      end
+  describe "#max" do
+    it "keeps an explicit maximum and leaves a missing maximum absent" do
+      progress = Components::Elements::Progress.new
+      progress.set_attribute("max", nil)["max"].should be_nil
+      progress.set_attribute("max", "1")["max"].should eq("1")
+    end
 
-      context "at the boundary: 0, a bare fraction, and 1e308 below Float64::MAX" do
-        it "accepts 0 and a fraction without a leading digit" do
-          Components::Elements::Progress.new.set_attribute(name, "0")[name].should eq("0")
-          Components::Elements::Progress.new.set_attribute(name, ".5")[name].should eq(".5")
-        end
-
-        it "accepts 1e308 written out, which still parses as a Float64" do
-          largest = "1#{"0" * 308}"
-          Components::Elements::Progress.new.set_attribute(name, largest)[name].should eq(largest)
+    context "at the boundary of a positive maximum" do
+      it "accepts positive fractions, exponents and a large finite decimal" do
+        {".5", "0.25", "1e-2", "1E+2", "1#{"0" * 308}"}.each do |value|
+          Components::Elements::Progress.new(max: value)["max"].should eq(value)
         end
       end
+    end
 
-      context "just past the boundary: -1, a trailing dot, empty, and 2e308 past Float64::MAX" do
-        it "refuses -1 with the must-be-a-number error, before the non-negative check" do
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "-1") }
+    context "just past the boundary of a positive maximum" do
+      it "refuses zero and negative maxima and keeps the previous maximum" do
+        progress = Components::Elements::Progress.new(max: "1")
+        {"0", "00", ".0", "-0", "0.0", "0e2", "-1", "-.5"}.each do |value|
+          expect_raises(ArgumentError, /\Amax must be greater than zero\z/) { progress.set_attribute("max", value) }
+          progress["max"].should eq("1")
         end
+      end
 
-        it "refuses a trailing dot and an empty value" do
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "1.") }
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "") }
+      it "refuses malformed and out-of-range numbers" do
+        {"", "1.", "1\n", "+1", "1e", "1_0", "2#{"0" * 308}", "NaN", "Infinity"}.each do |value|
+          expect_raises(ArgumentError, /\Amax must be a number\z/) { Components::Elements::Progress.new(max: value) }
         end
+      end
+    end
+  end
 
-        it "refuses 1 followed by a newline with the must-be-a-number error" do
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "1\n") }
-        end
+  describe "#value" do
+    it "keeps a fractional value" do
+      Components::Elements::Progress.new(value: "0.25")["value"].should eq("0.25")
+    end
 
-        it "refuses 2e308 written out, past Float64::MAX, with the Float64 parse error" do
-          expect_raises(ArgumentError, /\AInvalid Float64: /) { Components::Elements::Progress.new.set_attribute(name, "2#{"0" * 308}") }
+    context "at the boundary of a nonnegative value" do
+      it "keeps zero, a bare fraction and a large finite decimal" do
+        {"0", ".5", "1#{"0" * 308}"}.each do |value|
+          Components::Elements::Progress.new(value: value)["value"].should eq(value)
         end
+      end
+    end
+
+    context "just past the boundary of a nonnegative value" do
+      it "preserves the syntax and numeric overflow errors" do
+        {"-1", "1.", "", "1\n"}.each do |value|
+          expect_raises(ArgumentError, /\Avalue must be a number\z/) { Components::Elements::Progress.new(value: value) }
+        end
+        expect_raises(ArgumentError, /\AInvalid Float64: /) { Components::Elements::Progress.new(value: "2#{"0" * 308}") }
       end
     end
   end
