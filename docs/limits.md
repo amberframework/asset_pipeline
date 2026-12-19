@@ -58,6 +58,30 @@ Each row is one public input limit in the core slice (`src/asset_pipeline.cr`,
 | Text scanning | `TextScanning.stimulus_controller_class_name?` | `[A-Z][a-zA-Z0-9_]*Controller`, shortest `AController`, one final `\n` allowed | `Controller`, `aController`, two final newlines → `false` | src/asset_pipeline/text_scanning.cr:201 | same, `.stimulus_controller_class_name?` / "accepts one uppercase letter before Controller, with at most one final newline", "refuses Controller alone, a lowercase start and a second final newline" |
 | Text scanning | `TextScanning.ascii_class_name?` first byte | `A`–`Z`, one byte or more | `""`, `@`, `[` → `false`; invalid UTF-8 → `ArgumentError` | src/asset_pipeline/text_scanning.cr:302 | same, `.ascii_class_name?` / "accepts a single A and a single Z", "refuses the empty name, @ and [", "raises ArgumentError" |
 
+### Static assets
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Static assets | `Manifest.load` `schema_version` | exactly `1` (`MANIFEST_SCHEMA_VERSION`) | `0`, `2` → `ConfigurationError`, `/\AUnsupported static asset manifest schema N; expected 1\z/`; a non-integer → `ConfigurationError`, `/does not match schema/` | src/asset_pipeline/static_assets.cr:89 | spec/web/asset_pipeline/static_assets_limits_spec.cr `Manifest.load` / "accepts schema 1", "refuses schema 0 and schema 2"; spec/web/asset_pipeline/static_assets_spec.cr "wraps manifest schema errors in the static-asset error contract" |
+| Static assets | `Manifest#verify` entry digest | exactly 64 lowercase hex digits; the path carries the first 32 (`FINGERPRINT_LENGTH`) | 63 and 65 digits → `VerificationError`, `/\AStatic asset 'logo.bin' has an invalid SHA-256 digest\z/` | src/asset_pipeline/static_assets.cr:21,122,217 | static_assets_limits_spec.cr `Manifest#verify` / "accepts a 64-digit digest and fingerprints the path with its first 32 digits", "refuses 63 and 65 digits" |
+| Static assets | logical path (`Manifest#entry`, `#path`, `#integrity`, `Compiler#entry`) | one segment or more, no empty, `.` or `..` segment; leading `./` stripped | `""`, `./`, `/a`, `a\0` → `ConfigurationError`, `/\AInvalid static asset logical path: /`; `a//b`, `a/./b`, `a/../b`, `a/` → `ConfigurationError`, `/\AStatic asset logical path must not traverse directories: /` | src/asset_pipeline/static_assets.cr:250,255 | static_assets_limits_spec.cr `Manifest#entry` / "accepts a one-character path, also behind a leading ./", "refuses an empty, absolute or NUL-bearing path", "refuses a path with an empty, . or .. segment" |
+
+### Dependency analysis and script rendering
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Dependency analysis | shared dependency cache (`analyze_dependencies`) | holds 100 | 101st → FIFO eviction to 100 | src/asset_pipeline/dependency_analyzer.cr:64,271 | spec/web/asset_pipeline/dependency_analyzer_limits_spec.cr `.cache_stats` / "holds 100 dependency analyses" + eviction row below |
+| Dependency analysis | shared external-dependency cache | holds 200 | 201st → eviction to 200 | src/asset_pipeline/dependency_analyzer.cr:80 | same / "holds 200 external dependency scans" |
+| Dependency analysis | shared local-dependency cache | holds 200 | 201st → eviction to 200 | src/asset_pipeline/dependency_analyzer.cr:102 | same / "holds 200 local dependency scans" |
+| Dependency analysis | shared existing-import cache | holds 200 | 201st → eviction to 200 | src/asset_pipeline/dependency_analyzer.cr:189 | same / "holds 200 existing-import scans" |
+| Dependency analysis | shared complexity cache | holds 100 | 101st → eviction to 100 | src/asset_pipeline/dependency_analyzer.cr:243 | same / "holds 100 complexity analyses" |
+| Dependency analysis | `analyze_code_complexity` nonblank lines | up to 50 → no module suggestion | 51 → "Consider splitting large JavaScript blocks into separate modules" | src/asset_pipeline/dependency_analyzer.cr:221 | same, `#analyze_code_complexity` / "makes no module suggestion for 50 nonblank lines", "suggests separate modules for 51 nonblank lines" |
+| Dependency analysis | `analyze_code_complexity` functions | up to 5 | 6 → "Consider organizing functions into classes or modules" | src/asset_pipeline/dependency_analyzer.cr:225 | same / "makes no organization suggestion for 5 functions", "suggests classes or modules for 6 functions" |
+| Dependency analysis | `analyze_code_complexity` event listeners | up to 3 | 4 → "Consider using a framework like Stimulus for event handling" | src/asset_pipeline/dependency_analyzer.cr:229 | same / "makes no framework suggestion for 3 listeners", "suggests a framework for 4 listeners" |
+| Script rendering | `ScriptRenderer#validate_configuration` custom JavaScript size | up to 5000 characters (not bytes) | 5001 → issue "Large JavaScript block detected (5001 characters)" | src/asset_pipeline/script_renderer.cr:297 | spec/web/asset_pipeline/script_renderer_limits_spec.cr `#validate_configuration` / "reports no issue for 5000 characters", "reports a large block for 5001 characters", "counts characters, not bytes" |
+| Script rendering | `ScriptRenderer#validate_configuration` import count | up to 20 | 21 → "Large number of imports detected - consider bundling for production" | src/asset_pipeline/script_renderer.cr:302 | same / "makes no bundling suggestion for 20 imports", "suggests bundling for 21 imports" |
+| Script rendering | `ScriptRenderer#validate_configuration` analyzed lines | up to 100 | 101 → "Consider splitting complex JavaScript into multiple files" | src/asset_pipeline/script_renderer.cr:309 | same / "makes no splitting suggestion for 100 nonblank lines", "suggests splitting for 101 nonblank lines" |
+
 ## Components: caches, elements, CSS, reactive and safe values
 
 Every public input limit in `src/components.cr` and `src/components/**`, with the spec that proves
