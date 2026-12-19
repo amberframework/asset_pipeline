@@ -197,9 +197,10 @@ describe "Document Elements" do
       end
     end
 
+    # HTML Living Standard §2.3.2 (boolean attributes).
     it "validates boolean attributes" do
-      script = Components::Elements::Script.new(async: "true", defer: "")
-      script["async"].should eq("true")
+      script = Components::Elements::Script.new(async: "AsYnC", defer: "")
+      script["async"].should eq("AsYnC")
       script["defer"].should eq("")
 
       expect_raises(ArgumentError, "async is a boolean attribute") do

@@ -427,24 +427,30 @@ describe Components::Elements::Script do
     end
   end
 
-  describe "#async and #defer" do
-    it "keeps an empty async" do
-      Components::Elements::Script.new.set_attribute("async", "")["async"].should eq("")
-    end
+  # HTML Living Standard §§2.3.2 and 4.12.1 (script boolean attributes).
+  {"async", "defer"}.each do |name|
+    describe "##{name}" do
+      it "keeps its own name" do
+        Components::Elements::Script.new.set_attribute(name, name)[name].should eq(name)
+      end
 
-    context "at the boundary: true, false and empty" do
-      it "accepts true, false and an empty value for async and defer" do
-        {"async", "defer"}.each do |name|
-          expect_values_kept(["true", "false", ""]) { |value| Components::Elements::Script.new.set_attribute(name, value)[name] }
+      context "at the boundary of a boolean attribute" do
+        it "renders a present empty value or the attribute's own name in any ASCII case" do
+          script = Components::Elements::Script.new
+          script.set_attribute(name, nil).render.should eq("<script></script>")
+          {"", name, name.upcase}.each do |value|
+            script.set_attribute(name, value).render.should eq(%(<script #{name}="#{value}"></script>))
+          end
         end
       end
-    end
 
-    context "just past the boundary: an unknown word and the attribute's own name" do
-      it "refuses yes and the attribute's own name for async and defer" do
-        {"async", "defer"}.each do |name|
-          {"yes", name}.each do |value|
-            expect_raises(ArgumentError, /\A#{name} is a boolean attribute\z/) { Components::Elements::Script.new.set_attribute(name, value) }
+      context "just past the boundary of a boolean attribute" do
+        it "refuses boolean words, other names and padding before mutation" do
+          script = Components::Elements::Script.new.set_attribute(name, "")
+          other = name == "async" ? "defer" : "async"
+          {"true", "false", "yes", other, " #{name}", "#{name}\n"}.each do |value|
+            expect_raises(ArgumentError, /\A#{name} is a boolean attribute\z/) { script.set_attribute(name, value) }
+            script[name].should eq("")
           end
         end
       end

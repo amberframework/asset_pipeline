@@ -127,7 +127,7 @@ module Components
           # Don't strictly enforce as new types may be added
         when "async", "defer"
           # These are boolean attributes
-          unless value.nil? || value == "true" || value == "false" || value == ""
+          if value && !value.empty? && value.downcase(:ascii) != name
             raise ArgumentError.new("#{name} is a boolean attribute")
           end
         when "crossorigin"
