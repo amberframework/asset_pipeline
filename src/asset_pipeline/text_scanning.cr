@@ -144,7 +144,8 @@ module AssetPipeline
       reader.pos
     end
 
-    # Returns the byte at byte index *position*, or `nil` past the end.
+    # Returns the byte at byte index *position*, or `nil` past either end.
+    # A negative *position* counts back from the end, as `Slice#[]?` does.
     def byte_at(text : String, position : Int32) : UInt8?
       text.to_slice[position]?
     end
