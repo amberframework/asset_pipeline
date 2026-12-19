@@ -693,7 +693,7 @@ describe UI do
       button.on_tap.should be_nil
 
       counter = 0
-      button.on_tap = ->{ counter += 1; nil }
+      button.on_tap = -> { counter += 1; nil }
       button.on_tap.try(&.call)
       button.on_tap.try(&.call)
       counter.should eq(2)
@@ -1650,7 +1650,7 @@ describe UI::SheetPresenter do
   it "calls on_dismiss callback" do
     called = false
     sheet = UI::Sheet.new
-    sheet.on_dismiss = ->{ called = true; nil }
+    sheet.on_dismiss = -> { called = true; nil }
     presenter = UI::SheetPresenter.new(sheet)
     presenter.present
     presenter.dismiss
@@ -1718,8 +1718,8 @@ describe UI::ConfirmationDialog do
     confirmed = false
     cancelled = false
     cd = UI::ConfirmationDialog.new("Confirm")
-    cd.on_confirm = ->{ confirmed = true; nil }
-    cd.on_cancel = ->{ cancelled = true; nil }
+    cd.on_confirm = -> { confirmed = true; nil }
+    cd.on_cancel = -> { cancelled = true; nil }
     cd.on_confirm.try(&.call)
     confirmed.should be_true
     cd.on_cancel.try(&.call)
@@ -1889,7 +1889,7 @@ describe UI::AsyncImage do
   it "stores on_load callback" do
     loaded = false
     ai = UI::AsyncImage.new("https://example.com/img.png")
-    ai.on_load = ->{ loaded = true; nil }
+    ai.on_load = -> { loaded = true; nil }
     ai.on_load.try(&.call)
     loaded.should be_true
   end
@@ -1969,7 +1969,7 @@ describe UI::LinkButton do
   it "stores on_tap callback" do
     tapped = false
     lb = UI::LinkButton.new("Tap")
-    lb.on_tap = ->{ tapped = true; nil }
+    lb.on_tap = -> { tapped = true; nil }
     lb.on_tap.try(&.call)
     tapped.should be_true
   end
@@ -3333,5 +3333,58 @@ describe "test_id property" do
     renderer = UI::Web::Renderer.new
     html = renderer.render(label)
     html.should_not contain("data-testid")
+  end
+end
+
+describe UI::Gauge do
+  describe "#progress_fraction" do
+    it "is 0 at the minimum and 1 at the maximum, and holds there one step past either end" do
+      UI::Gauge.new(value: 0.0).progress_fraction.should eq(0.0)
+      UI::Gauge.new(value: 100.0).progress_fraction.should eq(1.0)
+      UI::Gauge.new(value: 0.0.prev_float).progress_fraction.should eq(0.0)
+      UI::Gauge.new(value: 100.0.next_float).progress_fraction.should eq(1.0)
+    end
+
+    it "is 0, and the value is the minimum, when the maximum is not above the minimum" do
+      gauge = UI::Gauge.new(value: 50.0, minimum_value: 10.0, maximum_value: 10.0)
+      gauge.progress_fraction.should eq(0.0)
+      gauge.normalized_value.should eq(10.0)
+    end
+  end
+
+  describe "#normalized_value" do
+    it "holds a value past either end at that end" do
+      UI::Gauge.new(value: -1.0).normalized_value.should eq(0.0)
+      UI::Gauge.new(value: 101.0).normalized_value.should eq(100.0)
+    end
+  end
+end
+
+describe UI::ActivityRing do
+  describe "#progress_fraction" do
+    it "is 0 at the minimum and 1 at the maximum, and holds there one step past either end" do
+      UI::ActivityRing.new(value: 0.0).progress_fraction.should eq(0.0)
+      UI::ActivityRing.new(value: 100.0).progress_fraction.should eq(1.0)
+      UI::ActivityRing.new(value: 0.0.prev_float).progress_fraction.should eq(0.0)
+      UI::ActivityRing.new(value: 100.0.next_float).progress_fraction.should eq(1.0)
+    end
+
+    it "is 0, and the value is the minimum, when the maximum is not above the minimum" do
+      ring = UI::ActivityRing.new(value: 50.0, minimum_value: 10.0, maximum_value: 9.0)
+      ring.progress_fraction.should eq(0.0)
+      ring.normalized_value.should eq(10.0)
+    end
+  end
+end
+
+describe UI::Theme do
+  describe "#to_css_custom_properties" do
+    it "writes channels of 0 and 1 as 0 and 255 and clamps one 1/255 step past either end to the same" do
+      theme = UI::Theme.new
+      theme.primary = UI::ThemeColor.new(r: 1.0, g: 0.0, b: 1.0)
+      theme.to_css_custom_properties.should contain("--md-sys-color-primary: rgba(255, 0, 255, 1.0);")
+      theme.primary = UI::ThemeColor.new(r: 256.0 / 255.0, g: -1.0 / 255.0, b: 1.0)
+      theme.to_css_custom_properties.should contain("--md-sys-color-primary: rgba(255, 0, 255, 1.0);")
+    end
   end
 end

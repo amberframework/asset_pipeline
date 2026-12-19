@@ -376,3 +376,25 @@ describe UI::Effects::BackgroundPattern do
     end
   end
 end
+
+describe UI::Avatar do
+  describe "#initialize" do
+    it "accepts a diameter of 16 and 512 points and refuses the next float outside each" do
+      UI::Avatar.new(diameter: 16.0).diameter.should eq(16.0)
+      UI::Avatar.new(diameter: 512.0).diameter.should eq(512.0)
+      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { UI::Avatar.new(diameter: 16.0.prev_float) }
+      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { UI::Avatar.new(diameter: 512.0.next_float) }
+    end
+  end
+
+  describe "#diameter=" do
+    it "applies the same range and keeps the last good diameter after a refusal" do
+      avatar = UI::Avatar.new(diameter: 40.0)
+      avatar.diameter = 16.0
+      avatar.diameter = 512.0
+      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { avatar.diameter = 16.0.prev_float }
+      expect_raises(ArgumentError, /diameter must be 16.0 to 512.0 points/) { avatar.diameter = 512.0.next_float }
+      avatar.diameter.should eq(512.0)
+    end
+  end
+end

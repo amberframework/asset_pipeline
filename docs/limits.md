@@ -178,3 +178,36 @@ the smallest step past an edge. Specs live under spec/web/ui/.
 | Effects | `Effect::DataAttribute` reserved names | not one of the 4 reserved names | each reserved name → `InvalidWebAttributeError` /belongs to the web renderer and runtime/ | src/ui/effect.cr:148 | effects/effect_spec.cr `UI::Effect::DataAttribute` "refuses each of the four names …" |
 | Effects | `Effect::DataAttribute` value | kebab segments of `[a-z0-9]` | empty, trailing hyphen, uppercase, space → `InvalidWebAttributeError` /needs a kebab-case value/ | src/ui/effect.cr:145 | effects/effect_spec.cr `UI::Effect::DataAttribute` context "the attribute value" |
 | Effects | `Effect::WebAttributes` effect name | a letter, then `[a-z0-9]`, kebab segments | empty, leading digit, trailing hyphen, trailing newline → `InvalidWebAttributeError` /must be kebab-case/ | src/ui/effect.cr:186 | effects/effect_spec.cr `UI::Effect::WebAttributes` `#initialize` |
+
+### Design tokens
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Design tokens | `Color.hex` digit count | 6 or 8 hex digits, `#` optional | 5, 7 or 9 → `ArgumentError` /Invalid hex color: …/ | src/ui/design_tokens.cr:197 | design_tokens_spec.cr `UI::DesignTokens::Color` `.hex` "accepts six and eight digits …", "refuses five, seven and nine digits" |
+| Design tokens | `Color.parse_oklch` component count | 3 (plus optional `/ alpha`) | 2 or 4 → `ArgumentError` /Invalid oklch\(\) literal/ | src/ui/design_tokens.cr:216 | design_tokens_spec.cr `UI::DesignTokens::Color` `.parse_oklch` |
+| Design tokens | `Color#to_hex` channels | 0.0 to 1.0 → 00 to ff | one 1/255 step past either end → clamped to 00 / ff | src/ui/design_tokens.cr:275 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the channel edges" |
+| Design tokens | `Color#to_hex` alpha | below 1.0 → `aa` suffix | 1.0 and above → no suffix; below 0 → `00` (clamp) | src/ui/design_tokens.cr:287 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the alpha edges" |
+| Design tokens | `Color#to_rgba_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:242 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgba_css` |
+| Design tokens | `Color#to_rgb_triple_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:259 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgb_triple_css` |
+| Design tokens | `Color#to_android_argb` channels and alpha | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:308 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_android_argb` |
+| Design tokens | `ColorMath.mix` fraction | 0.0 to 1.0 | next float outside, -5, 5 → clamped to the nearer end | src/ui/design_tokens/theme_colors.cr:58 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::ColorMath` `.mix` |
+| Design tokens | `StateTint` fractions (hover, pressed, disabled, selection) via `ThemeColors.new` | 0.0 to 1.0 each | next float outside → `ArgumentError` /StateTint fractions are shares of a mix, from 0.0 to 1.0/ | src/ui/design_tokens/theme_colors.cr:130 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::ThemeColors` `#initialize` (both `it`s) |
+| Design tokens | `WebGenerator` material intensity | 0 to 2 | -0.5 → 0, 2.5 → 2 (clamp) | src/ui/design_tokens/generators/web_generator.cr:95 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::WebGenerator` `.generate` |
+| Design tokens | `Material#thickness_for_brand` buckets | ≤0.3, ≤0.7, ≤1.3, ≥1.8 | 0.30001 / 0.70001 move up a bucket | src/ui/design_tokens/material.cr:198 | design_tokens/material_spec.cr `#thickness_for_brand quantizer` (existing) |
+
+### Views
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Views | `Avatar` `diameter` (constructor and setter) | 16.0 to 512.0 points | next float outside → `ArgumentError` /diameter must be 16.0 to 512.0 points/ | src/ui/views/avatar.cr:37 | effects/surfaces_spec.cr `UI::Avatar` `#initialize`, `#diameter=` |
+| Views | `Label#tracking=` | -1000.0 to 1000.0, finite | 1000.5, -1000.5, NaN, ±infinity → `UI::TypographyError` | src/ui/views/label.cr:111 | label_text_craft_spec.cr `UI::Label` "takes tracking out to the limit either way …" (existing) |
+| Views | `Label#line_height=` | nil, or above 0 to 10000.0 | 0, negative, 10000.5, NaN, infinity → `UI::TypographyError` | src/ui/views/label.cr:114 | label_text_craft_spec.cr `UI::Label` "takes a line height up to the limit …", "takes a line height just above zero …" (existing) |
+| Views | `LinearGradient` stop count | 2 or more | 0 or 1 → `UI::SurfaceCraftError` /at least two stops/ | src/ui/view.cr:368 | surface_style_spec.cr `UI::LinearGradient` "requires at least two stops" (existing), "refuses a stop one float step before …" |
+| Views | `LinearGradient` stop position | 0.0 to 1.0 | next float outside → `SurfaceCraftError` /must be between 0 and 1/ | src/ui/view.cr:371 | surface_style_spec.cr `UI::LinearGradient` `#initialize` "refuses a position one float step below 0 or above 1" |
+| Views | `LinearGradient` stop order | each ≥ the one before (equal allowed) | one float step lower → `SurfaceCraftError` /must be in ascending order/ | src/ui/view.cr:374 | surface_style_spec.cr `UI::LinearGradient` `#initialize` "accepts two stops …", "refuses a stop one float step before …" |
+| Views | `Accordion#open_index=` | nil, or 0 to sections - 1 | -1 or the section count → `UI::Accordion::SectionOutOfRangeError` /open_index N is outside the accordion's M sections/ | src/ui/views/accordion.cr:81 | overlays/overlays_spec.cr `UI::Accordion` `#open_index=` (three `it`s) |
+| Views | `ColorSwatchPicker.names_of` palette size | 1 or more | 0 → `SurfaceCraftError` /needs at least one swatch/ | src/ui/views/color_swatch_picker.cr:60 | control_looks_spec.cr `UI::ColorSwatchPicker` `.names_of` |
+| Views | `ColorSwatchPicker#selected_swatch` index | 0 to size - 1 | -1 or size → nil | src/ui/views/color_swatch_picker.cr:65 | control_looks_spec.cr `UI::ColorSwatchPicker` `#selected_swatch` |
+| Views | `Gauge` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/gauge.cr:56, :166 | views_spec.cr `UI::Gauge` `#progress_fraction`, `#normalized_value` |
+| Views | `ActivityRing` value | minimum to maximum | past either end → held at that end; maximum ≤ minimum → fraction 0, value = minimum | src/ui/views/activity_ring.cr:55, :165 | views_spec.cr `UI::ActivityRing` `#progress_fraction` |
+| Theme | `Theme#to_css_custom_properties` channels | 0 to 255 | past either end → clamped | src/ui/theme.cr:265 | views_spec.cr `UI::Theme` `#to_css_custom_properties` |

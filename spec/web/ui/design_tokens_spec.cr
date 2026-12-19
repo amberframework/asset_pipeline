@@ -179,3 +179,76 @@ describe UI::DesignTokens::Tokens do
     end
   end
 end
+
+private def opaque_color(red : Float64, green : Float64, blue : Float64) : UI::DesignTokens::Color
+  UI::DesignTokens::Color.rgb(red, green, blue)
+end
+
+describe UI::DesignTokens::Color do
+  describe ".hex" do
+    it "accepts six and eight digits, with or without the leading #" do
+      UI::DesignTokens::Color.hex("#a0b1c2").to_hex.should eq("#a0b1c2")
+      UI::DesignTokens::Color.hex("a0b1c2").to_hex.should eq("#a0b1c2")
+      UI::DesignTokens::Color.hex("#a0b1c280").to_hex.should eq("#a0b1c280")
+    end
+
+    it "refuses five, seven and nine digits" do
+      ["#a0b1c", "#a0b1c2d", "#a0b1c2d3e"].each do |value|
+        expect_raises(ArgumentError, /Invalid hex color: #{value}/) { UI::DesignTokens::Color.hex(value) }
+      end
+    end
+  end
+
+  describe ".parse_oklch" do
+    it "accepts three components, with and without an alpha" do
+      UI::DesignTokens::Color.parse_oklch("oklch(0.5 0.1 30)").alpha.should eq(1.0)
+      UI::DesignTokens::Color.parse_oklch("oklch(0.5 0.1 30 / 0.25)").alpha.should eq(0.25)
+    end
+
+    it "refuses two and four components" do
+      ["oklch(0.5 0.1)", "oklch(0.5 0.1 30 40)"].each do |css|
+        expect_raises(ArgumentError, /Invalid oklch\(\) literal/) { UI::DesignTokens::Color.parse_oklch(css) }
+      end
+    end
+  end
+
+  describe "#to_hex" do
+    context "at the channel edges" do
+      it "writes 0 and 1 as 00 and ff, and clamps one 1/255 step past either end to the same" do
+        opaque_color(1.0, 0.0, 1.0).to_hex.should eq("#ff00ff")
+        opaque_color(256.0 / 255.0, -1.0 / 255.0, 1.0).to_hex.should eq("#ff00ff")
+      end
+    end
+
+    context "at the alpha edges" do
+      it "leaves the alpha out at 1.0 and above, and clamps an alpha below 0 to 00" do
+        opaque_color(0.0, 0.0, 0.0).copy_with(alpha: 1.0).to_hex.should eq("#000000")
+        opaque_color(0.0, 0.0, 0.0).copy_with(alpha: 1.5).to_hex.should eq("#000000")
+        opaque_color(0.0, 0.0, 0.0).copy_with(alpha: 0.0).to_hex.should eq("#00000000")
+        opaque_color(0.0, 0.0, 0.0).copy_with(alpha: -1.0 / 255.0).to_hex.should eq("#00000000")
+      end
+    end
+  end
+
+  describe "#to_rgba_css" do
+    it "clamps each channel to 0..255" do
+      opaque_color(1.0, 0.0, 1.0).to_rgba_css.should eq("rgba(255, 0, 255, 1)")
+      opaque_color(256.0 / 255.0, -1.0 / 255.0, 1.0).to_rgba_css.should eq("rgba(255, 0, 255, 1)")
+    end
+  end
+
+  describe "#to_rgb_triple_css" do
+    it "clamps each channel to 0..255" do
+      opaque_color(1.0, 0.0, 1.0).to_rgb_triple_css.should eq("255 0 255")
+      opaque_color(256.0 / 255.0, -1.0 / 255.0, 1.0).to_rgb_triple_css.should eq("255 0 255")
+    end
+  end
+
+  describe "#to_android_argb" do
+    it "clamps each channel and the alpha to 0..255" do
+      opaque_color(1.0, 0.0, 1.0).to_android_argb.should eq(0xffff00ff_u32.to_i32!)
+      opaque_color(256.0 / 255.0, -1.0 / 255.0, 1.0).copy_with(alpha: 256.0 / 255.0).to_android_argb.should eq(0xffff00ff_u32.to_i32!)
+      opaque_color(0.0, 0.0, 0.0).copy_with(alpha: -1.0 / 255.0).to_android_argb.should eq(0)
+    end
+  end
+end

@@ -104,3 +104,32 @@ describe UI::Web::Renderer, "surface style" do
       "box-shadow: inset 0px 1px 0px rgba(255, 255, 255, 0.2), 0px 2px 6px rgba(0, 0, 0, 0.4)")
   end
 end
+
+describe UI::LinearGradient do
+  describe "#initialize" do
+    panel = UI::ColorRole::SurfacePanel
+
+    it "accepts two stops at positions 0 and 1, and equal neighboring positions" do
+      UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 1.0)]).list_of_stops.size.should eq(2)
+      UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5)]).list_of_stops.size.should eq(2)
+    end
+
+    it "refuses a position one float step below 0 or above 1" do
+      expect_raises(UI::SurfaceCraftError, /must be between 0 and 1/) do
+        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0.prev_float), UI::GradientStop.new(panel, 1.0)])
+      end
+      expect_raises(UI::SurfaceCraftError, /must be between 0 and 1/) do
+        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 1.0.next_float)])
+      end
+    end
+
+    it "refuses a stop one float step before the stop ahead of it, and zero stops" do
+      expect_raises(UI::SurfaceCraftError, /must be in ascending order/) do
+        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5.prev_float)])
+      end
+      expect_raises(UI::SurfaceCraftError, /at least two stops/) do
+        UI::LinearGradient.new([] of UI::GradientStop)
+      end
+    end
+  end
+end
