@@ -167,3 +167,33 @@ describe "ap-effects.css row 79 (transformations)" do
     block.should_not contain("spring-smooth")
   end
 end
+
+describe UI::Effects::ShapeTransformation do
+  describe "#initialize" do
+    context "pill_diameter" do
+      it "accepts 16 and 96 points and refuses the next float outside each" do
+        UI::Effects::ShapeTransformation.new(pill_diameter: 16.0).pill_diameter.should eq(16.0)
+        UI::Effects::ShapeTransformation.new(pill_diameter: 96.0).pill_diameter.should eq(96.0)
+        expect_raises(UI::Effects::InvalidOptionError, /pill_diameter must be 16.0 to 96.0 points/) do
+          UI::Effects::ShapeTransformation.new(pill_diameter: 16.0.prev_float)
+        end
+        expect_raises(UI::Effects::InvalidOptionError, /pill_diameter must be 16.0 to 96.0 points/) do
+          UI::Effects::ShapeTransformation.new(pill_diameter: 96.0.next_float)
+        end
+      end
+    end
+
+    context "rest_corner_radius" do
+      it "accepts 0 and 48 points and refuses the next float outside each" do
+        UI::Effects::ShapeTransformation.new(rest_corner_radius: 0.0).rest_corner_radius.should eq(0.0)
+        UI::Effects::ShapeTransformation.new(rest_corner_radius: 48.0).rest_corner_radius.should eq(48.0)
+        expect_raises(UI::Effects::InvalidOptionError, /rest_corner_radius must be 0.0 to 48.0 points/) do
+          UI::Effects::ShapeTransformation.new(rest_corner_radius: 0.0.prev_float)
+        end
+        expect_raises(UI::Effects::InvalidOptionError, /rest_corner_radius must be 0.0 to 48.0 points/) do
+          UI::Effects::ShapeTransformation.new(rest_corner_radius: 48.0.next_float)
+        end
+      end
+    end
+  end
+end

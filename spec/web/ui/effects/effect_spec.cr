@@ -329,3 +329,96 @@ describe UI::Effect::NativeHost do
     UI::Effect::NativeHost.apply_effects(Pointer(Void).null, UI::Label.new("Inbox"))
   end
 end
+
+describe UI::Effect::CustomProperty do
+  describe "#initialize" do
+    context "the property name" do
+      it "accepts the shortest name, --ap-a, and a multi-segment kebab name" do
+        UI::Effect::CustomProperty.new("--ap-a", "1").property_name.should eq("--ap-a")
+        UI::Effect::CustomProperty.new("--ap-band-2-width", "1").property_name.should eq("--ap-band-2-width")
+      end
+
+      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline" do
+        ["--ap-", "--ap-a-", "--ap-a--b", "--ap-Band", "--ap-a\n"].each do |property_name|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /must look like --ap-name-in-kebab-case/) do
+            UI::Effect::CustomProperty.new(property_name, "1")
+          end
+        end
+      end
+    end
+
+    context "the CSS value" do
+      it "accepts a one-character value and every punctuation mark the set allows" do
+        UI::Effect::CustomProperty.new("--ap-a", "0").css_value.should eq("0")
+        UI::Effect::CustomProperty.new("--ap-a", "a .,%()/#+-_*").css_value.should eq("a .,%()/#+-_*")
+      end
+
+      it "refuses an empty value and each character one step outside the set" do
+        ["", ";", ":", "\"", "'", "{", "<", "\n"].each do |css_value|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /characters CSS values do not need/) do
+            UI::Effect::CustomProperty.new("--ap-a", css_value)
+          end
+        end
+      end
+    end
+  end
+end
+
+describe UI::Effect::DataAttribute do
+  describe "#initialize" do
+    context "the attribute name" do
+      it "accepts the shortest name, data-ap-a" do
+        UI::Effect::DataAttribute.new("data-ap-a", "b").attribute_name.should eq("data-ap-a")
+      end
+
+      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline" do
+        ["data-ap-", "data-ap-a-", "data-ap-A", "data-ap-a\n"].each do |attribute_name|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /must look like data-ap-name-in-kebab-case/) do
+            UI::Effect::DataAttribute.new(attribute_name, "b")
+          end
+        end
+      end
+
+      it "refuses each of the four names the renderer and runtime own" do
+        UI::Effect::DataAttribute::LIST_OF_RESERVED_NAMES.size.should eq(4)
+        UI::Effect::DataAttribute::LIST_OF_RESERVED_NAMES.each do |attribute_name|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /belongs to the web renderer and runtime/) do
+            UI::Effect::DataAttribute.new(attribute_name, "b")
+          end
+        end
+      end
+    end
+
+    context "the attribute value" do
+      it "accepts a one-character value and a multi-segment kebab value" do
+        UI::Effect::DataAttribute.new("data-ap-a", "b").attribute_value.should eq("b")
+        UI::Effect::DataAttribute.new("data-ap-a", "while-busy-2").attribute_value.should eq("while-busy-2")
+      end
+
+      it "refuses an empty value, a trailing hyphen, an uppercase letter and a space" do
+        ["", "busy-", "Busy", "a b"].each do |attribute_value|
+          expect_raises(UI::Effect::InvalidWebAttributeError, /needs a kebab-case value/) do
+            UI::Effect::DataAttribute.new("data-ap-a", attribute_value)
+          end
+        end
+      end
+    end
+  end
+end
+
+describe UI::Effect::WebAttributes do
+  describe "#initialize" do
+    it "accepts a one-letter effect name and a kebab name with digits after the first letter" do
+      UI::Effect::WebAttributes.new("a").effect_name.should eq("a")
+      UI::Effect::WebAttributes.new("glow2-ring").effect_name.should eq("glow2-ring")
+    end
+
+    it "refuses an empty name, a leading digit, a trailing hyphen and a trailing newline" do
+      ["", "2glow", "glow-", "glow\n"].each do |effect_name|
+        expect_raises(UI::Effect::InvalidWebAttributeError, /must be kebab-case/) do
+          UI::Effect::WebAttributes.new(effect_name)
+        end
+      end
+    end
+  end
+end
