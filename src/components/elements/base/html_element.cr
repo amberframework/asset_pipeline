@@ -221,7 +221,7 @@ module Components
           raise ArgumentError.new("ID cannot be empty") if value.to_s.empty?
           raise ArgumentError.new("ID cannot contain spaces") if value.to_s.includes?(" ")
         when "tabindex"
-          unless value.to_s.match(/^-?\d+$/)
+          unless value.to_s.match(/\A-?\d+\z/)
             raise ArgumentError.new("tabindex must be an integer")
           end
         end
