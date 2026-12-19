@@ -353,26 +353,31 @@ describe "ap-controls.js core effects" do
   end
 end
 
-private def busy_limits_color_list(count : Int32) : Array(UI::Color)
+private def busy_limits_color_list(count : UInt8) : Array(UI::Color)
   Array(UI::Color).new(count) { |index| UI::Color.new(r: index / 8.0, g: 0.4, b: 0.6) }
 end
 
+private BUSY_LIMITS_NON_FINITE = [Float64::NAN, Float64::INFINITY, -Float64::INFINITY]
+
 describe UI::Effects::SweepingShimmer do
   describe "#initialize" do
-    context "at the lower edge" do
-      it "accepts a band_width_fraction of 0.05 and refuses the next float below it" do
+    it "keeps the default band_width_fraction of 0.3" do
+      UI::Effects::SweepingShimmer.new.band_width_fraction.should eq(0.3)
+    end
+
+    context "at the boundary: band_width_fraction 0.05 and 0.9" do
+      it "accepts both edges" do
         UI::Effects::SweepingShimmer.new(band_width_fraction: 0.05).band_width_fraction.should eq(0.05)
-        expect_raises(UI::Effects::InvalidOptionError, /band_width_fraction must be 0.05 to 0.9/) do
-          UI::Effects::SweepingShimmer.new(band_width_fraction: 0.05.prev_float)
-        end
+        UI::Effects::SweepingShimmer.new(band_width_fraction: 0.9).band_width_fraction.should eq(0.9)
       end
     end
 
-    context "at the upper edge" do
-      it "accepts a band_width_fraction of 0.9 and refuses the next float above it" do
-        UI::Effects::SweepingShimmer.new(band_width_fraction: 0.9).band_width_fraction.should eq(0.9)
-        expect_raises(UI::Effects::InvalidOptionError, /band_width_fraction must be 0.05 to 0.9/) do
-          UI::Effects::SweepingShimmer.new(band_width_fraction: 0.9.next_float)
+    context "just past the boundary: the next float outside, and non-finite values" do
+      it "refuses each with InvalidOptionError" do
+        [0.05.prev_float, 0.9.next_float].concat(BUSY_LIMITS_NON_FINITE).each do |fraction|
+          expect_raises(UI::Effects::InvalidOptionError, /\ASweepingShimmer band_width_fraction must be 0\.05 to 0\.9, got /) do
+            UI::Effects::SweepingShimmer.new(band_width_fraction: fraction)
+          end
         end
       end
     end
@@ -381,20 +386,23 @@ end
 
 describe UI::Effects::FlowingGradient do
   describe "#initialize" do
-    context "at the lower edge" do
-      it "accepts two colors and refuses one" do
-        UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(2)).list_of_colors.size.should eq(2)
-        expect_raises(UI::Effects::InvalidOptionError, /takes 2 to 6 colors, got 1/) do
-          UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(1))
-        end
+    it "keeps the four default colors" do
+      UI::Effects::FlowingGradient.new.list_of_colors.size.should eq(4)
+    end
+
+    context "at the boundary: two and six colors" do
+      it "accepts both edges" do
+        UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(2_u8)).list_of_colors.size.should eq(2)
+        UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(6_u8)).list_of_colors.size.should eq(6)
       end
     end
 
-    context "at the upper edge" do
-      it "accepts six colors and refuses seven" do
-        UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(6)).list_of_colors.size.should eq(6)
-        expect_raises(UI::Effects::InvalidOptionError, /takes 2 to 6 colors, got 7/) do
-          UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(7))
+    context "just past the boundary: no colors, one color and seven colors" do
+      it "refuses each with InvalidOptionError before any gradient is built" do
+        {0_u8, 1_u8, 7_u8}.each do |count|
+          expect_raises(UI::Effects::InvalidOptionError, /\AFlowingGradient takes 2 to 6 colors, got #{count}\z/) do
+            UI::Effects::FlowingGradient.new(list_of_colors: busy_limits_color_list(count))
+          end
         end
       end
     end
@@ -403,20 +411,23 @@ end
 
 describe UI::Effects::PulseRing do
   describe "#initialize" do
-    context "at the lower edge" do
-      it "accepts a ring_scale of 1.5 and refuses the next float below it" do
+    it "keeps the default ring_scale of 2.4" do
+      UI::Effects::PulseRing.new.ring_scale.should eq(2.4)
+    end
+
+    context "at the boundary: ring_scale 1.5 and 4.0" do
+      it "accepts both edges" do
         UI::Effects::PulseRing.new(ring_scale: 1.5).ring_scale.should eq(1.5)
-        expect_raises(UI::Effects::InvalidOptionError, /ring_scale must be 1.5 to 4/) do
-          UI::Effects::PulseRing.new(ring_scale: 1.5.prev_float)
-        end
+        UI::Effects::PulseRing.new(ring_scale: 4.0).ring_scale.should eq(4.0)
       end
     end
 
-    context "at the upper edge" do
-      it "accepts a ring_scale of 4.0 and refuses the next float above it" do
-        UI::Effects::PulseRing.new(ring_scale: 4.0).ring_scale.should eq(4.0)
-        expect_raises(UI::Effects::InvalidOptionError, /ring_scale must be 1.5 to 4/) do
-          UI::Effects::PulseRing.new(ring_scale: 4.0.next_float)
+    context "just past the boundary: the next float outside, and non-finite values" do
+      it "refuses each with InvalidOptionError" do
+        [1.5.prev_float, 4.0.next_float].concat(BUSY_LIMITS_NON_FINITE).each do |scale|
+          expect_raises(UI::Effects::InvalidOptionError, /\APulseRing ring_scale must be 1\.5 to 4, got /) do
+            UI::Effects::PulseRing.new(ring_scale: scale)
+          end
         end
       end
     end
@@ -425,28 +436,38 @@ end
 
 describe UI::Effects::DotRing do
   describe "#initialize" do
-    context "dot_count" do
-      it "accepts 6 and 16 dots and refuses 5 and 17" do
+    it "keeps the default of 8 dots, 4 points wide" do
+      ring = UI::Effects::DotRing.new
+      ring.dot_count.should eq(8)
+      ring.dot_diameter.should eq(4.0)
+    end
+
+    # DotRing declares dot_count as Int32, so these edges stay Int32.
+    context "at the boundary: 6 and 16 dots, 1 and 12 points" do
+      it "accepts each edge" do
         UI::Effects::DotRing.new(dot_count: 6).dot_count.should eq(6)
         UI::Effects::DotRing.new(dot_count: 16).dot_count.should eq(16)
-        expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 5/) do
-          UI::Effects::DotRing.new(dot_count: 5)
-        end
-        expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 17/) do
-          UI::Effects::DotRing.new(dot_count: 17)
+        UI::Effects::DotRing.new(dot_diameter: 1.0).dot_diameter.should eq(1.0)
+        UI::Effects::DotRing.new(dot_diameter: 12.0).dot_diameter.should eq(12.0)
+      end
+    end
+
+    context "just past the boundary: 5 and 17 dots" do
+      it "refuses each with InvalidOptionError" do
+        {5, 17}.each do |count|
+          expect_raises(UI::Effects::InvalidOptionError, /\ADotRing dot_count must be 6 to 16, got #{count}\z/) do
+            UI::Effects::DotRing.new(dot_count: count)
+          end
         end
       end
     end
 
-    context "dot_diameter" do
-      it "accepts 1 and 12 points and refuses the next float outside each" do
-        UI::Effects::DotRing.new(dot_diameter: 1.0).dot_diameter.should eq(1.0)
-        UI::Effects::DotRing.new(dot_diameter: 12.0).dot_diameter.should eq(12.0)
-        expect_raises(UI::Effects::InvalidOptionError, /dot_diameter must be 1 to 12 points/) do
-          UI::Effects::DotRing.new(dot_diameter: 1.0.prev_float)
-        end
-        expect_raises(UI::Effects::InvalidOptionError, /dot_diameter must be 1 to 12 points/) do
-          UI::Effects::DotRing.new(dot_diameter: 12.0.next_float)
+    context "just past the boundary: the next float outside 1 to 12 points, and non-finite values" do
+      it "refuses each with InvalidOptionError" do
+        [1.0.prev_float, 12.0.next_float].concat(BUSY_LIMITS_NON_FINITE).each do |diameter|
+          expect_raises(UI::Effects::InvalidOptionError, /\ADotRing dot_diameter must be 1 to 12 points, got /) do
+            UI::Effects::DotRing.new(dot_diameter: diameter)
+          end
         end
       end
     end
@@ -455,14 +476,24 @@ end
 
 describe UI::Effects::StaggeredEntrance do
   describe "#initialize" do
-    it "accepts offset_points of 4 and 16 and refuses the next float outside each" do
-      UI::Effects::StaggeredEntrance.new(offset_points: 4.0).offset_points.should eq(4.0)
-      UI::Effects::StaggeredEntrance.new(offset_points: 16.0).offset_points.should eq(16.0)
-      expect_raises(UI::Effects::InvalidOptionError, /offset_points must be 4 to 16/) do
-        UI::Effects::StaggeredEntrance.new(offset_points: 4.0.prev_float)
+    it "keeps the default offset_points of 8" do
+      UI::Effects::StaggeredEntrance.new.offset_points.should eq(8.0)
+    end
+
+    context "at the boundary: offset_points 4 and 16" do
+      it "accepts both edges" do
+        UI::Effects::StaggeredEntrance.new(offset_points: 4.0).offset_points.should eq(4.0)
+        UI::Effects::StaggeredEntrance.new(offset_points: 16.0).offset_points.should eq(16.0)
       end
-      expect_raises(UI::Effects::InvalidOptionError, /offset_points must be 4 to 16/) do
-        UI::Effects::StaggeredEntrance.new(offset_points: 16.0.next_float)
+    end
+
+    context "just past the boundary: the next float outside, and non-finite values" do
+      it "refuses each with InvalidOptionError" do
+        [4.0.prev_float, 16.0.next_float].concat(BUSY_LIMITS_NON_FINITE).each do |offset|
+          expect_raises(UI::Effects::InvalidOptionError, /\AStaggeredEntrance offset_points must be 4 to 16, got /) do
+            UI::Effects::StaggeredEntrance.new(offset_points: offset)
+          end
+        end
       end
     end
   end
@@ -470,18 +501,23 @@ end
 
 describe UI::Effects::MarqueeScroll do
   describe "#initialize" do
-    context "at the lower edge" do
-      it "accepts two copies and refuses one with ArgumentError" do
+    it "keeps the default of two copies" do
+      UI::Effects::MarqueeScroll.new.copy_count.should eq(2)
+    end
+
+    # MarqueeScroll declares copy_count as Int32, so these edges stay Int32.
+    context "at the boundary: two copies, and Int32::MAX (no upper limit: the type's own edge)" do
+      it "accepts both" do
         UI::Effects::MarqueeScroll.new(copy_count: 2).copy_count.should eq(2)
-        expect_raises(ArgumentError, /holds at least two copies, not 1/) do
-          UI::Effects::MarqueeScroll.new(copy_count: 1)
-        end
+        UI::Effects::MarqueeScroll.new(copy_count: Int32::MAX).copy_count.should eq(Int32::MAX)
       end
     end
 
-    context "at the upper edge" do
-      it "has no upper limit: Int32::MAX copies is accepted" do
-        UI::Effects::MarqueeScroll.new(copy_count: Int32::MAX).copy_count.should eq(Int32::MAX)
+    context "just past the boundary: one copy" do
+      it "refuses it with ArgumentError" do
+        expect_raises(ArgumentError, /holds at least two copies, not 1\z/) do
+          UI::Effects::MarqueeScroll.new(copy_count: 1)
+        end
       end
     end
   end
@@ -489,47 +525,152 @@ end
 
 describe UI::Marquee do
   describe "#copy_count_to_cover" do
-    it "never asks for fewer than two copies, and falls back to two for a period that is not above zero" do
-      marquee = UI::Marquee.new(["One", "Two"], width: 300.0)
-      marquee.copy_count_to_cover(300.0).should eq(2)
-      marquee.copy_count_to_cover(299.0).should eq(3)
-      marquee.copy_count_to_cover(10_000.0).should eq(2)
-      marquee.copy_count_to_cover(0.0).should eq(2)
-      marquee.copy_count_to_cover(-1.0).should eq(2)
+    it "asks for one copy per period across the window, plus one" do
+      UI::Marquee.new(["One", "Two"], width: 300.0).copy_count_to_cover(100.0).should eq(4)
+    end
+
+    context "at the boundary: a period as wide as the window, and the copy cap" do
+      it "asks for two copies, and for exactly MAXIMUM_COPY_COUNT when the window holds 999 periods" do
+        marquee = UI::Marquee.new(["One", "Two"], width: 300.0)
+        marquee.copy_count_to_cover(300.0).should eq(2)
+        marquee.copy_count_to_cover(10_000.0).should eq(2)
+        UI::Marquee.new(["One"], width: 999.0).copy_count_to_cover(1.0).should eq(UI::Marquee::MAXIMUM_COPY_COUNT)
+      end
+    end
+
+    context "just past the boundary: the next float below one window, and past the copy cap" do
+      it "asks for a third copy, and holds at MAXIMUM_COPY_COUNT past the cap" do
+        below_one_window = UI::Marquee.new(["One", "Two"], width: 300.0).copy_count_to_cover(300.0.prev_float)
+        below_one_window.should_not eq(2)
+        below_one_window.should eq(3)
+        UI::Marquee.new(["One"], width: 999.0.next_float).copy_count_to_cover(1.0).should eq(UI::Marquee::MAXIMUM_COPY_COUNT)
+      end
+
+      it "holds at MAXIMUM_COPY_COUNT for a period near zero, where Int32 would overflow (#194)" do
+        marquee = UI::Marquee.new(["One", "Two"], width: 300.0)
+        marquee.copy_count_to_cover(0.0.next_float).should eq(UI::Marquee::MAXIMUM_COPY_COUNT)
+        marquee.copy_count_to_cover(1e-10).should eq(UI::Marquee::MAXIMUM_COPY_COUNT)
+        UI::Marquee.new(["One"], width: Float64::INFINITY).copy_count_to_cover(10.0).should eq(UI::Marquee::MAXIMUM_COPY_COUNT)
+      end
+
+      it "falls back to two copies for a period that is not above zero or not a number, and for a width that is not a number" do
+        marquee = UI::Marquee.new(["One", "Two"], width: 300.0)
+        [0.0, -1.0, -Float64::INFINITY, Float64::NAN].each do |period|
+          marquee.copy_count_to_cover(period).should eq(2)
+        end
+        marquee.copy_count_to_cover(Float64::INFINITY).should eq(2)
+        UI::Marquee.new(["One"], width: Float64::NAN).copy_count_to_cover(10.0).should eq(2)
+      end
     end
   end
 
   describe "#item_rounds_per_copy" do
-    it "repeats the items at least once, and once when the items have no spacing" do
-      marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
-      marquee.item_spacing = 32.0
-      marquee.item_rounds_per_copy.should eq(1)
-      marquee.item_spacing = 31.0
-      marquee.item_rounds_per_copy.should eq(2)
-      marquee.item_spacing = 0.0
-      marquee.item_rounds_per_copy.should eq(1)
+    it "repeats the items until one copy covers the window" do
+      UI::Marquee.new(["One", "Two"], width: 480.0).item_rounds_per_copy.should eq(8)
+    end
+
+    context "at the boundary: spacing that covers the window in one round, and the round cap" do
+      it "repeats the items once, and exactly MAXIMUM_ITEM_ROUNDS times when the window holds 1000 rounds" do
+        marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
+        marquee.item_spacing = 32.0
+        marquee.item_rounds_per_copy.should eq(1)
+        below_cap = UI::Marquee.new(["One"], width: 999.0)
+        below_cap.item_spacing = 1.0
+        below_cap.item_rounds_per_copy.should eq(999)
+        capped = UI::Marquee.new(["One"], width: 1_000.0)
+        capped.item_spacing = 1.0
+        capped.item_rounds_per_copy.should eq(UI::Marquee::MAXIMUM_ITEM_ROUNDS)
+      end
+    end
+
+    context "just past the boundary: the next float below one round, and past the round cap" do
+      it "repeats the items twice, and holds at MAXIMUM_ITEM_ROUNDS" do
+        marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
+        marquee.item_spacing = 32.0.prev_float
+        marquee.item_rounds_per_copy.should_not eq(1)
+        marquee.item_rounds_per_copy.should eq(2)
+        capped = UI::Marquee.new(["One"], width: 1_000.0.next_float)
+        capped.item_spacing = 1.0
+        capped.item_rounds_per_copy.should eq(UI::Marquee::MAXIMUM_ITEM_ROUNDS)
+      end
+
+      it "holds at MAXIMUM_ITEM_ROUNDS for spacing near zero, where Int32 would overflow (#194)" do
+        marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
+        marquee.item_spacing = 0.0.next_float
+        marquee.item_rounds_per_copy.should eq(UI::Marquee::MAXIMUM_ITEM_ROUNDS)
+      end
+
+      it "repeats the items once for no items, and for spacing that is zero, negative or not a number" do
+        UI::Marquee.new([] of String, width: 64.0).item_rounds_per_copy.should eq(1)
+        marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
+        [0.0, 0.0.prev_float, -1.0, Float64::NAN].each do |spacing|
+          marquee.item_spacing = spacing
+          marquee.item_rounds_per_copy.should eq(1)
+        end
+      end
     end
   end
 end
 
 describe UI::DotRingLoader do
   describe "#dot_diameter" do
-    it "gives 15% of the ring, held between 1 and 12 points" do
-      UI::DotRingLoader.new(diameter: 80.0).dot_diameter.should eq(12.0)
-      UI::DotRingLoader.new(diameter: 80.0.next_float).dot_diameter.should eq(12.0)
-      UI::DotRingLoader.new(diameter: 1_000.0).dot_diameter.should eq(12.0)
-      UI::DotRingLoader.new(diameter: 20.0).dot_diameter.should eq(3.0)
-      UI::DotRingLoader.new(diameter: 0.0).dot_diameter.should eq(1.0)
-      UI::DotRingLoader.new(diameter: -10.0).dot_diameter.should eq(1.0)
+    it "gives 15% of the default 28-point ring" do
+      UI::DotRingLoader.new.dot_diameter.should eq(4.2)
+    end
+
+    context "at the boundary: diameters 80 and 1 / 0.15, where the 12 and 1 point clamps start" do
+      it "gives 12 points at 80 and 1 point at 1 / 0.15" do
+        UI::DotRingLoader.new(diameter: 80.0).dot_diameter.should eq(12.0)
+        UI::DotRingLoader.new(diameter: 1.0 / 0.15).dot_diameter.should eq(1.0)
+        UI::DotRingLoader.new(diameter: 20.0).dot_diameter.should eq(3.0)
+      end
+    end
+
+    context "just past the boundary: on either side of each clamp" do
+      it "holds 12 points above 80 and follows 15% just below it" do
+        UI::DotRingLoader.new(diameter: 80.0.next_float).dot_diameter.should eq(12.0)
+        UI::DotRingLoader.new(diameter: Float64::INFINITY).dot_diameter.should eq(12.0)
+        UI::DotRingLoader.new(diameter: 79.0).dot_diameter.should eq(11.85)
+      end
+
+      it "holds 1 point below 1 / 0.15 and follows 15% above it" do
+        UI::DotRingLoader.new(diameter: 6.6).dot_diameter.should eq(1.0)
+        UI::DotRingLoader.new(diameter: 0.0).dot_diameter.should eq(1.0)
+        UI::DotRingLoader.new(diameter: -Float64::INFINITY).dot_diameter.should eq(1.0)
+        UI::DotRingLoader.new(diameter: 6.8).dot_diameter.should eq(1.02)
+      end
+
+      it "passes a diameter that is not a number through, so the dot ring refuses it" do
+        loader = UI::DotRingLoader.new(diameter: Float64::NAN)
+        loader.dot_diameter.nan?.should be_true
+        expect_raises(UI::Effects::InvalidOptionError, /\ADotRing dot_diameter must be 1 to 12 points, got NaN\z/) do
+          loader.dot_ring
+        end
+      end
     end
   end
 
   describe "#dot_ring" do
-    it "builds a ring from 6 and 16 dots and passes DotRing's refusal of 5 and 17 through" do
-      UI::DotRingLoader.new(dot_count: 6).dot_ring.dot_count.should eq(6)
-      UI::DotRingLoader.new(dot_count: 16).dot_ring.dot_count.should eq(16)
-      expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 5/) { UI::DotRingLoader.new(dot_count: 5).dot_ring }
-      expect_raises(UI::Effects::InvalidOptionError, /dot_count must be 6 to 16, got 17/) { UI::DotRingLoader.new(dot_count: 17).dot_ring }
+    it "builds the default ring of 8 dots" do
+      UI::DotRingLoader.new.dot_ring.dot_count.should eq(8)
+    end
+
+    # DotRingLoader declares dot_count as Int32, so these edges stay Int32.
+    context "at the boundary: 6 and 16 dots" do
+      it "builds a ring from each" do
+        UI::DotRingLoader.new(dot_count: 6).dot_ring.dot_count.should eq(6)
+        UI::DotRingLoader.new(dot_count: 16).dot_ring.dot_count.should eq(16)
+      end
+    end
+
+    context "just past the boundary: 5 and 17 dots" do
+      it "passes DotRing's refusal through" do
+        {5, 17}.each do |count|
+          expect_raises(UI::Effects::InvalidOptionError, /\ADotRing dot_count must be 6 to 16, got #{count}\z/) do
+            UI::DotRingLoader.new(dot_count: count).dot_ring
+          end
+        end
+      end
     end
   end
 end
