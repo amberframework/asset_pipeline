@@ -1,3 +1,4 @@
+require "../../html_number"
 require "../base/container_element"
 require "../base/url_attribute_validation"
 
@@ -10,7 +11,7 @@ module Components
       end
 
       # Convenience constructor with initial value
-      def self.new(name : String, value : String? = nil)
+      def self.new(name : String, value : String? = nil) : Textarea
         instance = new(name: name)
         instance << value if value
         instance
@@ -71,7 +72,7 @@ module Components
       end
 
       # Convenience constructor
-      def self.new(text : String, value : String? = nil)
+      def self.new(text : String, value : String? = nil) : Option
         instance = new(value: value || text)
         instance << text
         instance
@@ -130,7 +131,7 @@ module Components
       end
 
       # Convenience constructor
-      def self.new(text : String, type : String = "button")
+      def self.new(text : String, type : String = "button") : Button
         instance = new(type: type)
         instance << text
         instance
@@ -163,7 +164,7 @@ module Components
       end
 
       # Convenience constructor
-      def self.new(text : String, for : String? = nil)
+      def self.new(text : String, for : String? = nil) : Label
         instance = for ? new(for: for) : new
         instance << text
         instance
@@ -224,18 +225,17 @@ module Components
         super("progress", **attrs)
       end
 
-      # Validate progress-specific attributes
-      protected def validate_attribute(name : String, value : String?)
+      # Validates the maximum independently of the current value, which can be zero.
+      protected def validate_attribute(name : String, value : String?) : Nil
         super
 
-        case name
-        when "value", "max"
-          # Should be numeric
-          unless value.to_s.match(/^\d*\.?\d+$/)
-            raise ArgumentError.new("#{name} must be a number")
+        if name.downcase == "max"
+          unless value && HTMLNumber.positive_float?(value)
+            raise ArgumentError.new("<progress> max must be a finite number greater than zero")
           end
-          if value.to_f < 0
-            raise ArgumentError.new("#{name} must be non-negative")
+        elsif name == "value"
+          unless value && value.matches?(/\A(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)\z/) && value.to_f64?
+            raise ArgumentError.new("value must be a number")
           end
         end
       end

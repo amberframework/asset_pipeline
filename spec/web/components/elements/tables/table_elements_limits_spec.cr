@@ -1,43 +1,64 @@
 require "../../../spec_helper"
 require "../../../../../src/components/elements/tables/table_elements"
 
-# The value *name* keeps on a td and on a th after it is set to *value*.
-private def cell_values_of(name : String, value : String) : Array(String?)
-  [Components::Elements::Td.new.set_attribute(name, value)[name], Components::Elements::Th.new.set_attribute(name, value)[name]]
+private def build_table_cell(tag : String, attribute : String, value : String?) : Components::Elements::Td | Components::Elements::Th
+  cell = tag == "td" ? Components::Elements::Td.new : Components::Elements::Th.new
+  cell.set_attribute(attribute, value)
 end
 
-# The span a colgroup and a col keep after it is set to *value*.
-private def column_spans_of(value : String) : Array(String?)
-  [Components::Elements::Colgroup.new.set_attribute("span", value)["span"], Components::Elements::Col.new.set_attribute("span", value)["span"]]
+private def build_table_column(tag : String, value : String?, attribute : String = "span") : Components::Elements::Colgroup | Components::Elements::Col
+  column = tag == "col" ? Components::Elements::Col.new : Components::Elements::Colgroup.new
+  column.set_attribute(attribute, value)
 end
 
-describe "table cell spans" do
-  {"colspan", "rowspan"}.each do |name|
-    describe "##{name}" do
-      context "at the lower edge" do
-        it "accepts 1 on td and th" do
-          cell_values_of(name, "1").should eq(["1", "1"])
+{"td", "th"}.each do |tag|
+  describe "<#{tag}>" do
+    describe "#set_attribute" do
+      context "at the boundary: colspan" do
+        it "renders 1 through 1000 columns and preserves leading zeros" do
+          {"1", "1000", "0001"}.each do |value|
+            build_table_cell(tag, "colspan", value).render.should eq(%(<#{tag} colspan="#{value}"></#{tag}>))
+          end
         end
 
-        it "refuses 0 with the at-least-1 error" do
-          expect_raises(ArgumentError, /#{name} must be at least 1/) { Components::Elements::Td.new.set_attribute(name, "0") }
-          expect_raises(ArgumentError, /#{name} must be at least 1/) { Components::Elements::Th.new.set_attribute(name, "0") }
-        end
-
-        it "refuses -1 with the positive-integer error" do
-          expect_raises(ArgumentError, /#{name} must be a positive integer/) { Components::Elements::Td.new.set_attribute(name, "-1") }
-          expect_raises(ArgumentError, /#{name} must be a positive integer/) { Components::Elements::Th.new.set_attribute(name, "-1") }
+        it "omits a missing colspan" do
+          build_table_cell(tag, "colspan", nil).render.should eq("<#{tag}></#{tag}>")
         end
       end
 
-      context "at the upper edge" do
-        it "accepts Int32::MAX" do
-          cell_values_of(name, Int32::MAX.to_s).should eq(["2147483647", "2147483647"])
+      context "just past the boundary: colspan" do
+        {"0", "1001", "-1", "", "1.5", "+1", "1\n", "NaN", "Infinity", "2147483647", "2147483648"}.each do |value|
+          it "refuses #{value.inspect} with the cell's column limit" do
+            {"colspan", "COLSPAN"}.each do |attribute|
+              expect_raises(ArgumentError, /\A<#{tag}> colspan must be a positive integer from 1 to 1000\z/) do
+                build_table_cell(tag, attribute, value)
+              end
+            end
+          end
+        end
+      end
+
+      context "at the boundary: rowspan" do
+        it "renders 0 for the rest of the row group and accepts up to 65534 rows" do
+          {"0", "00", "1", "65534"}.each do |value|
+            build_table_cell(tag, "rowspan", value).render.should eq(%(<#{tag} rowspan="#{value}"></#{tag}>))
+          end
         end
 
-        it "refuses Int32::MAX + 1 with the Int32 parse error" do
-          expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Td.new.set_attribute(name, "2147483648") }
-          expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Th.new.set_attribute(name, "2147483648") }
+        it "omits a missing rowspan" do
+          build_table_cell(tag, "rowspan", nil).render.should eq("<#{tag}></#{tag}>")
+        end
+      end
+
+      context "just past the boundary: rowspan" do
+        {"-1", "65535", "", "1.5", "+1", "1\n", "NaN", "Infinity", "2147483647", "2147483648"}.each do |value|
+          it "refuses #{value.inspect} with the cell's row limit" do
+            {"rowspan", "ROWSPAN"}.each do |attribute|
+              expect_raises(ArgumentError, /\A<#{tag}> rowspan must be an integer from 0 to 65534\z/) do
+                build_table_cell(tag, attribute, value)
+              end
+            end
+          end
         end
       end
     end
@@ -53,32 +74,37 @@ describe Components::Elements::Th do
     end
 
     it "refuses a value outside the set, compared case-sensitively" do
-      expect_raises(ArgumentError, /Invalid scope value: Row/) { Components::Elements::Th.new(scope: "Row") }
-      expect_raises(ArgumentError, /Invalid scope value: cell/) { Components::Elements::Th.new(scope: "cell") }
+      expect_raises(ArgumentError, /\AInvalid scope value: Row\z/) { Components::Elements::Th.new(scope: "Row") }
+      expect_raises(ArgumentError, /\AInvalid scope value: cell\z/) { Components::Elements::Th.new(scope: "cell") }
     end
   end
 end
 
-describe "column spans" do
-  describe "#span" do
-    context "at the lower edge" do
-      it "accepts 1 on colgroup and col" do
-        column_spans_of("1").should eq(["1", "1"])
+{"colgroup", "col"}.each do |tag|
+  describe "<#{tag}>" do
+    describe "#set_attribute" do
+      context "at the boundary: span" do
+        it "accepts 1 through 1000 columns and preserves leading zeros" do
+          {"1", "1000", "0001"}.each do |value|
+            build_table_column(tag, value).render.should contain(%(<#{tag} span="#{value}">))
+          end
+        end
+
+        it "omits a missing span" do
+          build_table_column(tag, nil)["span"].should be_nil
+        end
       end
 
-      it "refuses 0 and -1" do
-        expect_raises(ArgumentError, /span must be at least 1/) { Components::Elements::Colgroup.new(span: "0") }
-        expect_raises(ArgumentError, /span must be at least 1/) { Components::Elements::Col.new(span: "0") }
-        expect_raises(ArgumentError, /span must be a positive integer/) { Components::Elements::Colgroup.new(span: "-1") }
-        expect_raises(ArgumentError, /span must be a positive integer/) { Components::Elements::Col.new(span: "-1") }
-      end
-    end
-
-    context "at the upper edge" do
-      it "accepts Int32::MAX and refuses Int32::MAX + 1" do
-        column_spans_of(Int32::MAX.to_s).should eq(["2147483647", "2147483647"])
-        expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Colgroup.new(span: "2147483648") }
-        expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Col.new(span: "2147483648") }
+      context "just past the boundary: span" do
+        {"0", "1001", "-1", "", "1.5", "+1", "1\n", "NaN", "Infinity", "2147483647", "2147483648"}.each do |value|
+          it "refuses #{value.inspect} with the element's span limit" do
+            {"span", "SPAN"}.each do |attribute|
+              expect_raises(ArgumentError, /\A<#{tag}> span must be a positive integer from 1 to 1000\z/) do
+                build_table_column(tag, value, attribute)
+              end
+            end
+          end
+        end
       end
     end
   end
