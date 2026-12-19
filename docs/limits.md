@@ -58,6 +58,14 @@ Each row is one public input limit in the core slice (`src/asset_pipeline.cr`,
 | Text scanning | `TextScanning.stimulus_controller_class_name?` | `[A-Z][a-zA-Z0-9_]*Controller`, shortest `AController`, one final `\n` allowed | `Controller`, `aController`, two final newlines → `false` | src/asset_pipeline/text_scanning.cr:201 | same, `.stimulus_controller_class_name?` / "accepts one uppercase letter before Controller, with at most one final newline", "refuses Controller alone, a lowercase start and a second final newline" |
 | Text scanning | `TextScanning.ascii_class_name?` first byte | `A`–`Z`, one byte or more | `""`, `@`, `[` → `false`; invalid UTF-8 → `ArgumentError` | src/asset_pipeline/text_scanning.cr:302 | same, `.ascii_class_name?` / "accepts a single A and a single Z", "refuses the empty name, @ and [", "raises ArgumentError" |
 
+### Static assets
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Static assets | `Manifest.load` `schema_version` | exactly `1` (`MANIFEST_SCHEMA_VERSION`) | `0`, `2` → `ConfigurationError`, `/\AUnsupported static asset manifest schema N; expected 1\z/`; a non-integer → `ConfigurationError`, `/does not match schema/` | src/asset_pipeline/static_assets.cr:89 | spec/web/asset_pipeline/static_assets_limits_spec.cr `Manifest.load` / "accepts schema 1", "refuses schema 0 and schema 2"; spec/web/asset_pipeline/static_assets_spec.cr "wraps manifest schema errors in the static-asset error contract" |
+| Static assets | `Manifest#verify` entry digest | exactly 64 lowercase hex digits; the path carries the first 32 (`FINGERPRINT_LENGTH`) | 63 and 65 digits → `VerificationError`, `/\AStatic asset 'logo.bin' has an invalid SHA-256 digest\z/` | src/asset_pipeline/static_assets.cr:21,122,217 | static_assets_limits_spec.cr `Manifest#verify` / "accepts a 64-digit digest and fingerprints the path with its first 32 digits", "refuses 63 and 65 digits" |
+| Static assets | logical path (`Manifest#entry`, `#path`, `#integrity`, `Compiler#entry`) | one segment or more, no empty, `.` or `..` segment; leading `./` stripped | `""`, `./`, `/a`, `a\0` → `ConfigurationError`, `/\AInvalid static asset logical path: /`; `a//b`, `a/./b`, `a/../b`, `a/` → `ConfigurationError`, `/\AStatic asset logical path must not traverse directories: /` | src/asset_pipeline/static_assets.cr:250,255 | static_assets_limits_spec.cr `Manifest#entry` / "accepts a one-character path, also behind a leading ./", "refuses an empty, absolute or NUL-bearing path", "refuses a path with an empty, . or .. segment" |
+
 ## Components: caches, elements, CSS, reactive and safe values
 
 Every public input limit in `src/components.cr` and `src/components/**`, with the spec that proves
