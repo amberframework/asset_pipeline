@@ -267,6 +267,14 @@ describe Components::Cache::MemoryCacheStore do
       Components::Cache::MemoryCacheStore::FORGOTTEN_KEY_LIMIT.should eq(4096)
     end
 
+    context "at the boundary: 0 cleared keys" do
+      it "stores an unrelated render when no key was cleared since it began" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        store.write_unless_cleared("unrelated", "fresh", generation).should be_true
+      end
+    end
+
     context "at the boundary: 4096 cleared keys" do
       it "still stores an unrelated render begun before 4096 clears" do
         store = store_of(1_048_576_i64)
@@ -290,6 +298,14 @@ describe Components::Cache::MemoryCacheStore do
   describe "FORGOTTEN_PREFIX_LIMIT" do
     it "is 256 cleared prefixes" do
       Components::Cache::MemoryCacheStore::FORGOTTEN_PREFIX_LIMIT.should eq(256)
+    end
+
+    context "at the boundary: 0 cleared prefixes" do
+      it "stores an unrelated render when no prefix was cleared since it began" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        store.write_unless_cleared("unrelated", "fresh", generation).should be_true
+      end
     end
 
     context "at the boundary: 256 cleared prefixes" do
