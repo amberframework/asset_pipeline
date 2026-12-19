@@ -561,6 +561,15 @@ describe UI::Marquee do
         marquee.copy_count_to_cover(Float64::INFINITY).should eq(2)
         UI::Marquee.new(["One"], width: Float64::NAN).copy_count_to_cover(10.0).should eq(2)
       end
+
+      it "falls back to two copies for a zero or negative width, where a tiny period would overflow Int32 (#194)" do
+        [0.0, -300.0, -Float64::INFINITY].each do |width|
+          marquee = UI::Marquee.new(["One"], width: width)
+          marquee.copy_count_to_cover(10.0).should eq(2)
+          marquee.copy_count_to_cover(1e-10).should eq(2)
+          marquee.copy_count_to_cover(0.0.next_float).should eq(2)
+        end
+      end
     end
   end
 
@@ -598,12 +607,25 @@ describe UI::Marquee do
         marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
         marquee.item_spacing = 0.0.next_float
         marquee.item_rounds_per_copy.should eq(UI::Marquee::MAXIMUM_ITEM_ROUNDS)
+        endless = UI::Marquee.new(["One"], width: Float64::INFINITY)
+        endless.item_spacing = 10.0
+        endless.item_rounds_per_copy.should eq(UI::Marquee::MAXIMUM_ITEM_ROUNDS)
+      end
+
+      it "repeats the items once for a zero, negative or not-a-number width, even with tiny spacing (#194)" do
+        [0.0, -64.0, -Float64::INFINITY, Float64::NAN].each do |width|
+          marquee = UI::Marquee.new(["One"], width: width)
+          [10.0, 1e-10, 0.0.next_float].each do |spacing|
+            marquee.item_spacing = spacing
+            marquee.item_rounds_per_copy.should eq(1)
+          end
+        end
       end
 
       it "repeats the items once for no items, and for spacing that is zero, negative or not a number" do
         UI::Marquee.new([] of String, width: 64.0).item_rounds_per_copy.should eq(1)
         marquee = UI::Marquee.new(["One", "Two"], width: 64.0)
-        [0.0, 0.0.prev_float, -1.0, Float64::NAN].each do |spacing|
+        [0.0, 0.0.prev_float, -1.0, -Float64::INFINITY, Float64::INFINITY, Float64::NAN].each do |spacing|
           marquee.item_spacing = spacing
           marquee.item_rounds_per_copy.should eq(1)
         end
