@@ -113,7 +113,15 @@ module Components
         end
       end
 
+      DEFAULT_MAX_SESSIONS   =  1_024_u16
+      DEFAULT_MAX_COMPONENTS = 10_000_u16
+
+      # Raised when registration or configuration would exceed the shared capacity.
+      class CapacityError < Exception
+      end
+
       # Configuration
+      getter max_sessions : UInt16
       property websocket_path : String
       property action_path_prefix : String
       property? enable_http_fallback : Bool
@@ -126,12 +134,17 @@ module Components
       # Class-level session management
       @@sessions = {} of String => ReactiveSession
       @@sessions_mutex = Mutex.new
+      @@open_sessions = 0_u16
 
       # Component instances by ID
       @@components = {} of String => Component
       @@components_mutex = Mutex.new
+      @@max_components : UInt16 = DEFAULT_MAX_COMPONENTS
 
       # Limits each complete WebSocket message and HTTP action body independently.
+      # *max_sessions* controls admission against the open socket count, including
+      # unregistered connections. Explicit *max_components* changes the shared
+      # class registry used by ReactiveComponent#register. Omission preserves it.
       def initialize(
         @websocket_path : String = "/components/ws",
         @action_path_prefix : String = "/components/action",
@@ -139,9 +152,21 @@ module Components
         *,
         @max_message_bytes : UInt32 = DEFAULT_MAX_MESSAGE_BYTES,
         @max_body_bytes : UInt32 = DEFAULT_MAX_BODY_BYTES,
+        @max_sessions : UInt16 = DEFAULT_MAX_SESSIONS,
+        max_components : UInt16? = nil,
       )
         validate_byte_limit!("max_message_bytes", @max_message_bytes)
         validate_byte_limit!("max_body_bytes", @max_body_bytes)
+        configure_component_capacity(max_components) if max_components
+      end
+
+      private def configure_component_capacity(limit : UInt16) : Nil
+        @@components_mutex.synchronize do
+          if limit < @@components.size
+            raise CapacityError.new("max_components #{limit} is below the registered count #{@@components.size}")
+          end
+          @@max_components = limit
+        end
       end
 
       private def validate_byte_limit!(input : String, limit : UInt32) : Nil
@@ -185,11 +210,23 @@ module Components
       private def run_socket(io : IO) : Nil
         socket = HTTP::WebSocket.new(BoundedProtocol.new(io, @max_message_bytes))
         session = ReactiveSession.new(socket)
+        unless reserve_session?
+          socket.close(HTTP::WebSocket::CloseCode::TryAgainLater, "Open sessions cannot exceed #{@max_sessions}")
+          return
+        end
         begin
           socket.on_message { |message| handle_websocket_message(session, message) }
           socket.run
         ensure
           cleanup_session(session)
+        end
+      end
+
+      private def reserve_session? : Bool
+        @@sessions_mutex.synchronize do
+          return false if @@open_sessions >= @max_sessions
+          @@open_sessions += 1_u16
+          true
         end
       end
 
@@ -219,10 +256,14 @@ module Components
         list_of_ids = incoming.list_of_components || raise ArgumentError.new("Missing components")
 
         @@sessions_mutex.synchronize do
+          # One socket owns one ID, including across repeated registration.
+          release_session_id(session)
           session.id = session_id
           @@sessions[session_id] = session
         end
 
+        # Registration carries the current subscription list.
+        session.cleanup
         list_of_ids.each do |component_id|
           if component = get_component(component_id)
             session.register_component(component_id, component)
@@ -336,9 +377,17 @@ module Components
         true
       end
 
+      # Called under the session mutex. A reconnect can already own this ID.
+      private def release_session_id(session : ReactiveSession) : Nil
+        if @@sessions[session.id]? == session
+          @@sessions.delete(session.id)
+        end
+      end
+
       private def cleanup_session(session : ReactiveSession) : Nil
         @@sessions_mutex.synchronize do
-          @@sessions.delete(session.id)
+          release_session_id(session)
+          @@open_sessions -= 1_u16
         end
         session.cleanup
       end
@@ -351,14 +400,17 @@ module Components
         end
       end
 
-      # Public API for managing components
-
+      # Registers or replaces a component by ID. Only a new ID consumes capacity.
       def self.register_component(component : Component) : Nil
         @@components_mutex.synchronize do
+          if @@components.size >= @@max_components && !@@components.has_key?(component.component_id)
+            raise CapacityError.new("Registered components cannot exceed #{@@max_components}")
+          end
           @@components[component.component_id] = component
         end
       end
 
+      # Releases a component slot if this ID was registered.
       def self.unregister_component(component_id : String) : Nil
         @@components_mutex.synchronize do
           @@components.delete(component_id)
@@ -388,12 +440,14 @@ module Components
         end
       end
 
+      # Returns the number of registered session IDs.
       def self.active_sessions : Int32
         @@sessions_mutex.synchronize do
           @@sessions.size
         end
       end
 
+      # Returns the current number of distinct component IDs.
       def self.registered_components : Int32
         @@components_mutex.synchronize do
           @@components.size

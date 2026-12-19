@@ -222,3 +222,209 @@ describe Components::Reactive::ReactiveHandler do
     end
   end
 end
+
+# Park each upgraded connection on its next read so the default capacity can
+# be exercised without requiring 2,048 open file descriptors on the test host.
+private class OpenSessionInput < IO::Memory
+  getter? waiting = false
+
+  def initialize(index : Int32, @ready : Channel(Bool), @release : Channel(Nil))
+    super()
+    Wire.new(self, masked: true, sync_close: false).send(%({"type":"register","sessionId":"slot-#{index}","components":[]}))
+    rewind
+  end
+
+  def read(slice : Bytes) : Int32
+    count = super
+    if count.zero?
+      @waiting = true
+      @ready.send(true)
+      @release.receive?
+    end
+    count
+  end
+end
+
+private def with_live_socket(handler : LimitHandler, & : Wire ->) : Nil
+  UNIXSocket.pair do |server, client|
+    client.read_timeout = 10.seconds
+    finished = Channel(Exception?).new(1)
+    spawn(name: "Reactive session under test") do
+      upgrade_socket(handler, server)
+      finished.send(nil)
+    rescue ex
+      finished.send(ex)
+    ensure
+      server.close
+    end
+    begin
+      yield Wire.new(client, masked: true, sync_close: false)
+    ensure
+      client.close
+      if error = finished.receive
+        raise error
+      end
+    end
+  end
+end
+
+private def register_session(wire : Wire, session_id : String) : String
+  wire.send(%({"type":"register","sessionId":#{session_id.to_json},"components":[]}))
+  read_reply(wire)
+end
+
+describe Components::Reactive::ReactiveHandler do
+  describe ".active_sessions" do
+    context "at the boundary: one socket per session" do
+      it "keeps one ID per live socket and frees it on disconnect" do
+        handler = LimitHandler.new
+        handler.max_sessions.should eq(1_024_u16)
+        LimitHandler.active_sessions.should eq(0)
+        with_live_socket(handler) do |client|
+          register_session(client, "first").should contain(%("type":"registered"))
+          LimitHandler.active_sessions.should eq(1)
+          register_session(client, "second").should contain(%("sessionId":"second"))
+          LimitHandler.active_sessions.should eq(1)
+        end
+        LimitHandler.active_sessions.should eq(0)
+      end
+    end
+
+    context "at the boundary: default session capacity" do
+      it "holds 1,024 registered sessions and refuses the next socket before registration" do
+        handler = LimitHandler.new
+        ready = Channel(Bool).new(1_024)
+        release = Channel(Nil).new
+        finished = Channel(Nil).new(1_024)
+        1_024.times do |index|
+          input = OpenSessionInput.new(index, ready, release)
+          spawn(name: "Open reactive session #{index}") do
+            upgrade_socket(handler, IO::Stapled.new(input, IO::Memory.new))
+          ensure
+            ready.send(false) unless input.waiting?
+            finished.send(nil)
+          end
+        end
+        begin
+          1_024.times { ready.receive.should be_true }
+          LimitHandler.active_sessions.should eq(1_024)
+          close_code(exchange_frames(handler, &.send(""))).should eq(1013_u16)
+          LimitHandler.active_sessions.should eq(1_024)
+        ensure
+          release.close
+          1_024.times { finished.receive }
+        end
+        LimitHandler.active_sessions.should eq(0)
+      end
+    end
+
+    context "at the boundary: two open sessions" do
+      it "admits the last socket, refuses a third with 1013 and reuses the released slot" do
+        handler = LimitHandler.new(max_sessions: 2_u16)
+        with_live_socket(handler) do |first|
+          register_session(first, "one").should contain(%("type":"registered"))
+          with_live_socket(handler) do |second|
+            register_session(second, "two").should contain(%("type":"registered"))
+            LimitHandler.active_sessions.should eq(2)
+            refused = exchange_frames(handler, &.send(%({"type":"ping"})))
+            close_code(refused).should eq(1013_u16)
+            LimitHandler.active_sessions.should eq(2)
+          end
+          LimitHandler.active_sessions.should eq(1)
+          with_live_socket(handler) do |replacement|
+            register_session(replacement, "replacement").should contain(%("type":"registered"))
+            LimitHandler.active_sessions.should eq(2)
+          end
+        end
+        LimitHandler.active_sessions.should eq(0)
+      end
+    end
+
+    context "just past the boundary: no session slots" do
+      it "refuses the first socket at zero" do
+        handler = LimitHandler.new(max_sessions: 0_u16)
+        close_code(exchange_frames(handler, &.send(""))).should eq(1013_u16)
+        LimitHandler.active_sessions.should eq(0)
+      end
+
+      it "counts open sockets before registration and releases them after a size refusal" do
+        handler = LimitHandler.new(max_sessions: 1_u16, max_message_bytes: 15_u32)
+        with_live_socket(handler) do |first|
+          first.send(%({"type":"ping"}))
+          read_reply(first).should eq(%({"type":"pong"}))
+          close_code(exchange_frames(handler, &.send(""))).should eq(1013_u16)
+          first.send(%({"type":"ping"} ))
+          close_code(first).should eq(1009_u16)
+        end
+        read_reply(exchange_frames(handler, &.send(%({"type":"ping"})))).should eq(%({"type":"pong"}))
+      end
+
+      it "rejects empty and missing IDs before mutating the registry" do
+        with_live_socket(LimitHandler.new) do |client|
+          register_session(client, "").should contain("sessionId must be nonempty")
+          client.send(%({"type":"register","components":[]}))
+          read_reply(client).should contain("sessionId must be nonempty")
+          LimitHandler.active_sessions.should eq(0)
+        end
+      end
+    end
+  end
+
+  describe ".register_component" do
+    context "at the boundary: default component capacity" do
+      it "admits 10,000 components, permits an existing ID and refuses the next new ID" do
+        initial = LimitHandler.registered_components
+        list_of_components = Array.new(10_000 - initial) { LimitComponent.new }
+        extra = LimitComponent.new
+        begin
+          list_of_components.each { |component| LimitHandler.register_component(component) }
+          LimitHandler.registered_components.should eq(10_000)
+          LimitHandler.register_component(list_of_components.last)
+          expect_raises(LimitHandler::CapacityError, /\ARegistered components cannot exceed 10000\z/) do
+            LimitHandler.register_component(extra)
+          end
+          LimitHandler.registered_components.should eq(10_000)
+          LimitHandler.unregister_component(list_of_components.last.component_id)
+          LimitHandler.registered_components.should eq(9_999)
+          LimitHandler.register_component(extra)
+          LimitHandler.registered_components.should eq(10_000)
+        ensure
+          list_of_components.each { |component| LimitHandler.unregister_component(component.component_id) }
+          LimitHandler.unregister_component(extra.component_id)
+        end
+        LimitHandler.registered_components.should eq(initial)
+      end
+    end
+
+    context "just past the boundary: a custom shared component cap" do
+      it "keeps the explicit cap across default handlers and rejects lowering it past occupancy" do
+        initial = LimitHandler.registered_components.to_u16
+        limit = initial + 1_u16
+        component = LimitComponent.new
+        extra = LimitComponent.new
+        begin
+          LimitHandler.new(max_components: limit)
+          LimitHandler.register_component(component)
+          LimitHandler.new
+          expect_raises(LimitHandler::CapacityError, /\ARegistered components cannot exceed #{limit}\z/) do
+            LimitHandler.register_component(extra)
+          end
+          expect_raises(LimitHandler::CapacityError, /\Amax_components #{initial} is below the registered count #{limit}\z/) do
+            LimitHandler.new(max_components: initial)
+          end
+          LimitHandler.registered_components.should eq(limit)
+          LimitHandler.unregister_component(component.component_id)
+          LimitHandler.new(max_components: initial)
+          expect_raises(LimitHandler::CapacityError, /\ARegistered components cannot exceed #{initial}\z/) do
+            LimitHandler.register_component(extra)
+          end
+          LimitHandler.registered_components.should eq(initial)
+        ensure
+          LimitHandler.unregister_component(component.component_id)
+          LimitHandler.unregister_component(extra.component_id)
+          LimitHandler.new(max_components: LimitHandler::DEFAULT_MAX_COMPONENTS)
+        end
+      end
+    end
+  end
+end
