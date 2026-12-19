@@ -83,13 +83,21 @@ describe "SafeHTML v1 — typed URL/style setters (docs/SAFE_HTML_V1.md)" do
       end
     end
 
-    context "at the edges of seconds" do
+    context "at the boundary: 0 and Int32::MAX seconds" do
       it "accepts 0, the lower edge" do
         Components::Elements::Meta.safe_refresh(0, Components::SafeURL.parse!("/x")).render.should contain(%(content="0; url=/x"))
       end
 
       it "accepts Int32::MAX, the upper edge of the declared type" do
         Components::Elements::Meta.safe_refresh(Int32::MAX, Components::SafeURL.parse!("/x")).render.should contain(%(content="2147483647; url=/x"))
+      end
+    end
+
+    context "just past the boundary: -1 and Int32::MIN seconds" do
+      it "refuses -1 with the non-negative error" do
+        expect_raises(ArgumentError, /\AMeta\.safe_refresh: seconds must be >= 0\z/) do
+          Components::Elements::Meta.safe_refresh(-1, Components::SafeURL.parse!("/x"))
+        end
       end
 
       it "refuses Int32::MIN with the same error as -1" do
