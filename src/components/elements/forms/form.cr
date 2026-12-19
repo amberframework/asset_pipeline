@@ -33,12 +33,12 @@ module Components
           end
         when "enctype"
           valid_types = ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]
-          if value && !valid_types.includes?(value)
+          if value && !keyword?(value, valid_types)
             raise ArgumentError.new("Invalid enctype: #{value}")
           end
         when "autocomplete"
           valid_values = ["on", "off"]
-          if value && !valid_values.includes?(value)
+          if value && !keyword?(value, valid_values)
             raise ArgumentError.new("Invalid autocomplete value: #{value}")
           end
         when "target"

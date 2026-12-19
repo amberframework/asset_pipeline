@@ -147,7 +147,7 @@ module Components
         case name
         when "type"
           valid_types = ["submit", "reset", "button"]
-          unless valid_types.includes?(value.to_s)
+          unless keyword?(value.to_s, valid_types)
             raise ArgumentError.new("Invalid button type: #{value}")
           end
         when "disabled"

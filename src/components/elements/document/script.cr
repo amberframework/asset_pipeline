@@ -131,8 +131,8 @@ module Components
             raise ArgumentError.new("#{name} is a boolean attribute")
           end
         when "crossorigin"
-          valid_values = ["anonymous", "use-credentials"]
-          if value && !valid_values.includes?(value)
+          valid_values = ["anonymous", "use-credentials", ""]
+          if value && !keyword?(value, valid_values)
             raise ArgumentError.new("Invalid crossorigin value: #{value}")
           end
         end

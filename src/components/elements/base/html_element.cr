@@ -196,6 +196,11 @@ module Components
         end
       end
 
+      # HTML §2.3.3 uses ASCII case folding. Keep the original text for rendering.
+      protected def keyword?(value : String, list_of_keywords : Array(String)) : Bool
+        list_of_keywords.includes?(value.downcase(:ascii))
+      end
+
       # Validate attributes (to be overridden by specific elements)
       protected def validate_attribute(name : String, value : String?)
         # SafeHTML v1 hard ban (docs/SAFE_HTML_V1.md): inline event-handler
