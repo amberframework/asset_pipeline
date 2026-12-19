@@ -101,7 +101,7 @@ describe "SafeHTML v1 — typed URL/style setters (docs/SAFE_HTML_V1.md)" do
       end
 
       it "refuses Int32::MIN with the same error as -1" do
-        expect_raises(ArgumentError, /seconds must be >= 0/) do
+        expect_raises(ArgumentError, /\AMeta\.safe_refresh: seconds must be >= 0\z/) do
           Components::Elements::Meta.safe_refresh(Int32::MIN, Components::SafeURL.parse!("/x"))
         end
       end
