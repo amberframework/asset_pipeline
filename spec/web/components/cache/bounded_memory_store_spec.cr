@@ -208,4 +208,88 @@ describe Components::Cache::MemoryCacheStore do
       store.exists?("a").should be_false
     end
   end
+
+  describe "#maximum_bytes at its edges" do
+    context "at the upper edge" do
+      it "stores an entry whose charge equals the whole budget" do
+        store = store_of(1_i64 + 10 + OVERHEAD)
+        store.write("k", "v" * 10)
+        store.exists?("k").should be_true
+        store.stored_bytes.should eq(store.maximum_bytes)
+      end
+
+      it "refuses an entry one byte larger than the whole budget" do
+        store = store_of(1_i64 + 10 + OVERHEAD - 1)
+        store.write("k", "v" * 10)
+        store.exists?("k").should be_false
+        store.stored_bytes.should eq(0)
+      end
+    end
+
+    context "at the lower edge" do
+      it "stores the smallest possible entry in a budget of exactly its charge" do
+        store = store_of(1_i64 + OVERHEAD)
+        store.write("k", "")
+        store.exists?("k").should be_true
+      end
+
+      it "treats a negative budget as zero and stores nothing" do
+        store = store_of(-1_i64)
+        store.write("k", "")
+        store.fetch("f") { "value" }.should eq("value")
+        store.exists?("k").should be_false
+        store.exists?("f").should be_false
+        store.stored_bytes.should eq(0)
+      end
+    end
+  end
+
+  describe "FORGOTTEN_KEY_LIMIT" do
+    it "is 4096 cleared keys" do
+      Components::Cache::MemoryCacheStore::FORGOTTEN_KEY_LIMIT.should eq(4096)
+    end
+
+    context "at the upper edge" do
+      it "still stores an unrelated render begun before 4096 clears" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        Components::Cache::MemoryCacheStore::FORGOTTEN_KEY_LIMIT.times { |index| store.delete("cleared:#{index}") }
+        store.write_unless_cleared("unrelated", "fresh", generation).should be_true
+      end
+    end
+
+    context "one step outside the upper edge" do
+      it "refuses an unrelated render begun before 4097 clears, since it can no longer be checked" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        (Components::Cache::MemoryCacheStore::FORGOTTEN_KEY_LIMIT + 1).times { |index| store.delete("cleared:#{index}") }
+        store.write_unless_cleared("unrelated", "stale", generation).should be_false
+        store.exists?("unrelated").should be_false
+      end
+    end
+  end
+
+  describe "FORGOTTEN_PREFIX_LIMIT" do
+    it "is 256 cleared prefixes" do
+      Components::Cache::MemoryCacheStore::FORGOTTEN_PREFIX_LIMIT.should eq(256)
+    end
+
+    context "at the upper edge" do
+      it "still stores an unrelated render begun before 256 prefix clears" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        Components::Cache::MemoryCacheStore::FORGOTTEN_PREFIX_LIMIT.times { |index| store.delete_numbered_from("list:#{index}:", 1) }
+        store.write_unless_cleared("unrelated", "fresh", generation).should be_true
+      end
+    end
+
+    context "one step outside the upper edge" do
+      it "refuses an unrelated render begun before 257 prefix clears" do
+        store = store_of(1_048_576_i64)
+        generation = store.current_generation
+        (Components::Cache::MemoryCacheStore::FORGOTTEN_PREFIX_LIMIT + 1).times { |index| store.delete_numbered_from("list:#{index}:", 1) }
+        store.write_unless_cleared("unrelated", "stale", generation).should be_false
+      end
+    end
+  end
 end
