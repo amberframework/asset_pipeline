@@ -258,6 +258,8 @@ describe "Document Elements" do
 end
 
 describe Components::Elements::Html do
+  # An empty lang is refused today, although the HTML Living Standard (3.2.6.2)
+  # allows "" and the full BCP 47 grammar; issue #201 tracks the change.
   describe "#lang" do
     it "keeps a region-qualified tag" do
       Components::Elements::Html.new(lang: "en-US")["lang"].should eq("en-US")
