@@ -40,8 +40,18 @@ private def one_asset_manifest : StaticAssets::Manifest
 end
 
 describe "AssetPipeline::StaticAssets limits" do
-  describe "Manifest.load" do
-    context "at the only supported schema version" do
+  describe ".load" do
+    it "loads the entries of a manifest written as JSON" do
+      path = Path[Dir.tempdir].join("asset-pipeline-static-golden-#{Random::Secure.hex(8)}.json")
+      File.write(path, one_asset_manifest.to_json)
+      begin
+        StaticAssets::Manifest.load(path).entry("a").path.should eq("/assets/a-0.bin")
+      ensure
+        File.delete?(path)
+      end
+    end
+
+    context "at the boundary: the only supported schema version" do
       it "accepts schema 1" do
         manifest_with_schema(1) do |path|
           StaticAssets::Manifest.load(path).schema_version.should eq(StaticAssets::MANIFEST_SCHEMA_VERSION)
@@ -49,7 +59,7 @@ describe "AssetPipeline::StaticAssets limits" do
       end
     end
 
-    context "just past the supported schema version" do
+    context "just past the boundary: schema 0 and schema 2" do
       it "refuses schema 0 and schema 2" do
         [0, 2].each do |schema_version|
           manifest_with_schema(schema_version) do |path|
@@ -62,8 +72,14 @@ describe "AssetPipeline::StaticAssets limits" do
     end
   end
 
-  describe "Manifest#verify" do
-    context "at the digest length" do
+  describe "#verify" do
+    it "verifies the manifest of a fresh build against its output" do
+      with_built_asset do |manifest, output|
+        manifest.verify(output).should be_nil
+      end
+    end
+
+    context "at the boundary: a 64-digit digest" do
       it "accepts a 64-digit digest and fingerprints the path with its first 32 digits" do
         with_built_asset do |manifest, output|
           entry = manifest.entry("logo.bin")
@@ -74,7 +90,7 @@ describe "AssetPipeline::StaticAssets limits" do
       end
     end
 
-    context "just past the digest length" do
+    context "just past the boundary: 63 and 65 digits" do
       it "refuses 63 and 65 digits" do
         with_built_asset do |manifest, output|
           digest = manifest.entry("logo.bin").digest
@@ -88,8 +104,12 @@ describe "AssetPipeline::StaticAssets limits" do
     end
   end
 
-  describe "Manifest#entry" do
-    context "at the shortest logical path" do
+  describe "#entry" do
+    it "returns the entry for a known logical path" do
+      one_asset_manifest.entry("a").digest.should eq("0" * 64)
+    end
+
+    context "at the boundary: the shortest logical path" do
       it "accepts a one-character path, also behind a leading ./" do
         manifest = one_asset_manifest
         manifest.entry("a").digest.should eq("0" * 64)
@@ -97,7 +117,7 @@ describe "AssetPipeline::StaticAssets limits" do
       end
     end
 
-    context "just past the allowed logical paths" do
+    context "just past the boundary: empty, absolute or malformed paths" do
       it "refuses an empty, absolute or NUL-bearing path" do
         ["", "./", "/a", "a\0"].each do |logical|
           expect_raises(StaticAssets::ConfigurationError, /\AInvalid static asset logical path: /) do

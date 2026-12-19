@@ -130,9 +130,10 @@ module Components
     # Abstract method to be implemented by subclasses
     abstract def render_content : String
 
-    # Generate a unique component ID
+    # Generates a component ID that stays unique among components built in
+    # the same millisecond: 64 random bits follow the timestamp.
     private def generate_component_id : String
-      "component-#{Time.utc.to_unix_ms}-#{Random.rand(10000)}"
+      "component-#{Time.utc.to_unix_ms}-#{Random.rand(UInt64).to_s(16)}"
     end
 
     # Render children components/elements
