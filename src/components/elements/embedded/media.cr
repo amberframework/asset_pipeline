@@ -92,10 +92,7 @@ module Components
 
         case name
         when "type"
-          # Should be a valid MIME type
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         when "media"
           # Media queries are complex to validate
         end
@@ -305,10 +302,7 @@ module Components
 
         case name
         when "type"
-          # Should be a valid MIME type
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         end
       end
     end
@@ -351,10 +345,7 @@ module Components
 
         case name
         when "type"
-          # Should be a valid MIME type
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         end
       end
     end

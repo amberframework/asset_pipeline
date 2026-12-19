@@ -73,10 +73,7 @@ module Components
             raise ArgumentError.new("Invalid 'as' value for preload: #{value}")
           end
         when "type"
-          # Validate MIME type format
-          unless value.to_s.match(/\A[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\/[a-zA-Z0-9][a-zA-Z0-9!#$&\-\^_+\.]*\z/)
-            raise ArgumentError.new("Invalid MIME type format: #{value}")
-          end
+          validate_mime_type!(value.to_s)
         end
       end
     end

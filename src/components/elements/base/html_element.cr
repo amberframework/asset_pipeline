@@ -196,6 +196,29 @@ module Components
         end
       end
 
+      # MIME Sniffing §4.3 requires author syntax (RFC 9110 §8.3.1).
+      # Keep whitespace between empty parameter slots unambiguous.
+      private MIME_TYPE = /\A
+        [A-Za-z0-9!#$%&'*+.^_`|~-]+\/[A-Za-z0-9!#$%&'*+.^_`|~-]+
+        (?:
+          [\x20\t]*;
+          (?:
+            [\x20\t]*[A-Za-z0-9!#$%&'*+.^_`|~-]+=
+            (?:
+              [A-Za-z0-9!#$%&'*+.^_`|~-]+
+              |"(?:[\t\x20\x21\x23-\x5B\x5D-\x7E\x{80}-\x{FF}]|\\[\t\x20-\x7E\x{80}-\x{FF}])*"
+            )
+          )?
+        )*
+        (?:[\x20\t]*;[\x20\t]+)?
+      \z/x
+
+      protected def validate_mime_type!(value : String) : Nil
+        unless value.matches?(MIME_TYPE)
+          raise ArgumentError.new("Invalid MIME type format: #{value}")
+        end
+      end
+
       # HTML §2.3.3 uses ASCII case folding. Keep the original text for rendering.
       protected def keyword?(value : String, list_of_keywords : Array(String)) : Bool
         list_of_keywords.includes?(value.downcase(:ascii))

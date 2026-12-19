@@ -458,29 +458,51 @@ describe Components::Elements::Script do
   end
 end
 
+# MIME Sniffing §§4.1, 4.3–4.4. Author input must be a valid MIME type
+# string. RFC 9110 §§5.6.2, 5.6.4, 5.6.6 and 8.3.1 define its grammar.
 describe "MIME type attributes" do
-  describe "#type" do
-    it "keeps text/html" do
-      Components::Elements::Source.new(type: "text/html")["type"].should eq("text/html")
-    end
-
-    context "at the boundary: a one-character type and subtype" do
-      it "accepts a/b on source, embed, object and link" do
-        Components::Elements::Source.new(type: "a/b")["type"].should eq("a/b")
-        Components::Elements::Embed.new(type: "a/b")["type"].should eq("a/b")
-        Components::Elements::Object.new(type: "a/b")["type"].should eq("a/b")
-        Components::Elements::Link.new(type: "a/b")["type"].should eq("a/b")
+  {Components::Elements::Source.new, Components::Elements::Embed.new, Components::Elements::Object.new, Components::Elements::Link.new}.each do |element|
+    describe "#{element.tag_name}#type" do
+      it "keeps text/html" do
+        element.set_attribute("type", "text/html")["type"].should eq("text/html")
       end
-    end
 
-    context "just past the boundary: empty parts, a non-alphanumeric first character, a parameter and a trailing newline" do
-      it "refuses an empty value, an empty type or subtype, a non-alphanumeric first character, a parameter and a trailing newline" do
-        {"", "/b", "a/", "-a/b", "a/-b", "text/html; charset=utf-8", "a/b\n"}.each do |value|
-          message = /\AInvalid MIME type format: #{Regex.escape(value)}\z/
-          expect_raises(ArgumentError, message) { Components::Elements::Source.new(type: value) }
-          expect_raises(ArgumentError, message) { Components::Elements::Embed.new(type: value) }
-          expect_raises(ArgumentError, message) { Components::Elements::Object.new(type: value) }
-          expect_raises(ArgumentError, message) { Components::Elements::Link.new(type: value) }
+      it "bounds allocations for repeated parameterized MIME types" do
+        value = "text/html; charset=utf-8"
+        element.set_attribute("type", value)
+        before = GC.stats.total_bytes
+        16_u8.times { element.set_attribute("type", value) }
+        (GC.stats.total_bytes - before).should be < 262144_u64
+        element["type"].should eq(value)
+      end
+
+      context "at the boundary of MIME syntax" do
+        it "accepts every HTTP token character on either side of the slash" do
+          element.remove_attribute("type")
+          element.set_attribute("type", nil)["type"].should be_nil
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~".each_char do |char|
+            value = "#{char}/#{char}"
+            element.set_attribute("type", value)["type"].should eq(value)
+          end
+        end
+
+        it "keeps token and quoted parameters, escapes and empty parameter slots" do
+          {"text/html", "a/b", "-a/b", "a/-b", "text/html; charset=utf-8", %(video/mp4; codecs="avc1.42E01E"),
+           "a/b;", "a/b \t; \tkey=\"\";q=\"a;b\\\"c\"", "a/b;p=\"ÿ\""}.each do |value|
+            element.set_attribute("type", value)["type"].should eq(value)
+          end
+        end
+      end
+
+      context "just past the boundary of MIME syntax" do
+        it "refuses malformed parts and parameters atomically" do
+          element.set_attribute("type", "a/b")
+          {"", "/b", "a/", "a//b", " a/b", "a/b ", "a/b\n", "a/é", "a/b;k", "a/b;=x", "a/b;k=",
+           "a/b;x =y", "a/b;x= y", "a/b;x=\"", "a/b;x=\"a\r\"", "a/b;x=\"Ā\"", "a/b;x=y\n"}.each do |value|
+            error = expect_raises(ArgumentError) { element.set_attribute("type", value) }
+            error.message.should eq("Invalid MIME type format: #{value}")
+            element["type"].should eq("a/b")
+          end
         end
       end
     end
