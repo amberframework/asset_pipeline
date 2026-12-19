@@ -351,8 +351,8 @@ describe UI::Effect::CustomProperty do
     end
 
     context "just past the boundary: property names and CSS values one step outside" do
-      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline in the name" do
-        ["--ap-", "--ap-a-", "--ap-a--b", "--ap-Band", "--ap-a\n"].each do |property_name|
+      it "refuses an empty name, an empty segment, a trailing hyphen, an uppercase letter and a trailing newline in the name" do
+        ["", "--ap-", "--ap-a-", "--ap-a--b", "--ap-Band", "--ap-a\n"].each do |property_name|
           expect_raises(UI::Effect::InvalidWebAttributeError, /must look like --ap-name-in-kebab-case\z/) do
             UI::Effect::CustomProperty.new(property_name, "1")
           end
@@ -390,8 +390,8 @@ describe UI::Effect::DataAttribute do
     end
 
     context "just past the boundary: attribute names and values one step outside" do
-      it "refuses an empty segment, a trailing hyphen, an uppercase letter and a trailing newline in the name" do
-        ["data-ap-", "data-ap-a-", "data-ap-A", "data-ap-a\n"].each do |attribute_name|
+      it "refuses an empty name, an empty segment, a trailing hyphen, an uppercase letter and a trailing newline in the name" do
+        ["", "data-ap-", "data-ap-a-", "data-ap-A", "data-ap-a\n"].each do |attribute_name|
           expect_raises(UI::Effect::InvalidWebAttributeError, /must look like data-ap-name-in-kebab-case\z/) do
             UI::Effect::DataAttribute.new(attribute_name, "b")
           end
