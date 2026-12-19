@@ -793,7 +793,17 @@ describe "AssetPipeline::TextScanning limits" do
       end
     end
 
-    context "at a negative offset" do
+    context "at the boundary: the Int32 and empty-text edges of a negative offset" do
+      it "returns nil for Int32::MIN, far before the start of the text" do
+        AssetPipeline::TextScanning.literal_index("ab-------ab", "ab", Int32::MIN).should be_nil
+      end
+
+      it "returns nil for a negative offset into empty text" do
+        AssetPipeline::TextScanning.literal_index("", "ab", -1).should be_nil
+      end
+    end
+
+    context "at the boundary: a negative offset" do
       it "counts back from the end, as String#byte_index does" do
         # The rarest byte is the first of "qa" and the second of "aj".
         {"qa", "aj"}.each do |literal|
