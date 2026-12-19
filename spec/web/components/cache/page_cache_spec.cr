@@ -541,8 +541,20 @@ describe Components::Cache::StoredPage do
       end
     end
 
-    it "returns nil for a payload without the format marker" do
-      Components::Cache::StoredPage.from_bytes(stored_page_payload(NO_FIELDS, 0_u16, marker: 0xA6_u8)).should be_nil
+    context "just past the boundary: an empty payload" do
+      it "returns nil for an empty payload" do
+        Components::Cache::StoredPage.from_bytes(Bytes.empty).should be_nil
+      end
+    end
+
+    context "just past the boundary: the format marker one step either side" do
+      it "returns nil for a payload whose marker is one below the format marker" do
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(NO_FIELDS, 0_u16, marker: 0xA6_u8)).should be_nil
+      end
+
+      it "returns nil for a payload whose marker is one above the format marker" do
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(NO_FIELDS, 0_u16, marker: 0xA8_u8)).should be_nil
+      end
     end
 
     context "at the boundary: declared field sizes that sum to the payload after the header" do

@@ -100,6 +100,8 @@ describe Components::Elements::Select do
   end
 end
 
+# max="0" is accepted today, although the HTML Living Standard (4.10.13)
+# requires max greater than zero; issue #199 tracks the change.
 describe Components::Elements::Progress do
   {"value", "max"}.each do |name|
     describe "##{name}" do

@@ -11,6 +11,9 @@ private def column_spans_of(value : String) : Array(String?)
   [Components::Elements::Colgroup.new.set_attribute("span", value)["span"], Components::Elements::Col.new.set_attribute("span", value)["span"]]
 end
 
+# These pin today's limits, which are wider than the HTML Living Standard's
+# (colspan 1 to 1000, rowspan 0 to 65534, span 1 to 1000); issue #199 tracks
+# the change, and these specs flip when it lands.
 describe "table cell spans" do
   {"colspan", "rowspan"}.each do |name|
     describe "##{name}" do
