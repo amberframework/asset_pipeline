@@ -290,3 +290,33 @@ describe "C6b motion CSS" do
     ControlShapesWebSpec.control_shapes_css.should_not contain("registerEffect")
   end
 end
+
+describe UI::Effects::PressSqueeze do
+  describe "#initialize" do
+    it "accepts a scale of 0.85 and 0.99 and refuses the next float outside each" do
+      UI::Effects::PressSqueeze.new(scale: 0.85).scale.should eq(0.85)
+      UI::Effects::PressSqueeze.new(scale: 0.99).scale.should eq(0.99)
+      expect_raises(UI::Effects::InvalidOptionError, /scale must be 0.85 to 0.99/) do
+        UI::Effects::PressSqueeze.new(scale: 0.85.prev_float)
+      end
+      expect_raises(UI::Effects::InvalidOptionError, /scale must be 0.85 to 0.99/) do
+        UI::Effects::PressSqueeze.new(scale: 0.99.next_float)
+      end
+    end
+  end
+end
+
+describe UI::Effects::LitButton do
+  describe "#initialize" do
+    it "accepts a corner_radius of 0 and 32 and refuses the next float outside each" do
+      UI::Effects::LitButton.new(corner_radius: 0.0).corner_radius.should eq(0.0)
+      UI::Effects::LitButton.new(corner_radius: 32.0).corner_radius.should eq(32.0)
+      expect_raises(UI::Effects::InvalidOptionError, /corner_radius must be 0.0 to 32.0/) do
+        UI::Effects::LitButton.new(corner_radius: 0.0.prev_float)
+      end
+      expect_raises(UI::Effects::InvalidOptionError, /corner_radius must be 0.0 to 32.0/) do
+        UI::Effects::LitButton.new(corner_radius: 32.0.next_float)
+      end
+    end
+  end
+end

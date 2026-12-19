@@ -320,3 +320,59 @@ describe "the surfaces wave (C5) on the web" do
     declarations.map(&.runs_on).should eq([UI::Effect::RunsOn::RenderServer, UI::Effect::RunsOn::RenderServer])
   end
 end
+
+describe UI::Effects::FrostedMaterial do
+  describe "#initialize" do
+    it "accepts a brightness of 0.8 and 1.4 and refuses the next float outside each" do
+      UI::Effects::FrostedMaterial.new(brightness: 0.8).brightness.should eq(0.8)
+      UI::Effects::FrostedMaterial.new(brightness: 1.4).brightness.should eq(1.4)
+      expect_raises(UI::Effects::InvalidOptionError, /brightness must be 0.8 to 1.4/) do
+        UI::Effects::FrostedMaterial.new(brightness: 0.8.prev_float)
+      end
+      expect_raises(UI::Effects::InvalidOptionError, /brightness must be 0.8 to 1.4/) do
+        UI::Effects::FrostedMaterial.new(brightness: 1.4.next_float)
+      end
+    end
+
+    it "takes no brightness (nil) as the platform's own" do
+      UI::Effects::FrostedMaterial.new(brightness: nil).brightness.should be_nil
+    end
+  end
+end
+
+describe UI::Effects::BackgroundPattern do
+  describe "#initialize" do
+    context "cell_size" do
+      it "accepts 4 and 128 points and refuses the next float outside each" do
+        UI::Effects::BackgroundPattern.new(cell_size: 4.0, mark_width: 1.0).cell_size.should eq(4.0)
+        UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 1.0).cell_size.should eq(128.0)
+        expect_raises(UI::Effects::InvalidOptionError, /cell_size must be 4.0 to 128.0 points/) do
+          UI::Effects::BackgroundPattern.new(cell_size: 4.0.prev_float, mark_width: 1.0)
+        end
+        expect_raises(UI::Effects::InvalidOptionError, /cell_size must be 4.0 to 128.0 points/) do
+          UI::Effects::BackgroundPattern.new(cell_size: 128.0.next_float, mark_width: 1.0)
+        end
+      end
+    end
+
+    context "mark_width" do
+      it "accepts 0.5 and 64 points and refuses the next float outside each" do
+        UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 0.5).mark_width.should eq(0.5)
+        UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 64.0).mark_width.should eq(64.0)
+        expect_raises(UI::Effects::InvalidOptionError, /mark_width must be 0.5 to 64.0 points/) do
+          UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 0.5.prev_float)
+        end
+        expect_raises(UI::Effects::InvalidOptionError, /mark_width must be 0.5 to 64.0 points/) do
+          UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 64.0.next_float)
+        end
+      end
+
+      it "accepts a mark just under cell_size and refuses one equal to it" do
+        UI::Effects::BackgroundPattern.new(cell_size: 4.0, mark_width: 4.0.prev_float).mark_width.should eq(4.0.prev_float)
+        expect_raises(UI::Effects::InvalidOptionError, /less than cell_size \(4.0\), got 4.0/) do
+          UI::Effects::BackgroundPattern.new(cell_size: 4.0, mark_width: 4.0)
+        end
+      end
+    end
+  end
+end
