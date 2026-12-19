@@ -167,3 +167,42 @@ describe "ap-effects.css row 79 (transformations)" do
     block.should_not contain("spring-smooth")
   end
 end
+
+describe UI::Effects::ShapeTransformation do
+  describe "#initialize" do
+    it "keeps the default rest_corner_radius of 8 points" do
+      UI::Effects::ShapeTransformation.new.rest_corner_radius.should eq(8.0)
+    end
+
+    context "at the boundary: pill_diameter nil, 16 and 96 points; rest_corner_radius 0 and 48 points" do
+      it "takes no pill_diameter (nil) as a full pill" do
+        UI::Effects::ShapeTransformation.new(pill_diameter: nil).pill_diameter.should be_nil
+      end
+
+      it "accepts each edge" do
+        UI::Effects::ShapeTransformation.new(pill_diameter: 16.0).pill_diameter.should eq(16.0)
+        UI::Effects::ShapeTransformation.new(pill_diameter: 96.0).pill_diameter.should eq(96.0)
+        UI::Effects::ShapeTransformation.new(rest_corner_radius: 0.0).rest_corner_radius.should eq(0.0)
+        UI::Effects::ShapeTransformation.new(rest_corner_radius: 48.0).rest_corner_radius.should eq(48.0)
+      end
+    end
+
+    context "just past the boundary: the next float outside, and non-finite values" do
+      it "refuses each pill_diameter with InvalidOptionError" do
+        [16.0.prev_float, 96.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |diameter|
+          expect_raises(UI::Effects::InvalidOptionError, /\AShapeTransformation pill_diameter must be 16\.0 to 96\.0 points, got /) do
+            UI::Effects::ShapeTransformation.new(pill_diameter: diameter)
+          end
+        end
+      end
+
+      it "refuses each rest_corner_radius with InvalidOptionError" do
+        [0.0.prev_float, 48.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |radius|
+          expect_raises(UI::Effects::InvalidOptionError, /\AShapeTransformation rest_corner_radius must be 0\.0 to 48\.0 points, got /) do
+            UI::Effects::ShapeTransformation.new(rest_corner_radius: radius)
+          end
+        end
+      end
+    end
+  end
+end
