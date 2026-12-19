@@ -22,6 +22,10 @@ private INPUT_TYPES        = ["text", "password", "email", "number", "tel", "url
                               "datetime-local", "month", "week", "color", "checkbox", "radio", "file", "submit",
                               "reset", "button", "hidden", "image", "range"]
 
+# These pin today's value sets. Keywords are matched case-sensitively and crossorigin="" is
+# refused, although the HTML Living Standard (2.3.3, 2.5.4) makes keywords ASCII case-insensitive
+# and maps "" to Anonymous; issue #202 tracks the change. Script async and defer accept "true"
+# and "false" and refuse their own names, unlike boolean attributes (2.3.2); issue #203 tracks it.
 describe Components::Elements::Img do
   it "keeps loading to lazy and eager" do
     expect_value_set(["lazy", "eager"], "Lazy", /Invalid loading value: Lazy/) { |value| Components::Elements::Img.new(loading: value)["loading"] }
