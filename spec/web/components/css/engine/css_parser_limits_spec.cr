@@ -100,9 +100,13 @@ describe Components::CSS::Engine::Parser do
       end
     end
 
-    context "just past the boundary: a signed, a fractional, an empty and a past-Float64::MAX scale-N" do
+    context "just past the boundary: a signed, a fractional, an empty, a newline-bearing and a past-Float64::MAX scale-N" do
       it "returns nil for a signed, a fractional and an empty scale" do
         {"scale--1", "scale-1.5", "scale-"}.each { |class_name| utility(class_name).should be_nil }
+      end
+
+      it "returns nil for a scale with a newline after or before it (#206)" do
+        {"scale-2\n", "\nscale-2"}.each { |class_name| utility(class_name).should be_nil }
       end
 
       it "returns nil for 2e308 written out, past Float64::MAX, instead of raising" do
