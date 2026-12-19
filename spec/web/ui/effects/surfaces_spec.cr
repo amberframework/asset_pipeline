@@ -323,53 +323,70 @@ end
 
 describe UI::Effects::FrostedMaterial do
   describe "#initialize" do
-    it "accepts a brightness of 0.8 and 1.4 and refuses the next float outside each" do
-      UI::Effects::FrostedMaterial.new(brightness: 0.8).brightness.should eq(0.8)
-      UI::Effects::FrostedMaterial.new(brightness: 1.4).brightness.should eq(1.4)
-      expect_raises(UI::Effects::InvalidOptionError, /brightness must be 0.8 to 1.4/) do
-        UI::Effects::FrostedMaterial.new(brightness: 0.8.prev_float)
+    it "keeps a brightness inside the range" do
+      UI::Effects::FrostedMaterial.new(brightness: 1.1).brightness.should eq(1.1)
+    end
+
+    context "at the boundary: brightness nil, 0.8 and 1.4" do
+      it "accepts both edges" do
+        UI::Effects::FrostedMaterial.new(brightness: 0.8).brightness.should eq(0.8)
+        UI::Effects::FrostedMaterial.new(brightness: 1.4).brightness.should eq(1.4)
       end
-      expect_raises(UI::Effects::InvalidOptionError, /brightness must be 0.8 to 1.4/) do
-        UI::Effects::FrostedMaterial.new(brightness: 1.4.next_float)
+
+      it "takes no brightness (nil) as the platform's own" do
+        UI::Effects::FrostedMaterial.new(brightness: nil).brightness.should be_nil
       end
     end
 
-    it "takes no brightness (nil) as the platform's own" do
-      UI::Effects::FrostedMaterial.new(brightness: nil).brightness.should be_nil
+    context "just past the boundary: the next float outside, and non-finite values" do
+      it "refuses each with InvalidOptionError" do
+        [0.8.prev_float, 1.4.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |brightness|
+          expect_raises(UI::Effects::InvalidOptionError, /\AFrostedMaterial brightness must be 0\.8 to 1\.4, got /) do
+            UI::Effects::FrostedMaterial.new(brightness: brightness)
+          end
+        end
+      end
     end
   end
 end
 
 describe UI::Effects::BackgroundPattern do
   describe "#initialize" do
-    context "cell_size" do
-      it "accepts 4 and 128 points and refuses the next float outside each" do
+    it "keeps a cell_size and mark_width inside their ranges" do
+      pattern = UI::Effects::BackgroundPattern.new(cell_size: 32.0, mark_width: 2.0)
+      pattern.cell_size.should eq(32.0)
+      pattern.mark_width.should eq(2.0)
+    end
+
+    context "at the boundary: cell_size 4 and 128 points, mark_width 0.5 and 64 points and just under cell_size" do
+      it "accepts each edge" do
         UI::Effects::BackgroundPattern.new(cell_size: 4.0, mark_width: 1.0).cell_size.should eq(4.0)
         UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 1.0).cell_size.should eq(128.0)
-        expect_raises(UI::Effects::InvalidOptionError, /cell_size must be 4.0 to 128.0 points/) do
-          UI::Effects::BackgroundPattern.new(cell_size: 4.0.prev_float, mark_width: 1.0)
-        end
-        expect_raises(UI::Effects::InvalidOptionError, /cell_size must be 4.0 to 128.0 points/) do
-          UI::Effects::BackgroundPattern.new(cell_size: 128.0.next_float, mark_width: 1.0)
-        end
+        UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 0.5).mark_width.should eq(0.5)
+        UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 64.0).mark_width.should eq(64.0)
+        UI::Effects::BackgroundPattern.new(cell_size: 4.0, mark_width: 4.0.prev_float).mark_width.should eq(4.0.prev_float)
       end
     end
 
-    context "mark_width" do
-      it "accepts 0.5 and 64 points and refuses the next float outside each" do
-        UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 0.5).mark_width.should eq(0.5)
-        UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 64.0).mark_width.should eq(64.0)
-        expect_raises(UI::Effects::InvalidOptionError, /mark_width must be 0.5 to 64.0 points/) do
-          UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 0.5.prev_float)
-        end
-        expect_raises(UI::Effects::InvalidOptionError, /mark_width must be 0.5 to 64.0 points/) do
-          UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: 64.0.next_float)
+    context "just past the boundary: the next float outside, non-finite values, and a mark as wide as its cell" do
+      it "refuses each cell_size with InvalidOptionError" do
+        [4.0.prev_float, 128.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |cell_size|
+          expect_raises(UI::Effects::InvalidOptionError, /\ABackgroundPattern cell_size must be 4\.0 to 128\.0 points, got /) do
+            UI::Effects::BackgroundPattern.new(cell_size: cell_size, mark_width: 1.0)
+          end
         end
       end
 
-      it "accepts a mark just under cell_size and refuses one equal to it" do
-        UI::Effects::BackgroundPattern.new(cell_size: 4.0, mark_width: 4.0.prev_float).mark_width.should eq(4.0.prev_float)
-        expect_raises(UI::Effects::InvalidOptionError, /less than cell_size \(4.0\), got 4.0/) do
+      it "refuses each mark_width with InvalidOptionError" do
+        [0.5.prev_float, 64.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |mark_width|
+          expect_raises(UI::Effects::InvalidOptionError, /\ABackgroundPattern mark_width must be 0\.5 to 64\.0 points and less than cell_size \(128\.0\), got /) do
+            UI::Effects::BackgroundPattern.new(cell_size: 128.0, mark_width: mark_width)
+          end
+        end
+      end
+
+      it "refuses a mark equal to cell_size" do
+        expect_raises(UI::Effects::InvalidOptionError, /less than cell_size \(4\.0\), got 4\.0\z/) do
           UI::Effects::BackgroundPattern.new(cell_size: 4.0, mark_width: 4.0)
         end
       end
