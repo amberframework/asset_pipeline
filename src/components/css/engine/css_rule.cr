@@ -44,8 +44,7 @@ module Components
 
         # Set attribute selector with value (e.g., [aria-expanded="true"])
         def with_attribute(attr : String, value : String) : self
-          @attribute_selector = "[#{attr}=\"#{value}\"]"
-          self
+          set_attribute_selector(attr, value)
         end
 
         # Set attribute presence selector (e.g., [data-disabled])
@@ -54,9 +53,9 @@ module Components
           self
         end
 
-        # Set attribute selector directly
-        def set_attribute_selector(selector : String) : self
-          @attribute_selector = selector
+        # Applies a complete selector or builds one from an attribute and its value.
+        def set_attribute_selector(selector : String, value : String? = nil) : self
+          @attribute_selector = value ? "[#{selector}=\"#{value}\"]" : selector
           self
         end
 
@@ -101,15 +100,8 @@ module Components
 
         # Check if this rule matches a class name
         def matches_class?(class_name : String) : Bool
-          # Handle different selector formats
-          case @selector
-          when /^\.#{Regex.escape(class_name)}$/
-            true
-          when /^\.#{Regex.escape(class_name)}[\s:>+~\[]/
-            true
-          else
-            false
-          end
+          # Whitespace introduces a descendant only when another selector follows.
+          @selector.matches?(/\A\.#{Regex.escape(class_name)}(?:(?:\s+\S|[:>+~\[]).*)?\z/m)
         end
       end
     end

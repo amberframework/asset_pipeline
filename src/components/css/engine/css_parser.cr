@@ -36,21 +36,21 @@ module Components
 
         private def self.parse_spacing(base_class : String, config : Config) : Hash(String, String)?
           case base_class
-          when /^m-(.+)$/
+          when /\Am-(.+)\z/
             parse_margin($1, config)
-          when /^mx-(.+)$/
+          when /\Amx-(.+)\z/
             parse_margin_x($1, config)
-          when /^my-(.+)$/
+          when /\Amy-(.+)\z/
             parse_margin_y($1, config)
-          when /^mt-(.+)$/, /^mr-(.+)$/, /^mb-(.+)$/, /^ml-(.+)$/
+          when /\Amt-(.+)\z/, /\Amr-(.+)\z/, /\Amb-(.+)\z/, /\Aml-(.+)\z/
             parse_margin_side(base_class, config)
-          when /^p-(.+)$/
+          when /\Ap-(.+)\z/
             parse_padding($1, config)
-          when /^px-(.+)$/
+          when /\Apx-(.+)\z/
             parse_padding_x($1, config)
-          when /^py-(.+)$/
+          when /\Apy-(.+)\z/
             parse_padding_y($1, config)
-          when /^pt-(.+)$/, /^pr-(.+)$/, /^pb-(.+)$/, /^pl-(.+)$/
+          when /\Apt-(.+)\z/, /\Apr-(.+)\z/, /\Apb-(.+)\z/, /\Apl-(.+)\z/
             parse_padding_side(base_class, config)
           end
         end
@@ -113,7 +113,7 @@ module Components
             {"justify-content" => "flex-start"}
           when "justify-end"
             {"justify-content" => "flex-end"}
-          when /^gap-(.+)$/
+          when /\Agap-(.+)\z/
             if value = config.spacing[$1]?
               {"gap" => value}
             end
@@ -126,7 +126,7 @@ module Components
             {"width" => "100%"}
           when "w-auto"
             {"width" => "auto"}
-          when /^w-(.+)$/
+          when /\Aw-(.+)\z/
             if value = config.spacing[$1]?
               {"width" => value}
             end
@@ -134,7 +134,7 @@ module Components
             {"height" => "100%"}
           when "h-auto"
             {"height" => "auto"}
-          when /^h-(.+)$/
+          when /\Ah-(.+)\z/
             if value = config.spacing[$1]?
               {"height" => value}
             end
@@ -147,13 +147,13 @@ module Components
 
         private def self.parse_typography(base_class : String, config : Config) : Hash(String, String)?
           case base_class
-          when /^font-(.+)$/
+          when /\Afont-(.+)\z/
             parse_font($1, config)
-          when /^leading-(.+)$/
+          when /\Aleading-(.+)\z/
             if value = config.line_heights[$1]?
               {"line-height" => value}
             end
-          when /^tracking-(.+)$/
+          when /\Atracking-(.+)\z/
             if value = config.letter_spacing[$1]?
               {"letter-spacing" => value}
             end
@@ -167,11 +167,11 @@ module Components
           when "bg-size-200"
             {"background-size" => "200% 200%"}
             # Colors
-          when /^bg-(.+)$/
+          when /\Abg-(.+)\z/
             if color = config.get_color($1)
               {"background-color" => color}
             end
-          when /^text-(.+)$/
+          when /\Atext-(.+)\z/
             parse_text($1, config)
           end
         end
@@ -181,20 +181,20 @@ module Components
           # Borders. A digit-only suffix is a width, so it is matched before the color lookup.
           when "border"
             {"border-width" => "1px"}
-          when /^border-(\d+)$/
+          when /\Aborder-(\d+)\z/
             {"border-width" => "#{$1}px"}
-          when /^border-(.+)$/
+          when /\Aborder-(.+)\z/
             if color = config.get_color($1)
               {"border-color" => color}
             end
-          when /^rounded(?:-(.+))?$/
+          when /\Arounded(?:-(.+))?\z/
             radius = $1? || "DEFAULT"
             if value = config.border_radius[radius]?
               {"border-radius" => value}
             end
 
             # Shadows
-          when /^shadow(?:-(.+))?$/
+          when /\Ashadow(?:-(.+))?\z/
             size = $1? || "DEFAULT"
             if value = config.shadows[size]?
               {"box-shadow" => value}
@@ -204,17 +204,17 @@ module Components
 
         private def self.parse_effects(base_class : String, config : Config) : Hash(String, String)?
           case base_class
-          when /^opacity-(.+)$/
+          when /\Aopacity-(.+)\z/
             if value = config.opacity[$1]?
               {"opacity" => value}
             end
             # Z-index
-          when /^z-(.+)$/
+          when /\Az-(.+)\z/
             if value = config.z_index[$1]?
               {"z-index" => value}
             end
             # Transitions
-          when /^transition(?:-(.+))?$/
+          when /\Atransition(?:-(.+))?\z/
             type = $1? || "DEFAULT"
             if value = config.transitions[type]?
               {"transition" => value}
@@ -224,7 +224,7 @@ module Components
 
         private def self.parse_timing(base_class : String) : Hash(String, String)?
           case base_class
-          when /^duration-(.+)$/
+          when /\Aduration-(.+)\z/
             {
               "transition-duration" => case $1
               when "instant" then "var(--ap-motion-duration-instant)"
@@ -234,7 +234,7 @@ module Components
               else                "#{$1}ms"
               end,
             }
-          when /^ease-(.+)$/
+          when /\Aease-(.+)\z/
             {
               "transition-timing-function" => case $1
               when "standard"   then "var(--ap-motion-ease-standard)"
@@ -250,17 +250,17 @@ module Components
           case base_class
           when "transform"
             {"transform" => "translateZ(0)"}
-          when /^translate-y-(.+)$/
+          when /\Atranslate-y-(.+)\z/
             if value = config.spacing[$1]?
               {"transform" => "translateY(#{value})"}
             end
-          when /^-translate-y-(.+)$/
+          when /\A-translate-y-(.+)\z/
             if value = config.spacing[$1]?
               {"transform" => "translateY(calc(#{value} * -1))"}
             end
-          when /^scale-(\d+)$/
+          when /\Ascale-(\d+)\z/
             {"transform" => "scale(#{$1.to_f / 100})"}
-          when /^rotate-(\-?\d+)$/
+          when /\Arotate-(\-?\d+)\z/
             {"transform" => "rotate(#{$1}deg)"}
           when "animate-row-in"
             {"animation" => "ap-row-enter var(--ap-motion-duration-base) var(--ap-motion-ease-emphasized) both"}
@@ -332,7 +332,7 @@ module Components
             {"box-shadow" => "0 0 0 8px oklch(0.623 0.214 259.815 / 0.5)"}
           when "ring-inset"
             {"box-shadow" => "inset 0 0 0 3px oklch(0.623 0.214 259.815 / 0.5)"}
-          when /^ring-(.+)$/
+          when /\Aring-(.+)\z/
             if color = config.get_color($1)
               {"box-shadow" => "0 0 0 3px #{color}"}
             end
@@ -341,22 +341,22 @@ module Components
 
         private def self.parse_outline_and_minimum_size(base_class : String, config : Config) : Hash(String, String)?
           case base_class
-          when /^outline-(\d+)$/
+          when /\Aoutline-(\d+)\z/
             {"outline-width" => "#{$1}px"}
           when "outline-none"
             {"outline" => "2px solid transparent", "outline-offset" => "2px"}
-          when /^outline-offset-(\d+)$/
+          when /\Aoutline-offset-(\d+)\z/
             {"outline-offset" => "#{$1}px"}
             # Min-width / Min-height (WCAG 2.5.8 Target Size)
           when "min-w-0"
             {"min-width" => "0px"}
-          when /^min-w-(.+)$/
+          when /\Amin-w-(.+)\z/
             if value = config.spacing[$1]?
               {"min-width" => value}
             end
           when "min-h-0"
             {"min-height" => "0px"}
-          when /^min-h-(.+)$/
+          when /\Amin-h-(.+)\z/
             if value = config.spacing[$1]?
               {"min-height" => value}
             end
@@ -365,19 +365,19 @@ module Components
 
         private def self.parse_logical_spacing(base_class : String, config : Config) : Hash(String, String)?
           case base_class
-          when /^ms-(.+)$/
+          when /\Ams-(.+)\z/
             if value = config.spacing[$1]?
               {"margin-inline-start" => value}
             end
-          when /^me-(.+)$/
+          when /\Ame-(.+)\z/
             if value = config.spacing[$1]?
               {"margin-inline-end" => value}
             end
-          when /^ps-(.+)$/
+          when /\Aps-(.+)\z/
             if value = config.spacing[$1]?
               {"padding-inline-start" => value}
             end
-          when /^pe-(.+)$/
+          when /\Ape-(.+)\z/
             if value = config.spacing[$1]?
               {"padding-inline-end" => value}
             end
@@ -389,15 +389,15 @@ module Components
           when "container"
             {"container-type" => "inline-size"}
             # Scroll padding/margin (WCAG 2.4.11 Focus Not Obscured)
-          when /^scroll-p-(.+)$/
+          when /\Ascroll-p-(.+)\z/
             if value = config.spacing[$1]?
               {"scroll-padding" => value}
             end
-          when /^scroll-pt-(.+)$/
+          when /\Ascroll-pt-(.+)\z/
             if value = config.spacing[$1]?
               {"scroll-padding-top" => value}
             end
-          when /^scroll-pb-(.+)$/
+          when /\Ascroll-pb-(.+)\z/
             if value = config.spacing[$1]?
               {"scroll-padding-bottom" => value}
             end
@@ -406,15 +406,15 @@ module Components
 
         private def self.parse_scroll_margin(base_class : String, config : Config) : Hash(String, String)?
           case base_class
-          when /^scroll-m-(.+)$/
+          when /\Ascroll-m-(.+)\z/
             if value = config.spacing[$1]?
               {"scroll-margin" => value}
             end
-          when /^scroll-mt-(.+)$/
+          when /\Ascroll-mt-(.+)\z/
             if value = config.spacing[$1]?
               {"scroll-margin-top" => value}
             end
-          when /^scroll-mb-(.+)$/
+          when /\Ascroll-mb-(.+)\z/
             if value = config.spacing[$1]?
               {"scroll-margin-bottom" => value}
             end
@@ -456,12 +456,12 @@ module Components
           case base_class
           when "accent-auto"
             {"accent-color" => "auto"}
-          when /^accent-(.+)$/
+          when /\Aaccent-(.+)\z/
             if color = config.get_color($1)
               {"accent-color" => color}
             end
             # Caret color
-          when /^caret-(.+)$/
+          when /\Acaret-(.+)\z/
             if color = config.get_color($1)
               {"caret-color" => color}
             end
@@ -471,14 +471,14 @@ module Components
         private def self.parse_layout(base_class : String) : Hash(String, String)?
           case base_class
           # Center anything: `grid place-items-center`
-          when /^place-items-(start|end|center|stretch|baseline)$/
+          when /\Aplace-items-(start|end|center|stretch|baseline)\z/
             {"place-items" => $1}
-          when /^place-content-(start|end|center|stretch|between|around|evenly)$/
+          when /\Aplace-content-(start|end|center|stretch|between|around|evenly)\z/
             {"place-content" => place_distribution($1)}
-          when /^place-self-(auto|start|end|center|stretch)$/
+          when /\Aplace-self-(auto|start|end|center|stretch)\z/
             {"place-self" => $1}
             # Line clamp: cut text to N lines with an ellipsis
-          when /^line-clamp-([1-9]\d*)$/
+          when /\Aline-clamp-([1-9]\d*)\z/
             {
               "overflow"           => "hidden",
               "display"            => "-webkit-box",
@@ -499,7 +499,7 @@ module Components
             {"aspect-ratio" => "1 / 1"}
           when "aspect-video"
             {"aspect-ratio" => "16 / 9"}
-          when /^aspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]$/
+          when /\Aaspect-\[(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\]\z/
             {"aspect-ratio" => "#{$1} / #{$2}"}
           end
         end
@@ -518,12 +518,12 @@ module Components
           when "pointer-events-auto"
             {"pointer-events" => "auto"}
             # Whitespace
-          when /^whitespace-(normal|nowrap|pre|pre-line|pre-wrap|break-spaces)$/
+          when /\Awhitespace-(normal|nowrap|pre|pre-line|pre-wrap|break-spaces)\z/
             {"white-space" => $1}
-          when /^whitespace-collapse-(collapse|preserve|preserve-breaks|preserve-spaces)$/
+          when /\Awhitespace-collapse-(collapse|preserve|preserve-breaks|preserve-spaces)\z/
             {"white-space-collapse" => $1}
             # List counter styles, including the Chinese formal numerals
-          when /^list-(none|disc|decimal|cjk-decimal|simp-chinese-informal|simp-chinese-formal|trad-chinese-informal|trad-chinese-formal)$/
+          when /\Alist-(none|disc|decimal|cjk-decimal|simp-chinese-informal|simp-chinese-formal|trad-chinese-informal|trad-chinese-formal)\z/
             {"list-style-type" => $1}
           end
         end
@@ -565,19 +565,19 @@ module Components
 
         private def self.parse_margin_side(class_name : String, config : Config) : Hash(String, String)?
           case class_name
-          when /^mt-(.+)$/
+          when /\Amt-(.+)\z/
             if spacing = config.spacing[$1]?
               {"margin-top" => spacing}
             end
-          when /^mr-(.+)$/
+          when /\Amr-(.+)\z/
             if spacing = config.spacing[$1]?
               {"margin-right" => spacing}
             end
-          when /^mb-(.+)$/
+          when /\Amb-(.+)\z/
             if spacing = config.spacing[$1]?
               {"margin-bottom" => spacing}
             end
-          when /^ml-(.+)$/
+          when /\Aml-(.+)\z/
             if spacing = config.spacing[$1]?
               {"margin-left" => spacing}
             end
@@ -611,19 +611,19 @@ module Components
 
         private def self.parse_padding_side(class_name : String, config : Config) : Hash(String, String)?
           case class_name
-          when /^pt-(.+)$/
+          when /\Apt-(.+)\z/
             if spacing = config.spacing[$1]?
               {"padding-top" => spacing}
             end
-          when /^pr-(.+)$/
+          when /\Apr-(.+)\z/
             if spacing = config.spacing[$1]?
               {"padding-right" => spacing}
             end
-          when /^pb-(.+)$/
+          when /\Apb-(.+)\z/
             if spacing = config.spacing[$1]?
               {"padding-bottom" => spacing}
             end
-          when /^pl-(.+)$/
+          when /\Apl-(.+)\z/
             if spacing = config.spacing[$1]?
               {"padding-left" => spacing}
             end
