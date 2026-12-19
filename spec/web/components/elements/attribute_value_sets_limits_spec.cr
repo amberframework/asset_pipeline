@@ -509,24 +509,45 @@ describe "MIME type attributes" do
   end
 end
 
+# HTML Living Standard §§4.2.4 and 4.6.8.20 restrict rel=preload to
+# preload destinations. §§2.3.3 and 2.3.7 govern keywords and rel tokens.
 describe Components::Elements::Link do
-  describe ".preload as" do
-    it "keeps as font" do
+  describe ".preload" do
+    it "preloads a font" do
       Components::Elements::Link.preload("/a", "font")["as"].should eq("font")
     end
 
-    context "at the boundary: each of the twelve destinations" do
-      it "accepts every listed destination" do
-        destinations = ["audio", "document", "embed", "fetch", "font", "image", "object", "script", "style", "track", "video", "worker"]
+    context "at the boundary of the preload keyword set" do
+      it "keeps every HTML preload destination in ASCII case variants" do
+        destinations = %w[fetch font image script style track]
         expect_values_kept(destinations) { |value| Components::Elements::Link.preload("/a", value)["as"] }
+        destinations.each do |value|
+          Components::Elements::Link.preload("/a", value.upcase)["as"].should eq(value.upcase)
+        end
+        Components::Elements::Link.preload("/a", "Font").render.should contain(%(as="Font"))
       end
     end
 
-    context "just past the boundary: a wrong case, an unlisted destination and empty" do
-      it "refuses Font, iframe and an empty value" do
-        ["Font", "iframe", ""].each do |value|
-          expect_raises(ArgumentError, /\AInvalid 'as' value for preload: #{Regex.escape(value)}\z/) { Components::Elements::Link.preload("/a", value)["as"] }
+    context "just past the boundary of the preload keyword set" do
+      it "refuses empty, unknown and other Fetch destinations" do
+        {"", "fonts", "iframe", "json", "video", "worker", "ſcript", " font", "font\n"}.each do |value|
+          error = expect_raises(ArgumentError) { Components::Elements::Link.preload("/a", value) }
+          error.message.should eq("Invalid 'as' value for preload: #{value}")
         end
+      end
+
+      it "validates the pair in either order and preserves the last valid state" do
+        link = Components::Elements::Link.new(as: "json", rel: "modulepreload")
+        expect_raises(ArgumentError, /\AInvalid 'as' value for preload: json\z/) do
+          link.set_attribute("rel", "alternate\tPreLoad")
+        end
+        link["rel"].should eq("modulepreload")
+        link.set_attribute("as", "Font").set_attribute("rel", "PRELOAD")
+        expect_raises(ArgumentError, /\AInvalid 'as' value for preload: bad\z/) { link.set_attribute("as", "bad") }
+        link["as"].should eq("Font")
+        link.remove_attribute("as")
+        expect_raises(ArgumentError, /\AInvalid 'as' value for preload: \z/) { link.render }
+        link.set_attribute("as", "style").render.should contain(%(as="style"))
       end
     end
   end
