@@ -31,6 +31,10 @@ describe Components::Elements::Textarea do
         it "refuses an empty value with the positive-integer error" do
           expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Textarea.new.set_attribute(name, "") }
         end
+
+        it "refuses 1 followed by a newline with the positive-integer error" do
+          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Textarea.new.set_attribute(name, "1\n") }
+        end
       end
     end
   end
@@ -64,12 +68,7 @@ describe Components::Elements::Select do
       Components::Elements::Select.new(size: "4")["size"].should eq("4")
     end
 
-    # "0" is accepted on this branch; issue #171 refuses it, fixed later in this stack (PR #179).
-    context "at the boundary: 0 (accepted until #171), 1, and a size past Int32::MAX" do
-      it "accepts 0, since only the digits are checked until #171 is fixed" do
-        Components::Elements::Select.new(size: "0")["size"].should eq("0")
-      end
-
+    context "at the boundary: 1, and a size past Int32::MAX" do
       it "accepts 1" do
         Components::Elements::Select.new(size: "1")["size"].should eq("1")
       end
@@ -77,14 +76,19 @@ describe Components::Elements::Select do
       it "accepts a size past Int32::MAX, since it is never parsed as a number (no upper bound)" do
         Components::Elements::Select.new(size: "99999999999")["size"].should eq("99999999999")
       end
-
-      it "refuses 0 and 00 with the at-least-1 error" do
-        expect_raises(ArgumentError, /size must be at least 1/) { Components::Elements::Select.new(size: "0") }
-        expect_raises(ArgumentError, /size must be at least 1/) { Components::Elements::Select.new(size: "00") }
-      end
     end
 
-    context "just past the boundary: -1 and empty" do
+    context "just past the boundary: 0, -1, empty, and a trailing newline" do
+      it "refuses 0 and 00 with the at-least-1 error" do
+        expect_raises(ArgumentError, /\Asize must be at least 1\z/) { Components::Elements::Select.new(size: "0") }
+        expect_raises(ArgumentError, /\Asize must be at least 1\z/) { Components::Elements::Select.new(size: "00") }
+      end
+
+      it "refuses 0 and 1 followed by a newline with the positive-integer error" do
+        expect_raises(ArgumentError, /\Asize must be a positive integer\z/) { Components::Elements::Select.new(size: "0\n") }
+        expect_raises(ArgumentError, /\Asize must be a positive integer\z/) { Components::Elements::Select.new(size: "1\n") }
+      end
+
       it "refuses -1 with the positive-integer error" do
         expect_raises(ArgumentError, /\Asize must be a positive integer\z/) { Components::Elements::Select.new(size: "-1") }
       end
@@ -125,6 +129,10 @@ describe Components::Elements::Progress do
           expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "") }
         end
 
+        it "refuses 1 followed by a newline with the must-be-a-number error" do
+          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "1\n") }
+        end
+
         it "refuses 2e308 written out, past Float64::MAX, with the Float64 parse error" do
           expect_raises(ArgumentError, /\AInvalid Float64: /) { Components::Elements::Progress.new.set_attribute(name, "2#{"0" * 308}") }
         end
@@ -158,6 +166,10 @@ describe Components::Elements::Meter do
           {"-", "1.", "--1", ""}.each do |value|
             expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Meter.new.set_attribute(name, value) }
           end
+        end
+
+        it "refuses a meter value of 1 followed by a newline with the must-be-a-number error" do
+          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Meter.new.set_attribute(name, "1\n") }
         end
       end
     end

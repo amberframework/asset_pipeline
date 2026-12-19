@@ -85,6 +85,32 @@ describe Components::CSS::Engine::Parser do
       end
     end
 
+    it "gives a 2px width for border-2" do
+      utility("border-2").should eq({"border-width" => "2px"})
+    end
+
+    # No upper bound: the width is kept as text and never parsed.
+    context "at the boundary: border-0, and a width past Int32::MAX with no upper bound" do
+      it "gives a width for border-0" do
+        utility("border-0").should eq({"border-width" => "0px"})
+      end
+
+      it "takes a width past Int32::MAX as text, since it is never parsed" do
+        utility("border-99999999999").should eq({"border-width" => "99999999999px"})
+      end
+    end
+
+    context "just past the boundary: a signed, an empty, and a newline-terminated border-N" do
+      it "returns nil for a signed width, which is looked up as a color" do
+        utility("border--1").should be_nil
+      end
+
+      it "returns nil for an empty width and a width followed by a newline" do
+        utility("border-").should be_nil
+        utility("border-2\n").should be_nil
+      end
+    end
+
     it "maps scale-150 to a factor of 1.5" do
       utility("scale-150").should eq({"transform" => "scale(1.5)"})
     end

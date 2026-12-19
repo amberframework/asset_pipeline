@@ -285,6 +285,10 @@ describe Components::Elements::Html do
         expect_raises(ArgumentError, /\AInvalid language tag format: engl\z/) { Components::Elements::Html.new(lang: "engl") }
       end
 
+      it "refuses a tag followed by a newline" do
+        expect_raises(ArgumentError, /\AInvalid language tag format: en\n\z/) { Components::Elements::Html.new(lang: "en\n") }
+      end
+
       it "refuses an empty and a nine-character subtag" do
         expect_raises(ArgumentError, /\AInvalid language tag format: en-\z/) { Components::Elements::Html.new(lang: "en-") }
         expect_raises(ArgumentError, /\AInvalid language tag format: en-123456789\z/) { Components::Elements::Html.new(lang: "en-123456789") }

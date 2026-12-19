@@ -78,11 +78,15 @@ describe Components::Elements::Form do
   end
 
   it "keeps method to GET and POST in any case" do
-    expect_value_set(["GET", "get", "POST", "Post"], "PUT", /Invalid form method: PUT/) { |value| Components::Elements::Form.new(method: value)["method"] }
+    expect_value_set(["GET", "get", "POST", "Post"], "PUT", /\AInvalid form method: PUT\z/) { |value| Components::Elements::Form.new(method: value)["method"] }
   end
 
   it "keeps method dialog in any case" do
-    expect_value_set({"dialog", "DIALOG"}, "dialogue", /Invalid form method: dialogue/) { |value| Components::Elements::Form.new(method: value)["method"] }
+    expect_value_set(["dialog", "DIALOG"], "dialogue", /\AInvalid form method: dialogue\z/) { |value| Components::Elements::Form.new(method: value)["method"] }
+  end
+
+  it "refuses an empty method" do
+    expect_raises(ArgumentError, /\AInvalid form method: \z/) { Components::Elements::Form.new(method: "") }
   end
 end
 
@@ -108,6 +112,15 @@ describe "MIME type attributes" do
       expect_raises(ArgumentError, /Invalid MIME type format/) { Components::Elements::Object.new(type: value) }
       expect_raises(ArgumentError, /Invalid MIME type format/) { Components::Elements::Link.new(type: value) }
     end
+  end
+end
+
+describe "MIME type attributes followed by a newline" do
+  it "refuse a type followed by a newline" do
+    expect_raises(ArgumentError, /Invalid MIME type format/) { Components::Elements::Source.new(type: "a/b\n") }
+    expect_raises(ArgumentError, /Invalid MIME type format/) { Components::Elements::Embed.new(type: "a/b\n") }
+    expect_raises(ArgumentError, /Invalid MIME type format/) { Components::Elements::Object.new(type: "a/b\n") }
+    expect_raises(ArgumentError, /Invalid MIME type format/) { Components::Elements::Link.new(type: "a/b\n") }
   end
 end
 

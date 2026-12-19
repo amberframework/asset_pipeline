@@ -43,6 +43,10 @@ describe Components::Elements::Ol do
           expect_raises(ArgumentError, /\Astart attribute must be an integer\z/) { Components::Elements::Ol.new(start: start) }
         end
       end
+
+      it "refuses a start of 1 followed by a newline" do
+        expect_raises(ArgumentError, /\Astart attribute must be an integer\z/) { Components::Elements::Ol.new(start: "1\n") }
+      end
     end
   end
 end
@@ -65,6 +69,10 @@ describe Components::Elements::Li do
         {"+1", "1.5", ""}.each do |value|
           expect_raises(ArgumentError, /\Avalue attribute must be an integer\z/) { Components::Elements::Li.new(value: value) }
         end
+      end
+
+      it "refuses a value of 1 followed by a newline" do
+        expect_raises(ArgumentError, /\Avalue attribute must be an integer\z/) { Components::Elements::Li.new(value: "1\n") }
       end
     end
   end

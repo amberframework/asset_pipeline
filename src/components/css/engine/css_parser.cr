@@ -126,9 +126,9 @@ module Components
             # Borders. A digit-only suffix is a width, so it is matched before the color lookup.
           when "border"
             {"border-width" => "1px"}
-          when /^border-(\d+)$/
+          when /\Aborder-(\d+)\z/
             {"border-width" => "#{$1}px"}
-          when /^border-(.+)$/
+          when /\Aborder-(.+)\z/
             if color = config.get_color($1)
               {"border-color" => color}
             end
