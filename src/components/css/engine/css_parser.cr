@@ -123,15 +123,15 @@ module Components
             end
           when /^text-(.+)$/
             parse_text($1, config)
-          when /^border-(.+)$/
+            # Borders. A digit-only suffix is a width, so it is matched before the color lookup.
+          when "border"
+            {"border-width" => "1px"}
+          when /\Aborder-(\d+)\z/
+            {"border-width" => "#{$1}px"}
+          when /\Aborder-(.+)\z/
             if color = config.get_color($1)
               {"border-color" => color}
             end
-            # Borders
-          when "border"
-            {"border-width" => "1px"}
-          when /^border-(\d+)$/
-            {"border-width" => "#{$1}px"}
           when /^rounded(?:-(.+))?$/
             radius = $1? || "DEFAULT"
             if value = config.border_radius[radius]?

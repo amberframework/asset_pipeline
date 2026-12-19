@@ -276,13 +276,13 @@ describe Components::Elements::Form do
 
     context "at the boundary: each allowed value" do
       it "accepts every allowed method value" do
-        expect_values_kept(["GET", "get", "POST", "Post"]) { |value| Components::Elements::Form.new(method: value)["method"] }
+        expect_values_kept(["GET", "get", "POST", "Post", "dialog", "DIALOG"]) { |value| Components::Elements::Form.new(method: value)["method"] }
       end
     end
 
-    context "just past the boundary: an unknown method, dialog (until #172) and empty" do
-      it "refuses PUT, dialog and an empty value" do
-        ["PUT", "dialog", ""].each do |value|
+    context "just past the boundary: an unknown method, a near miss of dialog and empty" do
+      it "refuses PUT, dialogue and an empty value" do
+        ["PUT", "dialogue", ""].each do |value|
           expect_raises(ArgumentError, /\AInvalid form method: #{Regex.escape(value)}\z/) { Components::Elements::Form.new(method: value)["method"] }
         end
       end
@@ -421,9 +421,9 @@ describe "MIME type attributes" do
       end
     end
 
-    context "just past the boundary: empty parts, a non-alphanumeric first character and a parameter" do
-      it "refuses an empty value, an empty type or subtype, a non-alphanumeric first character and a parameter" do
-        {"", "/b", "a/", "-a/b", "a/-b", "text/html; charset=utf-8"}.each do |value|
+    context "just past the boundary: empty parts, a non-alphanumeric first character, a parameter and a trailing newline" do
+      it "refuses an empty value, an empty type or subtype, a non-alphanumeric first character, a parameter and a trailing newline" do
+        {"", "/b", "a/", "-a/b", "a/-b", "text/html; charset=utf-8", "a/b\n"}.each do |value|
           message = /\AInvalid MIME type format: #{Regex.escape(value)}\z/
           expect_raises(ArgumentError, message) { Components::Elements::Source.new(type: value) }
           expect_raises(ArgumentError, message) { Components::Elements::Embed.new(type: value) }

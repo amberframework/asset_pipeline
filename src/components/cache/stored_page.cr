@@ -81,12 +81,14 @@ module Components
       def self.from_bytes(encoded : Bytes) : StoredPage?
         return nil if encoded.size < HEADER_BYTES || encoded[0] != FORMAT_MARKER
         offset = HEADER_BYTES
-        total_size = offset + (0...FIELD_COUNT).sum { |field_index| field_size_at(encoded, field_index) }
-        return nil if total_size != encoded.size
+        # Summed as UInt64, which seven UInt32 sizes cannot overflow; once the sum matches the
+        # payload, each size fits in an Int32.
+        total_size = (0...FIELD_COUNT).sum(offset.to_u64) { |field_index| field_size_at(encoded, field_index).to_u64 }
+        return nil if total_size != encoded.size.to_u64
 
         fields = StaticArray(Bytes, FIELD_COUNT).new(Bytes.empty)
         FIELD_COUNT.times do |field_index|
-          field_size = field_size_at(encoded, field_index)
+          field_size = field_size_at(encoded, field_index).to_i32
           fields[field_index] = encoded[offset, field_size]
           offset += field_size
         end
@@ -98,8 +100,8 @@ module Components
         field.empty? ? nil : field
       end
 
-      private def self.field_size_at(encoded : Bytes, field_index : Int32) : Int32
-        IO::ByteFormat::LittleEndian.decode(UInt32, encoded[2 + field_index * 4, 4]).to_i32
+      private def self.field_size_at(encoded : Bytes, field_index : Int32) : UInt32
+        IO::ByteFormat::LittleEndian.decode(UInt32, encoded[2 + field_index * 4, 4])
       end
     end
   end

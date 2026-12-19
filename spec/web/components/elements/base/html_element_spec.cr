@@ -211,7 +211,7 @@ describe Components::Elements::ContainerElement do
 end
 
 describe Components::Elements::HTMLElement do
-  describe "#set_attribute name grammar" do
+  describe "#set_attribute" do
     it "keeps a data attribute" do
       TestContainerElement.new.set_attribute("data-a", "x")["data-a"].should eq("x")
     end
@@ -294,6 +294,10 @@ describe Components::Elements::HTMLElement do
         {"+1", "1.0", ""}.each do |value|
           expect_raises(ArgumentError, /\Atabindex must be an integer\z/) { TestContainerElement.new.set_attribute("tabindex", value) }
         end
+      end
+
+      it "refuses 1 followed by a newline" do
+        expect_raises(ArgumentError, /\Atabindex must be an integer\z/) { TestContainerElement.new.set_attribute("tabindex", "1\n") }
       end
     end
   end

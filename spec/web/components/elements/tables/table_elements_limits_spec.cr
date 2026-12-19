@@ -51,6 +51,11 @@ describe "table cell spans" do
           expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Td.new.set_attribute(name, "") }
           expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Th.new.set_attribute(name, "") }
         end
+
+        it "refuses 1 followed by a newline with the positive-integer error" do
+          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Td.new.set_attribute(name, "1\n") }
+          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Th.new.set_attribute(name, "1\n") }
+        end
       end
     end
   end
@@ -115,6 +120,11 @@ describe "column spans" do
       it "refuses an empty span with the positive-integer error" do
         expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Colgroup.new(span: "") }
         expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Col.new(span: "") }
+      end
+
+      it "refuses a span of 1 followed by a newline with the positive-integer error" do
+        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Colgroup.new(span: "1\n") }
+        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Col.new(span: "1\n") }
       end
     end
   end

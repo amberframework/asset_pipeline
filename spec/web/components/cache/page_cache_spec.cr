@@ -527,6 +527,16 @@ private NO_FIELDS = Array(UInt32).new(Components::Cache::StoredPage::FIELD_COUNT
 
 describe Components::Cache::StoredPage do
   describe ".from_bytes" do
+    it "reads back a page written by #to_bytes" do
+      encoded = Components::Cache::StoredPage.plain("<p>x</p>", "text/html").to_bytes
+      page = Components::Cache::StoredPage.from_bytes(encoded)
+      page.should_not be_nil
+      if page
+        page.content_type.should eq("text/html")
+        String.new(page.html).should eq("<p>x</p>")
+      end
+    end
+
     context "at the boundary: a payload of exactly the header" do
       it "reads a payload of exactly the header with every field empty" do
         page = Components::Cache::StoredPage.from_bytes(stored_page_payload(NO_FIELDS, 0_u16))
@@ -572,6 +582,37 @@ describe Components::Cache::StoredPage do
         Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 4_u16)).should be_nil
         Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 6_u16)).should be_nil
       end
+    end
+
+    context "just past the boundary: field sizes past Int32::MAX" do
+      it "returns nil for a field size of UInt32::MAX" do
+        sizes = NO_FIELDS.dup
+        sizes[1] = UInt32::MAX
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 0_u16)).should be_nil
+      end
+
+      it "returns nil for a field size one past Int32::MAX" do
+        sizes = NO_FIELDS.dup
+        sizes[1] = Int32::MAX.to_u32 + 1_u32
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 0_u16)).should be_nil
+      end
+
+      it "returns nil when the field sizes sum past Int32::MAX" do
+        sizes = Array(UInt32).new(Components::Cache::StoredPage::FIELD_COUNT, Int32::MAX.to_u32)
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 0_u16)).should be_nil
+      end
+    end
+  end
+
+  describe "PageCache#read_stored_page with an oversize stored payload" do
+    it "counts a stored payload with a UInt32::MAX field size as a miss" do
+      store = Components::Cache::MemoryCacheStore.new(16_777_216_i64)
+      cache = Components::Cache::PageCache.new(store)
+      sizes = NO_FIELDS.dup
+      sizes[1] = UInt32::MAX
+      store.write_bytes("#{Components::Cache::PageCache::KEY_PREFIX}oversize", stored_page_payload(sizes, 0_u16))
+      cache.read_stored_page("oversize").should be_nil
+      cache.miss_count.should eq(1_i64)
     end
   end
 end
