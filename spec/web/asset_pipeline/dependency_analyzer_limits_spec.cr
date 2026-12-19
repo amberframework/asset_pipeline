@@ -49,6 +49,26 @@ describe "AssetPipeline::DependencyAnalyzer limits" do
     end
 
     context "just past the boundary: one entry past each shared cache's capacity" do
+      it "evicts only the oldest entry when the 101st dependency analysis arrives" do
+        AssetPipeline::DependencyAnalyzer.clear_caches
+        list_of_sources = distinct_sources(101_u8, "transition")
+        list_of_results = list_of_sources.first(100).map { |source| AssetPipeline::DependencyAnalyzer.new(source).analyze_dependencies }
+
+        # Before: the cache is full and the two oldest entries are hits.
+        AssetPipeline::DependencyAnalyzer.cache_stats["dependency_cache_size"].should eq(100)
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[0]).analyze_dependencies.should be(list_of_results[0])
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[1]).analyze_dependencies.should be(list_of_results[1])
+
+        # The 101st entry triggers the eviction.
+        newest = AssetPipeline::DependencyAnalyzer.new(list_of_sources[100]).analyze_dependencies
+
+        # After: still 100 entries; the newest and entry 1 are hits, entry 0 is gone.
+        AssetPipeline::DependencyAnalyzer.cache_stats["dependency_cache_size"].should eq(100)
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[100]).analyze_dependencies.should be(newest)
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[1]).analyze_dependencies.should be(list_of_results[1])
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[0]).analyze_dependencies.should_not be(list_of_results[0])
+      end
+
       it "evicts one entry, keeping 100 dependency analyses" do
         size = cache_size_after(101_u8, "dependency_cache_size", &.analyze_dependencies)
         size.should eq(100)

@@ -268,11 +268,11 @@ module AssetPipeline
     end
 
     # Limits cache size using FIFO eviction, keeping *max_size* entries
-    private def limit_cache_size(cache, max_size)
-      if cache.size > max_size
-        # Remove the oldest entries past the cap (simple FIFO eviction)
-        keys_to_remove = cache.keys.first(cache.size - max_size)
-        keys_to_remove.each { |key| cache.delete(key) }
+    private def limit_cache_size(cache : Hash(UInt64, _), max_size : UInt8) : Nil
+      # Remove the oldest entries past the cap (simple FIFO eviction),
+      # one at a time, without copying the keys.
+      while cache.size > max_size
+        cache.delete(cache.first_key)
       end
     end
 
