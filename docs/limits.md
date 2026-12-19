@@ -5,6 +5,59 @@ with the spec that proves it. Each limit is accepted at its edges, refused one s
 refused with the expected error (or the documented fallback). New limits add a row here in the same
 pull request as their boundary spec.
 
+## Core: FrontLoader, import maps, WebMCP, images and text scanning
+
+Each row is one public input limit in the core slice (`src/asset_pipeline.cr`,
+`src/asset_pipeline/**`, `src/import_map/**`, `src/generators/**`,
+`src/lsp_rules/**`) and names the spec that proves it.
+
+### Images (face crops)
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Images | `FaceCrop.new` image width and height | `Float64::MIN_POSITIVE` up to `Float64::MAX` (and `INFINITY`; there is no upper edge) | `0.0`, `-0.0`, `-MIN_POSITIVE`, `NaN` → `FaceCrop::InvalidCropError` (an `ArgumentError`), `/\Aan image to crop needs a positive size, got /` | src/asset_pipeline/images/face_crop.cr:66 | spec/web/asset_pipeline/images/face_crop_limits_spec.cr `.new` / "accepts the smallest positive width and height", "refuses a zero, negative or NaN width", "refuses a zero, negative or NaN height", "accepts the largest finite width and height", "has no upper edge: an infinite size is accepted today" |
+| Images | `FaceCrop.new` square width and height | `> 0.0` from `MIN_POSITIVE` | `0.0`, `-MIN_POSITIVE`, `NaN` → `InvalidCropError`, `/\Aa crop square needs a positive side, got /` | src/asset_pipeline/images/face_crop.cr:69 | same file, `.new` / "accepts the smallest positive side", "refuses a zero, negative or NaN width or height" |
+| Images | `FaceCrop.around` square side | `FACE_SPAN` (2.2) × the face's longer side, up to the image's shortest side | a longer face → clamped to the shortest side | src/asset_pipeline/images/face_crop.cr:90 | same file, `.around` / "keeps FACE_SPAN face widths when that equals the shortest side", "clamps the side to the shortest side of the image" |
+| Images | `FaceCrop.around` square position | `0.0` up to image size minus side, on each axis | a face near an edge → clamped to `0.0` or to size minus side | src/asset_pipeline/images/face_crop.cr:92-93 | same file, `.around` / "clamps a square that would start before the image to 0", "clamps a square that would end past the image to size minus side" |
+| Images | `FaceCrop.around_largest_face` face list | 1 or more faces → crop around the largest | empty list → the center square (`Origin::Center`) | src/asset_pipeline/images/face_crop.cr:83 | same file, `.around_largest_face` / "falls back to the center square for an empty list", "cuts around the face when the list holds exactly one" |
+| Images | `FaceCropManifest.read` path | an existing JSON file | missing file → empty manifest (fallback), `crop_for` → `nil` | src/asset_pipeline/images/face_crop_manifest.cr:55 | same file, `FaceCropManifest .read` / "falls back to an empty manifest when the file is missing" |
+| Images | `FaceCropManifest#crop_for` stored sizes | positive image size and square side | a stored zero → `InvalidCropError` when read back | src/asset_pipeline/images/face_crop_manifest.cr:42 | same file, `#crop_for` / "refuses a stored entry with a zero image size with the crop's error", "refuses a stored entry with a zero square side with the crop's error" |
+
+### WebMCP (existing specs)
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| WebMCP | `Tool.new` tool name | 1 to 128 of `[a-zA-Z0-9_.-]` | `""`, 129 characters, a space, `é`, a trailing newline → `ArgumentError`, `/\AInvalid WebMCP tool name or description\z/` | src/asset_pipeline/web_mcp/tool.cr:22 | spec/web/asset_pipeline/web_mcp_spec.cr `Tool .new` / "accepts the shortest and longest names and the root path", "rejects missing and malformed names and missing descriptions" |
+| WebMCP | `Tool.new` description | 1 character or more | `""` → `ArgumentError`, same message | src/asset_pipeline/web_mcp/tool.cr:22 | same file / "accepts a one-character description", "rejects missing and malformed names and missing descriptions" |
+| WebMCP | `Tool.new` endpoint | `/` followed by bytes other than `\`, `#`, `0x00-0x20`, `0x7f`, and not `//` | `""`, `//other`, `/\other`, control bytes, space, `0x7f`, absolute URL, relative path, fragment → `ArgumentError`, `/\AWebMCP requires a root-relative endpoint\z/` | src/asset_pipeline/web_mcp/tool.cr:25 | same file / "accepts the shortest and longest names and the root path", "rejects missing and nonlocal paths" |
+| WebMCP | `Schema.new` integer bounds | `Int8`–`UInt32`: the type's own `MIN`/`MAX`; wider types: ±9007199254740991 (unsigned from 0) | wider values are not advertised (schema clamps to the safe range) | src/asset_pipeline/web_mcp/schema.cr:63-71 | same file, `Schema .new` / "limits wider IDs to the safe range", "stores numeric ceilings as UInt64 and omits bounds for strings"; `Tool .new` / "accepts only byte-sized story IDs under the declared alias" |
+| WebMCP | `Schema.new` float bounds | ±9007199254740991 | same clamp | src/asset_pipeline/web_mcp/schema.cr:58-61 | same file / "bounds both floating types before JavaScript can emit oversized integer tokens" |
+| WebMCP | `Schema.new` reserved keys | any key except `_method`, `_csrf`, and a root `_json` | → `ArgumentError`, `/\AReserved Amber request parameter: (_method\|_csrf\|_json)\z/`; nested `_json` accepted | src/asset_pipeline/web_mcp/schema.cr:90-95 | same file / "refuses to let a tool override the HTTP method", "refuses a field aliased to the CSRF parameter", "refuses a root field named for the cached Amber document", "allows the same alias one level below the request parameters" |
+| WebMCP | `Schema.new` key count per object | each JSON key once | second use → `ArgumentError`, `/\ADuplicate WebMCP input key: storyId\z/` | src/asset_pipeline/web_mcp/schema.cr:96 | same file / "refuses two fields with the same JSON key" |
+| WebMCP | `Schema.new` recursion depth | a type once per ancestor chain | the type inside itself → `ArgumentError`, `/Recursive WebMCP input/` | src/asset_pipeline/web_mcp/schema.cr:81 | same file / "rejects an input that contains itself", "allows the same nested type on separate branches" |
+| WebMCP | `FrontLoader#render_web_mcp` tool count | 0 tools → `""`; 1 or more unique names | a duplicate name → `ArgumentError`, `/Duplicate WebMCP tool name/` | src/asset_pipeline/web_mcp/front_loader.cr:18 | same file, `#render_web_mcp` / "emits nothing when tools are missing", "rejects the first duplicate" |
+| WebMCP | `FrontLoader#render_web_mcp` JSON nesting | up to 99 nested containers | level 100 → `JSON::Error` | src/asset_pipeline/web_mcp/front_loader.cr:9,25 | same file / "renders the string leaf at JSON level 99", "rejects the extra array schema at JSON level 100" |
+
+### Gzip coding
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Gzip | `GzipCoding.encode` input size | 0 bytes, 1 byte, 70,000 incompressible bytes round-trip | (no refusal) | src/asset_pipeline/gzip_coding.cr:28 | spec/web/asset_pipeline/gzip_coding_spec.cr `.encode` / "round-trips empty input, one byte and bytes that do not compress" |
+| Gzip | `GzipCoding.decode` stream | one complete gzip member | cut short by 9 bytes, one damaged byte, not gzip → `InvalidStreamError` | src/asset_pipeline/gzip_coding.cr:47-62 | same file, `.decode` / "raises InvalidStreamError for a stream that is cut short, damaged or not gzip" |
+
+### Text scanning
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Text scanning | `TextScanning.sha256_hex_digest?` length | exactly 64 bytes | 63 and 65 → `false` | src/asset_pipeline/text_scanning.cr:215 | spec/web/asset_pipeline/text_scanning_spec.cr "AssetPipeline::TextScanning limits" `.sha256_hex_digest?` / "accepts exactly 64 hexadecimal digits", "refuses 63 and 65 digits" |
+| Text scanning | `TextScanning.sha256_hex_digest?` digits | `0`–`9`, `a`–`f` | `/`, `:`, `` ` ``, `g`, `A` → `false` | src/asset_pipeline/text_scanning.cr:216 | same / "accepts 0, 9, a and f", "refuses /, :, ` and g, and uppercase A" |
+| Text scanning | `TextScanning.ensure_valid_utf8!` bytes, on both sides of the 8-byte ASCII stride | `0x00`–`0x7f` at byte 7 and byte 8; any valid UTF-8 | a lone `0x80` at byte 7 or byte 8 → `ArgumentError`, `/\AText scan error: subject is not valid UTF-8\z/` | src/asset_pipeline/text_scanning.cr:40-62 | same, `.ensure_valid_utf8!` / "accepts 0x7f as the last byte of a word and as the first tail byte", "refuses a lone 0x80 as the last byte of a word and as the first tail byte" |
+| Text scanning | `TextScanning.literal_at?` position | `0` up to `bytesize - literal.bytesize` | `-1` and one past the last fit → `false` | src/asset_pipeline/text_scanning.cr:183 | same, `.literal_at?` / "finds the literal at byte 0 and at the last position it fits", "answers false for -1 and for one past the last position it fits" |
+| Text scanning | `TextScanning.byte_at` position | `0` up to `bytesize - 1` | `bytesize` → `nil` | src/asset_pipeline/text_scanning.cr:148 | same, `.byte_at` / "returns the first and the last byte", "returns nil" |
+| Text scanning | `TextScanning.literal_index` offset | `0` up to `bytesize - literal.bytesize` | one past → `nil` | src/asset_pipeline/text_scanning.cr:162 | same, `.literal_index` / "finds a literal that ends the text", "returns nil" |
+| Text scanning | `TextScanning.stimulus_controller_class_name?` | `[A-Z][a-zA-Z0-9_]*Controller`, shortest `AController`, one final `\n` allowed | `Controller`, `aController`, two final newlines → `false` | src/asset_pipeline/text_scanning.cr:201 | same, `.stimulus_controller_class_name?` / "accepts one uppercase letter before Controller, with at most one final newline", "refuses Controller alone, a lowercase start and a second final newline" |
+| Text scanning | `TextScanning.ascii_class_name?` first byte | `A`–`Z`, one byte or more | `""`, `@`, `[` → `false`; invalid UTF-8 → `ArgumentError` | src/asset_pipeline/text_scanning.cr:302 | same, `.ascii_class_name?` / "accepts a single A and a single Z", "refuses the empty name, @ and [", "raises ArgumentError" |
+
 ## Components: caches, elements, CSS, reactive and safe values
 
 Every public input limit in `src/components.cr` and `src/components/**`, with the spec that proves
