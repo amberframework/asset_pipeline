@@ -470,3 +470,92 @@ describe Components::Cache::PageCacheHandler do
     cache.miss_count.should eq(0)
   end
 end
+
+private def store_of_marked_pages(page_count : Int32) : {Components::Cache::MemoryCacheStore, Components::Cache::PageCache}
+  store = Components::Cache::MemoryCacheStore.new(16_777_216_i64)
+  cache = Components::Cache::PageCache.new(store)
+  list_of_page_keys = Array(String).new(page_count) { |index| "p#{index}" }
+  list_of_page_keys.each { |page_key| store.write_bytes("#{Components::Cache::PageCache::KEY_PREFIX}#{page_key}", "x".to_slice) }
+  cache.clear_pages(list_of_page_keys)
+  {store, cache}
+end
+
+private def stores_fragments_on_next_build?(cache : Components::Cache::PageCache, page_key : String) : Bool
+  stores_fragments = false
+  cache.build_and_store(page_key) do |build|
+    stores_fragments = build.stores_fragments?
+    "page"
+  end
+  stores_fragments
+end
+
+describe Components::Cache::PageCache do
+  describe "CLEARED_MARK_LIMIT" do
+    it "is 8192 cleared pages" do
+      Components::Cache::PageCache::CLEARED_MARK_LIMIT.should eq(8192)
+    end
+
+    context "at the upper edge" do
+      it "keeps the oldest mark when 8192 pages are cleared" do
+        _store, cache = store_of_marked_pages(Components::Cache::PageCache::CLEARED_MARK_LIMIT)
+        stores_fragments_on_next_build?(cache, "p0").should be_true
+      end
+    end
+
+    context "one step outside the upper edge" do
+      it "drops the oldest mark and keeps the newest when 8193 pages are cleared" do
+        _store, cache = store_of_marked_pages(Components::Cache::PageCache::CLEARED_MARK_LIMIT + 1)
+        stores_fragments_on_next_build?(cache, "p0").should be_false
+        stores_fragments_on_next_build?(cache, "p#{Components::Cache::PageCache::CLEARED_MARK_LIMIT}").should be_true
+      end
+    end
+  end
+end
+
+# A StoredPage payload: the format marker, the derived flag, seven little-endian field sizes,
+# then *payload_size* bytes.
+private def stored_page_payload(list_of_field_sizes : Array(UInt32), payload_size : Int32, marker : UInt8 = Components::Cache::StoredPage::FORMAT_MARKER) : Bytes
+  encoded = Bytes.new(Components::Cache::StoredPage::HEADER_BYTES + payload_size)
+  encoded[0] = marker
+  list_of_field_sizes.each_with_index do |field_size, field_index|
+    IO::ByteFormat::LittleEndian.encode(field_size, encoded[2 + field_index * 4, 4])
+  end
+  encoded
+end
+
+private NO_FIELDS = Array(UInt32).new(Components::Cache::StoredPage::FIELD_COUNT, 0_u32)
+
+describe Components::Cache::StoredPage do
+  describe ".from_bytes" do
+    context "at the lower edge" do
+      it "reads a payload of exactly the header with every field empty" do
+        page = Components::Cache::StoredPage.from_bytes(stored_page_payload(NO_FIELDS, 0))
+        page.should_not be_nil
+        page.try(&.html.empty?).should be_true
+      end
+
+      it "returns nil for a payload one byte shorter than the header" do
+        Components::Cache::StoredPage.from_bytes(Bytes.new(Components::Cache::StoredPage::HEADER_BYTES - 1, Components::Cache::StoredPage::FORMAT_MARKER)).should be_nil
+      end
+    end
+
+    it "returns nil for a payload without the format marker" do
+      Components::Cache::StoredPage.from_bytes(stored_page_payload(NO_FIELDS, 0, marker: 0xA6_u8)).should be_nil
+    end
+
+    context "at the declared field sizes" do
+      it "reads a payload whose fields sum to exactly its length" do
+        sizes = NO_FIELDS.dup
+        sizes[1] = 5_u32
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 5)).try(&.html.size).should eq(5)
+      end
+
+      it "returns nil when the fields sum to one byte more or one byte less than its length" do
+        sizes = NO_FIELDS.dup
+        sizes[1] = 5_u32
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 4)).should be_nil
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 6)).should be_nil
+      end
+    end
+  end
+end
