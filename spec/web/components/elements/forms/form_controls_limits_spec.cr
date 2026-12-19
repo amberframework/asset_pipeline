@@ -100,43 +100,71 @@ describe Components::Elements::Select do
   end
 end
 
-# max="0" is accepted today, although the HTML Living Standard (4.10.13)
-# requires max greater than zero; issue #199 tracks the change.
+private def build_progress(maximum : String?) : Components::Elements::Progress
+  Components::Elements::Progress.new.set_attribute("max", maximum)
+end
+
 describe Components::Elements::Progress do
-  {"value", "max"}.each do |name|
-    describe "##{name}" do
-      it "keeps a value of 0.25" do
-        Components::Elements::Progress.new.set_attribute(name, "0.25")[name].should eq("0.25")
+  describe "#set_attribute" do
+    it "keeps a value of 3 out of a max of 10" do
+      progress = Components::Elements::Progress.new(value: "3", max: "10")
+      {progress["value"], progress["max"]}.should eq({"3", "10"})
+    end
+
+    context "at the boundary: value" do
+      it "keeps zero, a fraction, an exponent and the largest finite decimal value" do
+        {"0", ".5", "1e2", "0E-5", %(17976931348623157#{"0" * 292})}.each do |value|
+          Components::Elements::Progress.new(value: value)["value"].should eq(value)
+        end
+        Components::Elements::Progress.new["value"].should be_nil
+      end
+    end
+
+    context "just past the boundary: value" do
+      it "refuses a negative value, a sign, a trailing dot or newline, an empty value, NaN and overflow" do
+        {"-1", "1.", "", "+1", "1\n", "1e309", "NaN", %(17976931348623159#{"0" * 292}), "9" * 4096}.each do |value|
+          expect_raises(ArgumentError, /\Avalue must be a number\z/) { Components::Elements::Progress.new(value: value) }
+        end
+        expect_raises(ArgumentError, /\Avalue must be a number\z/) { Components::Elements::Progress.new.set_attribute("Value", "-1") }
+      end
+    end
+
+    context "at the boundary: max" do
+      it "renders the smallest and largest positive finite Float64 values" do
+        {"5e-324", "1.7976931348623157e308"}.each do |maximum|
+          build_progress(maximum).render.should eq(%(<progress max="#{maximum}"></progress>))
+        end
       end
 
-      context "at the boundary: 0, a bare fraction, and 1e308 below Float64::MAX" do
-        it "accepts 0 and a fraction without a leading digit" do
-          Components::Elements::Progress.new.set_attribute(name, "0")[name].should eq("0")
-          Components::Elements::Progress.new.set_attribute(name, ".5")[name].should eq(".5")
-        end
-
-        it "accepts 1e308 written out, which still parses as a Float64" do
-          largest = "1#{"0" * 308}"
-          Components::Elements::Progress.new.set_attribute(name, largest)[name].should eq(largest)
+      it "preserves fractions and signed exponents" do
+        {".5", "1", "0.25", ".1E+2", "1e-2"}.each do |maximum|
+          build_progress(maximum)["max"].should eq(maximum)
         end
       end
 
-      context "just past the boundary: -1, a trailing dot, empty, and 2e308 past Float64::MAX" do
-        it "refuses -1 with the must-be-a-number error, before the non-negative check" do
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "-1") }
-        end
+      it "leaves max absent for the HTML default of 1" do
+        build_progress(nil).render.should eq("<progress></progress>")
+      end
+    end
 
-        it "refuses a trailing dot and an empty value" do
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "1.") }
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "") }
+    context "just past the boundary: max" do
+      {"0", "-0", ".0", "0.00", "0e2", "-1", "1e-324", "1.7976931348623159e308", "NaN", "Infinity", "-Infinity", "", "1.", "+1", "1\n", "1e"}.each do |maximum|
+        it "refuses #{maximum.inspect} with the progress limit" do
+          expect_raises(ArgumentError, /\A<progress> max must be a finite number greater than zero\z/) do
+            build_progress(maximum)
+          end
         end
+      end
 
-        it "refuses 1 followed by a newline with the must-be-a-number error" do
-          expect_raises(ArgumentError, /\A#{name} must be a number\z/) { Components::Elements::Progress.new.set_attribute(name, "1\n") }
+      it "applies the same maximum to mixed-case attribute names" do
+        expect_raises(ArgumentError, /\A<progress> max must be a finite number greater than zero\z/) do
+          Components::Elements::Progress.new.set_attribute("Max", "0")
         end
+      end
 
-        it "refuses 2e308 written out, past Float64::MAX, with the Float64 parse error" do
-          expect_raises(ArgumentError, /\AInvalid Float64: /) { Components::Elements::Progress.new.set_attribute(name, "2#{"0" * 308}") }
+      it "reports the progress limit for an overflowing decimal" do
+        expect_raises(ArgumentError, /\A<progress> max must be a finite number greater than zero\z/) do
+          build_progress("9" * 4096)
         end
       end
     end

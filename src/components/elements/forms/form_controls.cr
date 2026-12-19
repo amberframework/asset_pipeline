@@ -1,3 +1,4 @@
+require "../../html_number"
 require "../base/container_element"
 require "../base/url_attribute_validation"
 
@@ -224,18 +225,17 @@ module Components
         super("progress", **attrs)
       end
 
-      # Validate progress-specific attributes
-      protected def validate_attribute(name : String, value : String?)
+      # Validates the maximum independently of the current value, which can be zero.
+      protected def validate_attribute(name : String, value : String?) : Nil
         super
 
-        case name
-        when "value", "max"
-          # Should be numeric
-          unless value.to_s.match(/\A\d*\.?\d+\z/)
-            raise ArgumentError.new("#{name} must be a number")
+        if name.downcase == "max"
+          unless value && HTMLNumber.positive_float?(value)
+            raise ArgumentError.new("<progress> max must be a finite number greater than zero")
           end
-          if value.to_f < 0
-            raise ArgumentError.new("#{name} must be non-negative")
+        elsif name.downcase == "value"
+          unless value && HTMLNumber.non_negative_float?(value)
+            raise ArgumentError.new("value must be a number")
           end
         end
       end
