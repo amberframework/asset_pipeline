@@ -178,3 +178,19 @@ the smallest step past an edge. Specs live under spec/web/ui/.
 | Effects | `Effect::DataAttribute` reserved names | not one of the 4 reserved names | each reserved name → `InvalidWebAttributeError` /belongs to the web renderer and runtime/ | src/ui/effect.cr:148 | effects/effect_spec.cr `UI::Effect::DataAttribute` "refuses each of the four names …" |
 | Effects | `Effect::DataAttribute` value | kebab segments of `[a-z0-9]` | empty, trailing hyphen, uppercase, space → `InvalidWebAttributeError` /needs a kebab-case value/ | src/ui/effect.cr:145 | effects/effect_spec.cr `UI::Effect::DataAttribute` context "the attribute value" |
 | Effects | `Effect::WebAttributes` effect name | a letter, then `[a-z0-9]`, kebab segments | empty, leading digit, trailing hyphen, trailing newline → `InvalidWebAttributeError` /must be kebab-case/ | src/ui/effect.cr:186 | effects/effect_spec.cr `UI::Effect::WebAttributes` `#initialize` |
+
+### Design tokens
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Design tokens | `Color.hex` digit count | 6 or 8 hex digits, `#` optional | 5, 7 or 9 → `ArgumentError` /Invalid hex color: …/ | src/ui/design_tokens.cr:197 | design_tokens_spec.cr `UI::DesignTokens::Color` `.hex` "accepts six and eight digits …", "refuses five, seven and nine digits" |
+| Design tokens | `Color.parse_oklch` component count | 3 (plus optional `/ alpha`) | 2 or 4 → `ArgumentError` /Invalid oklch\(\) literal/ | src/ui/design_tokens.cr:216 | design_tokens_spec.cr `UI::DesignTokens::Color` `.parse_oklch` |
+| Design tokens | `Color#to_hex` channels | 0.0 to 1.0 → 00 to ff | one 1/255 step past either end → clamped to 00 / ff | src/ui/design_tokens.cr:275 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the channel edges" |
+| Design tokens | `Color#to_hex` alpha | below 1.0 → `aa` suffix | 1.0 and above → no suffix; below 0 → `00` (clamp) | src/ui/design_tokens.cr:287 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_hex` context "at the alpha edges" |
+| Design tokens | `Color#to_rgba_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:242 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgba_css` |
+| Design tokens | `Color#to_rgb_triple_css` channels | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:259 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_rgb_triple_css` |
+| Design tokens | `Color#to_android_argb` channels and alpha | 0 to 255 | past either end → clamped | src/ui/design_tokens.cr:308 | design_tokens_spec.cr `UI::DesignTokens::Color` `#to_android_argb` |
+| Design tokens | `ColorMath.mix` fraction | 0.0 to 1.0 | next float outside, -5, 5 → clamped to the nearer end | src/ui/design_tokens/theme_colors.cr:58 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::ColorMath` `.mix` |
+| Design tokens | `StateTint` fractions (hover, pressed, disabled, selection) via `ThemeColors.new` | 0.0 to 1.0 each | next float outside → `ArgumentError` /StateTint fractions are shares of a mix, from 0.0 to 1.0/ | src/ui/design_tokens/theme_colors.cr:130 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::ThemeColors` `#initialize` (both `it`s) |
+| Design tokens | `WebGenerator` material intensity | 0 to 2 | -0.5 → 0, 2.5 → 2 (clamp) | src/ui/design_tokens/generators/web_generator.cr:95 | design_tokens/theme_colors_spec.cr `UI::DesignTokens::WebGenerator` `.generate` |
+| Design tokens | `Material#thickness_for_brand` buckets | ≤0.3, ≤0.7, ≤1.3, ≥1.8 | 0.30001 / 0.70001 move up a bucket | src/ui/design_tokens/material.cr:198 | design_tokens/material_spec.cr `#thickness_for_brand quantizer` (existing) |
