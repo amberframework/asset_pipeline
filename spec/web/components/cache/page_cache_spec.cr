@@ -557,5 +557,18 @@ describe Components::Cache::StoredPage do
         Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 6)).should be_nil
       end
     end
+
+    context "past Int32 field sizes" do
+      it "returns nil for a field size of UInt32::MAX" do
+        sizes = NO_FIELDS.dup
+        sizes[1] = UInt32::MAX
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 0)).should be_nil
+      end
+
+      it "returns nil when the field sizes sum past Int32::MAX" do
+        sizes = Array(UInt32).new(Components::Cache::StoredPage::FIELD_COUNT, Int32::MAX.to_u32)
+        Components::Cache::StoredPage.from_bytes(stored_page_payload(sizes, 0)).should be_nil
+      end
+    end
   end
 end

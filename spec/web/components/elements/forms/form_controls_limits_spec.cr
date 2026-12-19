@@ -45,6 +45,11 @@ describe Components::Elements::Select do
       it "refuses -1 with the positive-integer error" do
         expect_raises(ArgumentError, /size must be a positive integer/) { Components::Elements::Select.new(size: "-1") }
       end
+
+      it "refuses 0 and 00 with the at-least-1 error" do
+        expect_raises(ArgumentError, /size must be at least 1/) { Components::Elements::Select.new(size: "0") }
+        expect_raises(ArgumentError, /size must be at least 1/) { Components::Elements::Select.new(size: "00") }
+      end
     end
 
     context "at the upper edge" do

@@ -77,6 +77,10 @@ describe Components::Elements::Form do
   it "keeps method to GET and POST in any case" do
     expect_value_set({"GET", "get", "POST", "Post"}, "PUT", /Invalid form method: PUT/) { |value| Components::Elements::Form.new(method: value)["method"] }
   end
+
+  it "keeps method dialog in any case" do
+    expect_value_set({"dialog", "DIALOG"}, "dialogue", /Invalid form method: dialogue/) { |value| Components::Elements::Form.new(method: value)["method"] }
+  end
 end
 
 describe Components::Elements::Input do
