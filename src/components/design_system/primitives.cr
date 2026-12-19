@@ -37,6 +37,25 @@ module Components
         escape_html(value)
       end
 
+      # Uses a visible heading as the accessible name when one is available.
+      protected def render_section_label(io : IO, title : String?, title_id : String, label : String?) : Nil
+        if title
+          io << %( aria-labelledby="#{escaped(title_id)}")
+        elsif label
+          io << %( aria-label="#{escaped(label)}")
+        end
+      end
+
+      # Gives urgent messages an assertive default while honoring explicit roles.
+      protected def live_region_role(tone : String) : String
+        @attributes["role"]? || (tone == "danger" || tone == "warning" ? "alert" : "status")
+      end
+
+      # Allows an explicit announcement priority to override the role default.
+      protected def live_region_priority(role : String) : String
+        @attributes["aria_live"]? || (role == "alert" ? "assertive" : "polite")
+      end
+
       protected def render_data_aria_attributes(io : IO) : Nil
         @attributes.each do |name, value|
           attr_name =
@@ -53,82 +72,82 @@ module Components
 
     class PageShell < PrimitiveComponent
       component_css <<-CSS
-      .am-skip-link {
-        background: var(--ap-color-surface-elevated);
-        border: 1px solid var(--ap-color-border-focus);
-        border-radius: var(--ap-radius-control);
-        corner-shape: var(--ap-corner-shape);
-        box-shadow: var(--ap-elevation-overlay);
-        color: var(--ap-color-text-primary);
-        left: 1rem;
-        padding: 0.625rem 0.875rem;
-        position: fixed;
-        top: 1rem;
-        transform: translateY(-150%);
-        transition: transform var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
-        z-index: 1000;
-      }
-
-      .am-skip-link:focus,
-      .am-skip-link:focus-visible {
-        outline: 2px solid var(--ap-color-focus-ring-solid);
-        outline-offset: 3px;
-        transform: translateY(0);
-      }
-
-      .am-page-shell {
-        background: var(--ap-color-surface-canvas);
-        color: var(--ap-color-text-primary);
-        display: grid;
-        gap: clamp(1rem, 2vw, 1.5rem);
-        min-height: 100%;
-      }
-
-      .am-page-shell__header,
-      .am-page-shell__main {
-        margin-inline: auto;
-        max-width: var(--am-page-shell-max-width, 72rem);
-        width: min(100% - 2rem, var(--am-page-shell-max-width, 72rem));
-      }
-
-      .am-page-shell__header {
-        display: grid;
-        gap: 0.5rem;
-        padding-block-start: clamp(1.25rem, 3vw, 2rem);
-      }
-
-      .am-page-shell__title {
-        font-size: clamp(1.75rem, 4vw, 2.75rem);
-        font-weight: var(--ap-type-heading-weight);
-        letter-spacing: 0;
-        line-height: 1.08;
-        margin: 0;
-      }
-
-      .am-page-shell__subtitle {
-        color: var(--ap-color-text-secondary);
-        font-size: 1rem;
-        line-height: 1.55;
-        margin: 0;
-        max-width: 64ch;
-      }
-
-      .am-page-shell__main {
-        display: grid;
-        gap: clamp(1rem, 2vw, 1.5rem);
-        padding-block-end: clamp(1.5rem, 4vw, 3rem);
-      }
-
-      .am-page-shell__main:focus {
-        outline: none;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
         .am-skip-link {
-          transition-duration: 0.01ms;
+          background: var(--ap-color-surface-elevated);
+          border: 1px solid var(--ap-color-border-focus);
+          border-radius: var(--ap-radius-control);
+          corner-shape: var(--ap-corner-shape);
+          box-shadow: var(--ap-elevation-overlay);
+          color: var(--ap-color-text-primary);
+          left: 1rem;
+          padding: 0.625rem 0.875rem;
+          position: fixed;
+          top: 1rem;
+          transform: translateY(-150%);
+          transition: transform var(--ap-motion-duration-fast) var(--ap-motion-ease-standard);
+          z-index: 1000;
         }
-      }
-      CSS
+
+        .am-skip-link:focus,
+        .am-skip-link:focus-visible {
+          outline: 2px solid var(--ap-color-focus-ring-solid);
+          outline-offset: 3px;
+          transform: translateY(0);
+        }
+
+        .am-page-shell {
+          background: var(--ap-color-surface-canvas);
+          color: var(--ap-color-text-primary);
+          display: grid;
+          gap: clamp(1rem, 2vw, 1.5rem);
+          min-height: 100%;
+        }
+
+        .am-page-shell__header,
+        .am-page-shell__main {
+          margin-inline: auto;
+          max-width: var(--am-page-shell-max-width, 72rem);
+          width: min(100% - 2rem, var(--am-page-shell-max-width, 72rem));
+        }
+
+        .am-page-shell__header {
+          display: grid;
+          gap: 0.5rem;
+          padding-block-start: clamp(1.25rem, 3vw, 2rem);
+        }
+
+        .am-page-shell__title {
+          font-size: clamp(1.75rem, 4vw, 2.75rem);
+          font-weight: var(--ap-type-heading-weight);
+          letter-spacing: 0;
+          line-height: 1.08;
+          margin: 0;
+        }
+
+        .am-page-shell__subtitle {
+          color: var(--ap-color-text-secondary);
+          font-size: 1rem;
+          line-height: 1.55;
+          margin: 0;
+          max-width: 64ch;
+        }
+
+        .am-page-shell__main {
+          display: grid;
+          gap: clamp(1rem, 2vw, 1.5rem);
+          padding-block-end: clamp(1.5rem, 4vw, 3rem);
+        }
+
+        .am-page-shell__main:focus {
+          outline: none;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .am-skip-link {
+            transition-duration: 0.01ms;
+          }
+        }
+        CSS
 
       def render_content : String
         id = @attributes["id"]? || component_id
@@ -175,9 +194,14 @@ module Components
         getter emphasis : String
         getter size : String
         getter type : String
-        getter external : Bool
+        getter? external : Bool
         getter target : String?
         getter rel : String?
+
+        # Preserves the original reader for existing callers.
+        def external : Bool
+          external?
+        end
 
         def initialize(@label : String,
                        @href : String? = nil,
@@ -268,8 +292,8 @@ module Components
       private def render_landing_hero_action(action : Action) : String
         classes = "am-button am-button--#{escaped(action.tone)} am-button--#{escaped(action.emphasis)} am-button--#{escaped(action.size)}"
         if href = action.href
-          target = action.target || (action.external ? "_blank" : nil)
-          rel = action.rel || (action.external ? "noopener noreferrer" : nil)
+          target = action.target || (action.external? ? "_blank" : nil)
+          rel = action.rel || (action.external? ? "noopener noreferrer" : nil)
 
           String.build do |io|
             io << %(<a class="#{classes}" href="#{escaped(href)}")
@@ -302,7 +326,12 @@ module Components
       struct AddOn
         getter label : String
         getter value : String
-        getter checked : Bool
+        getter? checked : Bool
+
+        # Preserves the original reader for existing callers.
+        def checked : Bool
+          checked?
+        end
 
         def initialize(@label : String, @value : String, @checked : Bool = false)
         end
@@ -380,16 +409,7 @@ module Components
             io << " data-amber-pricing data-ap-pricing"
           else
             io << %( data-component="order-summary")
-            if dynamic_pricing?
-              io << " data-ap-pricing"
-              io << %( data-ap-pricing-seat-price="#{escaped(@seat_price.not_nil!)}")
-              io << %( data-ap-pricing-billing="#{escaped(@billing)}")
-              io << %( data-ap-pricing-currency="#{escaped(@currency)}")
-              io << %( data-ap-pricing-period="#{escaped(@period)}")
-              io << %( data-ap-pricing-annual-factor="#{escaped(@annual_factor.not_nil!)}") if @annual_factor
-              io << %( data-ap-pricing-annual-note="#{escaped(@annual_note.not_nil!)}") if @annual_note
-              io << %( data-ap-pricing-monthly-note="#{escaped(@monthly_note.not_nil!)}") if @monthly_note
-            end
+            render_pricing_attributes(io)
             render_order_summary_passthrough_attributes(io)
           end
           io << %( aria-label="#{escaped(@label)}">)
@@ -402,7 +422,7 @@ module Components
               io << " data-amber-pricing-addon" if compatibility
               io << " data-ap-pricing-addon"
               io << %( value="#{escaped(add_on.value)}")
-              io << " checked" if add_on.checked
+              io << " checked" if add_on.checked?
               io << "> #{escaped(add_on.label)}</label>"
             end
             io << "\n  </div>"
@@ -423,8 +443,23 @@ module Components
         end
       end
 
-      private def dynamic_pricing? : Bool
-        !@seat_price.nil?
+      private def render_pricing_attributes(io : IO) : Nil
+        return unless seat_price = @seat_price
+
+        io << " data-ap-pricing"
+        io << %( data-ap-pricing-seat-price="#{escaped(seat_price)}")
+        io << %( data-ap-pricing-billing="#{escaped(@billing)}")
+        io << %( data-ap-pricing-currency="#{escaped(@currency)}")
+        io << %( data-ap-pricing-period="#{escaped(@period)}")
+        if factor = @annual_factor
+          io << %( data-ap-pricing-annual-factor="#{escaped(factor)}")
+        end
+        if annual_note = @annual_note
+          io << %( data-ap-pricing-annual-note="#{escaped(annual_note)}")
+        end
+        if monthly_note = @monthly_note
+          io << %( data-ap-pricing-monthly-note="#{escaped(monthly_note)}")
+        end
       end
 
       private def render_order_summary_seat_field(compatibility : Bool) : String
@@ -491,15 +526,15 @@ module Components
         aside = render_children
 
         <<-HTML
-    <header class="am-page-hero">
-      <div>
-        <div class="am-kicker">#{escaped(kicker)}</div>
-        <h1 class="am-page-title">#{escaped(title)}</h1>
-        <p class="am-demo-copy">#{escaped(body)}</p>
-      </div>
-      #{aside}
-    </header>
-    HTML
+          <header class="am-page-hero">
+            <div>
+              <div class="am-kicker">#{escaped(kicker)}</div>
+              <h1 class="am-page-title">#{escaped(title)}</h1>
+              <p class="am-demo-copy">#{escaped(body)}</p>
+            </div>
+            #{aside}
+          </header>
+          HTML
       end
     end
 
@@ -539,17 +574,17 @@ module Components
         main_html = @attributes["body_html"]? || @attributes["main_html"]? || render_children
 
         <<-HTML
-    <section class="am-section" aria-labelledby="#{escaped(title_id)}">
-      <div class="am-dashboard-shell">
-        <aside class="am-sidebar" aria-label="#{escaped(sidebar_label)}">
-          #{sidebar_html}
-        </aside>
-        <div class="am-dashboard-main">
-          #{main_html}
-        </div>
-      </div>
-    </section>
-    HTML
+          <section class="am-section" aria-labelledby="#{escaped(title_id)}">
+            <div class="am-dashboard-shell">
+              <aside class="am-sidebar" aria-label="#{escaped(sidebar_label)}">
+                #{sidebar_html}
+              </aside>
+              <div class="am-dashboard-main">
+                #{main_html}
+              </div>
+            </div>
+          </section>
+          HTML
       end
 
       private def render_dashboard_shell_passthrough_attributes(io : IO) : Nil
@@ -738,11 +773,7 @@ module Components
 
         String.build do |io|
           io << %(<section class="#{root_classes("am-section", modifiers)}" id="#{escaped(id)}" data-component="section")
-          if title
-            io << %( aria-labelledby="#{escaped(title_id)}")
-          elsif label
-            io << %( aria-label="#{escaped(label)}")
-          end
+          render_section_label(io, title, title_id, label)
           io << ">"
 
           if title || subtitle
@@ -881,11 +912,7 @@ module Components
 
         String.build do |io|
           io << %(<section class="#{root_classes("am-panel", modifiers)}" id="#{escaped(id)}" data-component="panel" data-tone="#{escaped(tone)}" role="region")
-          if title
-            io << %( aria-labelledby="#{escaped(title_id)}")
-          elsif label
-            io << %( aria-label="#{escaped(label)}")
-          end
+          render_section_label(io, title, title_id, label)
           io << ">"
 
           if title || subtitle
@@ -1328,8 +1355,8 @@ module Components
         title = @attributes["title"]?
         body = @attributes["body"]?
         title_id = @attributes["title_id"]? || "#{id}-title"
-        role = @attributes["role"]? || (tone == "danger" || tone == "warning" ? "alert" : "status")
-        live = @attributes["aria_live"]? || (role == "alert" ? "assertive" : "polite")
+        role = live_region_role(tone)
+        live = live_region_priority(role)
         modifiers = tone == "neutral" ? [] of String : [tone]
 
         String.build do |io|
@@ -1581,8 +1608,8 @@ module Components
         title = @attributes["title"]?
         body = @attributes["body"]?
         title_id = @attributes["title_id"]? || "#{id}-title"
-        role = @attributes["role"]? || (tone == "danger" || tone == "warning" ? "alert" : "status")
-        live = @attributes["aria_live"]? || (role == "alert" ? "assertive" : "polite")
+        role = live_region_role(tone)
+        live = live_region_priority(role)
         dismiss_label = @attributes["dismiss_label"]?
         action_label = @attributes["action_label"]?
         modifiers = tone == "neutral" ? [] of String : [tone]
