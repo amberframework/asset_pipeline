@@ -190,8 +190,11 @@ module Components
             if value = config.spacing[$1]?
               {"transform" => "translateY(calc(#{value} * -1))"}
             end
-          when /^scale-(\d+)$/
-            {"transform" => "scale(#{$1.to_f / 100})"}
+          when /\Ascale-(\d+)\z/
+            # A digit run past Float64::MAX does not parse; such a class is unknown, not an error.
+            if factor = $1.to_f?
+              {"transform" => "scale(#{factor / 100})"}
+            end
           when /^rotate-(\-?\d+)$/
             {"transform" => "rotate(#{$1}deg)"}
           when "animate-row-in"
