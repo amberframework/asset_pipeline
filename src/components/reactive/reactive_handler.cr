@@ -83,6 +83,36 @@ module Components
         end
       end
 
+      DEFAULT_MAX_MESSAGE_BYTES = 65_536_u32
+      DEFAULT_MAX_BODY_BYTES    = 65_536_u32
+      # IO::Memory requires each write to leave its size strictly below Int32::MAX.
+      MAX_PAYLOAD_BYTES = 2_147_483_646_u32
+
+      # Protocol#receive runs before WebSocket appends each fragment to its buffer.
+      private class BoundedProtocol < HTTP::WebSocket::Protocol
+        @received = 0_u32
+
+        def initialize(io : IO, @limit : UInt32)
+          super(io, sync_close: false)
+        end
+
+        def receive(buffer : Bytes) : PacketInfo
+          packet = super(buffer)
+          if packet.opcode.text? || packet.opcode.binary?
+            size = packet.size.to_u32
+            if size > @limit - @received
+              close(HTTP::WebSocket::CloseCode::MessageTooBig, "WebSocket message exceeds #{@limit} bytes")
+              raise IO::Error.new("WebSocket message exceeds #{@limit} bytes")
+            end
+            @received = packet.final ? 0_u32 : @received + size
+          elsif !packet.final || packet.size > 125
+            close(HTTP::WebSocket::CloseCode::ProtocolError)
+            raise IO::Error.new("WebSocket control frames must be final and at most 125 bytes")
+          end
+          packet
+        end
+      end
+
       # Configuration
       property websocket_path : String
       property action_path_prefix : String
@@ -101,11 +131,23 @@ module Components
       @@components = {} of String => Component
       @@components_mutex = Mutex.new
 
+      # Limits each complete WebSocket message and HTTP action body independently.
       def initialize(
         @websocket_path : String = "/components/ws",
         @action_path_prefix : String = "/components/action",
         @enable_http_fallback : Bool = true,
+        *,
+        @max_message_bytes : UInt32 = DEFAULT_MAX_MESSAGE_BYTES,
+        @max_body_bytes : UInt32 = DEFAULT_MAX_BODY_BYTES,
       )
+        validate_byte_limit!("max_message_bytes", @max_message_bytes)
+        validate_byte_limit!("max_body_bytes", @max_body_bytes)
+      end
+
+      private def validate_byte_limit!(input : String, limit : UInt32) : Nil
+        if limit > MAX_PAYLOAD_BYTES
+          raise ArgumentError.new("#{input} must be at most #{MAX_PAYLOAD_BYTES} bytes, got #{limit}")
+        end
       end
 
       def call(context : HTTP::Server::Context) : Nil
@@ -133,23 +175,22 @@ module Components
       end
 
       private def handle_websocket(context : HTTP::Server::Context) : Nil
-        ws_handler = HTTP::WebSocketHandler.new do |ws, _|
-          session = ReactiveSession.new(ws)
+        # Let the standard handler validate the handshake and write its headers.
+        # Only replace the receive loop after a successful upgrade.
+        HTTP::WebSocketHandler.new { }.call(context)
+        return unless context.response.status == HTTP::Status::SWITCHING_PROTOCOLS
+        context.response.upgrade_handler = ->(io : IO) { run_socket(io) }
+      end
 
-          ws.on_message do |message|
-            handle_websocket_message(session, message)
-          end
-
-          ws.on_close do
-            cleanup_session(session)
-          end
-
-          ws.on_ping do
-            ws.pong
-          end
+      private def run_socket(io : IO) : Nil
+        socket = HTTP::WebSocket.new(BoundedProtocol.new(io, @max_message_bytes))
+        session = ReactiveSession.new(socket)
+        begin
+          socket.on_message { |message| handle_websocket_message(session, message) }
+          socket.run
+        ensure
+          cleanup_session(session)
         end
-
-        ws_handler.call(context)
       end
 
       private def handle_websocket_message(session : ReactiveSession, message : String) : Nil
@@ -203,8 +244,16 @@ module Components
       private def handle_http_action(context : HTTP::Server::Context) : Nil
         response = context.response
         response.content_type = "application/json"
-        body = context.request.body.try(&.gets_to_end) || ""
-        incoming = IncomingMessage.from_json(body)
+        request = context.request
+        if (request.content_length || 0_i64) > @max_body_bytes
+          return refuse_body(response)
+        end
+        buffer = IO::Memory.new
+        if body = request.body
+          copied = IO.copy(body, buffer, @max_body_bytes)
+          return refuse_body(response) if copied == @max_body_bytes && body.read_byte
+        end
+        incoming = IncomingMessage.from_json(buffer.to_s)
         incoming.validate_action!
         if component = get_component(incoming.component_id)
           result = execute_component_action_http(component, incoming.method, incoming.event)
@@ -216,6 +265,12 @@ module Components
       rescue ex
         context.response.status = HTTP::Status::BAD_REQUEST
         context.response.print(ActionFailure.new(ex.message || "Invalid action").to_json)
+      end
+
+      private def refuse_body(response : HTTP::Server::Response) : Nil
+        response.status = HTTP::Status::PAYLOAD_TOO_LARGE
+        response.headers["Connection"] = "close"
+        response.print(ActionFailure.new("HTTP action body exceeds #{@max_body_bytes} bytes").to_json)
       end
 
       private def execute_component_action(
