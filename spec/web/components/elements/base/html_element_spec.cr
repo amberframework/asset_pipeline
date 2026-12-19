@@ -281,9 +281,9 @@ describe Components::Elements::HTMLElement do
       TestContainerElement.new.set_attribute("tabindex", "3")["tabindex"].should eq("3")
     end
 
-    context "at the boundary: -1, 0 and a value past Int32::MAX" do
-      it "accepts -1, 0 and a value past Int32::MAX, since it is matched and not parsed" do
-        {"-1", "0", "99999999999"}.each do |value|
+    context "at the boundary: -1, 0 and values past Int32::MIN and Int32::MAX" do
+      it "accepts -1, 0 and values past Int32::MIN and Int32::MAX, since it is matched and not parsed" do
+        {"-1", "0", "-99999999999", "99999999999"}.each do |value|
           TestContainerElement.new.set_attribute("tabindex", value)["tabindex"].should eq(value)
         end
       end
@@ -298,6 +298,8 @@ describe Components::Elements::HTMLElement do
     end
   end
 
+  # A tab inside an id is kept today, although the HTML Living Standard (3.2.6,
+  # the id attribute) forbids all ASCII whitespace; issue #200 tracks the change.
   describe "#id" do
     it "keeps an id" do
       TestContainerElement.new.set_attribute("id", "main")["id"].should eq("main")
