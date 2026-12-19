@@ -55,3 +55,31 @@ describe AssetPipeline::ImportMap do
     end
   end
 end
+
+describe "AssetPipeline::ImportMap limits" do
+  describe "#add_scope" do
+    context "at the shortest accepted scope keys" do
+      it "accepts /, ./ and ../" do
+        import_map = AssetPipeline::ImportMap.new
+        ["/", "./", "../"].each { |scope| import_map.add_scope(scope, "lib", "lib.js") }
+        import_map.build_import_map_json.should contain(%("../"))
+      end
+    end
+
+    context "just past the shortest accepted scope keys" do
+      it "refuses the empty key, . and .." do
+        ["", ".", ".."].each do |scope|
+          expect_raises(Exception, /\AScope key must start with `\/`, `\.\/`, or `\.\.\/`\z/) do
+            AssetPipeline::ImportMap.new.add_scope(scope, "lib", "lib.js")
+          end
+        end
+      end
+
+      it "refuses a key that is not valid UTF-8 with ArgumentError" do
+        expect_raises(ArgumentError, /\AText scan error: subject is not valid UTF-8\z/) do
+          AssetPipeline::ImportMap.new.add_scope(String.new(Bytes[0x2f, 0xff]), "lib", "lib.js")
+        end
+      end
+    end
+  end
+end

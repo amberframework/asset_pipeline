@@ -40,6 +40,28 @@ describe "AssetPipeline::DependencyAnalyzer limits" do
         cache_size_after(100, "complexity_cache_size", &.analyze_code_complexity).should eq(100)
       end
     end
+
+    context "just past the capacity of each shared cache" do
+      it "evicts one entry, keeping 100 dependency analyses" do
+        cache_size_after(101, "dependency_cache_size", &.analyze_dependencies).should eq(100)
+      end
+
+      it "evicts one entry, keeping 200 external dependency scans" do
+        cache_size_after(201, "external_deps_cache_size", &.detect_external_dependencies).should eq(200)
+      end
+
+      it "evicts one entry, keeping 200 local dependency scans" do
+        cache_size_after(201, "local_deps_cache_size", &.detect_local_dependencies).should eq(200)
+      end
+
+      it "evicts one entry, keeping 200 existing-import scans" do
+        cache_size_after(201, "imports_cache_size", &.extract_existing_imports).should eq(200)
+      end
+
+      it "evicts one entry, keeping 100 complexity analyses" do
+        cache_size_after(101, "complexity_cache_size", &.analyze_code_complexity).should eq(100)
+      end
+    end
   end
 
   describe "#analyze_code_complexity" do

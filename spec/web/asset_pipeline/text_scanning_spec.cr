@@ -747,6 +747,26 @@ describe "AssetPipeline::TextScanning limits" do
         AssetPipeline::TextScanning.literal_index("xxab", "ab", 3).should be_nil
       end
     end
+
+    context "at a negative offset" do
+      it "counts back from the end, as String#byte_index does" do
+        # The rarest byte is the first of "qa" and the second of "aj".
+        {"qa", "aj"}.each do |literal|
+          text = "#{literal}-------#{literal}"
+          (-text.bytesize - 1..-1).each do |offset|
+            AssetPipeline::TextScanning.literal_index(text, literal, offset).should eq(text.byte_index(literal, offset))
+          end
+        end
+      end
+
+      it "finds the literal that ends the text from -bytesize of the literal" do
+        AssetPipeline::TextScanning.literal_index("ab-------ab", "ab", -2).should eq(9)
+      end
+
+      it "returns nil from -1, past the last place the literal fits" do
+        AssetPipeline::TextScanning.literal_index("ab-------ab", "ab", -1).should be_nil
+      end
+    end
   end
 
   describe ".stimulus_controller_class_name?" do

@@ -55,6 +55,7 @@ Each row is one public input limit in the core slice (`src/asset_pipeline.cr`,
 | Text scanning | `TextScanning.literal_at?` position | `0` up to `bytesize - literal.bytesize` | `-1` and one past the last fit → `false` | src/asset_pipeline/text_scanning.cr:183 | same, `.literal_at?` / "finds the literal at byte 0 and at the last position it fits", "answers false for -1 and for one past the last position it fits" |
 | Text scanning | `TextScanning.byte_at` position | `0` up to `bytesize - 1` | `bytesize` → `nil` | src/asset_pipeline/text_scanning.cr:148 | same, `.byte_at` / "returns the first and the last byte", "returns nil" |
 | Text scanning | `TextScanning.literal_index` offset | `0` up to `bytesize - literal.bytesize` | one past → `nil` | src/asset_pipeline/text_scanning.cr:162 | same, `.literal_index` / "finds a literal that ends the text", "returns nil" |
+| Text scanning | `TextScanning.literal_index` negative offset | `-bytesize` up to `-literal.bytesize`, counted back from the end as `String#byte_index` does | `-1` past the last fit and below `-bytesize` → `nil` (fixed in #186) | src/asset_pipeline/text_scanning.cr:161-162 | same, `.literal_index` / "counts back from the end, as String#byte_index does", "finds the literal that ends the text from -bytesize of the literal", "returns nil from -1, past the last place the literal fits" |
 | Text scanning | `TextScanning.stimulus_controller_class_name?` | `[A-Z][a-zA-Z0-9_]*Controller`, shortest `AController`, one final `\n` allowed | `Controller`, `aController`, two final newlines → `false` | src/asset_pipeline/text_scanning.cr:201 | same, `.stimulus_controller_class_name?` / "accepts one uppercase letter before Controller, with at most one final newline", "refuses Controller alone, a lowercase start and a second final newline" |
 | Text scanning | `TextScanning.ascii_class_name?` first byte | `A`–`Z`, one byte or more | `""`, `@`, `[` → `false`; invalid UTF-8 → `ArgumentError` | src/asset_pipeline/text_scanning.cr:302 | same, `.ascii_class_name?` / "accepts a single A and a single Z", "refuses the empty name, @ and [", "raises ArgumentError" |
 
@@ -70,17 +71,48 @@ Each row is one public input limit in the core slice (`src/asset_pipeline.cr`,
 
 | Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
 |---|---|---|---|---|---|
-| Dependency analysis | shared dependency cache (`analyze_dependencies`) | holds 100 | 101st → FIFO eviction to 100 | src/asset_pipeline/dependency_analyzer.cr:64,271 | spec/web/asset_pipeline/dependency_analyzer_limits_spec.cr `.cache_stats` / "holds 100 dependency analyses" + eviction row below |
-| Dependency analysis | shared external-dependency cache | holds 200 | 201st → eviction to 200 | src/asset_pipeline/dependency_analyzer.cr:80 | same / "holds 200 external dependency scans" |
-| Dependency analysis | shared local-dependency cache | holds 200 | 201st → eviction to 200 | src/asset_pipeline/dependency_analyzer.cr:102 | same / "holds 200 local dependency scans" |
-| Dependency analysis | shared existing-import cache | holds 200 | 201st → eviction to 200 | src/asset_pipeline/dependency_analyzer.cr:189 | same / "holds 200 existing-import scans" |
-| Dependency analysis | shared complexity cache | holds 100 | 101st → eviction to 100 | src/asset_pipeline/dependency_analyzer.cr:243 | same / "holds 100 complexity analyses" |
+| Dependency analysis | shared dependency cache (`analyze_dependencies`) | holds 100 | 101st → FIFO eviction back to 100 (was 99 before #188) | src/asset_pipeline/dependency_analyzer.cr:64,271 | spec/web/asset_pipeline/dependency_analyzer_limits_spec.cr `.cache_stats` / "holds 100 dependency analyses", "evicts one entry, keeping 100 dependency analyses" |
+| Dependency analysis | shared external-dependency cache | holds 200 | 201st → FIFO eviction back to 200 (was 199 before #188) | src/asset_pipeline/dependency_analyzer.cr:80 | same / "holds 200 external dependency scans", "evicts one entry, keeping 200 external dependency scans" |
+| Dependency analysis | shared local-dependency cache | holds 200 | 201st → FIFO eviction back to 200 (was 199 before #188) | src/asset_pipeline/dependency_analyzer.cr:102 | same / "holds 200 local dependency scans", "evicts one entry, keeping 200 local dependency scans" |
+| Dependency analysis | shared existing-import cache | holds 200 | 201st → FIFO eviction back to 200 (was 199 before #188) | src/asset_pipeline/dependency_analyzer.cr:189 | same / "holds 200 existing-import scans", "evicts one entry, keeping 200 existing-import scans" |
+| Dependency analysis | shared complexity cache | holds 100 | 101st → FIFO eviction back to 100 (was 99 before #188) | src/asset_pipeline/dependency_analyzer.cr:243 | same / "holds 100 complexity analyses", "evicts one entry, keeping 100 complexity analyses" |
 | Dependency analysis | `analyze_code_complexity` nonblank lines | up to 50 → no module suggestion | 51 → "Consider splitting large JavaScript blocks into separate modules" | src/asset_pipeline/dependency_analyzer.cr:221 | same, `#analyze_code_complexity` / "makes no module suggestion for 50 nonblank lines", "suggests separate modules for 51 nonblank lines" |
 | Dependency analysis | `analyze_code_complexity` functions | up to 5 | 6 → "Consider organizing functions into classes or modules" | src/asset_pipeline/dependency_analyzer.cr:225 | same / "makes no organization suggestion for 5 functions", "suggests classes or modules for 6 functions" |
 | Dependency analysis | `analyze_code_complexity` event listeners | up to 3 | 4 → "Consider using a framework like Stimulus for event handling" | src/asset_pipeline/dependency_analyzer.cr:229 | same / "makes no framework suggestion for 3 listeners", "suggests a framework for 4 listeners" |
 | Script rendering | `ScriptRenderer#validate_configuration` custom JavaScript size | up to 5000 characters (not bytes) | 5001 → issue "Large JavaScript block detected (5001 characters)" | src/asset_pipeline/script_renderer.cr:297 | spec/web/asset_pipeline/script_renderer_limits_spec.cr `#validate_configuration` / "reports no issue for 5000 characters", "reports a large block for 5001 characters", "counts characters, not bytes" |
 | Script rendering | `ScriptRenderer#validate_configuration` import count | up to 20 | 21 → "Large number of imports detected - consider bundling for production" | src/asset_pipeline/script_renderer.cr:302 | same / "makes no bundling suggestion for 20 imports", "suggests bundling for 21 imports" |
 | Script rendering | `ScriptRenderer#validate_configuration` analyzed lines | up to 100 | 101 → "Consider splitting complex JavaScript into multiple files" | src/asset_pipeline/script_renderer.cr:309 | same / "makes no splitting suggestion for 100 nonblank lines", "suggests splitting for 101 nonblank lines" |
+
+### Import maps, CLI, navigation
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Import maps | `ImportMap#add_scope` scope key | starts with `/`, `./` or `../` (shortest: those three) | `""`, `.`, `..` → `Exception`, `/\AScope key must start with ...\z/`; invalid UTF-8 → `ArgumentError` | src/import_map/import_map.cr:99-101 | spec/web/import_map/import_map_spec.cr "AssetPipeline::ImportMap limits" `#add_scope` / "accepts /, ./ and ../", "refuses the empty key, . and ..", "refuses a key that is not valid UTF-8 with ArgumentError" |
+| CLI | `AmberGenerator.run` argument count | 1 or more | 0 → usage, exit 1 | src/asset_pipeline/cli/amber_generator.cr:30-32 | spec/web/asset_pipeline/cli/amber_generator_spec.cr "AssetPipeline::CLI::AmberGenerator limits" `.run` / "prints usage and exits 1 with no arguments" |
+| CLI | `generate` argument count | exactly 2 | 1 and 3 → exit 1, "generate requires exactly 2 args" | src/asset_pipeline/cli/amber_generator.cr:46 | same / "creates the shim for exactly 2 arguments", "exits 1 for 1 and for 3 arguments" |
+| CLI | `generate` controller and action names | `/\A[a-z][a-z0-9_]*\z/`, shortest one letter | `""`, `A`, `9a`, `_a`, `a-b`, `a{` → exit 1, "controller and action must be snake_case identifiers" | src/asset_pipeline/cli/amber_generator.cr:81 | same / "accepts one letter, a through z, and trailing digits and underscores", "exits 1 for an empty, uppercase, digit-first or hyphenated name" |
+| Navigation | `ActionDispatcher` `Pop` at stack depth | depth 2 or more → pops | depth 1 → no-op (clamp at root) | src/asset_pipeline/action_dispatcher.cr:221 | spec/web/asset_pipeline/action_dispatcher_spec.cr "Pop -> mount_screen + coord.pop (new mount visible to on_change)", "Pop at root is a no-op (no mount_screen, no error, no token bump)" |
+
+### Convention rules (lsp_rules)
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Spec (file + `describe`/`it` name) |
+|---|---|---|---|---|---|
+| Lint rules | `ControllerClassNamingRule` class name | ends in `Controller` (shortest: `Controller`) | `Controlle`, `Controllers` → one diagnostic, `/\AClass 'X' inherits UI::Controller but does not end in 'Controller'\z/` | src/lsp_rules/family_1_naming/controller_class_naming_rule.cr:22 | spec/web/lint_conventions/convention_rule_limits_spec.cr `ControllerClassNamingRule#check` / "accepts a class named exactly Controller", "flags Controlle and Controllers" |
+| Lint rules | `ScreenClassNamingRule` class name | ends in `Screen` (shortest: `Screen`) | `Scree`, `Screens` → diagnostic | src/lsp_rules/family_1_naming/screen_class_naming_rule.cr:22 | same, `ScreenClassNamingRule#check` / "accepts a class named exactly Screen", "flags Scree and Screens" |
+| Lint rules | `SpecPlatformDirectoryRule` spec path | `spec/web/`, `spec/native_macos/`, `spec/native_ios/`, `spec/native_android/`, or `spec/spec_helper.cr` | `spec/webx/a.cr`, `spec/web.cr`, `spec/other_helper.cr` → diagnostic; outside `spec/` or not `.cr` → ignored | src/lsp_rules/family_5_partial/spec_platform_directory_rule.cr:45-48 | same, `SpecPlatformDirectoryRule#check` / "accepts each platform directory and the root spec helper", "flags a sibling directory, a prefix without its slash and another root file", "ignores files outside spec/ and files that are not Crystal" |
+| Lint rules | `ConventionConfig.load` approved roots | a nonempty list | missing file or empty list → defaults (`src/ui/views/`, `samples/`) | src/lsp_rules/convention_rule.cr:58-60 | same, `ConventionConfig.load` / "falls back to the default approved roots when the file is missing", "falls back to the default approved roots when the list is empty" |
+
+### Not proven by a spec
+
+| Area | Input | Accepted range | Outside edge → result | Source (file:line) | Why |
+|---|---|---|---|---|---|
+| Gzip | `GzipCoding.decode` expanded size | up to 1 GiB (doc comment) | with `-Dwithout_zlib`, Mica's `TRUSTED_ASSET` limit refuses more; on the default libz path nothing refuses it | src/asset_pipeline/gzip_coding.cr:42-60 | A spec at the edge needs a 1 GiB expansion, over the 6 GB job's budget for a safe margin; the libz path has no cap to prove. The doc says "may expand to 1 GiB", which reads as a trust note, not a promise to refuse, so no issue was filed. |
+| Script rendering | `ScriptRenderer` instance caches (100 / 50 / 100) | — | — | src/asset_pipeline/script_renderer.cr:91,151,184 | Each instance computes fixed keys in `initialize`, so each cache holds at most one entry; the eviction branch is unreachable through public API. |
+| Stimulus | `StimulusRenderer` instance caches (100 / 50) | — | — | src/asset_pipeline/stimulus/stimulus_renderer.cr:100,147 | Same as above: fixed per-instance keys, eviction unreachable. |
+
+### Needs a platform lane
+
+None in this slice: `src/asset_pipeline/**`, `src/import_map/**`, `src/generators/**` and `src/lsp_rules/**` hold no AppKit, UIKit or JNI limits. (`src/generators/brand_kit.cr` takes no input and has no limits.)
 
 ## Components: caches, elements, CSS, reactive and safe values
 

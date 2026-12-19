@@ -267,11 +267,11 @@ module AssetPipeline
       @@complexity_cache.clear
     end
 
-    # Limits cache size using FIFO eviction
+    # Limits cache size using FIFO eviction, keeping *max_size* entries
     private def limit_cache_size(cache, max_size)
       if cache.size > max_size
-        # Remove oldest entries (simple FIFO eviction)
-        keys_to_remove = cache.keys.first((cache.size - max_size) + 1)
+        # Remove the oldest entries past the cap (simple FIFO eviction)
+        keys_to_remove = cache.keys.first(cache.size - max_size)
         keys_to_remove.each { |key| cache.delete(key) }
       end
     end
