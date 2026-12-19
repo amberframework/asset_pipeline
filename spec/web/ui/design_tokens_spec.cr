@@ -202,7 +202,7 @@ describe UI::DesignTokens::Color do
     context "just past the boundary: no digits, five, seven and nine digits" do
       it "refuses each with ArgumentError" do
         ["", "#", "#a0b1c", "#a0b1c2d", "#a0b1c2d3e"].each do |value|
-          expect_raises(ArgumentError, "Invalid hex color: #{value}") { UI::DesignTokens::Color.hex(value) }
+          expect_raises(ArgumentError, /\AInvalid hex color: #{Regex.escape(value)}\z/) { UI::DesignTokens::Color.hex(value) }
         end
       end
     end
@@ -223,7 +223,7 @@ describe UI::DesignTokens::Color do
     context "just past the boundary: no text, no components, two and four components, and a word that is not a number" do
       it "refuses each with ArgumentError (#198)" do
         ["", "oklch()", "oklch(0.5 0.1)", "oklch(0.5 0.1 30 40)", "oklch(0.5 0.1 x)", "oklch(0.5 0.1 30 / x)"].each do |css|
-          expect_raises(ArgumentError, "Invalid oklch() literal: #{css}") { UI::DesignTokens::Color.parse_oklch(css) }
+          expect_raises(ArgumentError, /\AInvalid oklch\(\) literal: #{Regex.escape(css)}\z/) { UI::DesignTokens::Color.parse_oklch(css) }
         end
       end
     end
