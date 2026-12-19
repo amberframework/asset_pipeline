@@ -10,6 +10,28 @@ end
 
 describe Components::CSS::Engine::Parser do
   describe ".parse_utility" do
+    # HTML Living Standard §2.3.7 (space-separated tokens). A utility
+    # consumes one entire class token, including any prefix modifiers.
+    it "rejects an empty token and a newline on either side of a utility" do
+      utility("").should be_nil
+      {"m-2", "mt-2", "pl-2", "text-center", "border-2", "z-0", "opacity-0",
+       "rotate--1", "outline-2", "place-self-end", "line-clamp-1", "aspect-[1/2]",
+       "whitespace-normal", "list-disc", "hover:rotate-2"}.each do |token|
+        utility(token).should_not be_nil
+        utility("#{token}\n").should be_nil
+        utility("\n#{token}").should be_nil
+      end
+    end
+
+    it "rejects a long newline-terminated token within a fixed allocation budget" do
+      config = Components::CSS::Config.new
+      token = "#{"x" * 65536}:rotate-2\n"
+      Components::CSS::Engine::Parser.parse_utility(token, config).should be_nil
+      before = GC.stats.total_bytes
+      16_u8.times { Components::CSS::Engine::Parser.parse_utility(token, config) }
+      (GC.stats.total_bytes - before).should be < 65536_u64
+    end
+
     it "clamps to 3 lines for line-clamp-3" do
       utility("line-clamp-3").try(&.["-webkit-line-clamp"]).should eq("3")
     end
