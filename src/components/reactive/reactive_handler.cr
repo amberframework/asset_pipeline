@@ -22,6 +22,67 @@ module Components
     class ReactiveHandler
       include HTTP::Handler
 
+      # Only the application-defined event passes through to ActionRegistry as opaque JSON.
+      private struct IncomingMessage
+        include JSON::Serializable
+
+        @[JSON::Field(key: "type")]
+        getter message_type : String = ""
+        @[JSON::Field(key: "sessionId")]
+        getter session_id : String = ""
+        @[JSON::Field(key: "components")]
+        getter list_of_components : Array(String)?
+        @[JSON::Field(key: "componentId")]
+        getter component_id : String = ""
+        getter method : String = ""
+        @[JSON::Field(presence: true)]
+        getter event : JSON::Any?
+
+        @[JSON::Field(ignore: true)]
+        getter? event_present : Bool = false
+
+        def validate_action! : Nil
+          raise ArgumentError.new("componentId must be nonempty") if component_id.empty?
+          raise ArgumentError.new("method must be nonempty") if method.empty?
+        end
+      end
+
+      private struct SocketReply
+        include JSON::Serializable
+
+        @[JSON::Field(key: "sessionId")]
+        getter session_id : String?
+        @[JSON::Field(key: "componentId")]
+        getter component_id : String?
+
+        def initialize(@type : String, @message : String? = nil, *, @session_id : String? = nil,
+                       @components : Array(String)? = nil, @component_id : String? = nil,
+                       @html : String? = nil, @state : JSON::Any? = nil)
+        end
+      end
+
+      private struct ActionReply
+        include JSON::Serializable
+
+        @success : Bool = true
+        @[JSON::Field(key: "componentId")]
+        getter component_id : String
+        @[JSON::Field(emit_null: true)]
+        getter state : JSON::Any?
+
+        def initialize(@component_id : String, @html : String, @state : JSON::Any?)
+        end
+      end
+
+      private struct ActionFailure
+        include JSON::Serializable
+
+        @success : Bool = false
+
+        def initialize(@error : String)
+        end
+      end
+
       # Configuration
       property websocket_path : String
       property action_path_prefix : String
@@ -92,101 +153,69 @@ module Components
       end
 
       private def handle_websocket_message(session : ReactiveSession, message : String) : Nil
-        data = JSON.parse(message)
-        message_type = data["type"].as_s
-
-        case message_type
+        incoming = IncomingMessage.from_json(message)
+        case incoming.message_type
         when "register"
-          handle_register(session, data)
+          handle_register(session, incoming)
         when "action"
-          handle_action(session, data)
+          handle_action(session, incoming)
         when "ping"
-          session.send_message({type: "pong"})
+          session.socket.send(SocketReply.new("pong").to_json)
         else
-          session.send_message({
-            type:    "error",
-            message: "Unknown message type: #{message_type}",
-          })
+          send_error(session, "Unknown message type: #{incoming.message_type}")
         end
-      rescue ex
-        session.send_message({
-          type:    "error",
-          message: "Failed to process message: #{ex.message}",
-        })
+      rescue ex : JSON::ParseException | ArgumentError
+        send_error(session, "Failed to process message: #{ex.message}")
       end
 
-      private def handle_register(session : ReactiveSession, data : JSON::Any) : Nil
-        session_id = data["sessionId"].as_s
-        component_ids = data["components"].as_a.map(&.as_s)
+      private def send_error(session : ReactiveSession, message : String) : Nil
+        session.socket.send(SocketReply.new("error", message).to_json)
+      end
+
+      private def handle_register(session : ReactiveSession, incoming : IncomingMessage) : Nil
+        session_id = incoming.session_id
+        raise ArgumentError.new("sessionId must be nonempty") if session_id.empty?
+        list_of_ids = incoming.list_of_components || raise ArgumentError.new("Missing components")
 
         @@sessions_mutex.synchronize do
           session.id = session_id
           @@sessions[session_id] = session
         end
 
-        # Associate components with session
-        component_ids.each do |component_id|
+        list_of_ids.each do |component_id|
           if component = get_component(component_id)
             session.register_component(component_id, component)
           end
         end
-
-        session.send_message({
-          type:       "registered",
-          sessionId:  session_id,
-          components: component_ids,
-        })
+        session.socket.send(SocketReply.new("registered", session_id: session_id, components: list_of_ids).to_json)
       end
 
-      private def handle_action(session : ReactiveSession, data : JSON::Any) : Nil
-        component_id = data["componentId"].as_s
-        method = data["method"].as_s
-        event_data = data["event"]
-
-        if component = get_component(component_id)
-          execute_component_action(component, method, event_data, session)
+      private def handle_action(session : ReactiveSession, incoming : IncomingMessage) : Nil
+        incoming.validate_action!
+        raise ArgumentError.new("Missing event") unless incoming.event_present?
+        if component = get_component(incoming.component_id)
+          execute_component_action(component, incoming.method, incoming.event || JSON::Any.new(nil), session)
         else
-          session.send_message({
-            type:    "error",
-            message: "Component not found: #{component_id}",
-          })
+          send_error(session, "Component not found: #{incoming.component_id}")
         end
       end
 
-      # HTTP fallback for non-WebSocket environments
       private def handle_http_action(context : HTTP::Server::Context) : Nil
+        response = context.response
+        response.content_type = "application/json"
         body = context.request.body.try(&.gets_to_end) || ""
-        data = JSON.parse(body)
-
-        component_id = data["componentId"].as_s
-        method = data["method"].as_s
-        event_data = data["event"]?
-
-        if component = get_component(component_id)
-          # Execute action
-          result = execute_component_action_http(component, method, event_data)
-
-          # Return updated component HTML
-          context.response.content_type = "application/json"
-          context.response.print({
-            success:     true,
-            componentId: component_id,
-            html:        result[:html],
-            state:       result[:state],
-          }.to_json)
+        incoming = IncomingMessage.from_json(body)
+        incoming.validate_action!
+        if component = get_component(incoming.component_id)
+          result = execute_component_action_http(component, incoming.method, incoming.event)
+          response.print(ActionReply.new(incoming.component_id, result[:html], result[:state]).to_json)
         else
-          context.response.status = HTTP::Status::NOT_FOUND
-          context.response.print({
-            success: false,
-            error:   "Component not found",
-          }.to_json)
+          response.status = HTTP::Status::NOT_FOUND
+          response.print(ActionFailure.new("Component not found").to_json)
         end
       rescue ex
         context.response.status = HTTP::Status::BAD_REQUEST
-        context.response.print({
-          success: false,
-          error:   ex.message,
-        }.to_json)
+        context.response.print(ActionFailure.new(ex.message || "Invalid action").to_json)
       end
 
       private def execute_component_action(
@@ -196,29 +225,20 @@ module Components
         session : ReactiveSession,
       ) : Nil
         unless ActionRegistry.execute(component, method, event_data) || dispatch_action(component, method, event_data)
-          session.send_message({
-            type:    "error",
-            message: "Method not found: #{method}",
-          })
+          send_error(session, "Method not found: #{method}")
           return
         end
 
         # Send update if component changed
         if component.is_a?(StatefulComponent) && component.changed?
-          session.send_message({
-            type:        "update",
-            componentId: component.component_id,
-            html:        component.render,
-            state:       component.state_to_json,
-          })
+          reply = SocketReply.new("update", component_id: component.component_id,
+            html: component.render.to_s, state: component.state_to_json)
+          session.socket.send(reply.to_json)
 
           component.reset_changed
         end
       rescue ex
-        session.send_message({
-          type:    "error",
-          message: "Action failed: #{ex.message}",
-        })
+        send_error(session, "Action failed: #{ex.message}")
       end
 
       private def execute_component_action_http(
