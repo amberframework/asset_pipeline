@@ -219,7 +219,9 @@ module Components
         case name
         when "id"
           raise ArgumentError.new("ID cannot be empty") if value.to_s.empty?
-          raise ArgumentError.new("ID cannot contain spaces") if value.to_s.includes?(" ")
+          if value.to_s.matches?(/[\t\n\f\r ]/)
+            raise ArgumentError.new("ID cannot contain ASCII whitespace")
+          end
         when "tabindex"
           unless value.to_s.match(/\A-?\d+\z/)
             raise ArgumentError.new("tabindex must be an integer")
