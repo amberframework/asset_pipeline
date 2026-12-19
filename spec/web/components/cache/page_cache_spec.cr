@@ -527,6 +527,16 @@ private NO_FIELDS = Array(UInt32).new(Components::Cache::StoredPage::FIELD_COUNT
 
 describe Components::Cache::StoredPage do
   describe ".from_bytes" do
+    it "reads back a page written by #to_bytes" do
+      encoded = Components::Cache::StoredPage.plain("<p>x</p>", "text/html").to_bytes
+      page = Components::Cache::StoredPage.from_bytes(encoded)
+      page.should_not be_nil
+      if page
+        page.content_type.should eq("text/html")
+        String.new(page.html).should eq("<p>x</p>")
+      end
+    end
+
     context "at the boundary: a payload of exactly the header" do
       it "reads a payload of exactly the header with every field empty" do
         page = Components::Cache::StoredPage.from_bytes(stored_page_payload(NO_FIELDS, 0_u16))
