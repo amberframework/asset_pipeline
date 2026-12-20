@@ -11,7 +11,7 @@ set -euo pipefail
   sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
   CC="clang -target arm64-apple-ios26.0-simulator -isysroot $sdk" \
     ./configure --host=aarch64-apple-darwin --enable-static --disable-shared \
-      --disable-docs --enable-large-config --disable-threads
+      --disable-docs --enable-large-config --enable-threads=posix
   make -j3 libgc.la
 )
 mkdir -p "$DEMO/ios/build"

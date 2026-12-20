@@ -57,7 +57,6 @@ jobs:
             *) echo "::error::unexpected macOS decision: $decision"; exit 1 ;;
           esac
 
-
   lint:
     name: Lint (convention rules)
     runs-on: ubuntu-24.04
@@ -74,7 +73,10 @@ jobs:
         name: Cache locked shards
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
-          path: lib
+          # Restore the shards, never Make's proof of a frozen install.
+          path: |
+            lib
+            !lib/.shards-installed
           key: ui-${{ runner.os }}-${{ hashFiles('shard.lock', 'shard.yml', 'scripts/ci_crystal.sh') }}
       - &dependencies
         name: Install locked dependencies
@@ -168,6 +170,9 @@ jobs:
       - *cache
       - *dependencies
       - run: crystal build --no-codegen src/asset_pipeline.cr
+      # make -C changes Crystal's relative lib lookup for the web and Mac demos.
+      - &demo-shards
+        run: ln -s "$PWD/lib" "$DEMO/lib"
       - run: make -C "$DEMO" web
       - &clean
         name: Check tracked files
@@ -192,6 +197,7 @@ jobs:
       - *cache
       - *dependencies
       - *native
+      - *demo-shards
       - run: make -C "$DEMO" macos
       - *clean
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
@@ -279,8 +285,6 @@ jobs:
     needs: [macos-decision, build-ios]
     if: ${{ !cancelled() && needs.build-ios.result == 'success' && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-26
-    # ~100s per slug per the Phase 6.5 audit harness contract; budget
-    # for 5 slugs + simulator boot.
     timeout-minutes: 30
     steps:
       - *checkout
