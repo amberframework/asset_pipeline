@@ -1,0 +1,234 @@
+#if os(macOS)
+import AppKit
+
+// Use the entire field as the alignment rectangle. AppKit otherwise
+// positions the two side bearings of a label outside its container.
+class ComponentLabel:NSTextField {
+    override var alignmentRectInsets:NSEdgeInsets {NSEdgeInsets()}
+}
+class ComponentSecret:NSSecureTextField {
+    override var alignmentRectInsets:NSEdgeInsets {NSEdgeInsets()}
+}
+
+#else
+import UIKit
+#endif
+
+// Surface decoration is independent of the contained native layout.
+final class BrandSurface: APSKPlatformView {
+    typealias S = ComponentStyle
+    var fill = "", line = "", folded = false, dashed = false, focusActive = false
+    var radius:CGFloat = 0
+    var onPress:(()->Void)?
+    var elevation:CGFloat = 0
+    var natural = CGSize(width:-1,height:-1)
+    override var intrinsicContentSize:CGSize {natural}
+    #if os(macOS)
+    override var isFlipped:Bool {true}
+    override var acceptsFirstResponder:Bool {onPress != nil}
+    override func mouseUp(with event:NSEvent) {
+        if let onPress {onPress()} else {super.mouseUp(with:event)}
+    }
+    override func keyDown(with event:NSEvent) {
+        if let onPress, [36,49].contains(event.keyCode) {onPress()} else {super.keyDown(with:event)}
+    }
+    override func accessibilityPerformPress()->Bool {onPress?();return onPress != nil}
+    override func layout() {super.layout();effects()}
+    #else
+    override func layoutSubviews() {super.layoutSubviews();effects()}
+    override func accessibilityActivate()->Bool {onPress?();return onPress != nil}
+    @objc func tap(){onPress?()}
+    #endif
+    init(_ fill:String = "",radius:CGFloat = 0,line:String = "") {
+        super.init(frame:.zero)
+        self.fill = fill
+        self.radius = radius
+        self.line = line
+        #if os(macOS)
+        wantsLayer = true
+        #else
+        isOpaque = false
+        backgroundColor = .clear
+        #endif
+    }
+    required init?(coder:NSCoder){nil}
+    func primaryAction(_ action:@escaping ()->Void) {
+        onPress = action
+        #if os(macOS)
+        setAccessibilityRole(.group)
+        #else
+        let recognizer = UITapGestureRecognizer(target:self,action:#selector(tap))
+        recognizer.delegate = self
+        addGestureRecognizer(recognizer)
+        #endif
+    }
+    func effects() {
+        let l = componentLayer
+        guard focusActive || elevation > 0 else {l.shadowOpacity = 0;return}
+        let tint = focusActive ? (line == "error" ? "error":"accent") : "shadow"
+        l.shadowColor = S.color(tint).cgColor
+        l.shadowOffset = CGSize(width:0,height:focusActive ? 0 : 5)
+        l.shadowRadius = focusActive ? (S.dark ? 6 : 0.3) : elevation
+        l.shadowOpacity = focusActive ? 0.3 : S.dark ? 0.4 : 0.09
+        l.shadowPath = CGPath(roundedRect:bounds.insetBy(dx:focusActive ? -3 : 0,dy:focusActive ? -3 : 0),cornerWidth:radius+2,cornerHeight:radius+2,transform:nil)
+    }
+    override func draw(_ rect:CGRect) {
+        S.shape(bounds,fill:fill,radius:radius,line:line,focused:focusActive && line != "error",dashed:dashed)
+        guard folded,let ctx = S.context else {return}
+        let f:CGFloat = fill == "sheet" ? S.section+2 : S.space(5)-2
+        let right = bounds.maxX
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect:bounds,cornerWidth:radius,cornerHeight:radius,transform:nil))
+        ctx.clip()
+        ctx.move(to:CGPoint(x:right-f,y:0))
+        ctx.addLine(to:CGPoint(x:right-f,y:f-5))
+        ctx.addQuadCurve(to:CGPoint(x:right-f+5,y:f),control:CGPoint(x:right-f,y:f))
+        ctx.addLine(to:CGPoint(x:right,y:f))
+        ctx.closePath()
+        ctx.setFillColor(S.color("flap").cgColor)
+        ctx.setStrokeColor(S.color("crease").cgColor)
+        ctx.setLineWidth(0.8)
+        ctx.drawPath(using:.fillStroke)
+        ctx.restoreGState()
+    }
+}
+#if os(iOS)
+extension BrandSurface:UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldReceive touch:UITouch)->Bool {
+        var ancestor = touch.view
+        while let v = ancestor, v !== self {
+            if v is UIControl || v is UITextView || (v as? BrandSurface)?.onPress != nil {return false}
+            ancestor = v.superview
+        }
+        return true
+    }
+}
+#endif
+
+final class BrandImage:APSKPlatformView {
+    let resource:String
+    let glyph:Bool
+    let natural:CGSize
+    var round:Bool
+    var tone:String
+    init(_ resource:String,_ size:CGSize,glyph:Bool = false,round:Bool = false,tone:String = "link") {
+        self.resource = resource
+        self.natural = size
+        self.glyph = glyph
+        self.round = round
+        self.tone = tone
+        super.init(frame:.zero)
+        #if os(iOS)
+        isOpaque = false
+        isUserInteractionEnabled = false
+        #endif
+        sizeToContent()
+        sizeToContent(false)
+    }
+    required init?(coder:NSCoder){nil}
+    override var intrinsicContentSize:CGSize {natural}
+    #if os(macOS)
+    override var isFlipped:Bool {true}
+    #endif
+    override func draw(_ rect:CGRect) {
+        guard let ctx = ComponentStyle.context else {return}
+        if glyph {
+            ComponentStyle.drawGlyph(resource,in:bounds,tint:ComponentStyle.color(tone),context:ctx)
+            return
+        }
+        guard let image = ComponentStyle.resource(resource) else {return}
+        let art = natural.width == -1 || round
+        let r = round ? bounds.height/2 : art ? ComponentStyle.radius : 0
+        let path = CGPath(roundedRect:bounds,cornerWidth:r,cornerHeight:r,transform:nil)
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        func paint(_ area:CGRect) {
+            #if os(macOS)
+            image.draw(in:area,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+            #else
+            image.draw(in:area)
+            #endif
+        }
+        if art {
+            let ratio = image.size.width/max(1,image.size.height)
+            let h = bounds.height * (round ? 1.055 : 1)
+            let w = h*ratio
+            if w < bounds.width {paint(bounds)}
+            paint(CGRect(x:(bounds.width-w)/2,y:(bounds.height-h)/2,width:w,height:h))
+            ctx.addPath(path)
+            ctx.setStrokeColor(ComponentStyle.color(round ? "strong" : "line").cgColor)
+            ctx.setLineWidth(2)
+            ctx.strokePath()
+        } else {paint(bounds)}
+        ctx.restoreGState()
+    }
+}
+
+@MainActor enum BrandTypography {
+    typealias S = ComponentStyle
+    static func label(_ text:String,role:String = "",emphasis:String? = nil,icon:String? = nil,center:Bool = false)->APSKPlatformView {
+        var size:CGFloat = 14,face = "body",ink = "ink",weight = 675
+        switch role {
+        case "Display": size = S.compact ? 30 : 36; face = "display";weight = 700
+        case "Heading": size = S.compact ? 21 : 26;face = "display"
+        case "Title": size = S.compact ? 17 : 22;face = "display"
+        case "Brand": size = 24;face = "display"
+        case "Subtitle": size = 13.5;ink = "muted";weight = 420
+        case "Caption": size = 13;ink = "soft"
+        case "Accent": size = 12;ink = "link"
+        case "Identifier": size = 11;ink = "muted";face = "mono"
+        case "Eyebrow": size = 11;ink = "link";weight = 760
+        case "Success": size = 13;ink = "adopted"
+        case "Warning","Destructive": size = 13;ink = "error"
+        default:break
+        }
+        let title = role == "Eyebrow" ? "──  "+text : text
+        let tracking:CGFloat = role == "Eyebrow" ? 1.1 : size >= 30 ? -size*0.03 : 0
+        let run = NSMutableAttributedString(string:title,attributes:[.font:S.font(size,face:face,weight:weight),.foregroundColor:S.color(ink),.kern:tracking])
+        if let emphasis {run.append(NSAttributedString(string:emphasis,attributes:[.font:S.font(size,face:"italic",weight:560),.foregroundColor:S.color("link"),.kern:tracking]))}
+        #if os(macOS)
+        let label = ComponentLabel(labelWithAttributedString:run)
+        label.maximumNumberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        label.cell?.wraps = true
+        #else
+        let label = UILabel()
+        label.attributedText = run
+        label.numberOfLines = 0
+        label.adjustsFontForContentSizeCategory = true
+        #endif
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = center ? .center : .left
+        paragraph.lineBreakMode = .byWordWrapping
+        run.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:run.length))
+        #if os(macOS)
+        label.attributedStringValue = run
+        #else
+        label.attributedText = run
+        #endif
+        if center {
+
+            #if os(macOS)
+            label.alignment = .center
+            #else
+            label.textAlignment = .center
+            #endif
+        }
+        label.sizeToContent(false)
+        label.setContentHuggingPriority(.init(rawValue:255),for:.horizontal)
+        label.setContentCompressionResistancePriority(.init(rawValue:600),for:.horizontal)
+        var result:APSKPlatformView = label
+        if let icon,!icon.isEmpty {
+            let dimension = role == "Emblem" ? 22 : size+1
+            let image = BrandImage(icon,CGSize(width:dimension,height:dimension),glyph:true,tone:role == "Caption" ? "muted" : ink)
+            result = text.isEmpty ? image : BrandLayout.stack([image,label],gap:6)
+        }
+        if ["Success","Warning","Emblem"].contains(role) {
+            let surface = BrandSurface(role == "Success" ? "green" : role == "Emblem" ? "amber" : "warning",radius:S.radius,line:role == "Success" ? "greenLine" : "strong")
+            surface.pin(result,horizontal:S.inset,vertical:S.panel)
+            return surface
+        }
+        return result
+    }
+}

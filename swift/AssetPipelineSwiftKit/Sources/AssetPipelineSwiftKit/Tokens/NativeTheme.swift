@@ -18,6 +18,9 @@ struct NativeTheme: Decodable {
         let color: Paint
     }
     let light, dark: Palette
+    let componentPalette: [String:[String]]?
+    let durations: [String:Double]?
+    let steps: [CGFloat]?
     let interfaceFace, displayFace: String
     let bodySize, displaySize, fieldRadius, cardRadius, surfaceRadius, inset, gap, padding: CGFloat
     let raised, floating, overlay: [Shadow]

@@ -1,0 +1,142 @@
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+// Preserve system editing, keyboard commands, secure entry and accessibility.
+// The enclosing view owns the field border and its focus animation.
+final class BrandEditor:APSKPlatformView {
+    typealias S = ComponentStyle
+    let border:BrandSurface
+    let editor:APSKPlatformView
+    let token:UInt64
+    let limit:Int?
+    let multiline:Bool
+    init(_ options:ComponentOptions,_ token:UInt64) {
+        self.token = token
+        let search = options.kind == "SearchField"
+        let secure = options.kind == "SecureField"
+        multiline = options.kind == "TextArea"
+        limit = options.limit
+        let value = options.text ?? ""
+        let prompt = options.placeholder ?? ""
+        let error = !(options.error ?? "").isEmpty
+        border = BrandSurface("field",radius:S.radius,line:error ? "error" : "fieldLine")
+        #if os(macOS)
+        if multiline {
+            let text = NSTextView()
+            text.drawsBackground = false
+            text.isRichText = false
+            text.string = value
+            text.font = S.font(14,weight:500)
+            text.textColor = S.color("ink")
+            text.insertionPointColor = S.color("link")
+            editor = text
+        } else {
+            let field:NSTextField = secure ? ComponentSecret() : ComponentLabel()
+            field.isBordered = false
+            field.drawsBackground = false
+            field.focusRingType = .none
+            field.cell?.usesSingleLineMode = true
+            field.stringValue = value
+            field.font = S.font(14,weight:500)
+            field.textColor = S.color("ink")
+            field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:S.font(14,weight:500),.foregroundColor:S.color("muted")])
+            editor = field
+        }
+        #else
+        if multiline {
+            let text = UITextView()
+            text.backgroundColor = .clear
+            text.font = S.font(15,weight:500)
+            text.textColor = S.color("ink")
+            text.text = value
+            text.textContainerInset = .zero
+            text.textContainer.lineFragmentPadding = 0
+            text.adjustsFontForContentSizeCategory = true
+            editor = text
+        } else {
+            let field = UITextField()
+            field.isSecureTextEntry = secure
+            field.text = value
+            field.attributedPlaceholder = NSAttributedString(string:prompt,attributes:[.foregroundColor:S.color("muted")])
+            field.textColor = S.color("ink")
+            field.font = S.font(15,weight:500)
+            field.adjustsFontForContentSizeCategory = true
+            field.returnKeyType = search ? .search : .done
+            editor = field
+        }
+        editor.tintColor = S.color("link")
+        #endif
+        super.init(frame:.zero)
+        pin(border)
+        border.focusActive = error || options.role == "Selected"
+        editor.componentID = "input"
+        editor.accessible(options.name ?? options.placeholder,hint:options.hint)
+        #if os(macOS)
+        (editor as? NSTextField)?.delegate = self
+        (editor as? NSTextView)?.delegate = self
+        #else
+        (editor as? UITextView)?.delegate = self
+        if let field = editor as? UITextField {
+            field.delegate = self
+            field.addTarget(self,action:#selector(edited(_:)),for:.editingChanged)
+        }
+        #endif
+        let icon = BrandImage("search",CGSize(width:15,height:15),glyph:true,tone:"muted")
+        let content = search ? BrandLayout.stack([icon,editor],gap:S.small) : editor
+        content.translatesAutoresizingMaskIntoConstraints = false
+        border.addSubview(content)
+        NSLayoutConstraint.activate([content.leadingAnchor.constraint(equalTo:border.leadingAnchor,constant:S.panel),content.trailingAnchor.constraint(equalTo:border.trailingAnchor,constant:-S.panel),content.centerYAnchor.constraint(equalTo:border.centerYAnchor)])
+        editor.setContentCompressionResistancePriority(.init(rawValue:200),for:.horizontal)
+        if multiline {
+            content.topAnchor.constraint(equalTo:border.topAnchor,constant:S.panel).isActive = true
+            heightAnchor.constraint(greaterThanOrEqualToConstant:100).isActive = true
+        } else {
+            heightAnchor.constraint(equalToConstant:search && !S.compact ? S.fieldHeight-4 : S.fieldHeight).isActive = true
+            if search && !S.compact {prefer(widthAnchor.constraint(equalToConstant:260),650)}
+        }
+    }
+    required init?(coder:NSCoder){nil}
+    func focus(_ active:Bool) {
+        let fade = CATransition()
+        fade.duration = S.time("fast")
+        fade.type = .fade
+        border.componentLayer.add(fade,forKey:"focus")
+        border.focusActive = active
+        border.effects()
+        border.redrawComponent()
+    }
+    func updated(_ string:String) {
+        let clipped = String(string.prefix(limit ?? string.count))
+        if clipped != string {
+            #if os(macOS)
+            (editor as? NSTextView)?.string = clipped
+            #else
+            (editor as? UITextView)?.text = clipped
+            #endif
+        }
+        CallbackBridge.fireString(token:token,value:clipped)
+    }
+}
+#if os(macOS)
+extension BrandEditor:NSTextFieldDelegate,NSTextViewDelegate {
+    func controlTextDidBeginEditing(_ obj:Notification){focus(true)}
+    func controlTextDidChange(_ obj:Notification){if let field = obj.object as? NSTextField {updated(field.stringValue)}}
+    func controlTextDidEndEditing(_ obj:Notification){focus(false)}
+    func textDidBeginEditing(_ notification:Notification){focus(true)}
+    func textDidEndEditing(_ notification:Notification){focus(false)}
+    func textDidChange(_ notification:Notification){if let text = notification.object as? NSTextView {updated(text.string)}}
+}
+#else
+extension BrandEditor:UITextFieldDelegate,UITextViewDelegate {
+    @objc func edited(_ field:UITextField){updated(field.text ?? "")}
+    func textFieldDidBeginEditing(_ textField:UITextField){focus(true)}
+    func textFieldDidEndEditing(_ textField:UITextField){focus(false)}
+    func textFieldShouldReturn(_ textField:UITextField)->Bool{textField.resignFirstResponder()}
+    func textViewDidBeginEditing(_ textView:UITextView){focus(true)}
+    func textViewDidChange(_ textView:UITextView){updated(textView.text)}
+    func textViewDidEndEditing(_ textView:UITextView){focus(false)}
+}
+#endif

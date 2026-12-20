@@ -108,6 +108,16 @@ final class APSKAppKitSliderCell: NSSliderCell {
     }
 
     override func drawKnob(_ knobRect: NSRect) {
+        if let slider = controlView as? BrandSlider, let glyph = slider.glyph {
+            let side: CGFloat = slider.isHighlighted && !ComponentStyle.reduced ? 30 : 26
+            let box = NSRect(x: knobRect.midX-side/2, y: knobRect.midY-side/2, width: side, height: side)
+            if glyph == "crystal" {
+                ComponentStyle.resource("knob")?.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            } else if let context = ComponentStyle.context {
+                ComponentStyle.drawGlyph(glyph, in: box, tint: ComponentStyle.color("link"), context: context)
+            }
+            return
+        }
         guard let slider = controlView as? APSKAppKitSlider else {
             super.drawKnob(knobRect)
             return

@@ -44,6 +44,7 @@
     fun apsk_register_font(path : UInt8*) : Bool
     fun apsk_install_native_theme(payload : UInt8*) : Bool
     fun apsk_apply_canvas(root : Void*) : Void
+    fun apsk_brand_control(properties : UInt8*, children : Void**, count : UInt32, token : UInt64, secondary : UInt64) : Void*
     fun apsk_rating_tint : Void*
 
     # Convenience init for the default case where the renderer just wants
