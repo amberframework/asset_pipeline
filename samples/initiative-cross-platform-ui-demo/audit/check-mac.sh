@@ -10,7 +10,9 @@ swiftc -parse-as-library -whole-module-optimization -emit-object \
   "$audit"/{Bounds,NativeLayout,MacLayout}.swift -o "$out/layout.o"
 # Reuse the app's bridge archives and frameworks, and keep the binary
 # separate so this test can never install itself as the interactive app.
-export CRYSTAL_PATH="$PWD/lib:$(crystal-alpha env CRYSTAL_PATH)"
-make -C "$demo" macos-build MACOS_SRC="$demo/macos/layout.cr" \
+swiftc -parse-as-library -emit-library -static -module-name AssetPipelineSwiftKit \
+  -target arm64-apple-macosx13.0 -j 3 -o "$out/kit.a" \
+  $(find swift/AssetPipelineSwiftKit/Sources -name '*.swift')
+make -f "$demo/Makefile" PROJECT_DIR="$demo" SWIFTKIT_LIB="$out/kit.a" macos-build MACOS_SRC="$demo/macos/layout.cr" \
   MACOS_BIN="$out/check" WIN_HELPER="$out/layout.o" CODESIGN_IDENTITY=-
 "$out/check"
