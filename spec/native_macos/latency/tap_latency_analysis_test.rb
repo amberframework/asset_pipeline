@@ -1228,3 +1228,47 @@ class TapLatencyPardonTest < Minitest::Test
     assert_nil lane.reruns
   end
 end
+
+class ProbeWaitTest < Minitest::Test
+  def setup
+    @lane = RunTapLatencyLane.allocate
+    @sleeps = []
+    sleeps = @sleeps
+    @lane.define_singleton_method(:sleep) { |seconds| sleeps << seconds; Kernel.sleep(seconds) }
+  end
+
+  def teardown
+    return unless @pid
+    Process.kill("KILL", @pid) unless Process.waitpid(@pid, Process::WNOHANG)
+    Process.wait(@pid)
+  rescue Errno::ESRCH, Errno::ECHILD
+    nil
+  end
+
+  def test_exit_wakes_the_lane_without_polling_and_preserves_success_and_failure
+    [0, 1].each do |code|
+      @pid = Process.spawn("/bin/sh", "-c", "sleep 0.03; exit #{code}")
+      status = @lane.send(:wait_for, @pid, Time.now + 5) { flunk "a completed probe must not be sampled" }
+      assert_equal code, status.exitstatus
+      assert_raises(Errno::ECHILD) { Process.wait(@pid) }
+      assert_empty @sleeps
+    end
+  end
+
+  def test_expired_deadline_samples_the_live_probe_then_stops_and_reaps_it
+    @pid = Process.spawn("/bin/sleep", "10")
+    sampled = []
+    status = @lane.send(:wait_for, @pid, Time.now) { sampled << Process.kill(0, @pid) }
+    assert_nil status
+    assert_equal [1], sampled
+    assert_raises(Errno::ECHILD) { Process.waitpid(@pid, Process::WNOHANG) }
+    assert_empty @sleeps
+  end
+
+  def test_a_failed_sample_still_reaps_the_probe
+    @pid = Process.spawn("/bin/sleep", "10")
+    error = assert_raises(IOError) { @lane.send(:wait_for, @pid, Time.now - 1) { raise IOError, "sample failed" } }
+    assert_equal "sample failed", error.message
+    assert_raises(Errno::ECHILD) { Process.waitpid(@pid, Process::WNOHANG) }
+  end
+end

@@ -456,10 +456,10 @@ end
     budget = env["PROBE_TAPS"].to_i * (env["PROBE_INTERVAL_MS"].to_f / 1000 + settle_s) + 45
     started = Time.now
     pid = Process.spawn(env, @probe_path, out: File.join(row_out_dir, "stdout.txt"), err: File.join(row_out_dir, "stderr.txt"))
-    status = wait_for(pid, started + budget)
-    unless status
+    status = wait_for(pid, started + budget) do
       system("/usr/bin/sample", pid.to_s, "2", "-file", File.join(row_out_dir, "hang_sample.txt"), out: File::NULL, err: File::NULL)
-      stop_process(pid)
+    end
+    unless status
       puts format("%-16s killed after %.0f s (hang sample in %s)", label, budget, row_out_dir)
       return [nil, "#{label}: no exit within #{budget.round} s"]
     end
@@ -473,18 +473,20 @@ end
     [analysis.summary, nil]
   end
 
-  def stop_process(pid)
-    Process.kill("KILL", pid)
-    Process.wait(pid)
-  rescue Errno::ESRCH, Errno::ECHILD
-    nil
-  end
-
+  # Wake on exit instead of sleeping up to 250 ms after every probe. Only
+  # the waiter reaps the child, including after a timeout or failed sample.
   def wait_for(pid, deadline)
-    while Time.now < deadline
-      _, status = Process.wait2(pid, Process::WNOHANG)
-      return status if status
-      sleep 0.25
+    waiter = Process.detach(pid)
+    return waiter.value if waiter.join([deadline - Time.now, 0].max)
+    begin
+      yield if waiter.alive?
+    ensure
+      begin
+        Process.kill("KILL", pid) if waiter.alive?
+      rescue Errno::ESRCH
+        # The probe exited while it was being sampled.
+      end
+      waiter.join
     end
     nil
   end
