@@ -38,6 +38,8 @@ final class Presentation {
         guard let indicator = choice.indicator else { exit(1) }
         if screen != nil {
             window.orderBack(nil)
+            window.makeFirstResponder(nil)
+            field.focusDidChange(false)
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             probe.times.removeAll()
         }
@@ -78,15 +80,19 @@ final class Presentation {
         func presentation() -> Values {
             (toggle.knobLayer.presentation()?.position.x ?? -1,
              indicator.layer.presentation()?.position.x ?? -1,
-             field.underlineLayer.presentation()?.transform.m11 ?? -1)
+             -(field.labelLayer.presentation()?.transform.m42 ?? 1))
         }
+        window.makeFirstResponder(nil)
+        field.focusDidChange(false)
+        CATransaction.flush()
+        RunLoop.main.run(until: Date().addingTimeInterval(AssetPipelineMotion.durationFast))
         let before = presentation()
         let start = CACurrentMediaTime()
         toggle.setSwitchState(true, motion: .flip, reducesMotion: false)
         choice.select(2, notifies: false)
         field.focusDidChange(true)
         CATransaction.flush()
-        let target: Values = (toggle.knobLayer.position.x, indicator.layer.position.x, field.underlineScale)
+        let target: Values = (toggle.knobLayer.position.x, indicator.layer.position.x, -field.labelLayer.transform.m42)
         func capture(_ elapsed: Double) -> Values {
             while CACurrentMediaTime() - start < elapsed {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.001))
@@ -101,7 +107,7 @@ final class Presentation {
                           (before.focus, mid.focus, target.focus)] {
             if !(a >= 0 && a < b && b < c) { passed = false }
         }
-        if abs(fast.focus - target.focus) > 0.01 || abs(end.knob - target.knob) > 0.1 ||
+        if abs(fast.focus - target.focus) > 0.1 || abs(end.knob - target.knob) > 0.1 ||
             abs(end.pill - target.pill) > 0.2 { passed = false }
         toggle.setSwitchState(false, motion: .flip, reducesMotion: true)
         guard toggle.knobLayer.animation(forKey: "position") == nil,
