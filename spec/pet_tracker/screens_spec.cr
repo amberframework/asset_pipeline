@@ -197,6 +197,19 @@ describe PetTracker::Screens do
       full.should contain("#{PetTracker::NOTES.size} / 400")
     end
 
+    it "identifies the destructive dialog on the web without decorating a plain confirmation" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      screen = PetTracker::Screens.new(PetTracker::Store.new("05a"), false)
+      dialog = renderer.render(screen.build).partition(%(role="alertdialog")).last
+      dialog.should contain("ap-icon-warning")
+      dialog.should contain(">#PT-02<")
+      dialog.should contain(%(aria-label="Remove Rocky?"))
+      plain = renderer.render(UI::ConfirmationDialog.new("Continue?"))
+      plain.should_not contain("ap-icon-warning")
+      plain.should_not contain("#PT-02")
+    end
+
     it "reserves a separate badge, name, identifier and action on every loading card" do
       renderer = UI::Web::Renderer.new
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)

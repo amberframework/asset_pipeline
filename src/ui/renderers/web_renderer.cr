@@ -1616,7 +1616,17 @@ module UI
         dialog.add_style("background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary); border-radius: var(--ap-radius-panel); padding: #{fluid_px(16, 4, 24)}; min-width: #{fluid_px(260, 80, 270)}; max-width: #{fluid_px(280, 90, 400)}; box-shadow: var(--ap-elevation-overlay)")
 
         title_el = Components::Elements::Span.new
+        if @design_tokens.component_palette
+          el.set_attribute("aria-label", view.accessibility_label || view.title)
+          dialog.set_attribute("data-ap-folded", "")
+          append_symbol(title_el, "warning") if view.confirm_style == :destructive
+        end
         title_el << view.title
+        if @design_tokens.component_palette && (hint = view.accessibility_hint) && !hint.empty?
+          detail = Components::Elements::Span.new
+          detail << hint
+          title_el.add_child(detail)
+        end
         title_el.add_style("display: block; font-size: 17px; font-weight: 600; text-align: center; margin-bottom: 8px")
         dialog.add_child(title_el)
 

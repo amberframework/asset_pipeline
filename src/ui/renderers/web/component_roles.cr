@@ -104,8 +104,12 @@ class UI::Web::Renderer
         [data-ap-view=Sheet]{max-height:none!important}
         [data-ap-view=ConfirmationDialog]{backdrop-filter:blur(3px)}
         @media(prefers-color-scheme:dark){[data-ap-view=Image]{content:var(--ap-dark-source,normal)}}
-        [data-ap-view=ConfirmationDialog]>div{border-radius:16px!important;border:1px solid var(--ap-ui-border)}
-        [data-ap-view=ConfirmationDialog]>div>span:first-child{font:700 22px Display,serif!important}
+        [data-ap-view=ConfirmationDialog]>div{position:relative;background:var(--ap-ui-card)!important;border-radius:16px!important;border:1px solid var(--ap-ui-border);width:min(420px,94vw);max-width:94vw!important}
+        [data-ap-view=ConfirmationDialog]>div>span{text-align:left!important;color:var(--ap-ui-ink)!important}
+        [data-ap-view=ConfirmationDialog]>div>span:first-child{font:700 22px Display,serif!important;display:flow-root!important;margin-bottom:16px!important}
+        [data-ap-view=ConfirmationDialog]>div>span>svg{float:left;padding:12px;width:40px;height:40px;margin-right:14px;border-radius:10px;color:var(--ap-ui-error);background:var(--ap-ui-warning)}
+        [data-ap-view=ConfirmationDialog]>div>span>span{display:block;color:var(--ap-ui-muted);font:600 12px monospace}
+        [data-ap-view=ConfirmationDialog]>div>div{border-top:1px solid var(--ap-ui-line);padding-top:16px;justify-content:flex-end!important;flex-wrap:wrap}
         [data-ap-view=ConfirmationDialog] button{color:var(--ap-ui-ink);border-radius:10px!important}
         button[data-ap-destructive]{background:linear-gradient(var(--ap-ui-danger),var(--ap-ui-dangerEnd))!important;color:var(--ap-ui-white)!important}
         [data-ap-view=Skeleton]{background:var(--ap-ui-skeleton)!important;width:84px!important}
