@@ -1,0 +1,61 @@
+# Web presentation of the same optional roles used by the Apple visitors.
+class UI::Web::Renderer
+  private def component_css : String
+    colors = @design_tokens.component_palette
+    return "" unless colors
+    String.build do |css|
+      [false, true].each do |dark|
+        css << "@media(prefers-color-scheme:dark){" if dark
+        css << ":root{"
+        colors.each do |name, pair|
+          css << "--ap-ui-" << name << ":#" << (dark ? pair.last : pair.first) << ";"
+        end
+        css << "}"
+        css << "}" if dark
+      end
+      css << <<-CSS
+        @font-face{font-family:Interface;src:url('#{@design_tokens.type.family_sans}-Variable.woff2');font-weight:200 900}
+        @font-face{font-family:Display;src:url('#{@design_tokens.type.family_display}-Variable.woff2');font-weight:200 900}
+        @font-face{font-family:Display;src:url('#{@design_tokens.type.family_display}-Italic.woff2');font-style:italic;font-weight:200 900}
+        body{margin:0;font:600 14px Interface,sans-serif;background:var(--ap-ui-canvas);color:var(--ap-ui-ink)}
+        [data-ap-view],[data-ap-view] *{box-sizing:border-box;min-width:0}
+        .am-split-view{min-height:100vh}
+        .am-split-view__sidebar,[data-ap-role=Sidebar]{background:var(--ap-ui-sidebar)}
+        [data-ap-role=Sidebar]{padding:24px 16px;min-height:100vh}
+        [data-ap-role=Sidebar]>:first-child{text-align:center}
+        .am-split-view>div:nth-child(2),[data-ap-role=Content]:not([data-ap-view=ScrollView]){padding:24px 32px}
+        [data-ap-view=Label]{color:var(--ap-ui-ink)!important;font-family:Interface,sans-serif!important;overflow-wrap:anywhere}
+        [data-ap-role=Display],[data-ap-role=Brand],[data-ap-role=Title],[data-ap-role=Heading]{font:700 26px Display,serif!important}
+        [data-ap-role=Display]{font-size:36px!important;letter-spacing:-.03em}
+        [data-ap-role=Subtitle],[data-ap-role=Identifier]{font:450 13px Interface,sans-serif!important;color:var(--ap-ui-muted)!important}
+        [data-ap-role=Eyebrow],[data-ap-role=Accent],[data-ap-emphasis]{color:var(--ap-ui-link)!important}
+        [data-ap-emphasis]{font-style:italic}
+        [data-ap-role=Eyebrow]{font-size:11px!important;letter-spacing:.1em}
+        [data-ap-view=Card]{border:1px solid var(--ap-ui-border);padding:16px;border-radius:14px;position:relative;background:var(--ap-ui-card);box-shadow:0 5px 12px color-mix(in srgb,var(--ap-ui-shadow) 9%,transparent)}
+        [data-ap-role=Sheet]{padding:32px;background:var(--ap-ui-sheet);min-height:calc(100vh - 48px)}
+        [data-ap-folded]::after{content:'';position:absolute;top:0;right:0;width:22px;height:22px;border:solid var(--ap-ui-crease);border-width:0 0 1px 1px;border-radius:0 0 0 6px;background:linear-gradient(45deg,var(--ap-ui-flap) 48%,var(--ap-ui-crease) 50%,transparent 52%);pointer-events:none}
+        [data-ap-role=Portrait],[data-ap-role=Detail]{height:143px;width:100%;border-radius:10px;object-fit:cover!important}
+        [data-ap-role=Detail]{height:228px}
+        [data-ap-role=Emblem]{height:36px}
+        [data-ap-role=LargeEmblem]{height:48px}
+        button[data-ap-view]{padding:8px 14px;display:inline-flex;align-items:center;gap:8px;justify-content:center;background:var(--ap-ui-second);border:1px solid var(--ap-ui-secondLine);border-radius:10px;color:var(--ap-ui-ink);font:700 14px Interface,sans-serif}
+        button[data-ap-style=Prominent]{background:linear-gradient(var(--ap-ui-primary),var(--ap-ui-primaryEnd));color:var(--ap-ui-terminal)}
+        button[data-ap-style=Borderless]{background:transparent;border:0;color:var(--ap-ui-link)}
+        button[data-ap-role=Selected],button[data-ap-role=Status]{background:var(--ap-ui-amber);color:var(--ap-ui-waiting)}
+        button[data-ap-role=PositiveStatus]{background:var(--ap-ui-green);color:var(--ap-ui-adopted)}
+        [data-ap-view] input,[data-ap-view] [contenteditable]{background:var(--ap-ui-field)!important;color:var(--ap-ui-ink)!important;border:1px solid var(--ap-ui-fieldLine)!important;border-radius:10px;padding:12px;accent-color:var(--ap-ui-accent)}
+        [data-ap-view] svg{vertical-align:middle;margin-right:4px}
+        [data-ap-view=Grid]>div>*{height:100%}
+        [data-ap-view=Grid]{align-items:stretch}
+        [data-ap-view=Spacer]{flex:1}
+        [data-ap-view=Divider]{background:var(--ap-ui-line)!important}
+        @media(max-width:900px){[data-ap-view=Grid]{grid-template-columns:1fr!important}.am-split-view__sidebar{display:none}}
+      CSS
+    end
+  end
+
+  private def append_symbol(element : Components::Elements::ContainerElement, symbol : String) : Nil
+    return unless @design_tokens.component_palette && symbol.matches?(/\A[a-z0-9-]+\z/)
+    element.add_raw_html(%(<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><use href="ap-icons.svg#ap-icon-#{symbol}"/></svg>))
+  end
+end

@@ -146,6 +146,7 @@ module UI
           io << CONTROL_BASE_CSS
           io << CONTROL_LOOK_CSS
           io << INTERACTION_FEEDBACK_CSS
+          io << component_css
           io << "</style>\n"
         end
       end
@@ -203,7 +204,16 @@ module UI
 
       def visit(view : UI::Label)
         el = Components::Elements::Span.new
+        if glyph = view.glyph
+          append_symbol(el, UI::Icon.new(glyph).sprite_name)
+        end
         el << view.displayed_text
+        if emphasis = view.emphasis
+          accent = Components::Elements::Span.new
+          accent.set_attribute("data-ap-emphasis", "")
+          accent << emphasis
+          el.add_child(accent)
+        end
 
         # Font styles
         apply_font_styles(el, view.font)
@@ -287,7 +297,14 @@ module UI
                     in UI::Button::Type::Button then "button"
                     end
         el = Components::Elements::Button.new(type: type_attr)
+        view.symbol.try { |symbol| append_symbol(el,symbol) }
         el << view.label
+        if badge = view.badge
+          count = Components::Elements::Span.new
+          count << badge
+          el.add_child(count)
+        end
+        el.set_attribute("data-ap-style", view.style.to_s) if @design_tokens.component_palette
         el.add_class(button_classes(view))
         el.set_attribute("data-component", "button")
         el.set_attribute("data-state", view.disabled ? "disabled" : "default")
@@ -1115,6 +1132,7 @@ module UI
           # the segment itself, not the parent strip.
           enforce_touch_target(seg_el)
           seg_span = Components::Elements::Span.new
+          view.segment_icons[index]?.try { |glyph| append_symbol(seg_span,UI::Icon.new(glyph).sprite_name) }
           seg_span << segment
           seg_el.add_child(seg_span)
           el.add_child(seg_el)
@@ -1597,6 +1615,7 @@ module UI
       def visit(view : UI::Card)
         el = Components::Elements::Div.new
         el.add_class("am-card")
+        el.set_attribute("data-ap-folded", "") if view.folded?
         el.add_class(view.is_outlined ? "am-card--outline" : "am-card--elevated")
         el.set_attribute("data-component", "card")
         el.set_attribute("data-elevation", view.elevation.to_s)
@@ -2486,6 +2505,15 @@ module UI
       private def apply_common_styles(el : Components::Elements::HTMLElement, view : UI::View, *,
                                       label_target : Components::Elements::HTMLElement = el,
                                       fallback_label : String = "") : Nil
+        if @design_tokens.component_palette
+          el.set_attribute("data-ap-view", view.class.name.split("::").last)
+          el.set_attribute("data-ap-role", view.presentation.to_s)
+        end
+        if gap = view.spacing_step
+          scale = @design_tokens.spacing
+          space = [scale.x0,scale.x1,scale.x2,scale.x3,scale.x4,scale.x6,scale.x8][gap.value]
+          el.add_style("gap: #{space}rem")
+        end
         # Padding
         p = view.padding
         if p.top != 0.0 || p.trailing != 0.0 || p.bottom != 0.0 || p.leading != 0.0
@@ -3791,3 +3819,5 @@ require "./web/overlays"
 require "./web/surfaces"
 # C6c row 11: floating label field
 require "./web/floating_label_field"
+
+require "./web/component_roles"

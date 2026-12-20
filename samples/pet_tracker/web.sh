@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=${1:?Output directory required}
+mkdir -p "$out"
+cp samples/pet_tracker/Art/*.{woff2,svg} samples/cross_platform/fonts/*.{woff2,txt} public/icons/ap-icons.svg "$out/"
+crystal-alpha run samples/pet_tracker/web.cr -- "$out"
