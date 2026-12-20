@@ -7,6 +7,35 @@ import UIKit
 #endif
 
 final class BrandControlTests: XCTestCase {
+    @MainActor func testSubmissionUsesTheForegroundOfItsCurrentSurface() {
+        let button = BrandButton("Save", role: "primary") {}
+        XCTAssertEqual(button.tint, "terminal")
+        button.phase = "busy"
+        XCTAssertEqual(button.tint, "terminal")
+        button.phase = "error"
+        XCTAssertEqual(button.tint, "white")
+        button.phase = "success"
+        XCTAssertEqual(button.tint, "done")
+        button.phase = ""
+        XCTAssertEqual(button.tint, "terminal")
+    }
+
+    @MainActor func testSidebarHoverKeepsTextReadableOnTheSelectedFill() {
+        let button = BrandButton("All", icon: "paw", role: "sidebar") {}
+        XCTAssertEqual(button.tint, "soft")
+        button.chosen = true
+        XCTAssertEqual(button.tint, "link")
+        button.hovering = true
+        XCTAssertEqual(button.tint, "link")
+        XCTAssertEqual(button.iconTint, "hover")
+        button.isEnabled = false
+        XCTAssertEqual(button.tint, "muted")
+        XCTAssertEqual(button.iconTint, "muted")
+        button.hovering = false
+        button.isEnabled = true
+        XCTAssertEqual(button.tint, "link")
+    }
+
     @MainActor func testShimmerHasAVisibleRestingHighlight() throws {
         let surface = BrandSurface("skeleton")
         XCTAssertNil(surface.componentLayer.sublayers?.first as? CAGradientLayer)

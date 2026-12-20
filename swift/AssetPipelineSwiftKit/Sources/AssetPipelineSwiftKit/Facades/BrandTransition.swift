@@ -60,7 +60,7 @@ extension BrandButton {
             return
         }
         shape.path = path
-        shape.strokeColor = S.color(phase == "success" ? "done" : "terminal").cgColor
+        shape.strokeColor = S.color(tint).cgColor
         shape.lineWidth = 2
         shape.lineCap = .round
         shape.fillColor = nil

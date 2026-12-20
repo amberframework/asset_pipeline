@@ -14,8 +14,14 @@ final class BrandButton: NativeButton {
     var phase = ""
     var response: CGFloat = 0
     var tint: String {
+        // The hover orange is an icon color. Small text needs the higher
+        // contrast link color on the selected and segmented backgrounds.
+        iconTint == "hover" ? "link" : iconTint
+    }
+    var iconTint: String {
         if !isEnabled { return "muted" }
         if phase == "success" { return "done" }
+        if phase == "error" { return "white" }
         switch faceRole {
         case "primary": return "terminal"
         case "danger": return "white"
@@ -139,7 +145,9 @@ final class BrandButton: NativeButton {
     override func draw(_ rect: CGRect) {
         guard let ctx = S.context else { return }
         let r = S.radius
-        if phase == "success" {
+        if !isEnabled {
+            S.shape(bounds, fill: "subtle", radius: r)
+        } else if phase == "success" {
             S.shape(bounds, fill: "success", radius: r)
         } else if phase == "error" {
             S.shape(bounds, fill: "danger", radius: r)
@@ -174,7 +182,7 @@ final class BrandButton: NativeButton {
             let loc = CGRect(
                 x: vertical ? (bounds.width - iconSize) / 2 : left,
                 y: vertical ? 6 : bounds.midY - iconSize / 2, width: iconSize, height: iconSize)
-            S.drawGlyph(symbol, in: loc, tint: S.color(tint), context: ctx)
+            S.drawGlyph(symbol, in: loc, tint: S.color(iconTint), context: ctx)
         }
         run.draw(
             at: CGPoint(x: left + (vertical ? 0 : prefix), y: vertical ? 27 : bounds.midY - size.height / 2))
@@ -186,12 +194,13 @@ final class BrandButton: NativeButton {
                 attributes: [.font: S.font(11), .foregroundColor: S.color(chosen ? "terminal" : "ink")])
             num.draw(at: CGPoint(x: box.midX - num.size().width / 2, y: box.midY - num.size().height / 2))
         }
-        if isHighlighted || hovering {
-            ctx.setFillColor(
-                S.color(isHighlighted ? "press" : "hover").withAlphaComponent(isHighlighted ? 0.12 : 0.05)
-                    .cgColor)
-            ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: r, cornerHeight: r, transform: nil))
-            ctx.fillPath()
+        if isEnabled && (isHighlighted || hovering) {
+            // Keep the gradient endpoints and foreground contrast intact.
+            let edge = bounds.insetBy(dx: 0.5, dy: 0.5)
+            ctx.setStrokeColor(S.color(isHighlighted ? "press" : "hover").withAlphaComponent(0.45).cgColor)
+            ctx.setLineWidth(1)
+            ctx.addPath(CGPath(roundedRect: edge, cornerWidth: r, cornerHeight: r, transform: nil))
+            ctx.strokePath()
         }
     }
 }
