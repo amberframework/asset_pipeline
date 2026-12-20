@@ -21,7 +21,12 @@ case "$platform" in
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" CascadeDemo.app
     ;;
-  macos) test -x "$DEMO/macos/bin/cascade" ;;
+  macos)
+    if [[ ! -x "$DEMO/macos/bin/cascade" ]]; then
+      echo "Missing executable: $DEMO/macos/bin/cascade" >&2
+      exit 1
+    fi
+    ;;
   *) echo "Unknown audit platform: $platform" >&2; exit 1 ;;
 esac
 
@@ -62,9 +67,16 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
   # ImageMagick may compare only the overlapping pixels of different sizes.
   size=$("$MAGICK_BIN" identify -format '%wx%h' "$actual")
   expected=$("$MAGICK_BIN" identify -format '%wx%h' "$baseline")
-  echo "$slug captured $size, expected $expected"
-  if [[ "$size" != "$expected" ]]; then failed=1; fi
-  "$RUNNER_TEMP/diff-screen" --baseline "$baseline" --actual "$actual" \
-    --out "tmp/audit/$slug-diff.png" || failed=1
+  if [[ "$size" != "$expected" ]]; then
+    echo "Size mismatch for $platform $slug: captured $size, expected $expected" >&2
+    failed=1
+    continue
+  fi
+  echo "$platform $slug captured $size, expected $expected"
+  if ! "$RUNNER_TEMP/diff-screen" --baseline "$baseline" --actual "$actual" \
+    --out "tmp/audit/$slug-diff.png"; then
+    echo "Visual comparison failed for $platform $slug" >&2
+    failed=1
+  fi
 done
 exit "$failed"
