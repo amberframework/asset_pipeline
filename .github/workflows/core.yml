@@ -45,6 +45,8 @@ jobs:
           persist-credentials: false
       - name: Test the Crystal installer guards
         run: bash scripts/ci_crystal_test.sh
+      - name: Test UI release result guards
+        run: bash scripts/ci_ui_test.sh
       - name: Test the macOS decision
         run: bash scripts/ci_macos_decision_test.sh
       - name: Decide
