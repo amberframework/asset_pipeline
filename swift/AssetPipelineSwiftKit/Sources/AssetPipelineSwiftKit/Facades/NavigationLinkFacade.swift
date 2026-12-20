@@ -30,19 +30,46 @@ public class NavigationLinkFacade: NSObject {
             destination = AnyView(EmptyView())
         }
 
-        var content: AnyView = AnyView(
-            NavigationLink {
-                destination
-            } label: {
-                if let symbol = overrides.icon {
-                    Label(label, systemImage: symbol)
-                } else {
-                    Text(label)
-                }
-            }
-        )
+        let source = childViews.indices.contains(1) ? childViews[1] : nil
+        var content = AnyView(NavigationSource(source: source, destination: destination,
+                                               title: label, symbol: overrides.icon))
 
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(content)
+    }
+}
+
+private struct NavigationSource: View {
+    let source: APSKPlatformView?
+    let destination: AnyView
+    let title: String
+    let symbol: String?
+    @Namespace private var transition
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    @ViewBuilder private var label: some View {
+        if let source {
+            APSKHostedChild(view: source)
+        } else if let symbol {
+            Label(title, systemImage: symbol)
+        } else {
+            Text(title)
+        }
+    }
+
+    var body: some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *), source != nil, !reduced {
+            NavigationLink {
+                destination.navigationTransition(.zoom(sourceID: "card", in: transition))
+            } label: {
+                label.matchedTransitionSource(id: "card", in: transition)
+            }
+        } else {
+            NavigationLink { destination } label: { label }
+        }
+        #else
+        NavigationLink { destination.modifier(APSKEntrance(slide: true)) } label: { label }
+        #endif
     }
 }

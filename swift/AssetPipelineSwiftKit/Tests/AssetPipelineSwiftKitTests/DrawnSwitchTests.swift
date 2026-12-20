@@ -582,7 +582,7 @@ final class DrawnToggleTests: XCTestCase {
         XCTAssertNil(control.knobLayer.animation(forKey: "position"))
         let fade = control.contentLayer.animation(forKey: kCATransition) as? CATransition
         XCTAssertEqual(fade?.type, .fade, "no cross-fade on the switch")
-        XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.001)
+        XCTAssertEqual(fade?.duration ?? 0, 0.150, accuracy: 0.001)
         control.contentLayer.removeAllAnimations()
         state.apskSetValueProgrammatically(true)
         XCTAssertTrue(control.isShownOn)

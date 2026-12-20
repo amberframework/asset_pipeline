@@ -21,6 +21,7 @@
   @[Link(framework: "Foundation")]
   @[Link(framework: "CoreText")]
   lib LibSwiftKitBridge
+    fun apsk_reveal_content(view : Void*, position : UInt32) : Void
     # Switches a plain SwiftUI hosting leaf (a picker or an image, say) whose
     # width and height are both fixed by the app to intrinsic sizing only.
     # Returns the earlier sizing option bits for

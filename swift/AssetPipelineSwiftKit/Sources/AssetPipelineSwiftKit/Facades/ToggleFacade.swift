@@ -191,7 +191,17 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
         // UISwitch without re-firing valueChanged (programmatic setOn
         // does not invoke target-action).
         if sw.isOn != storage.value {
-            sw.setOn(storage.value, animated: false)
+            if context.environment.accessibilityReduceMotion {
+                UIView.transition(with: sw, duration: AssetPipelineMotion.durationReducedMotion,
+                                  options: [.transitionCrossDissolve, .beginFromCurrentState]) {
+                    sw.setOn(storage.value, animated: false)
+                }
+            } else {
+                UIView.animate(withDuration: AssetPipelineMotion.durationFast, delay: 0,
+                               options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    sw.setOn(storage.value, animated: true)
+                }
+            }
         }
         // Re-apply overrides every update so accessibilityIdentifier /
         // accessibilityLabel / isEnabled / tints reflect the latest
@@ -277,6 +287,7 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
 /// and the shared busy and error treatment (ActionPhase.swift). A toggle
 /// without an action renders exactly as before.
 private struct APSKToggleActionPhase<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @ObservedObject var actionPhase: APSKActionPhaseState
     let name: String
     let content: Content
@@ -291,12 +302,7 @@ private struct APSKToggleActionPhase<Content: View>: View {
         if actionPhase.runsActions {
             HStack(spacing: 6) {
                 content
-                ZStack {
-                    if actionPhase.phase == .busy {
-                        ProgressView().controlSize(.small).accessibilityHidden(true)
-                    }
-                }
-                .frame(width: 16, height: 16)
+                APSKActionMark(phase: actionPhase.phase, reduced: reduced)
             }
             .apskActionPhase(actionPhase, name: name.isEmpty ? nil : name)
         } else {

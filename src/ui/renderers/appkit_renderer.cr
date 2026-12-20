@@ -1271,6 +1271,10 @@
           children_native << detached
         end
 
+        if source = view.source_card
+          render_detached(source).try { |card| children_native << card }
+        end
+
         child_buf = build_child_buffer(children_native)
         ptr = LibSwiftKitBridge.apsk_make_navigation_link(
           view.label.to_unsafe, child_buf.as(Void*),

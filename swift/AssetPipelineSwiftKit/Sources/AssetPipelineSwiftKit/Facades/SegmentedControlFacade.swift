@@ -14,15 +14,55 @@ public class SegmentedControlFacade: NSObject {
         let storage = IntStorage(initial: selectedIndex, token: actionToken)
 
         var content: AnyView = AnyView(
-            Picker("", selection: storage.binding) {
-                ForEach(Array(segments.enumerated()), id: \.offset) { idx, seg in
-                    Text(seg).tag(idx)
-                }
-            }
-            .pickerStyle(.segmented)
+            MovingSegments(storage: storage, segments: segments)
         )
 
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(IntHost(storage: storage, content: content))
+    }
+}
+
+private struct MovingSegments: View {
+    @ObservedObject var storage: IntStorage
+    let segments: [String]
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(segments.indices, id: \.self) { index in
+                let selected = index == storage.value
+                Button {
+                    guard !selected else { return }
+                    withAnimation(reduced ? APSKDefaultMotion.fade : APSKDefaultMotion.fast) {
+                        storage.binding.wrappedValue = index
+                    }
+                } label: {
+                    Text(segments[index]).lineLimit(1).minimumScaleFactor(0.75)
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .background {
+                            if selected {
+                                if reduced {
+                                    Capsule().fill(.tint.opacity(0.25)).transition(.opacity)
+                                } else {
+                                    Capsule().fill(.tint.opacity(0.25))
+                                        .matchedGeometryEffect(id: "current", in: selection)
+                                }
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(.quaternary, in: Capsule())
+        .accessibilityRepresentation {
+            Picker("", selection: storage.binding) {
+                ForEach(segments.indices, id: \.self) { Text(segments[$0]).tag($0) }
+            }.pickerStyle(.segmented)
+        }
     }
 }

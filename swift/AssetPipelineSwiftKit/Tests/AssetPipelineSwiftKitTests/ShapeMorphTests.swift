@@ -76,7 +76,7 @@ final class ShapeMorphTests: XCTestCase {
         APSKShapeMorph.morph(layer, to: to, spring: AssetPipelineMotion.springSnappy, key: "shape")
         XCTAssertEqual(layer.path, to)
         XCTAssertNil(layer.animation(forKey: "shape"))
-        XCTAssertEqual(layer.animation(forKey: kCATransition)?.duration ?? 0, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(layer.animation(forKey: kCATransition)?.duration ?? 0, 0.150, accuracy: 0.0001)
     }
 
     func testInstantColorRemovesARunningFade() {
@@ -141,6 +141,6 @@ final class ShapeMorphTests: XCTestCase {
         indicator.move(to: CGRect(x: 66, y: 2, width: 80, height: 28), cornerRadius: 14)
         XCTAssertEqual(indicator.layer.frame, CGRect(x: 66, y: 2, width: 80, height: 28))
         XCTAssertNil(indicator.layer.animationKeys())
-        XCTAssertEqual(host.animation(forKey: kCATransition)?.duration ?? 0, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(host.animation(forKey: kCATransition)?.duration ?? 0, 0.150, accuracy: 0.0001)
     }
 }

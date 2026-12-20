@@ -566,7 +566,8 @@ class EffectRowsTest < Minitest::Test
 
   def test_the_motion_tokens_come_from_the_generated_web_tokens
     tokens = TapLatencyAnalysis.motion_token_ms
-    [80.0, 100.0, 150.0, 240.0, 420.0, 735.0].each { |token| assert_includes tokens, token }
+    [80.0, 150.0, 240.0, 420.0, 735.0].each { |token| assert_includes tokens, token }
+    refute_includes tokens, 100.0, "the reduced fade now shares the fast duration"
     refute_includes tokens, 1000.0, "holds and delays are not motion"
   end
 end

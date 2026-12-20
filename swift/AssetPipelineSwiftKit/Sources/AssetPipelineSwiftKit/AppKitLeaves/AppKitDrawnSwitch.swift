@@ -26,7 +26,7 @@
 //
 // Every move runs on the render server (no timer, no per-frame callback);
 // the view's frame never changes. Under Reduce Motion a change shows its end
-// state with the 100 ms cross-fade (design guide section 1.6).
+// state with the 150 ms cross-fade (design guide section 1.6).
 
 #if os(macOS)
 import AppKit
