@@ -95,7 +95,7 @@ AP_BRIDGE_OBJS=""
 
 if [[ -f "$AP_BRIDGE_SRC" ]]; then
     info "Compiling asset_pipeline ObjC bridge for $BUILD_TARGET..."
-    for bridge_src in "$PROJECT_ROOT"/src/ui/native/objc_bridge*.m; do
+    for bridge_src in "$PROJECT_ROOT"/src/ui/native/objc_bridge*.m "$PROJECT_ROOT/src/ui/native/app_host.m"; do
         bridge_obj="$BUILD_DIR/$(basename "$bridge_src" .m)_ios.o"
         "$CLANG" -c "$bridge_src" -o "$bridge_obj" \
             -target "$LLVM_TARGET" \
@@ -137,7 +137,7 @@ if [[ -f "$SWIFTKIT_BRIDGE_SRC" ]]; then
 fi
 
 info "Compiling AssetPipelineSwiftKit Swift facade for $BUILD_TARGET..."
-swift build -c release \
+swift build -c release --force-resolved-versions \
     --package-path "$SWIFTKIT_PACKAGE_DIR" \
     --triple "$LLVM_TARGET" \
     --sdk "$SDK_PATH"
