@@ -112,3 +112,21 @@ jobs:
 
       - name: make test-latency-macos (report only)
         run: make test-latency-macos LATENCY_OUT=build/latency-macos/runs/ci LATENCY_FLAGS=--report-only
+
+      # Replay the exact same measurements through both runners when
+      # checking changes to lane timing. Only the numeric event logs leave CI.
+      - name: Keep probe events for a same-commit replay
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tap-latency-events
+          path: build/latency-macos/runs/ci/**/rows.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Test the poster including its process guardians
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          for test in scripts/check_tap_latency_*_test.rb; do
+            /usr/bin/ruby "$test"
+          done
