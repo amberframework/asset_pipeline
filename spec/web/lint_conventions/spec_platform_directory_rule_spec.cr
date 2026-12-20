@@ -3,6 +3,24 @@ require "../../../src/lsp_rules/family_5_partial/spec_platform_directory_rule"
 
 describe SpecPlatformDirectoryRule do
   describe "#check" do
+    it "accepts the standalone macOS capture suite" do
+      path = "spec/native_macos_capture/offscreen_capture_spec.cr"
+      SpecPlatformDirectoryRule.new.check(path, "").should be_empty
+    end
+
+    {"spec/native_macos_capturex/offscreen_capture_spec.cr", "spec/offscreen_capture_spec.cr"}.each do |path|
+      it "reports #{path} outside the capture directory" do
+        diagnostics = SpecPlatformDirectoryRule.new.check(path, "")
+        diagnostics.size.should eq(1)
+        diagnostics.first.rule_name.should eq("family_5_partial/spec_platform_directory")
+        diagnostics.first.line.should eq(1)
+        diagnostics.first.message.should eq(
+          "Spec file '#{path}' lives outside the platform-aware tree. Every spec must be in " \
+          "spec/web/, spec/native_macos/, spec/native_macos_capture/, spec/native_ios/, or spec/native_android/."
+        )
+      end
+    end
+
     it "keeps the screen binding probe callable outside the default spec lane" do
       path = "spec/api_card_probes/note_app_screen_binding.cr"
       content = File.read(File.join(__DIR__, "../../..", path))

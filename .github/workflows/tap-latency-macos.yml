@@ -1,7 +1,9 @@
 # macOS tap-latency lane on GitHub's hosted runner: builds the probe and runs
-# every row of spec/native_macos/latency/thresholds.yml on each pull request
-# and push that touches the native UI, and prints the measurements and gate
-# tables. It reports only: on the hosted macos-26 virtual machine the same
+# every row of spec/native_macos/latency/thresholds.yml, and prints the
+# measurements and gate tables. macOS runs only at release time (tags,
+# release/** branches, manual runs) until our own macOS test VMs take over, so
+# pull requests and pushes to main skip this lane. It reports only: on the
+# hosted macos-26 virtual machine the same
 # rows varied by orders of magnitude between two runs of one commit (the
 # rebuild row's pressed time was 1.5 s at p50 in one run and 26 s in the
 # next, against 1.9 ms on the reference mini), so its timing cannot gate.
@@ -21,7 +23,6 @@
 name: Tap latency (macOS)
 
 on:
-  workflow_dispatch:
   pull_request:
     paths:
       - "src/ui/**"
@@ -34,20 +35,15 @@ on:
       - "scripts/build_native_bridge.rb"
       - "scripts/check_tap_latency_for_open_branches.rb"
       - ".github/workflows/tap-latency-macos.yml"
+  # Release time: every push to a release/** branch and every tag runs the
+  # lane, with no path filter. Pushes to main would skip it, so they do not
+  # start it.
   push:
     branches:
-      - main
-    paths:
-      - "src/ui/**"
-      - "src/ui.cr"
-      - "shard.yml"
-      - "shard.lock"
-      - "swift/**"
-      - "spec/native_macos/latency/**"
-      - "Makefile"
-      - "scripts/build_native_bridge.rb"
-      - "scripts/check_tap_latency_for_open_branches.rb"
-      - ".github/workflows/tap-latency-macos.yml"
+      - "release/**"
+    tags:
+      - "**"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -71,6 +67,9 @@ env:
 jobs:
   tap-latency-macos:
     name: Tap latency lane (macOS, hosted, report only)
+    # macOS runs only at release time (tags, release/** branches, manual runs)
+    # until our own macOS test VMs take over.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')
     runs-on: macos-26
     timeout-minutes: 60
     steps:

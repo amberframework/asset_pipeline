@@ -1,13 +1,16 @@
 name: Core library
 
 on:
-  workflow_dispatch:
   pull_request:
     branches:
       - main
   push:
     branches:
       - main
+      - 'release/**'
+    tags:
+      - '**'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,8 +31,47 @@ concurrency:
 # the version and its archive hash together.
 
 jobs:
+  # macOS runs only at release time (tags, release/** branches, manual runs)
+  # until our own macOS test VMs take over; scripts/ci_macos_decision.sh decides.
+  macos-decision:
+    name: Decide whether macOS runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Test the Crystal installer guards
+        run: bash scripts/ci_crystal_test.sh
+      - name: Test the UI tool installer guards
+        run: bash scripts/ci_ui_tools_test.sh
+      - name: Test the iOS collector checksum
+        run: bash scripts/ci_ui_ios_test.sh
+      - name: Test UI release result guards
+        run: bash scripts/ci_ui_test.sh
+      - name: Test the macOS decision
+        run: bash scripts/ci_macos_decision_test.sh
+      - name: Decide
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        # Only `run` or `skip` is accepted; anything else fails this job, and a
+        # failed decision runs macOS only on a release event.
+        run: |
+          decision="$(bash scripts/ci_macos_decision.sh)"
+          case "$decision" in
+            run) echo run=true >> "$GITHUB_OUTPUT" ;;
+            skip) echo run=false >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unexpected macOS decision: $decision"; exit 1 ;;
+          esac
+
   trail-pack:
     name: Trail Pack (macOS and iOS simulator SDK)
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
     runs-on: macos-26
     timeout-minutes: 14
     steps:
@@ -45,6 +87,9 @@ jobs:
           /usr/bin/time -l make build spec capture ios-check
           /usr/bin/time -l sh Tests/SigningRetry.sh
 
+  # The web suite's Linux cells always run; its macOS cells are the web-macos
+  # job below, which shares these steps through the web-steps anchor and keeps
+  # the same check names.
   web:
     name: Web (${{ matrix.os }}, Crystal ${{ matrix.crystal_version }})
     runs-on: ${{ matrix.os }}
@@ -57,59 +102,21 @@ jobs:
           # to that bound, so the declared range is compiled and tested.
           - os: ubuntu-24.04
             crystal_version: 1.19.0
-            crystal_archive: crystal-1.19.0-1-linux-x86_64-bundled.tar.gz
-            crystal_sha256: ad56c419748b9b289aff61e17c44ff56aebebb14c4798ea0592ebe0ae30a4845
-          - os: macos-latest
-            crystal_version: 1.19.0
-            crystal_archive: crystal-1.19.0-1-darwin-universal.tar.gz
-            crystal_sha256: 08c5a11924b300669cca70f2f33cd7fc4f895e70c79d87da2396ce399e322bf7
           - os: ubuntu-24.04
             crystal_version: 1.22.3
-            crystal_archive: crystal-1.22.3-1-linux-x86_64-bundled.tar.gz
-            crystal_sha256: 140302ecb6316b6202895caf3a4764810a0d60b0ca2d81c8156891171dc2ff60
-          - os: macos-latest
-            crystal_version: 1.22.3
-            crystal_archive: crystal-1.22.3-1-darwin-universal.tar.gz
-            crystal_sha256: a37341e3caca06790bd89447e0c264d9f0d9824e0eae050e35bdebb027796433
 
-    steps:
+    steps: &web-steps
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install Crystal ${{ matrix.crystal_version }} (sha256-verified)
-        env:
-          CRYSTAL_ARCHIVE: ${{ matrix.crystal_archive }}
-          CRYSTAL_SHA256: ${{ matrix.crystal_sha256 }}
-          CRYSTAL_VERSION: ${{ matrix.crystal_version }}
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/$CRYSTAL_ARCHIVE"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/crystal-lang/crystal/releases/download/$CRYSTAL_VERSION/$CRYSTAL_ARCHIVE"
-          echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          root="$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1"
-          # The darwin archive keeps shards in embedded/bin. Each GITHUB_PATH
-          # line is prepended, so bin/ (written last) wins for `crystal`.
-          if [ -d "$root/embedded/bin" ]; then
-            echo "$root/embedded/bin" >> "$GITHUB_PATH"
-          fi
-          echo "$root/bin" >> "$GITHUB_PATH"
-
-      - name: Confirm the compiler comes from the verified archive
-        env:
-          CRYSTAL_VERSION: ${{ matrix.crystal_version }}
-        run: |
-          set -euo pipefail
-          test "$(command -v crystal)" = "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin/crystal"
-          crystal --version | grep -qF "Crystal $CRYSTAL_VERSION "
-          shards --version
+        run: bash scripts/ci_crystal.sh "${{ matrix.crystal_version }}"
 
       - name: Install Mica and Beryl from shard.lock
         run: make dependencies SHARDS=shards
 
       - name: Run the complete web suite
-        run: make test-web CRYSTAL=crystal
+        run: make test-web CRYSTAL=crystal SHARDS=shards
 
       - name: Check that the default require links no PCRE2, OpenSSL SHA-256, libbrotli or libz
         env:
@@ -119,13 +126,27 @@ jobs:
       - name: Confirm tests did not change tracked files
         run: git diff --exit-code
 
+  web-macos:
+    name: Web (${{ matrix.os }}, Crystal ${{ matrix.crystal_version }})
+    needs: macos-decision
+    if: ${{ !cancelled() && (needs.macos-decision.outputs.run == 'true' || needs.macos-decision.result != 'success' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/'))) }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same Crystal floor and current release as the Linux cells.
+          - os: macos-latest
+            crystal_version: 1.19.0
+          - os: macos-latest
+            crystal_version: 1.22.3
+
+    steps: *web-steps
+
   lock-checksums:
     name: shard.lock checksums (Minecart, --frozen)
     runs-on: ubuntu-24.04
     env:
-      CRYSTAL_VERSION: 1.22.3
-      CRYSTAL_ARCHIVE: crystal-1.22.3-1-linux-x86_64-bundled.tar.gz
-      CRYSTAL_SHA256: 140302ecb6316b6202895caf3a4764810a0d60b0ca2d81c8156891171dc2ff60
       # The x86_64 Linux bottle of the amberframework/amber_cli tap's minecart
       # formula, revision 5 (source tag v2025.11.25.10, commit
       # 3f64555a923f8e9f6a61b99d99d81b607a2ff7c4); the formula names this sha256.
@@ -137,15 +158,8 @@ jobs:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Install Crystal 1.22.3 (sha256-verified)
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/$CRYSTAL_ARCHIVE"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/crystal-lang/crystal/releases/download/$CRYSTAL_VERSION/$CRYSTAL_ARCHIVE"
-          echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
+      - name: Install Crystal and shards (sha256-verified)
+        run: bash scripts/ci_crystal.sh
 
       - name: Install Minecart (sha256-verified)
         run: |
@@ -226,26 +240,29 @@ jobs:
   regex-on-mica:
     name: Every regex runs on Mica
     runs-on: ubuntu-24.04
-    env:
-      CRYSTAL_VERSION: 1.22.3
-      CRYSTAL_ARCHIVE: crystal-1.22.3-1-linux-x86_64-bundled.tar.gz
-      CRYSTAL_SHA256: 140302ecb6316b6202895caf3a4764810a0d60b0ca2d81c8156891171dc2ff60
-
     steps:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Install Crystal 1.22.3 (sha256-verified)
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/$CRYSTAL_ARCHIVE"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/crystal-lang/crystal/releases/download/$CRYSTAL_VERSION/$CRYSTAL_ARCHIVE"
-          echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
+      - name: Install Crystal and shards (sha256-verified)
+        run: bash scripts/ci_crystal.sh
 
       - name: Check every regex against Mica's dialect
         env:
           CRYSTAL: crystal
         run: scripts/check_regex_on_mica.sh
+
+  macos:
+    name: macOS
+    needs: [macos-decision, trail-pack, web-macos]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every macOS job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "a macOS job ended $result"; exit 1 ;; esac
+          done
