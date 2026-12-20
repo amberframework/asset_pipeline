@@ -70,6 +70,12 @@ module UI
       Hammer
       People
       Crystal
+      Cat
+      Dog
+      Rabbit
+      Paw
+      Home
+      Heart
     end
   end
 end
