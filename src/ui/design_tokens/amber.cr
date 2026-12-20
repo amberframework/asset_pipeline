@@ -31,10 +31,16 @@ module UI::DesignTokens
     AMBER_700       = Color.hex("#a93d08")
     AMBER_800       = Color.hex("#72300c")
 
-    # Keeps the base's motion and layout breakpoints. Applying this brand
-    # twice gives the same colors, sizes and native surface behavior.
+    # Adds native component roles and the Amber interaction timings.
     def apply(base : Tokens) : Tokens
       super.copy_with(native_surfaces: true, component_palette: NATIVE)
+    end
+
+    protected def override_motion(scale : MotionScale) : MotionScale
+      scale.copy_with(
+        spring_snappy: Spring.new(response_seconds: 0.28, damping_fraction: 0.86),
+        stagger_step_ms: 45, hold_busy_min_ms: 550, hold_success_ms: 800, loop_spin_ms: 750,
+      )
     end
 
     protected def override_color_light(palette : ColorPalette) : ColorPalette

@@ -43,8 +43,10 @@ struct UI::Motion
   def native_seconds : Hash(String, Float64)
     {"press" => delay_busy.total_seconds, "fast" => duration_fast.total_seconds,
      "resolve" => duration_base.total_seconds, "reduced" => duration_reduced_motion.total_seconds,
-     "smooth" => 0.28, "push" => 0.42, "sheet" => 0.45, "theme" => 0.32,
-     "step" => 0.045, "busy" => 0.55, "success" => 0.8, "spin" => 0.75,
+     "smooth" => spring_snappy.response_seconds, "push" => duration_slow.total_seconds,
+     "sheet" => scale.duration_sheet_ms / 1000.0, "theme" => scale.duration_theme_ms / 1000.0,
+     "step" => stagger_step.total_seconds, "busy" => hold_busy_min.total_seconds,
+     "success" => hold_success.total_seconds, "spin" => loop_spin.total_seconds,
      "shimmer" => loop_shimmer.total_seconds}
   end
 end

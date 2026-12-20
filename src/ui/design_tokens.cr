@@ -676,7 +676,11 @@ module UI
       # One pass of the flowing gradient in a thinking bar.
       loop_flow_ms : Int32,
       # The time a marquee strip takes to move 100 points (its speed).
-      marquee_pace_ms : Int32
+      marquee_pace_ms : Int32,
+      # Full travel for modal presentation and dismissal.
+      duration_sheet_ms : UInt16 = 450_u16,
+      # Cross-fade between two appearances.
+      duration_theme_ms : UInt16 = 320_u16
 
     record Breakpoints,
       sm : Float64,

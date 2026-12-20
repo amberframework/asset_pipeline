@@ -100,3 +100,39 @@ describe UI::Web::Renderer do
     end
   end
 end
+
+describe UI::Motion do
+  describe "#native_seconds" do
+    it "exports the Amber button holds and spring without overriding the app's choices" do
+      tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      motion = UI::Motion.for(tokens)
+      motion.native_seconds["busy"].should eq(motion.hold_busy_min.total_seconds)
+      motion.native_seconds["busy"].should eq(0.55)
+      motion.native_seconds["success"].should eq(0.8)
+      motion.native_seconds["step"].should eq(0.045)
+      motion.native_seconds["smooth"].should eq(0.28)
+      motion.native_seconds["reduced"].should eq(0.15)
+      changed = motion.scale.copy_with(hold_busy_min_ms: 701, hold_success_ms: 899, duration_slow_ms: 312)
+      clock = UI::Motion.new(changed).native_seconds
+      clock["busy"].should eq(0.701)
+      clock["success"].should eq(0.899)
+      clock["push"].should eq(0.312)
+    end
+
+    context "at the boundary" do
+      it "exports zero and the last representable duration without truncating" do
+        scale = UI::Motion.default.scale.copy_with(duration_sheet_ms: UInt16::MAX, duration_theme_ms: 0_u16)
+        clock = UI::Motion.new(scale).native_seconds
+        clock["sheet"].should eq(65.535)
+        clock["theme"].should eq(0.0)
+      end
+    end
+
+    context "just past the boundary" do
+      it "rejects one more millisecond and omits unknown gestures" do
+        expect_raises(OverflowError) { UI::Motion.default.scale.copy_with(duration_sheet_ms: 65536.to_u16) }
+        UI::Motion.default.native_seconds["missing"]?.should be_nil
+      end
+    end
+  end
+end
