@@ -4,13 +4,22 @@ import UIKit
 struct ContentView: View {
     let slug: String
 
+    @State private var canvas: UIColor?
+
     var body: some View {
         // Transparent container so UIVisualEffectView can composite against
         // the backdrop UIImageView installed by HIGBackdropController.
         // Do NOT add a solid .background() here -- that would flatten glass.
-        CrystalHost(slug: slug)
+        CrystalHost(slug: slug) { color in
+            canvas = color
+        }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .accessibilityIdentifier("hig-component-root-host")
+            .background {
+                // Only a full-screen theme probe owns the safe-area canvas.
+                // Historical component studies need the glass backdrop.
+                if let canvas { Color(uiColor: canvas).ignoresSafeArea() }
+            }
     }
 }
 
@@ -20,8 +29,14 @@ struct ContentView: View {
 struct CrystalHost: UIViewRepresentable {
     let slug: String
 
+    let didMount: (UIColor?) -> Void
+
     func makeUIView(context: Context) -> UIView {
         if let view = CrystalBridge.render(slug: slug) {
+            if ProcessInfo.processInfo.environment["PROBE_FONTS"] != nil {
+                let color = view.backgroundColor
+                DispatchQueue.main.async { didMount(color) }
+            }
             return view
         }
         let fallback = UILabel()

@@ -8,7 +8,10 @@
     def self.mount(amber : Bool) : Void*
       renderer = UI::UIKit::Renderer.new
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new) if amber
-      root = UI::VStack.new(spacing: renderer.design_tokens.spacing.x3 * 16)
+      spacing = renderer.design_tokens.spacing
+      root = UI::VStack.new(spacing: spacing.x3 * 16, alignment: UI::Alignment::Fill)
+      margin = spacing.x5 * 16
+      root.padding = UI::EdgeInsets.new(margin, margin, margin, margin)
       title = UI::Label.new("Workshop")
       title.display_font = true
       root << title

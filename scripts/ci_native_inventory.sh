@@ -28,8 +28,8 @@ app="$RUNNER_TEMP/inventory/Build/Products/Debug-iphonesimulator/CrystalHIGHost.
 ditto -c -k --keepParent "$app" host.zip
 exit
 ;;
-light|dark) mode=$1 ;;
-*) echo 'Expected build, light or dark' >&2; exit 2 ;;
+light|dark|theme) mode=$1 ;;
+*) echo 'Expected build, light, dark or theme' >&2; exit 2 ;;
 esac
 ditto -x -k host.zip .
 app=CrystalHIGHost.app
@@ -39,16 +39,18 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 bundle=com.assetpipeline.hig.CrystalHIGHost
 mkdir -p captures
-if [[ ${CAPTURE_THEME:-false} == true ]]; then
+if [[ $mode == theme ]]; then
   fonts="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
   cp samples/cross_platform/fonts/*.{woff2,txt} "$fonts/"
-  xcrun simctl ui "$device" appearance "$mode"
-  for slug in system amber; do
-    SIMCTL_CHILD_HIG_APPEARANCE="$mode" SIMCTL_CHILD_PROBE_FONTS="$fonts" \
-      xcrun simctl launch "$device" "$bundle" -HIGSlug "$slug"
-    sleep 6
-    xcrun simctl io "$device" screenshot "captures/$slug-ios-$mode.png"
-    xcrun simctl terminate "$device" "$bundle"
+  for mode in dark light; do
+    xcrun simctl ui "$device" appearance "$mode"
+    for slug in system amber; do
+      SIMCTL_CHILD_HIG_APPEARANCE="$mode" SIMCTL_CHILD_PROBE_FONTS="$fonts" \
+        xcrun simctl launch "$device" "$bundle" -HIGSlug "$slug"
+      sleep 6
+      xcrun simctl io "$device" screenshot "captures/$slug-ios-$mode.png"
+      xcrun simctl terminate "$device" "$bundle"
+    done
   done
   exit
 fi
