@@ -6,6 +6,8 @@ require "../../src/ui"
 # render through the real AppKit renderer and SwiftKit facades, in-process,
 # and check which native views a patch kept, changed, mounted or removed.
 {% if flag?(:macos) %}
+  require "./fixtures/fails_to_render"
+
   module MountedScreenSpec
     alias Bridge = UI::AppKit::LibObjCBridge
 
@@ -29,13 +31,6 @@ require "../../src/ui"
       binding = native.control_binding
       raise "no control binding" unless binding
       binding.token
-    end
-
-    # A view whose rendering fails, as a subtree with a broken native side would.
-    class FailsToRender < UI::View
-      def accept(visitor : UI::PlatformVisitor)
-        raise UI::RenderError.new("FailsToRender cannot render")
-      end
     end
 
     # Holds its action open until the spec sends on the gate.
