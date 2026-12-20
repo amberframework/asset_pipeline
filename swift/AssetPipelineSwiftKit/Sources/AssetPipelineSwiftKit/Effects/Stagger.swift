@@ -184,3 +184,33 @@ public func apskEffectDotRingAttach(
     )
     APSKEffectHost.attach(effect, named: "dot-ring", to: APSKEffectHost.layer(from: layerPointer))
 }
+
+// A list may finish loading many rows at once. Cap the delay at one fast
+// interval, so even the last row is visible within two fast intervals.
+enum APSKReveal {
+    static func fade(position: UInt32, reduced: Bool, now: CFTimeInterval) -> CABasicAnimation {
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = 0
+        animation.timingFunction = AssetPipelineMotion.easeOut.timingFunction
+        animation.fillMode = .backwards
+        animation.duration = reduced ? AssetPipelineMotion.durationReducedMotion : AssetPipelineMotion.durationFast
+        let delay = min(AssetPipelineMotion.durationFast, Double(position) * AssetPipelineMotion.staggerStep)
+        animation.beginTime = now + (reduced ? 0 : delay)
+        return animation
+    }
+}
+
+@_cdecl("apsk_reveal_content")
+func revealContent(_ pointer: UnsafeMutableRawPointer, _ position: UInt32) {
+    let view = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
+    #if os(macOS)
+    view.wantsLayer = true
+    guard let layer = view.layer else { return }
+    #else
+    let layer = view.layer
+    #endif
+    let fade = APSKReveal.fade(position: position, reduced: APSKEffectEnvironment.isReduceMotionOn,
+                               now: layer.convertTime(CACurrentMediaTime(), from: nil))
+    fade.toValue = layer.opacity
+    layer.add(fade, forKey: "apsk.reveal")
+}

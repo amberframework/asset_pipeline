@@ -179,3 +179,17 @@ final class EffectsTests: XCTestCase {
         XCTAssertEqual(snappy.duration, snappy.settlingDuration)
     }
 }
+
+extension EffectsTests {
+    func testRevealCapsDelayAndRemovesItUnderReduceMotion() {
+        for (index, delay): (UInt32, Double) in [(0, 0), (1, 0.03), (5, 0.15), (6, 0.15), (.max, 0.15)] {
+            let regular = APSKReveal.fade(position: index, reduced: false, now: 10)
+            XCTAssertEqual(regular.beginTime, 10 + delay, accuracy: 0.00001)
+            XCTAssertEqual(regular.duration, 0.15)
+            let reduced = APSKReveal.fade(position: index, reduced: true, now: 10)
+            XCTAssertEqual(reduced.beginTime, 10)
+            XCTAssertEqual(reduced.duration, 0.15)
+            XCTAssertEqual(reduced.keyPath, "opacity")
+        }
+    }
+}

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Apple apps now get motion without opting into a brand. Hosted controls use the fast motion token for state changes. New defaults include press feedback, a moving segmented selection, check drawing, directional stepper numbers, field focus feedback and animated root replacement. An explicit transaction still takes precedence. The default stepper now shows its value next to its label.
+- Replacing a skeleton with content in a mounted screen now fades in the new rows with a short stagger. Setting `UI::NavigationLink#source_card` gives a card a matched zoom transition on iOS 18 and later.
 - The shared Reduce Motion fade changes from 100 to 150 ms, including in generated web tokens. Apple system navigation keeps its interactive gestures and system accessibility behavior.
 
 ## 0.44.1 (2026-12-13)
