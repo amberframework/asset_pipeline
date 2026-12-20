@@ -70,7 +70,7 @@ extension APSKAppKitSwitch: APSKSwitchControl {
     /// proxy (AppKit's own switch motion, `NSSwitch.h`), whose length is
     /// AppKit's: about 290 ms on macOS 26, which ignores an animation
     /// context's duration. With Reduce Motion on, the switch cross-fades to
-    /// the new value over 100 ms instead (design guide section 1.6).
+    /// the new value over 150 ms instead (design guide section 1.6).
     func setSwitchState(_ isOn: Bool, motion: APSKSwitchMotion, reducesMotion: Bool) {
         let newState: NSControl.StateValue = isOn ? .on : .off
         switch motion {

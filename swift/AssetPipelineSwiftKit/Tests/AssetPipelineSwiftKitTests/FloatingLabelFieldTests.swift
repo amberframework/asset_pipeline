@@ -70,7 +70,7 @@ final class FloatingLabelFieldTests: XCTestCase {
         XCTAssertEqual(timing.errorCurve, AssetPipelineMotion.easeOut)
         XCTAssertEqual(timing.disabled, 0.150, accuracy: 0.0001)
         XCTAssertEqual(timing.disabledCurve, AssetPipelineMotion.easeStandard)
-        XCTAssertEqual(timing.reducedMotion, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(timing.reducedMotion, 0.150, accuracy: 0.0001)
     }
 
     func testTimingsRoundTripThroughTheCArray() {

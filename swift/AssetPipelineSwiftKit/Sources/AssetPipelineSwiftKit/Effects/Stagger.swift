@@ -9,7 +9,7 @@ import QuartzCore
 
 /// The children of the host fade in and rise `offset` points, each `step`
 /// seconds after the one before, once, when the effect is attached. Under
-/// Reduce Motion every child cross-fades in together over 100 ms.
+/// Reduce Motion every child cross-fades in together over 150 ms.
 public final class APSKStaggeredEntrance: APSKEffect {
     public static let animationKey = "apsk.staggered-entrance"
 

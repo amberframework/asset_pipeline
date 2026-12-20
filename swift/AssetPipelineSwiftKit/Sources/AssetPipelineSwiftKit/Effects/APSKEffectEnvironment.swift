@@ -1,7 +1,7 @@
 // APSKEffectEnvironment — what an effect reads about the person's settings.
 //
 // Reduce Motion (design guide, section 1.6): deadlines and budgets stay the
-// same; moves, scales and springs become a 100 ms cross-fade, a shimmer or
+// same; moves, scales and springs become a 150 ms cross-fade, a shimmer or
 // pulse stops, and a spinner keeps turning. The platform reading lives in
 // `../EffectsPlatform.swift` so this folder stays Foundation and QuartzCore
 // only.
@@ -12,8 +12,8 @@ import QuartzCore
 /// The person's motion settings, as effects read them. Main thread only.
 public enum APSKEffectEnvironment {
     /// The cross-fade every move, scale and spring becomes under Reduce
-    /// Motion: 100 ms (design guide, section 1.6).
-    public static let reducedMotionCrossFadeDuration: CFTimeInterval = 0.1
+    /// Motion: 150 ms (design guide, section 1.6).
+    public static let reducedMotionCrossFadeDuration: CFTimeInterval = AssetPipelineMotion.durationReducedMotion
 
     /// Set by tests and the catalog to force Reduce Motion on or off; nil
     /// reads the platform setting. Changing it tells every attached effect.

@@ -300,7 +300,7 @@ func testDisablingMidDragPutsTheOldValueBack() {
         func assertCrossFade(_ text: String) {
             let fade = slider.contentLayer.animation(forKey: kCATransition) as? CATransition
             XCTAssertEqual(fade?.type, .fade, text)
-            XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.0001, text)
+            XCTAssertEqual(fade?.duration ?? 0, 0.150, accuracy: 0.0001, text)
             for layer in [slider.handleLayer, slider.activeTrack, slider.inactiveTrack] as [CALayer] {
                 XCTAssertFalse((layer.animationKeys() ?? []).contains { layer.animation(forKey: $0) is CASpringAnimation },
                                "\(text): a spring still runs")
@@ -323,7 +323,7 @@ func testDisablingMidDragPutsTheOldValueBack() {
         var statePointer: UnsafeMutableRawPointer?
         let viewPointer = "Volume".withCString { label in
             apskMakeExpressiveSlider(60, 0, 100, 0, label, nil, 0, 0,
-                                     0.15, 0.86, 0.3, 0.85, 0.5, 1, 0.15, 0.42, 0.1,
+                                     0.15, 0.86, 0.3, 0.85, 0.5, 1, 0.15, 0.42, 0.15,
                                      0, 0, 0.58, 1, 0.25, 0.1, 0.25, 1, &statePointer)
         }
         defer {

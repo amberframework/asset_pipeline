@@ -13,7 +13,9 @@ public class SegmentedControlFacade: NSObject {
     ) -> APSKPlatformView {
         let storage = IntStorage(initial: selectedIndex, token: actionToken)
 
-        var content = AnyView(MovingSegments(storage: storage, segments: segments))
+        var content: AnyView = AnyView(
+            MovingSegments(storage: storage, segments: segments)
+        )
 
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(IntHost(storage: storage, content: content))
