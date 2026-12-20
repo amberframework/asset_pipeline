@@ -20,6 +20,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     saved_home = ENV["HOME"]
     ENV["HOME"] = home
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@candidate, { pull_number: nil, release_gate: true }) # main
     poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
     command = poster.send(:lane_command, "0123456789abcdef")
     pool_words = command.take_while { |word| word != "--" }
@@ -48,6 +49,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     saved_home = ENV["HOME"]
     ENV["HOME"] = home
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@candidate, { pull_number: nil, release_gate: true }) # main
     poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
     pool_words = poster.send(:lane_command, "0123456789abcdef").take_while { |word| word != "--" }
     assert_equal %w[--card job-tap-latency], pool_words[pool_words.index("--card"), 2]

@@ -879,6 +879,8 @@ class CheckTapLatencyForOpenBranches
   CLAIM_SETTLE_SECONDS = 20
   # A pull request with this label is taken before the others in each pass.
   PRIORITY_LABEL = "lane-priority"
+  # The current release blockers without a release label or branch (#239).
+  RELEASE_BLOCKERS = [216, 224, 225, 226].freeze
   # Kept at the end of a cut description.
   GATE_FILES_NOTE = " (this branch edits its own gate files)"
   FINE_GRAINED_TOKEN_PREFIX = "github_pat_"
@@ -1516,8 +1518,25 @@ class CheckTapLatencyForOpenBranches
   def list_of_candidates
     list_of_pulls = github_get_all("repos/#{@repo}/pulls?state=open&per_page=100")
       .select { |pull| (pull.dig("head", "repo", "full_name") || "") == @repo } # fork branches are never run
-    candidates = in_lane_order(list_of_pulls).map { |pull| { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i, base_ref: pull.dig("base", "ref") } }
-    candidates << { sha: github_get("repos/#{@repo}/commits/main").fetch("sha"), pull_number: nil }
+    candidates = in_lane_order(list_of_pulls).map { |pull| pull_candidate(pull) }
+    candidates << { sha: github_get("repos/#{@repo}/commits/main").fetch("sha"), pull_number: nil, release_gate: true }
+  end
+
+  def pull_candidate(pull)
+    { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i, base_ref: pull.dig("base", "ref"),
+      release_gate: release_gate?(pull) }
+  end
+
+  def release_gate?(pull)
+    return false unless pull["draft"] == false
+    RELEASE_BLOCKERS.include?(pull["number"]) || pull.dig("head", "ref").to_s.start_with?("release/") ||
+      (pull["labels"] || []).any? { |label| label["name"] == "release" }
+  end
+
+  # lane-priority orders this poster's queue only. Both pool reservations
+  # use normal priority unless this head gates the release.
+  def pool_priority
+    @candidate && @candidate[:release_gate] ? "merge-gate" : "normal"
   end
 
   # Checks each candidate once per pass, in lane order. A lane takes many
@@ -2122,7 +2141,7 @@ class CheckTapLatencyForOpenBranches
     pool = File.expand_path("~/.local/bin/cluster-pool")
     return build unless File.executable?(pool)
     [pool, "run", "--label", "tap-latency build #{sha[0, 8]} (#{@run_id})", "--cores", "4", "--ram", "4", "--storage", "3",
-     "--time", "30m", "--wait", "2h", "--priority", "merge-gate", "--"] + build
+     "--time", "30m", "--wait", "2h", "--priority", pool_priority, "--"] + build
   end
 
   # Ends the narrowed status, so main never takes it for a full verdict.
@@ -2346,8 +2365,7 @@ class CheckTapLatencyForOpenBranches
   # load, so a 10-core request would never be granted. --whole-mac holds the
   # whole Mac: the lane starts only once every pool job here has ended, and no
   # pool job starts here until it ends (dispatch sends them to another Mac).
-  # --priority merge-gate puts the lane ahead of normal jobs waiting here (it
-  # gates merges), without stopping a running one.
+  # Only release gates go ahead of normal jobs waiting here.
   # On 2026-12-04 a pool job admitted beside the 8-core reservation crossed
   # 84 gates of one run. Otherwise it runs make directly.
   #
@@ -2376,7 +2394,7 @@ class CheckTapLatencyForOpenBranches
     # Macs up over ssh, which this Mac's own session has no aliases for.
     sizes = pool_card_installed? ? ["--card", POOL_CARD] : ["--ram", "4"]
     [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})"] + sizes +
-      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--priority", "merge-gate", "--"] + make
+      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--priority", pool_priority, "--"] + make
   end
 
   POOL_CARD = "job-tap-latency"

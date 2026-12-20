@@ -19,8 +19,8 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     FileUtils.rm_rf(@work)
   end
 
-  def pull(number, labels: [], repo: REPO)
-    { "number" => number, "head" => { "sha" => "sha#{number}", "repo" => { "full_name" => repo } },
+  def pull(number, labels: [], repo: REPO, ref: "branch-#{number}", draft: false)
+    { "number" => number, "draft" => draft, "head" => { "ref" => ref, "sha" => "sha#{number}", "repo" => { "full_name" => repo } },
       "labels" => labels.map { |name| { "name" => name } } }
   end
 
@@ -29,6 +29,50 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     poster.define_singleton_method(:github_get_all) { |_path| list_of_pulls }
     poster.define_singleton_method(:github_get) { |_path| { "sha" => "main-sha" } }
     poster.send(:list_of_candidates)
+  end
+
+  # Exercise both pool commands with the candidates the GitHub response produces.
+  def priorities_for(list_of_pulls)
+    saved_home = ENV["HOME"]
+    ENV["HOME"] = @work
+    pool = File.join(@work, ".local", "bin", "cluster-pool")
+    FileUtils.mkdir_p(File.dirname(pool))
+    File.write(pool, "#!/bin/sh\n")
+    File.chmod(0o755, pool)
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    %i[@cache_dir @lane_tmp @checkout_dir].each { |name| poster.instance_variable_set(name, @work) }
+    candidates_for(list_of_pulls).map do |candidate|
+      poster.instance_variable_set(:@candidate, candidate)
+      priorities = [:build_command, :lane_command].map do |method|
+        words = poster.send(method, candidate[:sha]).take_while { |word| word != "--" }
+        assert_equal [pool, "run"], words.first(2)
+        words.include?("--priority") ? words[words.index("--priority") + 1] : "normal"
+      end
+      [candidate[:pull_number], priorities]
+    end.to_h
+  ensure
+    ENV["HOME"] = saved_home
+  end
+
+  def test_pool_priority_for_named_release_blockers_and_their_neighbors
+    numbers = [215, 216, 217, 223, 224, 225, 226, 227]
+    priorities = priorities_for(numbers.map { |number| pull(number) })
+    [nil, 216, 224, 225, 226].each { |number| assert_equal %w[merge-gate merge-gate], priorities[number] }
+    [215, 217, 223, 227].each { |number| assert_equal %w[normal normal], priorities[number] }
+  end
+
+  def test_pool_priority_for_release_refs_and_labels_only
+    priorities = priorities_for([pull(1, ref: "release/1"), pull(2, labels: %w[release]),
+                                 pull(3, ref: "releases/1"), pull(4, labels: %w[lane-priority pre-release])])
+    assert_equal %w[merge-gate merge-gate], priorities[1]
+    assert_equal %w[merge-gate merge-gate], priorities[2]
+    assert_equal %w[normal normal], priorities[3]
+    assert_equal %w[normal normal], priorities[4]
+  end
+
+  def test_pool_priority_never_elevates_a_draft_even_on_a_release_branch
+    priorities = priorities_for([pull(224, ref: "release/1", draft: true, labels: %w[release]), pull(238, draft: true)])
+    [224, 238].each { |number| assert_equal %w[normal normal], priorities[number] }
   end
 
   def test_without_the_label_the_highest_number_comes_first_then_main
