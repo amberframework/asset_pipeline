@@ -5,20 +5,20 @@ struct ContentView: View {
     let slug: String
 
     var body: some View {
-        // Wrap the Crystal-produced UIView in a vertical ScrollView so any
-        // screen taller than the iPhone portrait viewport remains reachable.
-        // The Phase 6 Rem 2 sign-in baseline showed the Sign-in button +
-        // Forgot-password link below the fold on iPhone 17 portrait
-        // (1206 x 2622) because the root Crystal VStack vertical-centred
-        // its content inside the available SwiftUI space. ScrollView pins
-        // the content top-anchored, lets the user scroll if needed, and
-        // costs nothing visually when the content already fits.
-        ScrollView(.vertical, showsIndicators: false) {
-            CascadeHost(slug: slug)
-                .frame(maxWidth: .infinity, alignment: .top)
-                .accessibilityIdentifier("cascade-root-host")
+        let host = CascadeHost(slug: slug)
+            .accessibilityIdentifier("cascade-root-host")
+        if slug == "demo-dashboard" {
+            // A tab view needs a finite height to lay out the selected tab.
+            GeometryReader { viewport in
+                host.frame(width: viewport.size.width, height: viewport.size.height)
+            }
+        } else {
+            // Keep tall forms scrollable and top-aligned on smaller phones.
+            ScrollView(.vertical, showsIndicators: false) {
+                host.frame(maxWidth: .infinity, alignment: .top)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 

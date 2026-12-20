@@ -16,6 +16,28 @@ final class CascadeVisualTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testSignIn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DemoSlug", "demo-sign-in"]
+        app.launch()
+        let submit = app.buttons["Sign in to your account"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 10))
+        XCTAssertTrue(submit.isEnabled)
+        XCTAssertTrue(submit.isHittable)
+        XCTAssertTrue(app.frame.contains(CGPoint(x: submit.frame.midX, y: submit.frame.midY)))
+        submit.tap()
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: false, timeout: 3))
+    }
+
+    func testDashboard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DemoSlug", "demo-dashboard"]
+        app.launch()
+        let title = app.staticTexts["Discover heading"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.frame.intersects(title.frame))
+    }
+
     func testRenderDemoSlug() throws {
         let env = ProcessInfo.processInfo.environment
         let slug = env["DEMO_SLUG"] ?? "demo-sign-in"
