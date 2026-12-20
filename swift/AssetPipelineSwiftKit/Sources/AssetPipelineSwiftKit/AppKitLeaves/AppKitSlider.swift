@@ -95,7 +95,7 @@ final class APSKAppKitSliderCell: NSSliderCell {
             return
         }
         let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
-        theme.platform(\.line).setFill()
+        (slider is BrandSlider ? ComponentStyle.color("rail") : theme.platform(\.line)).setFill()
         path.fill()
         NSGraphicsContext.saveGraphicsState()
         path.addClip()

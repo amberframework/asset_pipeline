@@ -30,7 +30,13 @@ import UIKit
             if o.kind == "Avatar" {
                 let side:CGFloat = o.role == "Thumbnail" ? 52 : min(34,o.minimum ?? 36)
                 if let image = o.image,!image.isEmpty {return BrandImage(image,CGSize(width:side,height:side),round:true)}
-                let badge = wrap(BrandTypography.label(text,role:"Accent",center:true),fill:"amber",x:0,y:0,radius:side/2,line:"amberLine")
+                let badge = BrandSurface("amber",radius:side/2,line:"amberLine")
+                let initials = BrandTypography.label(text,role:"Accent",center:true)
+                badge.addSubview(initials)
+                initials.translatesAutoresizingMaskIntoConstraints = false
+                initials.widthAnchor.constraint(equalTo:badge.widthAnchor).isActive = true
+                initials.centerXAnchor.constraint(equalTo:badge.centerXAnchor).isActive = true
+                initials.centerYAnchor.constraint(equalTo:badge.centerYAnchor).isActive = true
                 badge.widthAnchor.constraint(equalToConstant:side).isActive = true
                 badge.heightAnchor.constraint(equalToConstant:side).isActive = true
                 return badge
@@ -57,7 +63,20 @@ import UIKit
             return card(o,body,token:token)
         case "TextField","SecureField","SearchField","TextArea":return BrandEditor(o,token)
         case "SegmentedControl":return segments(o,token)
-        case "Slider":return BrandSlider(o,token)
+        case "Slider":
+            let slider = BrandSlider(o,token)
+            guard let ticks = o.labels,!ticks.isEmpty else {return slider}
+            var row = [V]()
+            for tick in ticks {
+                if !row.isEmpty {
+                    let spacer = BrandSurface()
+                    spacer.componentID = "Spacer"
+                    row.append(spacer)
+                }
+                row.append(BrandTypography.label(tick,role:"Footnote"))
+            }
+            return stack([slider,stack(row)],vertical:true,gap:S.space(1),alignment:"Fill")
+
         case "Stepper":return stepper(o,token)
         case "Toggle":return toggle(o,token)
         case "Skeleton":return skeleton(o)
@@ -69,7 +88,7 @@ import UIKit
         let circle = o.style == "Circle"
         let height = circle ? 52 : o.role == "Portrait" ? 143 : o.role == "Heading" ? 24 : o.style == "Block" ? 38 : o.maximum ?? 14
         let item = BrandSurface("skeleton",radius:circle ? height/2 : S.small)
-        item.natural = CGSize(width:circle ? height : o.minimum ?? 120,height:height)
+        item.natural = CGSize(width:circle ? height : 96,height:height)
         item.sizeToContent(false)
         if !S.reduced {
             let animation = CABasicAnimation(keyPath:"backgroundColor")
@@ -78,7 +97,7 @@ import UIKit
             animation.duration = S.time("shimmer")/2
             animation.autoreverses = true
             animation.repeatCount = .infinity
-            item.fill = ""
+            item.componentLayer.backgroundColor = S.color("skeleton").cgColor
             item.componentLayer.cornerRadius = item.radius
             item.componentLayer.add(animation,forKey:"shimmer")
         }

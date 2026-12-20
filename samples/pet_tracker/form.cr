@@ -10,6 +10,7 @@ module PetTracker
       age.knob_icon = :crystal
       age.step = 1
       age.label = "Age"
+      age.tick_labels = ["‹ 1 yr", "2 yrs", "5 yrs", "8 yrs", "12+ yrs"] unless @compact
       years = pet.age == 1 ? "1 yr" : "#{pet.age} yrs"
       age_panel = field("Age", :calendar, age, years)
       group = UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_i) }
@@ -33,6 +34,7 @@ module PetTracker
       notes.accessibility_label = "Notes"
       notes.expand_vertical = true
       notes.character_limit = 400
+      notes.helper_text = "Bonded pair  ·  Indoor pen" unless @compact
       note_field = field("Notes", :note, notes)
       note_field.expand_vertical = true
       form << (@compact ? note_field : panel(note_field))

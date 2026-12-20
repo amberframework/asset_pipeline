@@ -106,7 +106,7 @@ final class BrandButton:NativeButton {
         switch faceRole {
         case "status","positive":return CGSize(width:w,height:max(24,measured.height+8))
         case "tab":return CGSize(width:measured.width,height:max(50,measured.height+30))
-        case "step":return CGSize(width:44,height:h)
+        case "step":return CGSize(width:44,height:S.compact ? h : h-6)
         case "compact":return CGSize(width:w,height:S.compact ? h : 32)
         case "sidebar":return CGSize(width:w+35,height:max(38,measured.height+14))
         case "quiet":return CGSize(width:w,height: S.compact && !caption.hasSuffix("→") ? h : max(20,measured.height))
@@ -124,6 +124,7 @@ final class BrandButton:NativeButton {
             case "primary": S.shape(bounds,fill:"primary",radius:r,line:"buttonLine")
             case "danger": S.shape(bounds,fill:"danger",radius:r)
             case "positive","status":S.shape(bounds,fill:faceRole == "positive" ? "green" : "amber",radius:bounds.midY,line:faceRole == "positive" ? "greenLine" : "amberLine")
+            case "step": S.shape(bounds,fill:"second",radius:r-1)
             case "secondary","compact": S.shape(bounds,fill:"second",radius:r,line:"secondLine")
             case "sidebar" where chosen:
                 S.shape(bounds,fill:"active",radius:r,line:"amberLine")

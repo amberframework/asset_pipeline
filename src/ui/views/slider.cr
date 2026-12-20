@@ -44,6 +44,8 @@ module UI
   class Slider < View
     # Optional vector thumb for a standard Apple slider, such as `:crystal`.
     property knob_icon : UI::Icon::Glyph? = nil
+    # Evenly spaced, optional annotations. They do not affect snapping.
+    property tick_labels : Array(String) = [] of String
 
     include RunsActions
 

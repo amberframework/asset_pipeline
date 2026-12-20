@@ -168,13 +168,14 @@ final class BrandImage:APSKPlatformView {
 @MainActor enum BrandTypography {
     typealias S = ComponentStyle
     static func label(_ text:String,role:String = "",emphasis:String? = nil,icon:String? = nil,center:Bool = false)->APSKPlatformView {
-        var size:CGFloat = 14,face = "body",ink = "ink",weight = 675
+        var size:CGFloat = 14,face = "body",ink = "ink",weight = 600
         switch role {
         case "Display": size = S.compact ? 30 : 36; face = "display";weight = 700
-        case "Heading": size = S.compact ? 21 : 26;face = "display"
+        case "Heading": size = S.compact ? 21 : 26;face = "display";weight = 720
         case "Title": size = S.compact ? 17 : 22;face = "display"
         case "Brand": size = 24;face = "display"
-        case "Subtitle": size = 13.5;ink = "muted";weight = 420
+        case "Subtitle": size = 13.5;ink = "muted";weight = 400
+        case "Footnote": size = 10.5;ink = "muted";weight = 600
         case "Caption": size = 13;ink = "soft"
         case "Accent": size = 12;ink = "link"
         case "Identifier": size = 11;ink = "muted";face = "mono"
@@ -216,6 +217,10 @@ final class BrandImage:APSKPlatformView {
             #endif
         }
         label.sizeToContent(false)
+        #if os(macOS)
+        let measure = ceil(run.size().width)+5
+        label.prefer(label.widthAnchor.constraint(equalToConstant:measure),560)
+        #endif
         label.setContentHuggingPriority(.init(rawValue:255),for:.horizontal)
         label.setContentCompressionResistancePriority(.init(rawValue:600),for:.horizontal)
         var result:APSKPlatformView = label

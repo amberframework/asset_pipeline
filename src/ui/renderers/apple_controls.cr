@@ -52,20 +52,24 @@ module UI::Native::AppleControls
 
   private def mount_editor(view : UI::TextField | UI::SecureField | UI::SearchField | UI::TextArea) : Nil
     token = view.on_change.try { |callback| UI::CallbackRegistry.register_string(callback) } || 0_u64
-    limit = view.character_limit if view.is_a?(UI::TextArea)
+    if view.is_a?(UI::TextArea)
+      limit = view.character_limit
+      helper = view.helper_text
+    end
     error = view.error_message if view.is_a?(UI::TextField)
-    mount_control(view,{text: view.text,placeholder: view.placeholder,limit: limit,error: error},token: token)
+    mount_control(view,{text: view.text,placeholder: view.placeholder,limit: limit,message: helper,error: error},token: token)
   end
 
   private def mount_range(view : UI::Stepper | UI::Slider) : Nil
     token = view.on_change.try { |callback| UI::CallbackRegistry.register_float(callback) } || 0_u64
     if view.is_a?(UI::Slider)
       step = view.step
+      ticks = view.tick_labels
       knob = view.knob_icon.try { |icon| UI::Icon.new(icon).sprite_name }
     else
       step = view.step_value
     end
-    mount_control(view,{text: view.label,value: view.value,minimum: view.minimum,maximum: view.maximum,step: step,icon: knob},token: token)
+    mount_control(view,{text: view.label,value: view.value,minimum: view.minimum,maximum: view.maximum,step: step,icon: knob,labels: ticks},token: token)
   end
 
   private def mount_tabs(view : UI::TabView) : Nil

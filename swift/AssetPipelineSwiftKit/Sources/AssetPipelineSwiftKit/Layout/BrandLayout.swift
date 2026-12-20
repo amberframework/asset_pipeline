@@ -21,7 +21,7 @@ import UIKit
             (alignment == "Top" ? .top : alignment == "Bottom" ? .bottom : alignment == "Fill" ? .fill : .center)
         #endif
         group.spacing = gap
-        group.distribution = equal ? .fillEqually : .fill
+        group.distribution = .fill
         for child in children {
             child.translatesAutoresizingMaskIntoConstraints = false
             group.addArrangedSubview(child)
@@ -85,6 +85,7 @@ import UIKit
             rule.translatesAutoresizingMaskIntoConstraints = false
             bar.addSubview(rule)
             NSLayoutConstraint.activate([rule.widthAnchor.constraint(equalTo:bar.widthAnchor),rule.leadingAnchor.constraint(equalTo:bar.leadingAnchor),spec.role == "Navigation" ? rule.bottomAnchor.constraint(equalTo:bar.bottomAnchor) : rule.topAnchor.constraint(equalTo:bar.topAnchor)])
+            if spec.role == "Toolbar" && !S.compact {bar.fill = ""}
             return bar
         case "Field":return wrap(body,fill:"field",x:S.panel,y:1,radius:S.radius,line:"fieldLine")
         default:return body

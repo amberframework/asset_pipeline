@@ -1,21 +1,91 @@
 #if os(macOS)
 import AppKit
-typealias BrandNativeSwitch = NSSwitch
 typealias BrandNativeSlider = APSKCellDrawnSlider
 #else
 import UIKit
-typealias BrandNativeSwitch = UISwitch
 typealias BrandNativeSlider = UISlider
 #endif
 
-final class BrandSwitch:BrandNativeSwitch {
+/// A system toggle button retains keyboard focus and accessibility activation.
+/// The switch track and its thumb are the only custom parts.
+final class BrandSwitch:NativeButton {
+    typealias S = ComponentStyle
     var token:UInt64 = 0
-    @objc func changed() {
+    var active = false
+    let thumb = CALayer()
+    init(active:Bool) {
+        self.active = active
+        super.init(frame:.zero)
         #if os(macOS)
-        let active = state == .on
+        isBordered = false
+        setButtonType(.switch)
+        title = ""
+        target = self
+        action = #selector(changed)
+        setAccessibilityRole(.checkBox)
         #else
-        let active = isOn
+        isOpaque = false
+        if #available(iOS 17.0,*) {accessibilityTraits.insert(.toggleButton)}
+        addTarget(self,action:#selector(changed),for:.primaryActionTriggered)
         #endif
+        thumb.cornerRadius = 9
+        componentLayer.addSublayer(thumb)
+        sizeToContent()
+        sizeToContent(false)
+        update(false)
+    }
+    required init?(coder:NSCoder){nil}
+    override var intrinsicContentSize:CGSize {CGSize(width:46,height:26)}
+    #if os(macOS)
+    override var isFlipped:Bool {true}
+    override func layout(){super.layout();positionThumb()}
+    #else
+    override func layoutSubviews(){super.layoutSubviews();positionThumb()}
+    #endif
+    private func positionThumb() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        thumb.frame = CGRect(x:active ? bounds.width-22 : 4,y:bounds.midY-9,width:18,height:18)
+        thumb.backgroundColor = S.color(active ? "thumb":"idleThumb").cgColor
+        CATransaction.commit()
+    }
+    private func update(_ animated:Bool) {
+        #if os(macOS)
+        state = active ? .on : .off
+        setAccessibilityValue(active ? 1 : 0)
+        #else
+        isSelected = active
+        accessibilityValue = active ? "On":"Off"
+        #endif
+        let previous = thumb.position.x
+        positionThumb()
+        if animated {
+            if !S.reduced {
+                let move = CABasicAnimation(keyPath:"position.x")
+                move.fromValue = previous
+                move.toValue = thumb.position.x
+                move.duration = S.time("fast")
+                thumb.add(move,forKey:"switch")
+            }
+            let cross = CATransition()
+            cross.type = .fade
+            cross.duration = S.time("fast")
+            componentLayer.add(cross,forKey:"tint")
+        }
+        redrawComponent()
+    }
+    override func draw(_ rect:CGRect) {
+        S.shape(bounds,fill:active ? "on" : "off",radius:bounds.midY,line:"strong")
+        // AppKit's print and bitmap contexts omit view-owned sublayers.
+        #if os(macOS)
+        if NSGraphicsContext.current?.isDrawingToScreen != true {
+            S.shape(thumb.frame,fill:active ? "thumb":"idleThumb",radius:9)
+        }
+        #endif
+    }
+    @objc func changed() {
+        active.toggle()
+        update(true)
         CallbackBridge.fire(token:token,value:active ? 1 : 0)
     }
 }
@@ -96,20 +166,10 @@ final class BrandSlider:BrandNativeSlider {
 
 @MainActor extension BrandLayout {
     static func toggle(_ o:ComponentOptions,_ token:UInt64)->V {
-        let control = BrandSwitch()
+        let control = BrandSwitch(active:o.checked == true)
         control.token = token
         control.isEnabled = o.disabled != true
         control.accessible(o.name ?? o.text)
-        #if os(macOS)
-        control.state = o.checked == true ? .on : .off
-        control.target = control
-        control.action = #selector(BrandSwitch.changed)
-        #else
-        control.isOn = o.checked == true
-        control.onTintColor = S.color("on")
-        control.thumbTintColor = S.color(o.checked == true ? "thumb" : "idleThumb")
-        control.addTarget(control,action:#selector(BrandSwitch.changed),for:.valueChanged)
-        #endif
         guard let label = o.text,!label.isEmpty else {return control}
         let text = BrandTypography.label(label)
         return stack([text,control],gap:S.small)
@@ -149,7 +209,7 @@ final class BrandSlider:BrandNativeSlider {
         active.translatesAutoresizingMaskIntoConstraints = false
         selector.addSubview(active)
         let row = stack(buttons,equal:S.compact || choices.allSatisfy{!$0.contains("(")})
-        if !S.compact && choices.contains(where:{$0.contains("(")}) {selector.prefer(selector.widthAnchor.constraint(equalToConstant:480),630)}
+        if !S.compact && choices.contains(where:{$0.contains("(")}) {selector.prefer(selector.widthAnchor.constraint(equalToConstant:480),800)}
         selector.pin(row,horizontal:3,vertical:3)
         if let selected = buttons.first(where:{$0.chosen}) {
             active.componentID = "selection"

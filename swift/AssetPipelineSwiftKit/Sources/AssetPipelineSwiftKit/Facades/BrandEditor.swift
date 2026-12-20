@@ -13,6 +13,7 @@ final class BrandEditor:APSKPlatformView {
     let token:UInt64
     let limit:Int?
     let multiline:Bool
+    var countLabel:NativeLabel?
     init(_ options:ComponentOptions,_ token:UInt64) {
         self.token = token
         let search = options.kind == "SearchField"
@@ -29,7 +30,7 @@ final class BrandEditor:APSKPlatformView {
             text.drawsBackground = false
             text.isRichText = false
             text.string = value
-            text.font = S.font(14,weight:500)
+            text.font = S.font(12.5,weight:410)
             text.textColor = S.color("ink")
             text.insertionPointColor = S.color("link")
             editor = text
@@ -40,9 +41,9 @@ final class BrandEditor:APSKPlatformView {
             field.focusRingType = .none
             field.cell?.usesSingleLineMode = true
             field.stringValue = value
-            field.font = S.font(14,weight:500)
+            field.font = S.font(14,weight:440)
             field.textColor = S.color("ink")
-            field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:S.font(14,weight:500),.foregroundColor:S.color("muted")])
+            field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:S.font(14,weight:440),.foregroundColor:S.color("muted")])
             editor = field
         }
         #else
@@ -85,7 +86,25 @@ final class BrandEditor:APSKPlatformView {
         }
         #endif
         let icon = BrandImage("search",CGSize(width:15,height:15),glyph:true,tone:"muted")
-        let content = search ? BrandLayout.stack([icon,editor],gap:S.small) : editor
+        let content:APSKPlatformView
+        if search && !S.compact {
+            let key = BrandTypography.label("⌘K",role:"Footnote",center:true)
+            let shortcut = BrandLayout.wrap(key,fill:"amber",x:6,y:3,radius:6,line:"strong")
+            key.sizeToContent()
+            shortcut.widthAnchor.constraint(equalToConstant:ceil(S.font(11).pointSize*2.6)).isActive = true
+            content = BrandLayout.stack([icon,editor,shortcut],gap:S.small)
+        } else if search {
+            content = BrandLayout.stack([icon,editor],gap:S.small)
+        } else if multiline,let context = options.message,let limit {
+            let count = BrandTypography.label("\(value.count) / \(limit)",role:"Identifier")
+            countLabel = count as? NativeLabel
+            let helper = BrandTypography.label(context,role:"Identifier")
+            let gap = BrandSurface()
+            gap.componentID = "Spacer"
+            let footer = BrandLayout.stack([helper,gap,count],gap:S.small)
+            content = BrandLayout.stack([editor,footer],vertical:true,gap:S.small,alignment:"Fill")
+        } else {content = editor}
+
         content.translatesAutoresizingMaskIntoConstraints = false
         border.addSubview(content)
         NSLayoutConstraint.activate([content.leadingAnchor.constraint(equalTo:border.leadingAnchor,constant:S.panel),content.trailingAnchor.constraint(equalTo:border.trailingAnchor,constant:-S.panel),content.centerYAnchor.constraint(equalTo:border.centerYAnchor)])
@@ -117,7 +136,15 @@ final class BrandEditor:APSKPlatformView {
             (editor as? UITextView)?.text = clipped
             #endif
         }
+        if let limit {
+            #if os(macOS)
+            countLabel?.stringValue = "\(clipped.count) / \(limit)"
+            #else
+            countLabel?.text = "\(clipped.count) / \(limit)"
+            #endif
+        }
         CallbackBridge.fireString(token:token,value:clipped)
+
     }
 }
 #if os(macOS)

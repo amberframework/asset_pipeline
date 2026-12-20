@@ -31,3 +31,49 @@ describe PetTracker::Screens do
     end
   end
 end
+
+describe UI::View do
+  it "leaves ordinary cards undecorated and accepts a folded actionable card" do
+    plain = UI::Card.new
+    plain.folded?.should be_false
+    plain.on_tap.should be_nil
+    state = false
+    card = UI::Card.new(UI::Label.new("Open"), folded: true).identified("tap", "Open") { state = true }
+    state.should be_false
+    card.on_tap.not_nil!.call
+    state.should be_true
+    card.folded?.should be_true
+  end
+
+  it "keeps limits unsigned, allows the last character and rejects an oversized count" do
+    area = UI::TextArea.new
+    area.character_limit.should be_nil
+    area.character_limit = UInt16::MAX
+    area.character_limit.should eq(65_535)
+    expect_raises(OverflowError) { area.character_limit = 65_536.to_u16 }
+    area.helper_text = "Optional"
+    area.helper_text.should eq("Optional")
+  end
+
+  it "accepts optional slider legends without changing its range" do
+    range = UI::Slider.new(1, 12, 1)
+    range.tick_labels.should be_empty
+    range.tick_labels = ["1 yr", "12+ yrs"]
+    range.tick_labels.last.should eq("12+ yrs")
+    range.minimum.should eq(1)
+    range.maximum.should eq(12)
+  end
+
+  it "renders one shared branded document for every chapter, including emphasized text and folds" do
+    renderer = UI::Web::Renderer.new
+    renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+    %w[01 02 03 04 05a 05b 06 07a 07b].each do |chapter|
+      root = PetTracker::Screens.new(PetTracker::Store.new(chapter), false).build
+      document = renderer.render_document(root, "Pet Tracker")
+      document.should contain("data-ap-folded")
+      document.should contain("Good homes.") if chapter == "03"
+      document.should contain("Remove Rocky?") if chapter == "05a"
+      document.should contain("aria-busy") if chapter == "07b"
+    end
+  end
+end
