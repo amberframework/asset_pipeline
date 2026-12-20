@@ -24,7 +24,11 @@ final class CascadeVisualTests: XCTestCase {
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         XCTAssertTrue(submit.isEnabled)
         XCTAssertTrue(submit.isHittable)
-        XCTAssertTrue(app.frame.contains(CGPoint(x: submit.frame.midX, y: submit.frame.midY)))
+        // In compatibility mode the application and the screen use
+        // different coordinates. The viewport and its controls share one.
+        let viewport = app.scrollViews.firstMatch
+        XCTAssertTrue(viewport.exists)
+        XCTAssertTrue(viewport.frame.contains(CGPoint(x: submit.frame.midX, y: submit.frame.midY)))
         submit.tap()
         XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: false, timeout: 3))
         XCTAssertTrue(app.staticTexts["Signed in to the demo"].waitForExistence(timeout: 3))
