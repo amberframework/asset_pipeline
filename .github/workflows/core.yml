@@ -309,8 +309,18 @@ jobs:
       - name: Check out the library
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Install Crystal and shards (sha256-verified)
-        run: bash scripts/ci_crystal.sh
+      - name: Install Crystal 1.22.3 (sha256-verified)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $env:RUNNER_TEMP $env:CRYSTAL_ARCHIVE
+          Invoke-WebRequest -Uri "https://github.com/crystal-lang/crystal/releases/download/$env:CRYSTAL_VERSION/$env:CRYSTAL_ARCHIVE" -OutFile $archive
+          $observed = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($observed -ne $env:CRYSTAL_SHA256) { throw "sha256 mismatch for ${archive}: $observed" }
+          $root = Join-Path $env:RUNNER_TEMP "crystal"
+          Expand-Archive -Path $archive -DestinationPath $root
+          Add-Content -Path $env:GITHUB_PATH -Value $root
+          & (Join-Path $root "crystal.exe") --version
 
       - name: Install Mica and Beryl from shard.lock
         run: shards install --frozen
