@@ -1,6 +1,7 @@
 name: Core library
 
 on:
+  workflow_dispatch:
   pull_request:
     branches:
       - main
