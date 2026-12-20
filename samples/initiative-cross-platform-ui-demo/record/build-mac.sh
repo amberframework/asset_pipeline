@@ -12,5 +12,5 @@ swiftc -parse-as-library -emit-library -static -module-name AssetPipelineSwiftKi
   -target arm64-apple-macosx13.0 -j 3 -o "$out/kit.a" \
   $(find swift/AssetPipelineSwiftKit/Sources -name '*.swift')
 export CRYSTAL_PATH="$PWD/lib:$(crystal-alpha env CRYSTAL_PATH)"
-make -C "$demo" macos-build MACOS_SRC="$demo/macos/record.cr" \
+make -f "$demo/Makefile" PROJECT_DIR="$demo" macos-build MACOS_SRC="$demo/macos/record.cr" \
   MACOS_BIN="$out/movie" WIN_HELPER="$out/movie.o" SWIFTKIT_LIB="$out/kit.a" CODESIGN_IDENTITY=-
