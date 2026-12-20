@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-// Build together with AssetPipelineMotion.swift and DefaultMotion.swift.
+// Compile alongside the SwiftKit source files to exercise the shipped controls.
 // Sample real presentation values and display ticks, never a sleep-loop FPS.
 @main
 @MainActor
@@ -16,7 +16,7 @@ final class Presentation {
         let link = screen?.displayLink(target: probe, selector: #selector(frame(_:)))
         link?.add(to: .main, forMode: .common)
         defer { link?.invalidate() }
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 240),
                               styleMask: .borderless, backing: .buffered, defer: false)
         guard let view = window.contentView else { exit(1) }
         view.wantsLayer = true
@@ -24,6 +24,18 @@ final class Presentation {
         layer.frame = view.bounds
         layer.backgroundColor = NSColor.controlAccentColor.cgColor
         view.layer!.addSublayer(layer)
+        let toggle = APSKDrawnSwitch()
+        let choice = APSKAppKitSegmentedControl(segments: ["Repair", "Build", "Inspect"],
+                                                 selected: 0, style: .gliding, accessibilityName: "Job")
+        let field = APSKFloatingLabelField(label: "Name", text: "", isSecure: false,
+                                            errorMessage: nil, timing: .tokens)
+        choice.reducesMotion = { false }
+        choice.setFrameOrigin(CGPoint(x: 0, y: 45))
+        field.setFrameOrigin(CGPoint(x: 0, y: 112))
+        view.addSubview(toggle)
+        view.addSubview(choice)
+        view.addSubview(field)
+        guard let indicator = choice.indicator else { exit(1) }
         if screen != nil {
             window.orderBack(nil)
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
@@ -60,6 +72,42 @@ final class Presentation {
             print("\(name) at 50 ms = \(underway), at \(duration) s = \(final)")
             if !(underway > 0 && underway < 1 && final >= 0.99) { passed = false }
         }
+        // Measure the actual layer properties while all three controls
+        // change in the same frame. Reading model values would pass jumps.
+        typealias Values = (knob: CGFloat, pill: CGFloat, focus: CGFloat)
+        func presentation() -> Values {
+            (toggle.knobLayer.presentation()?.position.x ?? -1,
+             indicator.layer.presentation()?.position.x ?? -1,
+             field.underlineLayer.presentation()?.transform.m11 ?? -1)
+        }
+        let before = presentation()
+        let start = CACurrentMediaTime()
+        toggle.setSwitchState(true, motion: .flip, reducesMotion: false)
+        choice.select(2, notifies: false)
+        field.focusDidChange(true)
+        CATransaction.flush()
+        let target: Values = (toggle.knobLayer.position.x, indicator.layer.position.x, field.underlineScale)
+        func capture(_ elapsed: Double) -> Values {
+            while CACurrentMediaTime() - start < elapsed {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+            }
+            return presentation()
+        }
+        let mid = capture(0.05)
+        let fast = capture(AssetPipelineMotion.durationFast)
+        let end = capture(AssetPipelineMotion.springSnappy.settleDuration)
+        print("AppKit before", before, "50 ms", mid, "fast", fast, "settled", end, "target", target)
+        for (a, b, c) in [(before.knob, mid.knob, target.knob), (before.pill, mid.pill, target.pill),
+                          (before.focus, mid.focus, target.focus)] {
+            if !(a >= 0 && a < b && b < c) { passed = false }
+        }
+        if abs(fast.focus - target.focus) > 0.01 || abs(end.knob - target.knob) > 0.1 ||
+            abs(end.pill - target.pill) > 0.2 { passed = false }
+        toggle.setSwitchState(false, motion: .flip, reducesMotion: true)
+        guard toggle.knobLayer.animation(forKey: "position") == nil,
+              let crossFade = toggle.contentLayer.animation(forKey: kCATransition) as? CATransition,
+              crossFade.type == .fade, crossFade.duration == AssetPipelineMotion.durationReducedMotion
+        else { print("Expected a reduced switch fade"); exit(1) }
         let intervals = zip(probe.times, probe.times.dropFirst()).map { $1 - $0 }
         guard !intervals.isEmpty else { print("No display ticks. Cannot certify FPS."); exit(1) }
         let average = intervals.reduce(0, +) / Double(intervals.count)
