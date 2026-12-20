@@ -1,0 +1,106 @@
+import AppKit
+
+// Four process launches share an isolated home under the job temporary folder.
+// An in-memory host is sufficient. Skip the check unless Application Support
+// is inside that home. Read only the records written by this probe.
+@MainActor @main struct Relaunch {
+    struct Item: Decodable {
+        let id: UInt32
+        let name, species, notes: String
+        let group: UInt8
+        let adopted: Bool
+    }
+    static func main() {
+        do { try launch() } catch {
+            print("Unable to check records: \(error.localizedDescription)")
+            exit(1)
+        }
+    }
+    static func launch() throws {
+        startCrystal(receive)
+        let frame = BrandSurface()
+        frame.frame = CGRect(x: 0, y: 0, width: 1280, height: 820)
+        let host = Host(frame)
+        Host.active = host
+        guard let temp = ProcessInfo.processInfo.environment["PET_TEST_HOME"],
+            host.disk.resolvingSymlinksInPath().path.hasPrefix(
+                URL(fileURLWithPath: temp).resolvingSymlinksInPath().path + "/")
+        else {
+            print("No isolated home. No application data touched.")
+            exit(2)
+        }
+        func verify(_ condition: Bool, _ text: String) {
+            if !condition {
+                print("FAIL " + text)
+                exit(1)
+            }
+            print("pass " + text)
+        }
+        func records() throws -> [Item] {
+            try JSONDecoder().decode([Item].self, from: Data(contentsOf: host.disk))
+        }
+        host.start()
+        verify(host.page == "signin", "Local sign-in required on launch")
+        host.render("signin")
+        verify(host.page == "loading", "Valid account starts load")
+        host.render("loaded")
+        verify(host.page == "list", "List ready")
+        switch CommandLine.arguments[1] {
+        case "write":
+            verify(!FileManager.default.fileExists(atPath: host.disk.path), "Fresh profile has no file")
+            host.render("add")
+            host.render("save")
+            verify(
+                !FileManager.default.fileExists(atPath: host.disk.path), "Missing name made no disk change")
+            host.render("name", "Pip")
+            host.render("species", "Rabbit")
+            host.render("group", "2")
+            host.render("notes", "Indoor pen")
+            host.render("save")
+            let items = try records()
+            verify(
+                items.count == 3 && items.last?.name == "Pip" && items.last?.species == "Rabbit",
+                "Commit created the new record")
+        case "edit":
+            verify(host.content.findComponent("open:3") != nil, "New record survived restart")
+            host.render("search", "pip")
+            verify(
+                host.content.findComponent("open:3") != nil && host.content.findComponent("open:1") == nil,
+                "Search matches Pip alone")
+            host.render("open", "3")
+            host.render("adopt")
+            verify(try records().last?.adopted == false, "Adoption remains a draft before save")
+            host.render("name", "Pippin")
+            host.render("save")
+            let pet = try records().last
+            verify(
+                pet?.adopted == true && pet?.name == "Pippin" && pet?.id == 3,
+                "Save keeps the adopted pet's ID")
+        case "remove":
+            host.render("filter", "2")
+            verify(
+                host.content.findComponent("open:3") != nil && host.content.findComponent("open:1") == nil,
+                "Adopted filter survived new launch with edited data")
+            let pet = try records().last
+            verify(
+                pet?.group == 2 && pet?.notes == "Indoor pen" && pet?.name == "Pippin",
+                "Relaunch kept group, notes and changed name")
+            host.render("open", "3")
+            host.render("remove")
+            host.render("cancel")
+            verify(try records().count == 3, "Cancel preserved all records")
+            host.render("remove")
+            host.render("confirm")
+            verify(try records().map(\.id) == [1, 2], "Confirmation removed only Pippin")
+        case "verify":
+            verify(
+                host.content.findComponent("open:3") == nil && host.content.findComponent("open:2") != nil,
+                "Deletion survived a fourth launch")
+            let files = try FileManager.default.contentsOfDirectory(
+                atPath: host.disk.deletingLastPathComponent().path)
+            verify(files == ["records.json"], "A successful replacement leaves no staging files")
+        default:
+            exit(2)
+        }
+    }
+}

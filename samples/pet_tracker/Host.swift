@@ -45,6 +45,20 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PetTracker/records.json")
     }
+    // Keep both names in Application Support. Foundation can stage an
+    // atomic write outside the container's writable directory.
+    func saveRecords(_ archive: String) throws {
+        let file = disk
+        let directory = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let staged = directory.appendingPathComponent(UUID().uuidString)
+        try Data(archive.utf8).write(to: staged, options: .withoutOverwriting)
+        if rename(staged.path, file.path) != 0 {
+            let failure = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            try? FileManager.default.removeItem(at: staged)
+            throw failure
+        }
+    }
     init(_ frame: APSKPlatformView) {
         self.frame = frame
         Host.active = self
@@ -123,11 +137,8 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             fatalError("Could not decode the Crystal view tree: \(error)")
         }
         if film == nil && !preview && snap.revision != revision {
-            do {
-                try FileManager.default.createDirectory(
-                    at: disk.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try snap.archive.write(to: disk, atomically: true, encoding: .utf8)
-            } catch { NSLog("Unable to save foster records: %@", error.localizedDescription) }
+            do { try saveRecords(snap.archive) }
+            catch { NSLog("Unable to save foster records: %@", error.localizedDescription) }
         }
         revision = snap.revision
         if ["email", "password", "name", "notes"].contains(action) { return }
@@ -218,7 +229,10 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
 }
 
 #if os(macOS)
-    @main @MainActor final class PetApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    #if !PET_RESTART_SPEC
+    @main
+    #endif
+    @MainActor final class PetApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var window: NSWindow!
         var host: Host!
         static func main() {

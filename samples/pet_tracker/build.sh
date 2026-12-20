@@ -64,5 +64,20 @@ fi
 platform=macos
 if [[ $1 != mac ]];then platform=ios-simulator;fi
 ruby scripts/build_native_bridge.rb --platform "$platform" --minimum-os 26.0 --output "$dest/objc"
-swiftc -module-cache-path "$dest/modules" -j 3 -swift-version 5 -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -target "$target" -module-name AssetPipelineSwiftKit -parse-as-library -whole-module-optimization -Onone $(find "$kit" -name "*.swift"|sort) "$app"/*.swift "$dest/core.o" "$gc" -Xlinker -force_load -Xlinker "$dest/objc/libasset_pipeline_bridge.a" -framework WebKit -framework AVFoundation -framework AVKit -framework MapKit -framework CoreLocation -framework Vision -framework ImageIO -framework UserNotifications -o "$bin/PetTracker"
+sources=("$app"/*.swift)
+if [[ $1 == mac && ${3:-} == restart ]]; then
+  # A command-line host can run without a WindowServer session.
+  bin=$dest/probe
+  mkdir -p "$bin"
+  cp -R "$resources/." "$bin/"
+  sources+=(-D PET_RESTART_SPEC spec/pet_tracker/restart.swift)
+fi
+swiftc -module-cache-path "$dest/modules" -j 3 -swift-version 5 -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -target "$target" -module-name AssetPipelineSwiftKit -parse-as-library -whole-module-optimization -Onone $(find "$kit" -name "*.swift"|sort) "${sources[@]}" "$dest/core.o" "$gc" -Xlinker -force_load -Xlinker "$dest/objc/libasset_pipeline_bridge.a" -framework WebKit -framework AVFoundation -framework AVKit -framework MapKit -framework CoreLocation -framework Vision -framework ImageIO -framework UserNotifications -o "$bin/PetTracker"
 if [[ $1 != mac ]];then codesign -s - -f "$bundle";fi
+if [[ $1 == mac && ${3:-} == restart ]]; then
+  export PET_TEST_HOME
+  PET_TEST_HOME=$(mktemp -d "$TMPDIR/pet-restart.XXXXXX")
+  for step in write edit remove verify; do
+    CFFIXED_USER_HOME="$PET_TEST_HOME" HOME="$PET_TEST_HOME" "$bin/PetTracker" "$step"
+  done
+fi

@@ -36,10 +36,13 @@ Use an Apple silicon Mac with Xcode 26, the repository's Crystal toolchain and f
 shards-alpha install --frozen
 bash samples/pet_tracker/build.sh mac "$TMPDIR/pet-mac"
 open "$TMPDIR/pet-mac/PetTracker.app"
+bash samples/pet_tracker/build.sh mac "$TMPDIR/pet-restart" restart
 ruby scripts/check_pet_tracker_views.rb
 ruby spec/pet_tracker/public_views_test.rb
 crystal-alpha spec spec/pet_tracker spec/web/ui/renderers/component_roles_spec.cr
 ```
+
+The restart check launches the actual store and AppKit host four times with an isolated home under the temporary directory. It verifies a rejected save, a successful save, an edit, adoption, filtering, canceled removal and confirmed removal across processes.
 
 On a fresh profile, `PET_CHAPTER` can start at 01, 02, 03, 04, 05a, 05b, 06, 07a or 07b. The default 07a opens the demo sign-in. Chapters 01–05 teach the shorter form. The full app adds age, group size and notes. Saved records take precedence over chapter fixtures. The dedicated capture and film modes use isolated state.
 
