@@ -6,5 +6,6 @@ import Foundation
 public class SliderOverrides: ViewOverrides {
     @objc public var step: NSNumber? = nil
 
+    @objc public var knobIcon: String? = nil
     @objc public override init() { super.init() }
 }

@@ -401,18 +401,30 @@ module UI
       end
 
       def self.populate_slider(target : String, view : UI::Slider, sender : Sender)
+        if glyph = view.knob_icon
+          sender.set_string(target, :setKnobIcon, UI::Icon.named(glyph).sprite_name)
+        end
         populate_view_common(target, view, sender)
         sender.set_color(target, :setForegroundColor, view.tint_color)
         sender.set_number(target, :setStep, view.step == 0.0 ? nil : view.step)
       end
 
       def self.populate_stepper(target : String, view : UI::Stepper, sender : Sender)
+        if glyph = view.label_icon
+          sender.set_string(target, :setLabelIcon, UI::Icon.named(glyph).sprite_name)
+        end
         populate_view_common(target, view, sender)
         sender.set_number(target, :setStep, view.step_value == 1.0 ? nil : view.step_value)
         sender.set_bool(target, :setWraps, view.wraps ? true : nil)
       end
 
       def self.populate_segmented_control(target : String, view : UI::SegmentedControl, sender : Sender)
+        unless view.segment_icons.empty?
+          unless view.segment_icons.size == view.segments.size
+            raise ArgumentError.new("Expected one icon per segment")
+          end
+          sender.set_string_array(target, :setSegmentIcons, view.segment_icons.map { |glyph| UI::Icon.named(glyph).sprite_name })
+        end
         populate_view_common(target, view, sender)
       end
 
