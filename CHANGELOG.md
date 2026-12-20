@@ -6,10 +6,11 @@
   Require `asset_pipeline/web_mcp` to register tools through FrontLoader.
 - #164 makes AppKit chart colors and design tokens follow a live window
   as it switches between light and dark appearances.
-- #179 and #195 treat an oversized stored page field as a cache miss,
-  reject a Select size of zero and accept `method="dialog"` case-insensitively.
-  Attribute validators reject trailing newlines. Numeric `border-N` utilities
-  set widths, and an overflowing `scale-N` returns `nil`.
+- #178 makes the CSS parser return `nil` when `scale-N` overflows.
+- #179 treats an oversized stored page field as a cache miss, rejects a
+  Select size of zero, and accepts `method="dialog"` case-insensitively.
+  Numeric `border-N` utilities set widths. As part of #195, element
+  attribute validators and `border-` utilities now reject trailing newlines.
 - #163 clarifies how the macOS app host handles Objective-C exceptions.
   Exit code 4 applies to setup exceptions. Window width and height must be
   positive and finite on every platform.
