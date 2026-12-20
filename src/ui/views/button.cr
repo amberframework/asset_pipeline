@@ -191,6 +191,8 @@ module UI
     # renderers prepend an SF Symbol image to the button. Unknown symbol
     # names are silently skipped rather than crashing.
     property symbol : String? = nil
+    # Optional count or other short value, shown after the title.
+    property badge : String?
 
     # HTML form-submission role on the web target. See `UI::Button::Type`.
     # Defaults to `Type::Button` (non-submitting). Set explicitly on the

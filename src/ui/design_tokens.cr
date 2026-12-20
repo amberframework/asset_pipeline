@@ -721,6 +721,7 @@ module UI
       # Opts in to token-backed Apple chrome. A tint-only brand keeps
       # native materials and system fonts unless it explicitly opts in.
       getter? native_surfaces : Bool
+      getter component_palette : Hash(String, Tuple(String, String))?
 
       def initialize(
         @colors_light : ColorPalette,
@@ -736,6 +737,7 @@ module UI
         @corner_shape : CornerShape = CornerShape::Squircle,
         @state_tint : StateTint = StateTint.new,
         @native_surfaces : Bool = false,
+        @component_palette : Hash(String, Tuple(String, String))? = nil,
       )
       end
 
@@ -756,6 +758,7 @@ module UI
         corner_shape : CornerShape = @corner_shape,
         state_tint : StateTint = @state_tint,
         native_surfaces : Bool = @native_surfaces,
+        component_palette : Hash(String, Tuple(String, String))? = @component_palette,
       ) : Tokens
         Tokens.new(
           colors_light: colors_light,
@@ -771,6 +774,7 @@ module UI
           corner_shape: corner_shape,
           state_tint: state_tint,
           native_surfaces: native_surfaces,
+          component_palette: component_palette,
         )
       end
 
@@ -1460,3 +1464,4 @@ module UI
 end
 
 require "./design_tokens/amber"
+require "./design_tokens/amber_controls"

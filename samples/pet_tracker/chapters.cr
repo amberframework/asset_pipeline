@@ -1,0 +1,134 @@
+module PetTracker
+  class Screens
+    private def empty_state
+      empty = UI::VStack.new.gap(:roomy)
+      empty << UI::Spacer.new
+      empty << UI::Label.new("", glyph: :paw).styled(:emblem)
+      empty << UI::Label.new("Add your first pet").styled(:heading)
+      message = @compact ? "Start your foster list with a pet’s name, species, and adoption status." : "Start your foster list with a pet’s name, species, and whether they have found a home yet."
+      empty << UI::Label.new(message).styled(:subtitle)
+      empty << add_button << UI::Spacer.new
+      UI::Card.new(empty, folded: @compact).styled(:empty).tap { |c| c.expand_vertical = true }
+    end
+
+    private def placeholders
+      cards = UI::Grid.new.gap(:roomy)
+      rows = Array(UI::View).new(3) do
+        shape = UI::VStack.new(alignment: :fill)
+        if @compact
+          lines = UI::VStack.new << UI::Skeleton.new << UI::Skeleton.new
+          shape << (UI::HStack.new << UI::Skeleton.new(:circle) << lines)
+        else
+          shape << UI::Skeleton.new(:block).styled(:portrait)
+          shape << UI::Skeleton.new << UI::Skeleton.new.styled(:heading)
+        end
+        shape << UI::Divider.new << UI::Skeleton.new
+        UI::Card.new(shape)
+      end
+      rows.each_slice(@compact ? 1 : 3) { |row| cards.add_row(row) }
+      cards
+    end
+
+    private def basic_form
+      form = UI::VStack.new(alignment: :fill).gap(:roomy)
+      unless @compact
+        form << back
+        form << title("NEW PET","Add a ","pet","Enter a name, choose a species, and set whether this pet has been adopted.")
+      end
+      form << UI::Label.new(@store.error,glyph: :warning).styled(:warning) unless @store.error.empty?
+      name = name_field(@store.draft)
+      species = species_picker(@store.draft)
+      form << (@compact ? name : panel(name))
+      form << (@compact ? species : panel(species))
+      form << panel(adoption(@store.draft))
+      with_actions(form)
+    end
+
+    private def back
+      UI::Button.new("←  All pets", style: :borderless) { send("back") }
+    end
+
+    private def edit_form
+      pet = @store.draft
+      info = UI::VStack.new(alignment: :fill).gap(:roomy)
+      info << portrait(pet).styled(:detail)
+      if @compact
+        info << (UI::HStack.new << UI::Label.new(pet.name).styled(:heading) << identifier(pet) << UI::Spacer.new << status(pet))
+      else
+        info << (UI::HStack.new << species_label(pet) << UI::Spacer.new << status(pet))
+        info << UI::Label.new(pet.name).styled(:display) << identifier(pet) << UI::Divider.new
+        info << UI::Button.new("Remove pet",style: :prominent,role: :destructive,symbol: "trash") { send("remove") }
+      end
+      fields = UI::VStack.new(alignment: :fill).gap(:roomy)
+      if @compact
+        fields << UI::Card.new(info,folded: true)
+      else
+        fields << UI::Label.new("EDIT RECORD").styled(:eyebrow)
+        fields << UI::Label.new("Edit #{pet.name}").styled(:heading)
+      end
+      fields << name_field(pet) << species_picker(pet) << panel(adoption(pet))
+      if @store.full
+        slider = UI::Slider.new(1,12,pet.age.to_f) { |v| send("age",v.to_i) }
+        slider.knob_icon = :crystal
+        slider.step = 1
+        fields << field("Age",:calendar,slider,"#{pet.age} yr")
+        fields << field("Group size",:paw,UI::Stepper.new(1,99,pet.group.to_f) { |v| send("group",v.to_i) })
+        notes = UI::TextArea.new("Add care notes") { |v| send("notes",v) }
+        notes.text = pet.notes
+        notes.character_limit = 400
+        fields << field("Notes",:note,notes)
+      end
+      return with_actions(fields) if @compact
+      pair = UI::HStack.new(alignment: :top).gap(:wide)
+      pair.fill_equally = true
+      pair << panel(info) << panel(with_actions(fields))
+      top = UI::HStack.new << back << UI::Spacer.new << identifier(pet) << status(pet)
+      UI::ScrollView.new(UI::VStack.new(alignment: :fill).gap(:roomy) << top << pair).styled(:content)
+    end
+
+    private def confirmation(root)
+      pet = @store.draft
+      dialog = UI::ConfirmationDialog.new("Remove #{pet.name}?","This removes #{pet.name} from your foster list. You cannot undo this action.")
+      dialog.accessibility_hint = pet.tag
+      dialog.is_presented = true
+      dialog.confirm_label = @compact ? "Remove" : "Remove #{pet.name}"
+      dialog.confirm_style = :destructive
+      dialog.on_confirm = -> { send("confirm") }
+      dialog.on_cancel = -> { send("cancel") }
+      UI::ZStack.new << root << dialog
+    end
+
+    private def sign_in
+      brand = UI::VStack.new.gap(:small)
+      brand << UI::Image.new("mark.svg").styled(:large_emblem)
+      if @compact
+        brand << UI::Label.new("Pet Tracker").styled(:display)
+        brand << UI::Label.new("Small records. Good homes.").styled(:accent)
+      else
+        brand << title("FOSTER NETWORK","Small records. ","Good homes.","Track the animals moving through the foster network.")
+        brand << UI::Spacer.new << profile
+      end
+      email = UI::TextField.new("Email",text: @store.email) { |value| send("email",value) }
+      password = UI::SecureField.new("Password",text: @store.password) { |value| send("password",value) }
+      form = UI::VStack.new(alignment: :fill).gap(:roomy)
+      unless @compact
+        form << UI::Label.new("Sign in").styled(:heading)
+        form << UI::Label.new("Sign in with your coordinator account.").styled(:subtitle)
+      end
+      form << field("Email",:user,email.identified("email","Email"))
+      form << field("Password",:inbox,password.identified("password","Password"))
+      form << UI::Toggle.new("Keep signed in",@store.remember) { send("remember") } unless @compact
+      form << UI::Label.new(@store.error).styled(:warning) unless @store.error.empty?
+      form << UI::Button.new("Sign in",style: :prominent) { send("signin") }.identified("signin","Sign in")
+      form << UI::Button.new("Continue with Passkey") { send("passkey") }
+      if @compact
+        stack = UI::VStack.new.gap(:wide) << brand << UI::Card.new(form,folded: true)
+        UI::ScrollView.new(stack).styled(:sign_in)
+      else
+        row = UI::HStack.new.gap(:none) << brand.styled(:hero) << form.styled(:content)
+        row.fill_equally = true
+        UI::Card.new(row,folded: true).styled(:sign_in)
+      end
+    end
+  end
+end

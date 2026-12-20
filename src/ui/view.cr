@@ -484,6 +484,18 @@ module UI
     Focus
   end
 
+  # Semantic stack and grid spacing. The active design tokens resolve these
+  # to logical points at render time.
+  enum Gap
+    None
+    Tight
+    Small
+    Regular
+    Roomy
+    Wide
+    Section
+  end
+
   # Abstract base class for all UI views.
   #
   # Crystal prohibits recursive structs, so View must be a class.
@@ -492,6 +504,65 @@ module UI
   abstract class View
     # :nodoc:
     NO_SKIPPED_INPUTS = Tuple.new
+
+    # Select a semantic component treatment without specifying any visual
+    # constants. Automatic preserves the platform's original appearance.
+    enum Presentation
+      Automatic
+      Display
+      Heading
+      Title
+      Brand
+      Eyebrow
+      Subtitle
+      Caption
+      Identifier
+      Accent
+      Success
+      Warning
+      Destructive
+      Status
+      PositiveStatus
+      Field
+      Panel
+      Empty
+      Summary
+      Selected
+      Sidebar
+      Navigation
+      Toolbar
+      Content
+      Sheet
+      Dialog
+      Profile
+      Portrait
+      Thumbnail
+      Emblem
+      LargeEmblem
+      SignIn
+      Hero
+      Compact
+      Detail
+    end
+
+    getter presentation : Presentation = Presentation::Automatic
+    getter spacing_step : Gap?
+    property expand_vertical = false
+
+    # Applies the selected role and returns this view for composition.
+    def styled(@presentation : Presentation) : self
+      self
+    end
+
+    # Requests a step in the active brand's spacing scale.
+    def gap(@spacing_step : Gap) : self
+      self
+    end
+
+    # Names a view for accessibility, event routing and native inspection.
+    def identified(@id : String, @accessibility_label : String? = nil) : self
+      self
+    end
 
     # Optional identifier for this view, used for lookup and testing
     property id : String? = nil

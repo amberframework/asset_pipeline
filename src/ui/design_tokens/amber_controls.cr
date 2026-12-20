@@ -1,8 +1,8 @@
 require "json"
-require "../../motion"
+require "../motion"
 
 # Additional native roles for the two Amber appearances. Keys are the
-# semantic references in the portable view tree, never screen names.
+# semantic references in the control renderers, never screen names.
 module UI::DesignTokens
   class Amber
     NATIVE = {
@@ -36,7 +36,7 @@ module UI::DesignTokens
       "done" => {"ffffff", "122119"},
     }
 
-    def native_palette(dark : Bool) : Hash(String, String)
+    def self.native_palette(dark : Bool) : Hash(String, String)
       NATIVE.transform_values { |pair| dark ? pair.last : pair.first }
     end
   end

@@ -1,0 +1,45 @@
+module PetTracker
+  class Screens
+    def pet_list : UI::View
+      list = UI::VStack.new(alignment: :fill).gap(:regular)
+      list << heading unless @compact
+      list << list_tools
+      list << UI::Label.new(@store.notice).styled(:success) unless @store.notice.empty?
+      if @store.page == "loading"
+        list << placeholders
+      elsif @store.pets.empty?
+        list << empty_state
+      elsif @store.visible.empty?
+        list << UI::Label.new("No matching pets").styled(:heading)
+      else
+        cards = UI::Grid.new.gap(@compact ? UI::Gap::Regular : UI::Gap::Roomy)
+        columns = @compact ? 1 : 3
+        @store.visible.each_slice(columns) do |row|
+          cards.add_row(row.map { |pet| pet_card(pet).as(UI::View) })
+        end
+        list << cards
+      end
+      unless @compact || @store.pets.empty?
+        list << UI::Spacer.new << totals
+      end
+      UI::ScrollView.new(list).styled(:content)
+    end
+
+    private def pet_card(pet : Pet) : UI::View
+      body = UI::VStack.new(alignment: :fill).gap(:regular)
+      info = UI::VStack.new(alignment: :fill).gap(:small)
+      badges = UI::HStack.new.gap(:small)
+      badges << species_label(pet) << UI::Spacer.new << status(pet)
+      info << badges << UI::Label.new(pet.name).styled(:heading)
+      if @compact
+        body << (UI::HStack.new << avatar(pet) << info)
+      else
+        body << portrait(pet) << info
+      end
+      body << UI::Divider.new
+      edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id) }
+      body << (UI::HStack.new << identifier(pet) << UI::Spacer.new << edit)
+      UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id) }
+    end
+  end
+end

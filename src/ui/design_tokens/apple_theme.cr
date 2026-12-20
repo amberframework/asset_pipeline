@@ -67,6 +67,9 @@ module UI::DesignTokens
     end
 
     getter light : Palette
+    getter component_palette : Hash(String, Tuple(String, String))?
+    getter durations : Hash(String, Float64)
+    getter steps : Array(Float64)
     getter dark : Palette
     getter interface_face : String
     getter display_face : String
@@ -88,6 +91,10 @@ module UI::DesignTokens
     end
 
     private def initialize(tokens : Tokens)
+      @component_palette = tokens.component_palette
+      @durations = UI::Motion.for(tokens).native_seconds
+      scale = tokens.spacing
+      @steps = [scale.x0,scale.x1,scale.x2,scale.x3,scale.x4,scale.x6,scale.x8].map { |value| value * 16 }
       @light = Palette.new(ThemeColors.for(tokens, :light))
       @dark = Palette.new(ThemeColors.for(tokens, :dark))
       @interface_face = tokens.type.family_sans

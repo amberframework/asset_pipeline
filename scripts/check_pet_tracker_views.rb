@@ -1,7 +1,7 @@
 # The tutorial is a consumer of the public view catalog. Keep its application
 # code independent of native handles, renderer implementation and CSS values.
 module PetTrackerViews
-  PUBLIC = %w[View VStack HStack Grid Spacer ScrollView Card Label Button IconButton
+  PUBLIC = %w[View Gap VStack HStack ZStack Grid Spacer ScrollView Card Label Button IconButton
               TextField SecureField SearchField TextArea SegmentedControl Toggle Slider
               Stepper NavigationStack NavigationSplitView TabView Sheet ConfirmationDialog
               Alert Skeleton Avatar Image Divider Icon Alignment DesignTokens Web AppKit UIKit].freeze

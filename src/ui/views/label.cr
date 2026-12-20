@@ -3,6 +3,7 @@
 
 require "uri"
 require "../view"
+require "../icon"
 require "../theme"
 {% if flag?(:macos) || flag?(:ios) %}
   require "../native/swiftkit_bridge"
@@ -233,7 +234,12 @@ module UI
       end
     end
 
-    def initialize(@text : String)
+    # Leading template icon and optional emphasized end of the label.
+    property glyph : Icon::Glyph?
+    property emphasis : String?
+
+    def initialize(@text : String, *, @glyph : Icon::Glyph? = nil, @emphasis : String? = nil)
+
     end
 
     def accept(visitor : PlatformVisitor)

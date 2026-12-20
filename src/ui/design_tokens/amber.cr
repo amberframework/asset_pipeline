@@ -34,7 +34,7 @@ module UI::DesignTokens
     # Keeps the base's motion and layout breakpoints. Applying this brand
     # twice gives the same colors, sizes and native surface behavior.
     def apply(base : Tokens) : Tokens
-      super.copy_with(native_surfaces: true)
+      super.copy_with(native_surfaces: true, component_palette: NATIVE)
     end
 
     protected def override_color_light(palette : ColorPalette) : ColorPalette
