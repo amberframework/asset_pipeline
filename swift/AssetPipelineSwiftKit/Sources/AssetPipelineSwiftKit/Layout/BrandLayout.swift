@@ -171,6 +171,22 @@
             }
         }
         surface.folded = spec.folded == true
+        // Keep the first row clear of the crease without narrowing the
+        // separator and actions below it.
+        if surface.folded, let column = content as? NativeStack,
+            let row = column.arrangedSubviews.first as? NativeStack
+        {
+            #if os(macOS)
+                if column.orientation == .vertical && row.orientation == .horizontal {
+                    row.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: S.inset)
+                }
+            #else
+                if column.axis == .vertical && row.axis == .horizontal {
+                    row.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: S.inset)
+                    row.isLayoutMarginsRelativeArrangement = true
+                }
+            #endif
+        }
         surface.focusActive = spec.role == "Selected"
         surface.dashed = empty && !S.compact
         surface.elevation = profile || panel || empty ? 0 : S.panel

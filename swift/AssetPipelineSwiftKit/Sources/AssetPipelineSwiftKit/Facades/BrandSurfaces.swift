@@ -80,20 +80,21 @@ final class BrandSurface: APSKPlatformView {
     }
     private var band: CAGradientLayer?
     func shimmer() {
-        guard !S.reduced else { return }
         let stripe = CAGradientLayer()
         stripe.colors = [S.color("skeleton").cgColor, S.color("shine").cgColor, S.color("skeleton").cgColor]
         stripe.startPoint = CGPoint(x: 0, y: 0.5)
         stripe.endPoint = CGPoint(x: 1, y: 0.5)
-        stripe.locations = [-1, -0.5, 0]
+        // The model layer also supplies the still, reduced-motion appearance.
+        stripe.locations = [0, 0.25, 0.75]
+        componentLayer.addSublayer(stripe)
+        band = stripe
+        guard !S.reduced else { return }
         let animation = CABasicAnimation(keyPath: "locations")
         animation.fromValue = [-1, -0.5, 0]
         animation.toValue = [1, 1.5, 2]
         animation.duration = S.time("shimmer")
         animation.repeatCount = .infinity
         stripe.add(animation, forKey: "shimmer")
-        componentLayer.addSublayer(stripe)
-        band = stripe
     }
     func effects() {
         band?.frame = bounds

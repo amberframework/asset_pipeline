@@ -7,6 +7,46 @@ import UIKit
 #endif
 
 final class BrandControlTests: XCTestCase {
+    @MainActor func testShimmerHasAVisibleRestingHighlight() throws {
+        let surface = BrandSurface("skeleton")
+        XCTAssertNil(surface.componentLayer.sublayers?.first as? CAGradientLayer)
+        surface.shimmer()
+        let band = try XCTUnwrap(surface.componentLayer.sublayers?.first as? CAGradientLayer)
+        XCTAssertEqual(band.locations, [0, 0.25, 0.75])
+        XCTAssertEqual(band.animation(forKey: "shimmer") != nil, !ComponentStyle.reduced)
+    }
+
+    @MainActor func testOnlyTheTopRowReservesSpaceForTheFold() throws {
+        let paint = NativeTheme.Paint(r: 0, g: 0, b: 0, a: 1)
+        let palette = NativeTheme.Palette(canvas: paint, panel: paint, raised: paint, field: paint,
+            ink: paint, secondary: paint, muted: paint, inverse: paint, link: paint, line: paint,
+            border: paint, error: paint, focus: nil, primary: nil, pressed: nil, selection: nil)
+        let original = NativeTheme.current
+        defer { NativeTheme.current = original }
+        NativeTheme.current = NativeTheme(light: palette, dark: palette, componentPalette: nil,
+            durations: nil, steps: [0, 4, 8, 12, 16, 24, 32], interfaceFace: "", displayFace: "",
+            bodySize: 14, displaySize: 24, fieldRadius: 10, cardRadius: 14, surfaceRadius: 16,
+            inset: 16, gap: 8, padding: 12, raised: [], floating: [], overlay: [])
+        for folded in [false, true] {
+            let json = """
+            {"kind":"Card","role":"Default","flexible":false,"fill":false,"folded":\(folded)}
+            """
+            let spec = try JSONDecoder().decode(ComponentOptions.self, from: Data(json.utf8))
+            let rows = [BrandLayout.stack([BrandSurface()]), BrandLayout.stack([BrandSurface()])]
+            let body = BrandLayout.stack(rows, vertical: true, alignment: "Fill")
+            let card = BrandLayout.card(spec, body, token: 0)
+            XCTAssertTrue(body.superview === card)
+            #if os(macOS)
+            XCTAssertEqual(rows[0].edgeInsets.right, folded ? 16 : 0)
+            XCTAssertEqual(rows[1].edgeInsets.right, 0)
+            #else
+            XCTAssertEqual(rows[0].isLayoutMarginsRelativeArrangement, folded)
+            if folded { XCTAssertEqual(rows[0].layoutMargins.right, 16) }
+            XCTAssertFalse(rows[1].isLayoutMarginsRelativeArrangement)
+            #endif
+        }
+    }
+
     @MainActor func testNamedButtonActivatesOnlyWhileEnabled() {
         var taps = 0
         let button = BrandButton("Save") { taps += 1 }
