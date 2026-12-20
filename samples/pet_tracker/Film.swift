@@ -1,0 +1,149 @@
+import AVFoundation
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+// The native hosts use one wall-clock cue, then a monotonic clock. No stored
+// screen images, timeline seek, or offscreen reconstruction of the action.
+@MainActor final class Film:NSObject {
+    let host:Host
+    let folder:URL
+    let writer:AVAssetWriter
+    let input:AVAssetWriterInput
+    let output:AVAssetWriterInputPixelBufferAdaptor
+    let width:Int, height:Int
+    var link:CADisplayLink?
+    var ticks = [Double]()
+    var stamps = [Double]()
+    var log = ""
+    var start:Double = .infinity
+    var timer:Timer?
+    var next = 0
+    var recording = true
+    #if os(macOS)
+    let platform = "mac"
+    #else
+    let platform = "iphone"
+    #endif
+
+    // Intermediate steps travel through exactly the same actions as edits
+    // from the fields, the segmented control, the slider and the stepper.
+    static let events:[(Double,String,String)] = [
+        (0,"ready",""),(1.76,"signin",""),(3.2,"loading",""),
+        (6.2,"open","1"),(9.6,"back",""),(12,"add",""),
+        (12.9,"name","P"),(13.08,"name","Pi"),(13.26,"name","Pip"),
+        (13.9,"species","Rabbit"),(14.55,"age","3"),(15.1,"age","1"),
+        (15.73,"group","2"),(16.4,"person",""),(16.8,"person",""),
+        (17.1,"notes","Curious Dutch rabbit arriving with a bonded littermate."),
+        (17.65,"notes","Curious Dutch rabbit arriving with a bonded littermate. Loves timothy hay and calm pens."),
+        (18.8,"save",""),(21,"land",""),(24,"toggle","3"),(26.4,"filter","2"),(28.2,"theme","")
+    ]
+
+    init(_ host:Host,folder:URL) throws {
+        self.host = host
+        self.folder = folder
+        #if os(macOS)
+        let factor = 1
+        #else
+        let factor = 2
+        #endif
+        width = Int(host.frame.bounds.width)*factor
+        height = Int(host.frame.bounds.height)*factor
+        writer = try AVAssetWriter(url:folder.appendingPathComponent(platform+".mp4"),fileType:.mp4)
+        input = AVAssetWriterInput(mediaType:.video,outputSettings:[
+            AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height,
+            AVVideoCompressionPropertiesKey:[AVVideoAverageBitRateKey:5_000_000,AVVideoAllowFrameReorderingKey:false]])
+        input.expectsMediaDataInRealTime = true
+        output = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
+            kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
+            kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+        super.init()
+        writer.add(input)
+        guard writer.startWriting() else {throw writer.error ?? CocoaError(.fileWriteUnknown)}
+        writer.startSession(atSourceTime:.zero)
+        #if os(macOS)
+        link = NSScreen.main?.displayLink(target:self,selector:#selector(tick(_:)))
+        #else
+        link = CADisplayLink(target:self,selector:#selector(tick(_:)))
+        #endif
+        link?.add(to:.main,forMode:.common)
+        timer = Timer.scheduledTimer(timeInterval:1/120,target:self,selector:#selector(pulse),userInfo:nil,repeats:true)
+        save("ready",platform)
+    }
+    func save(_ name:String,_ text:String) {
+        try? Data(text.utf8).write(to:folder.appendingPathComponent(name))
+    }
+    @objc func tick(_ sender:CADisplayLink) {
+        let time = sender.timestamp-start
+        if time >= 0 && time < 30 {ticks.append(time)}
+    }
+    @objc func pulse() {
+        guard recording else {return}
+        if !start.isFinite {
+            guard let epoch = try? String(contentsOf:folder.appendingPathComponent("start"),encoding:.utf8),
+                  let absolute = Double(epoch.trimmingCharacters(in:.whitespacesAndNewlines)) else {return}
+            start = CACurrentMediaTime()+absolute-Date().timeIntervalSince1970
+            return
+        }
+        let elapsed = CACurrentMediaTime()-start
+        if elapsed < 0 {return}
+        if elapsed >= 30 {finish();return}
+        while next < Self.events.count && elapsed >= Self.events[next].0 {
+            let (planned,event,value) = Self.events[next]
+            log += "\(planned),\(CACurrentMediaTime()-start),\(event),\(host.page)\n"
+            switch event {
+            case "ready","loading","land": break
+            case "theme":
+                host.flags |= 4
+                host.render("theme")
+            case "name","notes":
+                host.send(event,value)
+                host.render()
+            default: host.send(event,value)
+            }
+            next += 1
+        }
+        if elapsed - (stamps.last ?? -1) >= 0.030 {
+            autoreleasepool { append(elapsed) }
+        }
+    }
+    func append(_ elapsed:Double) {
+        guard input.isReadyForMoreMediaData,let pool = output.pixelBufferPool else {return}
+        var raw:CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&raw) == kCVReturnSuccess,let pixel = raw else {return}
+        CVPixelBufferLockBaseAddress(pixel,[])
+        defer { CVPixelBufferUnlockBaseAddress(pixel,[]) }
+        guard let ctx = CGContext(data:CVPixelBufferGetBaseAddress(pixel),width:width,height:height,bitsPerComponent:8,bytesPerRow:CVPixelBufferGetBytesPerRow(pixel),space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else {return}
+        ctx.translateBy(x:0,y:CGFloat(height))
+        ctx.scaleBy(x:CGFloat(width)/host.frame.bounds.width,y:-CGFloat(height)/host.frame.bounds.height)
+        ctx.setFillColor(host.style.color("canvas").cgColor)
+        ctx.fill(host.frame.bounds)
+        #if os(macOS)
+        guard let layer = host.frame.layer else {return}
+        #else
+        let layer = host.frame.layer
+        #endif
+        (layer.presentation() ?? layer).render(in:ctx)
+        if output.append(pixel,withPresentationTime:CMTime(seconds:stamps.isEmpty ? 0 : elapsed,preferredTimescale:60000)) { stamps.append(elapsed) }
+    }
+    func finish() {
+        recording = false
+        link?.invalidate()
+        timer?.invalidate()
+        save(platform+"-actions.csv",log)
+        save(platform+"-display.csv",ticks.map{String($0)}.joined(separator:"\n"))
+        save(platform+"-samples.csv",stamps.map{String($0)}.joined(separator:"\n"))
+        writer.endSession(atSourceTime:CMTime(seconds:30,preferredTimescale:60000))
+        input.markAsFinished()
+        writer.finishWriting {
+            DispatchQueue.main.async {
+                self.save("done",self.writer.error?.localizedDescription ?? "ok")
+                #if os(macOS)
+                NSApp.terminate(nil)
+                #endif
+            }
+        }
+    }
+}

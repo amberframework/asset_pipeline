@@ -34,7 +34,7 @@ jobs:
       - run: bash samples/pet_tracker/capture.sh build
         timeout-minutes: 6
       - run: bash samples/pet_tracker/capture.sh capture
-        timeout-minutes: 7
+        timeout-minutes: 10
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

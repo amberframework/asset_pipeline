@@ -38,3 +38,5 @@ if [[ ! -f "$data/finished" ]];then
   exit 1
 fi
 head "$out/iphone-issues.txt"
+bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
+bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"

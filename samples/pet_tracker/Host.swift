@@ -46,7 +46,22 @@ struct Snapshot:Decodable {
         #endif
         style.event = { [weak self] key,value in self?.send(key,value) }
     }
+    var film:Film?
     func start() {
+        if let path = environment["PET_FILM"] {
+            #if os(macOS)
+            let directory = URL(fileURLWithPath:path)
+            frame.wantsLayer = true
+            #else
+            let directory = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            #endif
+            flags &= 1
+            render("start07a")
+            do {film = try Film(self,folder:directory)}
+            catch {NSLog("Could not initialize recorder %@",error.localizedDescription)}
+            return
+        }
+
         preview = target != nil
         if preview {
             do {try captures()} catch { write("failure.txt","\(error)") }
@@ -109,7 +124,7 @@ struct Snapshot:Decodable {
         let snap:Snapshot
         do { snap = try JSONDecoder().decode(Snapshot.self,from:data) }
         catch { fatalError("Could not decode the Crystal view tree: \(error)") }
-        if !preview && snap.revision != revision {
+        if film == nil && !preview && snap.revision != revision {
             do {
                 try FileManager.default.createDirectory(at:disk.deletingLastPathComponent(),withIntermediateDirectories:true)
                 try snap.archive.write(to:disk,atomically:true,encoding:.utf8)
