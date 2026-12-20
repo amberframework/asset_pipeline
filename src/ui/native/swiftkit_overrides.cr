@@ -670,8 +670,9 @@ module UI
         unless view.button_style == :default
           sender.set_string(target, :setButtonStyle, view.button_style.to_s)
         end
-        sender.set_int(target, :setSelectedIndex,
-          view.selected_index == 0 ? nil : view.selected_index)
+        # MenuButtonOverrides takes NSNumber?, unlike TabView’s native Int.
+        index = view.selected_index
+        sender.set_number(target, :setSelectedIndex, index > 0 && index < view.items.size ? index.to_f64 : nil)
         unless view.items.empty?
           sender.set_string_array(target, :setItemLabels, view.items.map(&.label))
           sender.set_string_array(target, :setItemIcons, view.items.map { |i| i.icon || "" })
