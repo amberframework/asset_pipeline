@@ -11,6 +11,7 @@
   require "../native/swiftkit_bridge"
   require "../native/swiftkit_overrides"
   require "../design_tokens"
+  require "../design_tokens/apple_theme"
   require "../native/surfaces_bridge"
 
   module UI::UIKit
@@ -273,7 +274,9 @@
         UI::Native::LibSwiftKitSurfaces.apsk_set_corner_shape(@design_tokens.corner_shape.value)
         reset_traversal
         view.accept(self)
-        result
+        native = result
+        LibSwiftKitBridge.apsk_apply_canvas(native.handle.ptr!) if @design_tokens.native_surfaces?
+        native
       end
 
       # -----------------------------------------------------------------
@@ -2189,6 +2192,9 @@
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
         UI::Native::Populator.populate_divider(target_str, view, sender)
+        if @design_tokens.native_surfaces? && view.color == UI::Color.new(r: 0.8, g: 0.8, b: 0.8)
+          LibObjCBridge.objc_send_void_id(overrides_ptr, sel("setForegroundColor:"), Pointer(Void).null)
+        end
 
         ptr = LibSwiftKitBridge.apsk_make_divider(overrides_ptr)
         emit(ptr, "UIHostingController[Divider]")
@@ -3842,6 +3848,8 @@
         # Resolve tint color pointer (system yellow default)
         tint_ptr = if tc = view.tint_color
                      LibObjCBridge.nscolor_rgba(tc.r, tc.g, tc.b, tc.a)
+                   elsif @design_tokens.native_surfaces? && !@design_tokens.colors_light.brand_primary.system_accent?
+                     LibSwiftKitBridge.apsk_rating_tint
                    else
                      # Tier 2 platform default: rgba(1.0, 0.8, 0.0, 1.0)
                      # ≈ UIColor.systemYellow (rating-indicator default fill).
@@ -4285,6 +4293,11 @@
         unless @swiftkit_action_trampoline_installed
           LibSwiftKitBridge.apsk_runtime_install_default_action_trampoline
           @swiftkit_action_trampoline_installed = true
+        end
+        theme = DesignTokens::AppleTheme.for(@design_tokens)
+        payload = theme.to_json if theme
+        unless LibSwiftKitBridge.apsk_install_native_theme(payload ? payload.to_unsafe : Pointer(UInt8).null)
+          raise UI::RenderError.new("Invalid Apple theme")
         end
         apply_brand_tint(@design_tokens.colors_light.brand_primary)
       end

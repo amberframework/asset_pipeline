@@ -1,0 +1,194 @@
+// A mount reads one snapshot of UI::DesignTokens::AppleTheme. The two
+// appearances stay paired so a system appearance change needs no remount.
+import SwiftUI
+import Foundation
+
+struct NativeTheme: Decodable {
+    typealias PlatformColor = APSKThemePlatformColor
+    struct Paint: Decodable {
+        let r, g, b, a: CGFloat
+        var value: PlatformColor { APSKThemeColors.srgb(r, g, b, a) }
+    }
+    struct Palette: Decodable {
+        let canvas, panel, raised, field, ink, secondary, muted, inverse, link, line, border, error: Paint
+        let focus, primary, pressed, selection: Paint?
+    }
+    struct Shadow: Decodable {
+        let x, y, blur: CGFloat
+        let color: Paint
+    }
+    let light, dark: Palette
+    let interfaceFace, displayFace: String
+    let bodySize, displaySize, fieldRadius, cardRadius, surfaceRadius, inset, gap, padding: CGFloat
+    let raised, floating, overlay: [Shadow]
+
+    // Accessed on the same main thread as the renderer's existing tint.
+    static var current: NativeTheme?
+
+    func platform(_ key: KeyPath<Palette, Paint>) -> PlatformColor {
+        APSKThemeColors.dynamic(light: light[keyPath: key].value, dark: dark[keyPath: key].value)
+    }
+
+    func optional(_ key: KeyPath<Palette, Paint?>) -> PlatformColor? {
+        guard let day = light[keyPath: key], let night = dark[keyPath: key] else { return nil }
+        return APSKThemeColors.dynamic(light: day.value, dark: night.value)
+    }
+
+    func color(_ key: KeyPath<Palette, Paint>) -> Color {
+        APSKThemeMountColors.swiftColor(platform(key))
+    }
+
+    func accent(_ key: KeyPath<Palette, Paint?> = \.primary) -> Color {
+        optional(key).map(APSKThemeMountColors.swiftColor) ?? .accentColor
+    }
+
+    func text(_ role: String?) -> PlatformColor {
+        switch role {
+        case "secondary": return platform(\.secondary)
+        case "tertiary", "quaternary": return platform(\.muted)
+        default: return platform(\.ink)
+        }
+    }
+
+    func font(display: Bool = false, size: CGFloat? = nil) -> Font {
+        .custom(display ? displayFace : interfaceFace, size: size ?? (display ? displaySize : bodySize),
+                relativeTo: display ? .largeTitle : .body)
+    }
+
+    func shadows(_ level: Double) -> [Shadow] {
+        if level <= 0 { return [] }
+        if level <= 1 { return raised }
+        return level <= 2 ? floating : overlay
+    }
+}
+
+extension View {
+    func nativeElevation(_ shadows: [NativeTheme.Shadow]) -> AnyView {
+        shadows.reduce(AnyView(self)) { view, shadow in
+            AnyView(view.shadow(color: APSKThemeMountColors.swiftColor(shadow.color.value),
+                                radius: shadow.blur / 2, x: shadow.x, y: shadow.y))
+        }
+    }
+}
+
+// The JSON string belongs to Crystal for this synchronous call only.
+// A missing or invalid payload must also clear the previous mount.
+@_cdecl("apsk_install_native_theme")
+func installNativeTheme(_ raw: UnsafePointer<CChar>?) -> Bool {
+    if raw == nil && NativeTheme.current == nil { return true }
+    NativeTheme.current = nil
+    APSKThemeMountColors.forget()
+    guard let raw else { return true }
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    guard let theme = try? decoder.decode(NativeTheme.self, from: Data(bytes: raw, count: strlen(raw))) else {
+        return false
+    }
+    NativeTheme.current = theme
+    return true
+}
+
+@_cdecl("apsk_rating_tint")
+func ratingTint() -> UnsafeMutableRawPointer? {
+    guard let tint = APSKThemeMountColors.current.controlAccent else { return nil }
+    return Unmanaged.passUnretained(tint).toOpaque()
+}
+
+#if canImport(AppKit)
+private final class CanvasBackground: NSView {
+    let fill: NSColor
+    init(root: NSView, fill: NSColor) {
+        self.fill = fill
+        super.init(frame: root.bounds)
+        autoresizingMask = [.width, .height]
+    }
+    required init?(coder: NSCoder) { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) { fill.setFill(); dirtyRect.fill() }
+}
+#endif
+
+@_cdecl("apsk_apply_canvas")
+func applyCanvas(_ pointer: UnsafeMutableRawPointer?) {
+    guard let pointer, let theme = NativeTheme.current else { return }
+    let root = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
+    #if canImport(UIKit)
+    root.backgroundColor = theme.platform(\.canvas)
+    root.tintColor = theme.optional(\.primary)
+    #else
+    root.addSubview(CanvasBackground(root: root, fill: theme.platform(\.canvas)), positioned: .below, relativeTo: nil)
+    #endif
+}
+
+struct NativeField: ViewModifier {
+    let theme: NativeTheme
+    let invalid: Bool
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: theme.fieldRadius, style: APSKCornerShape.style)
+        let line = invalid ? theme.color(\.error) : (focused ? theme.accent(\.focus) : theme.color(\.border))
+        content.textFieldStyle(.plain).focused($focused)
+            .frame(idealWidth: theme.bodySize * 15)
+            .foregroundStyle(theme.color(\.ink))
+            .padding(.horizontal, theme.padding).padding(.vertical, theme.gap)
+            .background(theme.color(\.field), in: shape)
+            .overlay(shape.strokeBorder(line, lineWidth: focused ? 3 : 1).allowsHitTesting(false))
+    }
+}
+
+struct NativePrimaryButton: ButtonStyle {
+    let theme: NativeTheme
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(theme.font().weight(.semibold))
+            .foregroundStyle(enabled ? theme.color(\.inverse) : theme.color(\.muted))
+            .padding(.horizontal, theme.inset).padding(.vertical, theme.padding)
+            .background(enabled ? theme.accent(configuration.isPressed ? \.pressed : \.primary) : theme.color(\.field),
+                        in: RoundedRectangle(cornerRadius: theme.fieldRadius, style: APSKCornerShape.style))
+    }
+}
+
+struct NativeSwitch: ToggleStyle {
+    let theme: NativeTheme
+    let tint: APSKThemePlatformColor?
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: theme.gap) {
+                configuration.label
+                Capsule()
+                    .fill(configuration.isOn ? (tint.map(APSKThemeMountColors.swiftColor) ?? theme.accent()) : theme.color(\.border))
+                    .frame(width: 44, height: 26)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Circle().fill(theme.color(\.inverse)).frame(width: 20, height: 20).padding(3)
+                    }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+struct NativeSegments: View {
+    let theme: NativeTheme
+    @ObservedObject var storage: IntStorage
+    let labels: [String]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(labels.indices, id: \.self) { i in
+                let selected = i == storage.value
+                Button { storage.binding.wrappedValue = i } label: {
+                    Text(labels[i]).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true).padding(theme.gap)
+                        .foregroundStyle(selected ? theme.color(\.inverse) : theme.color(\.ink))
+                        .background(selected ? theme.accent() : .clear,
+                                    in: RoundedRectangle(cornerRadius: theme.fieldRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .background(theme.color(\.field), in: RoundedRectangle(cornerRadius: theme.fieldRadius))
+    }
+}

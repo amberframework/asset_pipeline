@@ -216,7 +216,9 @@ enum HostingHelpers {
         // When no tint has been installed (`APSKRuntime.brandTint == nil`)
         // SwiftUI's system accent colour shows through unchanged.
         let tinted: AnyView
-        if let tint = APSKRuntime.brandTint {
+        if let theme = NativeTheme.current {
+            tinted = AnyView(view.font(theme.font()).foregroundStyle(theme.color(\.ink)).tint(theme.accent()))
+        } else if let tint = APSKRuntime.brandTint {
             tinted = AnyView(view.tint(tint))
         } else {
             tinted = AnyView(view)

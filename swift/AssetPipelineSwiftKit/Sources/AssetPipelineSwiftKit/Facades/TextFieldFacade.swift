@@ -55,7 +55,7 @@ public class TextFieldFacade: NSObject {
                 storage: storage,
                 placeholder: placeholder,
                 isSecure: secure,
-                placeholderColor: overrides.placeholderColor.map { Color($0) }
+                placeholderColor: overrides.placeholderColor.map { Color($0) } ?? NativeTheme.current?.color(\.muted)
             )
             .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
         )
@@ -71,6 +71,8 @@ public class TextFieldFacade: NSObject {
         if overrides.plainStyle?.boolValue ?? false {
             // UI::TextFieldStyle::Plain: the app draws the field's surface.
             content = AnyView(content.textFieldStyle(.plain))
+        } else if let theme = NativeTheme.current {
+            content = AnyView(content.modifier(NativeField(theme: theme, invalid: overrides.invalid?.boolValue ?? false)))
         } else {
             content = AnyView(content.textFieldStyle(.roundedBorder))
         }

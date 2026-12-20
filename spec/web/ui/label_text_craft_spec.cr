@@ -20,6 +20,7 @@ private class LabelTextCraftSender < UI::Native::Populator::Sender
   end
 
   def set_bool(target : String, setter : Symbol, value : Bool?)
+    strings[setter] = value.to_s if value
   end
 
   def set_string(target : String, setter : Symbol, value : String?)
@@ -244,5 +245,38 @@ describe UI::Label do
     label = UI::Label.new("")
     label.trailing_link_text = "Docs"
     UI::Web::Renderer.new.render(label).should contain(%("><span data-ap-trailing-link))
+  end
+end
+
+describe UI::Native::Populator do
+  describe ".populate_label" do
+    it "forwards a display face choice" do
+      label = UI::Label.new("Job")
+      label.display_font = true
+      sender = LabelTextCraftSender.new
+      UI::Native::Populator.populate_label("job", label, sender)
+      sender.strings[:setDisplayFont].should eq("true")
+    end
+
+    context "at the boundary" do
+      it "preserves a display face on an empty label" do
+        label = UI::Label.new("")
+        label.display_font = true
+        sender = LabelTextCraftSender.new
+        UI::Native::Populator.populate_label("job", label, sender)
+        sender.strings[:setDisplayFont].should eq("true")
+      end
+    end
+
+    context "just past the boundary" do
+      it "omits the override when disabled" do
+        label = UI::Label.new("")
+        label.display_font = true
+        label.display_font = false
+        sender = LabelTextCraftSender.new
+        UI::Native::Populator.populate_label("job", label, sender)
+        sender.strings.has_key?(:setDisplayFont).should be_false
+      end
+    end
   end
 end

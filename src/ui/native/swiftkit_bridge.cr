@@ -41,6 +41,9 @@
     # Registers one font file for this process (Core Text). True when the
     # file is registered or already was. `UI::FontRegistry` calls it.
     fun apsk_register_font(path : UInt8*) : Bool
+    fun apsk_install_native_theme(payload : UInt8*) : Bool
+    fun apsk_apply_canvas(root : Void*) : Void
+    fun apsk_rating_tint : Void*
 
     # Convenience init for the default case where the renderer just wants
     # the Crystal `ap_swiftkit_invoke_action` symbol installed. The C

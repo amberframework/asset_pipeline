@@ -4,6 +4,69 @@ require "../../../../src/ui/design_tokens/apple_theme"
 
 private alias DT = UI::DesignTokens
 
+describe UI::DesignTokens::AppleTheme do
+  describe ".for" do
+    it "omits a missing surface choice" do
+      UI::DesignTokens::AppleTheme.for(DT::Tokens.default).should be_nil
+    end
+
+    context "at the boundary: both endpoints" do
+      it "projects both endpoints of selection coverage" do
+        tokens = DT::Tokens.default.with_brand(DT::Amber.new)
+        {0.0, 1.0}.each do |fraction|
+          choice = tokens.copy_with(state_tint: DT::StateTint.new(selection_fraction: fraction))
+          UI::DesignTokens::AppleTheme.for(choice).try(&.light.selection).should_not be_nil
+        end
+      end
+    end
+
+    context "just past the boundary: invalid selection" do
+      it "refuses a mix outside the color space" do
+        tokens = DT::Tokens.default.with_brand(DT::Amber.new)
+        {0.0.prev_float, 1.0.next_float}.each do |fraction|
+          expect_raises(ArgumentError) do
+            UI::DesignTokens::AppleTheme.for(tokens.copy_with(state_tint: DT::StateTint.new(selection_fraction: fraction)))
+          end
+        end
+      end
+    end
+  end
+end
+
+describe UI::DesignTokens::AppleTheme::Palette do
+  describe ".new" do
+    it "uses the ink for the requested appearance" do
+      tokens = DT::Tokens.default.with_brand(DT::Amber.new)
+      palette = UI::DesignTokens::AppleTheme::Palette.new(DT::ThemeColors.for(tokens, :light))
+      palette.ink.r.should eq(33 / 255.0)
+    end
+
+    context "at the boundary: both endpoints" do
+      it "preserves full selection coverage" do
+        tokens = DT::Tokens.default.with_brand(DT::Amber.new).copy_with(state_tint: DT::StateTint.new(selection_fraction: 1.0))
+        palette = UI::DesignTokens::AppleTheme::Palette.new(DT::ThemeColors.for(tokens, :dark))
+        selection = palette.selection || raise "Missing selection"
+        primary = palette.primary || raise "Missing primary"
+        selection.r.should be_close(primary.r, 0.000001)
+        selection.g.should be_close(primary.g, 0.000001)
+        selection.b.should be_close(primary.b, 0.000001)
+      end
+    end
+
+    context "just past the boundary: invalid selection" do
+      it "never exports an unresolved system accent as RGB" do
+        palette = UI::DesignTokens::AppleTheme::Palette.new(DT::ThemeColors.for(DT::Tokens.default, :light))
+        palette.primary.should be_nil
+        palette.selection.should be_nil
+        expect_raises(ArgumentError) do
+          tokens = DT::Tokens.default.copy_with(state_tint: DT::StateTint.new(selection_fraction: 1.0.next_float))
+          UI::DesignTokens::AppleTheme::Palette.new(DT::ThemeColors.for(tokens, :dark))
+        end
+      end
+    end
+  end
+end
+
 describe "Apple surface tokens" do
   it "keeps system chrome until requested and preserves opt-in through copies" do
     system = DT::Tokens.default
@@ -59,11 +122,11 @@ end
 describe "Apple mount" do
   it "projects both appearances and resolves selection without mutating system defaults" do
     base = DT::Tokens.default
-    DT::AppleTheme.for(base).should be_nil
+    UI::DesignTokens::AppleTheme.for(base).should be_nil
     amber = base.with_brand(DT::Amber.new)
     amber.with_brand(DT::Amber.new).colors_light.should eq(amber.colors_light)
-    payload = DT::AppleTheme.for(amber) || raise "Missing Apple theme"
-    copy = DT::AppleTheme.from_json(payload.to_json)
+    payload = UI::DesignTokens::AppleTheme.for(amber) || raise "Missing Apple theme"
+    copy = UI::DesignTokens::AppleTheme.from_json(payload.to_json)
     copy.light.canvas.r.should eq(1.0)
     copy.dark.canvas.r.should eq(23 / 255.0)
     copy.light.primary.should_not eq(copy.dark.primary)
@@ -74,11 +137,11 @@ describe "Apple mount" do
     copy.raised.first.blur.should eq(34)
     copy.display_face.should eq("Fraunces")
     copy.interface_face.should eq("Manrope")
-    DT::AppleTheme.for(amber.copy_with(native_surfaces: false)).should be_nil
+    UI::DesignTokens::AppleTheme.for(amber.copy_with(native_surfaces: false)).should be_nil
   end
 
   it "keeps the system accent when there is no fixed color" do
-    payload = DT::AppleTheme.for(DT::Tokens.default.copy_with(native_surfaces: true)) || raise "Missing Apple theme"
+    payload = UI::DesignTokens::AppleTheme.for(DT::Tokens.default.copy_with(native_surfaces: true)) || raise "Missing Apple theme"
     payload.light.primary.should be_nil
     payload.dark.selection.should be_nil
   end

@@ -31,6 +31,7 @@ import Foundation
 
 @objc(APSKLabelOverrides)
 public class LabelOverrides: ViewOverrides {
+    @objc public var displayFont: NSNumber?
     @objc public var labelRole: String? = nil
     @objc public var textAlignment: String? = nil
     @objc public var numberOfLines: NSNumber? = nil

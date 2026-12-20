@@ -227,7 +227,8 @@ struct APSKThemeMountColors {
         let systemAccent = NSColor.controlAccentColor
         #endif
         let hasRuntimeTint = APSKThemeColors.runtimeBrandTint != nil
-        let accent = APSKThemeColors.controlAccent
+        let theme = NativeTheme.current
+        let accent = theme?.optional(\.primary) ?? APSKThemeColors.controlAccent
         controlAccent = hasRuntimeTint || !accent.isEqual(systemAccent) ? accent : nil
         controlAccentTint = controlAccent.map(Self.swiftColor)
         #if canImport(UIKit)
@@ -235,12 +236,12 @@ struct APSKThemeMountColors {
         #else
         controlAccentSwitchTrack = nil
         #endif
-        caret = APSKThemeColors.caret
-        caretError = APSKThemeColors.caretError
+        caret = accent
+        caretError = theme?.platform(\.error) ?? APSKThemeColors.caretError
         caretTint = hasRuntimeTint || !caret.isEqual(systemAccent) ? Self.swiftColor(caret) : nil
         caretErrorTint = Self.swiftColor(caretError)
-        selectionBackground = APSKThemeColors.selectionBackground
-        selectionText = APSKThemeColors.selectionText
+        selectionBackground = theme?.optional(\.selection) ?? APSKThemeColors.selectionBackground
+        selectionText = theme?.platform(\.ink) ?? APSKThemeColors.selectionText
     }
 
     static func swiftColor(_ color: APSKThemePlatformColor) -> Color {

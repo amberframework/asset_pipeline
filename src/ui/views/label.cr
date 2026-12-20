@@ -48,6 +48,10 @@ module UI
     # Font specification for the label text
     property font : Font = Font.new
 
+    # Uses the native brand's display face and size. An explicit point
+    # size wins. Without a full brand, the system text style is unchanged.
+    property? display_font : Bool = false
+
     # Text color (brand / explicit RGBA override). Only consulted when
     # `text_color_role` is nil — otherwise the role resolves to the
     # appearance-tracking system color and this RGBA is ignored.

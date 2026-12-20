@@ -34,7 +34,11 @@ public class LinkButtonFacade: NSObject {
         // follows the tint cascade, so this only meaningfully affects the
         // Link branch — but applying it uniformly keeps the behaviour
         // identical across both branches.
-        content = AnyView(content.foregroundStyle(.tint))
+        if let theme = NativeTheme.current {
+            content = AnyView(content.foregroundStyle(theme.color(\.link)).tint(theme.color(\.link)))
+        } else {
+            content = AnyView(content.foregroundStyle(.tint))
+        }
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(content)
     }

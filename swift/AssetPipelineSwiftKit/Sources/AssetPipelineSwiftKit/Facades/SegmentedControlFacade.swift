@@ -13,6 +13,10 @@ public class SegmentedControlFacade: NSObject {
     ) -> APSKPlatformView {
         let storage = IntStorage(initial: selectedIndex, token: actionToken)
 
+        if let theme = NativeTheme.current {
+            let control = NativeSegments(theme: theme, storage: storage, labels: segments)
+            return HostingHelpers.host(CommonModifiers.apply(AnyView(control), overrides: overrides))
+        }
         var content: AnyView = AnyView(
             Picker("", selection: storage.binding) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { idx, seg in

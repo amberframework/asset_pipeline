@@ -4,7 +4,6 @@ require "../design_tokens"
 module UI::DesignTokens
   # Immutable input for a native mount. Color components are sRGB. All
   # dimensions cross the bridge in points, including each shadow layer.
-  # :nodoc:
   struct AppleTheme
     include JSON::Serializable
 
@@ -45,22 +44,22 @@ module UI::DesignTokens
       getter selection : Paint?
 
       def initialize(theme : ThemeColors)
-        p = theme.palette
-        @canvas = Paint.new(p.surface_canvas)
-        @panel = Paint.new(p.surface_panel)
-        @raised = Paint.new(p.surface_elevated)
-        @field = Paint.new(p.surface_sunken)
-        @ink = Paint.new(p.text_primary)
-        @secondary = Paint.new(p.text_secondary)
-        @muted = Paint.new(p.text_muted)
-        @inverse = Paint.new(p.text_inverse)
-        @link = Paint.new(p.text_link)
-        @line = Paint.new(p.border_subtle)
-        @border = Paint.new(p.border_default)
-        @error = Paint.new(p.danger)
-        @focus = Paint.new(p.border_focus) unless p.border_focus.system_accent?
-        @primary = Paint.new(p.brand_primary) unless p.brand_primary.system_accent?
-        @pressed = Paint.new(p.brand_primary_active) unless p.brand_primary_active.system_accent?
+        palette = theme.palette
+        @canvas = Paint.new(palette.surface_canvas)
+        @panel = Paint.new(palette.surface_panel)
+        @raised = Paint.new(palette.surface_elevated)
+        @field = Paint.new(palette.surface_sunken)
+        @ink = Paint.new(palette.text_primary)
+        @secondary = Paint.new(palette.text_secondary)
+        @muted = Paint.new(palette.text_muted)
+        @inverse = Paint.new(palette.text_inverse)
+        @link = Paint.new(palette.text_link)
+        @line = Paint.new(palette.border_subtle)
+        @border = Paint.new(palette.border_default)
+        @error = Paint.new(palette.danger)
+        @focus = Paint.new(palette.border_focus) unless palette.border_focus.system_accent?
+        @primary = Paint.new(palette.brand_primary) unless palette.brand_primary.system_accent?
+        @pressed = Paint.new(palette.brand_primary_active) unless palette.brand_primary_active.system_accent?
         if selection = theme.selection_background
           @selection = Paint.new(selection)
         end
