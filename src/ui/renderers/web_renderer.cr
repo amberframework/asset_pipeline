@@ -297,7 +297,7 @@ module UI
                     in UI::Button::Type::Button then "button"
                     end
         el = Components::Elements::Button.new(type: type_attr)
-        view.symbol.try { |symbol| append_symbol(el,symbol) }
+        view.symbol.try { |symbol| append_symbol(el, symbol) }
         el << view.label
         if badge = view.badge
           count = Components::Elements::Span.new
@@ -1132,7 +1132,7 @@ module UI
           # the segment itself, not the parent strip.
           enforce_touch_target(seg_el)
           seg_span = Components::Elements::Span.new
-          view.segment_icons[index]?.try { |glyph| append_symbol(seg_span,UI::Icon.new(glyph).sprite_name) }
+          view.segment_icons[index]?.try { |glyph| append_symbol(seg_span, UI::Icon.new(glyph).sprite_name) }
           seg_span << segment
           seg_el.add_child(seg_span)
           el.add_child(seg_el)
@@ -2511,7 +2511,7 @@ module UI
         end
         if gap = view.spacing_step
           scale = @design_tokens.spacing
-          space = [scale.x0,scale.x1,scale.x2,scale.x3,scale.x4,scale.x6,scale.x8][gap.value]
+          space = [scale.x0, scale.x1, scale.x2, scale.x3, scale.x4, scale.x6, scale.x8][gap.value]
           el.add_style("gap: #{space}rem")
         end
         # Padding

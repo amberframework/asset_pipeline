@@ -239,7 +239,6 @@ module UI
     property emphasis : String?
 
     def initialize(@text : String, *, @glyph : Icon::Glyph? = nil, @emphasis : String? = nil)
-
     end
 
     def accept(visitor : PlatformVisitor)

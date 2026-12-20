@@ -7,7 +7,7 @@ import UIKit
 typealias PetEvent = @convention(c) (UnsafePointer<CChar>,UnsafePointer<CChar>)->Void
 @_silgen_name("pet_start") func startCrystal(_ callback:PetEvent)
 @_silgen_name("pet_event") func eventCrystal(_ action:UnsafePointer<CChar>,_ value:UnsafePointer<CChar>)->UnsafePointer<CChar>
-@_silgen_name("pet_mount") func mountCrystal(_ compact:Bool)->UnsafeMutableRawPointer
+@_silgen_name("pet_mount") func mountCrystal(_ compact:Bool,_ measure:Double)->UnsafeMutableRawPointer
 
 struct Snapshot:Decodable {
     let page,archive,error:String
@@ -50,6 +50,7 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
         #endif
     }
     var film:Film?
+    var sizeConstraints = [NSLayoutConstraint]()
     func start() {
         if let path = environment["PET_FILM"] {
             #if os(macOS)
@@ -116,17 +117,25 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
         if ["email","password","name","notes"].contains(action) { return }
         S.appearance = flags & 4 != 0
         S.typeScale = flags & 2 != 0 ? 1.35 : preview ? 1 : nil
-        let next = Unmanaged<APSKPlatformView>.fromOpaque(mountCrystal(S.compact)).takeUnretainedValue()
+        let next = Unmanaged<APSKPlatformView>.fromOpaque(mountCrystal(S.compact,size.width/S.scale)).takeUnretainedValue()
         let old = content
         content = next
         let previous = page
         page = snap.page
-        frame.componentLayer.backgroundColor = S.color("canvas").cgColor
+        if preview {old?.removeFromSuperview()}
+        #if os(macOS)
+        (frame as? BrandSurface)?.fill = "bar"
+        frame.redrawComponent()
+        #endif
+        frame.componentLayer.backgroundColor = S.color("bar").cgColor
         next.componentLayer.backgroundColor = S.color("canvas").cgColor
         frame.addSubview(next)
         next.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([next.leadingAnchor.constraint(equalTo:frame.leadingAnchor),next.trailingAnchor.constraint(equalTo:frame.trailingAnchor),next.topAnchor.constraint(equalTo:frame.topAnchor,constant:top),next.bottomAnchor.constraint(equalTo:frame.bottomAnchor,constant:-bottom)])
         #if os(macOS)
+        NSLayoutConstraint.deactivate(sizeConstraints)
+        sizeConstraints = [next.widthAnchor.constraint(equalToConstant:size.width),next.heightAnchor.constraint(equalToConstant:size.height-top-bottom)]
+        NSLayoutConstraint.activate(sizeConstraints)
         frame.layoutSubtreeIfNeeded()
         #else
         frame.layoutIfNeeded()

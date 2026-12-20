@@ -26,18 +26,18 @@ module PetTracker::Bridge
       @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
       return @@output.to_unsafe
     else
-      @@store.dispatch(event,value)
+      @@store.dispatch(event, value)
     end
-    @@output = {page: @@store.page,revision: @@store.revision,archive: @@store.archive,error: @@store.error}.to_json
+    @@output = {page: @@store.page, revision: @@store.revision, archive: @@store.archive, error: @@store.error}.to_json
     @@output.to_unsafe
   end
 
-  def self.mount(compact : Bool) : Void*
+  def self.mount(compact : Bool, measure : Float64) : Void*
     notify = ->(action : String, value : String) do
-      @@listener.try(&.call(action.to_unsafe,value.to_unsafe))
+      @@listener.try(&.call(action.to_unsafe, value.to_unsafe))
       nil
     end
-    view = Screens.new(@@store,compact,notify).build
+    view = Screens.new(@@store, compact, notify, narrow: measure < @@renderer.design_tokens.breakpoints.lg).build
     @@renderer.result.teardown! if @@mounted
     native = @@renderer.render(view)
     @@mounted = true
@@ -56,6 +56,6 @@ fun pet_event(action : UInt8*, value : UInt8*) : UInt8*
   PetTracker::Bridge.update(String.new(action), String.new(value))
 end
 
-fun pet_mount(compact : Bool) : Void*
-  PetTracker::Bridge.mount(compact)
+fun pet_mount(compact : Bool, measure : Float64) : Void*
+  PetTracker::Bridge.mount(compact, measure)
 end

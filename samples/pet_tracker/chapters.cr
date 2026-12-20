@@ -25,7 +25,7 @@ module PetTracker
         shape << UI::Divider.new << UI::Skeleton.new
         UI::Card.new(shape)
       end
-      rows.each_slice(@compact ? 1 : 3) { |row| cards.add_row(row) }
+      rows.each_slice(@compact || @narrow ? 1 : 3) { |row| cards.add_row(row) }
       cards
     end
 
@@ -33,9 +33,9 @@ module PetTracker
       form = UI::VStack.new(alignment: :fill).gap(:roomy)
       unless @compact
         form << back
-        form << title("NEW PET","Add a ","pet","Enter a name, choose a species, and set whether this pet has been adopted.")
+        form << title("NEW PET", "Add a ", "pet", "Enter a name, choose a species, and set whether this pet has been adopted.")
       end
-      form << UI::Label.new(@store.error,glyph: :warning).styled(:warning) unless @store.error.empty?
+      form << UI::Label.new(@store.error, glyph: :warning).styled(:warning) unless @store.error.empty?
       name = name_field(@store.draft)
       species = species_picker(@store.draft)
       form << (@compact ? name : panel(name))
@@ -57,38 +57,44 @@ module PetTracker
       else
         info << (UI::HStack.new << species_label(pet) << UI::Spacer.new << status(pet))
         info << UI::Label.new(pet.name).styled(:display) << identifier(pet) << UI::Divider.new
-        info << UI::Button.new("Remove pet",style: :prominent,role: :destructive,symbol: "trash") { send("remove") }
+        info << UI::Button.new("Remove pet", style: :prominent, role: :destructive, symbol: "trash") { send("remove") }
       end
       fields = UI::VStack.new(alignment: :fill).gap(:roomy)
       if @compact
-        fields << UI::Card.new(info,folded: true)
+        fields << UI::Card.new(info, folded: true)
       else
         fields << UI::Label.new("EDIT RECORD").styled(:eyebrow)
         fields << UI::Label.new("Edit #{pet.name}").styled(:heading)
       end
       fields << name_field(pet) << species_picker(pet) << panel(adoption(pet))
       if @store.full
-        slider = UI::Slider.new(1,12,pet.age.to_f) { |v| send("age",v.to_i) }
+        slider = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", v.to_i) }
         slider.knob_icon = :crystal
         slider.step = 1
-        fields << field("Age",:calendar,slider,"#{pet.age} yr")
-        fields << field("Group size",:paw,UI::Stepper.new(1,99,pet.group.to_f) { |v| send("group",v.to_i) })
-        notes = UI::TextArea.new("Add care notes") { |v| send("notes",v) }
+        fields << field("Age", :calendar, slider, "#{pet.age} yr")
+        fields << field("Group size", :paw, UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_i) })
+        notes = UI::TextArea.new("Add care notes") { |v| send("notes", v) }
         notes.text = pet.notes
         notes.character_limit = 400
-        fields << field("Notes",:note,notes)
+        fields << field("Notes", :note, notes)
       end
       return with_actions(fields) if @compact
-      pair = UI::HStack.new(alignment: :top).gap(:wide)
-      pair.fill_equally = true
-      pair << panel(info) << panel(with_actions(fields))
+      left = panel(info)
+      right = panel(with_actions(fields))
+      if @narrow
+        pair = UI::VStack.new(alignment: :fill) << left << right
+      else
+        row = UI::HStack.new(alignment: :top).gap(:wide)
+        row.fill_equally = true
+        pair = row << left << right
+      end
       top = UI::HStack.new << back << UI::Spacer.new << identifier(pet) << status(pet)
       UI::ScrollView.new(UI::VStack.new(alignment: :fill).gap(:roomy) << top << pair).styled(:content)
     end
 
     private def confirmation(root)
       pet = @store.draft
-      dialog = UI::ConfirmationDialog.new("Remove #{pet.name}?","This removes #{pet.name} from your foster list. You cannot undo this action.")
+      dialog = UI::ConfirmationDialog.new("Remove #{pet.name}?", "This removes #{pet.name} from your foster list. You cannot undo this action.")
       dialog.accessibility_hint = pet.tag
       dialog.is_presented = true
       dialog.confirm_label = @compact ? "Remove" : "Remove #{pet.name}"
@@ -105,29 +111,29 @@ module PetTracker
         brand << UI::Label.new("Pet Tracker").styled(:display)
         brand << UI::Label.new("Small records. Good homes.").styled(:accent)
       else
-        brand << title("FOSTER NETWORK","Small records. ","Good homes.","Track the animals moving through the foster network.")
+        brand << title("FOSTER NETWORK", "Small records. ", "Good homes.", "Track the animals moving through the foster network.")
         brand << UI::Spacer.new << profile
       end
-      email = UI::TextField.new("Email",text: @store.email) { |value| send("email",value) }
-      password = UI::SecureField.new("Password",text: @store.password) { |value| send("password",value) }
+      email = UI::TextField.new("Email", text: @store.email) { |value| send("email", value) }
+      password = UI::SecureField.new("Password", text: @store.password) { |value| send("password", value) }
       form = UI::VStack.new(alignment: :fill).gap(:roomy)
       unless @compact
         form << UI::Label.new("Sign in").styled(:heading)
         form << UI::Label.new("Sign in with your coordinator account.").styled(:subtitle)
       end
-      form << field("Email",:user,email.identified("email","Email"))
-      form << field("Password",:inbox,password.identified("password","Password"))
-      form << UI::Toggle.new("Keep signed in",@store.remember) { send("remember") } unless @compact
+      form << field("Email", :user, email.identified("email", "Email"))
+      form << field("Password", :inbox, password.identified("password", "Password"))
+      form << UI::Toggle.new("Keep signed in", @store.remember) { send("remember") } unless @compact
       form << UI::Label.new(@store.error).styled(:warning) unless @store.error.empty?
-      form << UI::Button.new("Sign in",style: :prominent) { send("signin") }.identified("signin","Sign in")
+      form << UI::Button.new("Sign in", style: :prominent) { send("signin") }.identified("signin", "Sign in")
       form << UI::Button.new("Continue with Passkey") { send("passkey") }
       if @compact
-        stack = UI::VStack.new.gap(:wide) << brand << UI::Card.new(form,folded: true)
+        stack = UI::VStack.new.gap(:wide) << brand << UI::Card.new(form, folded: true)
         UI::ScrollView.new(stack).styled(:sign_in)
       else
         row = UI::HStack.new.gap(:none) << brand.styled(:hero) << form.styled(:content)
         row.fill_equally = true
-        UI::Card.new(row,folded: true).styled(:sign_in)
+        UI::Card.new(row, folded: true).styled(:sign_in)
       end
     end
   end

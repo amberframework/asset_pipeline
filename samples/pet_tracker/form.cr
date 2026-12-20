@@ -22,6 +22,8 @@ module PetTracker
         pair = UI::HStack.new(alignment: :top)
         pair.fill_equally = true
         form << (pair << group_panel << adopted)
+      elsif @narrow
+        [name, species, age_panel, group_panel, adopted, coordinator(pet)].each { |control| form << panel(control) }
       else
         fields = UI::Grid.new.gap(:roomy)
         fields.add_row([panel(name), panel(species)] of UI::View)

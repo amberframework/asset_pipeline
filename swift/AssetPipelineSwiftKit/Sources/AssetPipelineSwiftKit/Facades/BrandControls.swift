@@ -75,7 +75,12 @@ import UIKit
                 }
                 row.append(BrandTypography.label(tick,role:"Footnote"))
             }
-            return stack([slider,stack(row)],vertical:true,gap:S.space(1),alignment:"Fill")
+            let legend = stack(row)
+            let spaces = row.filter{$0.componentID == "Spacer"}
+            if let leading = spaces.first {
+                for item in spaces.dropFirst() {item.widthAnchor.constraint(equalTo:leading.widthAnchor).isActive = true}
+            }
+            return stack([slider,legend],vertical:true,gap:S.space(1),alignment:"Fill")
 
         case "Stepper":return stepper(o,token)
         case "Toggle":return toggle(o,token)

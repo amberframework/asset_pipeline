@@ -77,3 +77,34 @@ describe UI::View do
     end
   end
 end
+
+describe PetTracker::Screens do
+  describe "#build" do
+    it "reflows fields and cards without losing the Mac sidebar at a narrow measure" do
+      screen = PetTracker::Screens.new(PetTracker::Store.new("03"), false, narrow: true)
+      screen.build.should be_a(UI::NavigationSplitView)
+      list = screen.pet_list.as(UI::ScrollView).content.as(UI::VStack)
+      grid = list.children.find(&.is_a?(UI::Grid)).as(UI::Grid)
+      grid.column_count.should eq(1)
+      grid.row_count.should eq(3)
+      form = PetTracker::Screens.new(PetTracker::Store.new("06"), false, narrow: true)
+      stack = form.full_form.as(UI::VStack)
+      fields = stack.children.first.as(UI::ScrollView).content.as(UI::VStack)
+      fields.children.count(&.is_a?(UI::Card)).should eq(7)
+    end
+
+    it "connects the public card callback to the chosen record, then returns to the same list" do
+      store = PetTracker::Store.new("03")
+      screen = PetTracker::Screens.new(store, true)
+      list = screen.pet_list.as(UI::ScrollView).content.as(UI::VStack)
+      grid = list.children.find(&.is_a?(UI::Grid)).as(UI::Grid)
+      store.page.should eq("list")
+      grid.children[1].first.as(UI::Card).on_tap.not_nil!.call
+      store.draft.name.should eq("Rocky")
+      screen.build.should be_a(UI::NavigationStack)
+      store.dispatch("back")
+      store.page.should eq("list")
+      store.visible.map(&.name).should eq(%w[Mochi Rocky Pip])
+    end
+  end
+end

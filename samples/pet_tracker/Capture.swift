@@ -36,6 +36,9 @@ extension Host {
             let converted = view.convert(view.bounds,to:frame)
             let window = frame.bounds.insetBy(dx:-0.51,dy:-0.51)
             if converted.minX < window.minX || converted.maxX > window.maxX || (!scrolling && !window.contains(converted)) {result.append("\(key) outside window \(converted)")}
+            if (view is NativeLabel || view is NativeButton || view is BrandImage || view is BrandEditor || view is BrandSlider) && (view.bounds.width < 1 || view.bounds.height < 1) {
+                result.append("\(key) has no visible area \(view.frame)")
+            }
             count += 1
             #if os(macOS)
             if view is NSControl || view is NSTextView {continue}
@@ -72,6 +75,9 @@ extension Host {
                         let chapter = name.split(separator:"-")[0]
                         render("start"+chapter)
                         let key = name+"-"+platform+(dark ? "-dark" : "")
+                        if environment["PET_AUDIT_IMAGES"] != nil && !dark {
+                            try png().write(to:target.appendingPathComponent(key+"-\(w)-\(large).png"))
+                        }
                         if w == sizes[0].0 && !large {
                             try png().write(to:target.appendingPathComponent(key+".png"))
                         }

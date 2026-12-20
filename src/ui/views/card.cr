@@ -36,7 +36,6 @@ module UI
     property on_tap : Proc(Nil)?
 
     def initialize(@content : View? = nil, *, @folded = false)
-
       # Default container-query root name: enables descendant
       # `@container card (...)` rules and lets `render(Card.new)` emit
       # `container-type: inline-size; container-name: card;` inline so

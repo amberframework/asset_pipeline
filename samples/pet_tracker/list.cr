@@ -13,7 +13,8 @@ module PetTracker
         list << UI::Label.new("No matching pets").styled(:heading)
       else
         cards = UI::Grid.new.gap(@compact ? UI::Gap::Regular : UI::Gap::Roomy)
-        columns = @compact ? 1 : 3
+        columns = @compact || @narrow ? 1 : 3
+        cards.columns = Array.new(columns) { UI::Grid::Column.new }
         @store.visible.each_slice(columns) do |row|
           cards.add_row(row.map { |pet| pet_card(pet).as(UI::View) })
         end
@@ -31,7 +32,7 @@ module PetTracker
       badges = UI::HStack.new.gap(:small)
       badges << species_label(pet) << UI::Spacer.new << status(pet)
       info << badges << UI::Label.new(pet.name).styled(:heading)
-      if @compact
+      if @compact || @narrow
         body << (UI::HStack.new << avatar(pet) << info)
       else
         body << portrait(pet) << info

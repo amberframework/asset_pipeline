@@ -20,9 +20,9 @@ module UI::Native::AppleControls
       gap: view.spacing_step.try(&.value), flexible: view.expand_vertical,
       fill: view.fill_horizontal,
     }.merge(properties).to_json
-    ptr = LibSwiftKitBridge.apsk_brand_control(description.to_unsafe,pointers.to_unsafe,pointers.size.to_u32,token,secondary)
+    ptr = LibSwiftKitBridge.apsk_brand_control(description.to_unsafe, pointers.to_unsafe, pointers.size.to_u32, token, secondary)
     raise UI::RenderError.new("SwiftKit rejected #{view.class}") if ptr.null?
-    native = UI::NativeView.new(UI::ObjC.owned(ptr,label: view.class.name),natives)
+    native = UI::NativeView.new(UI::ObjC.owned(ptr, label: view.class.name), natives)
     native.track_callback_id(token) unless token.zero?
     native.track_callback_id(secondary) unless secondary.zero?
     push_native(native)
@@ -37,7 +37,7 @@ module UI::Native::AppleControls
     action ? UI::CallbackRegistry.register(action) : 0_u64
   end
 
-  private def change_token(action : Proc(Int32,Nil)?) : UInt64
+  private def change_token(action : Proc(Int32, Nil)?) : UInt64
     action ? UI::CallbackRegistry.register_action_with_value { |value| action.call(value.to_i) } : 0_u64
   end
 
@@ -47,7 +47,7 @@ module UI::Native::AppleControls
 
   private def mount_stack(view : UI::HStack | UI::VStack | UI::ZStack) : Nil
     spacing = view.is_a?(UI::ZStack) ? 0.0 : view.spacing
-    mount_control(view, {alignment: view.alignment.to_s, spacing: spacing, equal: view.is_a?(UI::HStack) && view.fill_equally?},view.children)
+    mount_control(view, {alignment: view.alignment.to_s, spacing: spacing, equal: view.is_a?(UI::HStack) && view.fill_equally?}, view.children)
   end
 
   private def mount_editor(view : UI::TextField | UI::SecureField | UI::SearchField | UI::TextArea) : Nil
@@ -57,7 +57,7 @@ module UI::Native::AppleControls
       helper = view.helper_text
     end
     error = view.error_message if view.is_a?(UI::TextField)
-    mount_control(view,{text: view.text,placeholder: view.placeholder,limit: limit,message: helper,error: error},token: token)
+    mount_control(view, {text: view.text, placeholder: view.placeholder, limit: limit, message: helper, error: error}, token: token)
   end
 
   private def mount_range(view : UI::Stepper | UI::Slider) : Nil
@@ -69,13 +69,13 @@ module UI::Native::AppleControls
     else
       step = view.step_value
     end
-    mount_control(view,{text: view.label,value: view.value,minimum: view.minimum,maximum: view.maximum,step: step,icon: knob,labels: ticks},token: token)
+    mount_control(view, {text: view.label, value: view.value, minimum: view.minimum, maximum: view.maximum, step: step, icon: knob, labels: ticks}, token: token)
   end
 
   private def mount_tabs(view : UI::TabView) : Nil
     labels = view.tabs.map(&.label)
     icons = view.tabs.map { |tab| tab.icon || "" }
-    mount_control(view,{labels: labels,icons: icons,index: view.selected_index},children_of(view.current_content),change_token(view.on_change))
+    mount_control(view, {labels: labels, icons: icons, index: view.selected_index}, children_of(view.current_content), change_token(view.on_change))
   end
 
   private def mount_toggle(view : UI::Toggle) : Nil
@@ -83,6 +83,6 @@ module UI::Native::AppleControls
     if callback = view.on_change
       token = UI::CallbackRegistry.register_action_with_value { |value| callback.call(value != 0) }
     end
-    mount_control(view,{text: view.label,checked: view.is_on,disabled: view.disabled},token: token)
+    mount_control(view, {text: view.label, checked: view.is_on, disabled: view.disabled}, token: token)
   end
 end
