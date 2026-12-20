@@ -56,15 +56,18 @@ import UIKit
             guard o.bar == true,!text.isEmpty else {return wrap(first,x:0,y:0)}
             let title = wrap(BrandTypography.label(text,role:"Title"),fill:"bar",x:S.inset,y:S.panel)
             return stack([title,first],vertical:true,alignment:"Fill")
-        case "Sheet":return o.visible == true ? wrap(first,fill:"sheet",x:0,y:0) : BrandSurface()
+        case "Sheet":return o.visible == true ? wrap(first,fill:"canvas",x:0,y:0) : BrandSurface()
         case "ScrollView":return scroll(o,first)
         case "Card":
             let body = text.isEmpty ? first : stack([BrandTypography.label(text,role:"Title"),first],vertical:true,gap:S.small,alignment:"Fill")
             return card(o,body,token:token)
-        case "TextField","SecureField","SearchField","TextArea":return BrandEditor(o,token)
+        case "TextField","SecureField","SearchField","TextArea":
+            let field = BrandEditor(o,token)
+            guard let error = o.error,!error.isEmpty else {return field}
+            return stack([field,BrandTypography.label(error,role:"Destructive")],vertical:true,gap:S.space(1),alignment:"Fill")
         case "SegmentedControl":return segments(o,token)
         case "Slider":
-            let slider = BrandSlider(o,token)
+            let slider = sliderControl(o,token)
             guard let ticks = o.labels,!ticks.isEmpty else {return slider}
             var row = [V]()
             for tick in ticks {
@@ -93,7 +96,7 @@ import UIKit
         let circle = o.style == "Circle"
         let height = circle ? 52 : o.role == "Portrait" ? 143 : o.role == "Heading" ? 24 : o.style == "Block" ? 38 : o.maximum ?? 14
         let item = BrandSurface("skeleton",radius:circle ? height/2 : S.small)
-        item.natural = CGSize(width:circle ? height : 96,height:height)
+        item.natural = CGSize(width:circle ? height : o.role == "Compact" ? 22 : 96,height:height)
         item.sizeToContent(false)
         if !S.reduced {
             let animation = CABasicAnimation(keyPath:"backgroundColor")
@@ -113,12 +116,19 @@ import UIKit
         guard o.visible == true else {return overlay}
         overlay.componentLayer.backgroundColor = S.color("terminal").withAlphaComponent(0.45).cgColor
         let dismiss = BrandButton(o.labels?.first ?? "Cancel") {CallbackBridge.fire(token:cancel,value:0)}
-        let remove = BrandButton(o.labels?.last ?? "OK",role:o.destructive == true ? "danger":"primary") {CallbackBridge.fire(token:confirm,value:0)}
-        let buttons = stack([dismiss,remove],gap:S.small,equal:true)
-        let title = BrandTypography.label(o.text ?? "",role:"Heading",center:true)
-        let copy = BrandTypography.label(o.message ?? "",role:"Subtitle",center:true)
-        let body = stack([title,copy,buttons],vertical:true,gap:S.inset,alignment:"Fill")
+        let remove = BrandButton(o.labels?.last ?? "OK",icon:!S.compact && o.destructive == true ? "trash":"",role:o.destructive == true ? "danger":"primary") {CallbackBridge.fire(token:confirm,value:0)}
+        let buttons = stack([dismiss,remove],gap:S.small,equal:S.compact)
+        let title = BrandTypography.label(o.text ?? "",role:"Title")
+        var titles = [title]
+        if let detail = o.hint {titles.append(BrandTypography.label(detail,role:"Identifier"))}
+        let column = stack(titles,vertical:true,gap:S.space(1),alignment:"Leading")
+        let warning = BrandImage("warning",CGSize(width:17,height:17),glyph:true,tone:"error")
+        let badge = wrap(warning,fill:"warning",x:S.panel,y:S.panel,radius:S.radius,line:"strong")
+        let heading = stack([badge,column],gap:S.panel)
+        let copy = BrandTypography.label(o.message ?? "",role:"Subtitle")
+        let body = stack([heading,copy,separator(false),buttons],vertical:true,gap:S.inset,alignment:"Fill")
         let card = wrap(body,fill:"sheet",x:S.space(5),y:S.space(5),radius:S.inset,line:"border")
+        card.folded = true
         overlay.addSubview(card)
         card.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([card.centerYAnchor.constraint(equalTo:overlay.centerYAnchor),card.centerXAnchor.constraint(equalTo:overlay.centerXAnchor),card.widthAnchor.constraint(lessThanOrEqualTo:overlay.widthAnchor,constant:-2*S.space(5))])

@@ -173,6 +173,7 @@ final class BrandImage:APSKPlatformView {
         case "Display": size = S.compact ? 30 : 36; face = "display";weight = 700
         case "Heading": size = S.compact ? 21 : 26;face = "display";weight = 720
         case "Title": size = S.compact ? 17 : 22;face = "display"
+        case "Status","PositiveStatus": size = 22;face = "display";ink = role == "Status" ? "link":"adopted"
         case "Brand": size = 24;face = "display"
         case "Subtitle": size = 13.5;ink = "muted";weight = 400
         case "Footnote": size = 10.5;ink = "muted";weight = 600
@@ -227,7 +228,7 @@ final class BrandImage:APSKPlatformView {
         label.setContentCompressionResistancePriority(.init(rawValue:600),for:.horizontal)
         var result:APSKPlatformView = label
         if let icon,!icon.isEmpty {
-            let dimension = role == "Emblem" ? 22 : size+1
+            let dimension = role == "Emblem" ? 22 : size+2
             let image = BrandImage(icon,CGSize(width:dimension,height:dimension),glyph:true,tone:role == "Caption" ? "muted" : ink)
             result = text.isEmpty ? image : BrandLayout.stack([image,label],gap:6)
         }

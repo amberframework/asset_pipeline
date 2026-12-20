@@ -6,8 +6,10 @@ module PetTracker
       empty << UI::Label.new("", glyph: :paw).styled(:emblem)
       empty << UI::Label.new("Add your first pet").styled(:heading)
       message = @compact ? "Start your foster list with a pet’s name, species, and adoption status." : "Start your foster list with a pet’s name, species, and whether they have found a home yet."
-      empty << UI::Label.new(message).styled(:subtitle)
-      empty << add_button << UI::Spacer.new
+      empty << UI::Label.new(message).styled(:subtitle).tap { |label| label.text_alignment = :center }
+      action = add_button
+      action.fill_horizontal = @compact
+      empty << action << UI::Spacer.new
       UI::Card.new(empty, folded: @compact).styled(:empty).tap { |c| c.expand_vertical = true }
     end
 
@@ -32,7 +34,7 @@ module PetTracker
     private def basic_form
       form = UI::VStack.new(alignment: :fill).gap(:roomy)
       unless @compact
-        form << back
+        form << (UI::HStack.new << back << UI::Spacer.new)
         form << title("NEW PET", "Add a ", "pet", "Enter a name, choose a species, and set whether this pet has been adopted.")
       end
       form << UI::Label.new(@store.error, glyph: :warning).styled(:warning) unless @store.error.empty?
@@ -57,7 +59,8 @@ module PetTracker
       else
         info << (UI::HStack.new << species_label(pet) << UI::Spacer.new << status(pet))
         info << UI::Label.new(pet.name).styled(:display) << identifier(pet) << UI::Divider.new
-        info << UI::Button.new("Remove pet", style: :prominent, role: :destructive, symbol: "trash") { send("remove") }
+        remove = UI::Button.new("Remove pet", style: :prominent, role: :destructive, symbol: "trash") { send("remove") }
+        info << (UI::HStack.new << remove << UI::Spacer.new)
       end
       fields = UI::VStack.new(alignment: :fill).gap(:roomy)
       if @compact
@@ -92,7 +95,7 @@ module PetTracker
       UI::ScrollView.new(UI::VStack.new(alignment: :fill).gap(:roomy) << top << pair).styled(:content)
     end
 
-    private def confirmation(root)
+    private def confirmation(root : UI::View) : UI::ZStack
       pet = @store.draft
       dialog = UI::ConfirmationDialog.new("Remove #{pet.name}?", "This removes #{pet.name} from your foster list. You cannot undo this action.")
       dialog.accessibility_hint = pet.tag
@@ -105,7 +108,7 @@ module PetTracker
     end
 
     private def sign_in
-      brand = UI::VStack.new.gap(:small)
+      brand = UI::VStack.new(alignment: @compact ? UI::Alignment::Center : UI::Alignment::Leading).gap(:small)
       brand << UI::Image.new("mark.svg").styled(:large_emblem)
       if @compact
         brand << UI::Label.new("Pet Tracker").styled(:display)
@@ -115,18 +118,26 @@ module PetTracker
         brand << UI::Spacer.new << profile
       end
       email = UI::TextField.new("Email", text: @store.email) { |value| send("email", value) }
-      password = UI::SecureField.new("Password", text: @store.password) { |value| send("password", value) }
+      email.styled(:selected)
+      password = if @store.revealed
+                   UI::TextField.new("Password", text: @store.password) { |value| send("password", value) }
+                 else
+                   UI::SecureField.new("Password", text: @store.password) { |value| send("password", value) }
+                 end
+      reveal = UI::IconButton.new("eye") { send("eye") }.identified("reveal", @store.revealed ? "Hide password" : "Show password")
+      reveal.styled(:compact)
+      password_row = UI::HStack.new.gap(:tight) << password.identified("password", "Password") << reveal
       form = UI::VStack.new(alignment: :fill).gap(:roomy)
       unless @compact
         form << UI::Label.new("Sign in").styled(:heading)
         form << UI::Label.new("Sign in with your coordinator account.").styled(:subtitle)
       end
-      form << field("Email", :user, email.identified("email", "Email"))
-      form << field("Password", :inbox, password.identified("password", "Password"))
+      form << field("Email", :mail, email.identified("email", "Email"))
+      form << field("Password", :lock, password_row)
       form << UI::Toggle.new("Keep signed in", @store.remember) { send("remember") } unless @compact
       form << UI::Label.new(@store.error).styled(:warning) unless @store.error.empty?
       form << UI::Button.new("Sign in", style: :prominent) { send("signin") }.identified("signin", "Sign in")
-      form << UI::Button.new("Continue with Passkey") { send("passkey") }
+      form << UI::Button.new("Continue with Passkey", symbol: "lock") { send("passkey") }
       if @compact
         stack = UI::VStack.new(alignment: :fill).gap(:wide) << brand << UI::Card.new(form, folded: true)
         UI::ScrollView.new(stack).styled(:sign_in)

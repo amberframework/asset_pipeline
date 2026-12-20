@@ -135,7 +135,7 @@ final class BrandButton:NativeButton {
         guard phase.isEmpty || phase == "error" else {return}
         let vertical = faceRole == "tab"
         var run = attributed(point)
-        let available = bounds.width - (vertical ? 0 : prefix) - (badge.isEmpty ? 0 : 44)
+        let available = bounds.width - (vertical ? 0 : prefix) - (badge.isEmpty ? 0 : 56) - (faceRole == "segment" ? 8 : 0)
         if run.size().width > available && available > 0 {
             run = attributed(point * available / run.size().width)
         }

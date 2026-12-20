@@ -123,7 +123,12 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
         let previous = page
         page = snap.page
         if preview {old?.removeFromSuperview()}
-        #if os(macOS)
+        #if os(iOS)
+        frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
+        next.backgroundColor = S.color("canvas")
+        frame.backgroundColor = S.color("bar")
+        #else
+        frame.appearance = NSAppearance(named:S.dark ? .darkAqua : .aqua)
         (frame as? BrandSurface)?.fill = "bar"
         frame.redrawComponent()
         #endif
@@ -194,7 +199,7 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
         if host.target == nil {
             window = NSWindow(contentRect:bounds,styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
             window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
+            window.titleVisibility = .visible
             window.title = "Pet Tracker"
             window.contentMinSize = NSSize(width:900,height:640)
             window.contentView = root

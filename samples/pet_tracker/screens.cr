@@ -14,7 +14,7 @@ module PetTracker
     def initialize(@store : Store, @compact : Bool, @notify : Proc(String, String, Nil)? = nil, *, @narrow = false)
     end
 
-    private def send(action : String, value = "") : Nil
+    private def send(action : String, value : String | UInt32 | Int32 = "") : Nil
       if notify = @notify
         notify.call(action, value.to_s)
       else
@@ -39,7 +39,7 @@ module PetTracker
       root
     end
 
-    private def compact_navigation(screen)
+    private def compact_navigation(screen : UI::View) : UI::View
       if @store.page == "add"
         return UI::Sheet.new(screen).tap { |s| s.is_presented = true }
       elsif @store.page == "edit"
@@ -59,6 +59,7 @@ module PetTracker
 
     private def counts
       pets = @store.pets
+      pets = pets + [@store.draft] if @store.page == "add" && @store.draft.valid?
       adopted = pets.count(&.adopted)
       [pets.size, pets.size - adopted, adopted]
     end
@@ -87,7 +88,7 @@ module PetTracker
       UI::Card.new(row).styled(:profile)
     end
 
-    private def title(kicker, first, accent, summary)
+    private def title(kicker : String, first : String, accent : String, summary : String) : UI::VStack
       block = UI::VStack.new(alignment: :leading).gap(:tight)
       block << UI::Label.new(kicker).styled(:eyebrow)
       block << UI::Label.new(first, emphasis: accent).styled(:display)
@@ -123,9 +124,9 @@ module PetTracker
         picker.segment_icons = SYMBOLS unless @compact
         tools << picker.identified("filter", "Filter pets")
       end
-      unless @compact || @store.pets.empty?
+      unless @compact
         tools << UI::Spacer.new unless @narrow
-        tools << search
+        tools << search unless @store.pets.empty?
       end
       tools
     end
@@ -139,30 +140,36 @@ module PetTracker
 
     private def summaries(row)
       FILTERS.each_with_index do |label, i|
-        stat = UI::HStack.new << UI::Label.new(label, glyph: SYMBOLS[i]) << UI::Spacer.new
-        stat << UI::Label.new(counts[i].to_s).styled(:title)
+        stat = UI::HStack.new
+        if @store.page == "loading"
+          stat << UI::Skeleton.new << UI::Spacer.new << UI::Skeleton.new.styled(:compact)
+        else
+          stat << UI::Label.new(label, glyph: SYMBOLS[i]) << UI::Spacer.new
+          role = [UI::View::Presentation::Title, UI::View::Presentation::Status, UI::View::Presentation::PositiveStatus][i]
+          stat << UI::Label.new(counts[i].to_s).styled(role)
+        end
         row << UI::Card.new(stat).styled(:summary)
       end
       row
     end
 
-    private def portrait(pet)
+    private def portrait(pet : Pet)
       UI::Image.new("#{pet.species.downcase}.svg").styled(:portrait).identified("portrait:#{pet.id}", pet.name)
     end
 
-    private def avatar(pet)
+    private def avatar(pet : Pet)
       UI::Avatar.new("#{pet.species.downcase}.svg").styled(:thumbnail).identified("avatar:#{pet.id}", pet.name)
     end
 
-    private def species_label(pet)
+    private def species_label(pet : Pet)
       UI::Label.new(pet.species, glyph: ANIMALS[SPECIES.index(pet.species) || 0]).styled(:accent)
     end
 
-    private def identifier(pet)
+    private def identifier(pet : Pet)
       UI::Label.new(pet.tag).styled(:identifier)
     end
 
-    private def status(pet)
+    private def status(pet : Pet)
       badge = UI::Button.new(pet.status) { send("toggle", pet.id) }.identified("toggle:#{pet.id}", pet.status)
       pet.adopted ? badge.styled(:positive_status) : badge.styled(:status)
     end
@@ -177,15 +184,23 @@ module PetTracker
       UI::VStack.new(alignment: :fill).gap(:tight) << caption << control
     end
 
-    private def name_field(pet)
-      placeholder = @compact ? "Enter pet name" : "Enter pet name (for example, Mochi)"
-      input = UI::TextField.new(placeholder, text: pet.name) { |name| send("name", name) }
-      input.styled(:selected) if @store.page == "add"
-      input.error_message = @store.error unless @store.error.empty?
-      field("Name", :paw, input.identified("name", "Name"))
+    private def removed_notice : UI::View
+      row = UI::HStack.new.styled(:success)
+      row << UI::Label.new(@store.notice, glyph: :check) << UI::Spacer.new
+      row << UI::Label.new("#{@store.pets.size} pets in list") unless @compact
+      row
     end
 
-    private def species_picker(pet)
+    private def name_field(pet : Pet)
+      placeholder = @compact ? "Enter pet name" : "Enter pet name (for example, Mochi)"
+      input = UI::TextField.new(placeholder, text: pet.name) { |name| send("name", name) }
+      input.styled(:selected)
+      input.error_message = @store.error unless @store.error.empty?
+      hint = "Required" if !@compact && !@store.error.empty?
+      field("Name", :paw, input.identified("name", "Name"), hint)
+    end
+
+    private def species_picker(pet : Pet)
       index = SPECIES.index(pet.species) || 0
       picker = UI::SegmentedControl.new(SPECIES, index) { |n| send("species", SPECIES[n]) }
       picker.segment_icons = ANIMALS
@@ -196,7 +211,7 @@ module PetTracker
       UI::Card.new(content).styled(:panel).tap { |card| card.expand_vertical = content.expand_vertical }
     end
 
-    private def adoption(pet) : UI::View
+    private def adoption(pet : Pet) : UI::View
       toggle = UI::Toggle.new("", pet.adopted) { send("adopt") }.identified("adopt", "Adopted")
       if @compact && @store.full
         row = UI::HStack.new.styled(:field) << UI::Label.new(pet.adopted ? "Yes" : "No") << UI::Spacer.new << toggle
@@ -204,11 +219,19 @@ module PetTracker
       end
       copy = UI::VStack.new(alignment: :leading).gap(:tight)
       copy << UI::Label.new("Adopted", glyph: :heart).styled(:caption)
-      copy << UI::Label.new("Looking for a home while off").styled(:subtitle) unless @compact
+      if !@compact || @store.page == "add"
+        copy << UI::Label.new(adoption_hint(pet)).styled(:subtitle)
+      end
       UI::HStack.new << copy << UI::Spacer.new << toggle
     end
 
-    private def coordinator(pet) : UI::View
+    private def adoption_hint(pet : Pet) : String
+      return "Turn on when #{pet.name} goes home" if @store.page == "edit"
+      return "Off while looking for a home" if @compact
+      @store.full ? "Looking for a home while off" : "Leave off while this pet is still looking for a home."
+    end
+
+    private def coordinator(pet : Pet) : UI::View
       copy = UI::VStack.new(alignment: :leading).gap(:tight)
       copy << UI::Label.new("Coordinator", glyph: :people).styled(:caption)
       copy << UI::Label.new("Assigned to #{pet.coordinator}").styled(:subtitle)
@@ -216,13 +239,13 @@ module PetTracker
       UI::HStack.new << copy << UI::Spacer.new << change.styled(:compact)
     end
 
-    private def with_actions(content)
+    private def with_actions(content : UI::VStack) : UI::View
       editing = @store.page == "edit"
       title = editing ? "Save changes" : "Add a pet"
       body = UI::VStack.new(alignment: :fill).gap(:none)
       if @compact
         bar = UI::HStack.new.styled(:navigation)
-        bar << UI::Button.new(editing ? "All pets" : "Cancel", style: :borderless) { send("cancel") }
+        bar << UI::Button.new(editing ? "←  All pets" : "Cancel", style: :borderless) { send("cancel") }
         bar << UI::Spacer.new << UI::Label.new(editing ? @store.draft.name : title).styled(:title) << UI::Spacer.new
         bar << UI::Button.new(editing ? "Remove" : "Save", style: :borderless) { send(editing ? "remove" : "save") }
         body << bar
@@ -231,7 +254,8 @@ module PetTracker
       unless @compact
         footer << UI::Spacer.new << UI::Button.new("Cancel") { send("cancel") }
       end
-      save = UI::Button.new(title, style: :prominent, symbol: editing ? "check" : "add") { send("save") }
+      icon = editing ? "check" : @store.full ? "add" : nil
+      save = UI::Button.new(title, style: :prominent, symbol: icon) { send("save") }
       save.fill_horizontal = @compact
       footer << save.identified("save", title)
       content.expand_vertical = true if @store.full

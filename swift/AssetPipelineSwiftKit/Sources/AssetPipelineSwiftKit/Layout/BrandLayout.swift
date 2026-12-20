@@ -78,6 +78,8 @@ import UIKit
         }
         switch spec.role {
 
+        case "Success":
+            return wrap(body,fill:"green",x:S.inset,y:S.panel,radius:S.radius,line:"greenLine")
         case "Sidebar":
             if children.count > 2 {
                 body.setCustomSpacing(S.inset,after:children[0])
@@ -121,6 +123,12 @@ import UIKit
         let y = sheet ? S.space(5)+1 : profile ? S.small : panel ? S.panel+1 : S.compact ? S.panel : x
         let radius = sheet || sign ? S.inset : panel || profile ? S.panel : S.panel+2
         let surface = wrap(content,fill:sheet || sign ? "sheet" : panel || empty ? "panel" : "card",x:x,y:y,radius:radius,line:panel || profile ? "line" : "border")
+        if empty,let group = content as? NativeStack {
+            for child in group.arrangedSubviews {
+                if child is NativeLabel {child.widthAnchor.constraint(lessThanOrEqualTo:group.widthAnchor).isActive = true}
+                if let button = child as? BrandButton,S.compact {button.widthAnchor.constraint(equalTo:group.widthAnchor).isActive = true}
+            }
+        }
         surface.folded = spec.folded == true
         surface.focusActive = spec.role == "Selected"
         surface.dashed = empty && !S.compact
@@ -141,7 +149,7 @@ import UIKit
         let scroll = NativeScroll()
         let sign = spec.role == "SignIn"
         let inset = S.compact ? (sign ? S.space(5)+5 : S.inset+1) : 0
-        let document = BrandSurface()
+        let document = BrandSurface(S.compact ? "canvas":"")
         document.componentID = "ScrollContent"
         document.translatesAutoresizingMaskIntoConstraints = false
         view.translatesAutoresizingMaskIntoConstraints = false

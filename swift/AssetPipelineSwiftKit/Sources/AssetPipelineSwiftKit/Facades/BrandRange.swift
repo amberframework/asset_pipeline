@@ -165,6 +165,30 @@ final class BrandSlider:BrandNativeSlider {
 }
 
 @MainActor extension BrandLayout {
+    // The short leading cap keeps a large custom thumb clear of the
+    // edge. The native track still owns the entire selectable range.
+    static func sliderControl(_ o:ComponentOptions,_ token:UInt64)->V {
+        let slider = BrandSlider(o,token)
+        guard o.icon != nil else {return slider}
+        let host = BrandSurface()
+        let cap = BrandSurface("accent",radius:3)
+        let inset = S.section
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        cap.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(cap)
+        host.addSubview(slider)
+        NSLayoutConstraint.activate([
+            slider.leadingAnchor.constraint(equalTo:host.leadingAnchor,constant:inset),
+            slider.trailingAnchor.constraint(equalTo:host.trailingAnchor),
+            slider.topAnchor.constraint(equalTo:host.topAnchor),
+            slider.bottomAnchor.constraint(equalTo:host.bottomAnchor),
+            cap.leadingAnchor.constraint(equalTo:host.leadingAnchor),
+            cap.centerYAnchor.constraint(equalTo:slider.centerYAnchor),
+            cap.widthAnchor.constraint(equalToConstant:inset+S.panel),
+            cap.heightAnchor.constraint(equalToConstant:6)
+        ])
+        return host
+    }
     static func toggle(_ o:ComponentOptions,_ token:UInt64)->V {
         let control = BrandSwitch(active:o.checked == true)
         control.token = token
@@ -186,7 +210,10 @@ final class BrandSlider:BrandNativeSlider {
             key.accessible((up ? "Increase " : "Decrease ")+(o.name ?? o.text ?? "value"))
             return key
         }
-        let row = stack([button("remove",false),label,button("add",true)])
+        let row = stack([button("remove",false),separator(true),label,separator(true),button("add",true)])
+        for rule in [row.arrangedSubviews[1],row.arrangedSubviews[3]] {
+            rule.heightAnchor.constraint(equalTo:row.heightAnchor).isActive = true
+        }
         label.componentID = "stepperValue"
         label.setContentHuggingPriority(.init(rawValue:1),for:.horizontal)
         return wrap(row,fill:"field",x:1,y:1,radius:S.radius,line:"fieldLine")

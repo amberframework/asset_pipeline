@@ -4,7 +4,7 @@ module PetTracker
       list = UI::VStack.new(alignment: :fill).gap(@compact ? UI::Gap::Regular : UI::Gap::Roomy)
       list << heading unless @compact
       list << list_tools
-      list << UI::Label.new(@store.notice).styled(:success) unless @store.notice.empty?
+      list << removed_notice unless @store.notice.empty?
       if @store.page == "loading"
         list << placeholders
       elsif @store.pets.empty?
@@ -41,7 +41,8 @@ module PetTracker
       edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id) }
       body << (UI::HStack.new << identifier(pet) << UI::Spacer.new << edit)
       card = UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id) }
-      pet == @store.visible.first ? card.styled(:selected) : card
+      selected = @store.page == "list" && @store.notice.empty? && pet == @store.visible.first
+      selected ? card.styled(:selected) : card
     end
   end
 end
