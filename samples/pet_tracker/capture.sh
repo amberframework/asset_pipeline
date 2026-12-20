@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 out=$PWD/pet-results
 mkdir -p "$out"
-if [[ ${1:-all} != capture ]]; then
+if [[ ${1:-all} = build || ${1:-all} = all ]]; then
 (
   cd "$RUNNER_TEMP"
   curl -fsSL --retry 3 -o gc.tar.gz https://github.com/ivmai/bdwgc/releases/download/v8.2.6/gc-8.2.6.tar.gz
@@ -26,6 +26,11 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$RUNNER_TEMP/phone/PetTracker.app"
 bundle=org.amberframework.PetTracker
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
+if [[ ${1:-all} = film ]];then
+  bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
+  bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
+  exit 0
+fi
 SIMCTL_CHILD_PET_CAPTURE=1 xcrun simctl launch --stderr="$RUNNER_TEMP/phone.err" "$device" "$bundle"
 for ((i=0;i<100;i++));do
   [[ ! -f "$data/finished" && ! -f "$data/failure.txt" ]] || break
@@ -33,10 +38,11 @@ for ((i=0;i<100;i++));do
 done
 cp -R "$data/." "$out/"
 if [[ ! -f "$data/finished" ]];then
-  xcrun simctl spawn "$device" log show --last 3m --style compact --predicate 'process == "PetTracker"' | tail -25 || true
-  tail -30 "$RUNNER_TEMP/phone.err" || true
+  grep -Ei "fatal error|exception|unsatisfiable|assertion|constraint|invalid" "$RUNNER_TEMP/phone.err" | head -15 |cut -c1-240 || true
+  tail -25 "$RUNNER_TEMP/phone.err" | cut -c1-240 || true
   exit 1
 fi
 head "$out/iphone-issues.txt"
+[[ ${1:-all} != capture ]] || exit 0
 bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
 bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
