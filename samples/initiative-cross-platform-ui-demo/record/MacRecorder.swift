@@ -85,11 +85,6 @@ private final class Recorder {
                           _ render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer) -> Bool {
     do {
         let recorder = try Recorder(url: URL(fileURLWithPath: String(cString: file)))
-        guard recorder.writer.startWriting() else {
-            print(recorder.writer.error?.localizedDescription ?? "Cannot start encoder")
-            return false
-        }
-        recorder.writer.startSession(atSourceTime: .zero)
         for beat in Story.beats {
             autoreleasepool { recorder.prepare(beat, render: render) }
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -98,15 +93,20 @@ private final class Recorder {
         let folder = URL(fileURLWithPath: String(cString: directory))
         try "ready".write(to: folder.appending(path: "mac-ready"), atomically: true, encoding: .utf8)
         let trigger = folder.appending(path: "start")
-        let deadline = Date().addingTimeInterval(90)
+        let deadline = Date().addingTimeInterval(300)
         while !FileManager.default.fileExists(atPath: trigger.path) {
-            guard Date() < deadline else { return false }
+            guard Date() < deadline else { print("No start signal from the phone"); return false }
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
         let text = try String(contentsOf: trigger, encoding: .utf8)
         guard let epoch = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)), epoch.isFinite else { return false }
         let start = Date(timeIntervalSince1970: epoch)
-        RunLoop.main.run(until: start)
+        guard recorder.writer.startWriting() else {
+            print(recorder.writer.error?.localizedDescription ?? "Cannot start encoder")
+            return false
+        }
+        recorder.writer.startSession(atSourceTime: .zero)
+        while Date() < start { RunLoop.main.run(until: start) }
         var previous: Story.Beat?
         var frames = 0
         while let beat = Story.beat(at: Date().timeIntervalSince(start)) {

@@ -22,15 +22,17 @@ bundle=com.assetpipeline.cascade.CascadeDemo
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 "$mac" "$work" "$out/mac.mp4" > "$out/mac.txt" &
 recorder=$!
-for ((i=0; i<150; i++)); do
+for ((i=0; i<240; i++)); do
   if [[ -f "$work/mac-ready" ]]; then break; fi
   kill -0 "$recorder" || { cat "$out/mac.txt"; exit 1; }
   sleep 1
 done
-test -f "$work/mac-ready"
+test -f "$work/mac-ready" || { echo "Mac did not prepare"; exit 1; }
+echo "Mac scenes ready"
 SIMCTL_CHILD_CASCADE_RECORD=1 xcrun simctl launch "$device" "$bundle"
 for ((i=0; i<90; i++)); do [[ -f "$data/ready" ]] && break; sleep 1; done
-test -f "$data/ready"
+test -f "$data/ready" || { echo "Phone did not prepare"; exit 1; }
+echo "Phone ready"
 xcrun simctl io "$device" recordVideo --codec=h264 "$work/raw.mp4" >"$work/record.log" 2>&1 &
 capture=$!
 for ((i=0; i<200; i++)); do
@@ -38,20 +40,24 @@ for ((i=0; i<200; i++)); do
   kill -0 "$capture" || { cat "$work/record.log"; exit 1; }
   sleep 0.05
 done
+kill -0 "$recorder" || { cat "$out/mac.txt"; exit 1; }
+echo "Recording started"
 epoch=$(python3 -c 'import time; print(time.time()+3)')
 for dir in "$work" "$data"; do
   echo "$epoch" > "$dir/start.tmp"
   mv "$dir/start.tmp" "$dir/start"
 done
-wait "$recorder" || { cat "$out/mac.txt"; exit 1; }
+mac_status=0
+wait "$recorder" || mac_status=$?
 recorder=
 cat "$out/mac.txt"
 sleep 1
 kill -INT "$capture"
 wait "$capture" || test "$?" = 130
 capture=
-cp "$data/beats.txt" "$out/iphone.txt"
 if [[ -s "$work/raw.mp4" ]]; then cp "$work/raw.mp4" "$out/simulator.mp4"; fi
+cp "$data/beats.txt" "$out/iphone.txt"
+test "$mac_status" = 0
 python3 - "$out" <<'PY'
 from pathlib import Path
 import sys
