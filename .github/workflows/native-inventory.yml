@@ -1,0 +1,30 @@
+name: Native component inventory
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native-inventory:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci_crystal.sh
+      - run: shards install --frozen
+      - run: brew install xcodegen
+      - run: bash scripts/ci_native_inventory.sh
+        env:
+          CRYSTAL: crystal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-inventory
+          path: captures/
+          if-no-files-found: error

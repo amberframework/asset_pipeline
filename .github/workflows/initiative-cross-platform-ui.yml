@@ -58,25 +58,8 @@ env:
 
 jobs:
   native-inventory:
-    if: inputs.inventory
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - run: bash scripts/ci_crystal.sh
-      - run: shards install --frozen
-      - run: brew install xcodegen
-      - run: bash scripts/ci_native_inventory.sh
-        env:
-          CRYSTAL: crystal
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: native-inventory
-          path: captures/
-          if-no-files-found: error
+    if: github.event_name == 'workflow_dispatch' && inputs.inventory
+    uses: ./.github/workflows/native-inventory.yml
 
   # macOS runs only at release time (tags, release/** branches, manual runs)
   # until our own macOS test VMs take over; scripts/ci_macos_decision.sh decides.
