@@ -76,6 +76,8 @@ module UI
       Paw
       Home
       Heart
+      Mail
+      Lock
     end
   end
 end

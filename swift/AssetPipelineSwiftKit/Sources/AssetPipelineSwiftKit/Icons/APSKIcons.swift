@@ -76,6 +76,8 @@ public enum APSKIconName: String, CaseIterable, Sendable {
     case paw = "paw"
     case home = "home"
     case heart = "heart"
+    case mail = "mail"
+    case lock = "lock"
 }
 
 /// How one element of an icon is painted; the same roles as the
@@ -123,7 +125,7 @@ public enum APSKIcons {
     /// The stroke width on that grid; scale it with the icon.
     public static let strokeWidth: CGFloat = 1.75
     /// The number of icons in the set.
-    public static let count = 70
+    public static let count = 72
 
     /// The elements of one icon.
     public static func glyph(_ name: APSKIconName) -> APSKIconGlyph {
@@ -198,6 +200,8 @@ public enum APSKIcons {
         case .paw: return paw()
         case .home: return home()
         case .heart: return heart()
+        case .mail: return mail()
+        case .lock: return lock()
         }
     }
 
@@ -2526,6 +2530,59 @@ public enum APSKIcons {
             path.addCurve(to: CGPoint(x: 19.5, y: 10.05), control1: CGPoint(x: 17.55, y: 5.55), control2: CGPoint(x: 19.5, y: 7.5))
             path.addCurve(to: CGPoint(x: 12, y: 20.1), control1: CGPoint(x: 19.5, y: 15.45), control2: CGPoint(x: 12, y: 20.1))
             path.closeSubpath()
+            elements.append(APSKIconElement(role: .line, path: path))
+        }
+        return APSKIconGlyph(elements: elements)
+    }
+
+    private static func mail() -> APSKIconGlyph {
+        var elements: [APSKIconElement] = []
+        do {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 5.7, y: 5.4))
+            path.addLine(to: CGPoint(x: 18.3, y: 5.4))
+            path.addCurve(to: CGPoint(x: 20.7, y: 7.8), control1: CGPoint(x: 19.6255, y: 5.4), control2: CGPoint(x: 20.7, y: 6.4745))
+            path.addLine(to: CGPoint(x: 20.7, y: 16.2))
+            path.addCurve(to: CGPoint(x: 18.3, y: 18.6), control1: CGPoint(x: 20.7, y: 17.5255), control2: CGPoint(x: 19.6255, y: 18.6))
+            path.addLine(to: CGPoint(x: 5.7, y: 18.6))
+            path.addCurve(to: CGPoint(x: 3.3, y: 16.2), control1: CGPoint(x: 4.3745, y: 18.6), control2: CGPoint(x: 3.3, y: 17.5255))
+            path.addLine(to: CGPoint(x: 3.3, y: 7.8))
+            path.addCurve(to: CGPoint(x: 5.7, y: 5.4), control1: CGPoint(x: 3.3, y: 6.4745), control2: CGPoint(x: 4.3745, y: 5.4))
+            path.closeSubpath()
+            elements.append(APSKIconElement(role: .line, path: path))
+        }
+        do {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 4.05, y: 6.75))
+            path.addLine(to: CGPoint(x: 12, y: 12.75))
+            path.addLine(to: CGPoint(x: 19.95, y: 6.75))
+            elements.append(APSKIconElement(role: .line, path: path))
+        }
+        return APSKIconGlyph(elements: elements)
+    }
+
+    private static func lock() -> APSKIconGlyph {
+        var elements: [APSKIconElement] = []
+        do {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 7.65, y: 10.8))
+            path.addLine(to: CGPoint(x: 16.35, y: 10.8))
+            path.addCurve(to: CGPoint(x: 18.75, y: 13.2), control1: CGPoint(x: 17.6755, y: 10.8), control2: CGPoint(x: 18.75, y: 11.8745))
+            path.addLine(to: CGPoint(x: 18.75, y: 17.85))
+            path.addCurve(to: CGPoint(x: 16.35, y: 20.25), control1: CGPoint(x: 18.75, y: 19.1755), control2: CGPoint(x: 17.6755, y: 20.25))
+            path.addLine(to: CGPoint(x: 7.65, y: 20.25))
+            path.addCurve(to: CGPoint(x: 5.25, y: 17.85), control1: CGPoint(x: 6.3245, y: 20.25), control2: CGPoint(x: 5.25, y: 19.1755))
+            path.addLine(to: CGPoint(x: 5.25, y: 13.2))
+            path.addCurve(to: CGPoint(x: 7.65, y: 10.8), control1: CGPoint(x: 5.25, y: 11.8745), control2: CGPoint(x: 6.3245, y: 10.8))
+            path.closeSubpath()
+            elements.append(APSKIconElement(role: .line, path: path))
+        }
+        do {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 8.25, y: 10.8))
+            path.addLine(to: CGPoint(x: 8.25, y: 8.1))
+            path.addCurve(to: CGPoint(x: 15.75, y: 8.1), control1: CGPoint(x: 8.25, y: 3.1), control2: CGPoint(x: 15.75, y: 3.1))
+            path.addLine(to: CGPoint(x: 15.75, y: 10.8))
             elements.append(APSKIconElement(role: .line, path: path))
         }
         return APSKIconGlyph(elements: elements)

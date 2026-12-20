@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg">
 <!--
-  asset_pipeline icon set: 70 symbols on one 24-unit grid, one 1.75 stroke,
+  asset_pipeline icon set: 72 symbols on one 24-unit grid, one 1.75 stroke,
   rounded caps and joins. Object and state icons carry one filled accent dot;
   action glyphs stay pure line.
 
@@ -96,5 +96,13 @@
 <symbol id="ap-icon-paw" viewBox="0 0 24 24"><circle class="ap-i-line" pathLength="1" cx="6.45" cy="9.6" r="1.875"/><circle class="ap-i-line" pathLength="1" cx="10.2" cy="6.6" r="1.875"/><circle class="ap-i-line" pathLength="1" cx="14.1" cy="6.6" r="1.875"/><circle class="ap-i-line" pathLength="1" cx="17.7" cy="9.6" r="1.875"/><path class="ap-i-line" pathLength="1" d="M 12 11.4 c -3 0 -5.25 2.4 -5.25 4.95 0 1.65 1.2 2.85 2.85 2.85 1.05 0 1.65 -0.45 2.4 -0.45 s 1.35 0.45 2.4 0.45 c 1.65 0 2.85 -1.2 2.85 -2.85 0 -2.55 -2.25 -4.95 -5.25 -4.95 Z"/></symbol>
 <symbol id="ap-icon-home" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M 3.75 11.1 12 4.2 l 8.25 6.9 v 8.55 c 0 0.75 -0.6 1.35 -1.35 1.35 H 5.1 c -0.75 0 -1.35 -0.6 -1.35 -1.35 V 11.1 Z"/><path class="ap-i-line" pathLength="1" d="M 9.45 21 v -6.3 h 5.1 V 21"/></symbol>
 <symbol id="ap-icon-heart" viewBox="0 0 24 24"><path class="ap-i-line" pathLength="1" d="M 12 20.1 s -7.5 -4.65 -7.5 -10.05 c 0 -2.55 1.95 -4.5 4.35 -4.5 1.5 0 2.55 0.75 3.15 1.8 0.6 -1.05 1.65 -1.8 3.15 -1.8 2.4 0 4.35 1.95 4.35 4.5 0 5.4 -7.5 10.05 -7.5 10.05 Z"/></symbol>
+<symbol id="ap-icon-mail" viewBox="0 0 24 24">
+  <rect class="ap-i-line" pathLength="1" x="3.3" y="5.4" width="17.4" height="13.2" rx="2.4"/>
+  <path class="ap-i-line" pathLength="1" d="M 4.05 6.75 L 12 12.75 L 19.95 6.75"/>
+</symbol>
+<symbol id="ap-icon-lock" viewBox="0 0 24 24">
+  <rect class="ap-i-line" pathLength="1" x="5.25" y="10.8" width="13.5" height="9.45" rx="2.4"/>
+  <path class="ap-i-line" pathLength="1" d="M 8.25 10.8 L 8.25 8.1 C 8.25 3.1 15.75 3.1 15.75 8.1 L 15.75 10.8"/>
+</symbol>
 </defs>
 </svg>
