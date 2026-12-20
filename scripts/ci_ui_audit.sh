@@ -43,8 +43,19 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
     ios)
       app=com.assetpipeline.cascade.CascadeDemo
       xcrun simctl launch "$device" "$app" -DemoSlug "$slug"
-      sleep 3
-      xcrun simctl io "$device" screenshot "$actual"
+      # The simulator may still show a solid launch frame under the status
+      # bar. Wait for content in the center, never retry a visual mismatch.
+      for attempt in 1 2 3 4 5; do
+        sleep 3
+        xcrun simctl io "$device" screenshot "$actual"
+        colors=$("$MAGICK_BIN" "$actual" -gravity center -crop '100%x50%+0+0' -format '%k' info:)
+        if (( colors > 1 )); then break; fi
+        if (( attempt == 5 )); then
+          echo "No iOS content for $slug after 5 captures" >&2
+          exit 1
+        fi
+        mv "$actual" "tmp/audit/$slug-launch-$attempt.png"
+      done
       xcrun simctl terminate "$device" "$app"
       ;;
   esac

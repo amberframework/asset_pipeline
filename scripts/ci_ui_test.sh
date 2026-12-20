@@ -42,6 +42,7 @@ echo "$slug" >> screens
 COMPARE
 cat > magick <<'MAGICK'
 #!/bin/bash
+if [[ "$1" = *.png ]]; then cat "$1"; exit; fi
 if [[ "$4" = */tmp/audit/* && -n "$WRONG_SIZE" ]]; then echo 720x640; else echo 1440x1280; fi
 MAGICK
 chmod +x crystal compare magick "$DEMO/macos/bin/cascade"
@@ -54,4 +55,27 @@ diff expected screens
 if WRONG_SIZE=1 bash "$root/scripts/ci_ui_audit.sh" macos; then exit 1; fi
 rm "$DEMO/macos/bin/cascade"
 if bash "$root/scripts/ci_ui_audit.sh" macos; then exit 1; fi
+# The simulator can still show only its status bar after launch.
+cat > xcrun <<'SIMULATOR'
+#!/bin/bash
+case "$2" in
+  create) echo device ;;
+  launch) echo 0 > attempts ;;
+  io)
+    count=$(($(cat attempts) + 1))
+    echo "$count" > attempts
+    if (( count < READY_AT )); then echo 1; else echo 2; fi > "$5"
+    ;;
+esac
+SIMULATOR
+printf '#!/bin/bash\nexit 0\n' > sleep
+cp sleep tar
+chmod +x xcrun sleep tar
+cat > compare <<'COMPARE'
+#!/bin/bash
+test "$(cat "$4")" = 2
+COMPARE
+READY_AT=5 bash "$root/scripts/ci_ui_audit.sh" ios
+if READY_AT=6 bash "$root/scripts/ci_ui_audit.sh" ios > log 2>&1; then exit 1; fi
+grep -F "No iOS content for demo-sign-in after 5 captures" log
 echo "UI result guards pass"
