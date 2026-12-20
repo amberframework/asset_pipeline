@@ -17,6 +17,7 @@
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
 #include <dlfcn.h>
+#include <math.h>
 
 // CGWindowListCreateImage is marked obsoleted=15.0 in the macOS 15 SDK
 // (SCREEN_CAPTURE_OBSOLETE macro → __attribute__((availability(macos,obsoleted=15.0,...)))).
@@ -617,18 +618,20 @@ void objc_close_capture_window(void *pair_ptr) {
 // accurate. This path is correct for layout validation in headless CI or
 // in contexts where Screen Recording permission has not been granted.
 //
-// view_ptr: any NSView that has been installed in a window and laid out.
-//   Must have a non-zero frame. Call after objc_run_loop_for() to ensure
-//   Auto Layout has resolved all constraints.
-// width, height: the pixel dimensions to rasterize (logical points on
-//   non-Retina, physical pixels on Retina at 2x scale). Pass the window
-//   frame dimensions.
+// pair_ptr: the window pair returned by objc_create_capture_window.
+// width, height: finite window dimensions in logical points. The limit
+//   keeps each 2x RGBA bitmap at or below 4096 x 4096 pixels (64 MiB).
 // output_path: absolute filesystem path for the PNG output.
 // Returns 1 on success, 0 on failure.
 // ============================================================
+static const double kMinCapturePoints = 1.0;
+static const double kMaxCapturePoints = 2048.0;
+
 int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
                                  double width, double height) {
-    if (!pair_ptr || !output_path || !(width > 0 && height > 0)) return 0;
+    if (!pair_ptr || !output_path || !isfinite(width) || !isfinite(height) ||
+        width < kMinCapturePoints || height < kMinCapturePoints ||
+        width > kMaxCapturePoints || height > kMaxCapturePoints) return 0;
     void **pair = (void **)pair_ptr;
     NSWindow *cap_win = (NSWindow *)pair[1];
     NSView *root = [cap_win contentView];
@@ -648,15 +651,17 @@ int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
     // Cascade baselines use two pixels per point. Draw at that resolution
     // on 1x hosted displays too, without resampling a finished screenshot.
     const char *retina = getenv("HIG_CAPTURE_2X");
-    if (retina && strcmp(retina, "1") == 0 && rep &&
-        ([rep pixelsWide] != (NSInteger)(2 * width) ||
-         [rep pixelsHigh] != (NSInteger)(2 * height))) {
-        rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-            pixelsWide:(NSInteger)(2 * width) pixelsHigh:(NSInteger)(2 * height)
-            bitsPerSample:8 samplesPerPixel:4
-            hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
-            bytesPerRow:0 bitsPerPixel:0] autorelease];
-        [rep setSize:bounds.size];
+    if (retina && strcmp(retina, "1") == 0 && rep) {
+        const NSInteger target_w = (NSInteger)(width * 2.0);
+        const NSInteger target_h = (NSInteger)(height * 2.0);
+        if ([rep pixelsWide] != target_w || [rep pixelsHigh] != target_h) {
+            rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                pixelsWide:target_w pixelsHigh:target_h
+                bitsPerSample:8 samplesPerPixel:4
+                hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+                bytesPerRow:0 bitsPerPixel:0] autorelease];
+            [rep setSize:bounds.size];
+        }
     }
     if (!rep) {
         fprintf(stdout, "CAPTURE_OFFSCREEN_FAIL -- bitmapImageRepForCachingDisplayInRect returned nil\n");

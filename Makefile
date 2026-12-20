@@ -89,20 +89,30 @@ NATIVE_SOURCES    := $(wildcard src/ui/native/objc_bridge*.m) \
 # not nest sandboxes, so SwiftPM's manifest sandbox would fail.
 SWIFT_BUILD_FLAGS ?=
 
-.PHONY: dependencies check-objc-msgsend-bindings test-web test-macos test-ios test-android test-all lint clean-bridges \
+.PHONY: dependencies check-objc-msgsend-bindings test-web test-macos test-native-macos test-ios test-android test-all lint clean-bridges \
 	test-latency-macos record-latency-baseline-macos test-latency-ios test-latency-android \
 	test-latency-web test-latency-web-surfaces test-swift-motion
 
 test-web: $(LOCKED_SHARDS_STAMP)
 	$(CRYSTAL) spec spec/web/
 
+# Link the sample host and its controlled AppKit cache only into the native specs.
+CAPTURE_OBJECTS := $(NATIVE_BUILD)/window_helper.o $(NATIVE_BUILD)/capture_fixture.o
+$(NATIVE_BUILD)/window_helper.o: samples/cross_platform/macos_host/window_helper.m
+$(NATIVE_BUILD)/capture_fixture.o: spec/native_macos/support/capture_fixture.m
+$(CAPTURE_OBJECTS):
+	mkdir -p $(NATIVE_BUILD)
+	clang -c $< -o $@ -fno-objc-arc -mmacosx-version-min=$(MACOS_MINIMUM)
+
+test-native-macos: test-macos
+
 # The spec runner resizes the default execution context to CRYSTAL_WORKERS
 # when that is set (cluster-pool sets it to the job's cores). AppKit needs the
 # main fiber on the main thread, which UI::MainThread guarantees only while
 # the default context has one scheduler, so the lane runs without it.
-test-macos: check-objc-msgsend-bindings $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS)
-	env -u CRYSTAL_WORKERS MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos \
-		--link-flags="$$(cat $(NATIVE_LINK_FLAGS))"
+test-macos: check-objc-msgsend-bindings $(LOCKED_SHARDS_STAMP) $(NATIVE_LINK_FLAGS) $(CAPTURE_OBJECTS)
+	env -u CRYSTAL_WORKERS MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(ACRYSTAL) spec spec/native_macos/ -Dmacos --verbose \
+		--link-flags="$$(cat $(NATIVE_LINK_FLAGS)) $(abspath $(CAPTURE_OBJECTS))"
 
 test-ios:
 	@echo "[test-ios] iOS spec lane is attempted-blocked."
