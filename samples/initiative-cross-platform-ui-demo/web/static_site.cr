@@ -23,7 +23,7 @@ InitiativeDemo::SLUGS.each do |slug|
     state = InitiativeDemo::State.new
     view = InitiativeDemo.build_screen(slug, state)
 
-    renderer = UI::Web::Renderer.new
+    renderer = InitiativeDemo::WebRenderer.new
     renderer.design_tokens = InitiativeDemo.brand_tokens
     title = "Cascade · #{slug}"
 

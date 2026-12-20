@@ -18,17 +18,23 @@ require "../../src/ui/design_tokens"
 # established. The brand override is the chromatic accent layer.
 
 module InitiativeDemo
-  # Deep teal primary — OKLCH(0.56, 0.13, 195). Distinct hue family
+  # Deep teal primary. Distinct hue family
   # from amber's gold (~65 deg). Picked to be Apple-friendly: enough
   # chroma to feel branded, but lightness aligned with iOS Liquid Glass
   # tint expectations so glass surfaces still read correctly.
-  BRAND_PRIMARY_LIGHT  = UI::DesignTokens::Color.oklch(0.56, 0.13, 195.0)
+  {% if flag?(:macos) || flag?(:ios) || flag?(:android) %}
+    BRAND_PRIMARY_LIGHT = UI::DesignTokens::Color.oklch(0.56, 0.13, 195.0)
+  {% else %}
+    # The web uses teal for small text on canvas and inverse text on teal.
+    # Keep both pairs above 4.5:1 in the browser's sRGB gamut.
+    BRAND_PRIMARY_LIGHT = UI::DesignTokens::Color.oklch(0.52, 0.085, 195.0)
+  {% end %}
   BRAND_PRIMARY_HOVER  = UI::DesignTokens::Color.oklch(0.50, 0.13, 195.0)
   BRAND_PRIMARY_ACTIVE = UI::DesignTokens::Color.oklch(0.44, 0.13, 195.0)
 
   # Slightly lifted lightness for dark mode so the tint reads as primary
   # against the dark surface canvas.
-  BRAND_PRIMARY_DARK   = UI::DesignTokens::Color.oklch(0.68, 0.14, 195.0)
+  BRAND_PRIMARY_DARK        = UI::DesignTokens::Color.oklch(0.68, 0.14, 195.0)
   BRAND_PRIMARY_DARK_HOVER  = UI::DesignTokens::Color.oklch(0.74, 0.14, 195.0)
   BRAND_PRIMARY_DARK_ACTIVE = UI::DesignTokens::Color.oklch(0.62, 0.14, 195.0)
 
@@ -70,3 +76,49 @@ module InitiativeDemo
     UI::DesignTokens::Tokens.default.with_brand(DemoBrand.new)
   end
 end
+
+{% unless flag?(:macos) || flag?(:ios) || flag?(:android) %}
+  # Cascade's web presentation keeps the layout and test hooks on the host
+  # and gives the accessible name to the control, as in #223. The 0.44.2
+  # library renderer stays compatible with 0.44.1.
+  class InitiativeDemo::WebRenderer < UI::Web::Renderer
+    {% for type in [UI::Toggle, UI::Slider, UI::ColorPicker, UI::Picker] %}
+      def visit(view : {{type}}) : Nil
+        super(view)
+        name_control(view.label)
+      end
+    {% end %}
+
+    def visit(view : UI::ContextMenuWithWebFallback) : Nil
+      super(view)
+      name_control("")
+    end
+
+    private def name_control(fallback_label : String) : Nil
+      # The visitor just appended the host to its parent or made it the root.
+      parent = @element_stack.last?
+      host = parent ? parent.children.last? : @root
+      return unless host.is_a?(Components::Elements::Div)
+
+      host.children.each do |control|
+        next unless control.is_a?(Components::Elements::HTMLElement)
+        if control["role"] == "combobox"
+          # The picker displays its entire list inline.
+          control.set_attribute("role", control.children.empty? ? "group" : "listbox")
+          control.children.each do |option|
+            next unless option.is_a?(Components::Elements::Div)
+            option.set_attribute("aria-selected", "false") unless option["aria-selected"]
+          end
+        elsif !control.is_a?(Components::Elements::Input) && control["role"] != "menu"
+          next
+        end
+
+        label = host["aria-label"]
+        host.remove_attribute("aria-label")
+        label = fallback_label if label.nil? || label.blank?
+        control.set_attribute("aria-label", label) unless label.blank? || control["aria-label"]
+        break
+      end
+    end
+  end
+{% end %}
