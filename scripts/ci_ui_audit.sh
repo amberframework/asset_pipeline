@@ -71,6 +71,7 @@ if [[ "$platform" == ios && -d Products ]]; then
   run_controls() {
     xcodebuild test-without-building -xctestrun Products/*.xctestrun \
       -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+      -only-testing:CascadeDemoUITests/CascadeDashboardTests \
       -only-testing:CascadeDemoUITests/CascadeVisualTests/testSignIn \
       -only-testing:CascadeDemoUITests/CascadeVisualTests/testSignInBounds "$@"
   }
@@ -89,6 +90,10 @@ if [[ "$platform" == ios && -d Products ]]; then
   xcrun simctl launch "$device" "$app" -DemoSlug demo-sign-in
   sleep 6
   xcrun simctl io "$device" screenshot "tmp/audit/sign-in-regular.png"
+  xcrun simctl terminate "$device" "$app"
+  xcrun simctl launch "$device" "$app" -DemoSlug demo-dashboard
+  sleep 6
+  xcrun simctl io "$device" screenshot "tmp/audit/dashboard-regular.png"
   xcrun simctl terminate "$device" "$app"
   run_controls || failed=1
 fi

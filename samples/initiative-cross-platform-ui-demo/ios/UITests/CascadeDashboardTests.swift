@@ -11,6 +11,8 @@ final class CascadeDashboardTests: XCTestCase {
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(heading.exists)
         XCTAssertTrue(tabs.exists)
+        print(app.debugDescription)
+        print("DashboardProbe host \(host.frame) heading \(heading.frame) bar \(tabs.frame)")
         let viewport = host.frame
         XCTAssertTrue(viewport.contains(heading.frame))
 
@@ -23,6 +25,7 @@ final class CascadeDashboardTests: XCTestCase {
             XCTAssertTrue(card.exists, title)
             XCTAssertTrue(name.exists, title)
             XCTAssertTrue(detail.exists, subtitle)
+            print("DashboardProbe \(title) \(card.frame) title \(name.frame) subtitle \(detail.frame)")
             let box = card.frame
             XCTAssertFalse(box.isEmpty, title)
             XCTAssertTrue(viewport.contains(box), "\(title) \(box) outside \(viewport)")
@@ -55,9 +58,11 @@ final class CascadeDashboardTests: XCTestCase {
             XCTAssertFalse(button.isSelected, tab)
             XCTAssertTrue(button.isEnabled, tab)
             XCTAssertTrue(button.isHittable, tab)
+            print("DashboardProbe tap \(tab) \(button.frame)")
             button.tap()
             XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 5), tab)
             XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 5), text)
+            print("DashboardProbe selected \(tab) \(button.isSelected) \(text) \(app.staticTexts[text].frame)")
         }
     }
 }
