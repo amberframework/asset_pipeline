@@ -12,12 +12,8 @@
 // macOS bordered list / sidebar). When `listStyle` is nil the facade
 // falls back to `.automatic`.
 //
-// Selection semantics: this facade currently uses SwiftUI's default
-// (no programmatic selection binding). Wiring `selection_mode` would
-// require a `Binding<Set<ID>>`-style state holder (see the
-// `IntStorage` pattern used by ToggleButton). It is left as a
-// follow-up; the Crystal side has no `selection_mode` property today
-// (verified against `src/ui/views/list_view.cr`).
+// Sidebar lists keep local selection for pointer feedback. There is no
+// programmatic selection binding on the Crystal ListView.
 
 import SwiftUI
 import Foundation
@@ -49,22 +45,28 @@ public class ListViewFacade: NSObject {
             return !flag.boolValue
         }()
 
-        let list = List {
-            ForEach(0..<counts.count, id: \.self) { sIdx in
-                let header = sIdx < headers.count ? headers[sIdx] : ""
-                let footer = sIdx < footers.count ? footers[sIdx] : ""
-                let off = offsets[sIdx]
-                let cnt = counts[sIdx]
-                Section {
-                    ForEach(0..<cnt, id: \.self) { iIdx in
-                        let absIdx = off + iIdx
-                        rowBuilder(view: childViews[absIdx],
-                                   hideSeparator: hideSeparators)
+        let list = APSKListSelection { selection, marker in
+            List {
+                ForEach(0..<counts.count, id: \.self) { sIdx in
+                    let header = sIdx < headers.count ? headers[sIdx] : ""
+                    let footer = sIdx < footers.count ? footers[sIdx] : ""
+                    let off = offsets[sIdx]
+                    let cnt = counts[sIdx]
+                    Section {
+                        ForEach(0..<cnt, id: \.self) { iIdx in
+                            let absIdx = off + iIdx
+                            let row = rowBuilder(view: childViews[absIdx], hideSeparator: hideSeparators)
+                            if overrides.listStyle == "sidebar" {
+                                row.modifier(APSKSidebarItem(index: absIdx, selection: selection, namespace: marker))
+                            } else {
+                                row
+                            }
+                        }
+                    } header: {
+                        if !header.isEmpty { Text(header) }
+                    } footer: {
+                        if !footer.isEmpty { Text(footer) }
                     }
-                } header: {
-                    if !header.isEmpty { Text(header) }
-                } footer: {
-                    if !footer.isEmpty { Text(footer) }
                 }
             }
         }

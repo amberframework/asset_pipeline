@@ -82,10 +82,10 @@ public func animateReplacement(_ pointer: UnsafeMutableRawPointer) {
     guard view.window?.isVisible == true else { return }
     let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     view.wantsLayer = true
-    view.layer?.add(APSKDefaultMotion.replacement(reduced: reduced), forKey: "apsk.root")
+    view.layer?.add(APSKDefaultMotion.replacement(reduced: reduced), forKey: kCATransition)
     #else
     let view = Unmanaged<UIView>.fromOpaque(pointer).takeUnretainedValue()
     guard view.window != nil else { return }
-    view.layer.add(APSKDefaultMotion.replacement(reduced: UIAccessibility.isReduceMotionEnabled), forKey: "apsk.root")
+    view.layer.add(APSKDefaultMotion.replacement(reduced: UIAccessibility.isReduceMotionEnabled), forKey: kCATransition)
     #endif
 }

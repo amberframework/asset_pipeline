@@ -18,3 +18,6 @@ jobs:
           swiftc -parse-as-library -j 3 -module-name AssetPipelineSwiftKit $(find "$kit" -name '*.swift') \
             spec/native_macos/motion/Presentation.swift -o "$RUNNER_TEMP/presentation"
           "$RUNNER_TEMP/presentation"
+          swiftc -parse-as-library -j 3 -module-name AssetPipelineSwiftKit $(find "$kit" -name '*.swift') \
+            spec/native_macos/motion/Selection.swift -o "$RUNNER_TEMP/selection"
+          "$RUNNER_TEMP/selection"
