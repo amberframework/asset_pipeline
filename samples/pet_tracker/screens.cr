@@ -27,8 +27,9 @@ module PetTracker
     end
 
     private def counts
-      adopted = @s.pets.count(&.adopted)
-      [@s.pets.size, @s.pets.size - adopted, adopted]
+      records = @s.page == "add" && @s.draft.valid? ? @s.pets + [@s.draft] : @s.pets
+      adopted = records.count(&.adopted)
+      [records.size, records.size - adopted, adopted]
     end
 
     private def phone(root)
@@ -83,21 +84,22 @@ module PetTracker
         return
       end
       side = w < 1100 ? 212 : 249
-      sidebar(root.box("sidebar", 0, 45, side, h - 45, "sidebar"))
+      root.box("separator", side - 1, 45, 1, h - 45, "line")
+      sidebar(root.box("sidebar", 0, 45, side - 1, h - 45, "sidebar"))
       inset = w < 1100 ? 16 : 32
       inner = w < 1100 ? 20 : 33
       panel = root.box("sheet", side + inset, 69, w - side - inset*2 - 1, h - 94, "sheet", 16, "border")
       edit = @s.page == "edit"
       form = edit || @s.page == "add"
-      content = panel.box("scroll", inner, 25, panel.w - inner*2, panel.h - 50)
-      width = content.w
+      content = panel.box("scroll", inner - 9, 25, panel.w - inner*2 + 18, panel.h - 50)
+      width = content.w - 18
       if form
         height = edit ? (@s.full ? 840 : 510) : (@s.full ? 650 : 610)
-        mac_form(content.box("form", 0, 0, width, Math.max(content.h, height)), edit)
+        mac_form(content.box("form", 9, 0, width, Math.max(content.h, height)), edit)
       else
         row_count = (@s.visible.size + 2) // 3
         height = 169 + Math.max(row_count, 1)*(@large ? 343 : 317) + (@s.notice.empty? ? 0 : 56) + 72
-        list(content.box("list", 0, 0, width, Math.max(content.h, height)))
+        list(content.box("list", 9, 0, width, Math.max(content.h, height)))
       end
     end
 
@@ -208,7 +210,7 @@ module PetTracker
       image.icon = pet.species.downcase
       x = @phone ? 81 : 17
       y = @phone ? 15 : 172
-      tag = status(c, pet, y, @phone ? 33 : 41)
+      tag = status(c, pet, y, @phone ? 33 : (w < 250 ? 17 : 41))
       c.label(pet.species, x, y, Math.max(44, tag.x - x - 3), 24, 12, "link", "bold", "left", pet.species.downcase)
       c.label(pet.name, x, y + 25, w - x - 17, h - y - 74, @phone ? 21 : 26, "ink", "display")
       c.line(h - 43 - (@phone ? 0 : 6), 17)

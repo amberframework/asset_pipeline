@@ -67,34 +67,7 @@ env:
 jobs:
   pet-tracker:
     if: inputs.pet && github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Install crystal-alpha from the pinned tap
-        env:
-          AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a
-          AGENT_CRYSTAL_VERSION: 1.22.3-incremental-6
-        run: |
-          brew tap crimson-knight/agent-crystal
-          tap_dir="$(brew --repo crimson-knight/agent-crystal)"
-          git -C "$tap_dir" fetch --quiet origin "$AGENT_CRYSTAL_TAP_COMMIT"
-          git -C "$tap_dir" checkout --quiet "$AGENT_CRYSTAL_TAP_COMMIT"
-          test "$(git -C "$tap_dir" rev-parse HEAD)" = "$AGENT_CRYSTAL_TAP_COMMIT"
-          brew install crimson-knight/agent-crystal/agent-crystal
-          installed="$(brew list --versions agent-crystal)"
-          echo "$installed"
-          test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
-          crystal-alpha --version
-      - run: bash samples/pet_tracker/capture.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: pet-tracker
-          path: pet-results
-          if-no-files-found: error
+    uses: ./.github/workflows/pet-tracker.yml
 
   native-inventory:
     if: github.event_name == 'workflow_dispatch' && (inputs.inventory || inputs.theme)
