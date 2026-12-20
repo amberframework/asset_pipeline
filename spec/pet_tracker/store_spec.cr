@@ -91,11 +91,7 @@ describe PetTracker::Store do
         expect_raises(JSON::ParseException) { PetTracker::Pet.from_json(before.sub("\"id\":3", "\"id\":4294967296")) }
       end
     end
-  end
-end
 
-describe PetTracker::Store do
-  describe "#dispatch" do
     it "changes the draft status only and discards edits on a valid tab change" do
       store = PetTracker::Store.new("07b")
       store.dispatch("loaded")

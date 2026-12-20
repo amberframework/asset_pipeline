@@ -159,11 +159,7 @@ describe PetTracker::Screens do
       store.page.should eq("list")
       store.visible.map(&.name).should eq(%w[Mochi Rocky Pip])
     end
-  end
-end
 
-describe PetTracker::Screens do
-  describe "#build" do
     it "reserves a separate badge, name, identifier and action on every loading card" do
       renderer = UI::Web::Renderer.new
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)

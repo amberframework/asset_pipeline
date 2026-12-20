@@ -1,30 +1,64 @@
-# Measure actual app cues and display callbacks independently of the movie's
-# encoded sample rate. A long pause stays in both distributions.
+# Use the display clock and action timestamps. Frame duplication by an encoder
+# cannot satisfy either the motion budget or the alignment check.
 require "csv"
-Dir.chdir(ARGV.fetch(0))
-beats = %w[ready loading open back add save land toggle filter theme].freeze
-platforms = %w[mac iphone].freeze
-puts "Machine #{File.read("machine.txt").strip}"
-timelines = platforms.map do |platform|
-  times = File.readlines("#{platform}-display.csv").map { |n| Float(n) }
-  abort "No display clock on #{platform}" if times.size < 2
-  intervals = times.each_cons(2).map { |a,b| (b-a)*1000 }.sort
-  captures = File.readlines("#{platform}-samples.csv").size
-  puts "%s %.2f fps, p50 %.2f ms, p95 %.2f ms, max %.2f ms, %d movie samples" % [
-    platform, (times.length-1)/(times.last-times.first), intervals[intervals.length/2],
-    intervals[(intervals.length*0.95).floor], intervals.last, captures
+
+BEATS = {
+  "ready" => "signin", "loading" => "loading", "open" => "list", "back" => "edit",
+  "add" => "list", "save" => "add", "land" => "list", "toggle" => "list",
+  "filter" => "list", "theme" => "list"
+}.freeze
+
+def pacing(file, key)
+  times = File.readlines(file).map { |n| Float(n) }
+  abort "No display clock on #{key}" if times.size < 2
+  gaps = times.each_cons(2).map { |a,b| (b-a)*1000 }.sort
+  fps = (times.length-1)/(times.last-times.first)
+  puts "%s %.2f fps, p50 %.2f ms, p95 %.2f ms, max %.2f ms, %d display callbacks" % [
+    key, fps, gaps[gaps.length/2], gaps[(gaps.length*0.95).floor], gaps.last, times.length
   ]
-  CSV.read("#{platform}-actions.csv").each_with_object({}) do |(_,actual,key,page),result|
-    result[key] = Float(actual) if beats.include?(key)
-    abort "The new record did not land" if key == "land" && page != "list"
+  [times, fps]
+end
+
+def check_run(prefix, faults)
+  timelines = %w[mac iphone].map do |platform|
+    key = prefix + platform
+    times, fps = pacing("#{key}-display.csv", key)
+    if prefix.empty?
+      samples = File.readlines("#{key}-samples.csv").map { |n| Float(n) }
+      puts "%s %d movie samples through %.3f s" % [key, samples.size, samples.last || 0]
+      faults << "#{key} capture incomplete" if samples.empty? || samples.first > 0.2 || samples.last < 29
+    elsif fps < 60
+      faults << "#{key} below 60 fps"
+    end
+    CSV.read("#{key}-actions.csv").each_with_object({}) do |(_,actual,event,page),result|
+      next unless BEATS.key?(event)
+      faults << "#{key} #{event} expected #{BEATS[event]}, found #{page}" unless BEATS[event] == page
+      time = Float(actual)
+      frames = times.select { |tick| tick >= time && tick < time + 0.5 }
+      worst = frames.each_cons(2).map { |a,b| b-a }.max
+      result[event] = [time, worst && worst*1000]
+    end
   end
+  worst = 0
+  puts "Cue,Mac seconds,iPhone seconds,skew ms,Mac max gap ms,iPhone max gap ms (first 500 ms)"
+  BEATS.each_key do |beat|
+    (mac,mac_gap),(phone,phone_gap) = timelines.map { |timeline| timeline.fetch(beat) }
+    delta = (mac-phone).abs*1000
+    worst = [worst,delta].max
+    puts "%s,%.3f,%.3f,%.1f,%s,%s" % [beat,mac,phone,delta,*[mac_gap,phone_gap].map { |g| g ? "%.1f" % g : "insufficient" }]
+  end
+  puts "Maximum cue skew %.1f ms" % worst
+  faults << "#{prefix}cue skew over 100 ms" if worst > 100
 end
-worst = 0
-beats.each do |beat|
-  mac,phone = timelines.map { |timeline| timeline.fetch(beat) }
-  delta = (mac-phone).abs*1000
-  worst = [worst,delta].max
-  puts "%s %.3f %.3f %.1f ms" % [beat,mac,phone,delta]
+
+Dir.chdir(ARGV.fetch(0))
+puts "Machine #{File.read("machine.txt").strip}"
+faults = []
+check_run("",faults)
+if File.exist?("profile-iphone-display.csv")
+  check_run("profile-",faults)
+else
+  faults << "No run without capture"
 end
-puts "Maximum cue skew %.1f ms" % worst
-exit(1) if worst > 100
+faults.each { |fault| puts "FAIL #{fault}" }
+exit(1) unless faults.empty?

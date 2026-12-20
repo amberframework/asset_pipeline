@@ -1,12 +1,20 @@
 require "spec"
 require "../../src/ui"
 
+private def with_amber_renderer(&) : Nil
+  {% if flag?(:macos) %}
+    renderer = UI::AppKit::Renderer.new
+    renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+    yield renderer
+  {% else %}
+    pending!("Requires the AppKit visitor and native bridge")
+  {% end %}
+end
+
 describe "UI::Native::AppleControls" do
   describe "#visit" do
-    {% if flag?(:macos) %}
-      it "mounts each public child once and releases each callback with the root" do
-        renderer = UI::AppKit::Renderer.new
-        renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+    it "mounts each public child once and releases each callback with the root" do
+      with_amber_renderer do |renderer|
         before = UI::CallbackRegistry.size
         form = UI::VStack.new(alignment: :fill)
         form << UI::TextField.new("Name") { |_| }
@@ -31,21 +39,21 @@ describe "UI::Native::AppleControls" do
         native.teardown!
         UI::CallbackRegistry.size.should eq(before)
       end
+    end
 
-      context "at the boundary" do
-        it "renders one visible child without requiring an action" do
-          renderer = UI::AppKit::Renderer.new
-          renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+    context "at the boundary" do
+      it "renders one visible child without requiring an action" do
+        with_amber_renderer do |renderer|
           native = renderer.render(UI::VStack.new << UI::Label.new("Only child"))
           native.children.map(&.handle.label).should eq(["UI::Label"])
           native.teardown!
         end
       end
+    end
 
-      context "just past the boundary" do
-        it "never registers callbacks for hidden children" do
-          renderer = UI::AppKit::Renderer.new
-          renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+    context "just past the boundary" do
+      it "never registers callbacks for hidden children" do
+        with_amber_renderer do |renderer|
           before = UI::CallbackRegistry.size
           button = UI::Button.new("Hidden") { }
           button.hidden = true
@@ -55,6 +63,6 @@ describe "UI::Native::AppleControls" do
           native.teardown!
         end
       end
-    {% end %}
+    end
   end
 end
