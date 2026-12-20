@@ -209,6 +209,20 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     assert_includes final_status[2], "2 gates failed in 2 of 2 runs"
   end
 
+  def test_release_heads_keep_pardons_without_counting_them_as_main
+    @poster.define_singleton_method(:release_head) { |candidate| candidate[:sha] }
+    @outputs = [pass(["toggle"]), pass(["toggle"]), pass(["toggle"]), failed_run("effect_01 / stall_count")]
+    4.times { @poster.send(:check_and_report, { sha: SHA, pull_number: nil, release_branch: "release/1" }) }
+    assert_equal 4, @starts
+    assert_equal ["release/1"] * 4, history.fetch("toggle").map { |entry| entry["branch"] }
+    assert_equal 3, history.fetch("toggle").count { |entry| entry["pardoned"] }
+    record = JSON.parse(File.read(File.join(@work, "state", "investigations.json"))).fetch("toggle")
+    assert_empty @poster.send(:list_of_main_runs, record)
+    refute File.exist?(File.join(@work, "state", "effect_regressions_on_main.jsonl"))
+    assert_empty @comments
+    assert_empty @table_comments
+  end
+
   def test_main_runs_once
     @outputs = [failed_run("press / stall_count")]
     check(nil)
