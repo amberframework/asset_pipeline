@@ -2,7 +2,16 @@ name: Native component inventory
 
 on:
   workflow_dispatch:
+    inputs:
+      theme:
+        description: Capture the system and Amber control trees only
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      theme:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +29,7 @@ jobs:
       # This report measures the renderer before the opt-in theme.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: f624f4cab388f4900af88095cf3a115c52bfec9c
+          ref: ${{ inputs.theme && github.sha || 'f624f4cab388f4900af88095cf3a115c52bfec9c' }}
           path: baseline
           persist-credentials: false
       - run: shards install --frozen
@@ -41,11 +50,14 @@ jobs:
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
           crystal-alpha --version
       - run: brew install xcodegen
-      - name: Build main with the simulator link and launch configuration
+      - name: Build the selected simulator host
         run: |
           host=samples/cross_platform/ios_host
           cp "$host"/{build_crystal_lib.sh,project.yml} "baseline/$host/"
           cd baseline
+          if [[ "${{ inputs.theme }}" == true ]]; then
+            export BRIDGE_SRC="$PWD/spec/native_ios/theme_probe.cr"
+          fi
           bash ../scripts/ci_native_inventory.sh build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -70,6 +82,8 @@ jobs:
         with:
           name: inventory-app
       - run: bash scripts/ci_native_inventory.sh ${{ matrix.mode }}
+        env:
+          CAPTURE_THEME: ${{ inputs.theme }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

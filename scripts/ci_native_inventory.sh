@@ -39,6 +39,19 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 bundle=com.assetpipeline.hig.CrystalHIGHost
 mkdir -p captures
+if [[ ${CAPTURE_THEME:-false} == true ]]; then
+  fonts="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
+  cp samples/cross_platform/fonts/*.{woff2,txt} "$fonts/"
+  xcrun simctl ui "$device" appearance "$mode"
+  for slug in system amber; do
+    SIMCTL_CHILD_HIG_APPEARANCE="$mode" SIMCTL_CHILD_PROBE_FONTS="$fonts" \
+      xcrun simctl launch "$device" "$bundle" -HIGSlug "$slug"
+    sleep 6
+    xcrun simctl io "$device" screenshot "captures/$slug-ios-$mode.png"
+    xcrun simctl terminate "$device" "$bundle"
+  done
+  exit
+fi
 # These are the public component studies plus the two standalone container
 # examples. Interaction probes are not component pictures.
 sed -n '/def self.build_focal(/,$p' "$host/hig_bridge.cr" |

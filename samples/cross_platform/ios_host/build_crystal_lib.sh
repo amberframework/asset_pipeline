@@ -32,7 +32,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 BUILD_DIR="$SCRIPT_DIR/build"
 OUTPUT_LIB="$BUILD_DIR/libhighost.a"
-BRIDGE_SRC="$SCRIPT_DIR/hig_bridge.cr"
+BRIDGE_SRC="${BRIDGE_SRC:-$SCRIPT_DIR/hig_bridge.cr}"
 BRIDGE_BASE="$BUILD_DIR/bridge"
 
 MIN_IOS_VER="16.0"
