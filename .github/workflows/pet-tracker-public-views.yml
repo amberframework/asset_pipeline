@@ -1,0 +1,23 @@
+name: Pet Tracker public views
+
+on:
+  pull_request:
+    paths:
+      - 'samples/pet_tracker/**'
+      - 'spec/pet_tracker/**'
+      - 'scripts/check_pet_tracker_views.rb'
+      - '.github/workflows/pet-tracker-public-views.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  tutorial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: ruby spec/pet_tracker/public_views_test.rb
+      - run: ruby scripts/check_pet_tracker_views.rb
