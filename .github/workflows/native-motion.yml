@@ -21,3 +21,13 @@ jobs:
           swiftc -parse-as-library -j 3 -module-name AssetPipelineSwiftKit $(find "$kit" -name '*.swift') \
             spec/native_macos/motion/Selection.swift -o "$RUNNER_TEMP/selection"
           "$RUNNER_TEMP/selection"
+  phone-timing:
+    if: github.event_name == 'workflow_dispatch'
+    needs: timing
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash spec/native_ios/motion/check.sh
