@@ -88,6 +88,12 @@ module InitiativeDemo
       primary.test_id = "demo-sign-in-submit"
       primary.minimum_width = content_width
       primary.maximum_width = content_width
+      # The demo acknowledges the tap locally and never submits credentials.
+      primary.on_tap = -> {
+        subtitle.text = "Signed in to the demo"
+        primary.disabled = true
+        nil
+      }
 
       # Secondary "forgot password" link.
       # Pass a non-empty URL so the SwiftUI LinkButtonFacade emits a
