@@ -35,6 +35,32 @@ final class CascadeVisualTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Signed in to the demo"].waitForExistence(timeout: 3))
     }
 
+    func testSignInBounds() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-DemoSlug", "demo-sign-in"]
+        app.launch()
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        continueAfterFailure = true
+        let viewport = scroll.frame
+        print("BoundsProbe viewport \(viewport)")
+        let controls = [
+            app.textFields["demo-sign-in-email"],
+            app.secureTextFields["demo-sign-in-password"],
+            app.buttons["demo-sign-in-submit"]
+        ]
+        for control in controls {
+            XCTAssertTrue(control.exists)
+            let frame = control.frame
+            print("BoundsProbe \(control.identifier) \(frame)")
+            XCTAssertFalse(frame.isEmpty, control.identifier)
+            XCTAssertTrue(viewport.contains(frame), "\(control.identifier) \(frame) outside \(viewport)")
+            XCTAssertGreaterThan(frame.minX, viewport.minX, control.identifier)
+            XCTAssertLessThan(frame.maxX, viewport.maxX, control.identifier)
+            XCTAssertEqual(frame.midX, viewport.midX, accuracy: 1, control.identifier)
+        }
+    }
+
     func testDashboard() {
         let app = XCUIApplication()
         app.launchArguments = ["-DemoSlug", "demo-dashboard"]
