@@ -628,7 +628,7 @@ void objc_close_capture_window(void *pair_ptr) {
 // ============================================================
 int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
                                  double width, double height) {
-    if (!pair_ptr || !output_path) return 0;
+    if (!pair_ptr || !output_path || !(width > 0 && height > 0)) return 0;
     void **pair = (void **)pair_ptr;
     NSWindow *cap_win = (NSWindow *)pair[1];
     NSView *root = [cap_win contentView];
@@ -648,9 +648,12 @@ int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
     // Cascade baselines use two pixels per point. Draw at that resolution
     // on 1x hosted displays too, without resampling a finished screenshot.
     const char *retina = getenv("HIG_CAPTURE_2X");
-    if (retina && strcmp(retina, "1") == 0 && rep && [rep pixelsWide] != 2 * width) {
+    if (retina && strcmp(retina, "1") == 0 && rep &&
+        ([rep pixelsWide] != (NSInteger)(2 * width) ||
+         [rep pixelsHigh] != (NSInteger)(2 * height))) {
         rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-            pixelsWide:2 * width pixelsHigh:2 * height bitsPerSample:8 samplesPerPixel:4
+            pixelsWide:(NSInteger)(2 * width) pixelsHigh:(NSInteger)(2 * height)
+            bitsPerSample:8 samplesPerPixel:4
             hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
             bytesPerRow:0 bitsPerPixel:0] autorelease];
         [rep setSize:bounds.size];
