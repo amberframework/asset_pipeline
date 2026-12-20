@@ -41,6 +41,9 @@ final class BrandSwitch:NativeButton {
     override func layout(){super.layout();positionThumb()}
     #else
     override func layoutSubviews(){super.layoutSubviews();positionThumb()}
+    override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
+        bounds.insetBy(dx:0,dy:min(0,(bounds.height-44)/2)).contains(point)
+    }
     #endif
     private func positionThumb() {
         CATransaction.begin()
@@ -64,7 +67,7 @@ final class BrandSwitch:NativeButton {
                 let move = CABasicAnimation(keyPath:"position.x")
                 move.fromValue = previous
                 move.toValue = thumb.position.x
-                move.duration = S.time("fast")
+                move.duration = S.time("smooth")
                 thumb.add(move,forKey:"switch")
             }
             let cross = CATransition()
@@ -200,18 +203,41 @@ final class BrandSlider:BrandNativeSlider {
         return stack([text,control],gap:S.small)
     }
     static func stepper(_ o:ComponentOptions,_ token:UInt64)->V {
-        let value = o.value ?? 0
+        var value = o.value ?? 0
+        let step = o.step ?? 1, low = o.minimum ?? 0, high = o.maximum ?? 1
         let label = BrandTypography.label(String(format:"%g",Double(value)),center:true)
-        func button(_ glyph:String,_ up:Bool)->BrandButton {
-            let next = value + (up ? 1 : -1)*(o.step ?? 1)
-            let key = BrandButton("",icon:glyph,role:"step") {
-                CallbackBridge.fire(token:token,value:Double(next))
-            }
-            key.isEnabled = next >= o.minimum ?? 0 && next <= o.maximum ?? 1
-            key.accessible((up ? "Increase " : "Decrease ")+(o.name ?? o.text ?? "value"))
-            return key
+        let minus = BrandButton("",icon:"remove",role:"step") {}
+        let plus = BrandButton("",icon:"add",role:"step") {}
+        let title = o.name ?? o.text ?? "value"
+        minus.accessible("Decrease "+title)
+        plus.accessible("Increase "+title)
+        minus.isEnabled = value-step >= low
+        plus.isEnabled = value+step <= high
+        func adjust(_ up:Bool) {
+            let next = value + (up ? step : -step)
+            guard next >= low,next <= high,next != value else {return}
+            value = next
+            CallbackBridge.fire(token:token,value:Double(next))
         }
-        let row = stack([button("remove",false),separator(true),label,separator(true),button("add",true)])
+        let row = stack([minus,separator(true),label,separator(true),plus])
+        for (button,up) in [(minus,false),(plus,true)] {
+            button.activate = { [weak label,weak minus,weak plus] in
+                guard let label = label as? NativeLabel else {return}
+                let old = value
+                adjust(up)
+                guard old != value else {return}
+                minus?.isEnabled = value-step >= low
+                plus?.isEnabled = value+step <= high
+                let text = String(format:"%g",Double(value))
+                #if os(macOS)
+                label.stringValue = text
+                #else
+                label.text = text
+                #endif
+                label.interpolate("opacity",0,1,S.time("fast"))
+                if !S.reduced {label.interpolate("transform.translation.y",up ? label.bounds.height : -label.bounds.height,0,S.time("smooth"))}
+            }
+        }
         for rule in [row.arrangedSubviews[1],row.arrangedSubviews[3]] {
             rule.heightAnchor.constraint(equalTo:row.heightAnchor).isActive = true
         }
@@ -225,24 +251,51 @@ final class BrandSlider:BrandNativeSlider {
         let active = BrandSurface("selected",radius:S.radius-2,line:"strong")
         let buttons = choices.enumerated().map { i,title -> BrandButton in
             let icon = o.icons.flatMap{$0.indices.contains(i) ? $0[i] : nil} ?? ""
-            let key = BrandButton(title,icon:icon,role:"segment") {CallbackBridge.fire(token:token,value:Double(i))}
-            key.chosen = i == o.index
-            #if os(macOS)
-            key.setAccessibilitySelected(key.chosen)
-            #else
-            if key.chosen {key.accessibilityTraits.insert(.selected)}
-            #endif
-            return key
+            return BrandButton(title,icon:icon,role:"segment") {}
         }
         active.translatesAutoresizingMaskIntoConstraints = false
         selector.addSubview(active)
         let row = stack(buttons,equal:S.compact || choices.allSatisfy{!$0.contains("(")})
         if !S.compact && choices.contains(where:{$0.contains("(")}) {selector.prefer(selector.widthAnchor.constraint(equalToConstant:480),800)}
         selector.pin(row,horizontal:3,vertical:3)
-        if let selected = buttons.first(where:{$0.chosen}) {
-            active.componentID = "selection"
-            NSLayoutConstraint.activate([active.topAnchor.constraint(equalTo:selected.topAnchor),active.bottomAnchor.constraint(equalTo:selected.bottomAnchor),active.leadingAnchor.constraint(equalTo:selected.leadingAnchor),active.trailingAnchor.constraint(equalTo:selected.trailingAnchor)])
+        active.componentID = "selection"
+        var anchors = [NSLayoutConstraint]()
+        func select(_ index:Int,_ row:NativeStack,_ active:BrandSurface,_ animate:Bool) {
+            guard row.arrangedSubviews.indices.contains(index) else {return}
+            let selected = row.arrangedSubviews[index]
+            let old = active.frame.midX
+            for (i,button) in row.arrangedSubviews.enumerated() {
+                guard let key = button as? BrandButton else {continue}
+                key.chosen = i == index
+                #if os(macOS)
+                key.setAccessibilitySelected(key.chosen)
+                #else
+                if key.chosen {key.accessibilityTraits.insert(.selected)}
+                else {key.accessibilityTraits.remove(.selected)}
+                #endif
+                key.redrawComponent()
+            }
+            NSLayoutConstraint.deactivate(anchors)
+            anchors = [active.topAnchor.constraint(equalTo:selected.topAnchor),active.bottomAnchor.constraint(equalTo:selected.bottomAnchor),active.leadingAnchor.constraint(equalTo:selected.leadingAnchor),active.trailingAnchor.constraint(equalTo:selected.trailingAnchor)]
+            NSLayoutConstraint.activate(anchors)
+            guard animate else {return}
+            #if os(macOS)
+            active.superview?.layoutSubtreeIfNeeded()
+            #else
+            active.superview?.layoutIfNeeded()
+            #endif
+            if S.reduced {active.interpolate("opacity",0,1,S.time("fast"))}
+            else {active.interpolate("transform.translation.x",old-active.frame.midX,0,S.time("smooth"))}
+        }
+        if let i = o.index {select(i,row,active,false)}
+        for (index,key) in buttons.enumerated() {
+            key.activate = { [weak row,weak active] in
+                guard let row,let active else {return}
+                select(index,row,active,true)
+                CallbackBridge.fire(token:token,value:Double(index))
+            }
         }
         return selector
+
     }
 }

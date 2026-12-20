@@ -198,6 +198,7 @@ final class BrandImage:APSKPlatformView {
         case "Footnote": size = 10.5;ink = "muted";weight = 600
         case "Caption": size = 13;ink = "soft"
         case "Accent": size = 12;ink = "link"
+        case "Emblem": ink = "link"
         case "Identifier": size = 11;ink = "muted";face = "mono"
         case "Eyebrow": size = 11;ink = "link";weight = 760
         case "Success": size = 13;ink = "adopted"

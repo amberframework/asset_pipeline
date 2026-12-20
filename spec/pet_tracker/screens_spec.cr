@@ -161,3 +161,17 @@ describe PetTracker::Screens do
     end
   end
 end
+
+describe PetTracker::Screens do
+  describe "#build" do
+    it "reserves a separate badge, name, identifier and action on every loading card" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      [false, true].each do |compact|
+        screen = PetTracker::Screens.new(PetTracker::Store.new("07b"), compact)
+        html = renderer.render(screen.pet_list)
+        html.scan(/data-ap-view="Skeleton"/).size.should eq(compact ? 21 : 27)
+      end
+    end
+  end
+end

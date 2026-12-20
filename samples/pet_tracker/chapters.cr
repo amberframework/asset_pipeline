@@ -17,14 +17,16 @@ module PetTracker
       cards = UI::Grid.new.gap(:roomy)
       rows = Array(UI::View).new(3) do
         shape = UI::VStack.new(alignment: :fill)
+        labels = UI::HStack.new << UI::Skeleton.new.styled(:caption) << UI::Spacer.new << UI::Skeleton.new.styled(:status)
+        name = UI::HStack.new << UI::Skeleton.new.styled(:heading) << UI::Spacer.new
         if @compact
-          lines = UI::VStack.new << UI::Skeleton.new << UI::Skeleton.new
+          lines = UI::VStack.new(alignment: :fill) << labels << name
           shape << (UI::HStack.new << UI::Skeleton.new(:circle) << lines)
         else
-          shape << UI::Skeleton.new(:block).styled(:portrait)
-          shape << UI::Skeleton.new << UI::Skeleton.new.styled(:heading)
+          shape << UI::Skeleton.new(:block).styled(:portrait) << labels << name
         end
-        shape << UI::Divider.new << UI::Skeleton.new
+        footer = UI::HStack.new << UI::Skeleton.new.styled(:caption) << UI::Spacer.new << UI::Skeleton.new
+        shape << UI::Divider.new << footer
         UI::Card.new(shape)
       end
       rows.each_slice(@compact || @narrow ? 1 : 3) { |row| cards.add_row(row) }

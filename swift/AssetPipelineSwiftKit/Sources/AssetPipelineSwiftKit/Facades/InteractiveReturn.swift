@@ -56,6 +56,12 @@ import UIKit
             front.transform = CGAffineTransform(translationX:front.bounds.width*fraction,y:0)
             back.transform = CGAffineTransform(translationX:-front.bounds.width*0.3*remaining,y:0)
         }
+        if !sheet {
+            for key in ["TabBar","NavigationBar"] {
+                front.findComponent(key)?.transform = CGAffineTransform(translationX:-front.bounds.width*fraction,y:0)
+                back.findComponent(key)?.transform = CGAffineTransform(translationX:front.bounds.width*0.3*remaining,y:0)
+            }
+        }
         back.alpha = 1-0.1*remaining
     }
     @objc private func track(_ gesture:UIPanGestureRecognizer) {
@@ -86,6 +92,10 @@ import UIKit
                 back.removeFromSuperview()
                 back.transform = .identity
                 back.alpha = 1
+                for key in ["TabBar","NavigationBar"] {
+                    back.findComponent(key)?.transform = .identity
+                    front.findComponent(key)?.transform = .identity
+                }
                 if finish {self.commit?()}
                 self.front = nil
             }

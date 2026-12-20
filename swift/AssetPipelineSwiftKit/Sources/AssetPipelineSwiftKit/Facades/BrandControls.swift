@@ -96,7 +96,7 @@ import UIKit
         let circle = o.style == "Circle"
         let height = circle ? 52 : o.role == "Portrait" ? 143 : o.role == "Heading" ? 24 : o.style == "Block" ? 38 : o.maximum ?? 14
         let item = BrandSurface("skeleton",radius:circle ? height/2 : S.small)
-        item.natural = CGSize(width:circle ? height : o.role == "Compact" ? 22 : 96,height:height)
+        item.natural = CGSize(width:circle ? height : o.role == "Compact" ? 22 : o.role == "Caption" ? 64 : o.role == "Heading" ? 122 : 96,height:height)
         item.sizeToContent(false)
         item.shimmer()
         return item
@@ -107,7 +107,9 @@ import UIKit
         overlay.componentLayer.backgroundColor = S.color("terminal").withAlphaComponent(0.45).cgColor
         let dismiss = BrandButton(o.labels?.first ?? "Cancel") {CallbackBridge.fire(token:cancel,value:0)}
         let remove = BrandButton(o.labels?.last ?? "OK",icon:!S.compact && o.destructive == true ? "trash":"",role:o.destructive == true ? "danger":"primary") {CallbackBridge.fire(token:confirm,value:0)}
-        let buttons = stack([dismiss,remove],gap:S.small,equal:S.compact)
+        let gap = BrandSurface()
+        gap.componentID = "Spacer"
+        let buttons = stack(S.compact ? [dismiss,remove] : [gap,dismiss,remove],gap:S.small,equal:S.compact)
         let title = BrandTypography.label(o.text ?? "",role:"Title")
         var titles = [title]
         if let detail = o.hint {titles.append(BrandTypography.label(detail,role:"Identifier"))}
@@ -140,7 +142,7 @@ func apsk_brand_control(_ data:UnsafePointer<CChar>,_ children:UnsafePointer<Uns
             mounted.append(Unmanaged<APSKPlatformView>.fromOpaque(child).takeUnretainedValue())
         }
         guard let v = BrandLayout.component(spec,mounted,token,secondary) else {return nil}
-        v.componentID = spec.identity ?? (spec.flexible ? "flex" : spec.kind)
+        v.componentID = spec.identity ?? (spec.flexible ? "flex" : spec.role == "Navigation" ? "NavigationBar" : spec.kind)
         v.accessible(spec.name,hint:spec.hint)
         if spec.flexible {v.setContentHuggingPriority(.init(rawValue:1),for:.vertical)}
         return Unmanaged.passRetained(v).toOpaque()

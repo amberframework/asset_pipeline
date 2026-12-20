@@ -93,3 +93,26 @@ describe PetTracker::Store do
     end
   end
 end
+
+describe PetTracker::Store do
+  describe "#dispatch" do
+    it "changes the draft status only and discards edits on a valid tab change" do
+      store = PetTracker::Store.new("07b")
+      store.dispatch("loaded")
+      store.dispatch("open", "1")
+      store.draft.adopted.should be_false
+      store.dispatch("toggle", "2")
+      store.draft.adopted.should be_false
+      store.dispatch("toggle", "1")
+      store.draft.adopted.should be_true
+      store.pets.first.adopted.should be_false
+      store.dispatch("filter", "3")
+      store.dispatch("filter")
+      store.page.should eq("edit")
+      store.dispatch("filter", "2")
+      store.page.should eq("list")
+      store.visible.map(&.name).should eq(["Rocky"])
+      store.revision.should eq(0)
+    end
+  end
+end

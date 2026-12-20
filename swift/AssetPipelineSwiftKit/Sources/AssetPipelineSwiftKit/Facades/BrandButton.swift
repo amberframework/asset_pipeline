@@ -56,6 +56,9 @@ final class BrandButton:NativeButton {
     override func mouseExited(with event:NSEvent){setHover(false)}
     override func highlight(_ flag:Bool){super.highlight(flag);press(flag)}
     #else
+    override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
+        bounds.insetBy(dx:min(0,(bounds.width-44)/2),dy:min(0,(bounds.height-44)/2)).contains(point)
+    }
     @objc func hover(_ sender:UIHoverGestureRecognizer){setHover(sender.state != .ended)}
     override var isHighlighted:Bool {didSet{press(isHighlighted)}}
     #endif

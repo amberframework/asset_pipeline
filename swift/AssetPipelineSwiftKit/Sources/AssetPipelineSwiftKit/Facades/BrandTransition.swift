@@ -135,6 +135,20 @@ extension APSKPlatformView {
                 DispatchQueue.main.asyncAfter(deadline:.now()+span) {front.layer.shadowOpacity = 0}
                 let distance = sheet ? next.bounds.height : next.bounds.width
                 front.interpolate(sheet ? "transform.translation.y":"transform.translation.x",forward ? distance : 0,forward ? 0 : distance,span)
+                if !sheet {
+                    // Counter the page translation so the bars stay still
+                    // while their actions and titles are replaced.
+                    for id in ["NavigationBar","TabBar"] {
+                        let incoming = next.findComponent(id)
+                        let outgoing = old.findComponent(id)
+                        incoming?.interpolate("transform.translation.x",forward ? -distance : distance*0.3,0,span)
+                        outgoing?.interpolate("transform.translation.x",0,forward ? distance*0.3 : -distance,span)
+                        if id == "NavigationBar" {
+                            outgoing?.subviews.first?.interpolate("opacity",1,0,span/2)
+                            incoming?.subviews.first?.interpolate("opacity",0,1,span/2,delay:span/2)
+                        }
+                    }
+                }
                 if sheet {
                     back.interpolate("transform.scale",forward ? 1 : 0.94,forward ? 0.94 : 1,span)
                 } else {
@@ -163,6 +177,8 @@ extension APSKPlatformView {
                     #endif
                 }
             case .control:
+                let smooth = S.time("smooth")
+                span = max(span,smooth)
                 if let a = old.findComponent("stepperValue") as? NativeLabel,
                    let b = next.findComponent("stepperValue") as? NativeLabel {
                     #if os(macOS)
@@ -171,15 +187,15 @@ extension APSKPlatformView {
                     let prior = Double(a.text ?? "") ?? 0,current = Double(b.text ?? "") ?? 0
                     #endif
                     if prior != current {
-                        let distance = (current > prior ? 1 : -1)*b.bounds.height
-                        a.interpolate("transform.translation.y",0,-distance,span)
-                        b.interpolate("transform.translation.y",distance,0,span)
+                        let distance:CGFloat = (current > prior ? 1 : -1)*b.bounds.height
+                        a.interpolate("transform.translation.y",0,-distance,smooth)
+                        b.interpolate("transform.translation.y",distance,0,smooth)
                     }
                 }
                 for (before,after) in zip(old.components("selection"),next.components("selection")) {
-                    after.interpolate("transform.translation.x",before.frame.midX-after.frame.midX,0,span)
+                    after.interpolate("transform.translation.x",before.frame.midX-after.frame.midX,0,smooth)
                 }
-                next.interpolate("opacity",0,1,span)
+                next.interpolate("opacity",0,1,S.time("fast"))
             }
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+span) {old.removeFromSuperview()}

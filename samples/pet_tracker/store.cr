@@ -185,10 +185,20 @@ module PetTracker
         @error = "" unless value.blank?
       when "species" then @draft.species = value if SPECIES.includes?(value)
       when "adopt"   then @draft.adopted = !draft.adopted
-      when "remove"  then @page = "confirm" if page == "edit"
-      when "save"    then save
-      when "notes"   then @draft.notes = value if full && value.size <= 400
-      when "person"  then @draft.coordinator = PEOPLE[((PEOPLE.index(draft.coordinator) || 0) + 1) % PEOPLE.size]
+      when "toggle"
+        @draft.adopted = !draft.adopted if page == "edit" && value.to_u32? == draft.id
+      when "filter"
+        return unless full && page == "edit"
+        if index = value.to_u8?
+          return unless index <= 2
+          @page = "list"
+          @error = ""
+          list_action(action, value)
+        end
+      when "remove" then @page = "confirm" if page == "edit"
+      when "save"   then save
+      when "notes"  then @draft.notes = value if full && value.size <= 400
+      when "person" then @draft.coordinator = PEOPLE[((PEOPLE.index(draft.coordinator) || 0) + 1) % PEOPLE.size]
       when "age", "group"
         if full && (number = value.to_u8?)
           @draft.age = number if action == "age" && (1..12).includes?(number)

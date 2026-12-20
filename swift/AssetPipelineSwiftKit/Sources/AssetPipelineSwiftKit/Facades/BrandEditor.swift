@@ -87,7 +87,10 @@ final class BrandEditor:APSKPlatformView {
         #endif
         let icon = BrandImage("search",CGSize(width:15,height:15),glyph:true,tone:"muted")
         let content:APSKPlatformView
-        if search && !S.compact {
+        if error {
+            let warning = BrandImage("warning",CGSize(width:16,height:16),glyph:true,tone:"error")
+            content = BrandLayout.stack([editor,warning],gap:S.small)
+        } else if search && !S.compact {
             let key = BrandTypography.label("⌘K",role:"Footnote",center:true)
             let shortcut = BrandLayout.wrap(key,fill:"amber",x:3,y:3,radius:6,line:"strong")
             key.sizeToContent()

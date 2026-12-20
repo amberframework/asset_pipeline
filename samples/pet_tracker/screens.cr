@@ -43,18 +43,23 @@ module PetTracker
       if @store.page == "add"
         return UI::Sheet.new(screen).tap { |s| s.is_presented = true }
       elsif @store.page == "edit"
-        return UI::NavigationStack.new(screen, @store.draft.name).tap { |n| n.shows_navigation_bar = false }
+        detail = @store.full ? filters(screen) : screen
+        return UI::NavigationStack.new(detail, @store.draft.name).tap { |n| n.shows_navigation_bar = false }
       end
-      tabs = ["All pets", "Looking", "Adopted"].map_with_index do |label, i|
-        UI::TabView::Tab.new(label, UI::Icon.new(SYMBOLS[i]).sprite_name, screen)
-      end
-      content = UI::TabView.new(tabs, @store.filter.to_i) { |index| send("filter", index) }
+      content = filters(screen)
       bar = UI::HStack.new.styled(:navigation)
       bar << UI::Label.new("Pet ", emphasis: "Tracker").styled(:brand)
       bar << UI::Spacer.new << UI::IconButton.new("add") { send("add") }.identified("add", "Add a pet")
       navigation = UI::NavigationStack.new(UI::VStack.new(alignment: :fill).gap(:none) << bar << content)
       navigation.shows_navigation_bar = false
       navigation
+    end
+
+    private def filters(screen : UI::View) : UI::TabView
+      tabs = ["All pets", "Looking", "Adopted"].map_with_index do |label, i|
+        UI::TabView::Tab.new(label, UI::Icon.new(SYMBOLS[i]).sprite_name, screen)
+      end
+      UI::TabView.new(tabs, @store.filter.to_i) { |index| send("filter", index) }
     end
 
     private def counts
