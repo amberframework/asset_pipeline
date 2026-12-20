@@ -476,7 +476,19 @@ module UI
 
         apply_common_styles(el, view)
         enforce_touch_target(el)
-        push_element(el)
+        if @design_tokens.component_palette && (message = view.error_message) && !message.empty?
+          el.set_attribute("aria-invalid", "true")
+          group = Components::Elements::Div.new
+          group.set_attribute("data-ap-error", "")
+          group.add_child(el)
+          error = Components::Elements::Span.new
+          error.set_attribute("role", "alert")
+          error << message
+          group.add_child(error)
+          push_element(group)
+        else
+          push_element(el)
+        end
       end
 
       # The attributes every text input carries, whatever its style: the type
@@ -709,6 +721,16 @@ module UI
         @element_stack.push(el)
         push_element(input)
         @element_stack.pop
+        if @design_tokens.component_palette && !view.tick_labels.empty?
+          labels = Components::Elements::Div.new
+          labels.set_attribute("data-ap-legend", "")
+          view.tick_labels.each do |tick|
+            label = Components::Elements::Span.new
+            label << tick
+            labels.add_child(label)
+          end
+          el.add_child(labels)
+        end
 
         if parent = @element_stack.last?
           parent.as(Components::Elements::ContainerElement).add_child(el)
@@ -1099,7 +1121,7 @@ module UI
         el.add_child(minus_btn)
 
         value_el = Components::Elements::Span.new
-        value_el << view.value.to_s
+        value_el << (@design_tokens.component_palette ? view.value.to_s.rchop(".0") : view.value.to_s)
         # The numeric value display is not a touch target; it just needs a
         # readable width that scales with the surrounding viewport.
         value_el.add_style("min-width: #{fluid_px(40, 12, 56)}; text-align: center")
@@ -1277,6 +1299,17 @@ module UI
         end
 
         el.add_child(textarea)
+        if @design_tokens.component_palette && (helper = view.helper_text)
+          footer = Components::Elements::Div.new
+          footer.set_attribute("data-ap-legend", "")
+          footer << helper
+          if limit = view.character_limit
+            count = Components::Elements::Span.new
+            count << "#{view.text.size} / #{limit}"
+            footer.add_child(count)
+          end
+          el.add_child(footer)
+        end
         apply_common_styles(el, view)
 
         if parent = @element_stack.last?

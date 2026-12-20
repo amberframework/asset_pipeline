@@ -34,7 +34,7 @@ class UI::Web::Renderer
         [data-ap-view=Card]{border:1px solid var(--ap-ui-border);padding:16px;border-radius:14px;position:relative;background:var(--ap-ui-card);box-shadow:0 5px 12px color-mix(in srgb,var(--ap-ui-shadow) 9%,transparent)}
         [data-ap-role=Sheet]{padding:32px;background:var(--ap-ui-sheet);min-height:calc(100vh - 48px)}
         [data-ap-folded]::after{content:'';position:absolute;top:0;right:0;width:22px;height:22px;border:solid var(--ap-ui-crease);border-width:0 0 1px 1px;border-radius:0 0 0 6px;background:linear-gradient(45deg,var(--ap-ui-flap) 48%,var(--ap-ui-crease) 50%,transparent 52%);pointer-events:none}
-        [data-ap-role=Portrait],[data-ap-role=Detail]{height:143px;width:100%;border-radius:10px;object-fit:cover!important}
+        [data-ap-role=Portrait],[data-ap-role=Detail]{height:143px;width:100%;border-radius:10px;object-fit:fill!important}
         [data-ap-role=Detail]{height:228px}
         [data-ap-role=Emblem]{height:36px}
         [data-ap-role=LargeEmblem]{height:48px}
@@ -91,6 +91,12 @@ class UI::Web::Renderer
         [data-ap-view=TextArea] [contenteditable]{min-height:136px;font:500 14px Interface,sans-serif;padding:14px!important;border-radius:10px!important}
         [data-ap-view=Stepper]{background:var(--ap-ui-field);border:1px solid var(--ap-ui-fieldLine);border-radius:10px;overflow:hidden;justify-content:space-between}
         [data-ap-view=Stepper] button{background:var(--ap-ui-second);color:var(--ap-ui-ink);border-color:var(--ap-ui-line)!important}
+        [data-ap-error]{display:grid;gap:4px;color:var(--ap-ui-error);font-size:13px}
+        [data-ap-error] input[aria-invalid=true]{border-color:var(--ap-ui-error)!important}
+        [data-ap-role=Panel]:has([data-ap-role=Caption]) [data-ap-view=Stepper]>span:first-child,
+        [data-ap-role=Panel]:has([data-ap-role=Caption]) [data-ap-view=Slider]>span:first-child{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+        [data-ap-legend]{display:flex;justify-content:space-between;flex-basis:100%;font-size:11px;color:var(--ap-ui-muted);padding:4px}
+        [data-ap-view=Slider]{flex-wrap:wrap;row-gap:2px!important}
         [data-ap-view=Slider] input{flex:auto;accent-color:var(--ap-ui-accent)}
         [data-ap-knob=crystal] input{-webkit-appearance:none;appearance:none;border:none!important;background:transparent!important}
         [data-ap-knob=crystal] input::-webkit-slider-runnable-track{height:6px;background:var(--ap-ui-rail);border-radius:6px}

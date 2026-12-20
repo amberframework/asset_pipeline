@@ -184,6 +184,19 @@ describe PetTracker::Screens do
       html.should_not contain("dog-dark.svg")
     end
 
+    it "keeps field errors, legends and note limits with the right field on the web" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      error = renderer.render(PetTracker::Screens.new(PetTracker::Store.new("02"), false).build)
+      error.should contain(%(aria-invalid="true"))
+      error.should_not contain("12+ yrs")
+      full = renderer.render(PetTracker::Screens.new(PetTracker::Store.new("06"), false).build)
+      full.should_not contain(%(aria-invalid="true"))
+      full.should contain("12+ yrs")
+      full.should contain("Bonded pair")
+      full.should contain("#{PetTracker::NOTES.size} / 400")
+    end
+
     it "reserves a separate badge, name, identifier and action on every loading card" do
       renderer = UI::Web::Renderer.new
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
