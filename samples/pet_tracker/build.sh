@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 app=samples/pet_tracker
-kit=swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Paper
+kit=swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit
 dest=${2:?Private build directory required}
 mkdir -p "$dest"
 bundle="$dest/PetTracker.app"
@@ -42,7 +42,7 @@ cat > "$plist" <<'XML'
 XML
 mkdir -p "$dest/vectors"
 cp "$app"/Art/*.svg "$dest/vectors"
-for f in src/ui/native/paper/icons/*.svg; do cp "$f" "$dest/vectors/i-$(basename "$f")"; done
+
 link=$(crystal-alpha build "$app/bridge.cr" --cross-compile --target="$triple" "${flags[@]}" -o "$dest/pet")
 ld -r -unexported_symbol _main "$dest/pet.o" -o "$dest/core.o"
 if [[ $1 == mac ]];then
@@ -61,5 +61,8 @@ else
   done
   xcrun actool --compile "$resources" --platform iphonesimulator --minimum-deployment-target 26.0 --target-device iphone "$arts"
 fi
-swiftc -module-cache-path "$dest/modules" -j 3 -swift-version 5 -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -target "$target" -parse-as-library "$kit"/*.swift "$app"/*.swift "$dest/core.o" "$gc" -o "$bin/PetTracker"
+platform=macos
+if [[ $1 != mac ]];then platform=ios-simulator;fi
+ruby scripts/build_native_bridge.rb --platform "$platform" --minimum-os 26.0 --output "$dest/objc"
+swiftc -module-cache-path "$dest/modules" -j 3 -swift-version 5 -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -target "$target" -module-name AssetPipelineSwiftKit -parse-as-library -whole-module-optimization -Onone $(find "$kit" -name "*.swift"|sort) "$app"/*.swift "$dest/core.o" "$gc" -Xlinker -force_load -Xlinker "$dest/objc/libasset_pipeline_bridge.a" -framework WebKit -framework AVFoundation -framework AVKit -framework MapKit -framework CoreLocation -framework Vision -framework ImageIO -framework UserNotifications -o "$bin/PetTracker"
 if [[ $1 != mac ]];then codesign -s - -f "$bundle";fi

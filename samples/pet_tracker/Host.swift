@@ -4,22 +4,28 @@ import AppKit
 import UIKit
 #endif
 
-@_silgen_name("paper_start") func startCrystal()
-@_silgen_name("paper_event") func eventCrystal(_ action:UnsafePointer<CChar>,_ value:UnsafePointer<CChar>,_ w:Double,_ h:Double,_ top:Double,_ bottom:Double,_ flags:UInt8)->UnsafePointer<CChar>
+typealias PetEvent = @convention(c) (UnsafePointer<CChar>,UnsafePointer<CChar>)->Void
+@_silgen_name("pet_start") func startCrystal(_ callback:PetEvent)
+@_silgen_name("pet_event") func eventCrystal(_ action:UnsafePointer<CChar>,_ value:UnsafePointer<CChar>)->UnsafePointer<CChar>
+@_silgen_name("pet_mount") func mountCrystal(_ compact:Bool)->UnsafeMutableRawPointer
 
 struct Snapshot:Decodable {
-    let root:PaperNode
     let page,archive,error:String
     let revision:UInt64
-    let palette:[String:String]
-    let motion:[String:Double]
+}
+
+func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
+    let action = String(cString:event), value = String(cString:payload)
+    DispatchQueue.main.async {Host.active?.send(action,value)}
 }
 
 @MainActor final class Host {
-    let style = PaperStyle()
-    var content:PaperView!
-    let frame:PaperBase
+    static weak var active:Host?
+    typealias S = ComponentStyle
+    var content:APSKPlatformView!
+    let frame:APSKPlatformView
     var page = ""
+
     var revision:UInt64 = 0
     var top:CGFloat = 0,bottom:CGFloat = 0
     var flags:UInt8 = 0
@@ -36,15 +42,12 @@ struct Snapshot:Decodable {
     var disk:URL {
         FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("PetTracker/records.json")
     }
-    init(_ frame:PaperBase) {
+    init(_ frame:APSKPlatformView) {
         self.frame = frame
+        Host.active = self
         #if os(iOS)
         flags = 1
-        style.reduced = UIAccessibility.isReduceMotionEnabled
-        #else
-        style.reduced = target == nil && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         #endif
-        style.event = { [weak self] key,value in self?.send(key,value) }
     }
     var film:Film?
     func start() {
@@ -73,33 +76,12 @@ struct Snapshot:Decodable {
     }
     var inFlight = false
     func submit(_ action:String,completion:@escaping ()->Void) {
-        guard !inFlight,let button = content.find("button",action:action) else { completion();return }
+        guard !inFlight,let button = content.findComponent(action) as? BrandButton else {completion();return}
         inFlight = true
-        let press = style.duration("press")
-        button.highlight(true)
-        DispatchQueue.main.asyncAfter(deadline:.now()+press) {
-            button.highlight(false)
-            button.phase = "busy"
-            button.refresh(self.style.duration("fast"))
-            button.indicator()
+        button.submit({String(cString:eventCrystal("validate",action)) == "valid"}) {
+            self.inFlight = false
+            completion()
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+press+style.timing["busy",default:0]) {
-            let success = self.checkSubmission(action)
-            button.phase = success ? "success" : "error"
-            button.backing.sublayers?.filter{$0.name == "phase"}.forEach{$0.removeFromSuperlayer()}
-            button.refresh(self.style.duration("fast"))
-            button.indicator()
-            let duration = success ? self.style.timing["success",default:0] : self.style.duration("smooth")
-            DispatchQueue.main.asyncAfter(deadline:.now()+duration) {
-                self.inFlight = false
-                completion()
-            }
-        }
-    }
-
-    func checkSubmission(_ action:String) -> Bool {
-        let result = eventCrystal("validate",action,frame.bounds.width,frame.bounds.height,top,bottom,flags)
-        return String(cString:result) == "valid"
     }
     func send(_ action:String,_ value:String = "") {
         guard !busy && !inFlight else {return}
@@ -119,7 +101,7 @@ struct Snapshot:Decodable {
     func render(_ action:String = "",_ value:String = "") {
         let size = frame.bounds.size
         guard size.width > 0 && size.height > 0 else {return}
-        let ptr = eventCrystal(action,value,size.width,size.height,top,bottom,flags)
+        let ptr = eventCrystal(action,value)
         let data = Data(bytes:ptr,count:strlen(ptr))
         let snap:Snapshot
         do { snap = try JSONDecoder().decode(Snapshot.self,from:data) }
@@ -132,39 +114,44 @@ struct Snapshot:Decodable {
         }
         revision = snap.revision
         if ["email","password","name","notes"].contains(action) { return }
-        style.configure(snap.palette)
-        style.dark = flags & 4 != 0
-        style.timing = snap.motion
-        style.scale = flags & 2 == 0 ? 1 : 1.35
-        let next = PaperView(snap.root,style)
+        S.appearance = flags & 4 != 0
+        S.typeScale = flags & 2 != 0 ? 1.35 : preview ? 1 : nil
+        let next = Unmanaged<APSKPlatformView>.fromOpaque(mountCrystal(S.compact)).takeUnretainedValue()
         let old = content
         content = next
         let previous = page
         page = snap.page
-        if action == "search",let fresh = next.find("list"),let prior = old?.find("list") {
-            for view in prior.subviews where view !== prior.find("search") && !view.subviews.contains(where:{($0 as? PaperView)?.item.kind == "search"}) { view.removeFromSuperview() }
-            for view in fresh.subviews where view !== fresh.find("search") && !view.subviews.contains(where:{($0 as? PaperView)?.item.kind == "search"}) { prior.addSubview(view) }
-            content = old
-            return
-        }
+        frame.componentLayer.backgroundColor = S.color("canvas").cgColor
+        next.componentLayer.backgroundColor = S.color("canvas").cgColor
         frame.addSubview(next)
+        next.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([next.leadingAnchor.constraint(equalTo:frame.leadingAnchor),next.trailingAnchor.constraint(equalTo:frame.trailingAnchor),next.topAnchor.constraint(equalTo:frame.topAnchor,constant:top),next.bottomAnchor.constraint(equalTo:frame.bottomAnchor,constant:-bottom)])
+        #if os(macOS)
+        frame.layoutSubtreeIfNeeded()
+        #else
+        frame.layoutIfNeeded()
+        #endif
+        if action == "search",let field = next.findComponent("search") as? BrandEditor {
+            #if os(macOS)
+            frame.window?.makeFirstResponder(field.editor)
+            (field.editor as? NSTextField)?.currentEditor()?.selectedRange = NSRange(location:value.utf16.count,length:0)
+            #else
+            field.editor.becomeFirstResponder()
+            #endif
+        }
         guard let old else {return}
         guard !preview && !action.isEmpty && !action.hasPrefix("start") else {old.removeFromSuperview();return}
-        let change:PaperView.Change
+        let change:BrandTransition
         switch (previous,page) {
         case ("signin","loading"): change = .reveal
         case ("loading","list"): change = .resolve
-        case ("list","edit"): change = .push("open:"+value)
+        case ("list","edit"): change = .push
         case ("edit","list"): change = .pop
         case ("list","add"): change = .present
         case ("add","list"): change = .dismiss
-        default:
-            if action == "theme" {change = .theme}
-            else if action == "filter" {change = .filter}
-            else {change = .control}
+        default:change = action == "theme" ? .theme : .control
         }
-        next.transition(from:old,change:change)
-
+        change.run(from:old,to:next)
     }
     func write(_ filename:String,_ text:String) {
         guard let target else {return}
@@ -177,7 +164,7 @@ struct Snapshot:Decodable {
     var window:NSWindow!
     var host:Host!
     static func main() {
-        startCrystal()
+        startCrystal(receive)
         let delegate = PetApp()
         let app = NSApplication.shared
         if ProcessInfo.processInfo.environment["PET_CAPTURE"] != nil {
@@ -191,8 +178,10 @@ struct Snapshot:Decodable {
     func applicationDidFinishLaunching(_ notification: Notification) {setup()}
     func setup() {
         let bounds = NSRect(x:0,y:0,width:1280,height:820)
-        let root = FlippedPaperDocument(frame:bounds)
+        let root = BrandSurface()
+        root.frame = bounds
         host = Host(root)
+        host.top = 44
         if host.target == nil {
             window = NSWindow(contentRect:bounds,styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
             window.titlebarAppearsTransparent = true
@@ -215,7 +204,7 @@ struct Snapshot:Decodable {
 @main @MainActor final class PetApp:UIResponder,UIApplicationDelegate {
     var window:UIWindow?
     func application(_ app:UIApplication,didFinishLaunchingWithOptions options:[UIApplication.LaunchOptionsKey:Any]? = nil)->Bool {
-        startCrystal()
+        startCrystal(receive)
         let window = UIWindow(frame:UIScreen.main.bounds)
         window.rootViewController = Controller()
         window.makeKeyAndVisible()

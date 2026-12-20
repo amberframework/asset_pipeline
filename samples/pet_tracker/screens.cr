@@ -67,8 +67,8 @@ module PetTracker
       side = UI::VStack.new(alignment: :fill).styled(:sidebar).gap(:tight)
       brand = UI::VStack.new.gap(:tight)
       brand << UI::Image.new("mark.svg").styled(:emblem)
-      brand << UI::Label.new("Pet Tracker").styled(:brand)
-      brand << UI::Label.new("Small records. Good homes.").styled(:accent)
+      brand << UI::Label.new("Pet Tracker").styled(:brand).tap { |label| label.text_alignment = :center }
+      brand << UI::Label.new("Small records. Good homes.").styled(:accent).tap { |label| label.text_alignment = :center }
       side << brand << UI::Divider.new
       FILTERS.each_with_index do |text,i|
         item = UI::Button.new(text,style: :borderless,symbol: UI::Icon.new(SYMBOLS[i]).sprite_name) { send("filter",i) }
@@ -172,6 +172,7 @@ module PetTracker
     private def name_field(pet)
       placeholder = @compact ? "Enter pet name" : "Enter pet name (for example, Mochi)"
       input = UI::TextField.new(placeholder,text: pet.name) { |name| send("name",name) }
+      input.styled(:selected) if @store.page == "add"
       input.error_message = @store.error unless @store.error.empty?
       field("Name",:paw,input.identified("name","Name"))
     end
@@ -225,6 +226,7 @@ module PetTracker
       save = UI::Button.new(title,style: :prominent,symbol: editing ? "check" : "add") { send("save") }
       save.fill_horizontal = @compact
       footer << save.identified("save",title)
+      content.expand_vertical = true if @store.full
       body << UI::ScrollView.new(content).styled(:content) << footer
     end
   end

@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - run: bash scripts/ci_crystal.sh
+      - run: shards install --frozen
       - name: Install crystal-alpha from the pinned tap
         env:
           AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a

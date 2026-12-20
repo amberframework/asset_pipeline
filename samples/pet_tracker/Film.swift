@@ -118,7 +118,7 @@ import UIKit
         guard let ctx = CGContext(data:CVPixelBufferGetBaseAddress(pixel),width:width,height:height,bitsPerComponent:8,bytesPerRow:CVPixelBufferGetBytesPerRow(pixel),space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else {return}
         ctx.translateBy(x:0,y:CGFloat(height))
         ctx.scaleBy(x:CGFloat(width)/host.frame.bounds.width,y:-CGFloat(height)/host.frame.bounds.height)
-        ctx.setFillColor(host.style.color("canvas").cgColor)
+        ctx.setFillColor(ComponentStyle.color("canvas").cgColor)
         ctx.fill(host.frame.bounds)
         #if os(macOS)
         guard let layer = host.frame.layer else {return}

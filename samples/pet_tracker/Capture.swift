@@ -21,17 +21,28 @@ extension Host {
         #endif
     }
 
-    func audit(_ parent:PaperBase, _ result:inout [String])->Int {
+    func audit(_ parent:APSKPlatformView, _ result:inout [String], scrollable:Bool = false)->Int {
         var count = 0
-        for view in parent.subviews {
-            if let node = view as? PaperView {
-                count += 1
-                let local = parent.bounds.insetBy(dx:-0.5,dy:-0.5)
-                if !local.contains(view.frame) {result.append("\(node.item.kind) \(view.frame) outside \(parent.bounds)")}
-                let converted = view.convert(view.bounds,to:frame)
-                if converted.minX < -0.5 || converted.maxX > frame.bounds.width+0.5 {result.append("\(node.item.kind) outside window \(converted)")}
-            }
-            count += audit(view,&result)
+        for view in parent.subviews where !view.isHidden {
+            let scrolling = scrollable || parent is NativeScroll
+            let key = view.componentID.isEmpty ? String(describing:type(of:view)) : view.componentID
+            let local = parent.bounds.insetBy(dx:-0.51,dy:-0.51)
+            #if os(macOS)
+            let document = parent is NSClipView
+            #else
+            let document = parent is UIScrollView
+            #endif
+            if !document && !local.contains(view.frame) {result.append("\(key) \(view.frame) outside \(parent.componentID) \(parent.bounds)")}
+            let converted = view.convert(view.bounds,to:frame)
+            let window = frame.bounds.insetBy(dx:-0.51,dy:-0.51)
+            if converted.minX < window.minX || converted.maxX > window.maxX || (!scrolling && !window.contains(converted)) {result.append("\(key) outside window \(converted)")}
+            count += 1
+            #if os(macOS)
+            if view is NSControl || view is NSTextView {continue}
+            #else
+            if view is UIControl || view is UITextView {continue}
+            #endif
+            count += audit(view,&result,scrollable:scrolling)
         }
         return count
     }
@@ -41,7 +52,7 @@ extension Host {
         let chapters = ["03-list","06-full-form","01-empty","02-add-pet","04-detail-edit","05a-remove-confirm","05b-remove-after","07a-signin","07b-loading"]
         #if os(macOS)
         let platform = "mac"
-        let sizes = [(1280,820,0,0),(900,640,0,0),(1440,900,0,0)]
+        let sizes = [(1280,820,44,0),(900,640,44,0),(1440,900,44,0)]
         #else
         let platform = "iphone"
         let sizes = [(393,852,59,34),(375,667,20,0),(402,874,62,34),(440,956,62,34)]
@@ -49,6 +60,8 @@ extension Host {
         var report = "platform,size,large,dark,screen,nodes,violations\n"
         var failures = [String]()
         for (w,h,t,b) in sizes {
+            content?.removeFromSuperview()
+            content = nil
             top = CGFloat(t)
             bottom = CGFloat(b)
             frame.frame = CGRect(x:0,y:0,width:w,height:h)

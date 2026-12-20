@@ -1,7 +1,7 @@
 module PetTracker
   class Screens
     def pet_list : UI::View
-      list = UI::VStack.new(alignment: :fill).gap(:regular)
+      list = UI::VStack.new(alignment: :fill).gap(@compact ? UI::Gap::Regular : UI::Gap::Roomy)
       list << heading unless @compact
       list << list_tools
       list << UI::Label.new(@store.notice).styled(:success) unless @store.notice.empty?
@@ -39,7 +39,8 @@ module PetTracker
       body << UI::Divider.new
       edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id) }
       body << (UI::HStack.new << identifier(pet) << UI::Spacer.new << edit)
-      UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id) }
+      card = UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id) }
+      pet == @store.visible.first ? card.styled(:selected) : card
     end
   end
 end
