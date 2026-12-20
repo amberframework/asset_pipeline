@@ -8,8 +8,10 @@ mkdir -p "$out"
 work=$(mktemp -d "${TMPDIR:?}/cascade-rec.XXXXXX")
 device=$(xcrun simctl create CascadeFilm 'iPhone 17')
 capture=
+recorder=
 cleanup() {
   if [[ -n "$capture" ]]; then kill -INT "$capture" 2>/dev/null || true; fi
+  if [[ -n "$recorder" ]]; then kill "$recorder" 2>/dev/null || true; fi
   xcrun simctl delete "$device"
 }
 trap cleanup EXIT
@@ -18,6 +20,14 @@ xcrun simctl ui "$device" appearance light
 xcrun simctl install "$device" "$app"
 bundle=com.assetpipeline.cascade.CascadeDemo
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
+"$mac" "$work" "$out/mac.mp4" > "$out/mac.txt" &
+recorder=$!
+for ((i=0; i<150; i++)); do
+  if [[ -f "$work/mac-ready" ]]; then break; fi
+  kill -0 "$recorder" || { cat "$out/mac.txt"; exit 1; }
+  sleep 1
+done
+test -f "$work/mac-ready"
 SIMCTL_CHILD_CASCADE_RECORD=1 xcrun simctl launch "$device" "$bundle"
 for ((i=0; i<90; i++)); do [[ -f "$data/ready" ]] && break; sleep 1; done
 test -f "$data/ready"
@@ -29,13 +39,19 @@ for ((i=0; i<200; i++)); do
   sleep 0.05
 done
 epoch=$(python3 -c 'import time; print(time.time()+3)')
-echo "$epoch" > "$data/start"
-"$mac" "$epoch" "$out/mac.mp4" | tee "$out/mac.txt"
+for dir in "$work" "$data"; do
+  echo "$epoch" > "$dir/start.tmp"
+  mv "$dir/start.tmp" "$dir/start"
+done
+wait "$recorder" || { cat "$out/mac.txt"; exit 1; }
+recorder=
+cat "$out/mac.txt"
 sleep 1
 kill -INT "$capture"
 wait "$capture" || test "$?" = 130
 capture=
 cp "$data/beats.txt" "$out/iphone.txt"
+if [[ -s "$work/raw.mp4" ]]; then cp "$work/raw.mp4" "$out/simulator.mp4"; fi
 python3 - "$out" <<'PY'
 from pathlib import Path
 import sys
@@ -58,6 +74,7 @@ for name in mac iphone together; do
   echo "$name $duration seconds"
   awk -v sec="$duration" 'BEGIN {exit (sec < 29.5 || sec > 30.5)}'
 done
+mv "$out/simulator.mp4" "$work/simulator.mp4"
 for t in 2 7 12 17 22 27; do
   ffmpeg -loglevel error -ss "$t" -i "$out/together.mp4" -frames:v 1 "$out/frame-$t.png"
 done

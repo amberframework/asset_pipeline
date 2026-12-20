@@ -12,6 +12,7 @@ private final class Recorder {
     let output: AVAssetWriterInputPixelBufferAdaptor
     let window: NSWindow
     let caption = NSTextField(labelWithString: "")
+    var scenes: [Story.Beat: NSView] = [:]
     var scene: NSView?
 
     init(url: URL) throws {
@@ -33,13 +34,24 @@ private final class Recorder {
         window.contentView?.addSubview(caption)
     }
 
-    func show(_ beat: Story.Beat, render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer) {
-        scene?.removeFromSuperview()
-        window.appearance = NSAppearance(named: beat.dark ? .darkAqua : .aqua)
-        caption.stringValue = beat.caption
+    // Build and lay out the real trees before either clock starts. The
+    // simulator and SwiftUI can take seconds to warm up on a hosted Mac.
+    func prepare(_ beat: Story.Beat, render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer) {
         let view = Unmanaged<NSView>.fromOpaque(beat.slug.withCString(render)).takeUnretainedValue()
         view.frame = NSRect(x: 0, y: 40, width: width, height: height - 40)
         view.translatesAutoresizingMaskIntoConstraints = true
+        scenes[beat] = view
+        show(beat)
+        if let root = window.contentView, let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds) {
+            root.cacheDisplay(in: root.bounds, to: bitmap)
+        }
+    }
+
+    func show(_ beat: Story.Beat) {
+        guard let view = scenes[beat] else { preconditionFailure("Missing recording scene") }
+        scene?.removeFromSuperview()
+        window.appearance = NSAppearance(named: beat.dark ? .darkAqua : .aqua)
+        caption.stringValue = beat.caption
         window.contentView?.addSubview(view)
         scene = view
         window.contentView?.layoutSubtreeIfNeeded()
@@ -69,7 +81,7 @@ private final class Recorder {
 }
 
 @_cdecl("record_demo")
-@MainActor func recordDemo(_ epoch: Double, _ file: UnsafePointer<CChar>,
+@MainActor func recordDemo(_ directory: UnsafePointer<CChar>, _ file: UnsafePointer<CChar>,
                           _ render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer) -> Bool {
     do {
         let recorder = try Recorder(url: URL(fileURLWithPath: String(cString: file)))
@@ -78,7 +90,21 @@ private final class Recorder {
             return false
         }
         recorder.writer.startSession(atSourceTime: .zero)
-        recorder.show(Story.beats[0], render: render)
+        for beat in Story.beats {
+            autoreleasepool { recorder.prepare(beat, render: render) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        recorder.show(Story.beats[0])
+        let folder = URL(fileURLWithPath: String(cString: directory))
+        try "ready".write(to: folder.appending(path: "mac-ready"), atomically: true, encoding: .utf8)
+        let trigger = folder.appending(path: "start")
+        let deadline = Date().addingTimeInterval(90)
+        while !FileManager.default.fileExists(atPath: trigger.path) {
+            guard Date() < deadline else { return false }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        let text = try String(contentsOf: trigger, encoding: .utf8)
+        guard let epoch = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)), epoch.isFinite else { return false }
         let start = Date(timeIntervalSince1970: epoch)
         RunLoop.main.run(until: start)
         var previous: Story.Beat?
@@ -86,7 +112,7 @@ private final class Recorder {
         while let beat = Story.beat(at: Date().timeIntervalSince(start)) {
             let now = Date().timeIntervalSince(start)
             if beat != previous {
-                if previous != nil { recorder.show(beat, render: render) }
+                if previous != nil { recorder.show(beat) }
                 previous = beat
                 print(now, beat.slug, beat.dark)
             }
