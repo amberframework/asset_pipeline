@@ -106,7 +106,7 @@ describe UI::Native::Populator do
         stepper.label_icon = UI::Icon::Glyph.values.last
         sender = ControlIconSender.new
         UI::Native::Populator.populate_stepper("stepper", stepper, sender)
-        sender.icons.should eq(["crystal"])
+        sender.icons.should eq(["heart"])
       end
     end
 
