@@ -8,7 +8,7 @@ Bundle both variable fonts with their two SIL Open Font License files. These unm
   raise "Missing #{name}" unless UI::FontRegistry.register_bundled_font_file(path)
 end
 renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
-heading = UI::Label.new("Workshop")
+heading = UI::Label.new("Pet Tracker")
 heading.display_font = true
 ```
 

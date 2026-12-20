@@ -16,7 +16,7 @@ require "../../src/ui"
 
     it "mounts an opt-in control tree and clears the tint on a system remount" do
       renderer = UI::AppKit::Renderer.new
-      title = UI::Label.new("Workshop")
+      title = UI::Label.new("Pet Tracker")
       title.display_font?.should be_false
       renderer.render(title)
       LibSwiftKitBridge.apsk_rating_tint.null?.should be_true
@@ -32,7 +32,7 @@ require "../../src/ui"
       root << UI::Slider.new(0.0, 10.0, 4.0)
       root << UI::Divider.new
       root << UI::Toggle.new("Notify crew", true)
-      root << UI::SegmentedControl.new(["Repair", "Build", "Inspect"], 1)
+      root << UI::SegmentedControl.new(["Dog", "Cat", "Rabbit"], 1)
       root << UI::Button.new("Book", style: UI::ButtonStyle::Prominent)
       root << UI::LinkButton.new("Help", "https://amberframework.org")
       native = renderer.render(root)

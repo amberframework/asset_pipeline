@@ -13,13 +13,13 @@
       root.root_fill = true
       margin = spacing.x5 * 16
       root.padding = UI::EdgeInsets.new(margin, margin, margin, margin)
-      title = UI::Label.new("Workshop")
+      title = UI::Label.new("Pet Tracker")
       title.display_font = true
       root << title
       root << UI::Card.new(UI::Label.new("Paper and Ember"))
       root << UI::TextField.new(placeholder: "Name")
       root << UI::SecureField.new(placeholder: "Password")
-      root << UI::SegmentedControl.new(["Repair", "Build", "Inspect"], 1)
+      root << UI::SegmentedControl.new(["Dog", "Cat", "Rabbit"], 1)
       # Five fixed star cells must not dictate the width of the form.
       rating = UI::VStack.new(alignment: UI::Alignment::Center)
       rating << UI::RatingIndicator.new(3.0)
