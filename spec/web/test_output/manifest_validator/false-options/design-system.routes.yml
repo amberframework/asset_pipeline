@@ -1,0 +1,11 @@
+site:
+  root: output
+  artifacts: results
+defaults:
+  checks:
+    static: false
+forbidden:
+  inline_handlers: false
+pages:
+  - name: loose
+    path: index.html
