@@ -2,6 +2,9 @@
 # Build only the static collector needed by the simulator host. The release
 # tarball includes configure, so there is no mutable submodule checkout.
 set -euo pipefail
+host=samples/cross_platform/ios_host
+case ${1:-} in
+build)
 (
   cd "$RUNNER_TEMP"
   curl -fsSL --retry 3 -o gc.tar.gz https://github.com/ivmai/bdwgc/releases/download/v8.2.6/gc-8.2.6.tar.gz
@@ -15,7 +18,6 @@ set -euo pipefail
       --disable-docs --enable-large-config --enable-threads=posix --with-libatomic-ops=none
   make -j3 libgc.la
 )
-host=samples/cross_platform/ios_host
 bash "$host/build_crystal_lib.sh" simulator
 cp "$RUNNER_TEMP/gc-8.2.6/.libs/libgc.a" "$host/build/"
 (cd "$host" && xcodegen generate)
@@ -23,6 +25,14 @@ xcodebuild build -project "$host/CrystalHIGHost.xcodeproj" -scheme CrystalHIGHos
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/inventory" \
   -configuration Debug ARCHS=arm64
 app="$RUNNER_TEMP/inventory/Build/Products/Debug-iphonesimulator/CrystalHIGHost.app"
+ditto -c -k --keepParent "$app" host.zip
+exit
+;;
+light|dark) mode=$1 ;;
+*) echo 'Expected build, light or dark' >&2; exit 2 ;;
+esac
+ditto -x -k host.zip .
+app=CrystalHIGHost.app
 device=$(xcrun simctl create NativeInventory 'iPhone 17')
 trap 'xcrun simctl delete "$device"' EXIT
 xcrun simctl bootstatus "$device" -b
@@ -36,19 +46,18 @@ sed -n '/def self.build_focal(/,$p' "$host/hig_bridge.cr" |
   grep -E -v '^phase-03-' > "$RUNNER_TEMP/scenes"
 printf '%s\n' phase-03-card-default phase-03-form-default >> "$RUNNER_TEMP/scenes"
 failed=0
-for mode in light dark; do
-  xcrun simctl ui "$device" appearance "$mode"
-  while read -r slug; do
-    file="captures/$slug-ios-$mode.png"
-    echo "$file"
-    if SIMCTL_CHILD_HIG_APPEARANCE="$mode" xcrun simctl launch "$device" "$bundle" -HIGSlug "$slug"; then
-      sleep 2
-      if xcrun simctl io "$device" screenshot "$file" && xcrun simctl terminate "$device" "$bundle"; then
-        continue
-      fi
+xcrun simctl ui "$device" appearance "$mode"
+while read -r slug; do
+  file="captures/$slug-ios-$mode.png"
+  echo "$file"
+  if SIMCTL_CHILD_HIG_APPEARANCE="$mode" xcrun simctl launch "$device" "$bundle" -HIGSlug "$slug"; then
+    sleep 2
+    if xcrun simctl io "$device" screenshot "$file" && xcrun simctl terminate "$device" "$bundle"; then
+      continue
     fi
-    echo "::error::Failed to capture $slug $mode"
-    failed=1
-  done < "$RUNNER_TEMP/scenes"
-done
+  fi
+  if test -f "$file"; then mv "$file" "$RUNNER_TEMP/failed-$slug.png"; fi
+  echo "::error::Failed to capture $slug $mode"
+  failed=1
+done < "$RUNNER_TEMP/scenes"
 exit "$failed"

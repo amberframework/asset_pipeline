@@ -17,7 +17,14 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/ci_crystal.sh
+      # This report measures the renderer before the opt-in theme.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f624f4cab388f4900af88095cf3a115c52bfec9c
+          path: baseline
+          persist-credentials: false
       - run: shards install --frozen
+        working-directory: baseline
       - name: Install crystal-alpha from the pinned tap
         env:
           AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a
@@ -34,10 +41,38 @@ jobs:
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
           crystal-alpha --version
       - run: brew install xcodegen
-      - run: bash scripts/ci_native_inventory.sh
+      - name: Build main with the simulator link and launch configuration
+        run: |
+          host=samples/cross_platform/ios_host
+          cp "$host"/{build_crystal_lib.sh,project.yml} "baseline/$host/"
+          cd baseline
+          bash ../scripts/ci_native_inventory.sh build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: inventory-app
+          path: baseline/host.zip
+          if-no-files-found: error
+
+  capture:
+    needs: native-inventory
+    runs-on: macos-26
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        mode: [dark, light]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: inventory-app
+      - run: bash scripts/ci_native_inventory.sh ${{ matrix.mode }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: native-inventory
+          name: native-inventory-${{ matrix.mode }}
           path: captures/
           if-no-files-found: error
