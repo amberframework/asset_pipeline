@@ -138,6 +138,41 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     assert_includes final_status[2], "Superseded by a newer head; no verdict"
   end
 
+  def test_pool_queue_clear_at_zero_seconds_retries_without_sleeping
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    events = []
+    @poster.define_singleton_method(:pool_jobs_waiting?) do
+      events << [:queue, @run_number]
+      false
+    end
+    @poster.define_singleton_method(:sleep) { |_seconds| events << [:yield, @run_number] }
+    Process.stub(:clock_gettime, ->(_clock) { 0 }) { check }
+    assert_equal [[:queue, 2], [:queue, 3]], events
+    assert_equal 3, @starts
+    assert_equal "success", final_status[1]
+  end
+
+  def test_pool_queue_clearing_one_second_before_the_wait_limit_finishes_the_retry
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    elapsed = 0
+    waiting = [true, true, false, false]
+    events = []
+    @poster.define_singleton_method(:pool_jobs_waiting?) do
+      events << [:queue, @run_number, elapsed]
+      waiting.shift
+    end
+    @poster.define_singleton_method(:sleep) do |_seconds|
+      events << [:yield, @run_number, elapsed]
+      # Hold the clock at the last valid second for both the busy and clear polls.
+      elapsed = CheckTapLatencyForOpenBranches::POOL_YIELD_LIMIT_SECONDS - 1
+    end
+    Process.stub(:clock_gettime, ->(_clock) { elapsed }) { check }
+    assert_equal [[:queue, 2, 0], [:yield, 2, 0], [:queue, 2, 7199], [:yield, 2, 7199],
+                  [:queue, 2, 7199], [:queue, 3, 7199]], events
+    assert_equal 3, @starts
+    assert_equal "success", final_status[1]
+  end
+
   def test_pool_queue_at_the_wait_limit_keeps_the_claim_and_reports_an_error
     @outputs = [failed_run("press / stall_count"), pass, pass]
     @poster.define_singleton_method(:pool_jobs_waiting?) { true }
