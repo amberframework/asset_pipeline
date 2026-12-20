@@ -980,7 +980,11 @@ module UI
         end
 
         icon_el = Components::Elements::Span.new
-        icon_el << view.icon
+        if @design_tokens.component_palette && view.icon.matches?(/\A[a-z0-9-]+\z/)
+          append_symbol(icon_el, view.icon)
+        else
+          icon_el << view.icon
+        end
         icon_el.add_style("font-size: #{view.icon_size}px")
         el.add_child(icon_el)
 
@@ -1119,6 +1123,7 @@ module UI
         view.segments.each_with_index do |segment, index|
           seg_el = Components::Elements::Div.new
           seg_el.set_attribute("role", "button")
+          seg_el.set_attribute("aria-pressed", (index == view.selected_index).to_s) if @design_tokens.component_palette
           seg_el.add_style("padding: 6px 16px; cursor: pointer; font-size: 14px")
           if index == view.selected_index
             seg_el.add_style("background: var(--ap-color-brand-primary); color: var(--ap-color-text-inverse)")
@@ -2507,6 +2512,10 @@ module UI
                                       fallback_label : String = "") : Nil
         if @design_tokens.component_palette
           el.set_attribute("data-ap-view", view.class.name.split("::").last)
+          el.set_attribute("data-ap-equal", "") if view.is_a?(UI::HStack) && view.fill_equally?
+          if view.is_a?(UI::Slider) && (knob = view.knob_icon)
+            el.set_attribute("data-ap-knob", UI::Icon.new(knob).sprite_name)
+          end
           el.set_attribute("data-ap-role", view.presentation.to_s)
         end
         if gap = view.spacing_step

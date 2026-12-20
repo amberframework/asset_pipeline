@@ -160,6 +160,19 @@ describe PetTracker::Screens do
       store.visible.map(&.name).should eq(%w[Mochi Rocky Pip])
     end
 
+    it "preserves equal columns, selected segments, vector buttons and custom knobs in HTML" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      screen = PetTracker::Screens.new(PetTracker::Store.new("03"), false)
+      html = renderer.render(screen.build)
+      html.should contain("data-ap-equal")
+      html.should contain(%(aria-pressed="true"))
+      html.should contain("ap-icon-chevron-down")
+      html.should_not contain(">chevron-down<")
+      form = PetTracker::Screens.new(PetTracker::Store.new("06"), false)
+      renderer.render(form.build).should contain(%(data-ap-knob="crystal"))
+    end
+
     it "reserves a separate badge, name, identifier and action on every loading card" do
       renderer = UI::Web::Renderer.new
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
