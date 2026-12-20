@@ -34,6 +34,11 @@ on:
     tags:
       - '**'
   workflow_dispatch:
+    inputs:
+      layout:
+        description: Capture the native layout only
+        type: boolean
+        default: false
 
 # Cancel superseded runs on the same PR to keep CI minutes bounded.
 concurrency:
@@ -52,6 +57,10 @@ env:
   AUDIT_CI: "1"
 
 jobs:
+  native-layout:
+    if: github.event_name == 'workflow_dispatch' && inputs.layout
+    uses: ./.github/workflows/native-layout.yml
+
   # macOS runs only at release time (tags, release/** branches, manual runs)
   # until our own macOS test VMs take over; scripts/ci_macos_decision.sh decides.
   # The web demo build and audit run on macOS for its toolchain (crystal-alpha
@@ -69,6 +78,7 @@ jobs:
       - name: Test the macOS decision
         run: bash scripts/ci_macos_decision_test.sh
       - name: Decide
+        if: ${{ !inputs.layout }}
         id: decide
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -101,6 +111,7 @@ jobs:
   #     which is merged onto phase-10-c-0 in iter 2.
   # ---------------------------------------------------------------------
   lint:
+    if: ${{ !inputs.layout }}
     name: Lint (convention rules)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -121,6 +132,7 @@ jobs:
         run: make lint CRYSTAL=crystal
 
   test-web-linux:
+    if: ${{ !inputs.layout }}
     name: Spec lane (web, Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -239,6 +251,7 @@ jobs:
         run: make test-ios
 
   test-android:
+    if: ${{ !inputs.layout }}
     name: Spec lane (Android native)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

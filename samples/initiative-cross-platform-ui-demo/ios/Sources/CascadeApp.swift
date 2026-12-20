@@ -22,6 +22,7 @@ struct CascadeApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(slug: slug)
+                .task { await PhoneLayout.run() }
                 .preferredColorScheme(preferredScheme)
         }
     }
