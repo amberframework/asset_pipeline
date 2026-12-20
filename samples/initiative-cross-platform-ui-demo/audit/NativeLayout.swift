@@ -12,6 +12,7 @@ typealias AuditView = UIView
 struct NativeLayout {
     let root: AuditView
     private(set) var count = 0
+    private(set) var measurements: [String] = []
     private(set) var failures: [String] = []
 
     mutating func walk(_ view: AuditView, path: String = "", scrolling: Bool = false) {
@@ -49,6 +50,17 @@ struct NativeLayout {
                 failures.append("\(here) parent \(rect) outside \(box)")
             }
             let frame = view.convert(view.bounds, to: root)
+            measurements.append("frame \(here) \(frame)")
+            #if os(iOS)
+            // A host can be compressed by a conflicting stack constraint
+            // even while the SwiftUI button inside draws at its required width.
+            for rule in view.constraints where rule.firstItem === view &&
+                rule.firstAttribute == .width && rule.secondItem == nil &&
+                rule.relation != .lessThanOrEqual && rule.priority == .required &&
+                rule.constant > view.bounds.width + 0.0000001 {
+                failures.append("\(here) width \(view.bounds.width) below required \(rule.constant)")
+            }
+            #endif
             var safe = root.bounds
             if scrolling {
                 safe.origin.y = frame.minY
@@ -68,6 +80,6 @@ struct NativeLayout {
         if count == 0 { failures.append("missing native content") }
         let status = failures.isEmpty ? "PASS" : "FAIL"
         return (["\(status) \(title) views=\(count) faults=\(failures.count)"] +
-                failures.map { "  " + $0 }).joined(separator: "\n") + "\n"
+                (failures + (title.hasPrefix("320x") ? measurements : [])).map { "  " + $0 }).joined(separator: "\n") + "\n"
     }
 }
