@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# The general smoke harness permits skips and its iOS probe runs HIGHost.
+# Release checks require actual Cascade captures from the downloaded builds.
+set -euo pipefail
+platform=$1
+surface=$platform
+mkdir -p tmp/audit
+export MAGICK_BIN="$(command -v magick)"
+"$MAGICK_BIN" -version
+crystal build scripts/visual_diff.cr -o "$RUNNER_TEMP/diff-screen"
+case "$platform" in
+  web)
+    surface=web-desktop
+    crystal build scripts/cdp_probes/screenshot_probe.cr -o "$RUNNER_TEMP/capture"
+    crystal build scripts/cdp_probes/axe_probe.cr -o "$RUNNER_TEMP/axe"
+    ;;
+  ios)
+    tar xf CascadeDemo.tar
+    device=$(xcrun simctl create Cascade 'iPhone 17')
+    xcrun simctl bootstatus "$device" -b
+    xcrun simctl install "$device" CascadeDemo.app
+    ;;
+  macos) test -x "$DEMO/macos/bin/cascade" ;;
+  *) echo "Unknown audit platform: $platform" >&2; exit 1 ;;
+esac
+
+failed=0
+for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-three; do
+  echo "I-1 $platform $slug"
+  actual="$PWD/tmp/audit/$slug.png"
+  baseline="docs/initiative-cross-platform-ui/baselines/$surface/$slug-light.png"
+  case "$platform" in
+    web)
+      test -s "output/initiative-demo/$slug-light.html"
+      "$RUNNER_TEMP/capture" --slug "$slug" --out "$actual"
+      echo "I-6 $platform $slug"
+      "$RUNNER_TEMP/axe" --slug "$slug" || failed=1
+      ;;
+    macos)
+      DEMO_SLUG="$slug" DEMO_APPEARANCE=light HIG_SCREENSHOT_PATH="$actual" "$DEMO/macos/bin/cascade"
+      ;;
+    ios)
+      app=com.assetpipeline.cascade.CascadeDemo
+      xcrun simctl launch "$device" "$app" -DemoSlug "$slug"
+      sleep 3
+      xcrun simctl io "$device" screenshot "$actual"
+      xcrun simctl terminate "$device" "$app"
+      ;;
+  esac
+  "$RUNNER_TEMP/diff-screen" --baseline "$baseline" --actual "$actual" \
+    --out "tmp/audit/$slug-diff.png" || failed=1
+done
+exit "$failed"
