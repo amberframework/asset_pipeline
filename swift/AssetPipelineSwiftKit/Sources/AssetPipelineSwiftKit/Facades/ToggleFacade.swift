@@ -287,6 +287,7 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
 /// and the shared busy and error treatment (ActionPhase.swift). A toggle
 /// without an action renders exactly as before.
 private struct APSKToggleActionPhase<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @ObservedObject var actionPhase: APSKActionPhaseState
     let name: String
     let content: Content
@@ -301,12 +302,7 @@ private struct APSKToggleActionPhase<Content: View>: View {
         if actionPhase.runsActions {
             HStack(spacing: 6) {
                 content
-                ZStack {
-                    if actionPhase.phase == .busy {
-                        ProgressView().controlSize(.small).accessibilityHidden(true)
-                    }
-                }
-                .frame(width: 16, height: 16)
+                APSKActionMark(phase: actionPhase.phase, reduced: reduced)
             }
             .apskActionPhase(actionPhase, name: name.isEmpty ? nil : name)
         } else {

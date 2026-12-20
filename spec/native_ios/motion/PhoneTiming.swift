@@ -72,10 +72,14 @@ final class PhoneTiming: UIResponder, UIApplicationDelegate {
         let passed = accepted && pending && busy && held && returned && valid &&
             elapsed < AssetPipelineMotion.delayBusy && midway > 0 && midway < 1 && end > 0.99 &&
             worst <= 1.0 / 60 + 0.0001
+        let misses = zip(ticks, intervals).filter { $1 > 1.0 / 60 + 0.0001 }.map {
+            "at \($0.0 - start)s for \($0.1)s"
+        }
         let log = """
         Button reveal at \(elapsed) seconds = \(midway), at fast deadline = \(end)
         Action changes \(phases.map { "\($0.0) \($0.1 - start)" })
         Display callbacks \(intervals.count), average Hz \(hz), worst interval \(worst)
+        Late frames \(misses)
         \(passed ? "PASS" : "FAIL")
         """
         let file = URL.documentsDirectory.appending(path: "timing.txt")

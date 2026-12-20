@@ -1,5 +1,5 @@
 // ActionPhaseTests — the native half of the interaction contract
-// (Facades/ActionPhase.swift): pending at touch-up, busy 100 ms later,
+// (Facades/ActionPhase.swift): pending at touch-up, busy 80 ms later,
 // then the outcome Crystal reports, with one action at a time.
 
 import XCTest
@@ -13,6 +13,18 @@ private func pumpMainRunloop(_ seconds: TimeInterval) {
 }
 
 final class ActionPhaseTests: XCTestCase {
+    func testActionMarkUsesOnlyTheActivePhaseAndStopsMovementWhenReduced() {
+        for reduced in [false, true] {
+            for phase: APSKActionPhaseKind in [.idle, .pending, .busy, .success, .idle, .pending, .error] {
+                let mark = APSKActionMark(phase: phase, reduced: reduced)
+                XCTAssertEqual(mark.showsSpinner, phase == .busy)
+                XCTAssertEqual(mark.showsCheck, phase == .success)
+                XCTAssertEqual(mark.spinPeriod, !reduced && phase == .busy ? 1.0 : nil)
+                XCTAssertEqual(mark.checkTrim, reduced || phase == .success ? 1 : 0)
+            }
+        }
+    }
+
 
     func testPlainOnTapControlNeverPends() {
         let phase = APSKActionPhaseState()
