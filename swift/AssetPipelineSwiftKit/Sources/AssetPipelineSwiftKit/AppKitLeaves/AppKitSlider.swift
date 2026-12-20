@@ -82,18 +82,20 @@ enum APSKAppKitSliderMetrics {
     }
 }
 
-/// The slider cell: AppKit's own drawing, unchanged. Overriding
+/// Use the native drawing with a pressed size or opacity. Overriding
 /// `drawKnob(_:)` is what keeps AppKit drawing the slider through its
 /// cell instead of the SwiftUI slider a stock `NSSlider` hosts on
 /// macOS 26 (see the header).
 final class APSKAppKitSliderCell: NSSliderCell {
     override func drawKnob(_ knobRect: NSRect) {
-        if isHighlighted && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let growth = min(knobRect.width, knobRect.height) * 0.05
-            super.drawKnob(knobRect.insetBy(dx: -growth, dy: -growth))
-        } else {
+        guard let slider = controlView as? APSKAppKitSlider else {
             super.drawKnob(knobRect)
+            return
         }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current?.cgContext.setAlpha(slider.knobAlpha)
+        super.drawKnob(slider.knobFrame(knobRect))
     }
 }
 
@@ -108,6 +110,56 @@ class APSKCellDrawnSlider: NSSlider {
 /// The `NSSlider` a slider mounts as, with its fixed size, the value it
 /// last reported, and the change it reports to Crystal.
 final class APSKAppKitSlider: APSKCellDrawnSlider {
+    // Animating the cell's drawing leaves its hit target and value untouched.
+    // Keep the two endpoints interruptible during a quick press and release.
+    private var feedbackTimer: Timer?
+    private(set) var feedbackAmount: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+    private var fadesKnob = false
+    var knobAlpha: CGFloat { fadesKnob ? 1 - 0.2 * feedbackAmount : 1 }
+
+    func knobFrame(_ rect: NSRect) -> NSRect {
+        let growth = fadesKnob ? 0 : min(rect.width, rect.height) * 0.05 * feedbackAmount
+        return rect.insetBy(dx: -growth, dy: -growth)
+    }
+
+    func setHeld(_ held: Bool, reduced: Bool) {
+        feedbackTimer?.invalidate()
+        fadesKnob = reduced
+        let initial = feedbackAmount
+        let target: CGFloat = held ? 1 : 0
+        let duration = reduced ? AssetPipelineMotion.durationReducedMotion : AssetPipelineMotion.durationInstant
+        let start = CACurrentMediaTime()
+        let rate = max(60, window?.screen?.maximumFramesPerSecond ?? 60)
+        // NSSlider tracks the mouse in its own run-loop mode. A timer in
+        // the default mode would miss the entire press.
+        let timer = Timer(timeInterval: 1 / Double(rate), repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                let fraction = min(1, (CACurrentMediaTime() - start) / duration)
+                let amount: Double
+                if #available(macOS 14, *) {
+                    amount = AssetPipelineMotion.easeOut.unitCurve.value(at: fraction)
+                } else {
+                    amount = fraction
+                }
+                self.feedbackAmount = initial + (target - initial) * amount
+                if fraction >= 1 { timer.invalidate() }
+            }
+        }
+        feedbackTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        setHeld(true, reduced: reduced)
+        defer { setHeld(false, reduced: reduced) }
+        super.mouseDown(with: event)
+    }
+
     let fixedSize: NSSize
     var actionToken: UInt64 = 0
     /// 0 for a continuous slider.
