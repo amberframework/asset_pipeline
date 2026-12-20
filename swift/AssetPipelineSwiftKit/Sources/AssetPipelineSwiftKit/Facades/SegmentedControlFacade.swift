@@ -22,6 +22,9 @@ public class SegmentedControlFacade: NSObject {
             .pickerStyle(.segmented)
         )
 
+        if !segments.isEmpty && overrides.segmentIcons.count == segments.count {
+            content = AnyView(GlyphChoices(storage: storage, names: overrides.segmentIcons, labels: segments))
+        }
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(IntHost(storage: storage, content: content))
     }
