@@ -68,9 +68,28 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
     --out "tmp/audit/$slug-diff.png" || failed=1
 done
 if [[ "$platform" == ios && -d Products ]]; then
-  xcodebuild test-without-building -xctestrun Products/*.xctestrun \
-    -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-    -only-testing:CascadeDemoUITests/CascadeVisualTests/testSignIn \
-    -only-testing:CascadeDemoUITests/CascadeVisualTests/testDashboard
+  run_controls() {
+    xcodebuild test-without-building -xctestrun Products/*.xctestrun \
+      -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+      -only-testing:CascadeDemoUITests/CascadeVisualTests/testSignIn \
+      -only-testing:CascadeDemoUITests/CascadeVisualTests/testSignInBounds "$@"
+  }
+  echo "Bounds check on the original compatibility viewport"
+  run_controls -only-testing:CascadeDemoUITests/CascadeVisualTests/testDashboard || failed=1
+
+  # Secondary measurement only. The five release captures and comparisons
+  # above always use the unmodified bundle. Use native launch sizing on
+  # the copy in the test products, keeping the same executable and device.
+  echo "Bounds check on the native portrait viewport"
+  regular=Products/Debug-iphonesimulator/CascadeDemo.app
+  /usr/libexec/PlistBuddy -c 'Add :UILaunchScreen dict' "$regular/Info.plist"
+  codesign --force -s - --preserve-metadata=entitlements "$regular"
+  xcrun simctl uninstall "$device" "$app"
+  xcrun simctl install "$device" "$regular"
+  xcrun simctl launch "$device" "$app" -DemoSlug demo-sign-in
+  sleep 6
+  xcrun simctl io "$device" screenshot "tmp/audit/sign-in-regular.png"
+  xcrun simctl terminate "$device" "$app"
+  run_controls || failed=1
 fi
 exit "$failed"

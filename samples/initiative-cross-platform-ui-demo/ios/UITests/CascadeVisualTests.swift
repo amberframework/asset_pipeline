@@ -41,7 +41,9 @@ final class CascadeVisualTests: XCTestCase {
         app.launch()
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        continueAfterFailure = true
         let viewport = scroll.frame
+        print("BoundsProbe viewport \(viewport)")
         let controls = [
             app.textFields["demo-sign-in-email"],
             app.secureTextFields["demo-sign-in-password"],
@@ -50,6 +52,7 @@ final class CascadeVisualTests: XCTestCase {
         for control in controls {
             XCTAssertTrue(control.exists)
             let frame = control.frame
+            print("BoundsProbe \(control.identifier) \(frame)")
             XCTAssertFalse(frame.isEmpty, control.identifier)
             XCTAssertTrue(viewport.contains(frame), "\(control.identifier) \(frame) outside \(viewport)")
             XCTAssertGreaterThan(frame.minX, viewport.minX, control.identifier)
