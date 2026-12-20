@@ -23,7 +23,7 @@ echo '#!/bin/sh' > "$root/crystal"
 echo 'echo "Crystal 1.22.3 (fixture)"' >> "$root/crystal"
 chmod +x "$root/crystal"
 cp "$root/crystal" "$root/shards"
-cp "$root/shards" "$RUNNER_TEMP/bin/shards"
+cp "$root/"* "$RUNNER_TEMP/bin/"
 pack() {
   tar czf "$RUNNER_TEMP/fixture" -C "$RUNNER_TEMP/source" .
   digest=$(shasum -a 256 "$RUNNER_TEMP/fixture" | cut -d' ' -f1)
@@ -50,5 +50,6 @@ for tool in shards crystal; do
   rm -rf "$RUNNER_TEMP/crystal-1.22.3-1"
   pack
   reject "missing $tool"
+  cp "$RUNNER_TEMP/bin/$tool" "$root/$tool"
 done
 echo "Crystal installer guards pass"
