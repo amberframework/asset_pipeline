@@ -24,9 +24,10 @@ public class StepperFacade: NSObject {
         )
 
         if let name = overrides.labelIcon, let icon = APSKIconName(rawValue: name) {
+            let stepper = content
             content = AnyView(HStack {
                 APSKControlGlyph(icon)
-                Stepper(label, value: storage.binding, in: minimum...maximum, step: step)
+                stepper
             })
         }
         content = CommonModifiers.apply(content, overrides: overrides)

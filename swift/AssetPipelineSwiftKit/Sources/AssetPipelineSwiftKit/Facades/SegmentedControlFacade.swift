@@ -11,6 +11,11 @@ public class SegmentedControlFacade: NSObject {
         overrides: SegmentedControlOverrides,
         actionToken: UInt64
     ) -> APSKPlatformView {
+        if !segments.isEmpty && overrides.segmentIcons.count == segments.count {
+            let selection = IntStorage(initial: selectedIndex, token: actionToken)
+            let choices = GlyphChoices(storage: selection, names: overrides.segmentIcons, labels: segments)
+            return HostingHelpers.host(CommonModifiers.apply(AnyView(choices), overrides: overrides))
+        }
         let storage = IntStorage(initial: selectedIndex, token: actionToken)
 
         var content: AnyView = AnyView(
@@ -22,9 +27,6 @@ public class SegmentedControlFacade: NSObject {
             .pickerStyle(.segmented)
         )
 
-        if !segments.isEmpty && overrides.segmentIcons.count == segments.count {
-            content = AnyView(GlyphChoices(storage: storage, names: overrides.segmentIcons, labels: segments))
-        }
         content = CommonModifiers.apply(content, overrides: overrides)
         return HostingHelpers.host(IntHost(storage: storage, content: content))
     }

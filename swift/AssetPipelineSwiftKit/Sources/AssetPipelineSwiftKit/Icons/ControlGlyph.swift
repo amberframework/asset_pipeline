@@ -31,29 +31,31 @@ public struct APSKControlGlyph: View {
         let state = StateInk(enabled: enabled, pressed: pressed, selected: selected, hovering: hovering)
         let duration = reduced ? AssetPipelineMotion.durationReducedMotion :
             (pressed ? AssetPipelineMotion.durationInstant : AssetPipelineMotion.durationFast)
-        Canvas { context, size in
-            let scale = min(size.width, size.height) / APSKIcons.gridSize
-            let ink: GraphicsContext.Shading
-            switch state {
-            case .disabled: ink = .style(.secondary.opacity(0.4))
-            case .rest: ink = .style(.primary)
-            case .hover: ink = .style(.tint.opacity(0.8))
-            case .selected: ink = .style(.tint)
-            case .down: ink = .style(.tint.opacity(0.58))
-            }
-            context.scaleBy(x: scale, y: scale)
-            for element in APSKIcons.glyph(name).elements {
-                let path = Path(element.path)
-                if element.role.isStroked {
-                    context.stroke(path, with: ink, style: StrokeStyle(lineWidth: APSKIcons.strokeWidth,
-                                                                      lineCap: .round, lineJoin: .round))
-                } else {
-                    context.fill(path, with: ink)
+        ZStack {
+            Canvas { context, size in
+                let scale = min(size.width, size.height) / APSKIcons.gridSize
+                let ink: GraphicsContext.Shading
+                switch state {
+                case .disabled: ink = .style(.secondary.opacity(0.4))
+                case .rest: ink = .style(.primary)
+                case .hover: ink = .style(.tint.opacity(0.8))
+                case .selected: ink = .style(.tint)
+                case .down: ink = .style(.tint.opacity(0.58))
+                }
+                context.scaleBy(x: scale, y: scale)
+                for element in APSKIcons.glyph(name).elements {
+                    let path = Path(element.path)
+                    if element.role.isStroked {
+                        context.stroke(path, with: ink, style: StrokeStyle(lineWidth: APSKIcons.strokeWidth,
+                                                                          lineCap: .round, lineJoin: .round))
+                    } else {
+                        context.fill(path, with: ink)
+                    }
                 }
             }
+            .id(state)
+            .transition(.opacity)
         }
-        .id(state)
-        .transition(.opacity)
         .frame(width: 22, height: 22)
         .animation(AssetPipelineMotion.easeStandard.animation(duration: duration), value: state)
         .onHover { hovering = $0 }
