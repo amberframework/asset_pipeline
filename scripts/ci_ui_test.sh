@@ -24,6 +24,8 @@ exit "$RESULT"
 MAKE
 chmod +x make
 export RESULT=0 REPORT='1 example, 0 failures, 0 errors, 0 pending'
+reject 1 'Missing make target' bash "$root/scripts/ci_ui_specs.sh"
+reject 1 'Missing make target' bash "$root/scripts/ci_ui_specs.sh" ''
 bash "$root/scripts/ci_ui_specs.sh" test-web
 grep -Fx "$REPORT" "$GITHUB_STEP_SUMMARY"
 for REPORT in '' '0 examples, 0 failures, 0 errors, 0 pending'; do

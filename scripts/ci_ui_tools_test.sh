@@ -40,6 +40,7 @@ reject() {
   test -z "$(find ui-tool.* -mindepth 1 -type d -print -quit)"
 }
 reject '' 'Expected xcodegen or imagemagick'
+reject unknown 'Expected xcodegen or imagemagick'
 for archive in xcodegen.zip "$bundle.tar.xz" openmp-*.tar.gz; do
   tool=imagemagick
   if [[ "$archive" = xcodegen.zip ]]; then tool=xcodegen; fi
