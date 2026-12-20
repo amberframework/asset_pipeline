@@ -1,13 +1,6 @@
 require "./probe_support"
-
-class APICardNativeController < UI::Controller
-end
-
-class APICardNativeScreen < UI::Screen
-  def build(context : UI::ScreenContext) : UI::View
-    UI::Label.new("Home")
-  end
-end
+require "../web/support/api_card_native_controller"
+require "../web/support/api_card_native_screen"
 
 class APICardWebController
 end

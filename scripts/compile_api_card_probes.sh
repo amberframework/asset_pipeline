@@ -45,7 +45,7 @@ while IFS= read -r probe_path; do
   esac
 done < <(find "$probe_directory" -type f -name '*.cr' ! -name 'probe_support.cr' -print | sort)
 
-if output=$(crystal-alpha spec --no-color -Dmacos "$repository_root/spec/ui/public_api_return_types_spec.cr" 2>&1); then
+if output=$(crystal-alpha spec --no-color -Dmacos "$repository_root/spec/web/ui/public_api_return_types_spec.cr" 2>&1); then
   warning_lines=$(printf '%s\n' "$output" | grep -Eic 'warning:' || true)
   warning_count=$((warning_count + warning_lines))
   printf '%s\n' "$output"

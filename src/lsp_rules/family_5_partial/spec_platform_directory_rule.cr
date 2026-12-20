@@ -34,6 +34,16 @@ class SpecPlatformDirectoryRule < ConventionRule
     "spec/spec_helper.cr",
   ]
 
+  # The API card and browser latency runners compile these programs directly.
+  # Keep their entry points stable without admitting specs or nested directories.
+  private def standalone_probe?(path : String) : Bool
+    return false if path.ends_with?("_spec.cr")
+    return true if path == "spec/api_card_probes/probe_support.cr"
+    return true if path == "spec/web_latency/web_frame_gate.cr"
+    path.matches?(%r{\Aspec/api_card_probes/note_[a-z0-9_]+\.cr\z}) ||
+      path.matches?(%r{\Aspec/web_latency/[a-z0-9_]+_probe\.cr\z})
+  end
+
   def rule_name : String
     RULE_NAME
   end
@@ -44,6 +54,7 @@ class SpecPlatformDirectoryRule < ConventionRule
   def check(file_path : String, content : String) : Array(Diagnostic)
     return [] of Diagnostic unless file_path.starts_with?("spec/")
     return [] of Diagnostic unless file_path.ends_with?(".cr")
+    return [] of Diagnostic if standalone_probe?(file_path)
     return [] of Diagnostic if ALLOWED_ROOT_FILES.includes?(file_path)
     return [] of Diagnostic if ALLOWED_DIRS.any? { |d| file_path.starts_with?(d) }
 
