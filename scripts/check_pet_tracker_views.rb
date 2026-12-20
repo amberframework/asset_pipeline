@@ -4,7 +4,10 @@ module PetTrackerViews
   PUBLIC = %w[View Gap VStack HStack ZStack Grid Spacer ScrollView Card Label Button IconButton
               TextField SecureField SearchField TextArea SegmentedControl Toggle Slider
               Stepper NavigationStack NavigationSplitView TabView Sheet ConfirmationDialog
-              Alert Skeleton Avatar Image Divider Icon Alignment DesignTokens Web AppKit UIKit].freeze
+              Alert Skeleton Avatar Image Divider Icon Alignment
+              Grid::Column TabView::Tab Icon::Glyph DesignTokens::Tokens DesignTokens::Amber
+              Web::Renderer AppKit::Renderer UIKit::Renderer].freeze
+  ENUM_VALUE = /\A(?:Icon::Glyph|View::Presentation|Alignment|Gap)::[A-Z]\w*\z/
   RULES = {
     "use layout and spacing roles" => /\b(?:x|y|w|h|width|height|frame|bounds|offset|insets?|padding|spacing|minimum_width|minimum_height|maximum_width|maximum_height)\s*(?:=|:)|\.(?:box|frame|offset|position|set_frame|move_to)\b/,
     "use the brand palette" => /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\s*\(|\.(?:fill|tint|border|color|text_color|background|foreground_color|corner_radius|shadow_radius)\s*=|["'](?:ink|accent|surface|muted|soft|terminal|fieldLine|amberLine|greenLine|white|black|red|green|blue|link|dangerEnd|#\h+)["']/i,
@@ -17,8 +20,9 @@ module PetTrackerViews
     failures = []
     source.lines.each_with_index do |line, index|
       next if line.strip.start_with?("#")
-      line.scan(/\bUI::(\w+)/).flatten.each do |name|
-        failures << "#{index+1} UI::#{name} is outside the public tutorial catalog" unless PUBLIC.include?(name)
+      line.scan(/\bUI::(\w+(?:::\w+)*)/).flatten.each do |name|
+        next if PUBLIC.include?(name) || ENUM_VALUE.match?(name)
+        failures << "#{index+1} UI::#{name} is outside the public tutorial catalog"
       end
       RULES.each { |message, pattern| failures << "#{index+1} #{message}" if pattern.match?(line) }
     end
