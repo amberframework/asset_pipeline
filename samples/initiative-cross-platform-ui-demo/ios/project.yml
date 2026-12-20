@@ -10,9 +10,9 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Sources
       - path: ../audit/Bounds.swift
       - path: ../audit/NativeLayout.swift
+      - path: Sources
     settings:
       GENERATE_INFOPLIST_FILE: YES
       PRODUCT_BUNDLE_IDENTIFIER: com.assetpipeline.cascade.CascadeDemo

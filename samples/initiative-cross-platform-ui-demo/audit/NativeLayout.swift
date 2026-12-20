@@ -29,7 +29,13 @@ struct NativeLayout {
         let scroll = view as? UIScrollView
         let height = scroll?.contentSize.height
         #endif
-        let tag = identifier ?? String(name)
+        var tag = identifier ?? String(name)
+        #if os(iOS)
+        if let stack = view.superview as? UIStackView, let index = stack.arrangedSubviews.firstIndex(of: view) {
+            tag += "[\(index)]"
+        }
+        if identifier == "cascade-root-fallback" { failures.append("missing native screen") }
+        #endif
         let here = path + "/" + tag
         let checked = view !== root && (content || identifier != nil ||
             name.contains("Hosting") || name.contains("Card") || scroll != nil)
@@ -56,9 +62,20 @@ struct NativeLayout {
             // even while the SwiftUI button inside draws at its required width.
             for rule in view.constraints where rule.firstItem === view &&
                 rule.firstAttribute == .width && rule.secondItem == nil &&
-                rule.relation != .lessThanOrEqual && rule.priority == .required &&
+                rule.isActive && rule.relation != .lessThanOrEqual &&
+                (rule.priority == .required || (name.contains("Hosting") &&
+                 rule.relation == .greaterThanOrEqual && rule.priority.rawValue == 500)) &&
                 rule.constant > view.bounds.width + 0.0000001 {
-                failures.append("\(here) width \(view.bounds.width) below required \(rule.constant)")
+                // objc_constrain_minimum_width installs its minimum at
+                // priority 500. Measure the content, too. A preference
+                // alone is not evidence that the control draws outside.
+                let proposed = view.sizeThatFits(view.bounds.size).width
+                let width = rule.priority == .required ? rule.constant : proposed
+                if width > view.bounds.width + 0.0000001 {
+                    let drawn = frame.insetBy(dx: (frame.width - width) / 2, dy: 0)
+                    failures.append("\(here) content \(drawn) outside host \(frame), window \(root.bounds)")
+                }
+                measurements.append("minimum \(here) \(rule.constant) fitted \(proposed)")
             }
             #endif
             var safe = root.bounds
