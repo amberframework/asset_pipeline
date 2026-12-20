@@ -36,5 +36,19 @@ struct CascadeHost: UIViewRepresentable {
         return fallback
     }
 
+    // A stack has no intrinsic height. Its children can draw outside a
+    // zero-height scroll item, but touches and accessibility stop there.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        guard uiView is UIStackView, let width = proposal.width, width.isFinite, width > 0 else {
+            return nil
+        }
+        let size = uiView.systemLayoutSizeFitting(
+            CGSize(width: width, height: 0),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        return CGSize(width: width, height: size.height)
+    }
+
     func updateUIView(_ uiView: UIView, context: Context) {}
 }

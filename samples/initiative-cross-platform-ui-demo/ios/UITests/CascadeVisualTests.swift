@@ -20,13 +20,14 @@ final class CascadeVisualTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-DemoSlug", "demo-sign-in"]
         app.launch()
-        let submit = app.buttons["Sign in to your account"]
+        let submit = app.buttons["demo-sign-in-submit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         XCTAssertTrue(submit.isEnabled)
         XCTAssertTrue(submit.isHittable)
         XCTAssertTrue(app.frame.contains(CGPoint(x: submit.frame.midX, y: submit.frame.midY)))
         submit.tap()
         XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: false, timeout: 3))
+        XCTAssertTrue(app.staticTexts["Signed in to the demo"].waitForExistence(timeout: 3))
     }
 
     func testDashboard() {
@@ -36,6 +37,12 @@ final class CascadeVisualTests: XCTestCase {
         let title = app.staticTexts["Discover heading"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(app.frame.intersects(title.frame))
+        // The heading can remain in the accessibility tree when the tab
+        // view collapses and its bar is clipped above the content.
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(library.frame.minY, title.frame.maxY)
+        XCTAssertTrue(library.isHittable)
     }
 
     func testRenderDemoSlug() throws {
