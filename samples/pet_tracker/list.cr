@@ -16,7 +16,7 @@ module PetTracker
         columns = @compact || @narrow ? 1 : 3
         cards.columns = Array.new(columns) { UI::Grid::Column.new }
         @store.visible.each_slice(columns) do |row|
-          cards.add_row(row.map { |pet| pet_card(pet).as(UI::View) })
+          cards.add_row { |cells| row.each { |pet| cells << pet_card(pet) } }
         end
         list << cards
       end
@@ -27,7 +27,7 @@ module PetTracker
     end
 
     private def pet_card(pet : Pet) : UI::View
-      body = UI::VStack.new(alignment: :fill).gap(:regular)
+      body = UI::VStack.new(alignment: :fill).gap(@compact ? UI::Gap::Small : UI::Gap::Regular)
       info = UI::VStack.new(alignment: :fill).gap(:small)
       badges = UI::HStack.new.gap(:small)
       badges << species_label(pet) << UI::Spacer.new << status(pet)

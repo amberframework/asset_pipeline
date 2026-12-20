@@ -50,7 +50,7 @@ final class BrandEditor:APSKPlatformView {
         if multiline {
             let text = UITextView()
             text.backgroundColor = .clear
-            text.font = S.font(15,weight:500)
+            text.font = S.font(13,weight:440)
             text.textColor = S.color("ink")
             text.text = value
             text.textContainerInset = .zero
@@ -89,9 +89,9 @@ final class BrandEditor:APSKPlatformView {
         let content:APSKPlatformView
         if search && !S.compact {
             let key = BrandTypography.label("⌘K",role:"Footnote",center:true)
-            let shortcut = BrandLayout.wrap(key,fill:"amber",x:6,y:3,radius:6,line:"strong")
+            let shortcut = BrandLayout.wrap(key,fill:"amber",x:3,y:3,radius:6,line:"strong")
             key.sizeToContent()
-            shortcut.widthAnchor.constraint(equalToConstant:ceil(S.font(11).pointSize*2.6)).isActive = true
+            shortcut.widthAnchor.constraint(equalToConstant:ceil(S.font(11).pointSize*3.0)).isActive = true
             content = BrandLayout.stack([icon,editor,shortcut],gap:S.small)
         } else if search {
             content = BrandLayout.stack([icon,editor],gap:S.small)

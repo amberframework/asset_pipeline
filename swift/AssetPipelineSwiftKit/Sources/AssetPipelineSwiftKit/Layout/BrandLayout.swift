@@ -39,6 +39,13 @@ import UIKit
                 }
             }
         }
+        let springs = children.filter{$0.componentID == "Spacer"}
+        if let first = springs.first {
+            for item in springs.dropFirst() {
+                if vertical {item.heightAnchor.constraint(equalTo:first.heightAnchor).isActive = true}
+                else {item.widthAnchor.constraint(equalTo:first.widthAnchor).isActive = true}
+            }
+        }
         return group
     }
     static func grid(_ cells:[V],columns:Int,horizontal:CGFloat,vertical:CGFloat)->V {
@@ -81,13 +88,20 @@ import UIKit
         case "Content":return wrap(body,x:S.section,y:S.section)
         case "Navigation","Toolbar":
             let bar = wrap(body,fill:"bar",x:S.inset+1,y:spec.role == "Navigation" ? S.space(1) : S.panel)
+            if spec.role == "Navigation", children.count == 5 {
+                children[2].centerXAnchor.constraint(equalTo:bar.centerXAnchor).isActive = true
+                children[4].widthAnchor.constraint(equalTo:children[0].widthAnchor).isActive = true
+            }
             let rule = separator(false)
             rule.translatesAutoresizingMaskIntoConstraints = false
             bar.addSubview(rule)
             NSLayoutConstraint.activate([rule.widthAnchor.constraint(equalTo:bar.widthAnchor),rule.leadingAnchor.constraint(equalTo:bar.leadingAnchor),spec.role == "Navigation" ? rule.bottomAnchor.constraint(equalTo:bar.bottomAnchor) : rule.topAnchor.constraint(equalTo:bar.topAnchor)])
             if spec.role == "Toolbar" && !S.compact {bar.fill = ""}
             return bar
-        case "Field":return wrap(body,fill:"field",x:S.panel,y:1,radius:S.radius,line:"fieldLine")
+        case "Field":
+            let holder = wrap(body,fill:"field",x:S.panel,y:0,radius:S.radius,line:"fieldLine")
+            holder.heightAnchor.constraint(greaterThanOrEqualToConstant:S.fieldHeight+2).isActive = true
+            return holder
         default:return body
         }
     }
@@ -128,6 +142,7 @@ import UIKit
         let sign = spec.role == "SignIn"
         let inset = S.compact ? (sign ? S.space(5)+5 : S.inset+1) : 0
         let document = BrandSurface()
+        document.componentID = "ScrollContent"
         document.translatesAutoresizingMaskIntoConstraints = false
         view.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(view)
@@ -157,6 +172,7 @@ import UIKit
         let width = clip.widthAnchor
         let height = clip.heightAnchor
         #else
+        scroll.showsHorizontalScrollIndicator = false
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.keyboardDismissMode = .interactive
         scroll.addSubview(document)

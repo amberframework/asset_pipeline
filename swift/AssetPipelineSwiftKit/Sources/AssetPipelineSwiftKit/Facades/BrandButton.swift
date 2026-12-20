@@ -111,7 +111,7 @@ final class BrandButton:NativeButton {
         case "sidebar":return CGSize(width:w+35,height:max(38,measured.height+14))
         case "quiet":return CGSize(width:w,height: S.compact && !caption.hasSuffix("→") ? h : max(20,measured.height))
         case "segment":return CGSize(width:w,height:S.compact ? h : max(32,measured.height+12))
-        default:return CGSize(width:caption.isEmpty ? h : w,height:h)
+        default:return CGSize(width:caption.isEmpty ? h : w,height:S.compact && !caption.isEmpty && faceRole == "primary" ? h+4 : h)
         }
     }
     override func draw(_ rect:CGRect) {

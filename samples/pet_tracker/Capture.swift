@@ -24,6 +24,11 @@ extension Host {
     func audit(_ parent:APSKPlatformView, _ result:inout [String], scrollable:Bool = false)->Int {
         var count = 0
         for view in parent.subviews where !view.isHidden {
+            #if os(iOS)
+            // UIKit parks its transient scroll indicators outside the window.
+            // Walk the mounted document, not scroll-view decorations.
+            if parent is UIScrollView && view.componentID != "ScrollContent" {continue}
+            #endif
             let scrolling = scrollable || parent is NativeScroll
             let key = view.componentID.isEmpty ? String(describing:type(of:view)) : view.componentID
             let local = parent.bounds.insetBy(dx:-0.51,dy:-0.51)

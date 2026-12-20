@@ -219,8 +219,8 @@ final class BrandImage:APSKPlatformView {
         label.sizeToContent(false)
         #if os(macOS)
         let measure = ceil(run.size().width)+8
-        if center {label.maximumNumberOfLines = 1}
-        if center {label.cell?.wraps = false}
+        if center && role != "Subtitle" && role != "Accent" {label.maximumNumberOfLines = 1}
+        if center && role != "Subtitle" && role != "Accent" {label.cell?.wraps = false}
         label.prefer(label.widthAnchor.constraint(equalToConstant:measure),560)
         #endif
         label.setContentHuggingPriority(.init(rawValue:255),for:.horizontal)

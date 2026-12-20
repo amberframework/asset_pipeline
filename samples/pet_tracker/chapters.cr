@@ -128,7 +128,7 @@ module PetTracker
       form << UI::Button.new("Sign in", style: :prominent) { send("signin") }.identified("signin", "Sign in")
       form << UI::Button.new("Continue with Passkey") { send("passkey") }
       if @compact
-        stack = UI::VStack.new.gap(:wide) << brand << UI::Card.new(form, folded: true)
+        stack = UI::VStack.new(alignment: :fill).gap(:wide) << brand << UI::Card.new(form, folded: true)
         UI::ScrollView.new(stack).styled(:sign_in)
       else
         row = UI::HStack.new.gap(:none) << brand.styled(:hero) << form.styled(:content)

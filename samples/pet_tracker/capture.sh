@@ -20,17 +20,19 @@ if [[ ${1:-all} = build || ${1:-all} = all ]]; then
 bash samples/pet_tracker/build.sh simulator "$RUNNER_TEMP/phone"
 [[ ${1:-all} != build ]] || exit 0
 fi
+if [[ ${1:-all} = film ]];then
+  device=$(cat "$RUNNER_TEMP/pet-device")
+  bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
+  bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
+  exit 0
+fi
 device=$(xcrun simctl create PetTrackerProof 'iPhone 17')
+echo "$device" > "$RUNNER_TEMP/pet-device"
 trap 'xcrun simctl delete "$device"' EXIT
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$RUNNER_TEMP/phone/PetTracker.app"
 bundle=org.amberframework.PetTracker
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
-if [[ ${1:-all} = film ]];then
-  bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
-  bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
-  exit 0
-fi
 SIMCTL_CHILD_PET_CAPTURE=1 xcrun simctl launch --stderr="$RUNNER_TEMP/phone.err" "$device" "$bundle"
 for ((i=0;i<100;i++));do
   [[ ! -f "$data/finished" && ! -f "$data/failure.txt" ]] || break
@@ -43,6 +45,6 @@ if [[ ! -f "$data/finished" ]];then
   exit 1
 fi
 head "$out/iphone-issues.txt"
-[[ ${1:-all} != capture ]] || exit 0
+if [[ ${1:-all} = capture ]];then trap - EXIT; exit 0; fi
 bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
 bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"

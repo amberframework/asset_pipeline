@@ -36,7 +36,7 @@ jobs:
       - run: bash samples/pet_tracker/capture.sh build
         timeout-minutes: 6
       - run: bash samples/pet_tracker/capture.sh capture
-        timeout-minutes: 4
+        timeout-minutes: 6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -44,7 +44,7 @@ jobs:
           path: pet-results
           if-no-files-found: error
       - run: bash samples/pet_tracker/capture.sh film
-        timeout-minutes: 5
+        timeout-minutes: 6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -54,3 +54,9 @@ jobs:
             pet-results/*-*.csv
             pet-results/machine.txt
           if-no-files-found: warn
+      - name: Remove the private Pet Tracker simulator
+        if: always()
+        run: |
+          if [[ -s "$RUNNER_TEMP/pet-device" ]]; then
+            xcrun simctl delete "$(cat "$RUNNER_TEMP/pet-device")" || true
+          fi

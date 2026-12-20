@@ -21,6 +21,7 @@ import UIKit
     var start:Double = .infinity
     var timer:Timer?
     var next = 0
+    var motionUntil:Double = 0
     var recording = true
     #if os(macOS)
     let platform = "mac"
@@ -103,9 +104,20 @@ import UIKit
                 host.render()
             default: host.send(event,value)
             }
+            let hold:Double
+            switch event {
+            case "signin": hold = 4.1
+            case "save": hold = 2.25
+            case "ready","land","loading": hold = 0.1
+            case "open","back","add","theme": hold = 0.7
+            default: hold = 0.25
+            }
+            motionUntil = max(motionUntil,elapsed+hold)
             next += 1
         }
-        if elapsed - (stamps.last ?? -1) >= 0.030 {
+        // Leave settled frames on screen. A new sample keeps its wall-clock
+        // timestamp, even across long holds or missed display callbacks.
+        if elapsed - (stamps.last ?? -1) >= (elapsed <= motionUntil ? 0.030 : 0.4) {
             autoreleasepool { append(elapsed) }
         }
     }
