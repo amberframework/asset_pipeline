@@ -20,7 +20,8 @@ final class CascadeVisualTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-DemoSlug", "demo-sign-in"]
         app.launch()
-        let submit = app.buttons["Sign in to your account"]
+        print(app.debugDescription)
+        let submit = app.buttons["demo-sign-in-submit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         XCTAssertTrue(submit.isEnabled)
         XCTAssertTrue(submit.isHittable)
@@ -33,9 +34,16 @@ final class CascadeVisualTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-DemoSlug", "demo-dashboard"]
         app.launch()
+        print(app.debugDescription)
         let title = app.staticTexts["Discover heading"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(app.frame.intersects(title.frame))
+        // The heading can remain in the accessibility tree when the tab
+        // view collapses and its bar is clipped above the content.
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(library.frame.minY, title.frame.maxY)
+        XCTAssertTrue(library.isHittable)
     }
 
     func testRenderDemoSlug() throws {
@@ -50,6 +58,7 @@ final class CascadeVisualTests: XCTestCase {
             "DEMO_APPEARANCE": appearance,
         ]
         app.launch()
+        print(app.debugDescription)
 
         // Wait for the cascade root identifier — the bridge sets it on the
         // produced UIView, which becomes the SwiftUI-hosted view's
