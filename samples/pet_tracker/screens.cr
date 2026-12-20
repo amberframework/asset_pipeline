@@ -48,7 +48,7 @@ module PetTracker
         bar.label(edit ? "All pets" : "Cancel", 17, @top + 4, 88, 44, 14, "link", "bold", "left", edit ? "back" : "", "cancel")
         bar.label(edit ? @s.draft.name : "Add a pet", 104, @top + 4, w - 208, 44, 17, "ink", "display", "center")
         bar.label(edit ? "Remove" : "Save", w - 98, @top + 4, 80, 44, 14, edit ? "error" : "link", "bold", "right", "", edit ? "remove" : "save")
-        footer = root.box("toolbar", 0, h - @bottom - 74, w, @bottom + 74, "bar")
+        footer = root.box("toolbar", 0, h - @bottom - 69, w, @bottom + 69, "bar")
         footer.line(0)
         footer.button(edit ? "Save changes" : "Add a pet", "save", 17, 13, w - 34, 48, edit ? "check" : (@s.full ? "plus" : ""))
         body = root.box("scroll", 0, nav, w, footer.y - nav, "canvas")
@@ -296,7 +296,7 @@ module PetTracker
     end
 
     private def phone_form(body, edit)
-      v = body.box("form", 17, 15, body.w - 34, Math.max(body.h - 31, edit ? (@s.full ? 814 : 493) : (@s.full ? 544 : 325)))
+      v = body.box("form", 17, 16, body.w - 34, Math.max(body.h - 32, edit ? (@s.full ? 814 : 493) : (@s.full ? 544 : 325)))
       w = v.w
       y = 0
       if edit

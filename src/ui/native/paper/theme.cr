@@ -26,7 +26,7 @@ module UI::DesignTokens
       "warning" => {"fbeae7", "3b1d19"}, "track" => {"f8ebd7", "14100e"},
       "selected" => {"fffdf9", "35271f"}, "selectedEnd" => {"fffdf9", "2a1f19"},
       "off" => {"ead8c0", "171311"}, "on" => {"c24c08", "f47a16"},
-      "thumb" => {"fffdf9", "fff8ef"}, "rail" => {"efe0cb", "14100e"},
+      "idleThumb" => {"fffdf9", "a99180"}, "thumb" => {"fffdf9", "fff8ef"}, "rail" => {"efe0cb", "14100e"},
       "active" => {"fff0d9", "392319"}, "amber" => {"fff0d7", "382416"},
       "waiting" => {"983506", "ffad5c"}, "green" => {"e8f6ee", "182d22"},
       "adopted" => {"1f5c37", "80d6a3"}, "greenLine" => {"92d6ad", "32674a"},

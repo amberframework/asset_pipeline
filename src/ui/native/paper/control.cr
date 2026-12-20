@@ -65,7 +65,7 @@ class UI::Native::Paper
   def toggle(key : String, on : Bool, x : Number, y : Number) : Paper
     control = box("switch", x, y, 46, 44, action: key)
     control.box("track", 0, 9, 46, 26, on ? "on" : "off", 13, "strong")
-    control.box("knob", on ? 24 : 3, 12, 19, 20, "thumb", 10)
+    control.box("knob", on ? 24 : 3, 12, 19, 20, on ? "thumb" : "idleThumb", 10)
     control
   end
 

@@ -200,7 +200,7 @@ struct PaperNode: Decodable {
         guard focus || ["card","sheet","button","thumb","alert","knob","selection"].contains(item.kind) else {return}
         let l = backing
         l.shadowColor = style.color(focus ? "accent" : item.kind == "button" || item.kind == "thumb" ? "primaryEnd" : "shadow").cgColor
-        l.shadowRadius = focus ? 0 : (item.kind == "sheet" ? 14 : item.kind == "card" ? 10 : 5)
+        l.shadowRadius = focus ? (style.dark ? 8 : 0.5) : (item.kind == "sheet" ? 14 : item.kind == "card" ? 10 : 5)
         l.shadowOpacity = focus ? 0.25 : style.dark ? 0.43 : (item.kind == "button" ? 0.22 : 0.09)
         l.shadowOffset = CGSize(width:0,height:focus ? 0 : 4)
         l.shadowPath = CGPath(roundedRect:focus ? bounds.insetBy(dx:-3,dy:-3) : bounds,cornerWidth:item.radius,cornerHeight:item.radius,transform:nil)
