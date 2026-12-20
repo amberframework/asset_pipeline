@@ -10,6 +10,7 @@
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new) if amber
       spacing = renderer.design_tokens.spacing
       root = UI::VStack.new(spacing: spacing.x3 * 16, alignment: UI::Alignment::Fill)
+      root.root_fill = true
       margin = spacing.x5 * 16
       root.padding = UI::EdgeInsets.new(margin, margin, margin, margin)
       title = UI::Label.new("Workshop")
@@ -19,7 +20,10 @@
       root << UI::TextField.new(placeholder: "Name")
       root << UI::SecureField.new(placeholder: "Password")
       root << UI::SegmentedControl.new(["Repair", "Build", "Inspect"], 1)
-      root << UI::RatingIndicator.new(3.0)
+      # Five fixed star cells must not dictate the width of the form.
+      rating = UI::VStack.new(alignment: UI::Alignment::Center)
+      rating << UI::RatingIndicator.new(3.0)
+      root << rating
       root << UI::Slider.new(0.0, 10.0, 4.0)
       root << UI::Divider.new
       root << UI::Toggle.new("Notify crew", true)
