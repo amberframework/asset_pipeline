@@ -141,6 +141,10 @@ jobs:
         env:
           AP_WINDOW_TESTS: "1"
         run: bash scripts/ci_ui_specs.sh test-macos ACRYSTAL=crystal-alpha
+      - name: Run offscreen capture boundary specs
+        env:
+          MACOS_MINIMUM: "26.0"
+        run: bash scripts/ci_ui_capture_spec.sh
 
   test-ios:
     name: iOS native specs (placeholder, 0 examples)

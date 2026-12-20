@@ -162,4 +162,58 @@ READY_AT=6 reject 1 'No iOS content for demo-sign-in after 5 captures' bash "$au
 test "$(cat attempts)" = 5
 test ! -s screens
 tail -n 3 simctl | diff teardown -
+
+# Exercise the standalone AppKit lane with two distinguishable object files.
+capture="$root/scripts/ci_ui_capture_spec.sh"
+cat > clang <<'CLANG'
+#!/bin/bash
+set -eu
+[[ "$1 $3 $5 $6" = "-c -o -fno-objc-arc -mmacosx-version-min=${MACOS_MINIMUM:-14.0}" ]] || exit 1
+if [[ "$2" = "${FAIL_SOURCE:-}" ]]; then exit 7; fi
+echo "$2" > "$4"
+CLANG
+cat > crystal-alpha <<'SPEC'
+#!/bin/bash
+set -eu
+[[ "$0" = "${ACRYSTAL:-$RUNNER_TEMP/crystal-alpha}" ]] || exit 1
+[[ -z "${CRYSTAL_WORKERS+x}" && "$MACOSX_DEPLOYMENT_TARGET" = "${MACOS_MINIMUM:-14.0}" ]] || exit 1
+[[ "$1 $2 $3 $4" = 'spec spec/native_macos_capture/ -Dmacos --verbose' ]] || exit 1
+[[ "$5" = --link-flags=* ]] || exit 1
+read -r helper fixture <<< "${5#--link-flags=}"
+grep -Fxq 'samples/cross_platform/macos_host/window_helper.m' "$helper"
+grep -Fxq 'spec/native_macos_capture/support/capture_fixture.m' "$fixture"
+echo 'objc_capture_view_offscreen'
+echo "$REPORT"
+exit "$RESULT"
+SPEC
+chmod +x clang crystal-alpha
+export CRYSTAL_WORKERS=4
+unset ACRYSTAL MACOS_MINIMUM
+echo 'previous step' > "$GITHUB_STEP_SUMMARY"
+# Keep stdout separate so reject checks the diagnostic on stderr.
+run_capture() {
+  bash "$capture" > capture-output
+}
+for FAIL_SOURCE in samples/cross_platform/macos_host/window_helper.m spec/native_macos_capture/support/capture_fixture.m; do
+  export FAIL_SOURCE
+  reject 7 'test-native-macos-capture failed with exit status 7' run_capture
+done
+unset FAIL_SOURCE
+RESULT=3 REPORT='1 example, 1 failure' reject 3 'test-native-macos-capture failed with exit status 3' run_capture
+grep -Fx '1 example, 1 failure' "$RUNNER_TEMP/test-native-macos-capture.log"
+for REPORT in '' '0 examples, 0 failures' 'noise 1 example, 0 failures'; do
+  reject 1 'No examples reported by test-native-macos-capture' run_capture
+done
+echo 'previous step' > expected-summary
+diff expected-summary "$GITHUB_STEP_SUMMARY"
+check_capture_report() {
+  REPORT="$1" run_capture
+  diff capture-output "$RUNNER_TEMP/test-native-macos-capture.log"
+  echo "$1" >> expected-summary
+  diff expected-summary "$GITHUB_STEP_SUMMARY"
+}
+check_capture_report '1 example, 0 failures'
+cp crystal-alpha capture-compiler
+MACOS_MINIMUM=26.0 ACRYSTAL="$RUNNER_TEMP/capture-compiler" check_capture_report '30 examples, 0 failures'
+test -z "$(find "$RUNNER_TEMP" -name '*.o' -print -quit)"
 echo "UI result guards pass"
