@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.44.2 (2026-12-20)
+
+asset_pipeline now pins Mica 0.10.6 so that an app can resolve Amber 2.0.0-beta.23,
+Grant 0.32.1 and asset_pipeline 0.44.2 together. Beryl stays at 0.2.10.
+
+### Upgrading
+
+Update Grant and asset_pipeline together with `minecart update grant asset_pipeline`.
+If your app pins Mica directly, set it to 0.10.6 first. See
+[Amber #2331](https://github.com/amberframework/amber/issues/2331).
+
 ## 0.44.1 (2026-12-13)
 
 asset_pipeline 0.44.1 moves to Mica 0.10.4. Its own code and API are
