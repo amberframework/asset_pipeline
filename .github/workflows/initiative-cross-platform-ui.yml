@@ -35,6 +35,10 @@ on:
       - '**'
   workflow_dispatch:
     inputs:
+      pet:
+        description: Capture Pet Tracker on the simulator
+        type: boolean
+        default: false
       theme:
         description: Capture the system and Amber control trees only
         type: boolean
@@ -61,6 +65,37 @@ env:
   AUDIT_CI: "1"
 
 jobs:
+  pet-tracker:
+    if: inputs.pet && github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install crystal-alpha from the pinned tap
+        env:
+          AGENT_CRYSTAL_TAP_COMMIT: c1f592484db8518067139e33733a4adf5a2e652a
+          AGENT_CRYSTAL_VERSION: 1.22.3-incremental-6
+        run: |
+          brew tap crimson-knight/agent-crystal
+          tap_dir="$(brew --repo crimson-knight/agent-crystal)"
+          git -C "$tap_dir" fetch --quiet origin "$AGENT_CRYSTAL_TAP_COMMIT"
+          git -C "$tap_dir" checkout --quiet "$AGENT_CRYSTAL_TAP_COMMIT"
+          test "$(git -C "$tap_dir" rev-parse HEAD)" = "$AGENT_CRYSTAL_TAP_COMMIT"
+          brew install crimson-knight/agent-crystal/agent-crystal
+          installed="$(brew list --versions agent-crystal)"
+          echo "$installed"
+          test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
+          crystal-alpha --version
+      - run: bash samples/pet_tracker/capture.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pet-tracker
+          path: pet-results
+          if-no-files-found: error
+
   native-inventory:
     if: github.event_name == 'workflow_dispatch' && (inputs.inventory || inputs.theme)
     uses: ./.github/workflows/native-inventory.yml
@@ -84,7 +119,7 @@ jobs:
       - name: Test the macOS decision
         run: bash scripts/ci_macos_decision_test.sh
       - name: Decide
-        if: ${{ !inputs.inventory && !inputs.theme }}
+        if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
         id: decide
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -117,7 +152,7 @@ jobs:
   #     which is merged onto phase-10-c-0 in iter 2.
   # ---------------------------------------------------------------------
   lint:
-    if: ${{ !inputs.inventory && !inputs.theme }}
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
     name: Lint (convention rules)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -138,7 +173,7 @@ jobs:
         run: make lint CRYSTAL=crystal
 
   test-web-linux:
-    if: ${{ !inputs.inventory && !inputs.theme }}
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
     name: Spec lane (web, Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -257,7 +292,7 @@ jobs:
         run: make test-ios
 
   test-android:
-    if: ${{ !inputs.inventory && !inputs.theme }}
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
     name: Spec lane (Android native)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

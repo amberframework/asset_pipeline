@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=$PWD/pet-results
+mkdir -p "$out"
+(
+  cd "$RUNNER_TEMP"
+  curl -fsSL --retry 3 -o gc.tar.gz https://github.com/ivmai/bdwgc/releases/download/v8.2.6/gc-8.2.6.tar.gz
+  echo "b9183fe49d4c44c7327992f626f8eaa1d8b14de140f243edb1c9dcff7719a7fc  gc.tar.gz" | shasum -a 256 -c -
+  tar xzf gc.tar.gz
+  cd gc-8.2.6
+  sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+  # Cross-compilation skips the configure script's runtime probe for Clang atomics.
+  CC="clang -target arm64-apple-ios26.0-simulator -isysroot $sdk" \
+    ./configure --host=aarch64-apple-darwin --enable-static --disable-shared \
+      --disable-docs --enable-large-config --enable-threads=posix --with-libatomic-ops=none
+  make -j3 libgc.la
+)
+bash samples/pet_tracker/build.sh simulator "$RUNNER_TEMP/phone"
+device=$(xcrun simctl create PetTrackerProof 'iPhone 17')
+trap 'xcrun simctl delete "$device"' EXIT
+xcrun simctl bootstatus "$device" -b
+xcrun simctl install "$device" "$RUNNER_TEMP/phone/PetTracker.app"
+bundle=org.amberframework.PetTracker
+data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
+SIMCTL_CHILD_PET_CAPTURE=1 xcrun simctl launch --stderr="$RUNNER_TEMP/phone.err" "$device" "$bundle"
+for ((i=0;i<100;i++));do
+  [[ ! -f "$data/finished" ]] || break
+  sleep 1
+done
+cp -R "$data/." "$out/"
+if [[ ! -f "$data/finished" ]];then
+  tail -30 "$RUNNER_TEMP/phone.err" || true
+  exit 1
+fi
+head "$out/iphone-issues.txt"
+bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
+PET_CAPTURE="$out" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker"
+head "$out/mac-issues.txt"

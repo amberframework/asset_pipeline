@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+app=samples/pet_tracker
+kit=swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit/Paper
+dest=${2:?Private build directory required}
+mkdir -p "$dest"
+bundle="$dest/PetTracker.app"
+if [[ $1 == mac ]]; then
+  triple=arm64-apple-macosx
+  target=arm64-apple-macosx26.0
+  sdk=macosx
+  resources=$bundle/Contents/Resources
+  bin=$bundle/Contents/MacOS
+  plist=$bundle/Contents/Info.plist
+  flags=(-Dmacos)
+else
+  triple=arm64-apple-ios-simulator
+  target=arm64-apple-ios26.0-simulator
+  sdk=iphonesimulator
+  bin=$bundle
+  resources=$bundle
+  plist=$bundle/Info.plist
+  flags=(-Dios)
+fi
+mkdir -p "$resources" "$bin"
+cp "$app"/Art/*.woff2 samples/cross_platform/fonts/*.{woff2,txt} "$resources/"
+cat > "$plist" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>PetTracker</string>
+<key>CFBundleName</key><string>Pet Tracker</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIdentifier</key><string>org.amberframework.PetTracker</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>UILaunchScreen</key><dict/>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>NSHighResolutionCapable</key><true/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+</dict></plist>
+XML
+mkdir -p "$dest/vectors"
+cp "$app"/Art/*.svg "$dest/vectors"
+for f in src/ui/native/paper/icons/*.svg; do cp "$f" "$dest/vectors/i-$(basename "$f")"; done
+link=$(crystal-alpha build "$app/bridge.cr" --cross-compile --target="$triple" "${flags[@]}" -o "$dest/pet")
+ld -r -unexported_symbol _main "$dest/pet.o" -o "$dest/core.o"
+if [[ $1 == mac ]];then
+  gc="$(echo "$link" | tr ' ' '\n' | sed -n 's/^-L\(.*gc\/lib\)$/\1/p' | head -1)/libgc.a"
+  cp "$dest"/vectors/*.svg "$resources/"
+else
+  gc="$RUNNER_TEMP/gc-8.2.6/.libs/libgc.a"
+  arts="$dest/Art.xcassets"
+  mkdir -p "$arts"
+  echo '{"info":{"author":"xcode","version":1}}' > "$arts/Contents.json"
+  for f in "$dest"/vectors/*.svg; do
+    folder="$arts/$(basename "$f" .svg).imageset"
+    mkdir -p "$folder"
+    cp "$f" "$folder/art.svg"
+    echo '{"images":[{"idiom":"universal","filename":"art.svg"}],"info":{"author":"xcode","version":1},"properties":{"preserves-vector-representation":true}}' > "$folder/Contents.json"
+  done
+  xcrun actool --compile "$resources" --platform iphonesimulator --minimum-deployment-target 26.0 --target-device iphone "$arts"
+fi
+swiftc -module-cache-path "$dest/modules" -j 3 -swift-version 5 -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -target "$target" -parse-as-library "$kit"/*.swift "$app"/*.swift "$dest/core.o" "$gc" -o "$bin/PetTracker"
+if [[ $1 != mac ]];then codesign -s - -f "$bundle";fi
