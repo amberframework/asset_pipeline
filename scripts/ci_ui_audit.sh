@@ -2,22 +2,31 @@
 # The general smoke harness permits skips and its iOS probe runs HIGHost.
 # Release checks require actual Cascade captures from the downloaded builds.
 set -euo pipefail
-platform=$1
-surface=$platform
-mkdir -p tmp/audit
+platform=${1:-}
+case "$platform" in
+  web) surface=web-desktop ;;
+  macos|ios) surface=$platform ;;
+  *) echo "Unknown audit platform: $platform" >&2; exit 1 ;;
+esac
 MAGICK_BIN=$(command -v magick) || { echo "Missing magick" >&2; exit 1; }
 export MAGICK_BIN
 "$MAGICK_BIN" -version
+mkdir -p tmp/audit
 crystal build scripts/visual_diff.cr -o "$RUNNER_TEMP/diff-screen"
 case "$platform" in
   web)
-    surface=web-desktop
     crystal build scripts/cdp_probes/screenshot_probe.cr -o "$RUNNER_TEMP/capture"
     crystal build scripts/cdp_probes/axe_probe.cr -o "$RUNNER_TEMP/axe"
     ;;
   ios)
     tar xf CascadeDemo.tar
+    app=
     device=$(xcrun simctl create Cascade 'iPhone 17')
+    trap '
+      if [[ -n "$app" ]]; then xcrun simctl terminate "$device" "$app" || true; fi
+      xcrun simctl shutdown "$device" || true
+      xcrun simctl delete "$device"
+    ' EXIT
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" CascadeDemo.app
     ;;
@@ -27,7 +36,6 @@ case "$platform" in
       exit 1
     fi
     ;;
-  *) echo "Unknown audit platform: $platform" >&2; exit 1 ;;
 esac
 
 failed=0
@@ -37,7 +45,11 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
   baseline="docs/initiative-cross-platform-ui/baselines/$surface/$slug-light.png"
   case "$platform" in
     web)
-      test -s "output/initiative-demo/$slug-light.html"
+      html="output/initiative-demo/$slug-light.html"
+      if [[ ! -s "$html" ]]; then
+        echo "Missing web HTML: $html" >&2
+        exit 1
+      fi
       "$RUNNER_TEMP/capture" --slug "$slug" --out "$actual"
       echo "I-6 $platform $slug"
       "$RUNNER_TEMP/axe" --slug "$slug" || failed=1
@@ -62,6 +74,7 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
         mv "$actual" "tmp/audit/$slug-launch-$attempt.png"
       done
       xcrun simctl terminate "$device" "$app"
+      app=
       ;;
   esac
   # ImageMagick may compare only the overlapping pixels of different sizes.

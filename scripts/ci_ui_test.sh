@@ -33,6 +33,10 @@ RESULT=2 REPORT='1 example, 1 failure' reject 2 'test-web failed with exit statu
   bash "$root/scripts/ci_ui_specs.sh" test-web
 
 audit="$root/scripts/ci_ui_audit.sh"
+reject 1 'Unknown audit platform: ' bash "$audit"
+reject 1 'Unknown audit platform: android' bash "$audit" android
+# Hide any ImageMagick installed on the host.
+reject 1 'Missing magick' env PATH="$RUNNER_TEMP" /bin/bash "$audit" web
 export DEMO=demo
 mkdir -p "$DEMO/macos/bin" output/initiative-demo
 printf '%s\n' demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-three > expected
@@ -52,7 +56,14 @@ case "$2" in
 esac
 COMPILER
 printf '#!/bin/bash\necho "$2" > "$4"\n' > capture-page
-printf '#!/bin/bash\necho "$2" >> scans\n' > scan-page
+cat > scan-page <<'SCAN'
+#!/bin/bash
+echo "$2" >> scans
+if [[ "$2" = "$FAIL_SCAN" ]]; then
+  echo "axe_probe: FAIL slug=$2 violations=1" >&2
+  exit 1
+fi
+SCAN
 cat > compare <<'COMPARE'
 #!/bin/bash
 slug=$(cat "$4") || exit 1
@@ -89,6 +100,16 @@ check_screens() {
 export SURFACE=web-desktop SIZE=1280x800
 check_screens web
 diff expected scans
+: > scans
+: > screens
+FAIL_SCAN=demo-sign-in reject 1 'axe_probe: FAIL slug=demo-sign-in violations=1' bash "$audit" web
+diff expected scans
+diff expected screens
+: > output/initiative-demo/demo-sign-in-light.html
+reject 1 'Missing web HTML: output/initiative-demo/demo-sign-in-light.html' bash "$audit" web
+rm output/initiative-demo/demo-sign-in-light.html
+reject 1 'Missing web HTML: output/initiative-demo/demo-sign-in-light.html' bash "$audit" web
+
 export SURFACE=macos SIZE=1440x1280
 check_screens macos
 # The first failure must survive all four later successes.
@@ -107,25 +128,36 @@ reject 1 'Missing executable: demo/macos/bin/cascade' bash "$audit" macos
 # The simulator can still show only its status bar after launch.
 cat > xcrun <<'SIMULATOR'
 #!/bin/bash
+echo "$*" >> simctl
 case "$2" in
   create) test "$4" = 'iPhone 17' && echo device ;;
-  launch) echo "$6" > launched; echo 0 > attempts ;;
+  bootstatus) if [[ "$FAIL_BOOT" = 1 ]]; then echo 'Boot failed' >&2; exit 2; fi ;;
+  launch) test ! -e launched || exit 1; echo "$6" > launched; echo 0 > attempts ;;
   io)
     count=$(($(cat attempts) + 1))
     echo "$count" > attempts
     if (( count < READY_AT )); then echo blank; else cat launched; fi > "$5"
     ;;
-  terminate) test "$(cat attempts)" = "$READY_AT" ;;
+  terminate) rm launched && test "$(cat attempts)" = "$READY_AT" ;;
+  shutdown) test "$FAIL_BOOT" != 1 ;;
 esac
 SIMULATOR
 printf '#!/bin/bash\nexit 0\n' > sleep
 cp sleep tar
 chmod +x xcrun sleep tar
 export SURFACE=ios SIZE=1206x2622
+printf '%s\n' 'simctl shutdown device' 'simctl delete device' > cleanup
+FAIL_BOOT=1 reject 2 'Boot failed' bash "$audit" ios
+tail -n 2 simctl | diff cleanup -
+echo 'simctl terminate device com.assetpipeline.cascade.CascadeDemo' > teardown
+cat cleanup >> teardown
 READY_AT=1 check_screens ios
+tail -n 3 simctl | diff teardown -
 READY_AT=5 check_screens ios
+tail -n 3 simctl | diff teardown -
 : > screens
 READY_AT=6 reject 1 'No iOS content for demo-sign-in after 5 captures' bash "$audit" ios
 test "$(cat attempts)" = 5
 test ! -s screens
+tail -n 3 simctl | diff teardown -
 echo "UI result guards pass"
