@@ -107,6 +107,50 @@ class CheckTapLatencyTwoOfThreeTest < Minitest::Test
     JSON.parse(File.read(File.join(@work, "state", "pardon_history.json")))
   end
 
+  def test_pool_queue_yields_between_both_retries_without_losing_a_run
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    events = []
+    waiting = [true, true, false, true, false]
+    @poster.define_singleton_method(:pool_jobs_waiting?) do
+      events << [:queue, @run_number]
+      waiting.shift
+    end
+    @poster.define_singleton_method(:sleep) { |_seconds| events << [:yield, @run_number] }
+    check
+    assert_equal [[:queue, 2], [:yield, 2], [:queue, 2], [:yield, 2], [:queue, 2],
+                  [:queue, 3], [:yield, 3], [:queue, 3]], events
+    assert_equal 3, @starts
+    assert_equal [nil, 2, 3], history.fetch("press").map { |entry| entry["run"] }
+    assert_equal 1, @baselines.uniq.size
+    assert_equal "success", final_status[1]
+    assert_includes final_status[2], "run 1 FAIL 1, run 2 PASS, run 3 PASS"
+  end
+
+  def test_pool_queue_rechecks_the_head_after_yielding_before_run_two
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    waiting = [true, false]
+    @poster.define_singleton_method(:pool_jobs_waiting?) { waiting.shift }
+    test = self
+    @poster.define_singleton_method(:sleep) { |_seconds| test.instance_variable_set(:@head, "b" * 40) }
+    check
+    assert_equal 1, @starts
+    assert_equal "success", final_status[1]
+    assert_includes final_status[2], "Superseded by a newer head; no verdict"
+  end
+
+  def test_pool_queue_at_the_wait_limit_keeps_the_claim_and_reports_an_error
+    @outputs = [failed_run("press / stall_count"), pass, pass]
+    @poster.define_singleton_method(:pool_jobs_waiting?) { true }
+    elapsed = 0
+    @poster.define_singleton_method(:sleep) { |seconds| elapsed += seconds }
+    Process.stub(:clock_gettime, ->(_clock) { elapsed }) { check }
+    assert_equal 7200, elapsed
+    assert_equal 1, @starts
+    assert_equal ["pending", "Yielding to other jobs before run 2"], @statuses[-2][1..2]
+    assert_equal "error", final_status[1]
+    assert_includes File.read(File.join(@work, "logs/status_check.log")), "CheckRefused: Mac still busy after yielding for 2 hours"
+  end
+
   def test_a_first_run_that_passes_is_the_only_run
     @outputs = [pass]
     check

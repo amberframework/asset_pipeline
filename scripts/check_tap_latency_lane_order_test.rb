@@ -97,10 +97,46 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     assert_equal [84, nil], candidates_for(list_of_pulls).map { |candidate| candidate[:pull_number] }
   end
 
+  def check_pool_after_lane(capacity)
+    saved_home = ENV["HOME"]
+    ENV["HOME"] = @work
+    pool = File.join(@work, ".local", "bin", "cluster-pool")
+    FileUtils.mkdir_p(File.dirname(pool))
+    File.write(pool, <<~SH)
+      #!/bin/sh
+      [ "$*" = "capacity --json" ] || exit 64
+      echo read >> "$HOME/reads"
+      echo '#{capacity}'
+    SH
+    File.chmod(0o755, pool)
+    checked, = checked_shas_for([[candidate("a", 89), candidate("b", 88)]], %w[a b], pooled: true)
+    [checked, File.exist?(File.join(@work, "reads")) ? File.readlines(File.join(@work, "reads")).size : 0]
+  ensure
+    ENV["HOME"] = saved_home
+  end
+
+  def test_pool_queue_empty_checks_after_each_run_and_continues
+    assert_equal [%w[a b], 2], check_pool_after_lane('{"host":"m4-mini-01","list_of_waiting_tickets":[]}')
+  end
+
+  def test_pool_queue_one_local_ticket_ends_the_pass_before_the_next_commit
+    assert_equal [%w[a], 1], check_pool_after_lane('{"host":"m4-mini-01","list_of_waiting_tickets":[{"id":"job"}]}')
+  end
+
+  def test_pool_queue_on_the_other_mac_does_not_hold_this_mac
+    assert_equal [%w[a b], 2], check_pool_after_lane('{"host":"m4-mini-02","list_of_waiting_tickets":[{"id":"job"}]}')
+  end
+
+  def test_pool_queue_unreadable_or_missing_does_not_look_empty
+    assert_equal [%w[a], 1], check_pool_after_lane('{}')
+    assert_equal [%w[a], 2], check_pool_after_lane('bad json')
+  end
+
   # Drives check_each_candidate with each read of the list taken from
   # list_of_reads in turn; the shas in list_of_lane_shas run a lane.
-  def checked_shas_for(list_of_reads, list_of_lane_shas)
+  def checked_shas_for(list_of_reads, list_of_lane_shas, pooled: false)
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work, "--repo", REPO])
+    poster.instance_variable_set(:@lane_pool, File.join(@work, ".local", "bin", "cluster-pool")) if pooled
     reads = list_of_reads.dup
     list_of_checked_shas = []
     poster.define_singleton_method(:list_of_candidates) { reads.length > 1 ? reads.shift : reads.first }

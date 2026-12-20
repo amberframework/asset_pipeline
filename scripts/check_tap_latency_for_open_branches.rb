@@ -834,6 +834,8 @@ class CheckTapLatencyForOpenBranches
   # build or lane runs, the poster reads its head this often, and stops the
   # lane once the pull request has a newer one.
   HEAD_POLL_SECONDS = 30
+  # Match the pool's --wait 2h, inside the refreshed pending claim.
+  POOL_YIELD_LIMIT_SECONDS = 2 * 3600
   # How long cluster-pool gets to stop a canceled job and drop its lease
   # before the poster kills what is left.
   CANCEL_GRACE_SECONDS = 30
@@ -1552,8 +1554,31 @@ class CheckTapLatencyForOpenBranches
       list_of_checked_shas << candidate[:sha]
       count_before = @count_of_lane_runs
       check_and_report(candidate)
-      list_of_current_candidates = list_after_a_lane(list_of_current_candidates) if @count_of_lane_runs > count_before
+      next unless @count_of_lane_runs > count_before
+      if pool_jobs_waiting?
+        log("yielding to the pool on #{@host_label}; leaving other heads for the next pass")
+        break
+      end
+      list_of_current_candidates = list_after_a_lane(list_of_current_candidates)
     end
+  end
+
+  # Local capacity, just like `run`, is scoped to this Mac. A ticket is
+  # waiting until admitted, even if there are no live leases. Do not take
+  # the Mac again on a failed or incomplete reading.
+  def pool_jobs_waiting?
+    return false unless @lane_pool
+    output, status = Open3.capture2(@lane_pool, "capacity", "--json", err: File::NULL)
+    capacity = JSON.parse(output) if status.success?
+    if capacity.is_a?(Hash) && capacity["list_of_waiting_tickets"].is_a?(Array)
+      return false if capacity["host"].is_a?(String) && capacity["host"] != @host_label
+      return !capacity["list_of_waiting_tickets"].empty?
+    end
+    log("pool capacity unavailable on #{@host_label}; yielding")
+    true
+  rescue JSON::ParserError, SystemCallError => error
+    log("pool capacity unavailable on #{@host_label} (#{error.class}); yielding")
+    true
   end
 
   def list_after_a_lane(list_of_previous_candidates)
@@ -1968,10 +1993,23 @@ class CheckTapLatencyForOpenBranches
   # Returns false (and the series ends) when the pull request's head moved
   # meanwhile: its new head gets runs of its own.
   def prepare_another_run(sha, candidate, list_of_runs)
-    unless still_the_head?(candidate)
-      log("#{sha}: pull #{candidate[:pull_number]} has a new head; no run #{@run_number}")
-      @head_moved = true
-      return false
+    # run_lane has released the lease and resumed the Mac. Keep the claim,
+    # baseline and tally here, outside the pool, until waiting work starts.
+    # Refresh pending before the wait and again before the pooled run.
+    deadline = nil
+    loop do
+      unless still_the_head?(candidate)
+        log("#{sha}: pull #{candidate[:pull_number]} has a new head; no run #{@run_number}")
+        @head_moved = true
+        return false
+      end
+      break unless pool_jobs_waiting? || lane_waits_for_unpausable_job
+      unless deadline
+        post_status(sha, "pending", "Yielding to other jobs before run #{@run_number}")
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + POOL_YIELD_LIMIT_SECONDS
+      end
+      raise CheckRefused, "Mac still busy after yielding for 2 hours" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+      sleep HEAD_POLL_SECONDS
     end
     # The pending status first, before any git work, so it is fresh for the
     # whole run that follows (STALE_PENDING_SECONDS).
@@ -2385,7 +2423,8 @@ class CheckTapLatencyForOpenBranches
     make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
     make << "LATENCY_FLAGS=--only #{@lane_rows.join(",")}" if @lane_rows
     pool = File.expand_path("~/.local/bin/cluster-pool")
-    unless File.executable?(pool)
+    @lane_pool = File.executable?(pool) ? pool : nil
+    unless @lane_pool
       @lane_deadline_seconds = LANE_DEADLINE_SECONDS
       return make
     end
