@@ -14,6 +14,18 @@ final class CascadeDashboardTests: XCTestCase {
         let viewport = host.frame
         XCTAssertTrue(viewport.contains(heading.frame))
 
+        // The compatibility tab bar reports window coordinates. Its buttons
+        // and the cards both report screen coordinates.
+        var tabTop = viewport.maxY
+        for title in ["Discover", "Library", "Profile"] {
+            let button = tabs.buttons[title]
+            XCTAssertTrue(button.exists, title)
+            let frame = button.frame
+            XCTAssertFalse(frame.isEmpty, title)
+            XCTAssertTrue(viewport.contains(frame), title)
+            tabTop = min(tabTop, frame.minY)
+        }
+
         var frames: [CGRect] = []
         for (title, subtitle) in [("Nature", "Mountain trails"), ("Coffee", "Local roasters"),
                                   ("Reading", "Recent picks"), ("Music", "New releases")] {
@@ -27,7 +39,7 @@ final class CascadeDashboardTests: XCTestCase {
             XCTAssertFalse(box.isEmpty, title)
             XCTAssertTrue(viewport.contains(box), "\(title) \(box) outside \(viewport)")
             XCTAssertGreaterThan(box.minY, heading.frame.maxY, title)
-            XCTAssertLessThan(box.maxY, tabs.frame.minY, title)
+            XCTAssertLessThan(box.maxY, tabTop, title)
             for label in [name, detail] {
                 let text = label.frame
                 XCTAssertFalse(text.isEmpty, label.label)
