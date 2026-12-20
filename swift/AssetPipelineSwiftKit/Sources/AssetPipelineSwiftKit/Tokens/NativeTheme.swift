@@ -108,6 +108,19 @@ private final class CanvasBackground: NSView {
 }
 #endif
 
+// The app host centers its root. Color the margins and safe-area insets
+// as well, and restore system chrome when replacing a branded root.
+@_cdecl("apsk_window_canvas")
+func applyWindowCanvas(_ pointer: UnsafeMutableRawPointer) {
+    let container = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
+    let color = NativeTheme.current?.platform(\.canvas)
+    #if canImport(UIKit)
+    container.backgroundColor = color ?? .systemBackground
+    #else
+    container.window?.backgroundColor = color ?? .windowBackgroundColor
+    #endif
+}
+
 @_cdecl("apsk_apply_canvas")
 func applyCanvas(_ pointer: UnsafeMutableRawPointer?) {
     guard let pointer, let theme = NativeTheme.current else { return }
@@ -133,7 +146,9 @@ struct NativeField: ViewModifier {
             .foregroundStyle(theme.color(\.ink))
             .padding(.horizontal, theme.padding).padding(.vertical, theme.gap)
             .background(theme.color(\.field), in: shape)
-            .overlay(shape.strokeBorder(line, lineWidth: focused ? 3 : 1).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(line, lineWidth: focused ? 3 : 1).allowsHitTesting(false)
+                .animation(AssetPipelineMotion.easeStandard.animation(duration: AssetPipelineMotion.durationFast),
+                           value: focused))
     }
 }
 
@@ -150,6 +165,7 @@ struct NativePrimaryButton: ButtonStyle {
 }
 
 struct NativeSwitch: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let theme: NativeTheme
     let tint: APSKThemePlatformColor?
     func makeBody(configuration: Configuration) -> some View {
@@ -159,9 +175,18 @@ struct NativeSwitch: ToggleStyle {
                 Capsule()
                     .fill(configuration.isOn ? (tint.map(APSKThemeMountColors.swiftColor) ?? theme.accent()) : theme.color(\.border))
                     .frame(width: 44, height: 26)
-                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Circle().fill(theme.color(\.inverse)).frame(width: 20, height: 20).padding(3)
+                    .overlay {
+                        let knob = Circle().fill(theme.color(\.inverse)).frame(width: 20, height: 20)
+                            .offset(x: configuration.isOn ? 9 : -9)
+                        if reduced {
+                            knob.id(configuration.isOn).transition(.opacity)
+                        } else {
+                            knob
+                        }
                     }
+                    .animation(AssetPipelineMotion.easeStandard.animation(duration: reduced ?
+                               AssetPipelineMotion.durationReducedMotion : AssetPipelineMotion.durationFast),
+                               value: configuration.isOn)
             }
         }
         .buttonStyle(.plain)
@@ -170,6 +195,8 @@ struct NativeSwitch: ToggleStyle {
 }
 
 struct NativeSegments: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var indicator
     let theme: NativeTheme
     @ObservedObject var storage: IntStorage
     let labels: [String]
@@ -182,13 +209,23 @@ struct NativeSegments: View {
                     Text(labels[i]).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true).padding(theme.gap)
                         .foregroundStyle(selected ? theme.color(\.inverse) : theme.color(\.ink))
-                        .background(selected ? theme.accent() : .clear,
-                                    in: RoundedRectangle(cornerRadius: theme.fieldRadius))
+                        .background {
+                            if selected {
+                                let pill = RoundedRectangle(cornerRadius: theme.fieldRadius).fill(theme.accent())
+                                if reduced {
+                                    pill.transition(.opacity)
+                                } else {
+                                    pill.matchedGeometryEffect(id: "selection", in: indicator)
+                                }
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .background(theme.color(\.field), in: RoundedRectangle(cornerRadius: theme.fieldRadius))
+        .animation(AssetPipelineMotion.easeStandard.animation(duration: reduced ?
+                   AssetPipelineMotion.durationReducedMotion : AssetPipelineMotion.durationFast), value: storage.value)
     }
 }

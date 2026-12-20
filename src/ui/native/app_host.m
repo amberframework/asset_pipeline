@@ -258,7 +258,11 @@ static void ap_app_host_set_full_screen_limits(NSWindow *window) {
     [window setMaxFullScreenContentSize:NSMakeSize(100000, 100000)];
 }
 
+// Keep the standalone, non-SwiftKit host linkable as well.
+extern void apsk_window_canvas(void *container) __attribute__((weak_import));
+
 static void ap_app_host_pin_root(NSView *root, NSView *content) {
+    if (apsk_window_canvas) apsk_window_canvas(content);
     [root setTranslatesAutoresizingMaskIntoConstraints:NO];
     [NSLayoutConstraint activateConstraints:@[
         [root.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
@@ -448,7 +452,10 @@ static void ap_app_host_show_failure_label(UIViewController *controller) {
 
 // Centers the root view in the safe area, at most its width less a 20-point
 // margin each side.
+extern void apsk_window_canvas(void *container) __attribute__((weak_import));
+
 static void ap_app_host_pin_root(UIView *root, UIView *container) {
+    if (apsk_window_canvas) apsk_window_canvas(container);
     root.translatesAutoresizingMaskIntoConstraints = NO;
     UILayoutGuide *safe = container.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
