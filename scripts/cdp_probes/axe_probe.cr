@@ -47,7 +47,7 @@ CDPProbes::CDPSession.with_chrome(page_path) do |dt|
     (async function(){
       var r = await axe.run(document, {runOnly: {type:'tag', values: #{tags_json}}});
       return JSON.stringify({
-        violations: r.violations.map(v => ({id: v.id, impact: v.impact, nodes: v.nodes.length})),
+        violations: r.violations.map(v => ({id: v.id, impact: v.impact, nodes: v.nodes.length, details: v.nodes.map(n => [n.target, n.failureSummary])})),
         passes: r.passes.length,
         incomplete: r.incomplete.length
       });
@@ -67,6 +67,7 @@ CDPProbes::CDPSession.with_chrome(page_path) do |dt|
   else
     STDERR.puts "axe_probe: FAIL slug=#{slug} violations=#{violations.size}"
     violations.each do |v|
+      STDERR.puts v["details"].to_json
       STDERR.puts "  - #{v["id"]} (impact=#{v["impact"]}, nodes=#{v["nodes"]})"
     end
     exit 1

@@ -56,6 +56,11 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
         fi
         mv "$actual" "tmp/audit/$slug-launch-$attempt.png"
       done
+      if [[ "$slug" == demo-sign-in || "$slug" == demo-dashboard ]]; then
+        sleep 9
+        xcrun simctl io "$device" screenshot "tmp/audit/$slug-late.png"
+        xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage BEGINSWITH "CascadeProbe"' --style compact
+      fi
       xcrun simctl terminate "$device" "$app"
       ;;
   esac

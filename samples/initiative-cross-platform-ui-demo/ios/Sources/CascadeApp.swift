@@ -62,6 +62,13 @@ final class CascadeSceneDelegate: NSObject, UIWindowSceneDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             for w in ws.windows {
                 w.overrideUserInterfaceStyle = style
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    func inspect(_ v: UIView, level: Int) {
+                        NSLog("CascadeProbe %@ %@ rect %@ hidden %d alpha %f interactive %d", String(repeating: "-", count: level), NSStringFromClass(type(of: v)), NSStringFromCGRect(v.convert(v.bounds, to: w)), v.isHidden, v.alpha, v.isUserInteractionEnabled)
+                        v.subviews.forEach { inspect($0, level: level + 1) }
+                    }
+                    inspect(w, level: 0)
+                }
             }
         }
     }
