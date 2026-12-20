@@ -88,7 +88,7 @@ public enum AssetPipelineMotion {
     public static let holdBusyMin: TimeInterval = 0.300
     public static let holdSuccess: TimeInterval = 1.000
     public static let staggerStep: TimeInterval = 0.030
-    public static let durationReducedMotion: TimeInterval = 0.100
+    public static let durationReducedMotion: TimeInterval = 0.150
     public static let loopSpin: TimeInterval = 1.000
     public static let loopShimmer: TimeInterval = 1.200
     public static let loopPulse: TimeInterval = 1.800

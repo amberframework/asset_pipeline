@@ -50,7 +50,7 @@ describe UI::DesignTokens::MotionScale do
     scale.hold_busy_min_ms.should eq(300)
     scale.hold_success_ms.should eq(1000)
     scale.stagger_step_ms.should eq(30)
-    scale.duration_reduced_motion_ms.should eq(100)
+    scale.duration_reduced_motion_ms.should eq(150)
     scale.loop_spin_ms.should eq(1000)
     scale.loop_shimmer_ms.should eq(1200)
     scale.loop_pulse_ms.should eq(1800)
