@@ -13,6 +13,7 @@ targets:
       - path: ../audit/Bounds.swift
       - path: ../audit/NativeLayout.swift
       - path: Sources
+      - path: ../record/Story.swift
     settings:
       GENERATE_INFOPLIST_FILE: YES
       PRODUCT_BUNDLE_IDENTIFIER: com.assetpipeline.cascade.CascadeDemo

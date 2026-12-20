@@ -21,8 +21,12 @@ struct CascadeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(slug: slug)
-                .preferredColorScheme(preferredScheme)
+            if ProcessInfo.processInfo.environment["CASCADE_RECORD"] == "1" {
+                RecordingView()
+            } else {
+                ContentView(slug: slug)
+                    .preferredColorScheme(preferredScheme)
+            }
         }
     }
 
