@@ -1,32 +1,32 @@
 #if os(macOS)
-import AppKit
-typealias BrandNativeSlider = APSKCellDrawnSlider
+    import AppKit
+    typealias BrandNativeSlider = APSKCellDrawnSlider
 #else
-import UIKit
-typealias BrandNativeSlider = UISlider
+    import UIKit
+    typealias BrandNativeSlider = UISlider
 #endif
 
 /// A system toggle button retains keyboard focus and accessibility activation.
 /// The switch track and its thumb are the only custom parts.
-final class BrandSwitch:NativeButton {
+final class BrandSwitch: NativeButton {
     typealias S = ComponentStyle
-    var token:UInt64 = 0
+    var token: UInt64 = 0
     var active = false
     let thumb = CALayer()
-    init(active:Bool) {
+    init(active: Bool) {
         self.active = active
-        super.init(frame:.zero)
+        super.init(frame: .zero)
         #if os(macOS)
-        isBordered = false
-        setButtonType(.switch)
-        title = ""
-        target = self
-        action = #selector(changed)
-        setAccessibilityRole(.checkBox)
+            isBordered = false
+            setButtonType(.switch)
+            title = ""
+            target = self
+            action = #selector(changed)
+            setAccessibilityRole(.checkBox)
         #else
-        isOpaque = false
-        if #available(iOS 17.0,*) {accessibilityTraits.insert(.toggleButton)}
-        addTarget(self,action:#selector(changed),for:.primaryActionTriggered)
+            isOpaque = false
+            if #available(iOS 17.0, *) { accessibilityTraits.insert(.toggleButton) }
+            addTarget(self, action: #selector(changed), for: .primaryActionTriggered)
         #endif
         thumb.cornerRadius = 9
         componentLayer.addSublayer(thumb)
@@ -34,265 +34,303 @@ final class BrandSwitch:NativeButton {
         sizeToContent(false)
         update(false)
     }
-    required init?(coder:NSCoder){nil}
-    override var intrinsicContentSize:CGSize {CGSize(width:46,height:26)}
+    required init?(coder: NSCoder) { nil }
+    override var intrinsicContentSize: CGSize { CGSize(width: 46, height: 26) }
     #if os(macOS)
-    override var isFlipped:Bool {true}
-    override func layout(){super.layout();positionThumb()}
+        override var isFlipped: Bool { true }
+        override func layout() {
+            super.layout()
+            positionThumb()
+        }
     #else
-    override func layoutSubviews(){super.layoutSubviews();positionThumb()}
-    override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
-        bounds.insetBy(dx:0,dy:min(0,(bounds.height-44)/2)).contains(point)
-    }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            positionThumb()
+        }
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            bounds.insetBy(dx: 0, dy: min(0, (bounds.height - 44) / 2)).contains(point)
+        }
     #endif
     private func positionThumb() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        thumb.frame = CGRect(x:active ? bounds.width-22 : 4,y:bounds.midY-9,width:18,height:18)
-        thumb.backgroundColor = S.color(active ? "thumb":"idleThumb").cgColor
+        thumb.frame = CGRect(x: active ? bounds.width - 22 : 4, y: bounds.midY - 9, width: 18, height: 18)
+        thumb.backgroundColor = S.color(active ? "thumb" : "idleThumb").cgColor
         CATransaction.commit()
     }
-    private func update(_ animated:Bool) {
+    private func update(_ animated: Bool) {
         #if os(macOS)
-        state = active ? .on : .off
-        setAccessibilityValue(active ? 1 : 0)
+            state = active ? .on : .off
+            setAccessibilityValue(active ? 1 : 0)
         #else
-        isSelected = active
-        accessibilityValue = active ? "On":"Off"
+            isSelected = active
+            accessibilityValue = active ? "On" : "Off"
         #endif
         let previous = thumb.position.x
         positionThumb()
         if animated {
             if !S.reduced {
-                let move = CABasicAnimation(keyPath:"position.x")
+                let move = CABasicAnimation(keyPath: "position.x")
                 move.fromValue = previous
                 move.toValue = thumb.position.x
                 move.duration = S.time("smooth")
-                thumb.add(move,forKey:"switch")
+                thumb.add(move, forKey: "switch")
             }
             let cross = CATransition()
             cross.type = .fade
             cross.duration = S.time("fast")
-            componentLayer.add(cross,forKey:"tint")
+            componentLayer.add(cross, forKey: "tint")
         }
         redrawComponent()
     }
-    override func draw(_ rect:CGRect) {
-        S.shape(bounds,fill:active ? "on" : "off",radius:bounds.midY,line:"strong")
+    override func draw(_ rect: CGRect) {
+        S.shape(bounds, fill: active ? "on" : "off", radius: bounds.midY, line: "strong")
         // AppKit's print and bitmap contexts omit view-owned sublayers.
         #if os(macOS)
-        if NSGraphicsContext.current?.isDrawingToScreen != true {
-            S.shape(thumb.frame,fill:active ? "thumb":"idleThumb",radius:9)
-        }
+            if NSGraphicsContext.current?.isDrawingToScreen != true {
+                S.shape(thumb.frame, fill: active ? "thumb" : "idleThumb", radius: 9)
+            }
         #endif
     }
     @objc func changed() {
         active.toggle()
         update(true)
-        CallbackBridge.fire(token:token,value:active ? 1 : 0)
+        CallbackBridge.fire(token: token, value: active ? 1 : 0)
     }
 }
 
-final class BrandSlider:BrandNativeSlider {
+final class BrandSlider: BrandNativeSlider {
     typealias S = ComponentStyle
-    let token:UInt64
-    let step:Double
-    let glyph:String?
-    var current:Double
-    init(_ options:ComponentOptions,_ token:UInt64) {
+    let token: UInt64
+    let step: Double
+    let glyph: String?
+    var current: Double
+    init(_ options: ComponentOptions, _ token: UInt64) {
         self.token = token
         step = options.step ?? 0
         current = options.value ?? 0
         glyph = options.icon
-        super.init(frame:.zero)
+        super.init(frame: .zero)
         accessible(options.name ?? options.text)
         isContinuous = false
         #if os(macOS)
-        minValue = options.minimum ?? 0
-        maxValue = options.maximum ?? 1
-        doubleValue = current
-        trackFillColor = S.color("accent")
-        target = self
-        action = #selector(changed)
-        if step > 0 {altIncrementValue = step}
+            minValue = options.minimum ?? 0
+            maxValue = options.maximum ?? 1
+            doubleValue = current
+            trackFillColor = S.color("accent")
+            target = self
+            action = #selector(changed)
+            if step > 0 { altIncrementValue = step }
         #else
-        minimumValue = Float(options.minimum ?? 0)
-        maximumValue = Float(options.maximum ?? 1)
-        value = Float(current)
-        minimumTrackTintColor = S.color("accent")
-        maximumTrackTintColor = S.color("rail")
-        addTarget(self,action:#selector(changed),for:.valueChanged)
-        if let glyph {
-            for state in [UIControl.State.normal,.highlighted] {
-                let d:CGFloat = state == .highlighted && !S.reduced ? 30 : 26
-                let size = CGSize(width:d,height:d)
-                let thumb = UIGraphicsImageRenderer(size:size).image{c in
-                    let box = CGRect(origin:.zero,size:size)
-                    if glyph == "crystal" {S.resource("knob")?.draw(in:box)}
-                    else {S.drawGlyph(glyph,in:box,tint:S.color("link"),context:c.cgContext)}
+            minimumValue = Float(options.minimum ?? 0)
+            maximumValue = Float(options.maximum ?? 1)
+            value = Float(current)
+            minimumTrackTintColor = S.color("accent")
+            maximumTrackTintColor = S.color("rail")
+            addTarget(self, action: #selector(changed), for: .valueChanged)
+            if let glyph {
+                for state in [UIControl.State.normal, .highlighted] {
+                    let d: CGFloat = state == .highlighted && !S.reduced ? 30 : 26
+                    let size = CGSize(width: d, height: d)
+                    let thumb = UIGraphicsImageRenderer(size: size).image { c in
+                        let box = CGRect(origin: .zero, size: size)
+                        if glyph == "crystal" {
+                            S.resource("knob")?.draw(in: box)
+                        } else {
+                            S.drawGlyph(glyph, in: box, tint: S.color("link"), context: c.cgContext)
+                        }
+                    }
+                    setThumbImage(thumb, for: state)
                 }
-                setThumbImage(thumb,for:state)
             }
-        }
         #endif
     }
-    required init?(coder:NSCoder){nil}
-    override var intrinsicContentSize:CGSize {CGSize(width:140,height:32)}
+    required init?(coder: NSCoder) { nil }
+    override var intrinsicContentSize: CGSize { CGSize(width: 140, height: 32) }
     @objc func changed() {
         #if os(macOS)
-        let raw = doubleValue, low = minValue, high = maxValue
+            let raw = doubleValue
+            let low = minValue
+            let high = maxValue
         #else
-        let raw = Double(value), low = Double(minimumValue), high = Double(maximumValue)
+            let raw = Double(value)
+            let low = Double(minimumValue)
+            let high = Double(maximumValue)
         #endif
-        let next = step > 0 ? min(high,max(low,low+((raw-low)/step).rounded()*step)) : raw
+        let next = step > 0 ? min(high, max(low, low + ((raw - low) / step).rounded() * step)) : raw
         #if os(macOS)
-        doubleValue = next
+            doubleValue = next
         #else
-        value = Float(next)
+            value = Float(next)
         #endif
-        guard next != current else {return}
+        guard next != current else { return }
         current = next
-        CallbackBridge.fire(token:token,value:next)
+        CallbackBridge.fire(token: token, value: next)
     }
     #if os(iOS)
-    override func accessibilityIncrement() {
-        guard step > 0 else {super.accessibilityIncrement();return}
-        value += Float(step)
-        changed()
-    }
-    override func accessibilityDecrement() {
-        guard step > 0 else {super.accessibilityDecrement();return}
-        value -= Float(step)
-        changed()
-    }
+        override func accessibilityIncrement() {
+            guard step > 0 else {
+                super.accessibilityIncrement()
+                return
+            }
+            value += Float(step)
+            changed()
+        }
+        override func accessibilityDecrement() {
+            guard step > 0 else {
+                super.accessibilityDecrement()
+                return
+            }
+            value -= Float(step)
+            changed()
+        }
     #endif
 }
 
 @MainActor extension BrandLayout {
     // The short leading cap keeps a large custom thumb clear of the
     // edge. The native track still owns the entire selectable range.
-    static func sliderControl(_ o:ComponentOptions,_ token:UInt64)->V {
-        let slider = BrandSlider(o,token)
-        guard o.icon != nil else {return slider}
+    static func sliderControl(_ o: ComponentOptions, _ token: UInt64) -> V {
+        let slider = BrandSlider(o, token)
+        guard o.icon != nil else { return slider }
         let host = BrandSurface()
-        let cap = BrandSurface("accent",radius:3)
+        let cap = BrandSurface("accent", radius: 3)
         let inset = S.section
         slider.translatesAutoresizingMaskIntoConstraints = false
         cap.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(cap)
         host.addSubview(slider)
         NSLayoutConstraint.activate([
-            slider.leadingAnchor.constraint(equalTo:host.leadingAnchor,constant:inset),
-            slider.trailingAnchor.constraint(equalTo:host.trailingAnchor),
-            slider.topAnchor.constraint(equalTo:host.topAnchor),
-            slider.bottomAnchor.constraint(equalTo:host.bottomAnchor),
-            cap.leadingAnchor.constraint(equalTo:host.leadingAnchor),
-            cap.centerYAnchor.constraint(equalTo:slider.centerYAnchor),
-            cap.widthAnchor.constraint(equalToConstant:inset+S.panel),
-            cap.heightAnchor.constraint(equalToConstant:6)
+            slider.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: inset),
+            slider.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+            slider.topAnchor.constraint(equalTo: host.topAnchor),
+            slider.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+            cap.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            cap.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
+            cap.widthAnchor.constraint(equalToConstant: inset + S.panel),
+            cap.heightAnchor.constraint(equalToConstant: 6),
         ])
         return host
     }
-    static func toggle(_ o:ComponentOptions,_ token:UInt64)->V {
-        let control = BrandSwitch(active:o.checked == true)
+    static func toggle(_ o: ComponentOptions, _ token: UInt64) -> V {
+        let control = BrandSwitch(active: o.checked == true)
         control.token = token
         control.isEnabled = o.disabled != true
         control.accessible(o.name ?? o.text)
-        guard let label = o.text,!label.isEmpty else {return control}
+        guard let label = o.text, !label.isEmpty else { return control }
         let text = BrandTypography.label(label)
-        return stack([text,control],gap:S.small)
+        return stack([text, control], gap: S.small)
     }
-    static func stepper(_ o:ComponentOptions,_ token:UInt64)->V {
+    static func stepper(_ o: ComponentOptions, _ token: UInt64) -> V {
         var value = o.value ?? 0
-        let step = o.step ?? 1, low = o.minimum ?? 0, high = o.maximum ?? 1
-        let label = BrandTypography.label(String(format:"%g",Double(value)),center:true)
-        let minus = BrandButton("",icon:"remove",role:"step") {}
-        let plus = BrandButton("",icon:"add",role:"step") {}
+        let step = o.step ?? 1
+        let low = o.minimum ?? 0
+        let high = o.maximum ?? 1
+        let label = BrandTypography.label(String(format: "%g", Double(value)), center: true)
+        let minus = BrandButton("", icon: "remove", role: "step") {}
+        let plus = BrandButton("", icon: "add", role: "step") {}
         let title = o.name ?? o.text ?? "value"
-        minus.accessible("Decrease "+title)
-        plus.accessible("Increase "+title)
-        minus.isEnabled = value-step >= low
-        plus.isEnabled = value+step <= high
-        func adjust(_ up:Bool) {
+        minus.accessible("Decrease " + title)
+        plus.accessible("Increase " + title)
+        minus.isEnabled = value - step >= low
+        plus.isEnabled = value + step <= high
+        func adjust(_ up: Bool) {
             let next = value + (up ? step : -step)
-            guard next >= low,next <= high,next != value else {return}
+            guard next >= low, next <= high, next != value else { return }
             value = next
-            CallbackBridge.fire(token:token,value:Double(next))
+            CallbackBridge.fire(token: token, value: Double(next))
         }
-        let row = stack([minus,separator(true),label,separator(true),plus])
-        for (button,up) in [(minus,false),(plus,true)] {
-            button.activate = { [weak label,weak minus,weak plus] in
-                guard let label = label as? NativeLabel else {return}
+        let row = stack([minus, separator(true), label, separator(true), plus])
+        for (button, up) in [(minus, false), (plus, true)] {
+            button.activate = { [weak label, weak minus, weak plus] in
+                guard let label = label as? NativeLabel else { return }
                 let old = value
                 adjust(up)
-                guard old != value else {return}
-                minus?.isEnabled = value-step >= low
-                plus?.isEnabled = value+step <= high
-                let text = String(format:"%g",Double(value))
+                guard old != value else { return }
+                minus?.isEnabled = value - step >= low
+                plus?.isEnabled = value + step <= high
+                let text = String(format: "%g", Double(value))
                 #if os(macOS)
-                label.stringValue = text
+                    label.stringValue = text
                 #else
-                label.text = text
+                    label.text = text
                 #endif
-                label.interpolate("opacity",0,1,S.time("fast"))
-                if !S.reduced {label.interpolate("transform.translation.y",up ? label.bounds.height : -label.bounds.height,0,S.time("smooth"))}
+                label.interpolate("opacity", 0, 1, S.time("fast"))
+                if !S.reduced {
+                    label.interpolate(
+                        "transform.translation.y", up ? label.bounds.height : -label.bounds.height, 0,
+                        S.time("smooth"))
+                }
             }
         }
-        for rule in [row.arrangedSubviews[1],row.arrangedSubviews[3]] {
-            rule.heightAnchor.constraint(equalTo:row.heightAnchor).isActive = true
+        for rule in [row.arrangedSubviews[1], row.arrangedSubviews[3]] {
+            rule.heightAnchor.constraint(equalTo: row.heightAnchor).isActive = true
         }
         label.componentID = "stepperValue"
-        label.setContentHuggingPriority(.init(rawValue:1),for:.horizontal)
-        return wrap(row,fill:"field",x:1,y:1,radius:S.radius,line:"fieldLine")
+        label.setContentHuggingPriority(.init(rawValue: 1), for: .horizontal)
+        return wrap(row, fill: "field", x: 1, y: 1, radius: S.radius, line: "fieldLine")
     }
-    static func segments(_ o:ComponentOptions,_ token:UInt64)->V {
+    static func segments(_ o: ComponentOptions, _ token: UInt64) -> V {
         let choices = o.labels ?? []
-        let selector = BrandSurface("track",radius:S.radius,line:"fieldLine")
-        let active = BrandSurface("selected",radius:S.radius-2,line:"strong")
-        let buttons = choices.enumerated().map { i,title -> BrandButton in
-            let icon = o.icons.flatMap{$0.indices.contains(i) ? $0[i] : nil} ?? ""
-            return BrandButton(title,icon:icon,role:"segment") {}
+        let selector = BrandSurface("track", radius: S.radius, line: "fieldLine")
+        let active = BrandSurface("selected", radius: S.radius - 2, line: "strong")
+        let buttons = choices.enumerated().map { i, title -> BrandButton in
+            let icon = o.icons.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? ""
+            return BrandButton(title, icon: icon, role: "segment") {}
         }
         active.translatesAutoresizingMaskIntoConstraints = false
         selector.addSubview(active)
-        let row = stack(buttons,equal:S.compact || choices.allSatisfy{!$0.contains("(")})
-        if !S.compact && choices.contains(where:{$0.contains("(")}) {selector.prefer(selector.widthAnchor.constraint(equalToConstant:480),800)}
-        selector.pin(row,horizontal:3,vertical:3)
+        let row = stack(buttons, equal: S.compact || choices.allSatisfy { !$0.contains("(") })
+        if !S.compact && choices.contains(where: { $0.contains("(") }) {
+            selector.prefer(selector.widthAnchor.constraint(equalToConstant: 480), 800)
+        }
+        selector.pin(row, horizontal: 3, vertical: 3)
         active.componentID = "selection"
         var anchors = [NSLayoutConstraint]()
-        func select(_ index:Int,_ row:NativeStack,_ active:BrandSurface,_ animate:Bool) {
-            guard row.arrangedSubviews.indices.contains(index) else {return}
+        func select(_ index: Int, _ row: NativeStack, _ active: BrandSurface, _ animate: Bool) {
+            guard row.arrangedSubviews.indices.contains(index) else { return }
             let selected = row.arrangedSubviews[index]
             let old = active.frame.midX
-            for (i,button) in row.arrangedSubviews.enumerated() {
-                guard let key = button as? BrandButton else {continue}
+            for (i, button) in row.arrangedSubviews.enumerated() {
+                guard let key = button as? BrandButton else { continue }
                 key.chosen = i == index
                 #if os(macOS)
-                key.setAccessibilitySelected(key.chosen)
+                    key.setAccessibilitySelected(key.chosen)
                 #else
-                if key.chosen {key.accessibilityTraits.insert(.selected)}
-                else {key.accessibilityTraits.remove(.selected)}
+                    if key.chosen {
+                        key.accessibilityTraits.insert(.selected)
+                    } else {
+                        key.accessibilityTraits.remove(.selected)
+                    }
                 #endif
                 key.redrawComponent()
             }
             NSLayoutConstraint.deactivate(anchors)
-            anchors = [active.topAnchor.constraint(equalTo:selected.topAnchor),active.bottomAnchor.constraint(equalTo:selected.bottomAnchor),active.leadingAnchor.constraint(equalTo:selected.leadingAnchor),active.trailingAnchor.constraint(equalTo:selected.trailingAnchor)]
+            anchors = [
+                active.topAnchor.constraint(equalTo: selected.topAnchor),
+                active.bottomAnchor.constraint(equalTo: selected.bottomAnchor),
+                active.leadingAnchor.constraint(equalTo: selected.leadingAnchor),
+                active.trailingAnchor.constraint(equalTo: selected.trailingAnchor),
+            ]
             NSLayoutConstraint.activate(anchors)
-            guard animate else {return}
+            guard animate else { return }
             #if os(macOS)
-            active.superview?.layoutSubtreeIfNeeded()
+                active.superview?.layoutSubtreeIfNeeded()
             #else
-            active.superview?.layoutIfNeeded()
+                active.superview?.layoutIfNeeded()
             #endif
-            if S.reduced {active.interpolate("opacity",0,1,S.time("fast"))}
-            else {active.interpolate("transform.translation.x",old-active.frame.midX,0,S.time("smooth"))}
+            if S.reduced {
+                active.interpolate("opacity", 0, 1, S.time("fast"))
+            } else {
+                active.interpolate("transform.translation.x", old - active.frame.midX, 0, S.time("smooth"))
+            }
         }
-        if let i = o.index {select(i,row,active,false)}
-        for (index,key) in buttons.enumerated() {
-            key.activate = { [weak row,weak active] in
-                guard let row,let active else {return}
-                select(index,row,active,true)
-                CallbackBridge.fire(token:token,value:Double(index))
+        if let i = o.index { select(i, row, active, false) }
+        for (index, key) in buttons.enumerated() {
+            key.activate = { [weak row, weak active] in
+                guard let row, let active else { return }
+                select(index, row, active, true)
+                CallbackBridge.fire(token: token, value: Double(index))
             }
         }
         return selector

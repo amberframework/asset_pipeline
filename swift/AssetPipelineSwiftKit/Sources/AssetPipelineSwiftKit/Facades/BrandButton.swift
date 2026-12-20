@@ -1,189 +1,228 @@
 #if os(macOS)
-import AppKit
+    import AppKit
 #else
-import UIKit
+    import UIKit
 #endif
 
 // The system button remains responsible for focus, key equivalents, target
 // dispatch and VoiceOver activation. Only its face changes with the brand.
-final class BrandButton:NativeButton {
+final class BrandButton: NativeButton {
     typealias S = ComponentStyle
-    let caption:String, symbol:String, faceRole:String, badge:String
-    var activate:()->Void
+    let caption: String, symbol: String, faceRole: String, badge: String
+    var activate: () -> Void
     var hovering = false, chosen = false
     var phase = ""
-    var response:CGFloat = 0
-    var tint:String {
-        if !isEnabled {return "muted"}
-        if phase == "success" {return "done"}
+    var response: CGFloat = 0
+    var tint: String {
+        if !isEnabled { return "muted" }
+        if phase == "success" { return "done" }
         switch faceRole {
-        case "primary":return "terminal"
-        case "danger":return "white"
-        case "positive":return "adopted"
-        case "status":return "waiting"
-        case "secondary":return "ink"
-        default:return isHighlighted ? "press" : hovering ? "hover" : (chosen || faceRole == "quiet" ? "link" : "soft")
+        case "primary": return "terminal"
+        case "danger": return "white"
+        case "positive": return "adopted"
+        case "status": return "waiting"
+        case "secondary": return "ink"
+        default:
+            return isHighlighted
+                ? "press" : hovering ? "hover" : (chosen || faceRole == "quiet" ? "link" : "soft")
         }
     }
-    init(_ caption:String,icon:String = "",role faceRole:String = "secondary",badge:String = "",activate:@escaping ()->Void) {
+    init(
+        _ caption: String, icon: String = "", role faceRole: String = "secondary", badge: String = "",
+        activate: @escaping () -> Void
+    ) {
         self.caption = caption
         symbol = icon
         self.faceRole = faceRole
         self.badge = badge
         self.activate = activate
-        super.init(frame:.zero)
+        super.init(frame: .zero)
         #if os(macOS)
-        isBordered = false
-        setButtonType(.momentaryChange)
-        target = self
-        action = #selector(fire)
-        wantsLayer = true
-        addTrackingArea(NSTrackingArea(rect:bounds,options:[.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self,userInfo:nil))
+            isBordered = false
+            setButtonType(.momentaryChange)
+            target = self
+            action = #selector(fire)
+            wantsLayer = true
+            addTrackingArea(
+                NSTrackingArea(
+                    rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                    owner: self, userInfo: nil))
         #else
-        isOpaque = false
-        addTarget(self,action:#selector(fire),for:.primaryActionTriggered)
-        addGestureRecognizer(UIHoverGestureRecognizer(target:self,action:#selector(hover(_:))))
+            isOpaque = false
+            addTarget(self, action: #selector(fire), for: .primaryActionTriggered)
+            addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover(_:))))
         #endif
         accessible(caption.isEmpty ? symbol : caption)
         sizeToContent()
         sizeToContent(false)
     }
-    required init?(coder:NSCoder){nil}
-    @objc func fire() { if isEnabled {activate()} }
+    required init?(coder: NSCoder) { nil }
+    @objc func fire() { if isEnabled { activate() } }
     #if os(macOS)
-    override var isFlipped:Bool {true}
-    override func mouseEntered(with event:NSEvent){setHover(true)}
-    override func mouseExited(with event:NSEvent){setHover(false)}
-    override func highlight(_ flag:Bool){super.highlight(flag);press(flag)}
+        override var isFlipped: Bool { true }
+        override func mouseEntered(with event: NSEvent) { setHover(true) }
+        override func mouseExited(with event: NSEvent) { setHover(false) }
+        override func highlight(_ flag: Bool) {
+            super.highlight(flag)
+            press(flag)
+        }
     #else
-    override func point(inside point:CGPoint,with event:UIEvent?)->Bool {
-        bounds.insetBy(dx:min(0,(bounds.width-44)/2),dy:min(0,(bounds.height-44)/2)).contains(point)
-    }
-    @objc func hover(_ sender:UIHoverGestureRecognizer){setHover(sender.state != .ended)}
-    override var isHighlighted:Bool {didSet{press(isHighlighted)}}
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2))
+                .contains(point)
+        }
+        @objc func hover(_ sender: UIHoverGestureRecognizer) { setHover(sender.state != .ended) }
+        override var isHighlighted: Bool { didSet { press(isHighlighted) } }
     #endif
-    private func setHover(_ active:Bool) {
+    private func setHover(_ active: Bool) {
         hovering = active
         let a = CATransition()
         a.type = .fade
         a.duration = S.time("fast")
-        componentLayer.add(a,forKey:"tint")
+        componentLayer.add(a, forKey: "tint")
         redrawComponent()
     }
-    private func press(_ down:Bool) {
+    private func press(_ down: Bool) {
         if !S.reduced {
-            let a = CABasicAnimation(keyPath:"transform.scale")
+            let a = CABasicAnimation(keyPath: "transform.scale")
             a.duration = S.time("press")
             a.fromValue = down ? 1 : 0.975
             a.toValue = down ? 0.975 : 1
             a.fillMode = .forwards
             a.isRemovedOnCompletion = !down
-            componentLayer.add(a,forKey:"press")
+            componentLayer.add(a, forKey: "press")
         }
         redrawComponent()
     }
-    var point:CGFloat {
+    var point: CGFloat {
         switch faceRole {
-        case "tab","status","positive":return 11
-        case "quiet","compact","segment":return 13
-        default:return 14
+        case "tab", "status", "positive": return 11
+        case "quiet", "compact", "segment": return 13
+        default: return 14
         }
     }
-    var inset:CGFloat {
+    var inset: CGFloat {
         switch faceRole {
-        case "quiet","tab","step":return 0
-        case "secondary","primary","danger":return S.space(5)
-        default:return S.panel
+        case "quiet", "tab", "step": return 0
+        case "secondary", "primary", "danger": return S.space(5)
+        default: return S.panel
         }
     }
-    var iconSize:CGFloat {symbol.isEmpty ? 0 : caption.isEmpty || faceRole == "tab" ? 18 : point+1}
-    var prefix:CGFloat {iconSize + (iconSize > 0 && !caption.isEmpty ? S.small : 0)}
-    func attributed(_ font:CGFloat)->NSAttributedString {
-        let text = faceRole == "status" || faceRole == "positive" ? "●  "+caption : caption
-        return NSAttributedString(string:text,attributes:[.font:S.font(font,weight:700),.foregroundColor:S.color(tint)])
+    var iconSize: CGFloat { symbol.isEmpty ? 0 : caption.isEmpty || faceRole == "tab" ? 18 : point + 1 }
+    var prefix: CGFloat { iconSize + (iconSize > 0 && !caption.isEmpty ? S.small : 0) }
+    func attributed(_ font: CGFloat) -> NSAttributedString {
+        let text = faceRole == "status" || faceRole == "positive" ? "●  " + caption : caption
+        return NSAttributedString(
+            string: text, attributes: [.font: S.font(font, weight: 700), .foregroundColor: S.color(tint)])
     }
-    override var intrinsicContentSize:CGSize {
+    override var intrinsicContentSize: CGSize {
         let measured = attributed(point).size()
-        let w = ceil(measured.width+prefix+2*inset)
+        let w = ceil(measured.width + prefix + 2 * inset)
         let h = S.fieldHeight
         switch faceRole {
-        case "status","positive":return CGSize(width:w,height:max(24,measured.height+8))
-        case "tab":return CGSize(width:measured.width,height:max(50,measured.height+30))
-        case "step":return CGSize(width:44,height:S.compact ? h : h-6)
-        case "compact":return CGSize(width:w,height:S.compact ? h : 32)
-        case "sidebar":return CGSize(width:w+35,height:max(38,measured.height+14))
-        case "quiet":return CGSize(width:w,height: S.compact && !caption.hasSuffix("→") ? h : max(20,measured.height))
-        case "segment":return CGSize(width:w,height:S.compact ? h : max(32,measured.height+12))
-        default:return CGSize(width:caption.isEmpty ? h : w,height:S.compact && !caption.isEmpty && faceRole == "primary" ? h+4 : h)
+        case "status", "positive": return CGSize(width: w, height: max(24, measured.height + 8))
+        case "tab": return CGSize(width: measured.width, height: max(50, measured.height + 30))
+        case "step": return CGSize(width: 44, height: S.compact ? h : h - 6)
+        case "compact": return CGSize(width: w, height: S.compact ? h : 32)
+        case "sidebar": return CGSize(width: w + 35, height: max(38, measured.height + 14))
+        case "quiet":
+            return CGSize(
+                width: w, height: S.compact && !caption.hasSuffix("→") ? h : max(20, measured.height))
+        case "segment": return CGSize(width: w, height: S.compact ? h : max(32, measured.height + 12))
+        default:
+            return CGSize(
+                width: caption.isEmpty ? h : w,
+                height: S.compact && !caption.isEmpty && faceRole == "primary" ? h + 4 : h)
         }
     }
-    override func draw(_ rect:CGRect) {
-        guard let ctx = S.context else {return}
+    override func draw(_ rect: CGRect) {
+        guard let ctx = S.context else { return }
         let r = S.radius
-        if phase == "success" {S.shape(bounds,fill:"success",radius:r)}
-        else if phase == "error" {S.shape(bounds,fill:"danger",radius:r)}
-        else {
+        if phase == "success" {
+            S.shape(bounds, fill: "success", radius: r)
+        } else if phase == "error" {
+            S.shape(bounds, fill: "danger", radius: r)
+        } else {
             switch faceRole {
-            case "primary": S.shape(bounds,fill:"primary",radius:r,line:"buttonLine")
-            case "danger": S.shape(bounds,fill:"danger",radius:r)
-            case "positive","status":S.shape(bounds,fill:faceRole == "positive" ? "green" : "amber",radius:bounds.midY,line:faceRole == "positive" ? "greenLine" : "amberLine")
-            case "step": S.shape(bounds,fill:"second",radius:r-1)
-            case "secondary","compact": S.shape(bounds,fill:"second",radius:r,line:"secondLine")
+            case "primary": S.shape(bounds, fill: "primary", radius: r, line: "buttonLine")
+            case "danger": S.shape(bounds, fill: "danger", radius: r)
+            case "positive", "status":
+                S.shape(
+                    bounds, fill: faceRole == "positive" ? "green" : "amber", radius: bounds.midY,
+                    line: faceRole == "positive" ? "greenLine" : "amberLine")
+            case "step": S.shape(bounds, fill: "second", radius: r - 1)
+            case "secondary", "compact": S.shape(bounds, fill: "second", radius: r, line: "secondLine")
             case "sidebar" where chosen:
-                S.shape(bounds,fill:"active",radius:r,line:"amberLine")
-                S.shape(CGRect(x:0,y:8,width:3,height:bounds.height-16),fill:"accent",radius:1.5)
-            default:break
+                S.shape(bounds, fill: "active", radius: r, line: "amberLine")
+                S.shape(CGRect(x: 0, y: 8, width: 3, height: bounds.height - 16), fill: "accent", radius: 1.5)
+            default: break
             }
         }
-        guard phase.isEmpty || phase == "error" else {return}
+        guard phase.isEmpty || phase == "error" else { return }
         let vertical = faceRole == "tab"
         var run = attributed(point)
-        let available = bounds.width - (vertical ? 0 : prefix) - (badge.isEmpty ? 0 : 56) - (faceRole == "segment" ? 8 : 0)
+        let available =
+            bounds.width - (vertical ? 0 : prefix) - (badge.isEmpty ? 0 : 56)
+            - (faceRole == "segment" ? 8 : 0)
         if run.size().width > available && available > 0 {
             run = attributed(point * available / run.size().width)
         }
         let size = run.size()
-        let left = faceRole == "sidebar" ? inset : (bounds.width-size.width-(vertical ? 0 : prefix))/2
+        let left = faceRole == "sidebar" ? inset : (bounds.width - size.width - (vertical ? 0 : prefix)) / 2
         if iconSize > 0 {
-            let loc = CGRect(x:vertical ? (bounds.width-iconSize)/2 : left,y:vertical ? 6 : bounds.midY-iconSize/2,width:iconSize,height:iconSize)
-            S.drawGlyph(symbol,in:loc,tint:S.color(tint),context:ctx)
+            let loc = CGRect(
+                x: vertical ? (bounds.width - iconSize) / 2 : left,
+                y: vertical ? 6 : bounds.midY - iconSize / 2, width: iconSize, height: iconSize)
+            S.drawGlyph(symbol, in: loc, tint: S.color(tint), context: ctx)
         }
-        run.draw(at:CGPoint(x:left+(vertical ? 0 : prefix),y:vertical ? 27 : bounds.midY-size.height/2))
+        run.draw(
+            at: CGPoint(x: left + (vertical ? 0 : prefix), y: vertical ? 27 : bounds.midY - size.height / 2))
         if !badge.isEmpty {
-            let box = CGRect(x:bounds.width-35,y:bounds.midY-10,width:22,height:20)
-            S.shape(box,fill:chosen ? "accent" : "subtle",radius:10)
-            let num = NSAttributedString(string:badge,attributes:[.font:S.font(11),.foregroundColor:S.color(chosen ? "terminal":"ink")])
-            num.draw(at:CGPoint(x:box.midX-num.size().width/2,y:box.midY-num.size().height/2))
+            let box = CGRect(x: bounds.width - 35, y: bounds.midY - 10, width: 22, height: 20)
+            S.shape(box, fill: chosen ? "accent" : "subtle", radius: 10)
+            let num = NSAttributedString(
+                string: badge,
+                attributes: [.font: S.font(11), .foregroundColor: S.color(chosen ? "terminal" : "ink")])
+            num.draw(at: CGPoint(x: box.midX - num.size().width / 2, y: box.midY - num.size().height / 2))
         }
         if isHighlighted || hovering {
-            ctx.setFillColor(S.color(isHighlighted ? "press" : "hover").withAlphaComponent(isHighlighted ? 0.12 : 0.05).cgColor)
-            ctx.addPath(CGPath(roundedRect:bounds,cornerWidth:r,cornerHeight:r,transform:nil))
+            ctx.setFillColor(
+                S.color(isHighlighted ? "press" : "hover").withAlphaComponent(isHighlighted ? 0.12 : 0.05)
+                    .cgColor)
+            ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: r, cornerHeight: r, transform: nil))
             ctx.fillPath()
         }
     }
 }
 
 @MainActor extension BrandButton {
-    static func make(_ options:ComponentOptions,token:UInt64)->BrandButton {
-        let role:String
+    static func make(_ options: ComponentOptions, token: UInt64) -> BrandButton {
+        let role: String
         switch options.role {
-        case "Status":role = "status"
-        case "PositiveStatus":role = "positive"
-        case "Compact":role = "compact"
+        case "Status": role = "status"
+        case "PositiveStatus": role = "positive"
+        case "Compact": role = "compact"
         default:
-            if options.destructive == true {role = "danger"}
-            else if options.badge != nil {role = "sidebar"}
-            else if options.style == "Borderless" || options.icon == "chevron-down" {role = "quiet"}
-            else {role = options.style == "Prominent" || options.kind == "IconButton" ? "primary" : "secondary"}
+            if options.destructive == true {
+                role = "danger"
+            } else if options.badge != nil {
+                role = "sidebar"
+            } else if options.style == "Borderless" || options.icon == "chevron-down" {
+                role = "quiet"
+            } else {
+                role = options.style == "Prominent" || options.kind == "IconButton" ? "primary" : "secondary"
+            }
         }
-        let button = BrandButton(options.text ?? "",icon:options.icon ?? "",role:role,badge:options.badge ?? "") { CallbackBridge.fire(token:token,value:0) }
+        let button = BrandButton(
+            options.text ?? "", icon: options.icon ?? "", role: role, badge: options.badge ?? ""
+        ) { CallbackBridge.fire(token: token, value: 0) }
         button.chosen = options.role == "Selected"
         button.isEnabled = options.disabled != true
-        if options.fill {button.setContentHuggingPriority(.init(rawValue:1),for:.horizontal)}
+        if options.fill { button.setContentHuggingPriority(.init(rawValue: 1), for: .horizontal) }
         if role == "primary" || role == "danger" {
             let l = button.componentLayer
             l.shadowColor = S.color("primaryEnd").cgColor
-            l.shadowOffset = CGSize(width:0,height:4)
+            l.shadowOffset = CGSize(width: 0, height: 4)
             l.shadowOpacity = 0.2
             l.shadowRadius = 7
         }
