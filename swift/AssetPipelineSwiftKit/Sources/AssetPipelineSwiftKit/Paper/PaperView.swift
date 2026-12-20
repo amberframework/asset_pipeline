@@ -57,7 +57,7 @@ struct PaperNode: Decodable {
         if let known = fonts[key] { return known }
         let family = ["italic","display"].contains(role) ? role : "regular"
         guard let face = faces[family] else {return .systemFont(ofSize:size)}
-        let weight = role == "regular" ? 500 : (role == "display" ? 750 : 750)
+        let weight = role == "regular" ? 410 : role == "italic" ? 545 : role == "display" ? 680 : 645
         let variable = CTFontDescriptorCreateCopyWithVariation(face,0x77676874 as NSNumber,CGFloat(weight))
         let result = CTFontCreateWithFontDescriptor(variable,size,nil) as PaperFont
         fonts[key] = result
@@ -81,11 +81,12 @@ struct PaperNode: Decodable {
     let item: PaperNode
     let style: PaperStyle
     var hover = false, pressed = false
-    var currentText: String?
+    var clearCanvas = false
+    var phase = ""
     var selectedField = false
     var parts = [PaperView]()
     var scrollHost: PaperBase?
-    var displayText: String { currentText ?? item.text }
+    var displayText: String { phase.isEmpty || phase == "error" ? item.text : "" }
     var backing: CALayer {
         #if os(macOS)
         return layer!
@@ -125,6 +126,10 @@ struct PaperNode: Decodable {
             addGestureRecognizer(UIHoverGestureRecognizer(target:self,action:#selector(hovered(_:))))
         }
         #endif
+        if node.kind == "list" || node.kind == "form" {
+            frame = node.frame.insetBy(dx:-9,dy:0)
+            bounds = CGRect(x:-9,y:0,width:node.w+18,height:node.h)
+        }
         let host = node.kind == "scroll" ? makeScroll() : self
         if node.isInput { installEditor() }
         for child in node.children {
@@ -227,9 +232,10 @@ struct PaperNode: Decodable {
         ctx.saveGState()
         ctx.addPath(path)
         ctx.clip()
-        if !n.fill.isEmpty {
-            let color = style.color(n.fill)
-            if let end = style.palette[n.fill+"End"],let g = CGGradient(colorsSpace:CGColorSpace(name:CGColorSpace.sRGB),colors:[color.cgColor,end.cgColor] as CFArray,locations:nil) {
+        let fill = phase == "success" ? "success" : (phase == "error" ? "danger" : n.fill)
+        if !fill.isEmpty && !clearCanvas {
+            let color = style.color(fill)
+            if let end = style.palette[fill+"End"],let g = CGGradient(colorsSpace:CGColorSpace(name:CGColorSpace.sRGB),colors:[color.cgColor,end.cgColor] as CFArray,locations:nil) {
                 ctx.drawLinearGradient(g,start:.zero,end:CGPoint(x:style.dark ? 0 : n.w*0.38,y:n.h),options:[.drawsAfterEndLocation])
             } else {
                 ctx.setFillColor(color.withAlphaComponent(n.kind == "scrim" ? 0.43 : 1).cgColor)
@@ -263,6 +269,28 @@ struct PaperNode: Decodable {
             ctx.drawPath(using:.fillStroke)
         }
         if n.kind == "label" || n.kind == "button" { lettering(ctx) }
+        for part in parts {
+            let child = part.item
+            let focus = part.active && (child.isInput || child.kind == "card")
+            let rect = child.frame.insetBy(dx:focus ? -3 : 0,dy:focus ? -3 : 0)
+            guard focus || ["button","card","alert","thumb"].contains(child.kind) else {continue}
+            ctx.saveGState()
+            let color = focus || child.kind == "thumb" ? "accent" : (child.kind == "button" ? "primaryEnd" : "shadow")
+            let alpha:CGFloat = focus ? (style.dark ? 0.34 : 0.24) : child.kind == "card" ? (style.dark ? 0.4 : 0.08) : 0.21
+            let tint = style.color(color).withAlphaComponent(alpha).cgColor
+            if !focus || style.dark {
+                ctx.setShadow(offset:CGSize(width:0,height:focus ? 0 : 5),blur:child.kind == "alert" ? 30 : 14,color:tint)
+            }
+            ctx.setFillColor(focus ? tint : style.color(child.fill).cgColor)
+            let radius = child.radius+(focus ? 3 : 0)
+            ctx.addPath(CGPath(roundedRect:rect,cornerWidth:radius,cornerHeight:radius,transform:nil))
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+        if n.kind == "stepper" {
+            ctx.setFillColor(style.color("fieldLine").cgColor)
+            for x in [CGFloat(44),n.w-45] {ctx.fill(CGRect(x:x,y:0,width:1,height:n.h))}
+        }
         if n.kind == "search" {
             icon("search",at:CGRect(x:14,y:(n.h-15)/2,width:15,height:15),color:style.color("muted"),ctx)
             #if os(macOS)
@@ -271,6 +299,9 @@ struct PaperNode: Decodable {
                 ctx.setFillColor(style.color("amber").cgColor)
                 ctx.addPath(CGPath(roundedRect:key,cornerWidth:6,cornerHeight:6,transform:nil))
                 ctx.fillPath()
+                ctx.setStrokeColor(style.color("strong").cgColor)
+                ctx.addPath(CGPath(roundedRect:key,cornerWidth:6,cornerHeight:6,transform:nil))
+                ctx.strokePath()
                 ("⌘K" as NSString).draw(at:CGPoint(x:key.minX+5,y:13),withAttributes:[.font:style.font("mono",10),.foregroundColor:style.color("soft")])
             }
             #endif
@@ -312,7 +343,7 @@ struct PaperNode: Decodable {
         let n = item
         let title = displayText
         let ink = style.color(n.tone)
-        let imageSize = n.icon.isEmpty ? 0 : max(13,n.size+1)
+        let imageSize = !phase.isEmpty || n.icon.isEmpty ? 0 : max(13,n.size+1)
         let prefix = imageSize == 0 ? 0 : imageSize + (title.isEmpty ? 0 : 6)
         let lines = title.components(separatedBy:"\n")
         var point = n.size * style.scale
@@ -320,7 +351,7 @@ struct PaperNode: Decodable {
         func line(_ text:String)->NSAttributedString {
             let result = NSMutableAttributedString()
             for (index,part) in text.components(separatedBy:"|").enumerated() {
-                let attributes:[NSAttributedString.Key:Any] = [.font:style.font(index == 0 ? n.face : "italic",point), .foregroundColor:index == 0 ? ink : style.color("link"), .kern:n.face == "caps" ? 1.25 : (n.face == "display" || index > 0 ? -point*0.036 : 0)]
+                let attributes:[NSAttributedString.Key:Any] = [.font:style.font(index == 0 ? n.face : "italic",point), .foregroundColor:index == 0 ? ink : style.color("link"), .kern:n.face == "caps" ? 1.25 : (n.face == "display" || index > 0 ? -point*(point > 30 ? 0.029 : 0.006) : 0)]
                 result.append(NSAttributedString(string:part,attributes:attributes))
             }
             return result

@@ -5,6 +5,10 @@ module PetTracker::Bridge
   @@output = ""
 
   def self.render(event : String, value : String, w : Float64, h : Float64, top : Float64, bottom : Float64, flags : UInt8) : UInt8*
+    if event == "validate"
+      @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
+      return @@output.to_unsafe
+    end
     if event.starts_with?("start")
       @@store = Store.new(event[5..], value)
     else

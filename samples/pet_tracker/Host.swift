@@ -56,9 +56,47 @@ struct Snapshot:Decodable {
         let chapter = environment["PET_CHAPTER"] ?? "07a"
         render("start"+chapter,archive)
     }
+    var inFlight = false
+    func submit(_ action:String,completion:@escaping ()->Void) {
+        guard !inFlight,let button = content.find("button",action:action) else { completion();return }
+        inFlight = true
+        let press = style.duration("press")
+        button.highlight(true)
+        DispatchQueue.main.asyncAfter(deadline:.now()+press) {
+            button.highlight(false)
+            button.phase = "busy"
+            button.refresh(self.style.duration("fast"))
+            button.indicator()
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+press+style.timing["busy",default:0]) {
+            let success = self.checkSubmission(action)
+            button.phase = success ? "success" : "error"
+            button.backing.sublayers?.filter{$0.name == "phase"}.forEach{$0.removeFromSuperlayer()}
+            button.refresh(self.style.duration("fast"))
+            button.indicator()
+            let duration = success ? self.style.timing["success",default:0] : self.style.duration("smooth")
+            DispatchQueue.main.asyncAfter(deadline:.now()+duration) {
+                self.inFlight = false
+                completion()
+            }
+        }
+    }
+
+    func checkSubmission(_ action:String) -> Bool {
+        let result = eventCrystal("validate",action,frame.bounds.width,frame.bounds.height,top,bottom,flags)
+        return String(cString:result) == "valid"
+    }
     func send(_ action:String,_ value:String = "") {
-        guard !busy else {return}
+        guard !busy && !inFlight else {return}
+        if action == "save" || action == "signin" {
+            submit(action) { self.commit(action,value) }
+        } else {
+            commit(action,value)
+        }
+    }
+    func commit(_ action:String,_ value:String) {
         render(action,value)
+
         if page == "loading" {
             DispatchQueue.main.asyncAfter(deadline:.now()+1.25) { self.render("loaded") }
         }
@@ -86,6 +124,7 @@ struct Snapshot:Decodable {
         let next = PaperView(snap.root,style)
         let old = content
         content = next
+        let previous = page
         page = snap.page
         if action == "search",let fresh = next.find("list"),let prior = old?.find("list") {
             for view in prior.subviews where view !== prior.find("search") && !view.subviews.contains(where:{($0 as? PaperView)?.item.kind == "search"}) { view.removeFromSuperview() }
@@ -94,11 +133,27 @@ struct Snapshot:Decodable {
             return
         }
         frame.addSubview(next)
-        old?.removeFromSuperview()
+        guard let old else {return}
+        guard !preview && !action.isEmpty && !action.hasPrefix("start") else {old.removeFromSuperview();return}
+        let change:PaperView.Change
+        switch (previous,page) {
+        case ("signin","loading"): change = .reveal
+        case ("loading","list"): change = .resolve
+        case ("list","edit"): change = .push("open:"+value)
+        case ("edit","list"): change = .pop
+        case ("list","add"): change = .present
+        case ("add","list"): change = .dismiss
+        default:
+            if action == "theme" {change = .theme}
+            else if action == "filter" {change = .filter}
+            else {change = .control}
+        }
+        next.transition(from:old,change:change)
+
     }
     func write(_ filename:String,_ text:String) {
         guard let target else {return}
-        try? text.write(to:target.appendingPathComponent(filename),atomically:true,encoding:.utf8)
+        do { try Data(text.utf8).write(to:target.appendingPathComponent(filename)) } catch { NSLog("Could not write report %@",error.localizedDescription) }
     }
 }
 

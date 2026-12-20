@@ -85,6 +85,14 @@ module PetTracker
       pets.to_json
     end
 
+    def valid_submission?(key : String) : Bool
+      case key
+      when "signin" then page == "signin" && email == "nora@fosternetwork.org" && password == "goodhomes123"
+      when "save"   then {"add", "edit"}.includes?(page) && draft.valid?
+      else               false
+      end
+    end
+
     private def save : Nil
       @draft.name = draft.name.strip
       unless draft.valid?
@@ -115,7 +123,7 @@ module PetTracker
         when "eye"      then @revealed = !revealed
         when "remember" then @remember = !remember
         when "signin", "passkey"
-          if action == "passkey" || (email == "nora@fosternetwork.org" && password == "goodhomes123")
+          if action == "passkey" || valid_submission?(action)
             @page = "loading"
             @error = ""
           else
