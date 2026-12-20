@@ -645,6 +645,16 @@ int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
     // fill (no live backdrop blur), but all other content (text, controls,
     // images, borders, backgrounds) renders correctly without TCC permission.
     NSBitmapImageRep *rep = [root bitmapImageRepForCachingDisplayInRect:bounds];
+    // Cascade baselines use two pixels per point. Draw at that resolution
+    // on 1x hosted displays too, without resampling a finished screenshot.
+    const char *retina = getenv("HIG_CAPTURE_2X");
+    if (retina && strcmp(retina, "1") == 0 && rep && [rep pixelsWide] != 2 * width) {
+        rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+            pixelsWide:2 * width pixelsHigh:2 * height bitsPerSample:8 samplesPerPixel:4
+            hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+            bytesPerRow:0 bitsPerPixel:0] autorelease];
+        [rep setSize:bounds.size];
+    }
     if (!rep) {
         fprintf(stdout, "CAPTURE_OFFSCREEN_FAIL -- bitmapImageRepForCachingDisplayInRect returned nil\n");
         fflush(stdout);

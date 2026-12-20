@@ -27,6 +27,7 @@ export DEMO=demo
 mkdir -p "$DEMO/macos/bin"
 cat > "$DEMO/macos/bin/cascade" <<'HOST'
 #!/bin/bash
+test "$HIG_CAPTURE_2X" = 1 || exit 1
 echo "$DEMO_SLUG" > "$HIG_SCREENSHOT_PATH"
 HOST
 cat > crystal <<'COMPILER'
@@ -39,7 +40,10 @@ slug=$(cat "$4") || exit 1
 echo "$slug" >> screens
 [[ "$2" = "docs/initiative-cross-platform-ui/baselines/macos/$slug-light.png" && "$slug" != "$FAIL_SCREEN" ]]
 COMPARE
-printf '#!/bin/bash\nexit 0\n' > magick
+cat > magick <<'MAGICK'
+#!/bin/bash
+if [[ "$4" = */tmp/audit/* && -n "$WRONG_SIZE" ]]; then echo 720x640; else echo 1440x1280; fi
+MAGICK
 chmod +x crystal compare magick "$DEMO/macos/bin/cascade"
 bash "$root/scripts/ci_ui_audit.sh" macos
 printf '%s\n' demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-three > expected
@@ -47,6 +51,7 @@ diff expected screens
 : > screens
 if FAIL_SCREEN=demo-sign-in bash "$root/scripts/ci_ui_audit.sh" macos; then exit 1; fi
 diff expected screens
+if WRONG_SIZE=1 bash "$root/scripts/ci_ui_audit.sh" macos; then exit 1; fi
 rm "$DEMO/macos/bin/cascade"
 if bash "$root/scripts/ci_ui_audit.sh" macos; then exit 1; fi
 echo "UI result guards pass"

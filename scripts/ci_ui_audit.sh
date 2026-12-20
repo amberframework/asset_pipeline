@@ -5,7 +5,8 @@ set -euo pipefail
 platform=$1
 surface=$platform
 mkdir -p tmp/audit
-export MAGICK_BIN="$(command -v magick)"
+MAGICK_BIN=$(command -v magick) || { echo "Missing magick" >&2; exit 1; }
+export MAGICK_BIN
 "$MAGICK_BIN" -version
 crystal build scripts/visual_diff.cr -o "$RUNNER_TEMP/diff-screen"
 case "$platform" in
@@ -37,7 +38,7 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
       "$RUNNER_TEMP/axe" --slug "$slug" || failed=1
       ;;
     macos)
-      DEMO_SLUG="$slug" DEMO_APPEARANCE=light HIG_SCREENSHOT_PATH="$actual" "$DEMO/macos/bin/cascade"
+      HIG_CAPTURE_2X=1 DEMO_SLUG="$slug" DEMO_APPEARANCE=light HIG_SCREENSHOT_PATH="$actual" "$DEMO/macos/bin/cascade"
       ;;
     ios)
       app=com.assetpipeline.cascade.CascadeDemo
@@ -47,6 +48,11 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
       xcrun simctl terminate "$device" "$app"
       ;;
   esac
+  # ImageMagick may compare only the overlapping pixels of different sizes.
+  size=$("$MAGICK_BIN" identify -format '%wx%h' "$actual")
+  expected=$("$MAGICK_BIN" identify -format '%wx%h' "$baseline")
+  echo "$slug captured $size, expected $expected"
+  if [[ "$size" != "$expected" ]]; then failed=1; fi
   "$RUNNER_TEMP/diff-screen" --baseline "$baseline" --actual "$actual" \
     --out "tmp/audit/$slug-diff.png" || failed=1
 done
