@@ -163,9 +163,11 @@ struct PromptOverlayField: View {
         .overlay(alignment: .leading) {
             if storage.text.isEmpty {
                 Text(placeholder)
-                    #if os(macOS)
                     // The overlay sits outside the rounded field's text inset.
+                    #if os(macOS)
                     .padding(.horizontal, plain ? 0 : 6)
+                    #elseif os(iOS)
+                    .padding(.horizontal, plain ? 0 : 7)
                     #endif
                     .foregroundStyle(placeholderColor ?? Color.primary.opacity(0.5))
                     .allowsHitTesting(false)
