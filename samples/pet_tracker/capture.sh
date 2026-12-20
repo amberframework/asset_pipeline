@@ -23,8 +23,8 @@ bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
 fi
 if [[ ${1:-all} = film ]];then
   device=$(cat "$RUNNER_TEMP/pet-device")
-  bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
   bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out" profile
+  bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
   exit 0
 fi
 device=$(xcrun simctl create PetTrackerProof 'iPhone 17')

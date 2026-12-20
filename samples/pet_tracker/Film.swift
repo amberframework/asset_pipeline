@@ -27,6 +27,8 @@ import AVFoundation
     var timer: Timer?
     var next = 0
     var motionUntil: Double = 0
+    var nextRead: Double = 0
+    var readCost: Double = 0
     var recording = true
     private var activity: NSObjectProtocol?
     #if os(macOS)
@@ -38,7 +40,7 @@ import AVFoundation
     // Intermediate steps travel through exactly the same actions as edits
     // from the fields, the segmented control, the slider and the stepper.
     static let events: [(Double, String, String)] = [
-        (0, "ready", ""), (1.35, "signin", ""), (3.2, "loading", ""),
+        (0, "ready", ""), (0.95, "signin", ""), (3.2, "loading", ""),
         (6.2, "open", "1"), (9.6, "back", ""), (12, "add", ""),
         (12.9, "name", "P"), (13.08, "name", "Pi"), (13.26, "name", "Pip"),
         (13.9, "species", "Rabbit"), (14.55, "age", "3"), (15.1, "age", "1"),
@@ -119,6 +121,7 @@ import AVFoundation
             finish()
             return
         }
+        let previous = next
         while next < Self.events.count && elapsed >= Self.events[next].0 {
             let (planned, event, value) = Self.events[next]
             log += "\(planned),\(CACurrentMediaTime()-start),\(event),\(host.page)\n"
@@ -151,15 +154,25 @@ import AVFoundation
             motionUntil = max(motionUntil, elapsed + hold)
             next += 1
         }
-        // Leave settled frames on screen. A new sample keeps its wall-clock
-        // timestamp, even across long holds or missed display callbacks.
-        // Avoid beginning a CPU readback just before the next input.
-        let remaining = next < Self.events.count ? Self.events[next].0 - elapsed : 30 - elapsed
-        if !profile && remaining > 0.20
-            && elapsed - (stamps.last ?? -1) >= (elapsed <= motionUntil ? 0.050 : 0.65)
-        {
-            autoreleasepool { append(elapsed) }
+        guard !profile else { return }
+        // Let AppKit/UIKit commit the edit before asking for the presentation
+        // layer. A synchronous read in the event handler records the old frame
+        // and can delay the start of the actual animation on a software GPU.
+        if next != previous && next > 1 {
+            nextRead = CACurrentMediaTime() - start + 1 / 60
+            return
         }
+        guard elapsed >= nextRead else { return }
+        let deadline = next < Self.events.count ? Self.events[next].0 : 30
+        // Reserve measured readback time ahead of the next input. Keep real
+        // timestamps, including gaps when the VM cannot service the display.
+        let reserve = min(0.70, max(0.10, readCost * 1.6))
+        guard deadline - elapsed > reserve || (next == Self.events.count && (stamps.last ?? 0) < 29)
+        else { return }
+        autoreleasepool { append(elapsed) }
+        let finished = CACurrentMediaTime() - start
+        readCost = max(finished - elapsed, readCost * 0.8)
+        nextRead = max(finished + 1 / 60, elapsed + (elapsed <= motionUntil ? 1 / 30 : 0.65))
     }
     func append(_ elapsed: Double) {
         guard
