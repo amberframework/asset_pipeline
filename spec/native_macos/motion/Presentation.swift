@@ -30,6 +30,7 @@ final class Presentation {
         let field = APSKFloatingLabelField(label: "Name", text: "", isSecure: false,
                                             errorMessage: nil, timing: .tokens)
         choice.reducesMotion = { false }
+        field.reducesMotion = { false }
         choice.setFrameOrigin(CGPoint(x: 0, y: 45))
         field.setFrameOrigin(CGPoint(x: 0, y: 112))
         view.addSubview(toggle)
@@ -100,6 +101,8 @@ final class Presentation {
             return presentation()
         }
         let mid = capture(0.05)
+        print("Field lift duration", field.labelLayer.animation(forKey: "transform")?.duration ?? -1,
+              "underline", field.underlineLayer.presentation()?.transform.m11 ?? -1)
         let fast = capture(AssetPipelineMotion.durationFast)
         let end = capture(AssetPipelineMotion.springSnappy.settleDuration)
         print("AppKit before", before, "50 ms", mid, "fast", fast, "settled", end, "target", target)
