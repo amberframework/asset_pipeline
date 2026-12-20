@@ -60,7 +60,7 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
             let directory = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
             #endif
             flags &= 1
-            render("start07a")
+            for chapter in ["03","04","06","07a"] {render("start"+chapter)}
             do {film = try Film(self,folder:directory)}
             catch {NSLog("Could not initialize recorder %@",error.localizedDescription)}
             return
@@ -75,6 +75,9 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
         let chapter = environment["PET_CHAPTER"] ?? "07a"
         render("start"+chapter,archive)
     }
+    #if os(iOS)
+    let interactive = InteractiveReturn()
+    #endif
     var inFlight = false
     func submit(_ action:String,completion:@escaping ()->Void) {
         guard !inFlight,let button = content.findComponent(action) as? BrandButton else {completion();return}
@@ -99,7 +102,7 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
             DispatchQueue.main.asyncAfter(deadline:.now()+1.25) { self.render("loaded") }
         }
     }
-    func render(_ action:String = "",_ value:String = "") {
+    func render(_ action:String = "",_ value:String = "",interactiveFinish:Bool = false) {
         let size = frame.bounds.size
         guard size.width > 0 && size.height > 0 else {return}
         let ptr = eventCrystal(action,value)
@@ -165,7 +168,15 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
         case ("add","list"): change = .dismiss
         default:change = action == "theme" ? .theme : .control
         }
-        change.run(from:old,to:next)
+        #if os(iOS)
+        if change == .push || change == .present {
+            interactive.install(in:frame,behind:old,sheet:change == .present) { [weak self] in self?.render("cancel",interactiveFinish:true) }
+        } else if page == "list" || page == "signin" || page == "confirm" {
+            interactive.uninstall()
+        }
+        #endif
+        if interactiveFinish {old.removeFromSuperview();return}
+        change.run(from:old,to:next,source:action == "open" ? "open:"+value : nil)
     }
     func write(_ filename:String,_ text:String) {
         guard let target else {return}

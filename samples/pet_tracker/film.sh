@@ -17,7 +17,7 @@ for ((i=0;i<70;i++));do
   sleep 1
 done
 test -f "$dir/ready" && test -f "$data/ready" || { echo "Both recorders must be ready";exit 1; }
-epoch=$(ruby -e 'puts Time.now.to_f + 2')
+epoch=$(ruby -e 'puts Time.now.to_f + 5')
 for dest in "$dir" "$data"; do
   echo "$epoch" > "$dest/start.tmp"
   mv "$dest/start.tmp" "$dest/start"

@@ -103,6 +103,7 @@ final class BrandSlider:BrandNativeSlider {
         glyph = options.icon
         super.init(frame:.zero)
         accessible(options.name ?? options.text)
+        isContinuous = false
         #if os(macOS)
         minValue = options.minimum ?? 0
         maxValue = options.maximum ?? 1

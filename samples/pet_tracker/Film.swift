@@ -23,6 +23,7 @@ import UIKit
     var next = 0
     var motionUntil:Double = 0
     var recording = true
+    private var activity:NSObjectProtocol?
     #if os(macOS)
     let platform = "mac"
     #else
@@ -45,11 +46,7 @@ import UIKit
     init(_ host:Host,folder:URL) throws {
         self.host = host
         self.folder = folder
-        #if os(macOS)
         let factor = 1
-        #else
-        let factor = 2
-        #endif
         width = Int(host.frame.bounds.width)*factor
         height = Int(host.frame.bounds.height)*factor
         writer = try AVAssetWriter(url:folder.appendingPathComponent(platform+".mp4"),fileType:.mp4)
@@ -71,7 +68,8 @@ import UIKit
         #endif
         link?.add(to:.main,forMode:.common)
         timer = Timer.scheduledTimer(timeInterval:1/120,target:self,selector:#selector(pulse),userInfo:nil,repeats:true)
-        save("ready",platform)
+        activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.latencyCritical],reason:"Record the live demo")
+        DispatchQueue.main.asyncAfter(deadline:.now()+5) {self.save("ready",self.platform)}
     }
     func save(_ name:String,_ text:String) {
         try? Data(text.utf8).write(to:folder.appendingPathComponent(name))
@@ -100,8 +98,16 @@ import UIKit
                 host.flags |= 4
                 host.render("theme")
             case "name","notes":
-                host.send(event,value)
-                host.render()
+                if let field = host.content.findComponent(event) as? BrandEditor {
+                    #if os(macOS)
+                    (field.editor as? NSTextField)?.stringValue = value
+                    (field.editor as? NSTextView)?.string = value
+                    #else
+                    (field.editor as? UITextField)?.text = value
+                    (field.editor as? UITextView)?.text = value
+                    #endif
+                    field.updated(value)
+                }
             default: host.send(event,value)
             }
             let hold:Double
@@ -151,6 +157,7 @@ import UIKit
         input.markAsFinished()
         writer.finishWriting {
             DispatchQueue.main.async {
+                if let activity = self.activity {ProcessInfo.processInfo.endActivity(activity)}
                 self.save("done",self.writer.error?.localizedDescription ?? "ok")
                 #if os(macOS)
                 NSApp.terminate(nil)

@@ -18,11 +18,11 @@ if [[ ${1:-all} = build || ${1:-all} = all ]]; then
   make -j3 libgc.la
 )
 bash samples/pet_tracker/build.sh simulator "$RUNNER_TEMP/phone"
+bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
 [[ ${1:-all} != build ]] || exit 0
 fi
 if [[ ${1:-all} = film ]];then
   device=$(cat "$RUNNER_TEMP/pet-device")
-  bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
   bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
   exit 0
 fi
@@ -46,5 +46,4 @@ if [[ ! -f "$data/finished" ]];then
 fi
 head "$out/iphone-issues.txt"
 if [[ ${1:-all} = capture ]];then trap - EXIT; exit 0; fi
-bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
 bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"

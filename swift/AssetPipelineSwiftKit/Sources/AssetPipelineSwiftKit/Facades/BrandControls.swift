@@ -98,17 +98,7 @@ import UIKit
         let item = BrandSurface("skeleton",radius:circle ? height/2 : S.small)
         item.natural = CGSize(width:circle ? height : o.role == "Compact" ? 22 : 96,height:height)
         item.sizeToContent(false)
-        if !S.reduced {
-            let animation = CABasicAnimation(keyPath:"backgroundColor")
-            animation.fromValue = S.color("skeleton").cgColor
-            animation.toValue = S.color("shine").cgColor
-            animation.duration = S.time("shimmer")/2
-            animation.autoreverses = true
-            animation.repeatCount = .infinity
-            item.componentLayer.backgroundColor = S.color("skeleton").cgColor
-            item.componentLayer.cornerRadius = item.radius
-            item.componentLayer.add(animation,forKey:"shimmer")
-        }
+        item.shimmer()
         return item
     }
     static func dialog(_ o:ComponentOptions,confirm:UInt64,cancel:UInt64)->V {

@@ -33,7 +33,7 @@ module PetTracker
       end
       notes = UI::TextArea.new("Add care notes") { |value| send("notes", value) }
       notes.text = pet.notes
-      notes.accessibility_label = "Notes"
+      notes.identified("notes", "Notes")
       notes.expand_vertical = true
       notes.character_limit = 400
       notes.helper_text = "Bonded pair  ·  Indoor pen" unless @compact

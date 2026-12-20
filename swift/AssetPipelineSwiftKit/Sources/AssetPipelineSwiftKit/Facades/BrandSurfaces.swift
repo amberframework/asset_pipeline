@@ -62,7 +62,26 @@ final class BrandSurface: APSKPlatformView {
         addGestureRecognizer(recognizer)
         #endif
     }
+    private var band:CAGradientLayer?
+    func shimmer() {
+        guard !S.reduced else {return}
+        let stripe = CAGradientLayer()
+        stripe.colors = [S.color("skeleton").cgColor,S.color("shine").cgColor,S.color("skeleton").cgColor]
+        stripe.startPoint = CGPoint(x:0,y:0.5)
+        stripe.endPoint = CGPoint(x:1,y:0.5)
+        stripe.locations = [-1,-0.5,0]
+        let animation = CABasicAnimation(keyPath:"locations")
+        animation.fromValue = [-1,-0.5,0]
+        animation.toValue = [1,1.5,2]
+        animation.duration = S.time("shimmer")
+        animation.repeatCount = .infinity
+        stripe.add(animation,forKey:"shimmer")
+        componentLayer.addSublayer(stripe)
+        band = stripe
+    }
     func effects() {
+        band?.frame = bounds
+        band?.cornerRadius = radius
         let l = componentLayer
         guard focusActive || elevation > 0 else {l.shadowOpacity = 0;return}
         let tint = focusActive ? (line == "error" ? "error":"accent") : "shadow"

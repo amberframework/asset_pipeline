@@ -83,6 +83,10 @@ extension APSKPlatformView {
         a.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
         componentLayer.add(a,forKey:path)
     }
+    func actionCards()->[APSKPlatformView] {
+        if let surface = self as? BrandSurface,surface.onPress != nil {return [self]}
+        return subviews.flatMap{$0.actionCards()}
+    }
     func components(_ key:String)->[APSKPlatformView] {
         (componentID == key ? [self] : []) + subviews.flatMap{$0.components(key)}
     }
@@ -92,7 +96,7 @@ extension APSKPlatformView {
 @MainActor enum BrandTransition {
     case reveal, resolve, push, pop, present, dismiss, theme, control
     typealias S = ComponentStyle
-    func run(from old:APSKPlatformView,to next:APSKPlatformView) {
+    func run(from old:APSKPlatformView,to next:APSKPlatformView,source:String? = nil) {
         var span = S.time("fast")
         if S.reduced {next.interpolate("opacity",0,1,span)}
         else {
@@ -108,7 +112,7 @@ extension APSKPlatformView {
                 next.interpolate("transform.translation.y",S.inset,0,time,delay:time/2)
                 next.interpolate("opacity",0,1,time,delay:time/2)
             case .resolve:
-                let cards = next.components("Card").filter{($0 as? BrandSurface)?.onPress != nil}
+                let cards = next.actionCards()
                 let time = S.time("resolve")
                 span = time + Double(cards.count)*S.time("step")
                 next.interpolate("opacity",0,1,time)
@@ -123,6 +127,12 @@ extension APSKPlatformView {
                 let front = forward ? next : old
                 let back = forward ? old : next
                 if !forward {front.superview?.bringSubviewToFront(front)}
+                front.layer.shadowColor = S.color("shadow").cgColor
+                front.layer.shadowOffset = CGSize(width:sheet ? 0 : -6,height:sheet ? -6 : 0)
+                front.layer.shadowRadius = S.panel
+                front.layer.shadowOpacity = 0.3
+                front.layer.shadowPath = UIBezierPath(rect:front.bounds).cgPath
+                DispatchQueue.main.asyncAfter(deadline:.now()+span) {front.layer.shadowOpacity = 0}
                 let distance = sheet ? next.bounds.height : next.bounds.width
                 front.interpolate(sheet ? "transform.translation.y":"transform.translation.x",forward ? distance : 0,forward ? 0 : distance,span)
                 if sheet {
@@ -136,7 +146,36 @@ extension APSKPlatformView {
                 column.interpolate("transform.translation.x",forward ? 48 : -48,0,span)
                 column.interpolate("opacity",0,1,S.time("resolve"))
                 #endif
+                if self == .push,let key = source,let origin = old.findComponent(key),let parent = next.superview {
+                    let area = origin.convert(origin.bounds,to:parent)
+                    let target = next.findComponent("ScrollView") ?? next
+                    let destination = target.convert(target.bounds,to:parent)
+                    let grow = min(area.width/max(1,destination.width),area.height/max(1,destination.height))
+                    #if os(macOS)
+                    target.interpolate("transform.scale",grow,1,span)
+                    target.interpolate("transform.translation.x",area.midX-destination.midX,0,span)
+                    target.interpolate("transform.translation.y",area.midY-destination.midY,0,span)
+                    #else
+                    // Keep the page opaque. The tapped surface grows behind
+                    // the incoming page and is covered at the end of travel.
+                    origin.interpolate("transform.scale",1,min(3,1/max(0.1,grow)),span)
+                    origin.interpolate("transform.translation.y",0,destination.midY-area.midY,span)
+                    #endif
+                }
             case .control:
+                if let a = old.findComponent("stepperValue") as? NativeLabel,
+                   let b = next.findComponent("stepperValue") as? NativeLabel {
+                    #if os(macOS)
+                    let prior = a.doubleValue,current = b.doubleValue
+                    #else
+                    let prior = Double(a.text ?? "") ?? 0,current = Double(b.text ?? "") ?? 0
+                    #endif
+                    if prior != current {
+                        let distance = (current > prior ? 1 : -1)*b.bounds.height
+                        a.interpolate("transform.translation.y",0,-distance,span)
+                        b.interpolate("transform.translation.y",distance,0,span)
+                    }
+                }
                 for (before,after) in zip(old.components("selection"),next.components("selection")) {
                     after.interpolate("transform.translation.x",before.frame.midX-after.frame.midX,0,span)
                 }
