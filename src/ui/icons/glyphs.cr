@@ -66,6 +66,10 @@ module UI
       Cursor
       Pin
       SparkleFilled
+      Wrench
+      Hammer
+      People
+      Crystal
     end
   end
 end
