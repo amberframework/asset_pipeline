@@ -42,7 +42,7 @@ for ((i=0; i<200; i++)); do
 done
 kill -0 "$recorder" || { cat "$out/mac.txt"; exit 1; }
 echo "Recording started"
-epoch=$(python3 -c 'import time; print(time.time()+3)')
+epoch=$(ruby -e 'puts Time.now.to_f + 3')
 for dir in "$work" "$data"; do
   echo "$epoch" > "$dir/start.tmp"
   mv "$dir/start.tmp" "$dir/start"
@@ -58,18 +58,16 @@ capture=
 if [[ -s "$work/raw.mp4" ]]; then cp "$work/raw.mp4" "$out/simulator.mp4"; fi
 cp "$data/beats.txt" "$out/iphone.txt"
 test "$mac_status" = 0
-python3 - "$out" <<'PY'
-from pathlib import Path
-import sys
-folder=Path(sys.argv[1])
-def read(platform):
-    return [line.split() for line in (folder/(platform+'.txt')).read_text().splitlines() if 'demo-' in line]
-mac, phone = read('mac'),read('iphone')
-if len(mac)!=6 or len(phone)!=6: sys.exit('Missing recorded beat')
-for i,(a,b) in enumerate(zip(mac,phone)):
-    if a[1:]!=b[1:] or max(abs(float(v[0])-i*5) for v in (a,b))>0.25: sys.exit('Story lost synchronization')
-print('Six matching beats in both native apps')
-PY
+ruby - "$out" <<'RB'
+mac, phone = %w[mac iphone].map do |name|
+  File.readlines(File.join(ARGV.fetch(0), "#{name}.txt")).grep(/demo-/).map(&:split)
+end
+abort "Missing recorded beat" unless mac.size == 6 && phone.size == 6
+mac.zip(phone).each_with_index do |(a,b), i|
+  abort "Story lost synchronization" unless a.drop(1) == b.drop(1) && [a,b].all? { |v| (Float(v.first) - i * 5).abs <= 0.25 }
+end
+puts "Six matching beats in both native apps"
+RB
 # Remove the phone pre-roll. Nothing in the story is sped up or retimed.
 # simctl emits variable-frame-rate samples only on display changes. Seek
 # after decoding so the frame spanning the cut survives the pre-roll.
@@ -77,7 +75,7 @@ ffmpeg -loglevel error -i "$work/raw.mp4" -vf 'fps=30,trim=start=3:duration=30,s
   -an -c:v libx264 -preset veryfast -pix_fmt yuv420p -crf 17 "$out/iphone.mp4"
 # A scene mount can precede first paint. Keep both solo tracks intact.
 # Trim one lead-in on the paired cut, with no edits inside the story.
-offsets=$(python3 "$(dirname "$0")/alignment.py" "$out")
+offsets=$(ruby "$(dirname "$0")/alignment.rb" "$out")
 read -r mac_skip phone_skip <<< "$offsets"
 ffmpeg -loglevel error -i "$out/mac.mp4" -i "$out/iphone.mp4" -filter_complex \
   "[0:v]trim=start=${mac_skip},setpts=PTS-STARTPTS,scale=1350:960,setsar=1[mac];[1:v]trim=start=${phone_skip},setpts=PTS-STARTPTS,scale=-2:960,setsar=1[phone];[mac][phone]hstack=inputs=2:shortest=1[v]" \

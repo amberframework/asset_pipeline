@@ -90,7 +90,7 @@ jobs:
           tar xf CascadeDemo.tar
           demo=samples/initiative-cross-platform-ui-demo
           ln -s "$GITHUB_WORKSPACE/lib" "$demo/lib"
-          python3 -B "$demo/record/alignment_test.py"
+          ruby "$demo/record/alignment_test.rb"
           bash "$demo/record/build-mac.sh" "$RUNNER_TEMP/film"
           bash "$demo/record/record.sh" "$RUNNER_TEMP/film/movie" CascadeDemo.app movies
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

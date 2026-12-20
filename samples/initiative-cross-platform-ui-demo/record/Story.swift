@@ -1,6 +1,6 @@
 import Foundation
 
-// The existing regression scenes, until the Workshop boards are available.
+// The existing regression scenes for the recording smoke test.
 // Both processes use the same epoch, so render time cannot accumulate drift.
 struct Story {
     struct Beat: Hashable {
