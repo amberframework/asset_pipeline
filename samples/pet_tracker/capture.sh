@@ -24,6 +24,7 @@ fi
 if [[ ${1:-all} = film ]];then
   device=$(cat "$RUNNER_TEMP/pet-device")
   bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out"
+  bash samples/pet_tracker/film.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out" profile
   exit 0
 fi
 device=$(xcrun simctl create PetTrackerProof 'iPhone 17')
@@ -34,7 +35,7 @@ xcrun simctl install "$device" "$RUNNER_TEMP/phone/PetTracker.app"
 bundle=org.amberframework.PetTracker
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 SIMCTL_CHILD_PET_CAPTURE=1 xcrun simctl launch --stderr="$RUNNER_TEMP/phone.err" "$device" "$bundle"
-for ((i=0;i<100;i++));do
+for ((i=0;i<150;i++));do
   [[ ! -f "$data/finished" && ! -f "$data/failure.txt" ]] || break
   sleep 1
 done

@@ -8,6 +8,10 @@ bundle=org.amberframework.PetTracker
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 dir=$(mktemp -d "$RUNNER_TEMP/petfilm.XXXXXX")
 xcrun simctl terminate "$device" "$bundle" || true
+if [[ ${4:-} = profile ]];then
+  data="$data/profile"
+  export SIMCTL_CHILD_PET_PROFILE=1 PET_PROFILE=1
+fi
 SIMCTL_CHILD_PET_FILM=1 xcrun simctl launch "$device" "$bundle"
 PET_FILM="$dir" "$mac" &
 pid=$!
@@ -22,13 +26,17 @@ for dest in "$dir" "$data"; do
   echo "$epoch" > "$dest/start.tmp"
   mv "$dest/start.tmp" "$dest/start"
 done
-for ((i=0;i<75;i++));do
+for ((i=0;i<145;i++));do
   [[ -f "$dir/done" && -f "$data/done" ]] && break
   sleep 1
 done
 sysctl -n hw.model > "$out/machine.txt"
 for dest in "$dir" "$data";do
-  cp "$dest"/*.mp4 "$dest"/*-*.csv "$out/"
+  if [[ ${4:-} = profile ]];then
+    for f in "$dest"/*-*.csv;do cp "$f" "$out/profile-${f##*/}";done
+  else
+    cp "$dest"/*.mp4 "$dest"/*-*.csv "$out/"
+  fi
   grep -qx ok "$dest/done"
 done
 wait "$pid"

@@ -9,11 +9,15 @@ import UIKit
 // screen images, timeline seek, or offscreen reconstruction of the action.
 @MainActor final class Film:NSObject {
     let host:Host
+    let profile = ProcessInfo.processInfo.environment["PET_PROFILE"] != nil
     let folder:URL
     let writer:AVAssetWriter
     let input:AVAssetWriterInput
     let output:AVAssetWriterInputPixelBufferAdaptor
     let width:Int, height:Int
+    let raw:FileHandle
+    let rawPath:URL
+    var encoded = 0
     var link:CADisplayLink?
     var ticks = [Double]()
     var stamps = [Double]()
@@ -46,14 +50,16 @@ import UIKit
     init(_ host:Host,folder:URL) throws {
         self.host = host
         self.folder = folder
-        let factor = 1
-        width = Int(host.frame.bounds.width)*factor
-        height = Int(host.frame.bounds.height)*factor
+        rawPath = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        guard FileManager.default.createFile(atPath:rawPath.path,contents:nil) else {throw CocoaError(.fileWriteUnknown)}
+        raw = try FileHandle(forUpdating:rawPath)
+        width = Int(host.frame.bounds.width) / 2 * 2
+        height = Int(host.frame.bounds.height) / 2 * 2
         writer = try AVAssetWriter(url:folder.appendingPathComponent(platform+".mp4"),fileType:.mp4)
         input = AVAssetWriterInput(mediaType:.video,outputSettings:[
             AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:width,AVVideoHeightKey:height,
             AVVideoCompressionPropertiesKey:[AVVideoAverageBitRateKey:5_000_000,AVVideoAllowFrameReorderingKey:false]])
-        input.expectsMediaDataInRealTime = true
+        input.expectsMediaDataInRealTime = false
         output = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[
             kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
             kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
@@ -69,7 +75,10 @@ import UIKit
         link?.add(to:.main,forMode:.common)
         timer = Timer.scheduledTimer(timeInterval:1/120,target:self,selector:#selector(pulse),userInfo:nil,repeats:true)
         activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.latencyCritical],reason:"Record the live demo")
-        DispatchQueue.main.asyncAfter(deadline:.now()+5) {self.save("ready",self.platform)}
+        DispatchQueue.main.asyncAfter(deadline:.now()+2) {
+            if !self.profile {self.append(-1)}
+            DispatchQueue.main.asyncAfter(deadline:.now()+4) {self.save("ready",self.platform)}
+        }
     }
     func save(_ name:String,_ text:String) {
         try? Data(text.utf8).write(to:folder.appendingPathComponent(name))
@@ -123,17 +132,14 @@ import UIKit
         }
         // Leave settled frames on screen. A new sample keeps its wall-clock
         // timestamp, even across long holds or missed display callbacks.
-        if elapsed - (stamps.last ?? -1) >= (elapsed <= motionUntil ? 0.030 : 0.4) {
+        // Avoid beginning a CPU readback just before the next input.
+        let remaining = next < Self.events.count ? Self.events[next].0 - elapsed : 30 - elapsed
+        if !profile && remaining > 0.12 && elapsed - (stamps.last ?? -1) >= (elapsed <= motionUntil ? 0.050 : 0.65) {
             autoreleasepool { append(elapsed) }
         }
     }
     func append(_ elapsed:Double) {
-        guard input.isReadyForMoreMediaData,let pool = output.pixelBufferPool else {return}
-        var raw:CVPixelBuffer?
-        guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&raw) == kCVReturnSuccess,let pixel = raw else {return}
-        CVPixelBufferLockBaseAddress(pixel,[])
-        defer { CVPixelBufferUnlockBaseAddress(pixel,[]) }
-        guard let ctx = CGContext(data:CVPixelBufferGetBaseAddress(pixel),width:width,height:height,bitsPerComponent:8,bytesPerRow:CVPixelBufferGetBytesPerRow(pixel),space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else {return}
+        guard let ctx = CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else {return}
         ctx.translateBy(x:0,y:CGFloat(height))
         ctx.scaleBy(x:CGFloat(width)/host.frame.bounds.width,y:-CGFloat(height)/host.frame.bounds.height)
         ctx.setFillColor(ComponentStyle.color("canvas").cgColor)
@@ -144,7 +150,14 @@ import UIKit
         let layer = host.frame.layer
         #endif
         (layer.presentation() ?? layer).render(in:ctx)
-        if output.append(pixel,withPresentationTime:CMTime(seconds:stamps.isEmpty ? 0 : elapsed,preferredTimescale:60000)) { stamps.append(elapsed) }
+        guard elapsed >= 0,let bytes = ctx.data else {return}
+        do {
+            try raw.write(contentsOf:Data(bytesNoCopy:bytes,count:width*height*4,deallocator:.none))
+            stamps.append(elapsed)
+        } catch {
+            save("done",error.localizedDescription)
+            recording = false
+        }
     }
     func finish() {
         recording = false
@@ -153,7 +166,54 @@ import UIKit
         save(platform+"-actions.csv",log)
         save(platform+"-display.csv",ticks.map{String($0)}.joined(separator:"\n"))
         save(platform+"-samples.csv",stamps.map{String($0)}.joined(separator:"\n"))
+        if profile {
+            writer.cancelWriting()
+            try? raw.close()
+            try? FileManager.default.removeItem(at:rawPath)
+            save("done","ok")
+            #if os(macOS)
+            NSApp.terminate(nil)
+            #endif
+            return
+        }
+        do { try raw.seek(toOffset:0) }
+        catch {save("done",error.localizedDescription);return}
+        // AVFoundation may apply back pressure for many seconds on a VM.
+        // Feed it only when it requests data, after the live timeline ends.
+        input.requestMediaDataWhenReady(on:.main) {
+            MainActor.assumeIsolated {self.drain()}
+        }
+    }
+    private func drain() {
+        guard let pool = output.pixelBufferPool else {save("done","No pixel pool");return}
+        while encoded < stamps.count && input.isReadyForMoreMediaData {
+            let index = encoded
+            let ok = autoreleasepool {
+                var buffer:CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&buffer) == kCVReturnSuccess,let pixel = buffer else {return false}
+                let stride = width*4
+                guard let bytes = try? raw.read(upToCount:stride*height),bytes.count == stride*height else {return false}
+                CVPixelBufferLockBaseAddress(pixel,[])
+                let destination = CVPixelBufferGetBaseAddress(pixel)!
+                let row = CVPixelBufferGetBytesPerRow(pixel)
+                bytes.withUnsafeBytes { source in
+                    for y in 0..<height {
+                        memcpy(destination+y*row,source.baseAddress!+y*stride,stride)
+                    }
+                }
+                CVPixelBufferUnlockBaseAddress(pixel,[])
+                let time = CMTime(seconds:index == 0 ? 0 : stamps[index],preferredTimescale:60000)
+                return output.append(pixel,withPresentationTime:time)
+            }
+            if !ok {input.markAsFinished();save("done","Could not encode a captured frame");return}
+            encoded += 1
+        }
+        guard encoded == stamps.count else {return}
+        encoded += 1
+        try? raw.close()
+        try? FileManager.default.removeItem(at:rawPath)
         writer.endSession(atSourceTime:CMTime(seconds:30,preferredTimescale:60000))
+
         input.markAsFinished()
         writer.finishWriting {
             DispatchQueue.main.async {

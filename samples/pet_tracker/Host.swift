@@ -56,8 +56,14 @@ func receive(_ event:UnsafePointer<CChar>,_ payload:UnsafePointer<CChar>) {
             #if os(macOS)
             let directory = URL(fileURLWithPath:path)
             frame.wantsLayer = true
+            // Fit the design measure within small hosted displays.
+            if frame.bounds.width < 1280 {frame.bounds.size = CGSize(width:1280,height:820)}
             #else
-            let directory = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            var directory = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            if environment["PET_PROFILE"] != nil {
+                directory.appendPathComponent("profile")
+                try? FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            }
             #endif
             flags &= 1
             for chapter in ["03","04","06","07a"] {render("start"+chapter)}
