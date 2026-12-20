@@ -18,6 +18,7 @@ public class TabViewFacade: NSObject {
     ) -> APSKPlatformView {
         let labels = overrides.tabLabels
         let icons = overrides.tabIcons
+        let swap = APSKTabSwap()
         let count = childViews.count
         let storage = IntStorage(initial: overrides.selectedIndex, token: 0)
 
@@ -27,7 +28,7 @@ public class TabViewFacade: NSObject {
             return HostingHelpers.host(CommonModifiers.apply(AnyView(tabs), overrides: overrides))
         }
         var content: AnyView = AnyView(
-            TabView(selection: storage.binding) {
+            TabView(selection: swap.binding(storage, count: count)) {
                 ForEach(0..<count, id: \.self) { idx in
                     APSKHostedChild(view: childViews[idx])
                         .tabItem {
@@ -79,7 +80,9 @@ public class TabViewFacade: NSObject {
         }
 
         content = CommonModifiers.apply(content, overrides: overrides)
-        return HostingHelpers.host(TabHost(storage: storage, content: content))
+        let host = HostingHelpers.host(TabHost(storage: storage, content: content))
+        swap.host = host
+        return host
     }
 }
 

@@ -223,7 +223,11 @@
         summary.count_mounted_view
         # Rendered the way the view it replaces was (a list row, a view in a
         # row line).
-        @renderer.render_replacement(view, native)
+        replacement = @renderer.render_replacement(view, native)
+        if previous.is_a?(UI::Skeleton) && !view.is_a?(UI::Skeleton)
+          LibSwiftKitBridge.apsk_reveal_content(replacement.handle.ptr!, (summary.mounted_view_count - 1).to_u32)
+        end
+        replacement
       end
 
       # Whether *native* now shows *view* (it showed *previous*). False when

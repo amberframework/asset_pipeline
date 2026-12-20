@@ -1022,7 +1022,7 @@ final class AppKitLeavesTests: XCTestCase {
         XCTAssertEqual(toggle.state, .off)
         let fade = toggle.layer?.animation(forKey: kCATransition) as? CATransition
         XCTAssertEqual(fade?.type, .fade, "no cross-fade on the switch")
-        XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.001)
+        XCTAssertEqual(fade?.duration ?? 0, 0.150, accuracy: 0.001)
         // A later value from the app while the error shows is not a revert:
         // it changes at once, with no cross-fade.
         toggle.layer?.removeAllAnimations()

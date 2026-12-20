@@ -1,3 +1,5 @@
+extern void apsk_animate_replacement(void *container) __attribute__((weak_import));
+
 // app_host.m — the native app host behind `UI::App.run` (src/ui/app.cr).
 //
 // Crystal owns `main` and calls `ap_app_host_run` once, on the main thread.
@@ -278,6 +280,7 @@ void ap_app_host_replace_root_view(void *old_root, void *new_root) {
     NSView *new_view = (NSView *)new_root;
     NSView *content = [old_view superview];
     if (!content || !new_view) return;
+    if (apsk_animate_replacement) apsk_animate_replacement(content);
     // The old root may hold the control whose tap asked for this update;
     // it stays alive until the current event is done.
     [[old_view retain] autorelease];
@@ -472,6 +475,7 @@ void ap_app_host_replace_root_view(void *old_root, void *new_root) {
     UIView *new_view = (UIView *)new_root;
     UIView *container = old_view.superview;
     if (!container || !new_view) return;
+    if (apsk_animate_replacement) apsk_animate_replacement(container);
     // The old root may hold the control whose tap asked for this update;
     // it stays alive until the current event is done.
     [[old_view retain] autorelease];

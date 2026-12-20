@@ -92,7 +92,7 @@ public class TextFieldFacade: NSObject {
         }
         #endif
 
-        content = CommonModifiers.apply(content, overrides: overrides)
+        content = CommonModifiers.apply(AnyView(content.modifier(APSKFocusFeedback())), overrides: overrides)
         return HostingHelpers.host(StorageHost(storage: storage, content: content), textContent: overrides.contentKind)
     }
 }

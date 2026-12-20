@@ -2,6 +2,7 @@
 # Part of the asset_pipeline cross-platform UI::View catalog.
 
 require "../view"
+require "./card"
 
 # Top-level namespace for the asset_pipeline cross-platform UI system.
 module UI
@@ -17,6 +18,10 @@ module UI
 
     # The destination view to push when tapped
     property destination : View
+
+    # Optional native card that expands into the destination. Without one
+    # the link uses its label and the system push transition.
+    property source_card : UI::Card? = nil
 
     # Optional icon name
     property icon : String? = nil

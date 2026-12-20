@@ -50,7 +50,7 @@ public class SecureFieldFacade: NSObject {
         // Declare what the field holds (TextContent.swift), so AppKit's
         // AutoFill heuristic stays off the focus.
         content = AnyView(content.apskTextContent(overrides.contentKind))
-        content = CommonModifiers.apply(content, overrides: overrides)
+        content = CommonModifiers.apply(AnyView(content.modifier(APSKFocusFeedback())), overrides: overrides)
         return HostingHelpers.host(SecureStorageHost(storage: storage, content: content), textContent: overrides.contentKind)
     }
 }

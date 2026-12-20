@@ -101,7 +101,7 @@ final class OverlaysTests: XCTestCase {
     func testAccordionReduceMotionIsCrossFade() {
         let view = mountedAccordion(reduceMotion: true)
         view.clickHeader(at: 0)
-        XCTAssertEqual(view.lastMotion, .crossFade(0.100))
+        XCTAssertEqual(view.lastMotion, .crossFade(0.150))
         XCTAssertFalse(view.layer?.animationKeys()?.isEmpty ?? true, "a fade transition on the accordion layer")
         XCTAssertNil(view.clips[0].layer?.animation(forKey: "apsk.accordion.height"))
     }
@@ -120,8 +120,8 @@ final class OverlaysTests: XCTestCase {
     func testToastMotionTokens() {
         XCTAssertEqual(APSKOverlayMotion.toastEnter(reduceMotion: false), .spring(AssetPipelineMotion.springSnappy))
         XCTAssertEqual(APSKOverlayMotion.toastExit(reduceMotion: false), .curve(AssetPipelineMotion.easeIn, 0.150))
-        XCTAssertEqual(APSKOverlayMotion.toastEnter(reduceMotion: true), .crossFade(0.100))
-        XCTAssertEqual(APSKOverlayMotion.toastExit(reduceMotion: true), .crossFade(0.100))
+        XCTAssertEqual(APSKOverlayMotion.toastEnter(reduceMotion: true), .crossFade(0.150))
+        XCTAssertEqual(APSKOverlayMotion.toastExit(reduceMotion: true), .crossFade(0.150))
         let exit = APSKOverlayMotion.toastExit(reduceMotion: false).animation(keyPath: "opacity", from: 1, to: 0)
         XCTAssertEqual(exit.duration, AssetPipelineMotion.durationFast)
         XCTAssertEqual(exit.timingFunction, AssetPipelineMotion.easeIn.timingFunction)
@@ -535,7 +535,7 @@ final class OverlaysTests: XCTestCase {
     func testToastReduceMotionIsCrossFade() {
         let toast = mountedToast(reduceMotion: true)
         toast.present()
-        XCTAssertEqual(toast.lastMotion, .crossFade(0.100))
+        XCTAssertEqual(toast.lastMotion, .crossFade(0.150))
         XCTAssertNil(toast.layer?.animation(forKey: "apsk.toast.rise"))
     }
 

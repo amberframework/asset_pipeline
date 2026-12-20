@@ -223,7 +223,7 @@ enum HostingHelpers {
         } else {
             tinted = AnyView(view)
         }
-        let sized = AnyView(tinted.frame(minWidth: 1, minHeight: 1))
+        let sized = AnyView(tinted.frame(minWidth: 1, minHeight: 1).modifier(APSKDefaultTransaction()))
 
         let platformView: APSKPlatformView
         let lifetimeOwner: AnyObject

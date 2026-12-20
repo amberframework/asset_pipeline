@@ -1238,7 +1238,7 @@ module UI
           # SwiftUI `interactiveSpring` defaults.
           spring_interactive: Spring.new(response_seconds: 0.15, damping_fraction: 0.86),
           stagger_step_ms: 30,
-          duration_reduced_motion_ms: 100,
+          duration_reduced_motion_ms: 150,
           # Busy-indicator loops (BUILD_PLAN C4), from the survey videos.
           loop_spin_ms: 1000,
           loop_shimmer_ms: 1200,

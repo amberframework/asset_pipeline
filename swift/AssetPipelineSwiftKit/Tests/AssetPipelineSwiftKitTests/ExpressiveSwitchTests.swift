@@ -282,7 +282,7 @@ final class ExpressiveSwitchTests: XCTestCase {
         func assertCrossFade(_ text: String) {
             let fade = control.contentLayer.animation(forKey: kCATransition) as? CATransition
             XCTAssertEqual(fade?.type, .fade, text)
-            XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.0001, text)
+            XCTAssertEqual(fade?.duration ?? 0, 0.150, accuracy: 0.0001, text)
             for layer in [control.thumbLayer, control.trackLayer, control.checkLayer] as [CALayer] {
                 XCTAssertFalse((layer.animationKeys() ?? []).contains { layer.animation(forKey: $0) is CASpringAnimation },
                                "\(text): a spring still runs")
@@ -425,7 +425,7 @@ final class ExpressiveSwitchTests: XCTestCase {
         state.apskSetValueProgrammatically(false)
         XCTAssertFalse(control.isOn)
         let fade = control.contentLayer.animation(forKey: kCATransition) as? CATransition
-        XCTAssertEqual(fade?.duration ?? 0, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(fade?.duration ?? 0, 0.150, accuracy: 0.0001)
         XCTAssertNil(control.thumbLayer.animation(forKey: "position"), "no slide under Reduce Motion")
     }
 

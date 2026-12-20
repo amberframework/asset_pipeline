@@ -161,6 +161,30 @@ final class AppKitCheckboxSliderTests: XCTestCase {
 
     // MARK: - Slider
 
+    func testKnobFeedbackGrowsOnlyWhileHeldAndFadesWithReduceMotion() throws {
+        let (view, _) = makeSlider(value: 0.5, overrides: SliderOverrides())
+        let slider = try XCTUnwrap(view as? APSKAppKitSlider)
+        let rect = NSRect(x: 0, y: 0, width: 20, height: 20)
+        XCTAssertEqual(slider.knobFrame(rect), rect)
+        slider.setHeld(true, reduced: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertGreaterThan(slider.knobFrame(rect).width, 20)
+        XCTAssertLessThan(slider.knobFrame(rect).width, 22)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(slider.knobFrame(rect).width, 22)
+        slider.setHeld(false, reduced: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(slider.knobFrame(rect), rect)
+        slider.setHeld(true, reduced: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.18))
+        XCTAssertEqual(slider.knobFrame(rect), rect)
+        XCTAssertLessThan(slider.knobAlpha, 1)
+        slider.setHeld(false, reduced: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.18))
+        XCTAssertEqual(slider.knobAlpha, 1, accuracy: 0.001)
+    }
+
+
     func testASliderIsAnAppKitSliderWithItsValueAndRange() throws {
         let (view, state) = makeSlider(value: 0.6, overrides: SliderOverrides())
         let slider = try XCTUnwrap(view as? APSKAppKitSlider)
