@@ -75,13 +75,19 @@ PY
 # after decoding so the frame spanning the cut survives the pre-roll.
 ffmpeg -loglevel error -i "$work/raw.mp4" -vf 'fps=30,trim=start=3:duration=30,setpts=PTS-STARTPTS' \
   -an -c:v libx264 -preset veryfast -pix_fmt yuv420p -crf 17 "$out/iphone.mp4"
+# A scene mount can precede first paint. Keep both solo tracks intact.
+# Trim one lead-in on the paired cut, with no edits inside the story.
+offsets=$(python3 "$(dirname "$0")/alignment.py" "$out")
+read -r mac_skip phone_skip <<< "$offsets"
 ffmpeg -loglevel error -i "$out/mac.mp4" -i "$out/iphone.mp4" -filter_complex \
-  '[0:v]scale=1350:960,setsar=1[mac];[1:v]scale=-2:960,setsar=1[phone];[mac][phone]hstack=inputs=2:shortest=1[v]' \
+  "[0:v]trim=start=${mac_skip},setpts=PTS-STARTPTS,scale=1350:960,setsar=1[mac];[1:v]trim=start=${phone_skip},setpts=PTS-STARTPTS,scale=-2:960,setsar=1[phone];[mac][phone]hstack=inputs=2:shortest=1[v]" \
   -map '[v]' -an -fps_mode vfr -preset veryfast -crf 17 -c:v libx264 -pix_fmt yuv420p "$out/together.mp4"
 for name in mac iphone together; do
   duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/$name.mp4")
   echo "$name $duration seconds"
-  awk -v sec="$duration" 'BEGIN {exit (sec < 29.5 || sec > 30.5)}'
+  trimmed=0
+  if [[ "$name" = together ]]; then trimmed=$(awk -v m="$mac_skip" -v p="$phone_skip" 'BEGIN {print m+p}'); fi
+  awk -v sec="$duration" -v cut="$trimmed" 'BEGIN {exit (sec+cut < 29.5 || sec+cut > 30.5)}'
 done
 mv "$out/simulator.mp4" "$work/simulator.mp4"
 for t in 2 7 12 17 22 27; do
