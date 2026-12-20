@@ -660,6 +660,7 @@ int objc_capture_view_offscreen(void *pair_ptr, const char *output_path,
         fflush(stdout);
         return 0;
     }
+    NSLog(@"CascadeProbe scale=%.2f pixels=%ld colors=%@", cap_win.backingScaleFactor, (long)rep.pixelsWide, rep.colorSpace.localizedName);
     [root cacheDisplayInRect:bounds toBitmapImageRep:rep];
 
     NSData *png_data = [rep representationUsingType:NSBitmapImageFileTypePNG

@@ -20,6 +20,7 @@ final class CascadeVisualTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-DemoSlug", "demo-sign-in"]
         app.launch()
+        print(app.debugDescription)
         let submit = app.buttons["Sign in to your account"]
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         XCTAssertTrue(submit.isEnabled)
@@ -33,6 +34,7 @@ final class CascadeVisualTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-DemoSlug", "demo-dashboard"]
         app.launch()
+        print(app.debugDescription)
         let title = app.staticTexts["Discover heading"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(app.frame.intersects(title.frame))

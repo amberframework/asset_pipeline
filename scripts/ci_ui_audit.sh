@@ -38,6 +38,7 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
       "$RUNNER_TEMP/axe" --slug "$slug" || failed=1
       ;;
     macos)
+      HIG_CAPTURE_2X=0 DEMO_SLUG="$slug" DEMO_APPEARANCE=light HIG_SCREENSHOT_PATH="$PWD/tmp/audit/$slug-native.png" "$DEMO/macos/bin/cascade"
       HIG_CAPTURE_2X=1 DEMO_SLUG="$slug" DEMO_APPEARANCE=light HIG_SCREENSHOT_PATH="$actual" "$DEMO/macos/bin/cascade"
       ;;
     ios)
