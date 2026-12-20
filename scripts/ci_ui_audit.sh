@@ -72,4 +72,10 @@ for slug in demo-sign-in demo-dashboard demo-detail demo-settings demo-tier-thre
   "$RUNNER_TEMP/diff-screen" --baseline "$baseline" --actual "$actual" \
     --out "tmp/audit/$slug-diff.png" || failed=1
 done
+if [[ "$platform" == ios && -d Products ]]; then
+  xcodebuild test-without-building -xctestrun Products/*.xctestrun \
+    -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+    -only-testing:CascadeDemoUITests/CascadeVisualTests/testSignIn \
+    -only-testing:CascadeDemoUITests/CascadeVisualTests/testDashboard
+fi
 exit "$failed"
