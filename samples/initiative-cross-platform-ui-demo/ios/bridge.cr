@@ -65,8 +65,9 @@
   fun cascade_render(slug_ptr : LibC::Char*) : Void*
     CascadeBridge.initialize_runtime
     slug = String.new(slug_ptr)
-    view = CascadeBridge.build_view(slug)
+    # Install live device metrics before the screen measures its content.
     renderer = UI::UIKit::Renderer.new
+    view = CascadeBridge.build_view(slug)
     renderer.design_tokens = InitiativeDemo.brand_tokens
     native = renderer.render(view)
     CascadeBridge.last_native = native

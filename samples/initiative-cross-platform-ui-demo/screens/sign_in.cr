@@ -20,18 +20,22 @@ module InitiativeDemo
     SLUG = "demo-sign-in"
 
     def build(state : InitiativeDemo::State) : UI::View
-      # Use an explicit content width that sits below the iPhone 17 portrait
-      # logical width (~402pt) so the column doesn't clip / right-shift on
-      # iOS. macOS / web renderers honour the same pin and centre the
-      # content within their wider viewports via the parent VStack's
-      # `Center` alignment.
-      content_width = 340.0
-
       root = UI::VStack.new(spacing: 24.0)
       root.alignment = UI::Alignment::Center
-      root.padding = UI::EdgeInsets.new(top: 48.0, trailing: 32.0, bottom: 48.0, leading: 32.0)
-      root.minimum_width = content_width
-      root.maximum_width = content_width
+      content_width = 340.0
+      inset = 32.0
+      {% if flag?(:ios) %}
+        # The compatibility window can be narrower than the 340 pt form.
+        # Fill the safe area and reserve a gutter before sizing the controls.
+        root.root_fill = true
+        inset = 16.0
+        available = UI::DesignTokens::DeviceMetrics.current.content_width_pt
+        content_width = (available - 2 * inset).clamp(0.0, content_width)
+      {% else %}
+        root.minimum_width = content_width
+        root.maximum_width = content_width
+      {% end %}
+      root.padding = UI::EdgeInsets.new(top: 48.0, trailing: inset, bottom: 48.0, leading: inset)
       root.accessibility_label = "Sign in screen"
       root.test_id = "demo-sign-in-root"
 
