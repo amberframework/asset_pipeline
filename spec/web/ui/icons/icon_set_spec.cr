@@ -25,7 +25,7 @@ private def swift_case_values(swift_text : String) : Array(String)
 end
 
 describe "the shipped icon set" do
-  it "holds 64 icons including the four Workshop shapes" do
+  it "holds 64 icons including the four Pet Tracker shapes" do
     names = shipped_sprite.list_of_icon_names
     names.size.should eq(64)
     names.should eq(VISION_ICON_NAMES + ADDED_ICON_NAMES)
