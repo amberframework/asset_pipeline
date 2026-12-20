@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Apple apps now get motion without opting into a brand. Hosted controls use the fast motion token for state changes. New defaults include press feedback, a moving segmented selection, check drawing, directional stepper numbers, field focus feedback and animated root replacement. An explicit transaction still takes precedence. The default stepper now shows its value next to its label.
+- The shared Reduce Motion fade changes from 100 to 150 ms, including in generated web tokens. Apple system navigation keeps its interactive gestures and system accessibility behavior.
+
 ## 0.44.1 (2026-12-13)
 
 asset_pipeline 0.44.1 moves to Mica 0.10.4. Its own code and API are

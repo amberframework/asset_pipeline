@@ -132,6 +132,7 @@ public class SheetFacade: NSObject {
 // `state.isPresented` changes — that is what drives present/dismiss when
 // Crystal flips the value via `apsk_sheet_set_presented`.
 private struct SheetHost: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @ObservedObject var state: APSKSheetState
     let child: APSKPlatformView?
     let overrides: SheetOverrides
@@ -148,7 +149,7 @@ private struct SheetHost: View {
         var content: AnyView = AnyView(
             Color.clear
                 .frame(width: 1, height: 1)
-                .sheet(isPresented: $state.isPresented, onDismiss: {
+                .sheet(isPresented: $state.isPresented.animation(reduced ? APSKDefaultMotion.fade : AssetPipelineMotion.springSmooth.animation), onDismiss: {
                     // Always fire the dismiss-token callback. Crystal-side
                     // explicit-flag (DismissProbe.handle_dismiss) decides
                     // whether to record "swipe" or honour a previously

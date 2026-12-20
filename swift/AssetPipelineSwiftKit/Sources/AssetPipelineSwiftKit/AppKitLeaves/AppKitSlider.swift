@@ -88,7 +88,12 @@ enum APSKAppKitSliderMetrics {
 /// macOS 26 (see the header).
 final class APSKAppKitSliderCell: NSSliderCell {
     override func drawKnob(_ knobRect: NSRect) {
-        super.drawKnob(knobRect)
+        if isHighlighted && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let growth = min(knobRect.width, knobRect.height) * 0.05
+            super.drawKnob(knobRect.insetBy(dx: -growth, dy: -growth))
+        } else {
+            super.drawKnob(knobRect)
+        }
     }
 }
 

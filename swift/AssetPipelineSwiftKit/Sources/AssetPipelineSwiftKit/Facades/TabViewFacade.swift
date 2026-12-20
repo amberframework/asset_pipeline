@@ -25,6 +25,7 @@ public class TabViewFacade: NSObject {
             TabView(selection: storage.binding) {
                 ForEach(0..<count, id: \.self) { idx in
                     APSKHostedChild(view: childViews[idx])
+                        .modifier(APSKEntrance())
                         .tabItem {
                             let label = idx < labels.count ? labels[idx] : ""
                             let icon = idx < icons.count ? icons[idx] : ""

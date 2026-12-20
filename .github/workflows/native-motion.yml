@@ -1,0 +1,20 @@
+name: Native motion sample
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  timing:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          kit=swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit
+          swiftc -parse-as-library "$kit"/{DefaultMotion,Tokens/AssetPipelineMotion}.swift \
+            spec/native_macos/motion/Presentation.swift -o "$RUNNER_TEMP/presentation"
+          "$RUNNER_TEMP/presentation"

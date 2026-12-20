@@ -191,7 +191,17 @@ private struct APSKToggleRepresentable: UIViewRepresentable {
         // UISwitch without re-firing valueChanged (programmatic setOn
         // does not invoke target-action).
         if sw.isOn != storage.value {
-            sw.setOn(storage.value, animated: false)
+            if context.environment.accessibilityReduceMotion {
+                UIView.transition(with: sw, duration: AssetPipelineMotion.durationReducedMotion,
+                                  options: [.transitionCrossDissolve, .beginFromCurrentState]) {
+                    sw.setOn(storage.value, animated: false)
+                }
+            } else {
+                UIView.animate(withDuration: AssetPipelineMotion.durationFast, delay: 0,
+                               options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    sw.setOn(storage.value, animated: true)
+                }
+            }
         }
         // Re-apply overrides every update so accessibilityIdentifier /
         // accessibilityLabel / isEnabled / tints reflect the latest

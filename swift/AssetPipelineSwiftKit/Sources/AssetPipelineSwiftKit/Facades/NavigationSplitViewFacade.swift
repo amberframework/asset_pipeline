@@ -55,7 +55,7 @@ public class NavigationSplitViewFacade: NSObject {
             ? AnyView(APSKHostedChild(view: childViews[1]))
             : AnyView(EmptyView())
         let detail: AnyView = childViews.indices.contains(2)
-            ? AnyView(APSKHostedChild(view: childViews[2]))
+            ? AnyView(APSKHostedChild(view: childViews[2]).modifier(APSKEntrance(slide: true)))
             : AnyView(EmptyView())
 
         var content: AnyView

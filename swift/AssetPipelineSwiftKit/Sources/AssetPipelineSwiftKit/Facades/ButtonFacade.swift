@@ -351,7 +351,9 @@ private struct APSKButtonHost: View {
                                                        modifiers: APSKKeyModifiers.eventModifiers(overrides.keyEquivalentModifierMask)))
         }
         // Busy disables the control and error adds its message under it.
-        return AnyView(content.apskActionPhase(actionPhase, name: overrides.apskAccessibilityLabel ?? label))
+        return AnyView(content.apskActionPhase(actionPhase, name: overrides.apskAccessibilityLabel ?? label)
+            .animation(APSKDefaultMotion.fast, value: actionPhase.phase)
+            .modifier(APSKPressFeedback()))
     }
 }
 
