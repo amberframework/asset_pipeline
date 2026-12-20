@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- #147 adds typed [WebMCP page tools](docs/webmcp.md) for Amber V2.
+  Require `asset_pipeline/web_mcp` to register tools through FrontLoader.
+- #164 makes AppKit chart colors and design tokens follow a live window
+  as it switches between light and dark appearances.
+- #179 and #195 treat an oversized stored page field as a cache miss,
+  reject a Select size of zero and accept `method="dialog"` case-insensitively.
+  Attribute validators reject trailing newlines. Numeric `border-N` utilities
+  set widths, and an overflowing `scale-N` returns `nil`.
+- #163 clarifies how the macOS app host handles Objective-C exceptions.
+  Exit code 4 applies to setup exceptions. Window width and height must be
+  positive and finite on every platform.
+
 ## 0.44.2 (2026-12-20)
 
 asset_pipeline now pins Mica 0.10.6 so that an app can resolve Amber 2.0.0-beta.23,
