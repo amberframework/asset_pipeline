@@ -1,0 +1,192 @@
+require "json"
+
+module PetTracker
+  SPECIES = %w[Dog Cat Rabbit]
+  PEOPLE  = %w[Nora Rosa Eli]
+  NOTES   = "Curious Dutch rabbit arriving with a bonded littermate. Loves timothy hay and calm pens."
+
+  class Pet
+    include JSON::Serializable
+    getter id : UInt32
+    property name : String, species : String, adopted : Bool, notes : String, coordinator : String
+    property age : UInt8, group : UInt8
+
+    def initialize(@id, @name, @species, @adopted = false, @age = 1_u8, @group = 1_u8, @notes = "", @coordinator = "Nora")
+    end
+
+    def tag : String
+      "#PT-#{id.to_s.rjust(2, '0')}"
+    end
+
+    def status : String
+      adopted ? "Adopted" : "Looking for a home"
+    end
+
+    def valid? : Bool
+      id > 0 && !name.blank? && SPECIES.includes?(species) && PEOPLE.includes?(coordinator) &&
+        (1..12).includes?(age) && (1..99).includes?(group) && notes.size <= 400
+    end
+  end
+
+  # The chapter is only a starting point. All checkpoints and live input
+  # follow the same actions and never mutate a saved pet until Save.
+  class Store
+    getter pets : Array(Pet)
+    getter page = "list", error = "", notice = "", draft = Pet.new(0_u32, "", "Cat")
+    getter search = "", filter = 0_u8, full = true
+    getter email = "nora@fosternetwork.org", password = "goodhomes123", revealed = false, remember = true
+    getter phase = ""
+    getter revision = 0_u64
+
+    def initialize(chapter = "07a", saved : String = "")
+      @pets = [Pet.new(1_u32, "Mochi", "Cat"), Pet.new(2_u32, "Rocky", "Dog", true)]
+      @full = chapter.starts_with?("0") && {"06", "07a", "07b"}.includes?(chapter)
+      case chapter
+      when "01", "02"
+        @pets.clear
+        if chapter == "02"
+          dispatch("add")
+          dispatch("save")
+        end
+      when "06"
+        dispatch("add")
+        @draft = pip
+      when "07a", "07b"
+        @page = chapter == "07a" ? "signin" : "loading"
+      else
+        @pets << pip
+        case chapter
+        when "04" then dispatch("open", "1")
+        when "05a", "05b"
+          dispatch("open", "2")
+          dispatch("remove")
+          dispatch("confirm") if chapter == "05b"
+        end
+      end
+      unless saved.empty?
+        loaded = Array(Pet).from_json(saved)
+        raise ArgumentError.new("Invalid archive") unless loaded.all?(&.valid?) && loaded.uniq(&.id).size == loaded.size
+        @pets = loaded
+      end
+    end
+
+    private def pip : Pet
+      Pet.new(3_u32, "Pip", "Rabbit", false, 1_u8, 2_u8, NOTES, "Eli")
+    end
+
+    def visible : Array(Pet)
+      pets.select do |pet|
+        (filter == 0 || pet.adopted == (filter == 2)) &&
+          (pet.name + " " + pet.species + " " + pet.tag).downcase.includes?(search.strip.downcase)
+      end
+    end
+
+    def archive : String
+      pets.to_json
+    end
+
+    private def save : Nil
+      @draft.name = draft.name.strip
+      unless draft.valid?
+        @error = "Name is required."
+        return
+      end
+      if page == "edit"
+        index = pets.index { |p| p.id == draft.id }
+        return unless index
+        pets[index] = draft.dup
+      else
+        pets << draft.dup
+      end
+      @filter = 0_u8
+      @search = ""
+      @revision += 1
+      @page = "list"
+      @error = ""
+    end
+
+    # Unknown events and actions for a different page are ignored.
+    def dispatch(action : String, value = "") : Nil
+      case page
+      when "signin"
+        case action
+        when "email"    then @email = value
+        when "password" then @password = value
+        when "eye"      then @revealed = !revealed
+        when "remember" then @remember = !remember
+        when "signin", "passkey"
+          if action == "passkey" || (email == "nora@fosternetwork.org" && password == "goodhomes123")
+            @page = "loading"
+            @error = ""
+          else
+            @error = "Check your email and password."
+          end
+        end
+      when "loading"
+        @page = "list" if action == "loaded"
+      when "list"
+        list_action(action, value)
+      when "confirm"
+        if action == "cancel"
+          @page = "edit"
+        elsif action == "confirm"
+          @pets.reject! { |p| p.id == draft.id }
+          @notice = "#{draft.name} was removed."
+          @revision += 1
+          @page = "list"
+        end
+      when "add", "edit"
+        form_action(action, value)
+      end
+    end
+
+    private def list_action(action : String, value : String) : Nil
+      @notice = ""
+      case action
+      when "signout" then @page = "signin"
+      when "search"  then @search = value
+      when "filter"
+        if index = value.to_u8?
+          @filter = index if index <= 2
+        end
+      when "open", "toggle"
+        if pet = @pets.find { |p| p.id == value.to_u32? }
+          if action == "toggle"
+            pet.adopted = !pet.adopted
+            @revision += 1
+          else
+            @draft = pet.dup
+            @page = "edit"
+          end
+        end
+      when "add"
+        highest = pets.max_of?(&.id) || 0_u32
+        return if highest == UInt32::MAX
+        @draft = Pet.new(highest + 1, "", "Cat")
+        @page = "add"
+      end
+    end
+
+    private def form_action(action : String, value : String) : Nil
+      case action
+      when "cancel", "back"
+        @page = "list"
+        @error = ""
+      when "name"
+        @draft.name = value
+        @error = "" unless value.blank?
+      when "species" then @draft.species = value if SPECIES.includes?(value)
+      when "adopt"   then @draft.adopted = !draft.adopted
+      when "remove"  then @page = "confirm" if page == "edit"
+      when "save"    then save
+      when "notes"   then @draft.notes = value if full && value.size <= 400
+      when "person"  then @draft.coordinator = PEOPLE[((PEOPLE.index(draft.coordinator) || 0) + 1) % PEOPLE.size]
+      when "age", "group"
+        if full && (number = value.to_u8?)
+          @draft.age = number if action == "age" && (1..12).includes?(number)
+          @draft.group = number if action == "group" && (1..99).includes?(number)
+        end
+      end
+    end
+  end
+end

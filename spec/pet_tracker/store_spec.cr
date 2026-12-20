@@ -1,0 +1,95 @@
+require "spec"
+require "../../samples/pet_tracker/store"
+
+describe PetTracker::Store do
+  describe "#dispatch" do
+    it "requires the local account before loading the foster list" do
+      store = PetTracker::Store.new
+      store.dispatch("password", "")
+      store.dispatch("signin")
+      store.page.should eq("signin")
+      store.error.should_not be_empty
+      store.dispatch("password", "goodhomes123")
+      store.dispatch("signin")
+      store.page.should eq("loading")
+      store.dispatch("loaded")
+      store.visible.map(&.name).should eq(%w[Mochi Rocky])
+    end
+
+    it "validates, saves, edits and adopts a record, including after restart" do
+      store = PetTracker::Store.new("01")
+      store.dispatch("add")
+      store.dispatch("save")
+      store.error.should eq("Name is required.")
+      store.pets.should be_empty
+      store.dispatch("name", " Pip ")
+      store.dispatch("species", "Rabbit")
+      store.dispatch("save")
+      store.pets.first.name.should eq("Pip")
+      store.dispatch("open", "1")
+      store.dispatch("adopt")
+      store.pets.first.adopted.should be_false
+      store.dispatch("save")
+      PetTracker::Store.new("03", store.archive).pets.first.adopted.should be_true
+    end
+
+    it "filters by status and case-insensitive text and ignores missing records" do
+      store = PetTracker::Store.new("03")
+      store.dispatch("filter", "1")
+      store.visible.map(&.name).should eq(%w[Mochi Pip])
+      store.dispatch("search", "PI")
+      store.visible.map(&.name).should eq(["Pip"])
+      store.dispatch("filter", "2")
+      store.visible.should be_empty
+      store.dispatch("open", "4")
+      store.page.should eq("list")
+    end
+
+    it "removes only on confirmation and keeps IDs stable" do
+      store = PetTracker::Store.new("03")
+      store.dispatch("open", "2")
+      store.dispatch("remove")
+      store.page.should eq("confirm")
+      store.pets.size.should eq(3)
+      store.dispatch("cancel")
+      store.dispatch("confirm")
+      store.pets.size.should eq(3)
+      store.dispatch("remove")
+      store.dispatch("confirm")
+      store.pets.map(&.id).should eq([1, 3])
+      store.dispatch("add")
+      store.dispatch("name", "Scout")
+      store.dispatch("save")
+      store.pets.last.id.should eq(4)
+    end
+
+    context "at the boundary" do
+      it "allows the last note, group, age and ID" do
+        store = PetTracker::Store.new("06")
+        store.dispatch("notes", "é" * 400)
+        store.dispatch("age", "12")
+        store.dispatch("group", "99")
+        store.draft.notes.size.should eq(400)
+        store.draft.age.should eq(12)
+        store.draft.group.should eq(99)
+        PetTracker::Pet.new(UInt32::MAX, "Max", "Cat").tag.should eq("#PT-4294967295")
+      end
+    end
+
+    context "just past the boundary" do
+      it "rejects missing and out-of-range inputs without mutating the record" do
+        store = PetTracker::Store.new("06")
+        before = store.draft.to_json
+        store.dispatch("notes", "x" * 401)
+        store.dispatch("group", "100")
+        store.dispatch("age", "13")
+        store.dispatch("species", "Other")
+        %w[group age].each do |key|
+          ["", "-1", "0"].each { |value| store.dispatch(key, value) }
+        end
+        store.draft.to_json.should eq(before)
+        expect_raises(JSON::ParseException) { PetTracker::Pet.from_json(before.sub("\"id\":3", "\"id\":4294967296")) }
+      end
+    end
+  end
+end
