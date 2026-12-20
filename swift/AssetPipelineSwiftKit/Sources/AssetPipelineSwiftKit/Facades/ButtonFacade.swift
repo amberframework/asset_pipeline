@@ -77,6 +77,7 @@ private struct APSKButtonHost: View {
     // The title lives on the reactive state, so a patch can change it.
     private var label: String { state.label }
     let overrides: ButtonOverrides
+    private let theme = NativeTheme.current
     let actionToken: UInt64
     @ObservedObject var state: APSKButtonState
     // The action contract (ActionPhase.swift). `begin()` runs at touch-up,
@@ -184,6 +185,10 @@ private struct APSKButtonHost: View {
         // already visible without an accent.
         var content: AnyView = base
         switch overrides.style {
+        case "prominent" where theme != nil:
+            if let theme {
+                content = AnyView(content.buttonStyle(NativePrimaryButton(theme: theme)))
+            }
         case "prominent":
             // Phase 6.11 Iter 4 — Item 1.
             //

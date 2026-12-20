@@ -230,6 +230,7 @@ module UI
         # one of those fields. Without this propagation the Crystal-side
         # `font = Font.new(size: 34.0, weight: :bold)` value was being
         # silently dropped and every Label rendered at SwiftUI body.
+        sender.set_bool(target, :setDisplayFont, true) if view.display_font?
         font = view.font
         if font.size != 17.0
           sender.set_number(target, :setFontSize, font.size)

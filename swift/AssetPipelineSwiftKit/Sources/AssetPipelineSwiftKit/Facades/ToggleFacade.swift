@@ -91,6 +91,7 @@ public class ToggleFacade: NSObject {
 // On macOS the historical SwiftUI Toggle path is preserved (BX3 is iOS-
 // only; macOS BX2 already PASSES via SwiftUI Toggle + AppKit rendering).
 private struct ToggleHost: View {
+    private let theme = NativeTheme.current
     let label: String
     @ObservedObject var storage: BoolStorage
     let overrides: ToggleOverrides
@@ -146,7 +147,12 @@ private struct ToggleHost: View {
 
         switch ToggleFacade.swiftUIStyle(for: overrides.toggleStyle) {
         case .button: content = AnyView(content.toggleStyle(.button))
-        case .switch: content = AnyView(content.toggleStyle(.switch))
+        case .switch:
+            if let theme {
+                content = AnyView(content.toggleStyle(NativeSwitch(theme: theme, tint: overrides.foregroundColor)))
+            } else {
+                content = AnyView(content.toggleStyle(.switch))
+            }
         case .checkbox: content = AnyView(content.toggleStyle(.checkbox))
         case .automatic: break
         }

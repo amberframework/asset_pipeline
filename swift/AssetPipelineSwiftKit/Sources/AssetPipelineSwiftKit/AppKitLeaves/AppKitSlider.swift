@@ -87,6 +87,26 @@ enum APSKAppKitSliderMetrics {
 /// cell instead of the SwiftUI slider a stock `NSSlider` hosts on
 /// macOS 26 (see the header).
 final class APSKAppKitSliderCell: NSSliderCell {
+    private let theme = NativeTheme.current
+
+    override func drawBar(inside rect: NSRect, flipped: Bool) {
+        guard let theme, let slider = controlView as? NSSlider, !slider.isVertical else {
+            super.drawBar(inside: rect, flipped: flipped)
+            return
+        }
+        let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        theme.platform(\.line).setFill()
+        path.fill()
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        (slider.trackFillColor ?? theme.platform(\.ink)).setFill()
+        let knob = knobRect(flipped: flipped)
+        let rtl = slider.userInterfaceLayoutDirection == .rightToLeft
+        NSRect(x: rtl ? knob.midX : rect.minX, y: rect.minY,
+               width: rtl ? rect.maxX - knob.midX : knob.midX - rect.minX, height: rect.height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
     override func drawKnob(_ knobRect: NSRect) {
         super.drawKnob(knobRect)
     }

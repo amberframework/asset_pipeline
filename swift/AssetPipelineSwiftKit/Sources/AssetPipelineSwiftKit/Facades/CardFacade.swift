@@ -18,17 +18,28 @@ public class CardFacade: NSObject {
         childViews: [APSKPlatformView],
         overrides: CardOverrides
     ) -> APSKPlatformView {
+        let theme = NativeTheme.current
         var body: AnyView = AnyView(
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: theme?.gap ?? 8) {
                 if let title = overrides.title {
-                    Text(title).font(.headline)
+                    Text(title).font(theme?.font().weight(.bold) ?? .headline)
                 }
                 ForEach(0..<childViews.count, id: \.self) { idx in
                     APSKHostedChild(view: childViews[idx])
                 }
             }
-            .padding(21)
+            .padding(theme?.inset ?? 21)
         )
+
+        if let theme {
+            let shape = RoundedRectangle(cornerRadius: theme.cardRadius, style: APSKCornerShape.style)
+            let fill = overrides.backgroundColor.map(APSKThemeMountColors.swiftColor) ?? theme.color(\.raised)
+            let line = overrides.isOutlined?.boolValue == true ? theme.color(\.border) : theme.color(\.line)
+            let plate = shape.fill(fill).overlay(shape.strokeBorder(line))
+                .nativeElevation(theme.shadows(overrides.elevation?.doubleValue ?? 1))
+            body = AnyView(body.background(plate))
+            return HostingHelpers.host(CommonModifiers.apply(body, overrides: overrides))
+        }
 
         // Background material vs outline:
         if overrides.isOutlined?.boolValue == true {

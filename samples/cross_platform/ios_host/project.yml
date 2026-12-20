@@ -16,6 +16,7 @@ targets:
       - path: Sources
     settings:
       GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
       PRODUCT_BUNDLE_IDENTIFIER: com.assetpipeline.hig.CrystalHIGHost
       LIBRARY_SEARCH_PATHS:
         - $(PROJECT_DIR)/build

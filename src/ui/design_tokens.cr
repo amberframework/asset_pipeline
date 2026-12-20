@@ -718,6 +718,10 @@ module UI
       # (BUILD_PLAN C1). The derived colors are `ThemeColors.for(self, scheme)`.
       getter state_tint : StateTint
 
+      # Opts in to token-backed Apple chrome. A tint-only brand keeps
+      # native materials and system fonts unless it explicitly opts in.
+      getter? native_surfaces : Bool
+
       def initialize(
         @colors_light : ColorPalette,
         @colors_dark : ColorPalette,
@@ -731,6 +735,7 @@ module UI
         @touch_target_minimum_px : Float64 = 44.0,
         @corner_shape : CornerShape = CornerShape::Squircle,
         @state_tint : StateTint = StateTint.new,
+        @native_surfaces : Bool = false,
       )
       end
 
@@ -750,6 +755,7 @@ module UI
         touch_target_minimum_px : Float64 = @touch_target_minimum_px,
         corner_shape : CornerShape = @corner_shape,
         state_tint : StateTint = @state_tint,
+        native_surfaces : Bool = @native_surfaces,
       ) : Tokens
         Tokens.new(
           colors_light: colors_light,
@@ -764,6 +770,7 @@ module UI
           touch_target_minimum_px: touch_target_minimum_px,
           corner_shape: corner_shape,
           state_tint: state_tint,
+          native_surfaces: native_surfaces,
         )
       end
 
@@ -1451,3 +1458,5 @@ module UI
     end
   end
 end
+
+require "./design_tokens/amber"

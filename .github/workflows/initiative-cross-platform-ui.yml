@@ -34,6 +34,15 @@ on:
     tags:
       - '**'
   workflow_dispatch:
+    inputs:
+      theme:
+        description: Capture the system and Amber control trees only
+        type: boolean
+        default: false
+      inventory:
+        description: Capture the native component inventory only
+        type: boolean
+        default: false
 
 # Cancel superseded runs on the same PR to keep CI minutes bounded.
 concurrency:
@@ -52,6 +61,12 @@ env:
   AUDIT_CI: "1"
 
 jobs:
+  native-inventory:
+    if: github.event_name == 'workflow_dispatch' && (inputs.inventory || inputs.theme)
+    uses: ./.github/workflows/native-inventory.yml
+    with:
+      theme: ${{ inputs.theme }}
+
   # macOS runs only at release time (tags, release/** branches, manual runs)
   # until our own macOS test VMs take over; scripts/ci_macos_decision.sh decides.
   # The web demo build and audit run on macOS for its toolchain (crystal-alpha
@@ -69,6 +84,7 @@ jobs:
       - name: Test the macOS decision
         run: bash scripts/ci_macos_decision_test.sh
       - name: Decide
+        if: ${{ !inputs.inventory && !inputs.theme }}
         id: decide
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -101,6 +117,7 @@ jobs:
   #     which is merged onto phase-10-c-0 in iter 2.
   # ---------------------------------------------------------------------
   lint:
+    if: ${{ !inputs.inventory && !inputs.theme }}
     name: Lint (convention rules)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -121,6 +138,7 @@ jobs:
         run: make lint CRYSTAL=crystal
 
   test-web-linux:
+    if: ${{ !inputs.inventory && !inputs.theme }}
     name: Spec lane (web, Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -239,6 +257,7 @@ jobs:
         run: make test-ios
 
   test-android:
+    if: ${{ !inputs.inventory && !inputs.theme }}
     name: Spec lane (Android native)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

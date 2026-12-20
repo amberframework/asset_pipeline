@@ -35,14 +35,18 @@ public class SecureFieldFacade: NSObject {
             PromptOverlayField(
                 storage: storage,
                 placeholder: placeholder,
-                isSecure: true
+                isSecure: true, placeholderColor: NativeTheme.current?.color(\.muted)
             )
             .apskTextEntryTheme(invalid: overrides.invalid?.boolValue ?? false)
         )
         // Beauty-by-default border chrome — matches the TextFieldFacade
         // change. Without this, the iOS default plain SecureField renders
         // as a bare strip of placeholder text with no field affordance.
-        content = AnyView(content.textFieldStyle(.roundedBorder))
+        if let theme = NativeTheme.current {
+            content = AnyView(content.modifier(NativeField(theme: theme, invalid: overrides.invalid?.boolValue ?? false)))
+        } else {
+            content = AnyView(content.textFieldStyle(.roundedBorder))
+        }
         // Declare what the field holds (TextContent.swift), so AppKit's
         // AutoFill heuristic stays off the focus.
         content = AnyView(content.apskTextContent(overrides.contentKind))

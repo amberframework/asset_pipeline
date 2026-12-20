@@ -62,6 +62,7 @@ public class LabelFacade: NSObject {
 struct APSKLabelHost: View {
     @ObservedObject var state: APSKLabelState
     let overrides: LabelOverrides
+    private let theme = NativeTheme.current
 
     var body: some View {
         var content: AnyView = AnyView(Self.text(state.text, overrides: overrides))
@@ -74,7 +75,11 @@ struct APSKLabelHost: View {
         // sign-in "Cascade" wordmark looked identical in weight and
         // size to the subtitle below it. The weight rawValue mapping
         // mirrors ButtonOverrides' convention.
-        if let sz = overrides.fontSize, sz.doubleValue > 0 {
+        if let theme {
+            let weight = Font.Weight(rawValue: overrides.fontWeight?.intValue ?? 0) ?? .regular
+            let size = overrides.fontSize.map { CGFloat($0.doubleValue) }
+            content = AnyView(content.font(theme.font(display: (overrides.displayFont?.boolValue ?? false), size: size).weight(weight)))
+        } else if let sz = overrides.fontSize, sz.doubleValue > 0 {
             let weight: Font.Weight
             if let w = overrides.fontWeight {
                 weight = Font.Weight(rawValue: w.intValue) ?? .regular
@@ -102,6 +107,9 @@ struct APSKLabelHost: View {
             break
         }
 
+        if let theme, overrides.foregroundColor == nil {
+            content = AnyView(content.foregroundStyle(APSKThemeMountColors.swiftColor(theme.text(overrides.labelRole))))
+        }
         switch overrides.textAlignment {
         case "leading":  content = AnyView(content.multilineTextAlignment(.leading))
         case "center":   content = AnyView(content.multilineTextAlignment(.center))
@@ -126,7 +134,7 @@ struct APSKLabelHost: View {
         if Self.hasTrailingLink(overrides) {
             // A link run takes the tint, not its foreground attribute; the
             // link keeps the label's own ink unless it names a color.
-            content = AnyView(content.tint(Self.linkColor(overrides)))
+            content = AnyView(content.tint(overrides.trailingLinkColor == nil ? theme?.color(\.link) ?? Self.linkColor(overrides) : Self.linkColor(overrides)))
             let token = overrides.trailingLinkActionToken
             content = AnyView(content.environment(\.openURL, OpenURLAction { url in
                 switch Self.linkClick(url: url, token: token) {
