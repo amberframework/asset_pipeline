@@ -52,6 +52,7 @@ final class Presentation {
         precondition(AssetPipelineMotion.durationInstant <= 0.100)
         precondition(reduced.duration == 0.150)
         var passed = true
+        var samples = [String]()
         for (name, duration) in [("press", AssetPipelineMotion.durationInstant),
                                  ("selection", AssetPipelineMotion.durationFast),
                                  ("screen", regular.duration), ("reduced", reduced.duration)] {
@@ -72,7 +73,7 @@ final class Presentation {
             }
             let underway = sample(0.050)
             let final = sample(duration)
-            print("\(name) at 50 ms = \(underway), at \(duration) s = \(final)")
+            samples.append("\(name) at 50 ms = \(underway), at \(duration) s = \(final)")
             if !(underway > 0 && underway < 1 && final >= 0.99) { passed = false }
         }
         // Measure the actual layer properties while all three controls
@@ -101,10 +102,12 @@ final class Presentation {
             return presentation()
         }
         let mid = capture(0.05)
-        print("Field lift duration", field.labelLayer.animation(forKey: "transform")?.duration ?? -1,
-              "underline", field.underlineLayer.presentation()?.transform.m11 ?? -1)
         let fast = capture(AssetPipelineMotion.durationFast)
         let end = capture(AssetPipelineMotion.springSnappy.settleDuration)
+        // Printing to the CI log can block the main thread. Finish sampling
+        // before emitting any output, including the 50 ms diagnostics.
+        link?.invalidate()
+        for sample in samples { print(sample) }
         print("AppKit before", before, "50 ms", mid, "fast", fast, "settled", end, "target", target)
         for (a, b, c) in [(before.knob, mid.knob, target.knob), (before.pill, mid.pill, target.pill),
                           (before.focus, mid.focus, target.focus)] {
