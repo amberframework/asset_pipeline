@@ -173,6 +173,17 @@ describe PetTracker::Screens do
       renderer.render(form.build).should contain(%(data-ap-knob="crystal"))
     end
 
+    it "preserves the navigation role, destructive actions and dark portraits on the web" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      screen = PetTracker::Screens.new(PetTracker::Store.new("04"), false)
+      html = renderer.render(screen.build)
+      html.should contain(%(data-ap-role="Navigation"))
+      html.should contain(%(data-ap-destructive=""))
+      html.should contain("cat-dark.svg")
+      html.should_not contain("dog-dark.svg")
+    end
+
     it "reserves a separate badge, name, identifier and action on every loading card" do
       renderer = UI::Web::Renderer.new
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)

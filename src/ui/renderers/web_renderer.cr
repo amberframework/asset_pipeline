@@ -304,7 +304,10 @@ module UI
           count << badge
           el.add_child(count)
         end
-        el.set_attribute("data-ap-style", view.style.to_s) if @design_tokens.component_palette
+        if @design_tokens.component_palette
+          el.set_attribute("data-ap-style", view.style.to_s)
+          el.set_attribute("data-ap-destructive", "") if view.role == :destructive
+        end
         el.add_class(button_classes(view))
         el.set_attribute("data-component", "button")
         el.set_attribute("data-state", view.disabled ? "disabled" : "default")
@@ -417,6 +420,10 @@ module UI
         el.set_attribute("src", view.source)
         el.set_attribute("alt", view.accessibility_label || view.source)
         apply_load_priority(el, view.load_priority)
+        # Local portrait pairs use the same resource convention as the Apple visitors.
+        if @design_tokens.component_palette && (view.presentation.portrait? || view.presentation.detail?) && view.source.matches?(/\A[a-zA-Z0-9_-]+\.svg\z/)
+          el.add_style("--ap-dark-source: url(#{view.source.rchop(".svg")}-dark.svg)")
+        end
 
         # Content mode -> object-fit
         case view.content_mode
@@ -1598,6 +1605,7 @@ module UI
 
         confirm_btn = Components::Elements::Button.new(type: "button")
         confirm_btn << view.confirm_label
+        confirm_btn.set_attribute("data-ap-destructive", "") if @design_tokens.component_palette && view.confirm_style == :destructive
         if view.confirm_style == :destructive
           confirm_btn.add_style("padding: 8px 24px; border-radius: var(--ap-radius-control); border: none; background: var(--ap-color-danger-indicator); color: var(--ap-color-text-inverse); cursor: pointer")
         else

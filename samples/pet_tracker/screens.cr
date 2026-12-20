@@ -33,7 +33,7 @@ module PetTracker
         root = compact_navigation(screen)
       else
         sheet = UI::Card.new(screen, folded: true).styled(:sheet)
-        root = UI::NavigationSplitView.new(sidebar, sheet)
+        root = UI::NavigationSplitView.new(sidebar, sheet).styled(:navigation)
       end
       return confirmation(root) if @store.page == "confirm"
       root
