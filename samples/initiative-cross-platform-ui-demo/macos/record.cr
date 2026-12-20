@@ -7,6 +7,9 @@ module Recording
   def self.mount(slug : String) : Void*
     raise ArgumentError.new("Unknown recording scene") unless InitiativeDemo::SLUGS.includes?(slug)
     renderer = UI::AppKit::Renderer.new
+    # The recorder changes the window appearance halfway through. Static
+    # snapshot fills would leave white stacks under light text in dark mode.
+    renderer.renders_for_a_live_window = true
     renderer.design_tokens = InitiativeDemo.brand_tokens
     native = renderer.render(InitiativeDemo.build_screen(slug))
     @@scenes << native

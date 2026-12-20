@@ -3,10 +3,12 @@ import SwiftUI
 struct RecordingView: View {
     @State private var beat = Story.beats[0]
 
+    @State private var finished = false
+
     var body: some View {
         VStack(spacing: 0) {
             ContentView(slug: beat.slug).id(beat)
-            Text(beat.caption).font(.caption.weight(.semibold)).padding(10)
+            Text(finished ? "" : beat.caption).font(.caption.weight(.semibold)).padding(10)
                 .frame(maxWidth: .infinity).background(.bar)
         }
         .preferredColorScheme(beat.dark ? .dark : .light)
@@ -41,6 +43,9 @@ struct RecordingView: View {
             }
             try? await Task.sleep(for: .milliseconds(16))
         }
+        // simctl emits a sample only when content changes. End the caption
+        // at the out point so the last still scene retains its full duration.
+        finished = true
         try? log.write(to: URL.documentsDirectory.appending(path: "beats.txt"), atomically: true, encoding: .utf8)
     }
 }

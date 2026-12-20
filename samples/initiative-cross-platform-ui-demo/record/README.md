@@ -11,6 +11,8 @@ bash "$demo/record/record.sh" "$out/movie" /path/to/CascadeDemo.app "$out/videos
 
 The manual Native recording workflow builds both hosts and uploads `demo-movies`. The recorder uses an isolated simulator. It sends SIGINT only to its own simctl recording and deletes only the device it created.
 
+The Mac prepares the native trees before starting the clock. The simulator removes its caption on the out point to timestamp the end of a static last scene. FFmpeg samples the variable-rate video at 30 Hz before cutting the three seconds of pre-roll.
+
 Both apps consume the same six entries from Story.swift. They show sign-in, dashboard and detail, switch to dark at 15 seconds, then show settings and platform controls. This is a recording test. It drives scene mounts directly and does not type credentials or submit a booking. The final Workshop story depends on its screens and live state.
 
 The Mac encoder captures a 900 × 640 AppKit content view into timestamped H.264 frames. The private window stays offscreen so it never captures other apps. Window materials can appear flat. The simulator records its own display. The app-generated captions are part of each track. FFmpeg removes pre-roll, scales the tracks to a shared height and joins them without changing playback speed. The script checks all six transitions against their shared start time and validates the duration of each video. Inspect the six frame PNGs for clipping, wrong appearances or an empty host before sharing any recording.

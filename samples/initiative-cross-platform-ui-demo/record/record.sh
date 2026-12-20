@@ -65,10 +65,13 @@ for i,(a,b) in enumerate(zip(mac,phone)):
 print('Six matching beats in both native apps')
 PY
 # Remove the phone pre-roll. Nothing in the story is sped up or retimed.
-ffmpeg -loglevel error -ss 3 -i "$work/raw.mp4" -t 30 -an -c:v libx264 -pix_fmt yuv420p -crf 17 "$out/iphone.mp4"
+# simctl emits variable-frame-rate samples only on display changes. Seek
+# after decoding so the frame spanning the cut survives the pre-roll.
+ffmpeg -loglevel error -i "$work/raw.mp4" -vf 'fps=30,trim=start=3:duration=30,setpts=PTS-STARTPTS' \
+  -an -c:v libx264 -preset veryfast -pix_fmt yuv420p -crf 17 "$out/iphone.mp4"
 ffmpeg -loglevel error -i "$out/mac.mp4" -i "$out/iphone.mp4" -filter_complex \
   '[0:v]scale=1350:960,setsar=1[mac];[1:v]scale=-2:960,setsar=1[phone];[mac][phone]hstack=inputs=2:shortest=1[v]' \
-  -map '[v]' -an -fps_mode vfr -crf 17 -c:v libx264 -pix_fmt yuv420p "$out/together.mp4"
+  -map '[v]' -an -fps_mode vfr -preset veryfast -crf 17 -c:v libx264 -pix_fmt yuv420p "$out/together.mp4"
 for name in mac iphone together; do
   duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out/$name.mp4")
   echo "$name $duration seconds"
