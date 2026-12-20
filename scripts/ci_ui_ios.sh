@@ -23,3 +23,7 @@ xcodebuild build -project "$DEMO/ios/CascadeDemo.xcodeproj" -scheme CascadeDemo 
   -configuration Debug ARCHS=arm64
 # Keep the executable bit and the bundle layout across artifact transfer.
 tar cf CascadeDemo.tar -C "$RUNNER_TEMP/cascade/Build/Products/Debug-iphonesimulator" CascadeDemo.app
+xcodebuild build-for-testing -project "$DEMO/ios/CascadeDemo.xcodeproj" -scheme CascadeDemo \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/cascade" \
+  -configuration Debug ARCHS=arm64
+tar rf CascadeDemo.tar -C "$RUNNER_TEMP/cascade/Build" Products
