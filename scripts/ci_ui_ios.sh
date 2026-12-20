@@ -9,9 +9,10 @@ set -euo pipefail
   tar xzf gc.tar.gz
   cd gc-8.2.6
   sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+  # Cross-compilation skips the configure script's runtime probe for Clang atomics.
   CC="clang -target arm64-apple-ios26.0-simulator -isysroot $sdk" \
     ./configure --host=aarch64-apple-darwin --enable-static --disable-shared \
-      --disable-docs --enable-large-config --enable-threads=posix
+      --disable-docs --enable-large-config --enable-threads=posix --with-libatomic-ops=none
   make -j3 libgc.la
 )
 mkdir -p "$DEMO/ios/build"
