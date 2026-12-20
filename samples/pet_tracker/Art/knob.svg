@@ -1,0 +1,10 @@
+<svg class="crystal-knob-svg" width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <path d="M13 1.5 22.8 7.5 22.8 18.5 13 24.5 3.2 18.5 3.2 7.5 13 1.5Z" fill="#f47a16" stroke="#8f3106" stroke-width="1.35" stroke-linejoin="round"/>
+  <path d="M13 1.5 7.5 8.5 13 13 18.5 8.5 13 1.5Z" fill="#ffe19e"/>
+  <path d="M3.2 7.5 7.5 8.5 13 13 3.2 18.5 3.2 7.5Z" fill="#ffb343"/>
+  <path d="M22.8 7.5 18.5 8.5 13 13 22.8 18.5 22.8 7.5Z" fill="#d95b0a"/>
+  <path d="M13 13 7.5 17.8 13 24.5 3.2 18.5 13 13Z" fill="#ff9a2e"/>
+  <path d="M13 13 18.5 17.8 13 24.5 22.8 18.5 13 13Z" fill="#b34006"/>
+  <polygon points="13,7 17.5,13 13,19 8.5,13" fill="#ffae42" stroke="#fff4d4" stroke-width="0.85" opacity="0.95"/>
+  <path d="M13 1.5v5.5M13 19v5.5M3.2 7.5l5.3 5.5M22.8 7.5l-5.3 5.5" stroke="#fff4d4" stroke-width="0.65" opacity="0.6"/>
+</svg>
