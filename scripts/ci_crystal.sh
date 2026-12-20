@@ -3,10 +3,10 @@
 set -euo pipefail
 current=1.22.3
 version=${1:-$current}
-case "$RUNNER_OS" in
+case "${RUNNER_OS:-}" in
   Linux) platform=linux-x86_64-bundled ;;
   macOS) platform=darwin-universal ;;
-  *) echo "Unsupported Crystal platform: $RUNNER_OS" >&2; exit 1 ;;
+  *) echo "Unsupported Crystal platform: ${RUNNER_OS:-}" >&2; exit 1 ;;
 esac
 case "$RUNNER_OS-$version" in
   Linux-1.19.0) sha=ad56c419748b9b289aff61e17c44ff56aebebb14c4798ea0592ebe0ae30a4845 ;;
