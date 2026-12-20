@@ -114,6 +114,7 @@ final class BrandSlider: BrandNativeSlider {
         accessible(options.name ?? options.text)
         isContinuous = false
         #if os(macOS)
+            setAccessibilityRole(.slider)
             minValue = options.minimum ?? 0
             maxValue = options.maximum ?? 1
             doubleValue = current

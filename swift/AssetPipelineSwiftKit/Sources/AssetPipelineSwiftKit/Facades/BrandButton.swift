@@ -40,6 +40,7 @@ final class BrandButton: NativeButton {
         #if os(macOS)
             isBordered = false
             setButtonType(.momentaryChange)
+            setAccessibilityRole(.button)
             target = self
             action = #selector(fire)
             wantsLayer = true
