@@ -35,6 +35,9 @@ jobs:
           crystal-alpha --version
       - run: bash samples/pet_tracker/capture.sh build
         timeout-minutes: 6
+      - name: Record the standalone Mac movie
+        run: bash samples/pet_tracker/mac_take.sh "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$PWD/pet-results"
+        timeout-minutes: 3
       - run: bash samples/pet_tracker/capture.sh capture
         timeout-minutes: 6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

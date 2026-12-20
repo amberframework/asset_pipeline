@@ -38,7 +38,7 @@ import AVFoundation
     // Intermediate steps travel through exactly the same actions as edits
     // from the fields, the segmented control, the slider and the stepper.
     static let events: [(Double, String, String)] = [
-        (0, "ready", ""), (1.76, "signin", ""), (3.2, "loading", ""),
+        (0, "ready", ""), (1.35, "signin", ""), (3.2, "loading", ""),
         (6.2, "open", "1"), (9.6, "back", ""), (12, "add", ""),
         (12.9, "name", "P"), (13.08, "name", "Pi"), (13.26, "name", "Pip"),
         (13.9, "species", "Rabbit"), (14.55, "age", "3"), (15.1, "age", "1"),
@@ -155,7 +155,7 @@ import AVFoundation
         // timestamp, even across long holds or missed display callbacks.
         // Avoid beginning a CPU readback just before the next input.
         let remaining = next < Self.events.count ? Self.events[next].0 - elapsed : 30 - elapsed
-        if !profile && remaining > 0.12
+        if !profile && remaining > 0.20
             && elapsed - (stamps.last ?? -1) >= (elapsed <= motionUntil ? 0.050 : 0.65)
         {
             autoreleasepool { append(elapsed) }

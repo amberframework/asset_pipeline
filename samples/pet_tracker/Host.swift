@@ -59,8 +59,6 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             #if os(macOS)
                 let directory = URL(fileURLWithPath: path)
                 frame.wantsLayer = true
-                // Fit the design measure within small hosted displays.
-                if frame.bounds.width < 1280 { frame.bounds.size = CGSize(width: 1280, height: 820) }
             #else
                 var directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 if environment["PET_PROFILE"] != nil {
@@ -243,9 +241,12 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             host = Host(root)
             host.top = 44
             if host.target == nil {
+                // The hosted display may constrain a titled window to 1024×674.
+                // Keep the recording surface at its actual content size.
+                let recording = host.environment["PET_FILM"] != nil
                 window = NSWindow(
                     contentRect: bounds,
-                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                    styleMask: recording ? .borderless : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                     backing: .buffered, defer: false)
                 window.titlebarAppearsTransparent = true
                 window.titleVisibility = .visible

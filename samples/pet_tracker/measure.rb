@@ -42,6 +42,10 @@ def check_run(prefix, faults)
   worst = 0
   puts "Cue,Mac seconds,iPhone seconds,skew ms,Mac max gap ms,iPhone max gap ms (first 500 ms)"
   BEATS.each_key do |beat|
+    unless timelines.all? { |timeline| timeline.key?(beat) }
+      faults << "Missing #{prefix}#{beat} cue"
+      next
+    end
     (mac,mac_gap),(phone,phone_gap) = timelines.map { |timeline| timeline.fetch(beat) }
     delta = (mac-phone).abs*1000
     worst = [worst,delta].max
