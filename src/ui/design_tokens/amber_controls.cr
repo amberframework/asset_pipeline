@@ -35,10 +35,6 @@ module UI::DesignTokens
       "success" => {"256c42", "80d6a3"}, "successEnd" => {"1d5735", "58b982"},
       "done" => {"ffffff", "122119"},
     }
-
-    def self.native_palette(dark : Bool) : Hash(String, String)
-      NATIVE.transform_values { |pair| dark ? pair.last : pair.first }
-    end
   end
 end
 

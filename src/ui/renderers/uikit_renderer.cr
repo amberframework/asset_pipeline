@@ -266,11 +266,6 @@
       end
 
       # Convenience: visit a view and return its NativeView.
-      def visit(view : UI::Skeleton)
-        return super unless @design_tokens.component_palette
-        mount_control(view, {style: view.shape.to_s, minimum: view.width, maximum: view.displayed_height})
-      end
-
       def render(view : UI::View) : NativeView
         UI::MainThread.assert!("UI::UIKit::Renderer#render")
         # Initialise the SwiftKit runtime and propagate the active brand
@@ -292,7 +287,7 @@
       # Visit: Label -> SwiftUI Text hosted in UIHostingController.
       # See Button visit comment for the Phase 3 migration rationale.
       def visit(view : UI::Label)
-        return mount_control(view, {text: view.text, icon: view.glyph.try { |icon| UI::Icon.new(icon).sprite_name }, emphasis: view.emphasis, alignment: view.text_alignment.to_s}) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_label_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -350,7 +345,7 @@
       # UIButton implementation this replaces.
       # -----------------------------------------------------------------
       def visit(view : UI::Button)
-        return mount_control(view, {text: view.label, icon: view.symbol, style: view.style.to_s, destructive: view.role == :destructive, disabled: view.disabled, badge: view.badge}, token: tap_token(view.on_tap)) if @design_tokens.component_palette && view.action.nil?
+        return super if @design_tokens.component_palette && view.action.nil?
         # 1. Allocate a fresh APSKButtonOverrides instance and populate it
         #    via the Sender contract. The String target identifier is a
         #    debug aid; the production sender closes over the pointer.
@@ -410,7 +405,7 @@
       # Visit: VStack -> UIStackView (vertical)
       # -----------------------------------------------------------------
       def visit(view : UI::VStack)
-        return mount_stack(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         ptr = alloc_init("UIStackView")
 
         # UILayoutConstraintAxisVertical = 1
@@ -457,7 +452,7 @@
       # Visit: HStack -> UIStackView (horizontal)
       # -----------------------------------------------------------------
       def visit(view : UI::HStack)
-        return mount_stack(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         ptr = alloc_init("UIStackView")
 
         # UILayoutConstraintAxisHorizontal = 0
@@ -503,7 +498,7 @@
       # alignment (`APSKOverlayLayout`).
       # -----------------------------------------------------------------
       def visit(view : UI::ZStack)
-        return mount_stack(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         # An `APSKOverlayStackView`: lays its children out by the stack's
         # alignment (survey row 67).
         ptr = UI::Layout::LibSwiftKitLayout.apsk_layout_make_overlay_stack(view.alignment.value)
@@ -539,7 +534,7 @@
       # Visit: Image -> UIImageView
       # -----------------------------------------------------------------
       def visit(view : UI::Image)
-        return mount_control(view, {image: view.source}) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_image_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -556,7 +551,7 @@
       # UIHostingController. See appkit counterpart for the action-token
       # caveat regarding string round-trip.
       def visit(view : UI::TextField)
-        return mount_editor(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_text_field_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -592,7 +587,7 @@
       # Visit: ScrollView -> UIScrollView
       # -----------------------------------------------------------------
       def visit(view : UI::ScrollView)
-        return mount_control(view, {vertical: view.scroll_vertical}, children_of(view.content)) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         ptr = alloc_init("UIScrollView")
 
         # Scroll indicator visibility
@@ -662,7 +657,7 @@
       # lower = easier to stretch) allows the spacer to expand freely.
       # -----------------------------------------------------------------
       def visit(view : UI::Spacer)
-        return mount_control(view, {minimum: view.min_length}) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         ptr = alloc_init("UIView")
 
         # Disable autoresizing mask translation so Auto Layout controls size
@@ -696,7 +691,7 @@
       # gray track against the correct dark palette immediately.
       # -----------------------------------------------------------------
       def visit(view : UI::Toggle)
-        return mount_toggle(view) if @design_tokens.component_palette && view.action_builder.nil?
+        return super if @design_tokens.component_palette && view.action_builder.nil?
         overrides_ptr = LibSwiftKitBridge.apsk_toggle_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -813,7 +808,7 @@
       # uislider_build_synthetic_track.
       # -----------------------------------------------------------------
       def visit(view : UI::Slider)
-        return mount_range(view) if @design_tokens.component_palette && view.action_builder.nil?
+        return super if @design_tokens.component_palette && view.action_builder.nil?
         overrides_ptr = LibSwiftKitBridge.apsk_slider_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -849,7 +844,7 @@
       # Visit: NavigationStack -> UIView (container for navigation content)
       # -----------------------------------------------------------------
       def visit(view : UI::NavigationStack)
-        return mount_control(view, {text: view.title, bar: view.shows_navigation_bar}, children_of(view.current_view)) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_navigation_stack_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -919,7 +914,7 @@
       # Unselected tabs: UIColor.secondaryLabelColor (appearance-tracking).
       # -----------------------------------------------------------------
       def visit(view : UI::TabView)
-        return mount_tabs(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_tab_view_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1106,7 +1101,7 @@
       # Visit: IconButton -> SwiftUI Button with SF Symbol label.
       # -----------------------------------------------------------------
       def visit(view : UI::IconButton)
-        return mount_control(view, {text: view.label, icon: view.icon, disabled: view.disabled}, token: tap_token(view.on_tap)) if @design_tokens.component_palette && view.action.nil?
+        return super if @design_tokens.component_palette && view.action.nil?
         overrides_ptr = LibSwiftKitBridge.apsk_icon_button_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1463,7 +1458,7 @@
       # Visit: SecureField -> UITextField with secureTextEntry = true
       # -----------------------------------------------------------------
       def visit(view : UI::SecureField)
-        return mount_editor(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_secure_field_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1492,7 +1487,7 @@
       end
 
       def visit(view : UI::Stepper)
-        return mount_range(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_stepper_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1516,7 +1511,7 @@
       end
 
       def visit(view : UI::SegmentedControl)
-        return mount_control(view, {labels: view.segments, icons: view.segment_icons.map { |icon| UI::Icon.new(icon).sprite_name }, index: view.selected_index}, token: change_token(view.on_change)) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_segmented_control_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1590,7 +1585,7 @@
       end
 
       def visit(view : UI::SearchField)
-        return mount_editor(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_search_field_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1614,7 +1609,7 @@
       end
 
       def visit(view : UI::TextArea)
-        return mount_editor(view) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_text_area_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1641,7 +1636,7 @@
       # Visit: Grid -> UIStackView (grid approximation)
       # -----------------------------------------------------------------
       def visit(view : UI::Grid)
-        return mount_control(view, {columns: view.column_count, spacing: view.column_spacing, rowSpacing: view.row_spacing}, view.children.flatten) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_grid_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1715,7 +1710,7 @@
       # fallback to UIBlurEffect(systemChromeMaterial=11) on older SDKs.
       # -----------------------------------------------------------------
       def visit(view : UI::NavigationSplitView)
-        return mount_control(view, {sidebar: view.shows_sidebar, minimum: view.sidebar_width}, [view.shows_sidebar ? view.sidebar : nil, view.content, view.detail].compact) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_navigation_split_view_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1799,7 +1794,7 @@
       # Visit: Sheet -> UIVisualEffectView + inner UIStackView (Liquid Glass)
       # -----------------------------------------------------------------
       def visit(view : UI::Sheet)
-        return mount_control(view, {visible: view.is_presented}, children_of(view.content), tap_token(view.on_dismiss)) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_sheet_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -1902,7 +1897,7 @@
       # Visit: ConfirmationDialog -> UIAlertController (action sheet style)
       # -----------------------------------------------------------------
       def visit(view : UI::ConfirmationDialog)
-        return mount_control(view, {visible: view.is_presented, text: view.title, message: view.message, destructive: view.confirm_style == :destructive, labels: [view.cancel_label, view.confirm_label]}, token: tap_token(view.on_confirm), secondary: tap_token(view.on_cancel)) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_confirmation_dialog_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -2074,7 +2069,7 @@
       # arranged by an inner pinned UIStackView.
       # -----------------------------------------------------------------
       def visit(view : UI::Card)
-        return mount_control(view, {folded: view.folded?, text: view.title}, children_of(view.content), tap_token(view.on_tap)) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_card_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)
@@ -2223,7 +2218,7 @@
       # Visit: Divider -> UIView (thin separator line)
       # -----------------------------------------------------------------
       def visit(view : UI::Divider)
-        return mount_control(view, {vertical: view.orientation == :vertical}) if @design_tokens.component_palette
+        return super if @design_tokens.component_palette
         overrides_ptr = LibSwiftKitBridge.apsk_divider_overrides_new
         sender = UI::Native::SwiftKitObjCSender.new(overrides_ptr)
         target_str = overrides_ptr.address.to_s(16)

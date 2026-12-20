@@ -111,7 +111,7 @@ describe UI::Native::Populator, "Group 3 default-detection" do
       FakeLibObjCBridge.assert_sent(:setTabIcons, times: 1,
         args: [target, "1.circle,"])
       FakeLibObjCBridge.refute_sent(:setSelectedTintColor)
-      FakeLibObjCBridge.refute_sent(:setSelectedIndex)
+      FakeLibObjCBridge.calls.any? { |call| call.name == :setSelectedIndex }.should be_false
     end
   end
 
@@ -265,7 +265,7 @@ describe UI::Native::Populator, "Group 3 default-detection" do
     end
   end
 
-  describe "#populate_menu_button" do
+  describe ".populate_menu_button" do
     context "at the boundary" do
       it "boxes the last valid item as the Swift NSNumber property" do
         view = UI::MenuButton.new("Pets")
@@ -285,7 +285,7 @@ describe UI::Native::Populator, "Group 3 default-detection" do
           view.selected_index = index
           UI::Native::Populator.populate_menu_button(FakeLibObjCBridge.next_sentinel_pointer, view, RecordingSender.new)
         end
-        FakeLibObjCBridge.refute_sent(:setSelectedIndex)
+        FakeLibObjCBridge.calls.any? { |call| call.name == :setSelectedIndex }.should be_false
       end
     end
 

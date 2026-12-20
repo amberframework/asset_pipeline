@@ -3,6 +3,24 @@ require "../../samples/pet_tracker/screens"
 
 describe PetTracker::Screens do
   describe "#pet_list" do
+    context "at the boundary" do
+      it "accepts only one match" do
+        store = PetTracker::Store.new("03")
+        store.dispatch("search", "Mochi")
+        screen = PetTracker::Screens.new(store, false)
+        UI::Web::Renderer.new.render(screen.pet_list).should contain("Edit record")
+      end
+    end
+
+    context "just past the boundary" do
+      it "does not present a record for no match" do
+        store = PetTracker::Store.new("03")
+        store.dispatch("search", "Mochix")
+        screen = PetTracker::Screens.new(store, false)
+        UI::Web::Renderer.new.render(screen.pet_list).should_not contain("Edit record")
+      end
+    end
+
     it "uses a scroll view with a public grid and content-sized folded cards" do
       [true, false].each do |compact|
         screen = PetTracker::Screens.new(PetTracker::Store.new("03"), compact)
@@ -19,6 +37,25 @@ describe PetTracker::Screens do
   end
 
   describe "#full_form" do
+    context "at the boundary" do
+      it "accepts the last valid group size" do
+        store = PetTracker::Store.new("06")
+        store.dispatch("group", "99")
+        screen = PetTracker::Screens.new(store, false)
+        UI::Web::Renderer.new.render(screen.full_form).should contain("99")
+      end
+    end
+
+    context "just past the boundary" do
+      it "does not present a record for an invalid size" do
+        store = PetTracker::Store.new("06")
+        store.dispatch("group", "100")
+        screen = PetTracker::Screens.new(store, true)
+        screen.full_form.should be_a(UI::VStack)
+        store.draft.group.should_not eq(100)
+      end
+    end
+
     it "shares the real controls with the web renderer" do
       renderer = UI::Web::Renderer.new
       renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
@@ -80,6 +117,22 @@ end
 
 describe PetTracker::Screens do
   describe "#build" do
+    context "at the boundary" do
+      it "accepts an empty account" do
+        screen = PetTracker::Screens.new(PetTracker::Store.new("01"), true)
+        UI::Web::Renderer.new.render(screen.build).should contain("Add your first pet")
+      end
+    end
+
+    context "just past the boundary" do
+      it "does not present a record for a missing record" do
+        store = PetTracker::Store.new("01")
+        store.dispatch("open", "1")
+        screen = PetTracker::Screens.new(store, false)
+        UI::Web::Renderer.new.render(screen.build).should_not contain("Save changes")
+      end
+    end
+
     it "reflows fields and cards without losing the Mac sidebar at a narrow measure" do
       screen = PetTracker::Screens.new(PetTracker::Store.new("03"), false, narrow: true)
       screen.build.should be_a(UI::NavigationSplitView)

@@ -4,7 +4,7 @@
 {% if flag?(:macos) %}
   class UI::AppKit::Renderer
     def visit(view : UI::Avatar)
-      return mount_control(view,{image: view.image_source,text: view.initials,minimum: view.diameter}) if @design_tokens.component_palette
+      return super if @design_tokens.component_palette
       UI::MainThread.assert!("UI::AppKit::Renderer#visit(UI::Avatar)")
       fill = view.initials_fill
       ptr = UI::Native::LibSwiftKitSurfaces.apsk_avatar_make(view.diameter, view.initials, fill.r, fill.g, fill.b, fill.a)

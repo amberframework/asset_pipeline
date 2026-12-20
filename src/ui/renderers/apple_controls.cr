@@ -6,6 +6,118 @@ require "../native/swiftkit_bridge"
 # native control. Child pointers come from the ordinary renderer traversal,
 # and each child keeps its native handle and registered callbacks.
 module UI::Native::AppleControls
+  # Native controls share property conversion, child ownership and callbacks.
+  # Each platform visitor opts in with super only when the brand supplies
+  # component roles. Otherwise its ordinary renderer is unchanged.
+  def visit(view : UI::Skeleton) : Nil
+    return super unless @design_tokens.component_palette
+    mount_control(view, {style: view.shape.to_s, minimum: view.width, maximum: view.displayed_height})
+  end
+
+  def visit(view : UI::Label) : Nil
+    mount_control(view, {text: view.text, icon: view.glyph.try { |icon| UI::Icon.new(icon).sprite_name }, emphasis: view.emphasis, alignment: view.text_alignment.to_s})
+  end
+
+  def visit(view : UI::Button) : Nil
+    mount_control(view, {text: view.label, icon: view.symbol, style: view.style.to_s, destructive: view.role == :destructive, disabled: view.disabled, badge: view.badge}, token: tap_token(view.on_tap))
+  end
+
+  def visit(view : UI::VStack) : Nil
+    mount_stack(view)
+  end
+
+  def visit(view : UI::HStack) : Nil
+    mount_stack(view)
+  end
+
+  def visit(view : UI::ZStack) : Nil
+    mount_stack(view)
+  end
+
+  def visit(view : UI::Image) : Nil
+    mount_control(view, {image: view.source})
+  end
+
+  def visit(view : UI::TextField) : Nil
+    mount_editor(view)
+  end
+
+  def visit(view : UI::ScrollView) : Nil
+    mount_control(view, {vertical: view.scroll_vertical}, children_of(view.content))
+  end
+
+  def visit(view : UI::Spacer) : Nil
+    mount_control(view, {minimum: view.min_length})
+  end
+
+  def visit(view : UI::Toggle) : Nil
+    mount_toggle(view)
+  end
+
+  def visit(view : UI::Slider) : Nil
+    mount_range(view)
+  end
+
+  def visit(view : UI::NavigationStack) : Nil
+    mount_control(view, {text: view.title, bar: view.shows_navigation_bar}, children_of(view.current_view))
+  end
+
+  def visit(view : UI::TabView) : Nil
+    mount_tabs(view)
+  end
+
+  def visit(view : UI::IconButton) : Nil
+    mount_control(view, {text: view.label, icon: view.icon, disabled: view.disabled}, token: tap_token(view.on_tap))
+  end
+
+  def visit(view : UI::SecureField) : Nil
+    mount_editor(view)
+  end
+
+  def visit(view : UI::Stepper) : Nil
+    mount_range(view)
+  end
+
+  def visit(view : UI::SegmentedControl) : Nil
+    mount_control(view, {labels: view.segments, icons: view.segment_icons.map { |icon| UI::Icon.new(icon).sprite_name }, index: view.selected_index}, token: change_token(view.on_change))
+  end
+
+  def visit(view : UI::SearchField) : Nil
+    mount_editor(view)
+  end
+
+  def visit(view : UI::TextArea) : Nil
+    mount_editor(view)
+  end
+
+  def visit(view : UI::Grid) : Nil
+    mount_control(view, {columns: view.column_count, spacing: view.column_spacing, rowSpacing: view.row_spacing}, view.children.flatten)
+  end
+
+  def visit(view : UI::NavigationSplitView) : Nil
+    mount_control(view, {sidebar: view.shows_sidebar, minimum: view.sidebar_width}, [view.shows_sidebar ? view.sidebar : nil, view.content, view.detail].compact)
+  end
+
+  def visit(view : UI::Sheet) : Nil
+    mount_control(view, {visible: view.is_presented}, children_of(view.content), tap_token(view.on_dismiss))
+  end
+
+  def visit(view : UI::ConfirmationDialog) : Nil
+    mount_control(view, {visible: view.is_presented, text: view.title, message: view.message, destructive: view.confirm_style == :destructive, labels: [view.cancel_label, view.confirm_label]}, token: tap_token(view.on_confirm), secondary: tap_token(view.on_cancel))
+  end
+
+  def visit(view : UI::Card) : Nil
+    mount_control(view, {folded: view.folded?, text: view.title}, children_of(view.content), tap_token(view.on_tap))
+  end
+
+  def visit(view : UI::Divider) : Nil
+    mount_control(view, {vertical: view.orientation == :vertical})
+  end
+
+  def visit(view : UI::Avatar) : Nil
+    mount_control(view, {image: view.image_source, text: view.initials, minimum: view.diameter})
+  end
+
   private def mount_control(view : UI::View, properties : NamedTuple, children = [] of UI::View, token = 0_u64, secondary = 0_u64) : Nil
     natives = [] of UI::NativeView
     children.each do |child|
