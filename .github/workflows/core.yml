@@ -47,6 +47,8 @@ jobs:
         run: bash scripts/ci_crystal_test.sh
       - name: Test the UI tool installer guards
         run: bash scripts/ci_ui_tools_test.sh
+      - name: Test the iOS collector checksum
+        run: bash scripts/ci_ui_ios_test.sh
       - name: Test UI release result guards
         run: bash scripts/ci_ui_test.sh
       - name: Test the macOS decision
