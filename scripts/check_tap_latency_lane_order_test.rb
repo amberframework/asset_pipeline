@@ -11,10 +11,13 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
 
   def setup
     @work = Dir.mktmpdir
+    @saved_home = ENV["HOME"]
+    ENV["HOME"] = @work
     FileUtils.mkdir_p(%w[logs state investigations].map { |name| File.join(@work, name) })
   end
 
   def teardown
+    ENV["HOME"] = @saved_home
     FileUtils.rm_rf(@work)
   end
 
@@ -43,8 +46,6 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
 
   # Exercise both pool commands with the candidates the GitHub response produces.
   def priorities_for(list_of_pulls)
-    saved_home = ENV["HOME"]
-    ENV["HOME"] = @work
     pool = File.join(@work, ".local", "bin", "cluster-pool")
     FileUtils.mkdir_p(File.dirname(pool))
     File.write(pool, "#!/bin/sh\n")
@@ -65,8 +66,6 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
       end
       [candidate[:pull_number], priorities]
     end.to_h
-  ensure
-    ENV["HOME"] = saved_home
   end
 
   def test_pool_priority_for_named_release_blockers_and_their_neighbors
@@ -194,9 +193,24 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     assert_equal [nil, 84], candidates_for(list_of_pulls).map { |candidate| candidate[:pull_number] }
   end
 
-  def check_pool_after_lane(capacity)
-    saved_home = ENV["HOME"]
-    ENV["HOME"] = @work
+  def test_release_heads_log_the_branch_or_pull_when_a_read_fails
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    messages = []
+    poster.define_singleton_method(:log) { |message| messages << message }
+    poster.define_singleton_method(:github_get) { |_path| raise IOError, "unavailable" }
+    _, branch, pr = candidates_for([pull(89)], releases: { "release/1" => "stable" })
+    assert_nil poster.send(:newer_head, branch)
+    assert_nil poster.send(:newer_head, pr)
+    assert_equal ["stable: reading branch release/1 failed (IOError); running on",
+                  "sha89: reading pull 89 failed (IOError); running on"], messages
+  end
+
+  def capacity_for(mac_name, tickets)
+    JSON.generate("mac_name" => mac_name, "host" => { "total_cores" => 10, "total_ram_gib" => 24.0 },
+                  "list_of_live_leases" => [], "list_of_waiting_tickets" => tickets)
+  end
+
+  def install_pool(capacity)
     pool = File.join(@work, ".local", "bin", "cluster-pool")
     FileUtils.mkdir_p(File.dirname(pool))
     File.write(pool, <<~SH)
@@ -206,22 +220,32 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
       echo '#{capacity}'
     SH
     File.chmod(0o755, pool)
-    checked, = checked_shas_for([[candidate("a", 89), candidate("b", 88)]], %w[a b], pooled: true)
+  end
+
+  def check_pool_after_lane(capacity)
+    install_pool(capacity)
+    checked, = checked_shas_for([[candidate("a", 89), candidate("b", 88)]], %w[a b])
     [checked, File.exist?(File.join(@work, "reads")) ? File.readlines(File.join(@work, "reads")).size : 0]
-  ensure
-    ENV["HOME"] = saved_home
   end
 
   def test_pool_queue_empty_checks_after_each_run_and_continues
-    assert_equal [%w[a b], 2], check_pool_after_lane('{"host":"m4-mini-01","list_of_waiting_tickets":[]}')
+    assert_equal [%w[a b], 2], check_pool_after_lane(capacity_for("m4-mini-01", []))
   end
 
   def test_pool_queue_one_local_ticket_ends_the_pass_before_the_next_commit
-    assert_equal [%w[a], 1], check_pool_after_lane('{"host":"m4-mini-01","list_of_waiting_tickets":[{"id":"job"}]}')
+    assert_equal [%w[a], 1], check_pool_after_lane(capacity_for("m4-mini-01", [{"id" => "job"}]))
   end
 
   def test_pool_queue_on_the_other_mac_does_not_hold_this_mac
-    assert_equal [%w[a b], 2], check_pool_after_lane('{"host":"m4-mini-02","list_of_waiting_tickets":[{"id":"job"}]}')
+    assert_equal [%w[a b], 2], check_pool_after_lane(capacity_for("m4-mini-02", [{"id" => "job"}]))
+  end
+
+  def test_pool_queue_is_checked_before_lane_command
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work, "--host", "m4-mini-01"])
+    refute poster.send(:pool_jobs_waiting?)
+    install_pool(capacity_for("m4-mini-01", [{"id" => "job"}]))
+    assert poster.send(:pool_jobs_waiting?)
+    assert_equal ["read\n"], File.readlines(File.join(@work, "reads"))
   end
 
   def test_pool_queue_unreadable_or_missing_does_not_look_empty
@@ -229,11 +253,14 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     assert_equal [%w[a], 2], check_pool_after_lane('bad json')
   end
 
+  def test_pool_queue_without_a_mac_name_cannot_rule_out_local_work
+    assert_equal [%w[a], 1], check_pool_after_lane('{"list_of_waiting_tickets":[{"id":"job"}]}')
+  end
+
   # Drives check_each_candidate with each read of the list taken from
   # list_of_reads in turn; the shas in list_of_lane_shas run a lane.
-  def checked_shas_for(list_of_reads, list_of_lane_shas, pooled: false)
+  def checked_shas_for(list_of_reads, list_of_lane_shas)
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work, "--repo", REPO])
-    poster.instance_variable_set(:@lane_pool, File.join(@work, ".local", "bin", "cluster-pool")) if pooled
     reads = list_of_reads.dup
     list_of_checked_shas = []
     poster.define_singleton_method(:list_of_candidates) { reads.length > 1 ? reads.shift : reads.first }

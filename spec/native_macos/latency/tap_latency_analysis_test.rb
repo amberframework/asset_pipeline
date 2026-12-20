@@ -1271,4 +1271,11 @@ class ProbeWaitTest < Minitest::Test
     assert_equal "sample failed", error.message
     assert_raises(Errno::ECHILD) { Process.waitpid(@pid, Process::WNOHANG) }
   end
+
+  def test_expired_deadline_without_a_block_stops_and_reaps_the_probe
+    @pid = Process.spawn("/bin/sleep", "10")
+    assert_nil @lane.send(:wait_for, @pid, Time.now)
+    assert_raises(Errno::ECHILD) { Process.waitpid(@pid, Process::WNOHANG) }
+    assert_empty @sleeps
+  end
 end

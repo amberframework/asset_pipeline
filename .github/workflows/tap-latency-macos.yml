@@ -2,7 +2,7 @@
 # every row of spec/native_macos/latency/thresholds.yml, and prints the
 # measurements and gate tables. macOS runs only at release time (tags,
 # release/** branches, manual runs) until our own macOS test VMs take over, so
-# pull requests and pushes to main skip this lane. It reports only: on the
+# pull requests run the Ruby suites on Linux. The macOS lane reports only: on the
 # hosted macos-26 virtual machine the same
 # rows varied by orders of magnitude between two runs of one commit (the
 # rebuild row's pressed time was 1.5 s at p50 in one run and 26 s in the
@@ -33,7 +33,7 @@ on:
       - "spec/native_macos/latency/**"
       - "Makefile"
       - "scripts/build_native_bridge.rb"
-      - "scripts/check_tap_latency_for_open_branches.rb"
+      - "scripts/check_tap_latency_*.rb"
       - ".github/workflows/tap-latency-macos.yml"
   # Release time: every push to a release/** branch and every tag runs the
   # lane, with no path filter. Pushes to main would skip it, so they do not
@@ -65,6 +65,25 @@ env:
   SHARDS_CRYSTAL_SHA256: a37341e3caca06790bd89447e0c264d9f0d9824e0eae050e35bdebb027796433
 
 jobs:
+  tap-latency-ruby:
+    name: Tap latency Ruby tests (Ubuntu)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Test the poster, process guardians and latency analysis
+        run: |
+          ruby --version
+          for test in scripts/check_tap_latency_*_test.rb spec/native_macos/latency/*_test.rb; do
+            echo "$test"
+            ruby "$test"
+          done
+
   tap-latency-macos:
     name: Tap latency lane (macOS, hosted, report only)
     # macOS runs only at release time (tags, release/** branches, manual runs)
@@ -111,7 +130,7 @@ jobs:
           crystal-alpha --version
 
       - name: make test-latency-macos (report only)
-        run: make test-latency-macos LATENCY_OUT=build/latency-macos/runs/ci LATENCY_FLAGS=--report-only
+        run: /usr/bin/time -l make test-latency-macos LATENCY_OUT=build/latency-macos/runs/ci LATENCY_FLAGS=--report-only
 
       # Replay the exact same measurements through both runners when
       # checking changes to lane timing. Only the numeric event logs leave CI.
@@ -128,5 +147,6 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           for test in scripts/check_tap_latency_*_test.rb; do
+            echo "$test"
             /usr/bin/ruby "$test"
           done

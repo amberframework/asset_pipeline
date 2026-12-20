@@ -479,7 +479,7 @@ end
     waiter = Process.detach(pid)
     return waiter.value if waiter.join([deadline - Time.now, 0].max)
     begin
-      yield if waiter.alive?
+      yield if block_given? && waiter.alive?
     ensure
       begin
         Process.kill("KILL", pid) if waiter.alive?

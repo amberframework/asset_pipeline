@@ -1554,6 +1554,11 @@ class CheckTapLatencyForOpenBranches
     @candidate && @candidate[:release_gate] ? "merge-gate" : "normal"
   end
 
+  def lane_pool_path
+    path = File.expand_path("~/.local/bin/cluster-pool")
+    path if File.executable?(path)
+  end
+
   # Checks each candidate once per pass, in lane order. A lane takes many
   # minutes, so after each one the list is read again: a branch pushed while
   # the lane ran is taken at its new head, and a label added meanwhile counts
@@ -1580,11 +1585,13 @@ class CheckTapLatencyForOpenBranches
   # waiting until admitted, even if there are no live leases. Do not take
   # the Mac again on a failed or incomplete reading.
   def pool_jobs_waiting?
-    return false unless @lane_pool
-    output, status = Open3.capture2(@lane_pool, "capacity", "--json", err: File::NULL)
+    pool = lane_pool_path
+    return false unless pool
+    output, status = Open3.capture2(pool, "capacity", "--json", err: File::NULL)
     capacity = JSON.parse(output) if status.success?
     if capacity.is_a?(Hash) && capacity["list_of_waiting_tickets"].is_a?(Array)
-      return false if capacity["host"].is_a?(String) && capacity["host"] != @host_label
+      mac_name = capacity["mac_name"]
+      return false if mac_name.is_a?(String) && mac_name != @host_label
       return !capacity["list_of_waiting_tickets"].empty?
     end
     log("pool capacity unavailable on #{@host_label}; yielding")
@@ -2063,6 +2070,10 @@ class CheckTapLatencyForOpenBranches
     github_get("repos/#{@repo}/commits/#{ref}").fetch("sha")
   end
 
+  def candidate_label(candidate)
+    candidate[:release_branch] ? "branch #{candidate[:release_branch]}" : "pull #{candidate[:pull_number]}"
+  end
+
   # The pull request's head now when it is another commit than the
   # candidate's, or nil (the same head, main, or a head that cannot be read).
   def newer_head(candidate)
@@ -2074,7 +2085,7 @@ class CheckTapLatencyForOpenBranches
            end
     head && head != candidate[:sha] ? head : nil
   rescue StandardError => error
-    log("#{candidate[:sha]}: reading pull #{candidate[:pull_number]} failed (#{error.class}); running on")
+    log("#{candidate[:sha]}: reading #{candidate_label(candidate)} failed (#{error.class}); running on")
     nil
   end
 
@@ -2207,8 +2218,8 @@ class CheckTapLatencyForOpenBranches
     # Grouped, so its "|| true" never hides a failed build or test.
     steps << "{ PROBE_LIST_EFFECT_ROWS=1 ./#{PROBE_TARGET} > #{Shellwords.escape(listing_path)} 2>/dev/null || true; }"
     build = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}", "/bin/sh", "-c", steps.join(" && ")]
-    pool = File.expand_path("~/.local/bin/cluster-pool")
-    return build unless File.executable?(pool)
+    pool = lane_pool_path
+    return build unless pool
     [pool, "run", "--label", "tap-latency build #{sha[0, 8]} (#{@run_id})", "--cores", "4", "--ram", "4", "--storage", "3",
      "--time", "30m", "--wait", "2h", "--priority", pool_priority, "--"] + build
   end
@@ -2454,9 +2465,8 @@ class CheckTapLatencyForOpenBranches
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
     make << "LATENCY_FLAGS=--only #{@lane_rows.join(",")}" if @lane_rows
-    pool = File.expand_path("~/.local/bin/cluster-pool")
-    @lane_pool = File.executable?(pool) ? pool : nil
-    unless @lane_pool
+    pool = lane_pool_path
+    unless pool
       @lane_deadline_seconds = LANE_DEADLINE_SECONDS
       return make
     end
@@ -2521,7 +2531,7 @@ class CheckTapLatencyForOpenBranches
               next_head_check = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HEAD_POLL_SECONDS
               if (newer = newer_head(candidate))
                 @superseded_by = newer
-                log("#{candidate[:sha]}: pull #{candidate[:pull_number]} has a newer head #{newer}; stopping #{@run_id}")
+                log("#{candidate[:sha]}: #{candidate_label(candidate)} has a newer head #{newer}; stopping #{@run_id}")
                 stop_superseded_job(wait_thread, lane_groups, pooled: File.basename(command.first.to_s) == "cluster-pool")
               end
             end
