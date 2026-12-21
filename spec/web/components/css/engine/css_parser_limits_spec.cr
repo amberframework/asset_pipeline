@@ -16,7 +16,7 @@ describe Components::CSS::Engine::Parser do
       utility("").should be_nil
       {"m-2", "mt-2", "pl-2", "text-center", "border-2", "z-0", "opacity-0",
        "rotate--1", "outline-2", "place-self-end", "line-clamp-1", "aspect-[1/2]",
-       "whitespace-normal", "list-disc", "hover:rotate-2"}.each do |token|
+       "whitespace-normal", "list-disc"}.each do |token|
         utility(token).should_not be_nil
         utility("#{token}\n").should be_nil
         utility("\n#{token}").should be_nil
@@ -185,6 +185,12 @@ describe Components::CSS::Engine::Parser do
         utility("rotate-1.5").should be_nil
         utility("rotate-").should be_nil
       end
+    end
+
+    it "keeps the rotation for a hover modifier and rejects a newline on either side" do
+      utility("hover:rotate-2").should eq({"transform" => "rotate(2deg)"})
+      utility("\nhover:rotate-2").should be_nil
+      utility("hover:rotate-2\n").should be_nil
     end
   end
 end
