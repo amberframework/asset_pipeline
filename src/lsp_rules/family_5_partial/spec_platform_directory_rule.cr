@@ -64,10 +64,10 @@ class SpecPlatformDirectoryRule < ConventionRule
         message: "Spec file '#{file_path}' lives outside the platform-aware " \
                  "tree. Every spec must be in spec/web/, spec/native_macos/, " \
                  "spec/native_macos_capture/, spec/native_ios/, or spec/native_android/.",
-        suggested_fix: "move to the appropriate platform directory " \
-                       "(see docs/initiative-cross-platform-ui/handoff/" \
-                       "phase-10-c-0-spec-inventory.md for the classification " \
-                       "rule: deepest platform dependency)"
+        suggested_fix: "move to the directory of its deepest platform " \
+                       "dependency: spec/native_<platform>/ when its " \
+                       "assertions need that platform's flag, spec/web/ when " \
+                       "it passes under plain `crystal spec`"
       ),
     ]
   end
