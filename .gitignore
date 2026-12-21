@@ -51,6 +51,8 @@ samples/initiative-cross-platform-ui-demo/macos/bin/
 docs/initiative-cross-platform-ui/handoff/
 docs/android-material-validation/screenshots/
 docs/brand/
+.claude/plans/
+__pycache__/
 
 # Swift Package Manager build artifacts for AssetPipelineSwiftKit
 swift/AssetPipelineSwiftKit/.build/
