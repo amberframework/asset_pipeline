@@ -137,27 +137,48 @@ describe Components::Reactive::ReactiveHandler do
     result["error"].as_s.should eq("Component not found")
   end
 
-  it "manages component registration" do
-    # Clear any existing components
-    initial_count = Components::Reactive::ReactiveHandler.registered_components
+  describe ".component_registered?" do
+    it "answers true for a component it holds" do
+      component = TestReactiveComponent.new
+      begin
+        Components::Reactive::ReactiveHandler.register_component(component)
+        Components::Reactive::ReactiveHandler.component_registered?(component.component_id).should be_true
+      ensure
+        Components::Reactive::ReactiveHandler.unregister_component(component.component_id)
+      end
+    end
 
-    component1 = TestReactiveComponent.new
-    component2 = TestReactiveComponent.new
+    context "at the boundary: two components registered, then one unregistered" do
+      it "manages component registration" do
+        component1 = TestReactiveComponent.new
+        component2 = TestReactiveComponent.new
+        begin
+          Components::Reactive::ReactiveHandler.register_component(component1)
+          Components::Reactive::ReactiveHandler.register_component(component2)
+          Components::Reactive::ReactiveHandler.component_registered?(component1.component_id).should be_true
+          Components::Reactive::ReactiveHandler.component_registered?(component2.component_id).should be_true
 
-    # Register components
-    Components::Reactive::ReactiveHandler.register_component(component1)
-    Components::Reactive::ReactiveHandler.register_component(component2)
+          Components::Reactive::ReactiveHandler.unregister_component(component1.component_id)
+          Components::Reactive::ReactiveHandler.component_registered?(component1.component_id).should be_false
+          Components::Reactive::ReactiveHandler.component_registered?(component2.component_id).should be_true
+        ensure
+          Components::Reactive::ReactiveHandler.unregister_component(component1.component_id)
+          Components::Reactive::ReactiveHandler.unregister_component(component2.component_id)
+        end
+      end
+    end
 
-    Components::Reactive::ReactiveHandler.registered_components.should eq(initial_count + 2)
-
-    # Unregister one
-    Components::Reactive::ReactiveHandler.unregister_component(component1.component_id)
-
-    Components::Reactive::ReactiveHandler.registered_components.should eq(initial_count + 1)
+    context "just past the boundary: an id that was never registered and an empty id" do
+      it "answers false" do
+        Components::Reactive::ReactiveHandler.component_registered?("component-0-0").should be_false
+        Components::Reactive::ReactiveHandler.component_registered?("").should be_false
+      end
+    end
   end
 
   it "gives every component built in one burst its own id, so registration counts each one (#193)" do
     list_of_ids = Array.new(10_000) { TestReactiveComponent.new.component_id }
     list_of_ids.uniq.size.should eq(list_of_ids.size)
+    list_of_ids.each(&.should(match(/\Acomponent-\d+-[0-9a-f]{1,16}\z/)))
   end
 end
