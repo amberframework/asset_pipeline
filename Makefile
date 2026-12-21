@@ -142,7 +142,9 @@ $(LATENCY_PROBE): $(LOCKED_SHARDS_STAMP) $(LATENCY_PET) $(wildcard $(LATENCY_DIR
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(LATENCY_CRYSTAL) build $(LATENCY_DIR)/tap_latency_probe.cr -o $@ -Dmacos \
 		--link-flags="$(abspath $(LATENCY_HELPER_OBJ)) $$(cat $(NATIVE_LINK_FLAGS))"
 
-test-latency-macos: $(LATENCY_PROBE)
+# A runner predating the app cache restores only the probe and uses -o to
+# skip its prerequisites. Rebuild a missing app from the same checkout.
+test-latency-macos: $(LATENCY_PROBE) $(if $(wildcard $(LATENCY_PET)),,$(LATENCY_PET))
 	/usr/bin/ruby $(LATENCY_DIR)/pet_tracker_latency_test.rb
 	/usr/bin/ruby $(LATENCY_DIR)/tap_latency_analysis_test.rb
 	/usr/bin/ruby $(LATENCY_DIR)/effect_rows_test.rb

@@ -115,7 +115,17 @@ module PetTrackerLatency
     film = File.expand_path("../../../samples/pet_tracker/film.sh", __dir__)
     puts "Pet Tracker sha256 #{Digest::SHA256.file(executable).hexdigest}, evidence #{dir}"
     unless system({ "RUNNER_TEMP" => dir }, "bash", film, "mac-only", executable, dir, "profile")
-      raise ArgumentError, "Pet Tracker profile did not finish"
+      take = Dir.glob(File.join(dir, "take.*")).first
+      stage = if !take || !File.file?(File.join(take, "ready"))
+                "before ready"
+              elsif !File.file?(File.join(take, "done"))
+                "before done"
+              elsif File.read(File.join(take, "done")).strip != "ok"
+                "with a capture error"
+              else
+                "while collecting traces"
+              end
+      raise ArgumentError, "Pet Tracker profile did not finish #{stage}"
     end
     samples = read(dir)
     samples.each do |sample|

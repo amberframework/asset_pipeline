@@ -1,6 +1,6 @@
 require "minitest/autorun"
 require "tmpdir"
-require_relative "pet_tracker_latency"
+require_relative "run_tap_latency_lane"
 require_relative "../../../scripts/check_tap_latency_for_open_branches"
 
 class PetTrackerLatencyTest < Minitest::Test
@@ -158,5 +158,52 @@ class PetTrackerLatencyTest < Minitest::Test
       rejects(message) { PetTrackerLatency.measure(ticks, cues, bad) }
     end
     rejects(ACTION_ERROR) { PetTrackerLatency.measure(ticks, cues.drop(1), passes) }
+  end
+
+  def test_missing_application_is_visible_in_the_published_gate_table
+    Dir.mktmpdir do |dir|
+      lane = RunTapLatencyLane.new(["--only", "pet_tracker", "--out", dir])
+      output, = capture_io do
+        error = assert_raises(SystemExit) { lane.perform }
+        assert_equal "exit", error.message
+        assert_equal 2, error.status
+      end
+      assert_includes output.lines.map(&:chomp), "| pet_tracker | probe | complete | missing Pet Tracker executable | n/a | | FAIL |"
+      assert_includes output, "tap-latency lane: FAIL (probe did not finish)"
+    end
+  end
+
+  def test_probe_only_checkout_rebuilds_the_app_but_a_complete_restore_reuses_it
+    Dir.mktmpdir do |dir|
+      root = File.expand_path("../../..", __dir__)
+      probe = File.join(dir, "tap_latency_probe")
+      app = File.join(dir, "pet/PetTracker.app/Contents/MacOS/PetTracker")
+      File.write(probe, "")
+      plan = -> { IO.popen(["make", "-n", "-C", root, "-o", probe, "LATENCY_BUILD_DIR=#{dir}", "test-latency-macos"], &:read) }
+      assert_includes plan.call, "bash samples/pet_tracker/build.sh mac"
+      FileUtils.mkdir_p(File.dirname(app))
+      File.write(app, "")
+      File.chmod(0o755, app)
+      refute_includes plan.call, "bash samples/pet_tracker/build.sh mac"
+      assert_includes plan.call, "--pet-tracker #{app}"
+    end
+  end
+
+  def test_profile_failure_names_the_last_completed_stage
+    Dir.mktmpdir do |dir|
+      {"before ready" => nil, "before done" => "ready", "with a capture error" => "error",
+       "while collecting traces" => "ok"}.each do |message, marker|
+        launch = lambda do |env, *_|
+          take = File.join(env.fetch("RUNNER_TEMP"), "take.fixture")
+          Dir.mkdir(take)
+          File.write(File.join(take, "ready"), "mac") if marker
+          File.write(File.join(take, "done"), marker) if %w[error ok].include?(marker)
+          false
+        end
+        PetTrackerLatency.stub(:system, launch) do
+          rejects("Pet Tracker profile did not finish #{message}") { PetTrackerLatency.run(RbConfig.ruby, dir) }
+        end
+      end
+    end
   end
 end

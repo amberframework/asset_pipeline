@@ -161,6 +161,13 @@ end
       end
     end
     puts gate_table(results)
+    # The hardware runner publishes table rows, but not the process log.
+    # Keep an incomplete probe distinct from an over-budget measurement.
+    probe_failures.each do |failure|
+      next unless failure.start_with?("pet_tracker: ")
+      reason = failure.delete_prefix("pet_tracker: ").gsub(@out_dir, "output").tr("|\r\n", " ")
+      puts "| pet_tracker | probe | complete | #{reason} | n/a | | FAIL |"
+    end
     puts
     crossed = results.select { |result| result[:status] == "FAIL" }
     notices = results.select { |result| result[:status] == "NOW PASSES" }
