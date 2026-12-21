@@ -14,7 +14,12 @@ module Components
     class UnsafeSrcSetError < ArgumentError
     end
 
-    DESCRIPTOR_PATTERN = /\A\d+(\.\d+)?[wx]\z/
+    # HTML §4.8.4.2.1. Require a nonzero digit in the significand
+    # before any exponent. Keep arbitrarily long numbers as text.
+    DESCRIPTOR_PATTERN = /\A(?:
+      0*[1-9][0-9]*w
+      |(?:0*[1-9][0-9]*(?:\.[0-9]+)?|0*\.0*[1-9][0-9]*)(?:[eE][+-]?[0-9]+)?x
+    )\z/x
 
     protected def initialize(@value : String)
     end

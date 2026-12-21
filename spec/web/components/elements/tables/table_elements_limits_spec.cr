@@ -1,60 +1,68 @@
 require "../../../spec_helper"
 require "../../../../../src/components/elements/tables/table_elements"
 
-# The value *name* keeps on a td and on a th after it is set to *value*.
-private def cell_values_of(name : String, value : String) : Array(String?)
-  [Components::Elements::Td.new.set_attribute(name, value)[name], Components::Elements::Th.new.set_attribute(name, value)[name]]
+private def table_elements_for(name : String) : Array(Components::Elements::HTMLElement)
+  if name == "span"
+    [Components::Elements::Colgroup.new, Components::Elements::Col.new] of Components::Elements::HTMLElement
+  else
+    [Components::Elements::Td.new, Components::Elements::Th.new] of Components::Elements::HTMLElement
+  end
 end
 
-# The span a colgroup and a col keep after it is set to *value*.
-private def column_spans_of(value : String) : Array(String?)
-  [Components::Elements::Colgroup.new.set_attribute("span", value)["span"], Components::Elements::Col.new.set_attribute("span", value)["span"]]
-end
-
-# These pin today's limits, which are wider than the HTML Living Standard's
-# (colspan 1 to 1000, rowspan 0 to 65534, span 1 to 1000); issue #199 tracks
-# the change, and these specs flip when it lands.
-describe "table cell spans" do
-  {"colspan", "rowspan"}.each do |name|
+# HTML Living Standard §§4.9.3, 4.9.4, 4.9.11 and §2.3.4.2.
+# The zero row span extends to the end of the row group.
+describe "table spans" do
+  {"colspan", "rowspan", "span"}.each do |name|
     describe "##{name}" do
-      it "keeps a two-cell span on td and th" do
-        cell_values_of(name, "2").should eq(["2", "2"])
+      row = name == "rowspan"
+      maximum = row ? "65534" : "1000"
+      outside = row ? "65535" : "1001"
+      syntax = row ? "rowspan must be a non-negative integer" : "#{name} must be a positive integer"
+
+      it "keeps a span of two" do
+        table_elements_for(name).each { |element| element.set_attribute(name, "2")[name].should eq("2") }
       end
 
-      context "at the boundary: 1 and Int32::MAX" do
-        it "accepts 1 on td and th" do
-          cell_values_of(name, "1").should eq(["1", "1"])
-        end
-
-        it "accepts Int32::MAX" do
-          cell_values_of(name, Int32::MAX.to_s).should eq(["2147483647", "2147483647"])
+      it "keeps repeated span updates within a fixed allocation budget" do
+        table_elements_for(name).each do |element|
+          element.set_attribute(name, maximum)
+          before = GC.stats.total_bytes
+          32_u8.times { element.set_attribute(name, maximum) }
+          (GC.stats.total_bytes - before).should be < 131072_u64
+          element[name].should eq(maximum)
         end
       end
 
-      context "just past the boundary: 0, -1, Int32::MAX + 1 and empty" do
-        it "refuses 0 with the at-least-1 error" do
-          expect_raises(ArgumentError, /\A#{name} must be at least 1\z/) { Components::Elements::Td.new.set_attribute(name, "0") }
-          expect_raises(ArgumentError, /\A#{name} must be at least 1\z/) { Components::Elements::Th.new.set_attribute(name, "0") }
+      context "at the boundary of each span" do
+        it "keeps the lower and upper edges, including leading zeros" do
+          table_elements_for(name).each do |element|
+            element.set_attribute(name, nil)[name].should be_nil
+            {row ? "0" : "1", "1", "2", maximum, "#{"0" * 32}#{maximum}"}.each do |value|
+              element.set_attribute(name, value)[name].should eq(value)
+            end
+          end
         end
+      end
 
-        it "refuses -1 with the positive-integer error" do
-          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Td.new.set_attribute(name, "-1") }
-          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Th.new.set_attribute(name, "-1") }
-        end
-
-        it "refuses Int32::MAX + 1 with the Int32 parse error" do
-          expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Td.new.set_attribute(name, "2147483648") }
-          expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Th.new.set_attribute(name, "2147483648") }
-        end
-
-        it "refuses an empty value with the positive-integer error" do
-          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Td.new.set_attribute(name, "") }
-          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Th.new.set_attribute(name, "") }
-        end
-
-        it "refuses 1 followed by a newline with the positive-integer error" do
-          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Td.new.set_attribute(name, "1\n") }
-          expect_raises(ArgumentError, /\A#{name} must be a positive integer\z/) { Components::Elements::Th.new.set_attribute(name, "1\n") }
+      context "just past the boundary of each span" do
+        it "refuses the first out-of-range values and overflow before replacing a span" do
+          table_elements_for(name).each do |element|
+            element.set_attribute(name, "2")
+            {outside, "65536", "2147483647", "2147483648", "9" * 256}.each do |value|
+              error = expect_raises(ArgumentError) { element.set_attribute(name, value) }
+              error.message.should eq("#{name} must be at most #{maximum}")
+              element[name].should eq("2")
+            end
+            unless row
+              error = expect_raises(ArgumentError) { element.set_attribute(name, "0") }
+              error.message.should eq("#{name} must be at least 1")
+            end
+            {"-1", "+1", "1.0", "", "1\n", " 1", "١"}.each do |value|
+              error = expect_raises(ArgumentError) { element.set_attribute(name, value) }
+              error.message.should eq(syntax)
+              element[name].should eq("2")
+            end
+          end
         end
       end
     end
@@ -83,48 +91,6 @@ describe Components::Elements::Th do
 
       it "refuses an empty scope" do
         expect_raises(ArgumentError, /\AInvalid scope value: \z/) { Components::Elements::Th.new(scope: "") }
-      end
-    end
-  end
-end
-
-describe "column spans" do
-  describe "#span" do
-    it "keeps a two-column span on colgroup and col" do
-      column_spans_of("2").should eq(["2", "2"])
-    end
-
-    context "at the boundary: 1 and Int32::MAX" do
-      it "accepts 1 on colgroup and col" do
-        column_spans_of("1").should eq(["1", "1"])
-      end
-
-      it "accepts Int32::MAX" do
-        column_spans_of(Int32::MAX.to_s).should eq(["2147483647", "2147483647"])
-      end
-    end
-
-    context "just past the boundary: 0, -1, Int32::MAX + 1 and empty" do
-      it "refuses 0 and -1" do
-        expect_raises(ArgumentError, /\Aspan must be at least 1\z/) { Components::Elements::Colgroup.new(span: "0") }
-        expect_raises(ArgumentError, /\Aspan must be at least 1\z/) { Components::Elements::Col.new(span: "0") }
-        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Colgroup.new(span: "-1") }
-        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Col.new(span: "-1") }
-      end
-
-      it "refuses Int32::MAX + 1 with the Int32 parse error" do
-        expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Colgroup.new(span: "2147483648") }
-        expect_raises(ArgumentError, /Invalid Int32/) { Components::Elements::Col.new(span: "2147483648") }
-      end
-
-      it "refuses an empty span with the positive-integer error" do
-        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Colgroup.new(span: "") }
-        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Col.new(span: "") }
-      end
-
-      it "refuses a span of 1 followed by a newline with the positive-integer error" do
-        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Colgroup.new(span: "1\n") }
-        expect_raises(ArgumentError, /\Aspan must be a positive integer\z/) { Components::Elements::Col.new(span: "1\n") }
       end
     end
   end
