@@ -74,19 +74,35 @@ extension View {
     }
 }
 
+// A detached subtree shares the current mount's fonts and colors until
+// another renderer changes the theme. Keep just the active payload.
+@MainActor private var installedPayload: Data?
+
+@MainActor @_cdecl("apsk_ensure_native_theme")
+func ensureNativeTheme(_ raw: UnsafePointer<CChar>?) -> Bool {
+    if let raw, let installedPayload, NativeTheme.current != nil,
+       installedPayload == Data(bytes: raw, count: strlen(raw)) {
+        return true
+    }
+    return installNativeTheme(raw)
+}
+
 // The JSON string belongs to Crystal for this synchronous call only.
 // A missing or invalid payload must also clear the previous mount.
 @MainActor @_cdecl("apsk_install_native_theme")
 func installNativeTheme(_ raw: UnsafePointer<CChar>?) -> Bool {
+    installedPayload = nil
     ComponentStyle.resetTheme()
     NativeTheme.current = nil
     APSKThemeMountColors.forget()
     guard let raw else { return true }
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    guard let theme = try? decoder.decode(NativeTheme.self, from: Data(bytes: raw, count: strlen(raw))) else {
+    let payload = Data(bytes: raw, count: strlen(raw))
+    guard let theme = try? decoder.decode(NativeTheme.self, from: payload) else {
         return false
     }
+    installedPayload = payload
     NativeTheme.current = theme
     return true
 }

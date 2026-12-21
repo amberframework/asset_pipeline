@@ -43,6 +43,7 @@
     # file is registered or already was. `UI::FontRegistry` calls it.
     fun apsk_register_font(path : UInt8*) : Bool
     fun apsk_install_native_theme(payload : UInt8*) : Bool
+    fun apsk_ensure_native_theme(payload : UInt8*) : Bool
     fun apsk_apply_canvas(root : Void*) : Void
     fun apsk_brand_patch(view : Void*, previous : UInt8*, properties : UInt8*) : Bool
     fun apsk_brand_arrange(view : Void*, properties : UInt8*, children : Void**, count : UInt32) : Bool

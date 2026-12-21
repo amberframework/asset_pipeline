@@ -4327,7 +4327,7 @@
         end
         theme = DesignTokens::AppleTheme.for(@design_tokens)
         payload = theme.to_json if theme
-        unless LibSwiftKitBridge.apsk_install_native_theme(payload ? payload.to_unsafe : Pointer(UInt8).null)
+        unless LibSwiftKitBridge.apsk_ensure_native_theme(payload ? payload.to_unsafe : Pointer(UInt8).null)
           raise UI::RenderError.new("Invalid Apple theme")
         end
         apply_brand_tint(@design_tokens.colors_light.brand_primary)

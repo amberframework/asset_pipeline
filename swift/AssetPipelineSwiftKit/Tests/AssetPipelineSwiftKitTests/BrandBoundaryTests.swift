@@ -416,4 +416,34 @@ import UIKit
         XCTAssertNil(last.superview)
     }
     #endif
+
+    func testSubtreeReusesOnlyTheCurrentValidTheme() {
+        let old = NativeTheme.current
+        defer {
+            _ = installNativeTheme(nil)
+            NativeTheme.current = old
+        }
+        let keys = ["canvas", "panel", "raised", "field", "ink", "secondary", "muted", "inverse",
+                    "link", "line", "border", "error"]
+        let colors = keys.map { #""\#($0)":{"r":0,"g":0,"b":0,"a":1}"# }.joined(separator: ",")
+        let payload = """
+        {"light":{\(colors)},"dark":{\(colors)},"interfaceFace":"First","displayFace":"Title",
+        "bodySize":14,"displaySize":24,"fieldRadius":4,"cardRadius":4,"surfaceRadius":4,
+        "inset":2,"gap":2,"padding":4,"raised":[],"floating":[],"overlay":[]}
+        """
+        XCTAssertTrue(ensureNativeTheme(payload))
+        let key: NSString = "retained"
+        ComponentStyle.fonts.setObject(ComponentStyle.font(), forKey: key)
+        XCTAssertTrue(ensureNativeTheme(payload))
+        XCTAssertNotNil(ComponentStyle.fonts.object(forKey: key))
+        XCTAssertTrue(ensureNativeTheme(payload.replacingOccurrences(of: "First", with: "Second")))
+        XCTAssertNil(ComponentStyle.fonts.object(forKey: key))
+        XCTAssertEqual(NativeTheme.current?.interfaceFace, "Second")
+        XCTAssertFalse(ensureNativeTheme("{}"))
+        XCTAssertNil(NativeTheme.current)
+        XCTAssertTrue(ensureNativeTheme(payload))
+        XCTAssertEqual(NativeTheme.current?.interfaceFace, "First")
+        XCTAssertTrue(ensureNativeTheme(nil))
+        XCTAssertNil(NativeTheme.current)
+    }
 }
