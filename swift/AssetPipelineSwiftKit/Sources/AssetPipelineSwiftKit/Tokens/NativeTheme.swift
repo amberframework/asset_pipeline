@@ -107,7 +107,7 @@ private final class CanvasBackground: NSView {
     }
     required init?(coder: NSCoder) { nil }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) { fill.setFill(); dirtyRect.fill() }
+    override func draw(_ dirtyRect: NSRect) { fill.setFill(); dirtyRect.intersection(bounds).fill() }
 }
 #endif
 

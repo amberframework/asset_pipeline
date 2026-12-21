@@ -58,7 +58,7 @@ final class BrandSwitch: NativeButton {
         thumb.backgroundColor = S.color(active ? "thumb" : "idleThumb").cgColor
         CATransaction.commit()
     }
-    private func update(_ animated: Bool) {
+    func update(_ animated: Bool) {
         #if os(macOS)
             state = active ? .on : .off
             setAccessibilityValue(active ? 1 : 0)
@@ -230,6 +230,8 @@ final class BrandSlider: BrandNativeSlider {
         let label = BrandTypography.label(String(format: "%g", Double(value)), center: true)
         let minus = BrandButton("", icon: "remove", role: "step") {}
         let plus = BrandButton("", icon: "add", role: "step") {}
+        plus.componentID = "increase"
+        minus.componentID = "decrease"
         let title = o.name ?? o.text ?? "value"
         minus.accessible("Decrease " + title)
         plus.accessible("Increase " + title)
@@ -269,7 +271,20 @@ final class BrandSlider: BrandNativeSlider {
         }
         label.componentID = "stepperValue"
         label.setContentHuggingPriority(.init(rawValue: 1), for: .horizontal)
-        return wrap(row, fill: "field", x: 1, y: 1, radius: S.radius, line: "fieldLine")
+        let box = wrap(row, fill: "field", x: 1, y: 1, radius: S.radius, line: "fieldLine")
+        box.applyOptions = { [weak label, weak minus, weak plus] options in
+            guard let newValue = options.value, newValue != value else { return }
+            value = newValue
+            minus?.isEnabled = value - step >= low
+            plus?.isEnabled = value + step <= high
+            let text = String(format: "%g", Double(value))
+            #if os(macOS)
+                (label as? NativeLabel)?.stringValue = text
+            #else
+                (label as? NativeLabel)?.text = text
+            #endif
+        }
+        return box
     }
     static func segments(_ o: ComponentOptions, _ token: UInt64) -> V {
         let choices = o.labels ?? []
@@ -328,10 +343,25 @@ final class BrandSlider: BrandNativeSlider {
         }
         if let i = o.index { select(i, row, active, false) }
         for (index, key) in buttons.enumerated() {
+            key.componentID = "segment:\(index)"
             key.activate = { [weak row, weak active] in
                 guard let row, let active else { return }
                 select(index, row, active, true)
                 CallbackBridge.fire(token: token, value: Double(index))
+            }
+        }
+        selector.applyOptions = { [weak row, weak active] options in
+            guard let row, let active, let index = options.index else { return }
+            for (view, title) in zip(row.arrangedSubviews, options.labels ?? []) {
+                guard let button = view as? BrandButton, button.caption != title else { continue }
+                button.caption = title
+                button.accessible(title)
+                button.invalidateIntrinsicContentSize()
+                button.redrawComponent()
+            }
+            if row.arrangedSubviews.indices.contains(index),
+               (row.arrangedSubviews[index] as? BrandButton)?.chosen == false {
+                select(index, row, active, true)
             }
         }
         return selector

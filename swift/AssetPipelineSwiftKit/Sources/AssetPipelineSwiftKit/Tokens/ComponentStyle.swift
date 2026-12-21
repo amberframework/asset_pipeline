@@ -22,15 +22,15 @@ import CoreText
 
 // Only the properties of the current public view cross this boundary.
 // Child handles are mounted by the platform visitor before the parent.
-struct ComponentOptions: Decodable {
-    let kind, role: String
-    let identity, name, hint, text, icon, image, badge, emphasis, style, placeholder, error, message,
+struct ComponentOptions: Decodable, Equatable {
+    var kind, role: String
+    var identity, name, hint, text, icon, image, badge, emphasis, style, placeholder, error, message,
         alignment: String?
-    let labels, icons: [String]?
-    let gap, index, columns, limit: Int?
-    let flexible, fill: Bool
-    let folded, checked, equal, visible, bar, vertical, sidebar, disabled, destructive: Bool?
-    let minimum, maximum, step, value, spacing, rowSpacing: CGFloat?
+    var labels, icons: [String]?
+    var gap, index, columns, limit: Int?
+    var flexible, fill: Bool
+    var folded, checked, equal, visible, bar, vertical, sidebar, disabled, destructive: Bool?
+    var minimum, maximum, step, value, spacing, rowSpacing: CGFloat?
 }
 
 @MainActor enum ComponentStyle {
@@ -71,6 +71,26 @@ struct ComponentOptions: Decodable {
             ?? 0
     }
     static func color(_ key: String) -> ControlColor {
+        if let appearance { return resolve(key, dark: appearance) }
+        return adaptiveColor(key)
+    }
+    static func adaptiveColor(_ key: String) -> ControlColor {
+        guard let pair = NativeTheme.current?.componentPalette?[key], pair.count == 2 else { return .clear }
+        if let cached = colors[key], cached.0 == pair { return cached.1 }
+        let light = resolve(key, dark: false)
+        let night = resolve(key, dark: true)
+        #if os(macOS)
+            let color = NSColor(name: nil) { look in
+                look.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? night : light
+            }
+        #else
+            let color = UIColor { traits in traits.userInterfaceStyle == .dark ? night : light }
+        #endif
+        colors[key] = (pair, color)
+        return color
+    }
+    private static var colors = [String: ([String], ControlColor)]()
+    static func resolve(_ key: String, dark: Bool) -> ControlColor {
         guard let pair = NativeTheme.current?.componentPalette?[key], pair.count == 2,
             let value = UInt32(pair[dark ? 1 : 0], radix: 16)
         else { return .clear }
@@ -167,20 +187,52 @@ struct ComponentOptions: Decodable {
         }
         ctx.restoreGState()
     }
+    // SVG decoding and rasterization can take more than one frame. Keep a
+    // bounded set of decoded bundle resources for both appearances.
+    private static let images: NSCache<NSString, ControlImage> = {
+        let cache = NSCache<NSString, ControlImage>()
+        cache.countLimit = 32
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
     static func resource(_ file: String) -> ControlImage? {
         let name = (file as NSString).deletingPathExtension
-        for candidate in dark ? [name + "-dark", name] : [name] {
-            #if os(macOS)
-                if let url = Bundle.main.url(forResource: candidate, withExtension: "svg"),
-                    let image = NSImage(contentsOf: url)
-                {
-                    return image
-                }
-            #else
-                if let image = UIImage(named: candidate) { return image }
-            #endif
-        }
-        return nil
+        if dark, let image = load(name + "-dark") { return image }
+        return load(name)
+    }
+
+    static func load(_ name: String) -> ControlImage? {
+        if let cached = images.object(forKey: name as NSString) { return cached }
+        #if os(macOS)
+            guard let url = Bundle.main.url(forResource: name, withExtension: "svg"),
+                let image = NSImage(contentsOf: url) else { return nil }
+        #else
+            guard let image = UIImage(named: name) else { return nil }
+        #endif
+        let size = image.size
+        guard size.width > 0, size.height > 0, max(size.width, size.height) <= 256 else { return image }
+        let factor = 3
+        let w = Int(ceil(size.width)) * factor, h = Int(ceil(size.height)) * factor
+        let rect = CGRect(origin: .zero, size: size)
+        #if os(macOS)
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return image }
+            rep.size = size
+            guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return image }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            image.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            let decoded = NSImage(size: size)
+            decoded.addRepresentation(rep)
+        #else
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = CGFloat(factor)
+            let decoded = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: rect) }
+        #endif
+        images.setObject(decoded, forKey: name as NSString, cost: w * h * 4)
+        return decoded
     }
 }
 

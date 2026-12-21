@@ -8,7 +8,7 @@
 // dispatch and VoiceOver activation. Only its face changes with the brand.
 final class BrandButton: NativeButton {
     typealias S = ComponentStyle
-    let caption: String, symbol: String, faceRole: String, badge: String
+    var caption: String, symbol: String, faceRole: String, badge: String
     var activate: () -> Void
     var hovering = false, chosen = false
     var phase = ""
@@ -206,7 +206,7 @@ final class BrandButton: NativeButton {
 }
 
 @MainActor extension BrandButton {
-    static func make(_ options: ComponentOptions, token: UInt64) -> BrandButton {
+    static func role(for options: ComponentOptions) -> String {
         let role: String
         switch options.role {
         case "Status": role = "status"
@@ -223,6 +223,10 @@ final class BrandButton: NativeButton {
                 role = options.style == "Prominent" || options.kind == "IconButton" ? "primary" : "secondary"
             }
         }
+        return role
+    }
+    static func make(_ options: ComponentOptions, token: UInt64) -> BrandButton {
+        let role = role(for: options)
         let button = BrandButton(
             options.text ?? "", icon: options.icon ?? "", role: role, badge: options.badge ?? ""
         ) { CallbackBridge.fire(token: token, value: 0) }

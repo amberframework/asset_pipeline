@@ -31,6 +31,11 @@
         #endif
         group.spacing = gap
         group.distribution = .fill
+        arrange(group, children, vertical: vertical, alignment: alignment, equal: equal)
+        return group
+    }
+
+    static func arrange(_ group: NativeStack, _ children: [V], vertical: Bool, alignment: String, equal: Bool) {
         for child in children {
             child.translatesAutoresizingMaskIntoConstraints = false
             group.addArrangedSubview(child)
@@ -65,16 +70,21 @@
                 }
             }
         }
-        return group
     }
     static func grid(_ cells: [V], columns: Int, horizontal: CGFloat, vertical: CGFloat) -> V {
         guard columns > 0 else { return BrandSurface() }
-        let rows = stride(from: 0, to: cells.count, by: columns).map { start -> V in
+        if cells.count <= columns && columns > 1 && columns <= 16 {
+            return BrandGridRow(cells: cells, columns: columns, gap: horizontal)
+        }
+        let rows = gridRows(cells, columns: columns, horizontal: horizontal)
+        return stack(rows, vertical: true, gap: vertical, alignment: "Fill")
+    }
+    static func gridRows(_ cells: [V], columns: Int, horizontal: CGFloat) -> [V] {
+        stride(from: 0, to: cells.count, by: columns).map { start -> V in
             var row = Array(cells[start..<min(cells.count, start + columns)])
             while row.count < columns { row.append(BrandSurface()) }
             return stack(row, gap: horizontal, alignment: "Fill", equal: true)
         }
-        return stack(rows, vertical: true, gap: vertical, alignment: "Fill")
     }
     static func wrap(
         _ view: V, fill: String = "", x: CGFloat, y: CGFloat, radius: CGFloat = 0, line: String = ""
@@ -284,5 +294,48 @@
         let bar = wrap(stack(items, equal: true), fill: "bar", x: S.small, y: S.space(1))
         bar.componentID = "TabBar"
         return stack([body, separator(false), bar], vertical: true, alignment: "Fill")
+    }
+}
+
+// Keep the row, column widths and surviving controls attached through
+// inserts and filtering. A larger grid uses the usual vertical stack.
+final class BrandGridRow: APSKPlatformView {
+    private let slots: [BrandSurface]
+    private var placements = [ObjectIdentifier: (Int, NSLayoutConstraint)]()
+
+    init(cells: [APSKPlatformView], columns: Int, gap: CGFloat) {
+        slots = (0..<columns).map { _ in BrandSurface() }
+        super.init(frame: .zero)
+        let row = BrandLayout.stack(slots, gap: gap, alignment: "Fill", equal: true)
+        pin(row)
+        _ = arrange(cells)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func arrange(_ cells: [APSKPlatformView]) -> Bool {
+        guard cells.count <= slots.count else { return false }
+        for view in subviews where placements[ObjectIdentifier(view)] != nil && !cells.contains(view) {
+            placements.removeValue(forKey: ObjectIdentifier(view))
+            view.removeFromSuperview()
+        }
+        for (index, view) in cells.enumerated() {
+            let key = ObjectIdentifier(view)
+            if let (position, anchor) = placements[key] {
+                if position == index { continue }
+                anchor.isActive = false
+            } else {
+                view.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(view)
+                NSLayoutConstraint.activate([
+                    view.widthAnchor.constraint(equalTo: slots[0].widthAnchor),
+                    view.topAnchor.constraint(equalTo: topAnchor),
+                    view.bottomAnchor.constraint(equalTo: bottomAnchor),
+                ])
+            }
+            let anchor = view.leadingAnchor.constraint(equalTo: slots[index].leadingAnchor)
+            anchor.isActive = true
+            placements[key] = (index, anchor)
+        }
+        return true
     }
 }

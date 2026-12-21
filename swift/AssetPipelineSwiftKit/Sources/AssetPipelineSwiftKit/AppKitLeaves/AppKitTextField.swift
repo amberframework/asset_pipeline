@@ -20,7 +20,8 @@ protocol APSKThemesOwnFieldEditor: NSTextField {}
 /// fields share one editor. A field whose caret and selection are the
 /// system's own (no brand, no runtime tint) touches nothing.
 enum APSKAppKitTextFieldTheme {
-    static func fieldDidTakeFocus(_ field: NSTextField) {
+    @MainActor static func fieldDidTakeFocus(_ field: NSTextField) {
+        if let root = field.window?.contentView { BackgroundClick.install(on: root) }
         guard TextEntryTheme.needsFocusProbe(invalid: false),
               let editor = field.currentEditor() as? NSTextView else { return }
         TextEntryFocusWatcher.theme(editor, invalid: false)

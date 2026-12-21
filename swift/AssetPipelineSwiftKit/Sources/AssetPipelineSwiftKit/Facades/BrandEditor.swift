@@ -31,21 +31,21 @@ final class BrandEditor: APSKPlatformView {
                 text.isRichText = false
                 text.string = value
                 text.font = S.font(12.5, weight: 410)
-                text.textColor = S.color("ink")
-                text.insertionPointColor = S.color("link")
+                text.textColor = S.adaptiveColor("ink")
+                text.insertionPointColor = S.adaptiveColor("link")
                 editor = text
             } else {
-                let field: NSTextField = secure ? ComponentSecret() : ComponentLabel()
+                let field: NSTextField = secure ? ComponentSecret() : ComponentInput()
                 field.isBordered = false
                 field.drawsBackground = false
                 field.focusRingType = .none
                 field.cell?.usesSingleLineMode = true
                 field.stringValue = value
                 field.font = S.font(14, weight: 440)
-                field.textColor = S.color("ink")
+                field.textColor = S.adaptiveColor("ink")
                 field.placeholderAttributedString = NSAttributedString(
                     string: prompt,
-                    attributes: [.font: S.font(14, weight: 440), .foregroundColor: S.color("muted")])
+                    attributes: [.font: S.font(14, weight: 440), .foregroundColor: S.adaptiveColor("muted")])
                 editor = field
             }
         #else
@@ -53,7 +53,7 @@ final class BrandEditor: APSKPlatformView {
                 let text = UITextView()
                 text.backgroundColor = .clear
                 text.font = S.font(13, weight: 440)
-                text.textColor = S.color("ink")
+                text.textColor = S.adaptiveColor("ink")
                 text.text = value
                 text.textContainerInset = .zero
                 text.textContainer.lineFragmentPadding = 0
@@ -64,18 +64,18 @@ final class BrandEditor: APSKPlatformView {
                 field.isSecureTextEntry = secure
                 field.text = value
                 field.attributedPlaceholder = NSAttributedString(
-                    string: prompt, attributes: [.foregroundColor: S.color("muted")])
-                field.textColor = S.color("ink")
+                    string: prompt, attributes: [.foregroundColor: S.adaptiveColor("muted")])
+                field.textColor = S.adaptiveColor("ink")
                 field.font = S.font(15, weight: 500)
                 field.adjustsFontForContentSizeCategory = true
                 field.returnKeyType = search ? .search : .done
                 editor = field
             }
-            editor.tintColor = S.color("link")
+            editor.tintColor = S.adaptiveColor("link")
         #endif
         super.init(frame: .zero)
         pin(border)
-        border.focusActive = error || options.role == "Selected"
+        border.focusActive = error
         editor.componentID = "input"
         editor.accessible(options.name ?? options.placeholder, hint: options.hint)
         #if os(macOS)
@@ -131,6 +131,17 @@ final class BrandEditor: APSKPlatformView {
         }
     }
     required init?(coder: NSCoder) { nil }
+    #if os(macOS)
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let root = window?.contentView { BackgroundClick.install(on: root) }
+        }
+    #else
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window { BackgroundClick.install(on: window) }
+        }
+    #endif
     func focus(_ active: Bool) {
         let fade = CATransition()
         fade.duration = S.time("fast")

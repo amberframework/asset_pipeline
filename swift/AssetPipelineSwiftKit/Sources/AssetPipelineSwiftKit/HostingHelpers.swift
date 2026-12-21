@@ -121,6 +121,7 @@ final class APSKHostingWindowSentinel: UIView {
 /// wraps its content in an `AnyView` at `HostingHelpers.host` entry.
 @available(iOS 13.0, tvOS 13.0, *)
 final class APSKAttachingHostingController: UIHostingController<AnyView> {
+    var hostsTextInput = false
     private weak var sentinel: APSKHostingWindowSentinel?
 
     override func viewDidLoad() {
@@ -135,6 +136,7 @@ final class APSKAttachingHostingController: UIHostingController<AnyView> {
         s.onWindowChange = { [weak self] window in
             guard let self = self else { return }
             if window != nil {
+                if self.hostsTextInput, let window { BackgroundClick.install(on: window) }
                 self.attachIfNeeded()
             } else {
                 self.detachIfNeeded()
@@ -248,6 +250,7 @@ enum HostingHelpers {
         // see the unmodified UIHostingController.view, identical to the
         // pre-Rem-3 path.
         let controller = APSKAttachingHostingController(rootView: sized)
+        controller.hostsTextInput = textContent != nil
         if #available(iOS 16.0, *) {
             controller.sizingOptions = [.intrinsicContentSize]
         }

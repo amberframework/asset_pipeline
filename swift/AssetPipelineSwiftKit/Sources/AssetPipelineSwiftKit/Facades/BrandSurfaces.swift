@@ -6,7 +6,60 @@
     class ComponentLabel: NSTextField {
         override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
     }
+    // AppKit shares its field editor across controls. Reapply the cell's
+    // variable font and metrics every time the editor changes owner.
+    extension NSTextField {
+        func alignEditor() {
+            guard let text = currentEditor() as? NSTextView, let font else { return }
+            text.font = font
+            text.typingAttributes[.font] = font
+            text.textContainerInset = .zero
+            text.layoutManager?.usesFontLeading = true
+        }
+    }
+    // Use the same TextKit line fragment as the shared field editor. The
+    // default cell draws a separate Core Text line with different leading.
+    final class ComponentInputCell: NSTextFieldCell {
+        override func drawInterior(withFrame frame: NSRect, in view: NSView) {
+            guard !stringValue.isEmpty, let font, let textColor, (view as? NSTextField)?.currentEditor() == nil else {
+                super.drawInterior(withFrame: frame, in: view)
+                return
+            }
+            let storage = NSTextStorage(string: stringValue, attributes: [
+                .font: font, .foregroundColor: textColor,
+            ])
+            let manager = NSLayoutManager()
+            manager.usesFontLeading = true
+            let container = NSTextContainer(containerSize: frame.size)
+            container.lineFragmentPadding = 2
+            container.maximumNumberOfLines = 1
+            container.lineBreakMode = .byClipping
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            let range = manager.glyphRange(for: container)
+            // The borderless single-line cell positions the field editor's
+            // baseline two points above a standalone TextKit line.
+            let origin = NSPoint(x: frame.minX, y: frame.minY - 2)
+            manager.drawGlyphs(forGlyphRange: range, at: origin)
+        }
+    }
+    final class ComponentInput: ComponentLabel {
+        override class var cellClass: AnyClass? {
+            get { ComponentInputCell.self }
+            set { super.cellClass = newValue }
+        }
+        override func becomeFirstResponder() -> Bool {
+            let accepted = super.becomeFirstResponder()
+            if accepted { alignEditor() }
+            return accepted
+        }
+    }
     class ComponentSecret: NSSecureTextField {
+        override func becomeFirstResponder() -> Bool {
+            let accepted = super.becomeFirstResponder()
+            if accepted { alignEditor() }
+            return accepted
+        }
         override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
     }
 
@@ -19,6 +72,7 @@ final class BrandSurface: APSKPlatformView {
     typealias S = ComponentStyle
     var fill = "", line = "", folded = false, dashed = false, focusActive = false
     var radius: CGFloat = 0
+    var applyOptions: ((ComponentOptions) -> Void)?
     var onPress: (() -> Void)?
     var elevation: CGFloat = 0
     var natural = CGSize(width: -1, height: -1)
@@ -167,6 +221,9 @@ final class BrandImage: APSKPlatformView {
             isOpaque = false
             isUserInteractionEnabled = false
         #endif
+        #if os(macOS)
+            if !glyph { wantsLayer = true }
+        #endif
         sizeToContent()
         sizeToContent(false)
     }
@@ -174,6 +231,18 @@ final class BrandImage: APSKPlatformView {
     override var intrinsicContentSize: CGSize { natural }
     #if os(macOS)
         override var isFlipped: Bool { true }
+        override var wantsUpdateLayer: Bool { !glyph }
+        override func updateLayer() {
+            guard let layer, let image = ComponentStyle.resource(resource) else { return }
+            let art = natural.width == -1 || round
+            layer.contents = (image.representations.first as? NSBitmapImageRep)?.cgImage
+                ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            layer.contentsGravity = art ? .resizeAspectFill : .resize
+            layer.masksToBounds = true
+            layer.cornerRadius = round ? bounds.height / 2 : art ? ComponentStyle.radius : 0
+            layer.borderWidth = art ? 1 : 0
+            layer.borderColor = ComponentStyle.color(round ? "strong" : "line").cgColor
+        }
     #endif
     override func draw(_ rect: CGRect) {
         guard let ctx = ComponentStyle.context else { return }
@@ -278,7 +347,7 @@ final class BrandImage: APSKPlatformView {
         let run = NSMutableAttributedString(
             string: title,
             attributes: [
-                .font: S.font(size, face: face, weight: weight), .foregroundColor: S.color(ink),
+                .font: S.font(size, face: face, weight: weight), .foregroundColor: S.adaptiveColor(ink),
                 .kern: tracking,
             ])
         if let emphasis {
@@ -286,7 +355,7 @@ final class BrandImage: APSKPlatformView {
                 NSAttributedString(
                     string: emphasis,
                     attributes: [
-                        .font: S.font(size, face: "italic", weight: 560), .foregroundColor: S.color("link"),
+                        .font: S.font(size, face: "italic", weight: 560), .foregroundColor: S.adaptiveColor("link"),
                         .kern: tracking,
                     ]))
         }

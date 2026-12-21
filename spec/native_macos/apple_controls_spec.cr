@@ -22,7 +22,7 @@ describe "UI::Native::AppleControls" do
         form << UI::SearchField.new("Find") { |_| }
         form << UI::TextArea.new("Notes") { |_| }
         form << UI::SegmentedControl.new(["One", "Two"], 1) { |_| }
-        form << UI::Slider.new(1, 3, 2) { |_| }.tap { |slider| slider.knob_icon = :crystal }
+        form << UI::Slider.new(1, 3, 2) { |_| }.tap(&.knob_icon=(:crystal))
         form << UI::Stepper.new(1, 2, 1) { |_| }
         form << UI::Toggle.new("Selected", true) { |_| }
         form << UI::Button.new("Save") { }
@@ -66,3 +66,66 @@ describe "UI::Native::AppleControls" do
     end
   end
 end
+
+{% if flag?(:macos) %}
+  describe UI::MountedScreen do
+    describe "#update" do
+      it "moves keyed cards, rebinds the surviving tap and retires only the removed token" do
+        with_amber_renderer do |renderer|
+          before = UI::CallbackRegistry.size
+          action = ""
+          first = UI::Card.new(UI::Label.new("A")).identified("a", "A") { action = "first" }
+          last = UI::Card.new(UI::Label.new("B")).identified("b", "B") { action = "old" }
+          initial = UI::Grid.new([UI::Grid::Column.new, UI::Grid::Column.new])
+          initial.add_row([first, last] of UI::View)
+          screen = UI::MountedScreen.new(renderer, initial)
+          root = screen.native_view
+          removed = root.children.first
+          survivor = root.children.last
+          token = survivor.control_binding.try(&.token) || fail("missing card binding")
+          UI::CallbackRegistry.call(token)
+          action.should eq("old")
+          UI::CallbackRegistry.size.should eq(before + 2)
+          filtered = UI::Grid.new(initial.columns)
+          filtered.add_row([UI::Card.new(UI::Label.new("Updated")).identified("b", "B") { action = "new" }] of UI::View)
+          patch = screen.update(filtered)
+          patch.root_replaced?.should be_false
+          patch.removed_view_count.should eq(1)
+          root.children.first.same?(survivor).should be_true
+          removed.torn_down?.should be_false
+          UI::CallbackRegistry.call(token)
+          action.should eq("new")
+          screen.release_retired_views
+          removed.torn_down?.should be_true
+          UI::CallbackRegistry.size.should eq(before + 1)
+          screen.update(UI::Grid.new(initial.columns))
+          root.children.should be_empty
+          screen.release_retired_views
+          survivor.torn_down?.should be_true
+          action = "released"
+          UI::CallbackRegistry.call(token)
+          action.should eq("released")
+          UI::CallbackRegistry.size.should eq(before)
+          screen.teardown!
+        end
+      end
+
+      it "replaces a button when the callback disappears and skips a hidden replacement" do
+        with_amber_renderer do |renderer|
+          original = UI::Button.new("Continue") { }
+          screen = UI::MountedScreen.new(renderer, UI::VStack.new << original)
+          first = screen.native_view.children.first
+          disabled = UI::Button.new("Continue")
+          screen.update(UI::VStack.new << disabled)
+          screen.native_view.children.first.same?(first).should be_false
+          hidden = UI::Button.new("Continue")
+          hidden.hidden = true
+          screen.update(UI::VStack.new << hidden)
+          screen.native_view.children.should be_empty
+          screen.teardown!
+          first.torn_down?.should be_true
+        end
+      end
+    end
+  end
+{% end %}

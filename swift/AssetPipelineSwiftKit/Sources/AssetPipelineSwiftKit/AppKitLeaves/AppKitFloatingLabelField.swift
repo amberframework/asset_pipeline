@@ -481,7 +481,8 @@ final class APSKFloatingLabelField: NSView, NSTextFieldDelegate {
     /// fields mount.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil else { return }
+        guard let root = window?.contentView else { return }
+        BackgroundClick.install(on: root)
         APSKFirstFocusWarmUp.enqueue([
             { [weak self] in self?.prepareFieldEditor() ?? false },
             { [weak self] in self?.prepareFirstEditingSession() ?? false },

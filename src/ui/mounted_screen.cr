@@ -234,6 +234,9 @@
       # it must be mounted again; then nothing of *native* has changed.
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
         return false unless previous.class == view.class
+        if (binding = native.control_binding).is_a?(Native::AppleControlBinding)
+          return patch_apple_control(native, binding, view, summary)
+        end
         return false unless accessibility_actions_rebind?(native, view)
         surface_changed = !view.surface_style_matches?(previous)
         faces_changed = !view.interaction_faces_match?(previous)
@@ -253,6 +256,65 @@
         summary.count_patched_view if interaction_inputs_changed
         patch_accessibility(previous, native, view, summary)
         true
+      end
+
+      # A branded grid owns rows of stacks and a branded stack may live in
+      # a decorated wrapper. Only SwiftKit knows those internal layout nodes.
+      private def patch_apple_control(native : NativeView, binding : Native::AppleControlBinding, view : View, summary : PatchSummary) : Bool
+        return false if (view.is_a?(Button) || view.is_a?(IconButton)) && view.action
+        return false if (view.is_a?(Toggle) || view.is_a?(Slider)) && view.action_builder
+        before = binding.inputs
+        after = Native::AppleControlInputs.describe(view)
+        return false unless binding.rebind(view)
+        if before.properties != after.properties
+          return false unless LibSwiftKitBridge.apsk_brand_patch(native.handle.ptr!, before.properties.to_unsafe, after.properties.to_unsafe)
+          summary.count_patched_view
+        end
+        binding.inputs = after
+        return true if before.list_of_children.empty? && after.list_of_children.empty?
+        patch_apple_children(native, before, after, summary)
+      end
+
+      private def patch_apple_children(container : NativeView, before : Native::AppleControlInputs, after : Native::AppleControlInputs, summary : PatchSummary) : Bool
+        previous = before.list_of_children
+        views = after.list_of_children
+        if children_line_up?(previous, views)
+          natives = views.map_with_index do |view, index|
+            patch_or_mount(previous[index], container.children[index], view, summary)
+          end
+        else
+          natives = match_apple_children(container, previous, views, summary)
+        end
+        return true if natives == container.children
+        container.children.each do |child|
+          next if natives.includes?(child)
+          retire(child)
+          summary.count_removed_view
+        end
+        # Even an unsupported wrapper must own exactly its surviving handles
+        # until its replacement is installed and the main queue drains.
+        container.replace_children(natives)
+        pointers = natives.map(&.handle.ptr!)
+        LibSwiftKitBridge.apsk_brand_arrange(container.handle.ptr!, after.properties.to_unsafe, pointers.to_unsafe, pointers.size.to_u32)
+      end
+
+      private def match_apple_children(container : NativeView, previous : Array(View), views : Array(View), summary : PatchSummary) : Array(NativeView)
+        old_keys = child_keys(previous)
+        new_keys = child_keys(views)
+        unless old_keys && new_keys
+          old_keys = positional_keys(previous)
+          new_keys = positional_keys(views)
+        end
+        by_key = {} of String => {View, NativeView}
+        previous.each_with_index { |child, index| by_key[old_keys[index]] = {child, container.children[index]} }
+        views.map_with_index do |child, index|
+          if entry = by_key.delete(new_keys[index])
+            patch_or_mount(entry[0], entry[1], child, summary)
+          else
+            summary.count_mounted_view
+            @renderer.render_subtree(child)
+          end
+        end
       end
 
       # Whether a control with an interaction look was enabled or disabled

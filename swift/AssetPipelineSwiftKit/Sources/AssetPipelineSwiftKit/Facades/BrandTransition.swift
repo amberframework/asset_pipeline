@@ -100,7 +100,7 @@ extension APSKPlatformView {
 @MainActor enum BrandTransition {
     case reveal, resolve, push, pop, present, dismiss, theme, control
     typealias S = ComponentStyle
-    func run(from old: APSKPlatformView, to next: APSKPlatformView, source: String? = nil) {
+    func run(from old: APSKPlatformView, to next: APSKPlatformView, source: String? = nil, completion: (() -> Void)? = nil) {
         var span = S.time("fast")
         if S.reduced {
             next.interpolate("opacity", 0, 1, span)
@@ -217,6 +217,8 @@ extension APSKPlatformView {
                 next.interpolate("opacity", 0, 1, S.time("fast"))
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + span) { old.removeFromSuperview() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + span) {
+            if let completion { completion() } else { old.removeFromSuperview() }
+        }
     }
 }
