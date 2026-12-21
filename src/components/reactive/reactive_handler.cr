@@ -180,6 +180,9 @@ module Components
         end
       end
 
+      # Upgrades WebSocket requests on the configured path, dispatches POST actions
+      # under the action prefix when the HTTP fallback is on, and passes every
+      # other request to the next handler.
       def call(context : HTTP::Server::Context) : Nil
         request = context.request
 
@@ -293,7 +296,8 @@ module Components
         response = context.response
         response.content_type = "application/json"
         request = context.request
-        if (request.content_length || 0_i64) > @max_body_bytes
+        # Compare as UInt64 so a declared length above Int64::MAX is refused, not overflowed.
+        if (declared_body_bytes(request.headers) || 0_u64) > @max_body_bytes
           return refuse_body(response)
         end
         buffer = IO::Memory.new
@@ -313,6 +317,12 @@ module Components
       rescue ex : JSON::ParseException | ArgumentError | IO::Error | ActionError
         context.response.status = HTTP::Status::BAD_REQUEST
         context.response.print(ActionFailure.new(ex.message || "Invalid action").to_json)
+      end
+
+      private def declared_body_bytes(headers : HTTP::Headers) : UInt64?
+        HTTP.content_length(headers)
+      rescue ArgumentError
+        raise ArgumentError.new("Content-Length must be one unsigned decimal integer")
       end
 
       private def refuse_body(response : HTTP::Server::Response) : Nil
@@ -419,7 +429,6 @@ module Components
         end
       end
 
-      # Releases a component slot if this ID was registered.
       # Whether a component with *component_id* is registered now. Specs use
       # it to check their own components without counting everyone else's.
       def self.component_registered?(component_id : String) : Bool
@@ -428,6 +437,7 @@ module Components
         end
       end
 
+      # Releases a component slot if this ID was registered.
       def self.unregister_component(component_id : String) : Nil
         @@components_mutex.synchronize do
           @@components.delete(component_id)
