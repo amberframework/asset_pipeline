@@ -257,7 +257,7 @@ struct ComponentOptions: Decodable, Equatable {
 @MainActor extension APSKPlatformView {
     var componentLayer: CALayer {
         #if os(macOS)
-            wantsLayer = true
+            if !wantsLayer { wantsLayer = true }
             if let layer { return layer }
             let backing = makeBackingLayer()
             layer = backing

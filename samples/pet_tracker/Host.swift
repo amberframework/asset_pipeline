@@ -142,6 +142,18 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         render("add")
         render("cancel")
         render("signout")
+        #if os(macOS)
+            // Resolve both appearances of the native fields and scrollers
+            // during the same launch transaction, before showing a route.
+            // Giving each route an explicit appearance also isolates its
+            // redraw from later changes to the surrounding chrome.
+            let initial = S.appearance
+            S.appearance = !S.dark
+            applyAppearance(staged: false)
+            layout()
+            S.appearance = initial
+            applyAppearance(staged: false)
+        #endif
     }
     #if os(iOS)
         let interactive = InteractiveReturn()
@@ -429,7 +441,9 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                 let leaf = view is BrandEditor || view is NativeLabel || view is BrandButton
                     || view is BrandImage || view is BrandSlider || view is BrandSwitch
                 if !leaf {
-                    for child in view.subviews { collect(child) }
+                    // Paint the active page before transparent routes.
+                    for child in view.subviews where child.alphaValue > 0 { collect(child) }
+                    for child in view.subviews where child.alphaValue <= 0 { collect(child) }
                 }
                 if leaf || view === frame || view is BrandSurface || view is NativeStack || view is NSScrollView {
                     pending.append(view)
