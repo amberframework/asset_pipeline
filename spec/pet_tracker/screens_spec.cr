@@ -230,3 +230,36 @@ describe PetTracker::Screens do
     end
   end
 end
+
+describe PetTracker::Screens do
+  describe "#draft_card" do
+    it "mounts a named draft without its edit row" do
+      screen = PetTracker::Screens.new(PetTracker::Store.new("06"), false)
+      html = UI::Web::Renderer.new.render(screen.draft_card)
+      html.should contain("Pip")
+      html.should_not contain("Edit record")
+    end
+
+    context "at the boundary" do
+      it "adds the last record's edit row only after the card fits" do
+        store = PetTracker::Store.new("06")
+        store.dispatch("save")
+        screen = PetTracker::Screens.new(store, false)
+        renderer = UI::Web::Renderer.new
+        pending = renderer.render(screen.pet_list(defer_actions_for: 3_u32))
+        pending.should contain("edit:2")
+        pending.should_not contain("edit:3")
+        renderer.render(screen.pet_list).should contain("edit:3")
+      end
+    end
+
+    context "just past the boundary" do
+      it "keeps all edit rows for a missing record" do
+        screen = PetTracker::Screens.new(PetTracker::Store.new("03"), false)
+        renderer = UI::Web::Renderer.new
+        renderer.render(screen.pet_list(defer_actions_for: 4_u32)).should contain("edit:3")
+        renderer.render(screen.pet_list(defer_actions_for: 0_u32)).should contain("edit:1")
+      end
+    end
+  end
+end

@@ -43,6 +43,12 @@ module PetTracker::Bridge
     elsif event == "validate"
       @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
       return @@output.to_unsafe
+    elsif event == "insert_card"
+      if @@store.page == "list" && (list = @@list_of_screens["list"]?)
+        list.update(screens.pet_list(defer_actions_for: @@store.draft.id))
+      end
+      @@output = ""
+      return @@output.to_unsafe
     elsif event == "prepare_counts" || event == "prepare_child"
       if @@store.page == "add" && @@store.valid_submission?("save")
         if list = @@list_of_screens["list"]?

@@ -200,20 +200,19 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
 
     func fitSavedCard() {
         guard savedSnapshot != nil, let list = roots["list"] else { return }
-        func mountList() {
-            _ = mountCrystal(S.compact, frame.bounds.width / S.scale, false)
-        }
         if page == "add", let row = list.findComponent("cards") as? BrandGridRow {
             stagedRow = row
-            row.stageInsertion(mountList)
+            row.stageInsertion { _ = eventCrystal("insert_card", "") }
         } else {
-            mountList()
+            _ = mountCrystal(S.compact, frame.bounds.width / S.scale, false)
         }
     }
 
     func finishSavedCard() {
-        stagedRow?.finishInsertion()
+        guard let row = stagedRow else { return }
         stagedRow = nil
+        _ = mountCrystal(S.compact, frame.bounds.width / S.scale, false)
+        row.finishInsertion()
     }
 
     func submit(_ action: String, completion: @escaping () -> Void) {

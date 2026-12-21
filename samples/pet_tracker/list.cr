@@ -1,6 +1,7 @@
 module PetTracker
   class Screens
-    def pet_list : UI::View
+    # An insertion beneath the form can fit before its action row mounts.
+    def pet_list(*, defer_actions_for : UInt32? = nil) : UI::View
       list = UI::VStack.new(alignment: :fill).gap(@compact ? UI::Gap::Regular : UI::Gap::Roomy)
       list << heading unless @compact
       list << list_tools
@@ -16,7 +17,7 @@ module PetTracker
         columns = @compact || @narrow ? 1 : 3
         cards.columns = Array.new(columns) { UI::Grid::Column.new }
         @store.visible.each_slice(columns) do |row|
-          cards.add_row { |cells| row.each { |pet| cells << pet_card(pet) } }
+          cards.add_row { |cells| row.each { |pet| cells << pet_card(pet, defer_actions: pet.id == defer_actions_for) } }
         end
         list << cards
       end
@@ -28,10 +29,10 @@ module PetTracker
 
     # Builds the validated draft for a detached grid insertion.
     def draft_card : UI::View
-      pet_card(@store.draft)
+      pet_card(@store.draft, defer_actions: true)
     end
 
-    private def pet_card(pet : Pet) : UI::View
+    private def pet_card(pet : Pet, *, defer_actions : Bool) : UI::View
       body = UI::VStack.new(alignment: :fill).gap(@compact ? UI::Gap::Small : UI::Gap::Regular)
       info = UI::VStack.new(alignment: :fill).gap(:small)
       badges = UI::HStack.new.gap(:small)
@@ -42,9 +43,11 @@ module PetTracker
       else
         body << portrait(pet) << info
       end
-      body << UI::Divider.new
-      edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id.to_s) }.identified("edit:#{pet.id}", "Edit #{pet.name}")
-      body << (UI::HStack.new << identifier(pet) << UI::Spacer.new << edit)
+      unless defer_actions
+        body << UI::Divider.new
+        edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id.to_s) }.identified("edit:#{pet.id}", "Edit #{pet.name}")
+        body << (UI::HStack.new << identifier(pet) << UI::Spacer.new << edit)
+      end
       card = UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id.to_s) }
       selected = {"list", "add"}.includes?(@store.page) && @store.notice.empty? && pet == @store.visible.first
       selected ? card.styled(:selected) : card
