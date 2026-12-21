@@ -466,32 +466,26 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             frame.componentLayer.backgroundColor = S.color("bar").cgColor
             var pending = [NSView]()
             func collect(_ view: NSView) {
-                let leaf = view is BrandEditor || view is NativeLabel || view is BrandButton
-                    || view is BrandImage || view is BrandSlider || view is BrandSwitch
-                if !leaf && view !== routeContainer {
-                    for child in view.subviews { collect(child) }
-                }
-                if leaf || view is BrandSurface || view is NativeStack || view is NSScrollView {
-                    pending.append(view)
-                }
+                // The outlet belongs to all routes. Finish it after the last root.
+                if view === routeContainer { return }
+                for child in view.subviews { collect(child) }
+                pending.append(view)
             }
             func prepare(_ route: String, _ root: NSView) {
                 root.componentLayer.backgroundColor = S.color(route == "signin" ? "canvas" : "sheet").cgColor
                 collect(root)
             }
             func paint(_ view: NSView) {
-                // Keep the plain, transparent text canvas out of AppKit's
-                // automatic recoloring pass. The brand supplies both colors.
-                if let field = view as? BrandEditor, let notes = field.editor as? NSTextView {
-                    if notes.appearance == nil { notes.appearance = notes.effectiveAppearance }
+                // The brand supplies both colors on the plain text canvas.
+                if let notes = view as? NSTextView {
                     notes.usesAdaptiveColorMappingForDarkAppearance = false
+                }
+                view.appearance = look
+                if let field = view as? BrandEditor, let notes = field.editor as? NSTextView {
                     notes.textColor = S.color("ink")
                     notes.insertionPointColor = S.color("link")
                 }
-                // Custom faces draw from the brand palette. Keep them isolated
-                // from AppKit's second invalidation when the parent changes.
                 if view is BrandButton || view is BrandImage || view is BrandSwitch {
-                    if view.appearance == nil { view.appearance = view.effectiveAppearance }
                     if let image = view as? BrandImage, image.wantsUpdateLayer {
                         image.updateLayer()
                     } else {
@@ -499,7 +493,6 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                     }
                     return
                 }
-                view.appearance = look
                 if let surface = view as? BrandSurface, surface.wantsUpdateLayer,
                    !surface.fill.isEmpty || !surface.line.isEmpty {
                     surface.updateLayer()
@@ -511,16 +504,22 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             guard staged else {
                 for (route, root) in cached { prepare(route, root) }
                 for view in pending { paint(view) }
+                if let routeContainer { paint(routeContainer) }
                 paint(frame)
                 return
             }
             // Schedule from the previous batch so a busy display cannot
             // deliver all the remaining work in a single catch-up pass.
-            let interval = min(0.006, max(0.004, S.time("theme") / Double(max(1, pending.count))))
+            let interval = 0.018
+            func schedule(_ turn: @escaping () -> Void) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + interval) {
+                    guard self.paletteGeneration == generation else { return }
+                    turn()
+                }
+            }
             func batch(_ start: Int) {
-                guard self.paletteGeneration == generation else { return }
                 var stop = start
-                while stop < min(start + 3, pending.count) {
+                while stop < min(start + 8, pending.count) {
                     // Isolate text, scrolling and image updates from stack redraws.
                     let view = pending[stop]
                     let separate = view is NSScrollView || view is BrandEditor || view is BrandImage
@@ -530,22 +529,20 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                     if separate { break }
                 }
                 if stop < pending.count {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + interval) { batch(stop) }
+                    schedule { batch(stop) }
                 } else if let (route, root) = cached.popFirst() {
-                    // Leave a display interval for the previous route to paint.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-                        guard self.paletteGeneration == generation else { return }
+                    schedule {
                         pending.removeAll(keepingCapacity: true)
                         prepare(route, root)
                         batch(0)
                     }
                 } else {
-                    // Changing the frame's appearance invalidates descendants.
-                    // Give the final route its own display turn first.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-                        guard self.paletteGeneration == generation else { return }
-                        paint(self.frame)
-                        self.palettePending = false
+                    schedule {
+                        if let container = self.routeContainer { paint(container) }
+                        schedule {
+                            paint(self.frame)
+                            self.palettePending = false
+                        }
                     }
                 }
             }

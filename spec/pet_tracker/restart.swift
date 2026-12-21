@@ -184,13 +184,41 @@ import AppKit
             func dark(_ view: NSView?) -> Bool {
                 view?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             }
-            func waitForPalette(_ night: Bool) {
+            guard let chrome = host.chrome, let container = chrome.findComponent("route"),
+                  edit?.superview === container, list?.superview === container else {
+                verify(false, "Missing cached route container")
+                return
+            }
+            let routes = frame.subviews.filter { $0 !== chrome } + container.subviews
+            func painted(_ view: NSView, _ look: NSAppearance.Name) -> Bool {
+                guard view.appearance?.name == look else { return false }
+                // AppKit can replace private text layout views after painting.
+                if view is NSTextField || view is NSTextView { return true }
+                return view.subviews.allSatisfy { painted($0, look) }
+            }
+            func waitUntil(_ ready: () -> Bool) {
                 let deadline = Date().addingTimeInterval(2)
-                while dark(frame) != night && Date() < deadline {
-                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                while !ready() && Date() < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.001))
                 }
             }
-            verify(!dark(frame) && !dark(search) && !dark(name), "Active and cached editors start light")
+            func waitForPalette(_ look: NSAppearance.Name, from previous: NSAppearance.Name) {
+                waitUntil { chrome.appearance?.name == look }
+                verify(chrome.appearance?.name == look && container.appearance?.name == previous
+                    && frame.appearance?.name == previous,
+                    "The route container and frame keep their palette while chrome changes")
+                waitUntil { routes.allSatisfy { $0.appearance?.name == look } || container.appearance?.name != previous }
+                verify(routes.allSatisfy { painted($0, look) } && chrome.appearance?.name == look
+                    && container.appearance?.name == previous && frame.appearance?.name == previous,
+                    "All cached trees and chrome paint before the route container")
+                waitUntil { container.appearance?.name == look }
+                verify(routes.allSatisfy { $0.appearance?.name == look }
+                    && container.appearance?.name == look && frame.appearance?.name == previous,
+                    "The route container paints before the frame")
+                waitUntil { frame.appearance?.name == look }
+            }
+            verify(!dark(frame) && !dark(search) && !dark(name) && container.appearance?.name == .aqua,
+                "Active and cached editors and their container start light")
             let cachedColor = list?.componentLayer.backgroundColor
             host.send("theme")
             verify(host.content === edit && list?.componentLayer.backgroundColor == cachedColor,
@@ -201,13 +229,7 @@ import AppKit
             }
             verify(dark(name) && !dark(search) && list?.componentLayer.backgroundColor == cachedColor,
                 "The visible form changes before the cached list")
-            let routes = frame.subviews.filter { $0 !== host.chrome } + (edit?.superview?.subviews ?? [])
-            let routeDeadline = Date().addingTimeInterval(2)
-            while !routes.allSatisfy(dark) && Date() < routeDeadline {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.001))
-            }
-            verify(routes.allSatisfy(dark) && !dark(frame), "The last route paints before the frame")
-            waitForPalette(true)
+            waitForPalette(.darkAqua, from: .aqua)
             verify(dark(frame) && dark(search) && dark(name), "The frame and both routes adopt the dark palette")
             func hasInk(_ night: Bool) -> Bool {
                 guard let notes else { return false }
@@ -216,12 +238,19 @@ import AppKit
                     && notes.string == initialText && notes.selectedRange() == selection
             }
             verify(hasInk(true), "Notes and caret use the dark colors without changing text or selection")
+            verify(painted(frame, .darkAqua), "The frame, chrome and every route explicitly use dark mode")
             host.send("theme")
             host.send("theme")
             host.send("theme")
-            waitForPalette(false)
+            waitForPalette(.aqua, from: .darkAqua)
             verify(!dark(frame) && !dark(search) && !dark(name), "Only the last appearance change survives")
             verify(hasInk(false), "Light mode restores both editor colors without moving the selection")
+            verify(painted(frame, .aqua), "The final switch restores light mode throughout the tree")
+            host.preview = true
+            host.send("theme")
+            verify(painted(frame, .darkAqua) && hasInk(true), "Preview paints all routes and notes synchronously")
+            host.send("theme")
+            host.preview = false
             host.render("adopt")
             host.render("name", "Pippin")
             host.render("save")
