@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.44.3 (2026-12-21)
+
+An app that depends on asset_pipeline downloads much less. The package tree
+drops from 708 MB in 6,527 files (0.44.2) to 27 MB in 1,976 files. The code and
+API are unchanged from 0.44.2, and so are Mica 0.10.6 and Beryl 0.2.10.
+
+- Images, screen captures and validation records moved to
+  [asset_pipeline-media](https://github.com/amberframework/asset_pipeline-media)
+  at the same paths (#259, part of #244). Every link names one commit of it.
+- The `apple-hig` skill now installs into apps as `asset_pipeline--apple-hig`,
+  as text. `fetch_image.sh` downloads one illustration from the pinned commit
+  and checks it against `images.sha256`. A mismatch is refused.
+- The phase 8 Amber sample no longer ships its installed shards and binaries (#181).
+- `spec/web/package_tree_spec.cr` fails when the tracked files exceed 30 MB.
+
+Measured on the standard Amber V2 app (medians of three cold runs of
+`minecart install` over HTTPS; the slimmer tree was #259's first commit):
+
+| | 0.44.2 | Slim tree |
+|---|---:|---:|
+| Received, whole app | 743 MB | 155 MB |
+| `lib/asset_pipeline` | 708 MB | 27 MB |
+| Cold install | 183.5 s (55 to 654) | 37.1 s (29 to 44) |
+
+The times varied with the shared network. The sizes are steady.
+
+### Upgrading
+
+Run `minecart update asset_pipeline`, or pin the release commit. Nothing in your
+app changes. Minecart installs the `apple-hig` skill on the next install, unless
+you pass `--skip-ai-docs`.
+
 ## 0.44.2 (2026-12-20)
 
 asset_pipeline now pins Mica 0.10.6 so that an app can resolve Amber 2.0.0-beta.23,

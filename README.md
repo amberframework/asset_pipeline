@@ -24,7 +24,7 @@ Add the shard to your `shard.yml`:
 dependencies:
   asset_pipeline:
     github: amberframework/asset_pipeline
-    version: 0.44.2
+    version: 0.44.3
 ```
 
 Install with [Minecart](https://github.com/crimson-knight/shards) and commit the resulting `shard.lock` with its checksums.
