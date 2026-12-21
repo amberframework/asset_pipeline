@@ -130,7 +130,7 @@ final class EffectsTests: XCTestCase {
         XCTAssertEqual(effect.attachCount, 2)
     }
 
-    func testTheReducedMotionCrossFadeIsOneHundredMilliseconds() {
+    func testTheReducedMotionCrossFadeIsOneHundredFiftyMilliseconds() {
         let transition = APSKEffectEnvironment.reducedMotionCrossFade()
         XCTAssertEqual(transition.type, .fade)
         XCTAssertEqual(transition.duration, 0.150, accuracy: 0.0001)

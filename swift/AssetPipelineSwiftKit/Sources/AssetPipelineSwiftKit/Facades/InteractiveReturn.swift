@@ -10,7 +10,8 @@
         private var sheet = false
         private var recognizer: UIPanGestureRecognizer?
         private var commit: (() -> Void)?
-        private weak var front: UIView?
+        private(set) weak var front: UIView?
+        private(set) var generation: UInt64 = 0
 
         func install(in container: UIView, behind page: UIView, sheet: Bool, commit: @escaping () -> Void) {
             uninstall()
@@ -30,11 +31,28 @@
             container.addGestureRecognizer(pan)
             recognizer = pan
         }
+        private func restore() {
+            guard let front else { return }
+            for view in [front, back].compactMap({ $0 }) {
+                view.layer.removeAllAnimations()
+                view.transform = .identity
+                view.alpha = 1
+                for key in ["TabBar", "NavigationBar"] {
+                    view.findComponent(key)?.transform = .identity
+                }
+            }
+            back?.removeFromSuperview()
+            self.front = nil
+        }
+
         func uninstall() {
+            generation &+= 1
+            restore()
             if let recognizer { container?.removeGestureRecognizer(recognizer) }
             recognizer = nil
             commit = nil
             back = nil
+            container = nil
         }
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let pan = gesture as? UIPanGestureRecognizer, let view = container else { return false }
@@ -70,17 +88,32 @@
             }
             back.alpha = 1 - 0.1 * remaining
         }
+        func begin() {
+            generation &+= 1
+            restore()
+            guard let container, let back, let front = container.subviews.last, front !== back,
+                front.bounds.width > 0, front.bounds.height > 0 else { return }
+            self.front = front
+            back.translatesAutoresizingMaskIntoConstraints = true
+            back.frame = front.frame
+            container.insertSubview(back, belowSubview: front)
+            apply(0)
+        }
+
+        func complete(_ token: UInt64, finish: Bool) {
+            guard token == generation, front != nil else { return }
+            restore()
+            if finish { commit?() }
+        }
+
         @objc private func track(_ gesture: UIPanGestureRecognizer) {
-            guard let container, let back else { return }
-            if gesture.state == .began {
-                guard let front = container.subviews.last, front !== back else { return }
-                self.front = front
-                back.translatesAutoresizingMaskIntoConstraints = true
-                back.frame = front.frame
-                container.insertSubview(back, belowSubview: front)
-                apply(0)
-            }
+            guard gesture === recognizer, let container else { return }
+            if gesture.state == .began { begin() }
             guard let front else { return }
+            guard front.bounds.width > 0, front.bounds.height > 0 else {
+                restore()
+                return
+            }
             let delta = gesture.translation(in: container)
             let amount = sheet ? delta.y / front.bounds.height : delta.x / front.bounds.width
             let progress = min(1, max(0, amount))
@@ -93,20 +126,13 @@
                 let remaining = finish ? 1 - progress : progress
                 let duration =
                     S.reduced ? S.time("fast") : S.time(sheet ? "sheet" : "push") * max(0.25, remaining)
+                let token = generation
                 UIView.animate(
                     withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]
                 ) {
                     self.apply(finish ? 1 : 0)
                 } completion: { _ in
-                    back.removeFromSuperview()
-                    back.transform = .identity
-                    back.alpha = 1
-                    for key in ["TabBar", "NavigationBar"] {
-                        back.findComponent(key)?.transform = .identity
-                        front.findComponent(key)?.transform = .identity
-                    }
-                    if finish { self.commit?() }
-                    self.front = nil
+                    self.complete(token, finish: finish)
                 }
             default: break
             }

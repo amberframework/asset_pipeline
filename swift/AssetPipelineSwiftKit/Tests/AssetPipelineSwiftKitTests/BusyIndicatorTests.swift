@@ -325,7 +325,7 @@ final class BusyIndicatorTests: XCTestCase {
         APSKEffectHost.attach(APSKStaggeredEntrance(step: 0.03, duration: 0.24, offset: 8, timing: CAMediaTimingFunction(name: .easeOut)), named: "staggered-entrance", to: layer)
         let fades = try children.map { try XCTUnwrap($0.animation(forKey: APSKStaggeredEntrance.animationKey) as? CABasicAnimation) }
         XCTAssertEqual(Set(fades.map(\.keyPath)), ["opacity"])
-        XCTAssertEqual(Set(fades.map(\.duration)), [0.1])
+        XCTAssertEqual(Set(fades.map(\.duration)), [0.15])
         XCTAssertEqual(Set(fades.map(\.beginTime)).count, 1, "every child fades in together")
     }
 

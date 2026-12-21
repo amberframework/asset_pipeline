@@ -200,7 +200,7 @@ enum APSKReveal {
     }
 }
 
-@_cdecl("apsk_reveal_content")
+@MainActor @_cdecl("apsk_reveal_content")
 func revealContent(_ pointer: UnsafeMutableRawPointer, _ position: UInt32) {
     let view = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
     #if os(macOS)

@@ -12,6 +12,8 @@ final class BrandButton: NativeButton {
     var activate: () -> Void
     var hovering = false, chosen = false
     var phase = ""
+    var submissionGeneration: UInt64 = 0
+    var onSubmissionCanceled: (() -> Void)?
     var response: CGFloat = 0
     var tint: String {
         // The hover orange is an icon color. Small text needs the higher
@@ -81,6 +83,25 @@ final class BrandButton: NativeButton {
         @objc func hover(_ sender: UIHoverGestureRecognizer) { setHover(sender.state != .ended) }
         override var isHighlighted: Bool { didSet { press(isHighlighted) } }
     #endif
+    #if os(macOS)
+        override func viewWillMove(toSuperview parent: NSView?) {
+            if parent == nil { cancelSubmission() }
+            super.viewWillMove(toSuperview: parent)
+        }
+        override func viewWillMove(toWindow window: NSWindow?) {
+            if window == nil { cancelSubmission() }
+            super.viewWillMove(toWindow: window)
+        }
+    #else
+        override func willMove(toSuperview parent: UIView?) {
+            if parent == nil { cancelSubmission() }
+            super.willMove(toSuperview: parent)
+        }
+        override func willMove(toWindow window: UIWindow?) {
+            if window == nil { cancelSubmission() }
+            super.willMove(toWindow: window)
+        }
+    #endif
     private func setHover(_ active: Bool) {
         hovering = active
         let a = CATransition()
@@ -91,6 +112,7 @@ final class BrandButton: NativeButton {
     }
     private func press(_ down: Bool) {
         if !S.reduced {
+            centerScaleAnchor()
             let a = CABasicAnimation(keyPath: "transform.scale")
             a.duration = S.time("press")
             a.fromValue = down ? 1 : 0.975
@@ -167,14 +189,15 @@ final class BrandButton: NativeButton {
             default: break
             }
         }
-        guard phase.isEmpty || phase == "error" else { return }
+        guard phase.isEmpty || phase == "error" || phase == "press" else { return }
         let vertical = faceRole == "tab"
         var run = attributed(point)
         let available =
             bounds.width - (vertical ? 0 : prefix) - (badge.isEmpty ? 0 : 56)
             - (faceRole == "segment" ? 8 : 0)
         if run.size().width > available && available > 0 {
-            run = attributed(point * available / run.size().width)
+            let scaled = point * available / run.size().width
+            run = attributed(max(0.5, floor(scaled * 2) / 2))
         }
         let size = run.size()
         let left = faceRole == "sidebar" ? inset : (bounds.width - size.width - (vertical ? 0 : prefix)) / 2
@@ -233,13 +256,19 @@ final class BrandButton: NativeButton {
         button.chosen = options.role == "Selected"
         button.isEnabled = options.disabled != true
         if options.fill { button.setContentHuggingPriority(.init(rawValue: 1), for: .horizontal) }
-        if role == "primary" || role == "danger" {
-            let l = button.componentLayer
+        button.syncShadow()
+        return button
+    }
+
+    func syncShadow() {
+        let l = componentLayer
+        if faceRole == "primary" || faceRole == "danger" {
             l.shadowColor = S.color("primaryEnd").cgColor
             l.shadowOffset = CGSize(width: 0, height: 4)
             l.shadowOpacity = 0.2
             l.shadowRadius = 7
+        } else {
+            l.shadowOpacity = 0
         }
-        return button
     }
 }

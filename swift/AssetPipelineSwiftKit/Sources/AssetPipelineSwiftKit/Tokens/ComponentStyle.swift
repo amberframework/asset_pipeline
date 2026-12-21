@@ -27,7 +27,8 @@ struct ComponentOptions: Decodable, Equatable {
     var identity, name, hint, text, icon, image, badge, emphasis, style, placeholder, error, message,
         alignment: String?
     var labels, icons: [String]?
-    var gap, index, columns, limit: Int?
+    var gap, index, columns: Int?
+    var limit: UInt16?
     var flexible, fill: Bool
     var folded, checked, equal, visible, bar, vertical, sidebar, disabled, destructive: Bool?
     var minimum, maximum, step, value, spacing, rowSpacing: CGFloat?
@@ -76,7 +77,7 @@ struct ComponentOptions: Decodable, Equatable {
     }
     static func adaptiveColor(_ key: String) -> ControlColor {
         guard let pair = NativeTheme.current?.componentPalette?[key], pair.count == 2 else { return .clear }
-        if let cached = colors[key], cached.0 == pair { return cached.1 }
+        if let cached = colors.object(forKey: key as NSString) { return cached }
         let light = resolve(key, dark: false)
         let night = resolve(key, dark: true)
         #if os(macOS)
@@ -86,10 +87,23 @@ struct ComponentOptions: Decodable, Equatable {
         #else
             let color = UIColor { traits in traits.userInterfaceStyle == .dark ? night : light }
         #endif
-        colors[key] = (pair, color)
+        colors.setObject(color, forKey: key as NSString)
         return color
     }
-    private static var colors = [String: ([String], ControlColor)]()
+    private static func cache<Value: AnyObject>(_ count: Int) -> NSCache<NSString, Value> {
+        let cache = NSCache<NSString, Value>()
+        cache.countLimit = count
+        return cache
+    }
+    static let colors: NSCache<NSString, ControlColor> = cache(96)
+    static let fonts: NSCache<NSString, ControlFont> = cache(128)
+    static let faces: NSCache<NSString, CTFontDescriptor> = cache(12)
+
+    static func resetTheme() {
+        colors.removeAllObjects()
+        fonts.removeAllObjects()
+        faces.removeAllObjects()
+    }
     static func resolve(_ key: String, dark: Bool) -> ControlColor {
         guard let pair = NativeTheme.current?.componentPalette?[key], pair.count == 2,
             let value = UInt32(pair[dark ? 1 : 0], radix: 16)
@@ -108,27 +122,27 @@ struct ComponentOptions: Decodable, Equatable {
     static var section: CGFloat { space(6) }
     static var small: CGFloat { space(2) }
     static var fieldHeight: CGFloat { max(44, ceil(24 + 18 * scale)) }
-    private static var fonts = [String: ControlFont]()
-    private static var faces = [String: CTFontDescriptor]()
     static func font(_ size: CGFloat = 14, face: String = "body", weight: Int = 675) -> ControlFont {
         let point = size * scale
         if face == "mono" { return .monospacedSystemFont(ofSize: point, weight: .semibold) }
         let family =
             (face == "body" ? NativeTheme.current?.interfaceFace : NativeTheme.current?.displayFace) ?? ""
         let file = family + (face == "italic" ? "-Italic" : "-Variable")
-        let key = "\(file)-\(point)-\(weight)"
-        if let cached = fonts[key] { return cached }
-        if faces[file] == nil, let url = Bundle.main.url(forResource: file, withExtension: "woff2"),
+        let key = "\(file)-\(point)-\(weight)" as NSString
+        if let cached = fonts.object(forKey: key) { return cached }
+        var descriptor = faces.object(forKey: file as NSString)
+        if descriptor == nil, let url = Bundle.main.url(forResource: file, withExtension: "woff2"),
             let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor]
         {
-            faces[file] = descriptors.first
+            descriptor = descriptors.first
+            if let descriptor { faces.setObject(descriptor, forKey: file as NSString) }
         }
-        guard let base = faces[file] else {
+        guard let base = descriptor else {
             return ControlFont(name: family, size: point) ?? .systemFont(ofSize: point)
         }
         let variant = CTFontDescriptorCreateCopyWithVariation(base, 0x7767_6874 as NSNumber, CGFloat(weight))
         let result = CTFontCreateWithFontDescriptor(variant, point, nil) as ControlFont
-        fonts[key] = result
+        fonts.setObject(result, forKey: key)
         return result
     }
     static var context: CGContext? {
@@ -209,6 +223,10 @@ struct ComponentOptions: Decodable, Equatable {
         #else
             guard let image = UIImage(named: name) else { return nil }
         #endif
+        return load(image, named: name)
+    }
+
+    static func load(_ image: ControlImage, named name: String) -> ControlImage {
         let size = image.size
         guard size.width > 0, size.height > 0, max(size.width, size.height) <= 256 else { return image }
         let factor = 3
@@ -236,11 +254,14 @@ struct ComponentOptions: Decodable, Equatable {
     }
 }
 
-extension APSKPlatformView {
+@MainActor extension APSKPlatformView {
     var componentLayer: CALayer {
         #if os(macOS)
             wantsLayer = true
-            return layer!
+            if let layer { return layer }
+            let backing = makeBackingLayer()
+            layer = backing
+            return backing
         #else
             return layer
         #endif

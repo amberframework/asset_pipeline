@@ -104,27 +104,30 @@ final class BrandSlider: BrandNativeSlider {
     let token: UInt64
     let step: Double
     let glyph: String?
-    var current: Double
+    private(set) var current: Double
+    let minimum, maximum: Double
     init(_ options: ComponentOptions, _ token: UInt64) {
         self.token = token
-        step = options.step ?? 0
-        current = options.value ?? 0
+        minimum = options.minimum ?? 0
+        maximum = max(minimum, options.maximum ?? 1)
+        step = max(0, options.step ?? 0)
+        current = min(maximum, max(minimum, options.value ?? 0))
         glyph = options.icon
         super.init(frame: .zero)
         accessible(options.name ?? options.text)
         isContinuous = false
         #if os(macOS)
             setAccessibilityRole(.slider)
-            minValue = options.minimum ?? 0
-            maxValue = options.maximum ?? 1
+            minValue = minimum
+            maxValue = maximum
             doubleValue = current
             trackFillColor = S.color("accent")
             target = self
             action = #selector(changed)
             if step > 0 { altIncrementValue = step }
         #else
-            minimumValue = Float(options.minimum ?? 0)
-            maximumValue = Float(options.maximum ?? 1)
+            minimumValue = Float(minimum)
+            maximumValue = Float(maximum)
             value = Float(current)
             minimumTrackTintColor = S.color("accent")
             maximumTrackTintColor = S.color("rail")
@@ -147,6 +150,14 @@ final class BrandSlider: BrandNativeSlider {
         #endif
     }
     required init?(coder: NSCoder) { nil }
+    func setCurrent(_ proposed: Double) {
+        current = min(maximum, max(minimum, proposed))
+        #if os(macOS)
+            doubleValue = current
+        #else
+            value = Float(current)
+        #endif
+    }
     override var intrinsicContentSize: CGSize { CGSize(width: 140, height: 32) }
     @objc func changed() {
         #if os(macOS)
@@ -223,10 +234,16 @@ final class BrandSlider: BrandNativeSlider {
         return stack([text, control], gap: S.small)
     }
     static func stepper(_ o: ComponentOptions, _ token: UInt64) -> V {
-        var value = o.value ?? 0
         let step = o.step ?? 1
         let low = o.minimum ?? 0
         let high = o.maximum ?? 1
+        guard step > 0, low <= high else { return BrandSurface() }
+        func snapped(_ proposed: CGFloat) -> CGFloat {
+            if proposed <= low { return low }
+            if proposed >= high { return high }
+            return min(high, max(low, low + ((proposed - low) / step).rounded() * step))
+        }
+        var value = snapped(o.value ?? low)
         let label = BrandTypography.label(String(format: "%g", Double(value)), center: true)
         let minus = BrandButton("", icon: "remove", role: "step") {}
         let plus = BrandButton("", icon: "add", role: "step") {}
@@ -235,29 +252,22 @@ final class BrandSlider: BrandNativeSlider {
         let title = o.name ?? o.text ?? "value"
         minus.accessible("Decrease " + title)
         plus.accessible("Increase " + title)
-        minus.isEnabled = value - step >= low
-        plus.isEnabled = value + step <= high
-        func adjust(_ up: Bool) {
-            let next = value + (up ? step : -step)
-            guard next >= low, next <= high, next != value else { return }
-            value = next
-            CallbackBridge.fire(token: token, value: Double(next))
-        }
+        minus.isEnabled = value > low
+        plus.isEnabled = value < high
         let row = stack([minus, separator(true), label, separator(true), plus])
+        let update = { [weak label, weak minus, weak plus] (proposed: CGFloat) -> Bool in
+            let next = snapped(proposed)
+            guard value != next else { return false }
+            value = next
+            minus?.isEnabled = value > low
+            plus?.isEnabled = value < high
+            (label as? NativeLabel)?.replaceText(String(format: "%g", Double(value)))
+            return true
+        }
         for (button, up) in [(minus, false), (plus, true)] {
-            button.activate = { [weak label, weak minus, weak plus] in
-                guard let label = label as? NativeLabel else { return }
-                let old = value
-                adjust(up)
-                guard old != value else { return }
-                minus?.isEnabled = value - step >= low
-                plus?.isEnabled = value + step <= high
-                let text = String(format: "%g", Double(value))
-                #if os(macOS)
-                    label.stringValue = text
-                #else
-                    label.text = text
-                #endif
+            button.activate = { [weak label] in
+                guard let label, update(value + (up ? step : -step)) else { return }
+                CallbackBridge.fire(token: token, value: Double(value))
                 label.interpolate("opacity", 0, 1, S.time("fast"))
                 if !S.reduced {
                     label.interpolate(
@@ -272,17 +282,8 @@ final class BrandSlider: BrandNativeSlider {
         label.componentID = "stepperValue"
         label.setContentHuggingPriority(.init(rawValue: 1), for: .horizontal)
         let box = wrap(row, fill: "field", x: 1, y: 1, radius: S.radius, line: "fieldLine")
-        box.applyOptions = { [weak label, weak minus, weak plus] options in
-            guard let newValue = options.value, newValue != value else { return }
-            value = newValue
-            minus?.isEnabled = value - step >= low
-            plus?.isEnabled = value + step <= high
-            let text = String(format: "%g", Double(value))
-            #if os(macOS)
-                (label as? NativeLabel)?.stringValue = text
-            #else
-                (label as? NativeLabel)?.text = text
-            #endif
+        box.applyOptions = { options in
+            if let newValue = options.value { _ = update(newValue) }
         }
         return box
     }

@@ -11,7 +11,7 @@ final class BrandEditor: APSKPlatformView {
     let border: BrandSurface
     let editor: APSKPlatformView
     let token: UInt64
-    let limit: Int?
+    let limit: UInt16?
     let multiline: Bool
     var countLabel: NativeLabel?
     init(_ options: ComponentOptions, _ token: UInt64) {
@@ -20,7 +20,8 @@ final class BrandEditor: APSKPlatformView {
         let secure = options.kind == "SecureField"
         multiline = options.kind == "TextArea"
         limit = options.limit
-        let value = options.text ?? ""
+        let text = options.text ?? ""
+        let value = options.limit.map { String(text.prefix(Int($0))) } ?? text
         let prompt = options.placeholder ?? ""
         let error = !(options.error ?? "").isEmpty
         border = BrandSurface("field", radius: S.radius, line: error ? "error" : "fieldLine")
@@ -152,24 +153,25 @@ final class BrandEditor: APSKPlatformView {
         border.effects()
         border.redrawComponent()
     }
-    func updated(_ string: String) {
-        let clipped = String(string.prefix(limit ?? string.count))
-        if clipped != string {
-            #if os(macOS)
-                (editor as? NSTextView)?.string = clipped
-            #else
-                (editor as? UITextView)?.text = clipped
-            #endif
-        }
-        if let limit {
-            #if os(macOS)
-                countLabel?.stringValue = "\(clipped.count) / \(limit)"
-            #else
-                countLabel?.text = "\(clipped.count) / \(limit)"
-            #endif
-        }
-        CallbackBridge.fireString(token: token, value: clipped)
+    func setText(_ string: String) -> String {
+        let clipped = limit.map { String(string.prefix(Int($0))) } ?? string
+        // Avoid resetting the insertion point or marked text on a native echo.
+        #if os(macOS)
+            if let input = editor as? NSTextField, input.stringValue != clipped {
+                input.stringValue = clipped
+                if let active = input.currentEditor(), active.string != clipped { active.string = clipped }
+            }
+            if let input = editor as? NSTextView, input.string != clipped { input.string = clipped }
+        #else
+            if let input = editor as? UITextField, input.text != clipped { input.text = clipped }
+            if let input = editor as? UITextView, input.text != clipped { input.text = clipped }
+        #endif
+        if let limit { countLabel?.replaceText("\(clipped.count) / \(limit)") }
+        return clipped
+    }
 
+    func updated(_ string: String) {
+        CallbackBridge.fireString(token: token, value: setText(string))
     }
 }
 #if os(macOS)

@@ -76,9 +76,9 @@ extension View {
 
 // The JSON string belongs to Crystal for this synchronous call only.
 // A missing or invalid payload must also clear the previous mount.
-@_cdecl("apsk_install_native_theme")
+@MainActor @_cdecl("apsk_install_native_theme")
 func installNativeTheme(_ raw: UnsafePointer<CChar>?) -> Bool {
-    if raw == nil && NativeTheme.current == nil { return true }
+    ComponentStyle.resetTheme()
     NativeTheme.current = nil
     APSKThemeMountColors.forget()
     guard let raw else { return true }
@@ -91,7 +91,7 @@ func installNativeTheme(_ raw: UnsafePointer<CChar>?) -> Bool {
     return true
 }
 
-@_cdecl("apsk_rating_tint")
+@MainActor @_cdecl("apsk_rating_tint")
 func ratingTint() -> UnsafeMutableRawPointer? {
     guard let tint = APSKThemeMountColors.current.controlAccent else { return nil }
     return Unmanaged.passUnretained(tint).toOpaque()
@@ -113,7 +113,7 @@ private final class CanvasBackground: NSView {
 
 // The app host centers its root. Color the margins and safe-area insets
 // as well, and restore system chrome when replacing a branded root.
-@_cdecl("apsk_window_canvas")
+@MainActor @_cdecl("apsk_window_canvas")
 func applyWindowCanvas(_ pointer: UnsafeMutableRawPointer) {
     let container = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
     let color = NativeTheme.current?.platform(\.canvas)
@@ -124,7 +124,7 @@ func applyWindowCanvas(_ pointer: UnsafeMutableRawPointer) {
     #endif
 }
 
-@_cdecl("apsk_apply_canvas")
+@MainActor @_cdecl("apsk_apply_canvas")
 func applyCanvas(_ pointer: UnsafeMutableRawPointer?) {
     guard let pointer, let theme = NativeTheme.current else { return }
     let root = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
@@ -132,6 +132,7 @@ func applyCanvas(_ pointer: UnsafeMutableRawPointer?) {
     root.backgroundColor = theme.platform(\.canvas)
     root.tintColor = theme.optional(\.primary)
     #else
+    for old in root.subviews where old is CanvasBackground { old.removeFromSuperview() }
     root.addSubview(CanvasBackground(root: root, fill: theme.platform(\.canvas)), positioned: .below, relativeTo: nil)
     #endif
 }

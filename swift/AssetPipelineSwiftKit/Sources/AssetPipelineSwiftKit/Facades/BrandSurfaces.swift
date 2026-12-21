@@ -114,6 +114,7 @@ final class BrandSurface: APSKPlatformView {
         }
         override var acceptsFirstResponder: Bool { onPress != nil }
         override func mouseUp(with event: NSEvent) {
+            guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
             if let onPress { onPress() } else { super.mouseUp(with: event) }
         }
         override func keyDown(with event: NSEvent) {

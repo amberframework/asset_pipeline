@@ -80,7 +80,7 @@ struct GlyphChoices: View {
                 } label: {
                     Text(labels[index]).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                .buttonStyle(ChoiceStyle(icon: APSKIconName(rawValue: names[index]), selected: selected))
+                .buttonStyle(ChoiceStyle(icon: names.indices.contains(index) ? APSKIconName(rawValue: names[index]) : nil, selected: selected))
                 .background {
                     if selected {
                         if reduced {

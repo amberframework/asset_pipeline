@@ -39,13 +39,28 @@ extension ComponentOptions {
     }
 }
 
+@MainActor extension NativeLabel {
+    func replaceText(_ text: String) {
+        #if os(macOS)
+            let previous = attributedStringValue
+        #else
+            guard let previous = attributedText else { self.text = text; return }
+        #endif
+        guard previous.string != text else { return }
+        let attributes = previous.length > 0 ? previous.attributes(at: 0, effectiveRange: nil) : [:]
+        let value = NSAttributedString(string: text, attributes: attributes)
+        #if os(macOS)
+            attributedStringValue = value
+        #else
+            attributedText = value
+        #endif
+        invalidateIntrinsicContentSize()
+    }
+}
+
 @MainActor extension APSKPlatformView {
     func refreshBrandColors() {
-        #if os(macOS)
-            if isHidden || alphaValue == 0 { return }
-        #else
-            if isHidden { return }
-        #endif
+        // Inactive routes may be hidden or transparent while the palette changes.
         if self is BrandSurface || self is BrandButton || self is BrandImage || self is BrandSwitch {
             redrawComponent()
         }
@@ -68,7 +83,10 @@ extension ComponentOptions {
             let role = BrandButton.role(for: options)
             let needsSize = button.caption != text || button.faceRole != role
             if button.caption != text { button.caption = text }
-            if button.faceRole != role { button.faceRole = role }
+            if button.faceRole != role {
+                button.faceRole = role
+                button.syncShadow()
+            }
             if button.badge != options.badge { button.badge = options.badge ?? "" }
             button.chosen = options.role == "Selected"
             let enabled = options.disabled != true
@@ -104,30 +122,14 @@ extension ComponentOptions {
             label.invalidateIntrinsicContentSize()
         case "TextField", "SecureField", "SearchField", "TextArea":
             guard let field = firstControl(BrandEditor.self) else { return false }
-            // Echoing a native keystroke must leave selection and IME composition intact.
-            #if os(macOS)
-                if let input = field.editor as? NSTextField, input.stringValue != text {
-                    input.stringValue = text
-                }
-                if let input = field.editor as? NSTextView, input.string != text { input.string = text }
-                if let limit = field.limit { field.countLabel?.stringValue = "\(text.count) / \(limit)" }
-            #else
-                if let input = field.editor as? UITextField, input.text != text { input.text = text }
-                if let input = field.editor as? UITextView, input.text != text { input.text = text }
-                if let limit = field.limit { field.countLabel?.text = "\(text.count) / \(limit)" }
-            #endif
+            _ = field.setText(text)
         case "Slider":
             guard let slider = firstControl(BrandSlider.self), let value = options.value else { return false }
-            slider.current = value
-            #if os(macOS)
-                slider.doubleValue = value
-            #else
-                slider.value = Float(value)
-            #endif
+            slider.setCurrent(value)
         case "Toggle":
             guard let toggle = firstControl(BrandSwitch.self) else { return false }
-            if toggle.active != options.checked {
-                toggle.active = options.checked == true
+            if let checked = options.checked, toggle.active != checked {
+                toggle.active = checked
                 toggle.update(true)
             }
         case "Stepper", "SegmentedControl":
@@ -162,39 +164,23 @@ func apsk_brand_arrange(_ ptr: UnsafeMutableRawPointer, _ data: UnsafePointer<CC
                         _ children: UnsafePointer<UnsafeMutableRawPointer?>?, _ count: UInt32) -> Bool {
     guard let spec = options(data), ["Grid", "VStack", "HStack"].contains(spec.kind) else { return false }
     let view = Unmanaged<APSKPlatformView>.fromOpaque(ptr).takeUnretainedValue()
-    guard let stack = view.firstControl(NativeStack.self) else { return false }
     var items = [APSKPlatformView]()
     for index in 0..<Int(count) {
         guard let child = children?[index] else { return false }
         items.append(Unmanaged<APSKPlatformView>.fromOpaque(child).takeUnretainedValue())
     }
     if let row = view as? BrandGridRow { return row.arrange(items) }
-    if spec.kind == "Grid" && spec.columns == 1 {
-        for child in stack.arrangedSubviews where !items.contains(child) {
-            stack.removeArrangedSubview(child)
-            child.removeFromSuperview()
-        }
-        for (index, child) in items.enumerated() {
-            if index < stack.arrangedSubviews.count && stack.arrangedSubviews[index] === child { continue }
-            if child.superview === stack { stack.removeArrangedSubview(child) }
-            child.translatesAutoresizingMaskIntoConstraints = false
-            stack.insertArrangedSubview(child, at: index)
-            child.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-        return true
-    }
-    for child in stack.arrangedSubviews {
-        stack.removeArrangedSubview(child)
-        child.removeFromSuperview()
-    }
+    guard let stack = view.firstControl(BrandStack.self) else { return false }
     if spec.kind == "Grid" {
-        guard let columns = spec.columns, columns > 0 else { return false }
+        let columns = spec.columns ?? 1
+        guard columns > 0 else { return false }
         let gap = spec.gap.map { ComponentStyle.space($0) } ?? spec.spacing ?? ComponentStyle.panel
-        let rows = BrandLayout.gridRows(items, columns: columns, horizontal: gap)
+        let rows = columns == 1 ? items : BrandLayout.gridRows(items, columns: columns, horizontal: gap)
         BrandLayout.arrange(stack, rows, vertical: true, alignment: "Fill", equal: false)
     } else {
         BrandLayout.arrange(stack, items, vertical: spec.kind == "VStack",
                             alignment: spec.alignment ?? "Center", equal: spec.equal == true)
+        BrandLayout.applyGroupRules(spec, stack, items)
     }
     return true
 }

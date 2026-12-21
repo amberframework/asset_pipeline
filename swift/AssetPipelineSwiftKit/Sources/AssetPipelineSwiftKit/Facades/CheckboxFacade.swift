@@ -52,5 +52,8 @@ private struct DrawCheck: ToggleStyle {
                 configuration.label
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
     }
 }

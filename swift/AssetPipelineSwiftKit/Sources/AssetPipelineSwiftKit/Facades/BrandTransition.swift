@@ -6,14 +6,18 @@
 
 extension BrandButton {
     func submit(_ success: @escaping () -> Bool, completion: @escaping () -> Void) {
-        guard phase == "" else { return }
+        guard phase.isEmpty else { return }
+        phase = "press"
+        submissionGeneration &+= 1
+        let generation = submissionGeneration
         let press = S.time("press")
         #if os(macOS)
             highlight(true)
         #else
             isHighlighted = true
         #endif
-        DispatchQueue.main.asyncAfter(deadline: .now() + press) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + press) { [weak self] in
+            guard let self, generation == self.submissionGeneration else { return }
             #if os(macOS)
                 self.highlight(false)
             #else
@@ -23,13 +27,17 @@ extension BrandButton {
             self.redrawComponent()
             self.indicator()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + press + S.time("busy")) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + press + S.time("busy")) { [weak self] in
+            guard let self, generation == self.submissionGeneration else { return }
             let ok = success()
+            guard generation == self.submissionGeneration else { return }
             self.phase = ok ? "success" : "error"
             self.componentLayer.sublayers?.filter { $0.name == "phase" }.forEach { $0.removeFromSuperlayer() }
             self.redrawComponent()
             self.indicator()
-            DispatchQueue.main.asyncAfter(deadline: .now() + S.time(ok ? "success" : "smooth")) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + S.time(ok ? "success" : "smooth")) { [weak self] in
+                guard let self, generation == self.submissionGeneration else { return }
+                self.onSubmissionCanceled = nil
                 self.phase = ""
                 self.componentLayer.sublayers?.filter { $0.name == "phase" }.forEach {
                     $0.removeFromSuperlayer()
@@ -38,6 +46,23 @@ extension BrandButton {
                 completion()
             }
         }
+    }
+    func cancelSubmission() {
+        guard !phase.isEmpty else { return }
+        submissionGeneration &+= 1
+        phase = ""
+        #if os(macOS)
+            highlight(false)
+        #else
+            isHighlighted = false
+        #endif
+        componentLayer.removeAnimation(forKey: "press")
+        componentLayer.removeAnimation(forKey: "error")
+        componentLayer.sublayers?.filter { $0.name == "phase" }.forEach { $0.removeFromSuperlayer() }
+        redrawComponent()
+        let cancel = onSubmissionCanceled
+        onSubmissionCanceled = nil
+        cancel?()
     }
     func indicator() {
         let shape = CAShapeLayer()
@@ -76,8 +101,22 @@ extension BrandButton {
 }
 
 extension APSKPlatformView {
+    func centerScaleAnchor() {
+        #if os(macOS)
+            let layer = componentLayer
+            let center = CGPoint(x: 0.5, y: 0.5)
+            guard layer.anchorPoint != center else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.position.x += (center.x - layer.anchorPoint.x) * layer.bounds.width
+            layer.position.y += (center.y - layer.anchorPoint.y) * layer.bounds.height
+            layer.anchorPoint = center
+            CATransaction.commit()
+        #endif
+    }
     func interpolate(_ path: String, _ from: Double, _ to: Double, _ seconds: Double, delay: Double = 0) {
         guard seconds > 0 else { return }
+        if path == "transform.scale" { centerScaleAnchor() }
         let a = CABasicAnimation(keyPath: path)
         a.fromValue = from
         a.toValue = to

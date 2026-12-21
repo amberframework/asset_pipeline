@@ -8,7 +8,7 @@ final class APSKTabSwap {
 
     func binding(_ storage: IntStorage, count: Int) -> Binding<Int> {
         Binding(get: { storage.value }, set: { index in
-            guard index != storage.value, (0..<count).contains(index) else { return }
+            guard count > 0, index != storage.value, (0..<count).contains(index) else { return }
             let transition = CATransition()
             transition.type = .fade
             transition.timingFunction = AssetPipelineMotion.easeStandard.timingFunction

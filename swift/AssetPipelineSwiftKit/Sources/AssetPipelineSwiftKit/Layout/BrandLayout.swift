@@ -4,14 +4,31 @@
     import UIKit
 #endif
 
+// Only constraints created by this arrangement belong to the stack. A
+// reused child may also have its own intrinsic sizing and content rules.
+final class BrandStack: NativeStack {
+    private var arrangement = [NSLayoutConstraint]()
+
+    func constrain(_ rule: NSLayoutConstraint, priority: Float = 1000) {
+        rule.priority = .init(rawValue: priority)
+        rule.isActive = true
+        arrangement.append(rule)
+    }
+
+    func resetArrangement() {
+        NSLayoutConstraint.deactivate(arrangement)
+        arrangement.removeAll(keepingCapacity: true)
+    }
+}
+
 @MainActor enum BrandLayout {
     typealias V = APSKPlatformView
     typealias S = ComponentStyle
     static func stack(
         _ children: [V], vertical: Bool = false, gap: CGFloat = 0, alignment: String = "Center",
         equal: Bool = false
-    ) -> NativeStack {
-        let group = NativeStack()
+    ) -> BrandStack {
+        let group = BrandStack()
         #if os(macOS)
             group.orientation = vertical ? .vertical : .horizontal
             group.alignment =
@@ -35,42 +52,64 @@
         return group
     }
 
-    static func arrange(_ group: NativeStack, _ children: [V], vertical: Bool, alignment: String, equal: Bool) {
-        for child in children {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            group.addArrangedSubview(child)
-            if equal, let first = children.first, child !== first {
-                if vertical {
-                    child.heightAnchor.constraint(equalTo: first.heightAnchor).isActive = true
-                } else {
-                    child.widthAnchor.constraint(equalTo: first.widthAnchor).isActive = true
+    static func arrange(_ group: BrandStack, _ children: [V], vertical: Bool, alignment: String, equal: Bool) {
+        group.resetArrangement()
+        let survivors = Set(children.map(ObjectIdentifier.init))
+        for child in group.arrangedSubviews where !survivors.contains(ObjectIdentifier(child)) {
+            group.removeArrangedSubview(child)
+            child.removeFromSuperview()
+        }
+        for (index, child) in children.enumerated() {
+            if index >= group.arrangedSubviews.count || group.arrangedSubviews[index] !== child {
+                if child.superview === group {
+                    group.removeArrangedSubview(child)
+                    child.removeFromSuperview()
                 }
+                child.translatesAutoresizingMaskIntoConstraints = false
+                group.insertArrangedSubview(child, at: index)
             }
-            if vertical && alignment == "Fill" {
-                child.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+            if equal, let first = children.first, child !== first {
+                group.constrain(vertical ? child.heightAnchor.constraint(equalTo: first.heightAnchor)
+                                         : child.widthAnchor.constraint(equalTo: first.widthAnchor))
             }
-            if !vertical && alignment == "Fill" {
-                child.heightAnchor.constraint(equalTo: group.heightAnchor).isActive = true
+            if alignment == "Fill" {
+                group.constrain(vertical ? child.widthAnchor.constraint(equalTo: group.widthAnchor)
+                                         : child.heightAnchor.constraint(equalTo: group.heightAnchor))
             }
             if child.componentID == "Spacer" || child.componentID == "flex" {
-                if vertical {
-                    child.prefer(child.heightAnchor.constraint(equalToConstant: 0), 10)
-                } else {
-                    child.prefer(child.widthAnchor.constraint(equalToConstant: 0), 10)
-                }
+                let axis = vertical ? child.heightAnchor : child.widthAnchor
+                group.constrain(axis.constraint(equalToConstant: 0), priority: 10)
             }
         }
         let springs = children.filter { $0.componentID == "Spacer" }
         if let first = springs.first {
             for item in springs.dropFirst() {
-                if vertical {
-                    item.heightAnchor.constraint(equalTo: first.heightAnchor).isActive = true
-                } else {
-                    item.widthAnchor.constraint(equalTo: first.widthAnchor).isActive = true
-                }
+                group.constrain(vertical ? item.heightAnchor.constraint(equalTo: first.heightAnchor)
+                                         : item.widthAnchor.constraint(equalTo: first.widthAnchor))
             }
         }
     }
+
+    static func applyGroupRules(_ spec: ComponentOptions, _ body: BrandStack, _ children: [V]) {
+        if spec.kind == "HStack", children.contains(where: { $0.componentID == "Spacer" }) {
+            for case let label as NativeLabel in children {
+                label.setContentCompressionResistancePriority(.init(rawValue: 720), for: .horizontal)
+                if label.intrinsicContentSize.width > 0 {
+                    body.constrain(label.widthAnchor.constraint(equalToConstant: ceil(label.intrinsicContentSize.width)), priority: 695)
+                }
+            }
+        }
+        if spec.role == "Sidebar" {
+            for (index, child) in children.enumerated() {
+                body.setCustomSpacing(children.count > 2 && index < 2 ? S.inset : body.spacing, after: child)
+            }
+        }
+        if spec.role == "Navigation", children.count == 5, let bar = body.superview {
+            body.constrain(children[2].centerXAnchor.constraint(equalTo: bar.centerXAnchor))
+            body.constrain(children[4].widthAnchor.constraint(equalTo: children[0].widthAnchor))
+        }
+    }
+
     static func grid(_ cells: [V], columns: Int, horizontal: CGFloat, vertical: CGFloat) -> V {
         guard columns > 0 else { return BrandSurface() }
         if columns == 1 { return stack(cells, vertical: true, gap: vertical, alignment: "Fill") }
@@ -100,37 +139,18 @@
         let body = stack(
             children, vertical: vertical, gap: gap, alignment: spec.alignment ?? "Center",
             equal: spec.equal == true)
-        if !vertical && children.contains(where: { $0.componentID == "Spacer" }) {
-            for v in children where v.componentID != "Spacer" {
-                if let label = v as? NativeLabel {
-                    label.setContentCompressionResistancePriority(.init(rawValue: 720), for: .horizontal)
-                    if label.intrinsicContentSize.width > 0 {
-                        label.prefer(
-                            label.widthAnchor.constraint(
-                                equalToConstant: ceil(label.intrinsicContentSize.width)), 695)
-                    }
-                }
-            }
-        }
+        defer { applyGroupRules(spec, body, children) }
         switch spec.role {
 
         case "Success":
             return wrap(body, fill: "green", x: S.inset, y: S.panel, radius: S.radius, line: "greenLine")
         case "Sidebar":
-            if children.count > 2 {
-                body.setCustomSpacing(S.inset, after: children[0])
-                body.setCustomSpacing(S.inset, after: children[1])
-            }
             return wrap(body, fill: "sidebar", x: S.inset, y: S.space(5))
         case "Hero": return wrap(body, fill: "sidebar", x: S.section, y: S.section)
         case "Content": return wrap(body, x: S.section, y: S.section)
         case "Navigation", "Toolbar":
             let bar = wrap(
                 body, fill: "bar", x: S.inset + 1, y: spec.role == "Navigation" ? S.space(1) : S.panel)
-            if spec.role == "Navigation", children.count == 5 {
-                children[2].centerXAnchor.constraint(equalTo: bar.centerXAnchor).isActive = true
-                children[4].widthAnchor.constraint(equalTo: children[0].widthAnchor).isActive = true
-            }
             let rule = separator(false)
             rule.translatesAutoresizingMaskIntoConstraints = false
             bar.addSubview(rule)
@@ -285,7 +305,7 @@
     }
     static func tabs(_ options: ComponentOptions, _ body: V, token: UInt64) -> V {
         let items = (options.labels ?? []).enumerated().map { i, title -> V in
-            let button = BrandButton(title, icon: options.icons?[i] ?? "", role: "tab") {
+            let button = BrandButton(title, icon: options.icons.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? "", role: "tab") {
                 CallbackBridge.fire(token: token, value: Double(i))
             }
             button.chosen = i == options.index

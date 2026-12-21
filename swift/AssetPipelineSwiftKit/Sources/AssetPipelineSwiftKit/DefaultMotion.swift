@@ -79,7 +79,7 @@ struct APSKEntrance: ViewModifier {
 
 // Called just before UI::App swaps an already visible root. Keep the
 // platform's interactive navigation stack and sheet gestures intact.
-@_cdecl("apsk_animate_replacement")
+@MainActor @_cdecl("apsk_animate_replacement")
 public func animateReplacement(_ pointer: UnsafeMutableRawPointer) {
     #if os(macOS)
     let view = Unmanaged<NSView>.fromOpaque(pointer).takeUnretainedValue()
