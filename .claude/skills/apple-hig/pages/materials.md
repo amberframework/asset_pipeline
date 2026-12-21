@@ -12,7 +12,7 @@ related: []
 
 A material is a visual effect that creates a sense of depth, layering, and hierarchy between foreground and background elements.
 
-![A sketch of overlapping squares, suggesting the use of transparency to hint at background content. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/foundations-materials-intro.png)
+[Picture: A sketch of overlapping squares, suggesting the use of transparency to hint at background content. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/materials) `foundations-materials-intro.png`
 
 Materials help visually separate foreground elements, such as text and controls, from background elements, such as content and solid colors. By allowing color to pass through from background to foreground, a material establishes visual hierarchy to help people more easily retain a sense of place.
 
@@ -30,13 +30,13 @@ Liquid Glass forms a distinct functional layer for controls and navigation eleme
 
 The *regular* variant blurs and adjusts the luminosity of background content to maintain legibility of text and other foreground elements. Scroll edge effects further enhance legibility by blurring and reducing the opacity of background content. Most system components use this variant. Use the regular variant when background content might create legibility issues, or when components have a significant amount of text, such as alerts, sidebars, or popovers.
 
-![A visual example of the regular variant of Liquid Glass, which appears darker when there is a dark background beneath it.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-ios-liquid-glass-regular-on-dark@2x.png)
+[Picture: A visual example of the regular variant of Liquid Glass, which appears darker when there is a dark background beneath it.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-ios-liquid-glass-regular-on-dark@2x.png`
 
-![A visual example of the regular variant of Liquid Glass, which appears lighter when there is a light background beneath it.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-ios-liquid-glass-regular-on-light@2x.png)
+[Picture: A visual example of the regular variant of Liquid Glass, which appears lighter when there is a light background beneath it.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-ios-liquid-glass-regular-on-light@2x.png`
 
 The *clear* variant is highly translucent, which is ideal for prioritizing the visibility of the underlying content and ensuring visually rich background elements remain prominent. Use this variant for components that float above media backgrounds — such as photos and videos — to create a more immersive content experience.
 
-![A visual example of the clear variant of Liquid Glass, which allows the visual detail of the background beneath it to show through.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-ios-liquid-glass-clear@2x.png)
+[Picture: A visual example of the clear variant of Liquid Glass, which allows the visual detail of the background beneath it to show through.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-ios-liquid-glass-clear@2x.png`
 
 For optimal contrast and legibility, determine whether to add a dimming layer behind components with clear Liquid Glass:
 
@@ -53,13 +53,13 @@ Use standard materials and effects — such as [UIBlurEffect](https://developer.
 
 **Help ensure legibility by using vibrant colors on top of materials.** When you use system-defined vibrant colors, you don’t need to worry about colors seeming too dark, bright, saturated, or low contrast in different contexts. Regardless of the material you choose, use vibrant colors on top of it. For guidance, see [System colors](./color.md).
 
-![An illustration of a Share button with a translucent background material and a symbol. The symbol uses the systemGray3 color and is difficult to see against the background material.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-legibility-non-vibrant-label.png)
+[Picture: An illustration of a Share button with a translucent background material and a symbol. The symbol uses the systemGray3 color and is difficult to see against the background material.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-legibility-non-vibrant-label.png`
 
-![An X in a circle to indicate incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate incorrect usage](https://developer.apple.com/design/human-interface-guidelines/materials) `crossout.png`
 
-![An illustration of a Share button with a translucent background material and a symbol. The symbol uses vibrant color and is clearly visible against the background material.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-legibility-primary-label.png)
+[Picture: An illustration of a Share button with a translucent background material and a symbol. The symbol uses vibrant color and is clearly visible against the background material.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-legibility-primary-label.png`
 
-![A checkmark in a circle to indicate correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate correct usage](https://developer.apple.com/design/human-interface-guidelines/materials) `checkmark.png`
 
 **Consider contrast and visual separation when choosing a material to combine with blur and vibrancy effects.** For example, consider that:
 
@@ -74,13 +74,13 @@ For developer guidance, see [Material](https://developer.apple.com/documentation
 
 In addition to Liquid Glass, iOS and iPadOS continue to provide four standard materials — ultra-thin, thin, regular (default), and thick — which you can use in the content layer to help create visual distinction.
 
-![An illustration of the iOS and iPadOS ultraThin material above a colorful background. Where the material overlaps the background, it provides a diffuse gradient of the background colors.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-ios-material-background-ultrathin.png)
+[Picture: An illustration of the iOS and iPadOS ultraThin material above a colorful background. Where the material overlaps the background, it provides a diffuse gradient of the background colors.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-ios-material-background-ultrathin.png`
 
-![An illustration of the iOS and iPadOS thin material above a colorful background. Where the material overlaps the background, it provides a diffuse and slightly darkened gradient of the background colors.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-ios-material-background-thin.png)
+[Picture: An illustration of the iOS and iPadOS thin material above a colorful background. Where the material overlaps the background, it provides a diffuse and slightly darkened gradient of the background colors.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-ios-material-background-thin.png`
 
-![An illustration of the iOS and iPadOS regular material above a colorful background. Where the material overlaps the background, it provides a diffuse and darkened gradient of the background colors.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-ios-material-background-regular.png)
+[Picture: An illustration of the iOS and iPadOS regular material above a colorful background. Where the material overlaps the background, it provides a diffuse and darkened gradient of the background colors.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-ios-material-background-regular.png`
 
-![An illustration of the iOS and iPadOS thick material above a colorful background. Where the material overlaps the background, it provides a dark, muted gradient of the background colors.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/materials-ios-material-background-thick.png)
+[Picture: An illustration of the iOS and iPadOS thick material above a colorful background. Where the material overlaps the background, it provides a dark, muted gradient of the background colors.](https://developer.apple.com/design/human-interface-guidelines/materials) `materials-ios-material-background-thick.png`
 
 iOS and iPadOS also define vibrant colors for labels, fills, and separators that are specifically designed to work with each material. Labels and fills both have several levels of vibrancy; separators have one level. The name of a level indicates the relative amount of contrast between an element and the background: The default level has the highest contrast, whereas quaternary (when it exists) has the lowest contrast.
 

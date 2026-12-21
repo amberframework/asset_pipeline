@@ -4,21 +4,28 @@ require "digest/sha256"
 
 # .claude/skills/apple-hig/fetch_image.sh installs into every app that uses the
 # apple-hig skill. These examples run it against a copy of the skill folder with
-# a stand-in `curl` first on PATH, so they need no network.
+# stand-ins for `gh` and `curl` on PATH, so they need no network and no login.
 
 private FETCHER_SOURCE = File.expand_path("../../.claude/skills/apple-hig/fetch_image.sh", __DIR__)
 private FETCH_ROOT     = File.expand_path("../test_output/fetch_image", __DIR__)
 private IMAGE_NAME     = "buttons-roles-alert.png"
 private IMAGE_BYTES    = "\x89PNG fixture bytes"
 private PINNED_COMMIT  = File.read(FETCHER_SOURCE)[/^MEDIA_COMMIT=([0-9a-f]{40})$/m, 1]
-private PINNED_URL     = "https://raw.githubusercontent.com/amberframework/asset_pipeline-media/#{PINNED_COMMIT}/.claude/skills/apple-hig/images/#{IMAGE_NAME}"
+private PINNED_REQUEST = "-fsS --proto =https --retry 3 -H @- -H Accept: application/vnd.github.raw+json -o OUTPUT https://api.github.com/repos/amberframework/asset_pipeline-media/contents/.claude/skills/apple-hig/images/#{IMAGE_NAME}?ref=#{PINNED_COMMIT}"
+
+# The programs fetch_image.sh uses besides `gh` and `curl`. The examples link
+# them into the PATH they give it, so a `gh` installed on the machine stays out
+# of reach.
+private LIST_OF_TOOLS = ["awk", "cat", "dirname", "mkdir", "mktemp", "mv", "rm", "sha256sum", "shasum"]
 
 private record FetchResult, status : Process::Status, output : String, error : String
 
 # Copies the fetcher next to a one-line images.sha256 that lists IMAGE_NAME with
-# *listed_sha256*, and a `curl` that writes *served_bytes* to its -o path and
-# records each call.
-private def prepare_skill(listed_sha256 : String, served_bytes : String) : String
+# *listed_sha256*. The stand-in `gh` prints a token and exits with
+# *gh_exit_code*; nil leaves `gh` out. The stand-in `curl` records its arguments
+# and its standard input, writes *served_bytes* to its -o path and exits with
+# *curl_exit_code*.
+private def prepare_skill(listed_sha256 : String, served_bytes : String, gh_exit_code : UInt8? = 0_u8, curl_exit_code : UInt8 = 0_u8) : String
   FileUtils.rm_rf(FETCH_ROOT)
   skill = File.join(FETCH_ROOT, "skill")
   bin = File.join(FETCH_ROOT, "bin")
@@ -26,17 +33,28 @@ private def prepare_skill(listed_sha256 : String, served_bytes : String) : Strin
   FileUtils.cp(FETCHER_SOURCE, File.join(skill, "fetch_image.sh"))
   File.write(File.join(skill, "images.sha256"), "#{listed_sha256}  #{IMAGE_NAME}\n")
   File.write(File.join(FETCH_ROOT, "served"), served_bytes)
-  curl = File.join(bin, "curl")
-  File.write(curl, <<-SH)
-    #!/bin/sh
-    echo "$@" >> "#{FETCH_ROOT}/curl-calls"
+  LIST_OF_TOOLS.each do |tool|
+    tool_path = Process.find_executable(tool)
+    File.symlink(tool_path, File.join(bin, tool)) if tool_path
+  end
+  write_program(File.join(bin, "curl"), <<-SH)
+    while IFS= read -r header; do echo "$header" >> "#{FETCH_ROOT}/curl-input"; done
+    line=""
     while [ "$#" -gt 0 ]; do
-      if [ "$1" = "-o" ]; then cp "#{FETCH_ROOT}/served" "$2"; fi
+      line="$line $1"
+      if [ "$1" = "-o" ]; then cat "#{FETCH_ROOT}/served" > "$2"; line="$line OUTPUT"; shift; fi
       shift
     done
+    echo "${line# }" >> "#{FETCH_ROOT}/curl-calls"
+    exit #{curl_exit_code}
     SH
-  File.chmod(curl, 0o755)
+  write_program(File.join(bin, "gh"), "echo test-token\nexit #{gh_exit_code}") if gh_exit_code
   skill
+end
+
+private def write_program(path : String, body : String) : Nil
+  File.write(path, "#!/bin/sh\n#{body}\n")
+  File.chmod(path, 0o755)
 end
 
 private def run_fetcher(skill : String, argument : String) : FetchResult
@@ -47,10 +65,10 @@ private def run_fetcher(skill : String, arguments : Array(String)) : FetchResult
   output = IO::Memory.new
   error = IO::Memory.new
   env = {
-    "PATH"           => "#{File.join(FETCH_ROOT, "bin")}:/usr/bin:/bin",
+    "PATH"           => File.join(FETCH_ROOT, "bin"),
     "XDG_CACHE_HOME" => File.join(FETCH_ROOT, "cache"),
   }
-  status = Process.run("sh", [File.join(skill, "fetch_image.sh"), *arguments], env: env, output: output, error: error)
+  status = Process.run("/bin/sh", [File.join(skill, "fetch_image.sh"), *arguments], env: env, output: output, error: error)
   FetchResult.new(status, output.to_s.chomp, error.to_s.chomp)
 end
 
@@ -79,21 +97,19 @@ describe "apple-hig fetch_image.sh" do
     curl_call_count.should eq(1)
   end
 
-  it "accepts a page's full image URL and fetches by its file name" do
+  it "fetches a path by its file name" do
     skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
-    url = "https://raw.githubusercontent.com/amberframework/asset_pipeline-media/#{"0" * 40}/.claude/skills/apple-hig/images/#{IMAGE_NAME}"
-    result = run_fetcher(skill, url)
+    result = run_fetcher(skill, "../images/#{IMAGE_NAME}")
     result.status.exit_code.should eq(0)
     File.basename(result.output).should eq(IMAGE_NAME)
-    curl_calls.first.ends_with?(" #{PINNED_URL}").should be_true
+    curl_calls.should eq([PINNED_REQUEST])
   end
 
-  it "downloads over HTTPS only, from the pinned media commit" do
+  it "asks GitHub over HTTPS for the pinned commit, with the login's token on standard input" do
     skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
     run_fetcher(skill, IMAGE_NAME)
-    curl_calls.size.should eq(1)
-    curl_calls.first.should contain("--proto =https ")
-    curl_calls.first.ends_with?(" #{PINNED_URL}").should be_true
+    curl_calls.should eq([PINNED_REQUEST])
+    File.read(File.join(FETCH_ROOT, "curl-input")).should eq("Authorization: Bearer test-token\n")
   end
 
   it "serves a matching cached copy without downloading again" do
@@ -121,6 +137,31 @@ describe "apple-hig fetch_image.sh" do
     result = run_fetcher(skill, IMAGE_NAME)
     result.status.exit_code.should eq(1)
     result.error.should start_with("fetch_image: sha256 mismatch for #{IMAGE_NAME}: expected #{Digest::SHA256.hexdigest(IMAGE_BYTES)}, got #{Digest::SHA256.hexdigest("tampered bytes")}")
+    cached_files.should be_empty
+  end
+
+  it "names Apple's page and exits 3 when the login has no access, and caches nothing" do
+    skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), "", curl_exit_code: 22_u8)
+    result = run_fetcher(skill, IMAGE_NAME)
+    result.status.exit_code.should eq(3)
+    result.output.should be_empty
+    result.error.should eq("fetch_image: could not download #{IMAGE_NAME} from the private repository amberframework/asset_pipeline-media. If your GitHub account has access to it, run 'gh auth login' and try again. To see the picture without access, open the Apple page linked beside it in pages/.")
+    cached_files.should be_empty
+  end
+
+  it "names Apple's page and exits 3 before any download when the GitHub CLI is not logged in" do
+    skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES, gh_exit_code: 1_u8)
+    result = run_fetcher(skill, IMAGE_NAME)
+    result.status.exit_code.should eq(3)
+    result.error.should start_with("fetch_image: could not download #{IMAGE_NAME} from the private repository amberframework/asset_pipeline-media.")
+    curl_call_count.should eq(0)
+  end
+
+  it "names Apple's page and exits 3 when the GitHub CLI is not installed" do
+    skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES, gh_exit_code: nil)
+    result = run_fetcher(skill, IMAGE_NAME)
+    result.status.exit_code.should eq(3)
+    result.error.should eq("fetch_image: downloading #{IMAGE_NAME} needs the GitHub CLI (https://cli.github.com), logged in to an account with access to amberframework/asset_pipeline-media. To see the picture without it, open the Apple page linked beside it in pages/.")
     cached_files.should be_empty
   end
 
@@ -160,7 +201,7 @@ describe "apple-hig fetch_image.sh" do
     skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
     result = run_fetcher(skill, [] of String)
     result.status.exit_code.should eq(2)
-    result.error.should eq("usage: fetch_image.sh <image name or URL>")
+    result.error.should eq("usage: fetch_image.sh <image name>")
     curl_call_count.should eq(0)
   end
 
@@ -168,7 +209,7 @@ describe "apple-hig fetch_image.sh" do
     skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
     result = run_fetcher(skill, [IMAGE_NAME, IMAGE_NAME])
     result.status.exit_code.should eq(2)
-    result.error.should eq("usage: fetch_image.sh <image name or URL>")
+    result.error.should eq("usage: fetch_image.sh <image name>")
     curl_call_count.should eq(0)
   end
 end

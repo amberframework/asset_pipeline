@@ -12,7 +12,7 @@ related: []
 
 A color well lets people adjust the color of text, shapes, guides, and other onscreen elements.
 
-![A stylized representation of a color-selection popover extending down from an expanded button. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-color-well-intro.png)
+[Picture: A stylized representation of a color-selection popover extending down from an expanded button. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/color-wells) `components-color-well-intro.png`
 
 A color well displays a color picker when people tap or click it. This color picker can be the system-provided one or a custom interface that you design.
 

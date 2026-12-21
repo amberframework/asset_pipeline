@@ -12,7 +12,7 @@ related: []
 
 A popover is a transient view that appears above other content when people click or tap a control or interactive area.
 
-![A stylized representation of a popover view. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-popover-intro.png)
+[Picture: A stylized representation of a popover view. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/popovers) `components-popover-intro.png`
 
 ## Best practices
 

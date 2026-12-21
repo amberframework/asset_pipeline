@@ -11,18 +11,24 @@ that cites concrete visual attributes in both appearances.
 
 The screenshots, the HTML galleries and the backdrop PNGs are not committed
 here, so that installing asset_pipeline stays small. The recorded set lives at
-the same paths in
-[amberframework/asset_pipeline-media](https://github.com/amberframework/asset_pipeline-media/tree/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation),
-and the reports link to it at that commit. Before a visual run, rebuild the
-backdrops, which come out byte for byte the same:
+the same paths in the private repository `amberframework/asset_pipeline-media`,
+at commit `3e39e8285992fd6202c6699a3380d21c32a9552f`. The reports name each capture by
+its path. Maintainers with access can clone that repository to open them:
+
+```bash
+gh repo clone amberframework/asset_pipeline-media
+```
+
+Before a visual run, rebuild the backdrops, which come out byte for byte the
+same:
 
 ```bash
 python3 .claude/skills/apple-platform-guide/validation/backdrops/generate_backdrops.py
 ```
 
 `macos_visual_spec.cr` writes new screenshots into `screenshots/`, which git
-ignores. To keep a new set, commit it to the media repository and point the
-reports at that commit.
+ignores. To keep a new set, commit it to the media repository and name that
+commit here.
 
 ## Acceptance bar (beauty-by-default)
 
@@ -151,19 +157,19 @@ verdict_per_appearance:
 # <slug> — Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/<slug>-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/<slug>), picture `<slug>-intro.png`
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/<slug>-macos-light.png)
+macOS light capture: `../screenshots/<slug>-macos-light.png`
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/<slug>-macos-dark.png)
+macOS dark capture: `../screenshots/<slug>-macos-dark.png`
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/<slug>-ios-light.png)
+iOS light capture: `../screenshots/<slug>-ios-light.png`
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/<slug>-ios-dark.png)
+iOS dark capture: `../screenshots/<slug>-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

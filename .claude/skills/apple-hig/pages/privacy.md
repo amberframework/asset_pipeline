@@ -12,13 +12,13 @@ related: []
 
 Privacy is paramount: it’s critical to be transparent about the privacy-related data and resources you require and essential to protect the data people allow you to access.
 
-![A sketch of an upright hand, suggesting protection. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/foundations-privacy-intro.png)
+[Picture: A sketch of an upright hand, suggesting protection. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/privacy) `foundations-privacy-intro.png`
 
 People use their devices in very personal ways and they expect apps to help them preserve their privacy.
 
 When you submit a new or updated app, you must provide details about your privacy practices and the privacy-relevant data you collect so the App Store can display the information on your product page. (You can manage this information at any time in [App Store Connect](https://help.apple.com/app-store-connect/#/dev1b4647c5b).) People use the privacy details on your product page to make an informed decision before they download your app. To learn more, see [App privacy details on the App Store](https://developer.apple.com/app-store/app-privacy-details/).
 
-![A screenshot of the App Privacy screen in an app’s App Store product page. The top card in the screen is titled Data Used to Track You and lists contact info, other data, and identifiers. The bottom card is titled Data Linked to You and lists health and fitness, financial info, contact info, purchases, location, and contacts.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/privacy-social-media-app-store-nutrition-labels.png)
+[Picture: A screenshot of the App Privacy screen in an app’s App Store product page. The top card in the screen is titled Data Used to Track You and lists contact info, other data, and identifiers. The bottom card is titled Data Linked to You and lists health and fitness, financial info, contact info, purchases, location, and contacts.](https://developer.apple.com/design/human-interface-guidelines/privacy) `privacy-social-media-app-store-nutrition-labels.png`
 
 ## Best practices
 
@@ -51,9 +51,9 @@ The system provides a standard alert that lets people view each request you make
 
 |  | Example purpose string | Notes |
 | --- | --- | --- |
-| ![A checkmark in a circle to indicate a correct example.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png) | The app records during the night to detect snoring sounds. | An active sentence that clearly describes how and why the app collects the data. |
-| ![An X in a circle to indicate an incorrect example.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | Microphone access is needed for a better experience. | A passive sentence that provides a vague, undefined justification. |
-| ![An X in a circle to indicate an incorrect example.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | Turn on microphone access. | An imperative sentence that doesn’t provide any justification. |
+| [Picture: A checkmark in a circle to indicate a correct example.](https://developer.apple.com/design/human-interface-guidelines/privacy) `checkmark.png` | The app records during the night to detect snoring sounds. | An active sentence that clearly describes how and why the app collects the data. |
+| [Picture: An X in a circle to indicate an incorrect example.](https://developer.apple.com/design/human-interface-guidelines/privacy) `crossout.png` | Microphone access is needed for a better experience. | A passive sentence that provides a vague, undefined justification. |
+| [Picture: An X in a circle to indicate an incorrect example.](https://developer.apple.com/design/human-interface-guidelines/privacy) `crossout.png` | Turn on microphone access. | An imperative sentence that doesn’t provide any justification. |
 
 Here are several examples of the standard system alert:
 
@@ -63,19 +63,19 @@ Ideally, the current context helps people understand why you’re requesting the
 
 **Include only one button and make it clear that it opens the system alert.** People can feel manipulated when a custom screen or window also includes a button that doesn’t open the alert because the experience diverts them from making their choice. Another type of manipulation is using a term like “Allow” to title the custom screen’s button. If the custom button seems similar in meaning and visual weight to the allow button in the alert, people can be more likely to choose the alert’s allow button without meaning to. Use a term like “Continue” or “Next” to title the single button in your custom screen or window, clarifying that its action is to open the system alert.
 
-![A screenshot of an app's pre-alert screen that reads Turning on location services allows us to provide features like: alerts when your friends are nearby, news of events happening near you, tagging and sharing your location. You can change this later in the Settings app. Below the text is a button titled Next.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/privacy-custom-messaging-correct.png)
+[Picture: A screenshot of an app's pre-alert screen that reads Turning on location services allows us to provide features like: alerts when your friends are nearby, news of events happening near you, tagging and sharing your location. You can change this later in the Settings app. Below the text is a button titled Next.](https://developer.apple.com/design/human-interface-guidelines/privacy) `privacy-custom-messaging-correct.png`
 
-![A checkmark in a circle to indicate a correct example.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: A checkmark in a circle to indicate a correct example.](https://developer.apple.com/design/human-interface-guidelines/privacy) `checkmark.png`
 
 **Don’t include additional actions in your custom screen or window.** For example, don’t provide a way for people to leave the screen or window without viewing the system alert — like offering an option to close or cancel.
 
-![A screenshot of an app’s pre-alert screen that includes a button titled Cancel that appears below the Next button.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/privacy-custom-messaging-incorrect-cancel-button.png)
+[Picture: A screenshot of an app’s pre-alert screen that includes a button titled Cancel that appears below the Next button.](https://developer.apple.com/design/human-interface-guidelines/privacy) `privacy-custom-messaging-incorrect-cancel-button.png`
 
-![An X in a circle to indicate an incorrect example.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate an incorrect example.](https://developer.apple.com/design/human-interface-guidelines/privacy) `crossout.png`
 
-![A screenshot of an app’s pre-alert screen that includes a Close button in the top-left corner. The Next button appears near the bottom of the screen.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/privacy-custom-messaging-incorrect-close-button.png)
+[Picture: A screenshot of an app’s pre-alert screen that includes a Close button in the top-left corner. The Next button appears near the bottom of the screen.](https://developer.apple.com/design/human-interface-guidelines/privacy) `privacy-custom-messaging-incorrect-close-button.png`
 
-![An X in a circle to indicate an incorrect example.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: An X in a circle to indicate an incorrect example.](https://developer.apple.com/design/human-interface-guidelines/privacy) `crossout.png`
 
 ### Tracking requests
 
@@ -89,11 +89,11 @@ There are several prohibited custom-screen designs that will cause rejection. So
 
 In iOS, iPadOS, and watchOS, Core Location provides a button so people can grant your app temporary authorization to access their location at the moment a task needs it. A location button’s appearance can vary to match your app’s UI and it always communicates the action of location sharing in a way that’s instantly recognizable.
 
-![An image of a lozenge-shaped blue button that displays a white location indicator — that is, a narrow arrow head shape that points to the top right — followed by the text Current Location.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/location-button.png)
+[Picture: An image of a lozenge-shaped blue button that displays a white location indicator — that is, a narrow arrow head shape that points to the top right — followed by the text Current Location.](https://developer.apple.com/design/human-interface-guidelines/privacy) `location-button.png`
 
 The first time people open your app and tap a location button, the system displays a standard alert. The alert helps people understand how using the button limits your app’s access to their location, and reminds them of the location indicator that appears when sharing starts.
 
-![A screenshot of the alert displayed by the location button that appears on top of a background image showing a partial map. The alert reads Allow Social Media to access your location? Turning on location  will allow us to show you nearby post locations. Below this text the alert displays a small image of the map, zoomed in to show part of Cupertino. Below the map are three buttons; from the top the titles are Allow Once, Allow While Using App, and Don't Allow.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/privacy-social-media-map-location-alert.png)
+[Picture: A screenshot of the alert displayed by the location button that appears on top of a background image showing a partial map. The alert reads Allow Social Media to access your location? Turning on location  will allow us to show you nearby post locations. Below this text the alert displays a small image of the map, zoomed in to show part of Cupertino. Below the map are three buttons; from the top the titles are Allow Once, Allow While Using App, and Don't Allow.](https://developer.apple.com/design/human-interface-guidelines/privacy) `privacy-social-media-map-location-alert.png`
 
 After people confirm their understanding of the button’s action, simply tapping the location button gives your app one-time permission to access their location. Although each one-time authorization expires when people stop using your app, they don’t need to reconfirm their understanding of the button’s behavior.
 

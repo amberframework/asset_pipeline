@@ -3,20 +3,24 @@
 ## 0.44.3 (2026-12-21)
 
 An app that depends on asset_pipeline downloads much less. The package tree
-drops from 708 MB in 6,527 files (0.44.2) to 27 MB in 1,976 files. The code and
-API are unchanged from 0.44.2, and so are Mica 0.10.6 and Beryl 0.2.10.
+drops from 708 MB in 6,527 files (0.44.2) to TREE_MB MB in TREE_FILES files. The API
+is unchanged from 0.44.2, and so are Mica 0.10.6 and Beryl 0.2.10.
 
-- Images, screen captures and validation records moved to
-  [asset_pipeline-media](https://github.com/amberframework/asset_pipeline-media)
-  at the same paths (#259, part of #244). Every link names one commit of it.
-- The `apple-hig` skill now installs into apps as `asset_pipeline--apple-hig`,
-  as text. `fetch_image.sh` downloads one illustration from the pinned commit
-  and checks it against `images.sha256`. A mismatch is refused.
+- Apple's Human Interface Guidelines pictures, screen captures and validation
+  records moved out to a private repository (#259, #261, part of #244). The
+  pictures the README and docs show stay in this package.
+- The `apple-hig` skill now installs into apps as `asset_pipeline--apple-hig`.
+  It works as text for everyone, and links each picture to Apple's own page.
+  People with access to the private repository can download a picture with
+  `fetch_image.sh`, which uses their GitHub login and checks the sha256.
 - The phase 8 Amber sample no longer ships its installed shards and binaries (#181).
+- The docs site is built from the released tag again, now with the README's
+  pictures (#158, #261).
 - `spec/web/package_tree_spec.cr` fails when the tracked files exceed 30 MB.
 
 Measured on the standard Amber V2 app (medians of three cold runs of
-`minecart install` over HTTPS; the slimmer tree was #259's first commit):
+`minecart install` over HTTPS). The slim tree was #259's first commit; this
+release adds back 2.3 MB of public pictures:
 
 | | 0.44.2 | Slim tree |
 |---|---:|---:|

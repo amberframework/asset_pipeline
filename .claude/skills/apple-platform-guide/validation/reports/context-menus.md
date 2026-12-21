@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Context menus -- Visual validation
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-context-menu-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/context-menus), picture `components-context-menu-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/context-menus-macos-light.png)
+macOS light capture: `../screenshots/context-menus-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/context-menus-macos-dark.png)
+macOS dark capture: `../screenshots/context-menus-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/context-menus-ios-light.png)
+iOS light capture: `../screenshots/context-menus-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/context-menus-ios-dark.png)
+iOS dark capture: `../screenshots/context-menus-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

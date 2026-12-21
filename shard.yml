@@ -17,7 +17,7 @@ dependencies:
     version: "0.2.10"
 
 # Assistant docs Minecart installs into an application. apple-hig installs as
-# text; its illustrations are fetched on demand from asset_pipeline-media.
+# text and links each picture to Apple's page.
 # apple-platform-guide stays here: its validation/ tree is this repository's
 # audit trail and holds the backdrop images the macOS visual spec reads.
 ai_docs:

@@ -12,7 +12,7 @@ related: []
 
 Precise, intuitive game controls enhance gameplay and can increase a player’s immersion in the game.
 
-![A sketch of a D-pad control from a game controller, suggesting gameplay. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/inputs-game-controls-intro.png)
+[Picture: A sketch of a D-pad control from a game controller, suggesting gameplay. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `inputs-game-controls-intro.png`
 
 On Apple platforms, a game can support input from physical game controllers or default system interactions, like touch, a remote, or a mouse and keyboard. Players might prefer to use physical game controllers, but there are two important reasons to also support a platform’s default interaction methods:
 
@@ -29,27 +29,27 @@ For iOS and iPadOS games, supporting touch interaction means that you can provid
 
 **Place virtual buttons where they’re easy to access.** Take into account the device’s boundaries and [Guides and safe areas](./layout.md) as well as comfortable locations for controls. Make sure to position buttons where they don’t overlap system features like the Home indicator or Dynamic Island on iPhone. Place frequently used buttons near a player’s thumb, avoiding the circular regions where players expect movement and camera input to happen. Place secondary controls, like menus, at the top of the screen.
 
-![A graphic that shows ideal placement for touch controls for an iPhone in landscape orientation.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/game-controls-touch-input-heat-map.png)
+[Picture: A graphic that shows ideal placement for touch controls for an iPhone in landscape orientation.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `game-controls-touch-input-heat-map.png`
 
 **Make sure controls are large enough.** Make sure frequently used controls are a minimum size of 44x44 pt, and less important controls, such as menus, are a minimum size of 28x28 pt to accommodate people’s fingers.
 
 **Always include visible and tactile press states.** A virtual control feels unresponsive without a visual and physical press state. Help players understand when they successfully interact with a button by adding a visual press state effect, such as a glow, that they can see even when their finger is covering the control. Combine this press state with sound and haptics to enhance the feeling of feedback. For guidance, see [Playing haptics](./playing-haptics.md).
 
-![A right hand holding an iPhone in landscape orientation. The thumb is pressing down on a virtual button, and the button indicates its press state by increasing its opacity and showing a glow effect around it.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/game-controls-press-state.png)
+[Picture: A right hand holding an iPhone in landscape orientation. The thumb is pressing down on a virtual button, and the button indicates its press state by increasing its opacity and showing a glow effect around it.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `game-controls-press-state.png`
 
 **Use symbols that communicate the actions they perform.** Choose artwork that visually represents the action each button performs, such as a graphic of a weapon to represent an attack. Avoid using abstract shapes or controller-based naming like A, X, or R1 as artwork, which makes it harder for players to understand and remember what specific controls do.
 
-![A game controller button with a graphic of a square mapping to a virtual button with a graphic of a hand making a gesture to pick up an object.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/game-controls-button-to-action.png)
+[Picture: A game controller button with a graphic of a square mapping to a virtual button with a graphic of a hand making a gesture to pick up an object.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `game-controls-button-to-action.png`
 
 **Show and hide virtual controls to reflect gameplay.** Take advantage of the dynamic nature of touch controls and adapt what controls players see onscreen depending on their context. You can hide controls when an action isn’t available or relevant, letting you reduce clutter and help players concentrate on what’s important. For example, consider hiding movement controls until a player touches the screen to reduce the amount of UI overlapping your game content.
 
 **Combine functionality into a single control.** Consider redesigning game mechanics that require players to press multiple buttons at the same time or in a sequence. Leverage gestures such as double tap and touch and hold to provide different variations of the same action, such as touch and hold to use a special powered up version of an attack. For multiple actions, such as walking or sprinting, consider combining the actions into a single control.
 
-![A graphic of a virtual button that supports both single tap and touch and hold gestures.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/game-controls-power-up-action.png)
+[Picture: A graphic of a virtual button that supports both single tap and touch and hold gestures.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `game-controls-power-up-action.png`
 
 **Map movement and camera controls to predictable behavior.** Typically, players expect to control movement using the left side of their screen, and control camera direction using the right side of their screen. Maximize the amount of space that players can control both movement and the camera direction by using as large of an input area as possible. For movement control, opt to show a virtual thumbstick wherever the player lands their thumb instead of a static thumbstick position. For camera control, opt to use direct touch to pan the camera instead of a virtual thumbstick.
 
-![A graphic that shows placement for movement controls on the left side of the screen, and placement for camera controls on the right side of the screen.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/game-controls-camera-thumbstick-zones.png)
+[Picture: A graphic that shows placement for movement controls on the left side of the screen, and placement for camera controls on the right side of the screen.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `game-controls-camera-thumbstick-zones.png`
 
 ## Physical controllers
 
@@ -59,7 +59,7 @@ For iOS and iPadOS games, supporting touch interaction means that you can provid
 
 **Automatically detect whether a controller is paired.** Instead of having players manually set up a physical game controller, you can automatically detect whether a controller is paired and get its profile. For developer documentation, see [Game Controller](https://developer.apple.com/documentation/GameController).
 
-![An illustration of a game controller with callouts that indicate the locations of the controller’s triggers, shoulder buttons, directional pad, and thumbsticks.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/game-controls-controller-anatomy.png)
+[Picture: An illustration of a game controller with callouts that indicate the locations of the controller’s triggers, shoulder buttons, directional pad, and thumbsticks.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `game-controls-controller-anatomy.png`
 
 **Customize onscreen content to match the connected game controller.** To simplify your game’s code, the Game Controller framework assigns standard names to controller elements based on their placement, but the colors and symbols on an actual game controller may differ. Be sure to use the connected controller’s labeling scheme when referring to controls or displaying related content in your interface. For developer guidance, see [GCControllerElement](https://developer.apple.com/documentation/GameController/GCControllerElement).
 
@@ -84,7 +84,7 @@ For iOS and iPadOS games, supporting touch interaction means that you can provid
 
 **Prefer using symbols, not text, to refer to game controller elements.** The Game Controller framework makes [SF Symbols](./sf-symbols.md) available for most elements, including the buttons on various brands of game controllers. Using symbols instead of text descriptions can be especially helpful for players who aren’t experienced with controllers because it doesn’t require them to hunt for a specific button label during gameplay.
 
-![A screenshot of the SF Symbols app showing symbols in the Gaming category.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/game-controls-sf-symbols-gaming-category.png)
+[Picture: A screenshot of the SF Symbols app showing symbols in the Gaming category.](https://developer.apple.com/design/human-interface-guidelines/game-controls) `game-controls-sf-symbols-gaming-category.png`
 
 ## Keyboards
 
