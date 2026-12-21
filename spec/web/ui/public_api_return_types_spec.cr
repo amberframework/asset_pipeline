@@ -1,6 +1,5 @@
-require "spec"
-require "../../src/asset_pipeline"
-require "../api_card_probes/probe_support"
+require "../spec_helper"
+require "../../api_card_probes/probe_support"
 
 describe "asset_pipeline public API return types" do
   {% if flag?(:macos) || flag?(:ios) %}

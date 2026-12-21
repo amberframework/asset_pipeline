@@ -82,6 +82,10 @@ require "./support/objc_rect_message"
   end
 
   describe "busy indicators on AppKit" do
+    # The motion assertions need full motion even on a reduced-motion host.
+    before_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(0) }
+    after_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(-1) }
+
     it "draws a skeleton as one shimmering placeholder" do
       native = UI::AppKit::Renderer.new.render(UI::Skeleton.new(shape: :block, width: 120.0, height: 80.0))
       BusyIndicatorsSpec.loop_state(native, "sweeping-shimmer").should eq(1)
