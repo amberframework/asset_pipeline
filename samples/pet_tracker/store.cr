@@ -39,8 +39,17 @@ module PetTracker
     getter revision = 0_u64
 
     def initialize(chapter : String = "07a", saved : String = "")
+      @full = {"06", "07a", "07b"}.includes?(chapter)
+      @page = "signin" if chapter == "07a"
+      @page = "loading" if chapter == "07b"
+      # Chapter actions refer to fixture IDs and must never edit a saved archive.
+      unless saved.empty?
+        @pets = Array(Pet).from_json(saved)
+        raise ArgumentError.new("Invalid archive") unless @pets.all?(&.valid?) && @pets.uniq(&.id).size == @pets.size
+        return
+      end
       @pets = [Pet.new(1_u32, "Mochi", "Cat"), Pet.new(2_u32, "Rocky", "Dog", true)]
-      @full = chapter.starts_with?("0") && {"06", "07a", "07b"}.includes?(chapter)
+      return if chapter == "07a" || chapter == "07b"
       case chapter
       when "01", "02"
         @pets.clear
@@ -51,8 +60,6 @@ module PetTracker
       when "06"
         dispatch("add")
         @draft = pip
-      when "07a", "07b"
-        @page = chapter == "07a" ? "signin" : "loading"
       else
         @pets << pip
         case chapter
@@ -62,11 +69,6 @@ module PetTracker
           dispatch("remove")
           dispatch("confirm") if chapter == "05b"
         end
-      end
-      unless saved.empty?
-        loaded = Array(Pet).from_json(saved)
-        raise ArgumentError.new("Invalid archive") unless loaded.all?(&.valid?) && loaded.uniq(&.id).size == loaded.size
-        @pets = loaded
       end
     end
 
@@ -149,7 +151,6 @@ module PetTracker
     end
 
     private def list_action(action : String, value : String) : Nil
-      @notice = ""
       case action
       when "signout" then @page = "signin"
       when "search"  then @search = value
@@ -172,7 +173,10 @@ module PetTracker
         return if highest == UInt32::MAX
         @draft = Pet.new(highest + 1, "", "Cat")
         @page = "add"
+      else
+        return
       end
+      @notice = ""
     end
 
     private def form_action(action : String, value : String) : Nil

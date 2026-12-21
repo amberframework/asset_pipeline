@@ -11,11 +11,10 @@ module PetTracker::Bridge
     getter archive : String
     getter error : String
 
-    def initialize(store : Store)
+    def initialize(store : Store, @error : String = store.error)
       @page = store.page
       @revision = store.revision
       @archive = store.archive
-      @error = store.error
     end
   end
 
@@ -39,7 +38,15 @@ module PetTracker::Bridge
 
   def self.update(event : String, value : String) : UInt8*
     if event.starts_with?("start")
-      @@store = Store.new(event[5..], value)
+      chapter = event[5..]
+      begin
+        @@store = Store.new(chapter, value)
+      rescue JSON::ParseException | ArgumentError
+        # Keep corrupt input and fixture records out of the saved archive.
+        @@store = Store.new(chapter, "[]")
+        @@output = Snapshot.new(@@store, "Invalid archive").to_json
+        return @@output.to_unsafe
+      end
     elsif event == "validate"
       @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
       return @@output.to_unsafe

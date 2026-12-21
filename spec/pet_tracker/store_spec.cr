@@ -2,7 +2,133 @@ require "spec"
 require "../../samples/pet_tracker/store"
 
 describe PetTracker::Store do
+  describe "#initialize" do
+    it "loads a saved pet even when its ID matches a removal fixture" do
+      saved = [PetTracker::Pet.new(2_u32, "Scout", "Dog")].to_json
+      store = PetTracker::Store.new("05b", saved)
+      store.archive.should eq(saved)
+      store.revision.should eq(0)
+      store.notice.should be_empty
+    end
+
+    context "at the boundary" do
+      it "uses saved records without opening or deleting a fixture ID" do
+        saved = [PetTracker::Pet.new(9_u32, "Scout", "Rabbit", age: 12_u8, group: 99_u8, notes: "é" * 400, coordinator: "Eli")].to_json
+        %w[01 02 03 04 05a 05b 06].each do |chapter|
+          store = PetTracker::Store.new(chapter, saved)
+          store.page.should eq("list")
+          store.revision.should eq(0)
+          store.draft.id.should eq(0)
+          store.notice.should be_empty
+          store.archive.should eq(saved)
+          store.dispatch("open", "9")
+          store.draft.name.should eq("Scout")
+        end
+        PetTracker::Store.new("07a", saved).page.should eq("signin")
+        PetTracker::Store.new("07b", saved).page.should eq("loading")
+      end
+    end
+
+    context "just past the boundary" do
+      {
+        "blank name"          => PetTracker::Pet.new(1_u32, " ", "Cat"),
+        "unknown species"     => PetTracker::Pet.new(1_u32, "Max", "Other"),
+        "unknown coordinator" => PetTracker::Pet.new(1_u32, "Max", "Cat", coordinator: "Other"),
+        "age below one"       => PetTracker::Pet.new(1_u32, "Max", "Cat", age: 0_u8),
+        "age above twelve"    => PetTracker::Pet.new(1_u32, "Max", "Cat", age: 13_u8),
+        "group below one"     => PetTracker::Pet.new(1_u32, "Max", "Cat", group: 0_u8),
+        "group above 99"      => PetTracker::Pet.new(1_u32, "Max", "Cat", group: 100_u8),
+        "401 characters"      => PetTracker::Pet.new(1_u32, "Max", "Cat", notes: "é" * 401),
+      }.each do |reason, pet|
+        it "refuses an archive with #{reason}" do
+          expect_raises(ArgumentError, "Invalid archive") do
+            PetTracker::Store.new("03", [pet].to_json)
+          end
+        end
+      end
+
+      it "refuses duplicate record IDs even when both records are valid" do
+        pets = [PetTracker::Pet.new(1_u32, "Max", "Cat"), PetTracker::Pet.new(1_u32, "Pip", "Rabbit")]
+        expect_raises(ArgumentError, "Invalid archive") { PetTracker::Store.new("03", pets.to_json) }
+      end
+    end
+  end
+
+  describe "#valid_submission?" do
+    it "allows a valid edit without replacing the record" do
+      store = PetTracker::Store.new("04")
+      store.dispatch("name", "Scout")
+      store.valid_submission?("save").should be_true
+      store.pets.first.name.should eq("Mochi")
+    end
+
+    context "at the boundary" do
+      it "accepts a one-character draft and leaves the archive untouched" do
+        store = PetTracker::Store.new("01")
+        store.dispatch("add")
+        store.dispatch("name", "X")
+        store.valid_submission?("save").should be_true
+        store.pets.should be_empty
+        store.revision.should eq(0)
+      end
+    end
+
+    context "just past the boundary" do
+      it "checks credentials and the active draft without committing" do
+        store = PetTracker::Store.new
+        store.valid_submission?("").should be_false
+        store.valid_submission?("save").should be_false
+        store.valid_submission?("signin").should be_true
+        store.dispatch("email", "")
+        store.valid_submission?("signin").should be_false
+        store.dispatch("email", "nora@fosternetwork.org")
+        store.dispatch("password", "")
+        store.valid_submission?("signin").should be_false
+        store.dispatch("password", "goodhomes123")
+        store.dispatch("signin")
+        store.valid_submission?("signin").should be_false
+        store.dispatch("loaded")
+        before = store.archive
+        store.dispatch("add")
+        store.valid_submission?("save").should be_false
+        store.dispatch("cancel")
+        store.valid_submission?("save").should be_false
+        store.dispatch("open", "1")
+        store.valid_submission?("save").should be_true
+        store.dispatch("name", " ")
+        store.valid_submission?("save").should be_false
+        store.archive.should eq(before)
+        store.revision.should eq(0)
+      end
+    end
+  end
+
   describe "#dispatch" do
+    it "takes the demo passkey from failed sign-in through loading only once" do
+      store = PetTracker::Store.new
+      store.dispatch("password", "")
+      store.dispatch("signin")
+      store.error.should eq("Check your email and password.")
+      store.dispatch("passkey")
+      store.page.should eq("loading")
+      store.error.should be_empty
+      store.dispatch("loaded")
+      store.dispatch("passkey")
+      store.page.should eq("list")
+    end
+
+    it "keeps a removal notice until a recognized list action" do
+      store = PetTracker::Store.new("05a")
+      store.notice.should be_empty
+      store.dispatch("confirm")
+      store.notice.should eq("Rocky was removed.")
+      store.dispatch("unknown")
+      store.dispatch("")
+      store.notice.should eq("Rocky was removed.")
+      store.dispatch("search", "Pip")
+      store.notice.should be_empty
+    end
+
     it "requires the local account before loading the foster list" do
       store = PetTracker::Store.new
       store.dispatch("password", "")
@@ -158,3 +284,24 @@ describe PetTracker::Store do
     end
   end
 end
+
+{% if flag?(:macos) %}
+  require "../../samples/pet_tracker/bridge"
+
+  describe PetTracker::Bridge do
+    describe ".update" do
+      it "recovers from malformed JSON and invalid records without leaking the previous store" do
+        saved = [PetTracker::Pet.new(9_u32, "Scout", "Cat")].to_json
+        {"[", [PetTracker::Pet.new(0_u32, "Max", "Cat")].to_json}.each do |broken|
+          String.new(PetTracker::Bridge.update("start03", saved)).should contain("Scout")
+          snapshot = String.new(PetTracker::Bridge.update("start07a", broken))
+          snapshot.should contain(%("page":"signin"))
+          snapshot.should contain(%("archive":"[]"))
+          snapshot.should contain(%("error":"Invalid archive"))
+          String.new(PetTracker::Bridge.update("validate", "signin")).should eq("valid")
+          String.new(PetTracker::Bridge.update("start03", saved)).should contain("Scout")
+        end
+      end
+    end
+  end
+{% end %}
