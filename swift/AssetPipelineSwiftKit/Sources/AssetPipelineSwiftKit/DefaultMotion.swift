@@ -1,6 +1,10 @@
 import SwiftUI
 import QuartzCore
 
+// Select the SwiftUI property wrapper by type. The macOS 27 Command
+// Line Tools SDK also declares a State macro whose plugin ships with Xcode.
+typealias APSKViewState<Value> = SwiftUI.State<Value>
+
 // The Swift values are generated from the same scale as UI::Motion.
 // An explicit animation, or a transaction that disables animations, wins.
 enum APSKDefaultMotion {
@@ -57,7 +61,7 @@ struct APSKFocusFeedback: ViewModifier {
 
 struct APSKEntrance: ViewModifier {
     @Environment(\.accessibilityReduceMotion) var reduced
-    @State private var shown = false
+    @APSKViewState private var shown = false
     var slide = false
     func body(content: Content) -> some View {
         content

@@ -287,7 +287,7 @@ struct APSKActionMark: View {
 
 private struct APSKBusyArc: View {
     let period: TimeInterval?
-    @State private var spinning = false
+    @APSKViewState private var spinning = false
 
     var body: some View {
         let arc = Circle().inset(by: 1).trim(from: 0, to: 0.75)

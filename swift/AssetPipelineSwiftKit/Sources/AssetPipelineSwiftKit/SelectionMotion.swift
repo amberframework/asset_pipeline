@@ -28,7 +28,7 @@ final class APSKTabSwap {
 }
 
 struct APSKListSelection<Content: View>: View {
-    @State private var current: Int?
+    @APSKViewState private var current: Int?
     @Namespace private var marker
     let content: (Binding<Int?>, Namespace.ID) -> Content
     var body: some View { content($current, marker) }

@@ -8,7 +8,7 @@ public struct APSKControlGlyph: View {
     public let pressed: Bool
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var hovering = false
+    @APSKViewState private var hovering = false
 
     public init(_ name: APSKIconName, selected: Bool = false, pressed: Bool = false) {
         self.name = name
