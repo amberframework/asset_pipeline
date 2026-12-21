@@ -318,7 +318,17 @@ module PetTracker::WebHost
   class Handler
     include HTTP::Handler
 
-    COOKIE = "pet_tracker_session"
+    COOKIE          = "pet_tracker_session"
+    VIEWPORT_COOKIE = "pet_tracker_viewport"
+    VIEWPORT_HINT   = "Sec-CH-Viewport-Width"
+
+    # Records the window's measure, then loads the page again.
+    MEASURE_FIRST = <<-HTML
+      <!doctype html>
+      <html lang="en"><head><meta charset="utf-8">#{Components::Elements::Meta.viewport.render}<title>Pet Tracker</title>
+      <script>document.cookie = "#{VIEWPORT_COOKIE}=" + Math.round(innerWidth) + "; path=/; SameSite=Strict"; location.replace("/?fit=1");</script>
+      </head><body></body></html>
+      HTML
 
     TYPES = {".svg" => "image/svg+xml", ".woff2" => "font/woff2", ".txt" => "text/plain; charset=utf-8",
              ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8"}
@@ -344,15 +354,37 @@ module PetTracker::WebHost
       context.response.respond_with_status(:bad_request)
     end
 
+    # The first paint already has the layout the window needs: the measure
+    # comes from the viewport client hint or the cookie the page script
+    # keeps. Without either, a one-line page records the measure and asks
+    # again before anything paints; `?fit=1` stops a browser that refuses
+    # the cookie from asking twice.
     private def page(context : HTTP::Server::Context) : Nil
+      request = context.request
+      response = context.response
+      response.headers["Accept-CH"] = VIEWPORT_HINT
+      response.headers["Critical-CH"] = VIEWPORT_HINT
+      response.headers["Vary"] = VIEWPORT_HINT
+      response.headers["Cache-Control"] = "no-store"
+      response.content_type = "text/html; charset=utf-8"
+      measure = viewport_measure(request)
+      if measure.nil? && request.query_params["fit"]? != "1"
+        return response.print(MEASURE_FIRST)
+      end
       html = @mutex.synchronize do
-        token, session = @sessions.fetch(context.request.cookies[COOKIE]?.try(&.value))
+        token, session = @sessions.fetch(request.cookies[COOKIE]?.try(&.value))
         remember(context, token)
+        session.fit(measure) if measure
         session.document
       end
-      context.response.content_type = "text/html; charset=utf-8"
-      context.response.headers["Cache-Control"] = "no-store"
-      context.response.print(html)
+      response.print(html)
+    end
+
+    private def viewport_measure(request : HTTP::Request) : UInt16?
+      hint = request.headers[VIEWPORT_HINT]?.try(&.to_u16?)
+      return hint if hint && hint > 0
+      cookie = request.cookies[VIEWPORT_COOKIE]?.try(&.value.to_u16?)
+      cookie if cookie && cookie > 0
     end
 
     private def event(context : HTTP::Server::Context) : Nil

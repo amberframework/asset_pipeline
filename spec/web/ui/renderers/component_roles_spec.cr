@@ -124,6 +124,52 @@ describe UI::Web::Renderer do
     end
   end
 
+  describe "TabView with the brand" do
+    it "draws each tab's icon above its label" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      tabs = [UI::TabView::Tab.new("All pets", "paw", UI::Label.new("List")), UI::TabView::Tab.new("Adopted", "heart", UI::Label.new("List"))]
+      html = renderer.render(UI::TabView.new(tabs, 0))
+      html.should contain(%(<div style="flex: 1; text-align: center; padding: 4px; cursor: pointer; color: var(--ap-color-brand-primary); font-weight: 600" role="tab" aria-selected="true"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><use href="ap-icons.svg#ap-icon-paw"/></svg><span>All pets</span>))
+      html.should contain("ap-icon-heart")
+    end
+    context "at the boundary" do
+      it "draws a tab without an icon as its label alone" do
+        renderer = UI::Web::Renderer.new
+        renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+        html = renderer.render(UI::TabView.new([UI::TabView::Tab.new("All pets", nil, UI::Label.new("List"))], 0))
+        html.should_not contain("<svg")
+      end
+    end
+    context "just past the boundary" do
+      it "draws no icon without the brand's component roles" do
+        tabs = [UI::TabView::Tab.new("All pets", "paw", UI::Label.new("List"))]
+        UI::Web::Renderer.new.render(UI::TabView.new(tabs, 0)).should_not contain("ap-icon-paw")
+      end
+    end
+  end
+
+  describe "a captioned field" do
+    it "hides a stepper's own label under a field caption, panel or not" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      css = renderer.inject_theme_css
+      css.should contain("[data-ap-view=VStack]:has(>[data-ap-view=HStack]>[data-ap-role=Caption])>[data-ap-view=Stepper]>span:first-child")
+      css.should contain("[data-ap-view=VStack]:has(>[data-ap-view=HStack]>[data-ap-role=Caption])>[data-ap-view=Slider]>span:first-child")
+    end
+  end
+
+  describe "the wide navigation bar" do
+    it "runs the full width and lets the sheet fit its content" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      css = renderer.inject_theme_css
+      css.should contain("html:has(.am-split-view[data-ap-role=Navigation]){scrollbar-gutter:auto}")
+      css.should contain("border-right:0!important")
+      css.should contain("[data-ap-role=Navigation] [data-ap-role=Sheet]{min-height:0;")
+    end
+  end
+
   describe "#on_view_rendered" do
     it "hands each view its element after the element has its id" do
       renderer = UI::Web::Renderer.new

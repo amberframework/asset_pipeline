@@ -11,17 +11,18 @@ module PetTrackerWebCheck
   class StepFailed < Exception
   end
 
-  record Viewport, name : String, width : Int32, height : Int32, mobile : Bool
+  record Viewport, name : String, width : Int32, height : Int32, mobile : Bool, layout : String
 
   # The part of a saved record the check reads.
   struct SavedPet
     include JSON::Serializable
 
     getter name : String = ""
+    getter species : String = ""
     getter? adopted : Bool = false
   end
 
-  VIEWPORTS = [Viewport.new("desktop", 1440, 900, false), Viewport.new("phone", 390, 844, true)]
+  VIEWPORTS = [Viewport.new("desktop", 1440, 900, false, "wide"), Viewport.new("phone", 390, 844, true, "compact")]
 
   # One running server with its own records directory.
   class Server
@@ -86,6 +87,36 @@ module PetTrackerWebCheck
     end
   end
 
+  # The phone list: content inside the 16 px side margin, a tab bar pinned
+  # to the bottom, and 44 px header buttons aligned to the margin.
+  COMPACT_FRAME = <<-JS.gsub('\n', ' ')
+    (() => { const bar = document.querySelector('[role="tablist"]'); const box = bar.getBoundingClientRect();
+    const search = byId("search").getBoundingClientRect(); const add = byId("add").getBoundingClientRect(); const theme = byId("theme").getBoundingClientRect();
+    return getComputedStyle(bar).position === "fixed" && Math.abs(box.bottom - innerHeight) < 1 && box.width >= innerWidth - 1
+      && search.left >= 15.5 && innerWidth - search.right >= 15.5 && add.width >= 44 && add.height >= 44 && theme.width >= 44
+      && Math.abs(innerWidth - add.right - 16) < 1 && bar.querySelectorAll("svg").length === 3; })()
+    JS
+
+  # The desktop list: the header's border runs the full width and the
+  # totals sit directly under the cards.
+  WIDE_FRAME = <<-JS.gsub('\n', ' ')
+    (() => { const header = document.querySelector(".am-split-view__sidebar").getBoundingClientRect();
+    const cards = byId("cards").getBoundingClientRect(); const totals = byId("total:0").getBoundingClientRect();
+    return header.right >= innerWidth - 0.5 && totals.top - cards.bottom > 0 && totals.top - cards.bottom <= 40; })()
+    JS
+
+  # The phone record: its save button stays in view above the tab bar.
+  SAVE_ABOVE_TAB_BAR = <<-JS.gsub('\n', ' ')
+    (() => { const save = byId("save").getBoundingClientRect(); const bar = document.querySelector('[role="tablist"]').getBoundingClientRect();
+    return save.top >= 0 && save.bottom <= bar.top + 0.5 && bar.top - save.bottom < 40; })()
+    JS
+
+  # Exactly one visible "Group size" label on the form.
+  GROUP_SIZE_ONCE = <<-JS.gsub('\n', ' ')
+    ([...document.querySelectorAll("span")].filter((span) => span.childElementCount <= 1 && span.textContent.trim() === "Group size"
+      && span.getBoundingClientRect().width > 1).length === 1)
+    JS
+
   # The story, step by step, on one viewport.
   class WalkThroughStory
     getter list_of_results = [] of String
@@ -99,16 +130,20 @@ module PetTrackerWebCheck
 
     def perform : Nil
       devtools.call("Page.navigate", %({"url":#{@base_url.to_json}}))
-      wait_for("the first patch", %(Number(document.documentElement.dataset.ptRevision || 0) >= 1 && !('ptBusy' in document.documentElement.dataset)))
+      wait_for("the first page", %(document.readyState === "complete" && !!byId("signin")))
       js(%(window.__petTrackerPage = "kept"))
-      step("01-signin", "the demo sign-in shows", %(!!document.getElementById("signin") && document.getElementById("email").value === "nora@fosternetwork.org"))
+      # The server painted this size's layout first; no patch corrected it.
+      step("01-signin", "the demo sign-in shows in the #{@viewport.layout} layout from the first paint",
+        %(byId("email").value === "nora@fosternetwork.org" && document.documentElement.dataset.ptLayout === #{@viewport.layout.to_json} && !document.documentElement.dataset.ptRevision))
 
       click("#signin")
       wait_for("the loading page", %(document.documentElement.dataset.ptPage === "loading" || document.documentElement.dataset.ptPage === "list"))
-      step("02-list", "the list shows Mochi and Rocky", %(page() === "list" && !!byId("open:1") && !!byId("open:2") && text().includes("Mochi") && text().includes("Rocky")))
+      step("02-list", "the list shows Mochi and Rocky#{@viewport.mobile ? ", inside the side margin, under a pinned tab bar" : ", with the header full width and the totals under the cards"}",
+        %(page() === "list" && !!byId("open:1") && !!byId("open:2") && text().includes("Mochi") && text().includes("Rocky") && #{@viewport.mobile ? COMPACT_FRAME : WIDE_FRAME}))
 
       click_card("open:1")
-      step("03-mochi", "Mochi's record opens", %(page() === "edit" && byId("name").value === "Mochi"))
+      step("03-mochi", "Mochi's record opens#{@viewport.mobile ? ", with Save changes pinned above the tab bar" : ""}",
+        %(page() === "edit" && byId("name").value === "Mochi" && #{@viewport.mobile ? SAVE_ABOVE_TAB_BAR : "true"}))
 
       click("#back")
       step("04-back", "back returns to the list", %(page() === "list" && !!byId("open:1")))
@@ -116,13 +151,15 @@ module PetTrackerWebCheck
       click("#add")
       wait_for("the add form", %(page() === "add" && !!byId("name")))
       click("#save")
-      step("05-validation", "an empty name is refused with an error", %(page() === "add" && text().includes("Name is required.")))
+      step("05-validation", "an empty name is refused with an error, and Group size is labeled once", %(page() === "add" && text().includes("Name is required.") && #{GROUP_SIZE_ONCE}))
 
       click("#name")
       devtools.call("Input.insertText", %({"text":"Pip"}))
       wait_for("the typed name", %(!('ptBusy' in document.documentElement.dataset) && byId("name").value === "Pip" && !text().includes("Name is required.")))
+      click(%(#species [role="button"]:nth-of-type(3)))
+      wait_for("the Rabbit species", %(document.querySelectorAll('#species [role="button"]')[2].getAttribute("aria-pressed") === "true"))
       click("#save")
-      step("06-saved", "Pip is saved into the list", %(page() === "list" && !!byId("open:3") && byId("open:3").textContent.includes("Pip")))
+      step("06-saved", "Pip the rabbit is saved into the list", %(page() === "list" && !!byId("open:3") && byId("open:3").textContent.includes("Pip") && byId("open:3").textContent.includes("Rabbit") && byId("open:3").innerHTML.includes("rabbit.svg")))
 
       click(%([id="toggle:3"]))
       step("07-adopted", "Pip's status changes to Adopted", %(byId("toggle:3").getAttribute("aria-label") === "Adopted" && byId("toggle:3").dataset.apRole === "PositiveStatus"))
@@ -220,10 +257,10 @@ PetTrackerWebCheck::VIEWPORTS.each_with_index do |viewport, index|
     end
     records = File.read(File.join(run_directory, "records.json"))
     saved_pip = Array(PetTrackerWebCheck::SavedPet).from_json(records).find { |pet| pet.name == "Pip" }
-    if saved_pip && saved_pip.adopted?
-      list_of_results << "PASS #{viewport.name}: records.json holds Pip, adopted"
+    if saved_pip && saved_pip.adopted? && saved_pip.species == "Rabbit"
+      list_of_results << "PASS #{viewport.name}: records.json holds Pip the rabbit, adopted"
     else
-      raise PetTrackerWebCheck::StepFailed.new("#{viewport.name}: records.json lacks an adopted Pip: #{records}")
+      raise PetTrackerWebCheck::StepFailed.new("#{viewport.name}: records.json lacks an adopted rabbit named Pip: #{records}")
     end
   rescue error : PetTrackerWebCheck::StepFailed
     failure = error.message

@@ -850,6 +850,9 @@ module UI
             tab_el.add_style("color: var(--ap-color-text-muted)")
           end
 
+          if icon = tab.icon
+            append_symbol(tab_el, icon)
+          end
           label_span = Components::Elements::Span.new
           label_span << tab.label
           tab_el.add_child(label_span)

@@ -13,6 +13,12 @@
   let sending = false;
   let revision = 0;
 
+  // The server reads this on the next page load, so the first paint has the
+  // layout this window needs.
+  function rememberMeasure() {
+    document.cookie = `pet_tracker_viewport=${Math.round(innerWidth)}; path=/; SameSite=Strict`;
+  }
+
   function layoutFor(measure) {
     if (measure < Number(root.dataset.ptCompactBelow)) return "compact";
     if (measure < Number(root.dataset.ptNarrowBelow)) return "narrow";
@@ -35,6 +41,7 @@
     while (pending.length) {
       const event = pending.shift();
       event.viewport_width = Math.round(innerWidth);
+      rememberMeasure();
       event.prefers_dark = prefersDark.matches;
       try {
         const response = await fetch("events", {
@@ -224,6 +231,8 @@
     }, 120);
   });
 
-  // The first render does not know this window's measure; fit it once.
-  post("host:layout");
+  // The server rendered for this window's measure. Ask again only when the
+  // window changed in between, or to finish the loading page.
+  rememberMeasure();
+  if (layoutFor(innerWidth) !== root.dataset.ptLayout || root.dataset.ptPage === "loading") post("host:layout");
 })();
