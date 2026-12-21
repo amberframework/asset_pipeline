@@ -1,12 +1,106 @@
 require "../spec_helper"
 require "../../../src/asset_pipeline/dependency_analyzer"
 
+# Each source differs, so each fills its own cache slot.
+private def distinct_sources(count : UInt8, prefix : String = "limits") : Array(String)
+  Array.new(count) { |index| "// #{prefix} #{index}\nconsole.log(#{index});" }
+end
+
+# Returns Int32 because `DependencyAnalyzer.cache_stats` is a `Hash(String, Int32)`.
+private def cache_size_after(count : UInt8, cache_name : String, & : AssetPipeline::DependencyAnalyzer ->) : Int32
+  AssetPipeline::DependencyAnalyzer.clear_caches
+  distinct_sources(count, cache_name).each { |source| yield AssetPipeline::DependencyAnalyzer.new(source) }
+  AssetPipeline::DependencyAnalyzer.cache_stats[cache_name]
+end
+
 private def complexity_suggestions(source : String) : String
   AssetPipeline::DependencyAnalyzer.clear_caches
   AssetPipeline::DependencyAnalyzer.new(source).analyze_code_complexity["suggestions"]
 end
 
 describe "AssetPipeline::DependencyAnalyzer limits" do
+  describe ".cache_stats" do
+    it "counts one entry in each cache a fresh analysis fills" do
+      AssetPipeline::DependencyAnalyzer.clear_caches
+      AssetPipeline::DependencyAnalyzer.new("import { a } from 'a';\n").analyze_dependencies
+      AssetPipeline::DependencyAnalyzer.cache_stats["dependency_cache_size"].should eq(1)
+    end
+
+    context "at the boundary: the capacity of each shared cache" do
+      it "holds 100 dependency analyses" do
+        cache_size_after(100_u8, "dependency_cache_size", &.analyze_dependencies).should eq(100)
+      end
+
+      it "holds 200 external dependency scans" do
+        cache_size_after(200_u8, "external_deps_cache_size", &.detect_external_dependencies).should eq(200)
+      end
+
+      it "holds 200 local dependency scans" do
+        cache_size_after(200_u8, "local_deps_cache_size", &.detect_local_dependencies).should eq(200)
+      end
+
+      it "holds 200 existing-import scans" do
+        cache_size_after(200_u8, "imports_cache_size", &.extract_existing_imports).should eq(200)
+      end
+
+      it "holds 100 complexity analyses" do
+        cache_size_after(100_u8, "complexity_cache_size", &.analyze_code_complexity).should eq(100)
+      end
+    end
+
+    context "just past the boundary: one entry past each shared cache's capacity" do
+      it "evicts only the oldest entry when the 101st dependency analysis arrives" do
+        AssetPipeline::DependencyAnalyzer.clear_caches
+        list_of_sources = distinct_sources(101_u8, "transition")
+        list_of_results = list_of_sources.first(100).map { |source| AssetPipeline::DependencyAnalyzer.new(source).analyze_dependencies }
+
+        # Before: the cache is full and the two oldest entries are hits.
+        AssetPipeline::DependencyAnalyzer.cache_stats["dependency_cache_size"].should eq(100)
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[0]).analyze_dependencies.should be(list_of_results[0])
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[1]).analyze_dependencies.should be(list_of_results[1])
+
+        # The 101st entry triggers the eviction.
+        newest = AssetPipeline::DependencyAnalyzer.new(list_of_sources[100]).analyze_dependencies
+
+        # After: still 100 entries; the newest and entry 1 are hits, entry 0 is gone.
+        AssetPipeline::DependencyAnalyzer.cache_stats["dependency_cache_size"].should eq(100)
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[100]).analyze_dependencies.should be(newest)
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[1]).analyze_dependencies.should be(list_of_results[1])
+        AssetPipeline::DependencyAnalyzer.new(list_of_sources[0]).analyze_dependencies.should_not be(list_of_results[0])
+      end
+
+      it "evicts one entry, keeping 100 dependency analyses" do
+        size = cache_size_after(101_u8, "dependency_cache_size", &.analyze_dependencies)
+        size.should eq(100)
+        size.should_not eq(99)
+      end
+
+      it "evicts one entry, keeping 200 external dependency scans" do
+        size = cache_size_after(201_u8, "external_deps_cache_size", &.detect_external_dependencies)
+        size.should eq(200)
+        size.should_not eq(199)
+      end
+
+      it "evicts one entry, keeping 200 local dependency scans" do
+        size = cache_size_after(201_u8, "local_deps_cache_size", &.detect_local_dependencies)
+        size.should eq(200)
+        size.should_not eq(199)
+      end
+
+      it "evicts one entry, keeping 200 existing-import scans" do
+        size = cache_size_after(201_u8, "imports_cache_size", &.extract_existing_imports)
+        size.should eq(200)
+        size.should_not eq(199)
+      end
+
+      it "evicts one entry, keeping 100 complexity analyses" do
+        size = cache_size_after(101_u8, "complexity_cache_size", &.analyze_code_complexity)
+        size.should eq(100)
+        size.should_not eq(99)
+      end
+    end
+  end
+
   describe "#analyze_code_complexity" do
     it "makes no suggestion for a short script" do
       complexity_suggestions("const a = 1;\n").should be_empty
