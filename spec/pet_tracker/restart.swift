@@ -147,7 +147,16 @@ import AppKit
                 }
             }
             verify(!dark(frame) && !dark(search) && !dark(name), "Active and cached editors start light")
+            let cachedColor = list?.componentLayer.backgroundColor
             host.send("theme")
+            verify(host.content === edit && list?.componentLayer.backgroundColor == cachedColor,
+                "A palette switch leaves the cached list untouched on the input turn")
+            let deadline = Date().addingTimeInterval(1)
+            while !dark(name) && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+            }
+            verify(dark(name) && !dark(search) && list?.componentLayer.backgroundColor == cachedColor,
+                "The visible form changes before the cached list")
             waitForPalette(true)
             verify(dark(frame) && dark(search) && dark(name), "The frame and both routes adopt the dark palette")
             func hasInk(_ night: Bool) -> Bool {

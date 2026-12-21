@@ -239,7 +239,18 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     }
     func send(_ action: String, _ value: String = "") {
         guard !busy && !inFlight else { return }
-        if action == "theme" { flags ^= 4 }
+        if action == "theme" {
+            flags ^= 4
+            #if os(macOS)
+                // A palette change leaves the store and mounted controls intact.
+                if !preview, content != nil, mountedScale == S.scale {
+                    S.appearance = flags & 4 != 0
+                    appearance = S.dark
+                    applyAppearance(staged: true)
+                    return
+                }
+            #endif
+        }
         if action == "save" || action == "signin" {
             submit(action) { self.commit(action, value) }
         } else {
@@ -356,19 +367,21 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             #if os(iOS)
                 frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
                 frame.backgroundColor = S.color("bar")
+                frame.componentLayer.backgroundColor = S.resolve("bar", dark: S.dark).cgColor
+                for (route, root) in roots {
+                    let role = route == "signin" || S.compact ? "canvas" : "sheet"
+                    root.componentLayer.backgroundColor = S.resolve(role, dark: S.dark).cgColor
+                }
+                frame.refreshBrandColors()
             #else
                 (frame as? BrandSurface)?.fill = "bar"
                 applyAppearance(staged: switching)
             #endif
-            frame.componentLayer.backgroundColor = S.resolve("bar", dark: S.dark).cgColor
-            for (route, root) in roots {
-                let role = route == "signin" || S.compact ? "canvas" : "sheet"
-                root.componentLayer.backgroundColor = S.resolve(role, dark: S.dark).cgColor
-            }
-            #if os(iOS)
-                frame.refreshBrandColors()
-            #endif
         }
+        #if os(macOS)
+            // Promote a cached route if navigation interrupts a palette change.
+            if palettePending && next !== old { applyAppearance(staged: true) }
+        #endif
         if next !== old || action == "theme" {
             next.componentLayer.backgroundColor = S.resolve(signingIn || S.compact ? "canvas" : "sheet", dark: S.dark).cgColor
         }
@@ -428,31 +441,31 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
 
     #if os(macOS)
         private var paletteGeneration: UInt64 = 0
+        private var palettePending = false
 
-        // Change the costly controls first, then let their containers inherit
-        // the frame appearance. Include transparent and hidden routes so that
-        // returning to a mounted page never restores the previous palette.
+        // Paint the active page and chrome before walking any cached route.
+        // Give children explicit appearances first to isolate AppKit redraws.
         private func applyAppearance(staged: Bool) {
             paletteGeneration &+= 1
             let generation = paletteGeneration
             let look = NSAppearance(named: S.dark ? .darkAqua : .aqua)
-            // Give containers their own appearance after their children.
-            // AppKit stops propagating a change at an explicit appearance.
+            palettePending = staged
+            frame.componentLayer.backgroundColor = S.color("bar").cgColor
             var pending = [NSView]()
             func collect(_ view: NSView) {
                 let leaf = view is BrandEditor || view is NativeLabel || view is BrandButton
                     || view is BrandImage || view is BrandSlider || view is BrandSwitch
-                if !leaf {
-                    // Paint the active page before transparent routes.
-                    for child in view.subviews where child.alphaValue > 0 { collect(child) }
-                    for child in view.subviews where child.alphaValue <= 0 { collect(child) }
+                if !leaf && view !== routeContainer {
+                    for child in view.subviews { collect(child) }
                 }
-                if leaf || view === frame || view is BrandSurface || view is NativeStack || view is NSScrollView {
+                if leaf || view is BrandSurface || view is NativeStack || view is NSScrollView {
                     pending.append(view)
                 }
             }
-            collect(frame)
-            let interval = S.time("theme") / Double(pending.count)
+            func prepare(_ route: String, _ root: NSView) {
+                root.componentLayer.backgroundColor = S.color(route == "signin" ? "canvas" : "sheet").cgColor
+                collect(root)
+            }
             func paint(_ view: NSView) {
                 // Keep the plain, transparent text canvas out of AppKit's
                 // automatic recoloring pass. The brand supplies both colors.
@@ -462,37 +475,60 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                     notes.textColor = S.color("ink")
                     notes.insertionPointColor = S.color("link")
                 }
+                // Custom faces draw from the brand palette. Keep them isolated
+                // from AppKit's second invalidation when the parent changes.
+                if view is BrandButton || view is BrandImage || view is BrandSwitch {
+                    if view.appearance == nil { view.appearance = view.effectiveAppearance }
+                    if let image = view as? BrandImage, image.wantsUpdateLayer {
+                        image.updateLayer()
+                    } else {
+                        view.redrawComponent()
+                    }
+                    return
+                }
                 view.appearance = look
                 if let surface = view as? BrandSurface, surface.wantsUpdateLayer,
                    !surface.fill.isEmpty || !surface.line.isEmpty {
                     surface.updateLayer()
-                } else if view is BrandButton || view is BrandImage || view is BrandSwitch {
-                    view.redrawComponent()
                 }
             }
+            prepare(page, content)
+            if let chrome { collect(chrome) }
+            var cached = roots.filter { $0.key != page }
             guard staged else {
+                for (route, root) in cached { prepare(route, root) }
                 for view in pending { paint(view) }
+                paint(frame)
                 return
             }
             // Schedule from the previous batch so a busy display cannot
             // deliver all the remaining work in a single catch-up pass.
+            let interval = min(0.006, max(0.004, S.time("theme") / Double(max(1, pending.count))))
             func batch(_ start: Int) {
                 guard self.paletteGeneration == generation else { return }
                 var stop = start
-                while stop < min(start + 6, pending.count) {
-                    // AppKit schedules its own redraw for text and scrolling.
-                    // Give those updates a turn apart from the surrounding stack.
+                while stop < min(start + 3, pending.count) {
+                    // Isolate text, scrolling and image updates from stack redraws.
                     let view = pending[stop]
-                    let separate = view is NSScrollView || (view as? BrandEditor)?.multiline == true
+                    let separate = view is NSScrollView || view is BrandEditor || view is BrandImage
                     if separate && stop > start { break }
                     paint(view)
                     stop += 1
                     if separate { break }
                 }
                 if stop < pending.count {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(stop - start)) {
-                        batch(stop)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + interval) { batch(stop) }
+                } else if let (route, root) = cached.popFirst() {
+                    // Leave a display interval for the previous route to paint.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+                        guard self.paletteGeneration == generation else { return }
+                        pending.removeAll(keepingCapacity: true)
+                        prepare(route, root)
+                        batch(0)
                     }
+                } else {
+                    paint(self.frame)
+                    self.palettePending = false
                 }
             }
             batch(0)
