@@ -99,6 +99,16 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                 return
             }
         #endif
+        #if PET_FLICKER_SPEC
+            if environment["PET_FLICKER"] != nil {
+                flags &= 1
+                prepareRoutes()
+                render("start07b")
+                render("loaded")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { FlickerSpec(self).run() }
+                return
+            }
+        #endif
         if let path = environment["PET_FILM"] {
             #if os(macOS)
                 let directory = URL(fileURLWithPath: path)

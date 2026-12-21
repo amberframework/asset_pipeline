@@ -114,7 +114,12 @@ extension APSKPlatformView {
             CATransaction.commit()
         #endif
     }
-    func interpolate(_ path: String, _ from: Double, _ to: Double, _ seconds: Double, delay: Double = 0) {
+    /// A held animation keeps its final value after it ends, until the
+    /// caller removes the animation under `key`.
+    func interpolate(
+        _ path: String, _ from: Double, _ to: Double, _ seconds: Double, delay: Double = 0,
+        key: String? = nil, hold: Bool = false
+    ) {
         guard seconds > 0 else { return }
         if path == "transform.scale" { centerScaleAnchor() }
         let a = CABasicAnimation(keyPath: path)
@@ -123,8 +128,9 @@ extension APSKPlatformView {
         a.duration = seconds
         a.beginTime = componentLayer.convertTime(CACurrentMediaTime(), from: nil) + delay
         a.fillMode = .both
+        a.isRemovedOnCompletion = !hold
         a.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
-        componentLayer.add(a, forKey: path)
+        componentLayer.add(a, forKey: key ?? path)
     }
     func actionCards() -> [APSKPlatformView] {
         if let surface = self as? BrandSurface, surface.onPress != nil { return [self] }
@@ -141,6 +147,11 @@ extension APSKPlatformView {
     typealias S = ComponentStyle
     func run(from old: APSKPlatformView, to next: APSKPlatformView, source: String? = nil, completion: (() -> Void)? = nil) {
         var span = S.time("fast")
+        // A departing page that slides out stays at its final offset until
+        // the completion hides it. Core Animation removes a finished
+        // animation in its own commit, which can come before the completion
+        // and would show the page at rest above the destination.
+        var departing: APSKPlatformView?
         if S.reduced {
             next.interpolate("opacity", 0, 1, span)
         } else {
@@ -178,9 +189,10 @@ extension APSKPlatformView {
                     front.layer.shadowPath = UIBezierPath(rect: front.bounds).cgPath
                     DispatchQueue.main.asyncAfter(deadline: .now() + span) { front.layer.shadowOpacity = 0 }
                     let distance = sheet ? next.bounds.height : next.bounds.width
+                    if !forward { departing = front }
                     front.interpolate(
                         sheet ? "transform.translation.y" : "transform.translation.x", forward ? distance : 0,
-                        forward ? 0 : distance, span)
+                        forward ? 0 : distance, span, key: forward ? nil : Self.departure, hold: !forward)
                     if !sheet {
                         // Counter the page translation so the bars stay still
                         // while their actions and titles are replaced.
@@ -258,6 +270,10 @@ extension APSKPlatformView {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + span) {
             if let completion { completion() } else { old.removeFromSuperview() }
+            // The page is hidden or removed in this same commit.
+            departing?.componentLayer.removeAnimation(forKey: Self.departure)
         }
     }
+
+    static let departure = "departure"
 }
