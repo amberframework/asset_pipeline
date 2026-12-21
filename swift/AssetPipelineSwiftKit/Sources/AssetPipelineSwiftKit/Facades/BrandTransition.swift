@@ -100,7 +100,34 @@ extension BrandButton {
     }
 }
 
+@MainActor private var transitionKey: UInt8 = 0
+
+@MainActor private final class TransitionState {
+    var generation: UInt64 = 0
+    #if os(iOS)
+    var castsShadow = false
+    #endif
+}
+
 extension APSKPlatformView {
+    fileprivate func beginTransition() -> TransitionState {
+        let state: TransitionState
+        if let existing = objc_getAssociatedObject(self, &transitionKey) as? TransitionState {
+            state = existing
+        } else {
+            state = TransitionState()
+            objc_setAssociatedObject(self, &transitionKey, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        #if os(iOS)
+        if state.castsShadow {
+            layer.shadowOpacity = 0
+            state.castsShadow = false
+        }
+        #endif
+        state.generation &+= 1
+        return state
+    }
+
     func centerScaleAnchor() {
         #if os(macOS)
             let layer = componentLayer
@@ -140,6 +167,15 @@ extension APSKPlatformView {
     case reveal, resolve, push, pop, present, dismiss, theme, control
     typealias S = ComponentStyle
     func run(from old: APSKPlatformView, to next: APSKPlatformView, source: String? = nil, completion: (() -> Void)? = nil) {
+        // Reusing the outgoing view cancels its removal. A third page
+        // can still replace the destination without stranding the first.
+        let outgoing = old.beginTransition()
+        #if os(iOS)
+        let incoming = next.beginTransition()
+        #else
+        _ = next.beginTransition()
+        #endif
+        let generation = outgoing.generation
         var span = S.time("fast")
         if S.reduced {
             next.interpolate("opacity", 0, 1, span)
@@ -176,7 +212,14 @@ extension APSKPlatformView {
                     front.layer.shadowRadius = S.panel
                     front.layer.shadowOpacity = 0.3
                     front.layer.shadowPath = UIBezierPath(rect: front.bounds).cgPath
-                    DispatchQueue.main.asyncAfter(deadline: .now() + span) { front.layer.shadowOpacity = 0 }
+                    let state = forward ? incoming : outgoing
+                    state.castsShadow = true
+                    let shadowGeneration = state.generation
+                    DispatchQueue.main.asyncAfter(deadline: .now() + span) {
+                        guard state.generation == shadowGeneration else { return }
+                        state.castsShadow = false
+                        front.layer.shadowOpacity = 0
+                    }
                     let distance = sheet ? next.bounds.height : next.bounds.width
                     front.interpolate(
                         sheet ? "transform.translation.y" : "transform.translation.x", forward ? distance : 0,
@@ -257,6 +300,7 @@ extension APSKPlatformView {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + span) {
+            guard outgoing.generation == generation else { return }
             if let completion { completion() } else { old.removeFromSuperview() }
         }
     }

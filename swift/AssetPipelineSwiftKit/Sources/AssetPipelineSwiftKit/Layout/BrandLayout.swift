@@ -110,17 +110,22 @@ final class BrandStack: NativeStack {
         }
     }
 
-    static func grid(_ cells: [V], columns: Int, horizontal: CGFloat, vertical: CGFloat) -> V {
-        guard columns > 0 else { return BrandSurface() }
+    static func gridWidth(_ columns: UInt8) -> UInt8 {
+        min(16, max(1, columns))
+    }
+
+    static func grid(_ cells: [V], columns: UInt8, horizontal: CGFloat, vertical: CGFloat) -> V {
+        let columns = gridWidth(columns)
         if columns == 1 { return stack(cells, vertical: true, gap: vertical, alignment: "Fill") }
-        if cells.count <= columns && columns > 1 && columns <= 16 {
+        if cells.count <= columns {
             return BrandGridRow(cells: cells, columns: columns, gap: horizontal)
         }
         let rows = gridRows(cells, columns: columns, horizontal: horizontal)
         return stack(rows, vertical: true, gap: vertical, alignment: "Fill")
     }
-    static func gridRows(_ cells: [V], columns: Int, horizontal: CGFloat) -> [V] {
-        stride(from: 0, to: cells.count, by: columns).map { start -> V in
+    static func gridRows(_ cells: [V], columns: UInt8, horizontal: CGFloat) -> [V] {
+        let columns = Int(gridWidth(columns))
+        return stride(from: 0, to: cells.count, by: columns).map { start -> V in
             var row = Array(cells[start..<min(cells.count, start + columns)])
             while row.count < columns { row.append(BrandSurface()) }
             return stack(row, gap: horizontal, alignment: "Fill", equal: true)
@@ -308,7 +313,7 @@ final class BrandStack: NativeStack {
             let button = BrandButton(title, icon: options.icons.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? "", role: "tab") {
                 CallbackBridge.fire(token: token, value: Double(i))
             }
-            button.chosen = i == options.index
+            button.chosen = i == options.index.map(Int.init)
             button.componentID = "tab:\(i)"
             return button
         }
@@ -322,10 +327,11 @@ final class BrandStack: NativeStack {
 // inserts and filtering. A larger grid uses the usual vertical stack.
 final class BrandGridRow: APSKPlatformView {
     private let slots: [BrandSurface]
+    var columnCount: UInt8 { UInt8(slots.count) }
     private var placements = [ObjectIdentifier: (Int, NSLayoutConstraint)]()
 
-    init(cells: [APSKPlatformView], columns: Int, gap: CGFloat) {
-        slots = (0..<columns).map { _ in BrandSurface() }
+    init(cells: [APSKPlatformView], columns: UInt8, gap: CGFloat) {
+        slots = (0..<BrandLayout.gridWidth(columns)).map { _ in BrandSurface() }
         super.init(frame: .zero)
         let row = BrandLayout.stack(slots, gap: gap, alignment: "Fill", equal: true)
         pin(row)
@@ -355,10 +361,11 @@ final class BrandGridRow: APSKPlatformView {
     func arrange(_ cells: [APSKPlatformView]) -> Bool {
         guard cells.count <= slots.count else { return false }
         finishInsertion()
-        for view in subviews where placements[ObjectIdentifier(view)] != nil && !cells.contains(view) {
-            placements.removeValue(forKey: ObjectIdentifier(view))
+        let survivors = Set(cells.lazy.filter { $0.superview === self }.map(ObjectIdentifier.init))
+        for view in subviews where placements[ObjectIdentifier(view)] != nil && !survivors.contains(ObjectIdentifier(view)) {
             view.removeFromSuperview()
         }
+        placements = placements.filter { survivors.contains($0.key) }
         for (index, view) in cells.enumerated() {
             let key = ObjectIdentifier(view)
             let slot = slots[index]

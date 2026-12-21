@@ -20,6 +20,28 @@ import CoreText
     typealias NativeScroll = UIScrollView
 #endif
 
+// Decode through a wider integer so Foundation cannot discard the key
+// when a negative or oversized value fails unsigned conversion.
+@propertyWrapper struct UnsignedOption<Value: FixedWidthInteger & UnsignedInteger>: Decodable, Equatable {
+    var wrappedValue: Value?
+
+    init(wrappedValue: Value?) { self.wrappedValue = wrappedValue }
+
+    init(from decoder: Decoder) throws {
+        let input = try decoder.singleValueContainer()
+        guard let value = Value(exactly: try input.decode(Int64.self)) else {
+            throw DecodingError.dataCorruptedError(in: input, debugDescription: "Expected \(Value.self) in 0...\(Value.max).")
+        }
+        wrappedValue = value
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func decode<T>(_ type: UnsignedOption<T>.Type, forKey key: Key) throws -> UnsignedOption<T> {
+        try decodeIfPresent(type, forKey: key) ?? UnsignedOption(wrappedValue: nil)
+    }
+}
+
 // Only the properties of the current public view cross this boundary.
 // Child handles are mounted by the platform visitor before the parent.
 struct ComponentOptions: Decodable, Equatable {
@@ -27,8 +49,10 @@ struct ComponentOptions: Decodable, Equatable {
     var identity, name, hint, text, icon, image, badge, emphasis, style, placeholder, error, message,
         alignment: String?
     var labels, icons: [String]?
-    var gap, index, columns: Int?
-    var limit: UInt16?
+    @UnsignedOption var gap: UInt8?
+    @UnsignedOption var columns: UInt8?
+    @UnsignedOption var index: UInt16?
+    @UnsignedOption var limit: UInt16?
     var flexible, fill: Bool
     var folded, checked, equal, visible, bar, vertical, sidebar, disabled, destructive: Bool?
     var minimum, maximum, step, value, spacing, rowSpacing: CGFloat?
@@ -112,7 +136,8 @@ struct ComponentOptions: Decodable, Equatable {
             red: CGFloat(value >> 16) / 255, green: CGFloat(value >> 8 & 255) / 255,
             blue: CGFloat(value & 255) / 255, alpha: 1)
     }
-    static func space(_ index: Int) -> CGFloat {
+    static func space(_ step: UInt8) -> CGFloat {
+        let index = Int(step)
         guard let steps = NativeTheme.current?.steps, steps.indices.contains(index) else { return 0 }
         return steps[index]
     }

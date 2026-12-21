@@ -149,7 +149,7 @@ extension ComponentOptions {
             guard let bar = findComponent("TabBar") else { return false }
             for index in (options.labels ?? []).indices {
                 guard let button = bar.findComponent("tab:\(index)") as? BrandButton else { return false }
-                button.chosen = index == options.index
+                button.chosen = index == options.index.map(Int.init)
                 button.redrawComponent()
             }
         default: return false
@@ -179,11 +179,13 @@ func apsk_brand_arrange(_ ptr: UnsafeMutableRawPointer, _ data: UnsafePointer<CC
         guard let child = children?[index] else { return false }
         items.append(Unmanaged<APSKPlatformView>.fromOpaque(child).takeUnretainedValue())
     }
-    if let row = view as? BrandGridRow { return row.arrange(items) }
+    let columns = BrandLayout.gridWidth(spec.columns ?? 1)
+    if let row = view as? BrandGridRow {
+        // A different slot count requires a new row from the visitor.
+        return spec.kind == "Grid" && row.columnCount == columns && row.arrange(items)
+    }
     guard let stack = view.firstControl(BrandStack.self) else { return false }
     if spec.kind == "Grid" {
-        let columns = spec.columns ?? 1
-        guard columns > 0 else { return false }
         let gap = spec.gap.map { ComponentStyle.space($0) } ?? spec.spacing ?? ComponentStyle.panel
         let rows = columns == 1 ? items : BrandLayout.gridRows(items, columns: columns, horizontal: gap)
         BrandLayout.arrange(stack, rows, vertical: true, alignment: "Fill", equal: false)

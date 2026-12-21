@@ -99,12 +99,40 @@ import UIKit
         XCTAssertEqual((tabs.findComponent("tab:1") as? BrandButton)?.symbol, "")
     }
 
-    func testEditorLimitsAndSingleLineWriteback() throws {
-        for limit in [-1, 65536] {
-            XCTAssertThrowsError(try options("TextField", ",\"limit\":\(limit)")) { error in
-                XCTAssertTrue(error is DecodingError)
+    func testUnsignedOptionBoundariesAndExactRefusals() throws {
+        let missing = try options("Grid")
+        XCTAssertNil(missing.limit)
+        XCTAssertNil(missing.gap)
+        XCTAssertNil(missing.columns)
+        XCTAssertNil(missing.index)
+        for (field, type, maximum) in [("limit", "UInt16", 65535), ("gap", "UInt8", 255),
+                                       ("columns", "UInt8", 255), ("index", "UInt16", 65535)] {
+            for value in [-1, maximum + 1] {
+                XCTAssertThrowsError(try options("Grid", ",\"\(field)\":\(value)")) { error in
+                    switch error {
+                    case DecodingError.dataCorrupted(let context):
+                        XCTAssertEqual(context.codingPath.map(\.stringValue), [field])
+                        XCTAssertEqual(context.debugDescription, "Expected \(type) in 0...\(maximum).")
+                    default:
+                        XCTFail("Unexpected error for \(field): \(error)")
+                    }
+                }
             }
         }
+        let zero = try options("Grid", #","limit":0,"gap":0,"columns":0,"index":0"#)
+        XCTAssertEqual(zero.limit, 0)
+        XCTAssertEqual(zero.gap, 0)
+        XCTAssertEqual(zero.columns, 0)
+        XCTAssertEqual(zero.index, 0)
+        let last = try options("Grid", #","limit":65535,"gap":255,"columns":255,"index":65535"#)
+        XCTAssertEqual(last.limit, 65535)
+        XCTAssertEqual(last.gap, 255)
+        XCTAssertEqual(last.columns, 255)
+        XCTAssertEqual(last.index, 65535)
+        XCTAssertEqual(ComponentStyle.space(255), 0)
+    }
+
+    func testEditorLimitsAndSingleLineWriteback() throws {
         for limit in [nil, 0, 1, 65535] as [Int?] {
             let field = BrandEditor(try options("TextField", limit.map { ",\"limit\":\($0)" } ?? ""), 0)
             let expected = String(repeating: "é", count: limit ?? 2)
@@ -200,19 +228,88 @@ import UIKit
         XCTAssertFalse(toggle.applyBrandUpdate(try options("Button")))
     }
 
-    func testGridColumnFastPathsAndOverflowToAnotherRow() {
-        for count in [0, 1, 2, 16, 17] {
+    func testGridColumnLimitsAndBoundedSlots() throws {
+        for (count, width) in [(0, 1), (1, 1), (2, 2), (16, 16), (17, 16), (255, 16)] as [(UInt8, Int)] {
             let cell = BrandSurface()
             let grid = BrandLayout.grid([cell], columns: count, horizontal: 1, vertical: 2)
-            XCTAssertEqual(grid is BrandGridRow, count == 2 || count == 16)
-            XCTAssertEqual(grid is NativeStack, count == 1 || count == 17)
-            XCTAssertEqual(cell.superview == nil, count == 0)
-            if let row = grid as? BrandGridRow {
-                XCTAssertTrue(row.arrange((0..<count).map { _ in BrandSurface() }))
+            if width == 1 {
+                let stack = try XCTUnwrap(grid as? NativeStack)
+                XCTAssertEqual(stack.arrangedSubviews, [cell])
+            } else {
+                let row = try XCTUnwrap(grid as? BrandGridRow)
+                XCTAssertEqual(row.firstControl(NativeStack.self)?.arrangedSubviews.count, width)
+                let json = """
+                {"kind":"Grid","role":"Automatic","columns":\(count),"fill":false,"flexible":false}
+                """
+                XCTAssertTrue(arrange(row, [cell], json))
+                XCTAssertFalse(arrange(row, [], #"{"kind":"Grid","role":"Automatic","columns":0,"fill":false,"flexible":false}"#))
+                XCTAssertTrue(cell.superview === row)
+                XCTAssertTrue(row.arrange((0..<width).map { _ in BrandSurface() }))
                 XCTAssertNil(cell.superview)
-                XCTAssertFalse(row.arrange((0...count).map { _ in BrandSurface() }))
+                XCTAssertFalse(row.arrange((0...width).map { _ in BrandSurface() }))
             }
+            let rows = BrandLayout.gridRows([BrandSurface()], columns: count, horizontal: 1)
+            XCTAssertEqual(rows.count, 1)
+            XCTAssertEqual((rows.first as? NativeStack)?.arrangedSubviews.count, width)
         }
+    }
+
+    func testGridWrapsAndRearrangesFiveCellsIntoThreeRows() throws {
+        let cells = (0..<5).map { _ in BrandSurface() }
+        let root = BrandLayout.grid(cells, columns: 2, horizontal: 1, vertical: 2)
+        let stack = try XCTUnwrap(root as? NativeStack)
+        func checkRows(_ expected: [BrandSurface], width: Int) throws {
+            let rows = stack.arrangedSubviews
+            XCTAssertEqual(rows.count, (expected.count + width - 1) / width)
+            if width == 1 {
+                XCTAssertEqual(rows, expected)
+                return
+            }
+            var slots = [APSKPlatformView]()
+            for view in rows {
+                let row = try XCTUnwrap(view as? NativeStack)
+                XCTAssertEqual(row.arrangedSubviews.count, width)
+                slots += row.arrangedSubviews
+            }
+            XCTAssertEqual(Array(slots.prefix(expected.count)), expected)
+        }
+        try checkRows(cells, width: 2)
+        let reversed = Array(cells.reversed())
+        for (columns, width) in [(2, 2), (17, 16), (255, 16), (0, 1), (1, 1)] {
+            let json = """
+            {"kind":"Grid","role":"Automatic","columns":\(columns),"fill":false,"flexible":false}
+            """
+            XCTAssertTrue(arrange(root, reversed, json))
+            try checkRows(reversed, width: width)
+        }
+        XCTAssertTrue(arrange(root, cells, #"{"kind":"Grid","role":"Automatic","fill":false,"flexible":false}"#))
+        try checkRows(cells, width: 1)
+    }
+
+    func testGridReordersAnchorsAndReattachesAnExternallyRemovedCell() throws {
+        let first = BrandSurface(), last = BrandSurface()
+        let row = BrandGridRow(cells: [first, last], columns: 2, gap: 1)
+        let slots = try XCTUnwrap(row.firstControl(NativeStack.self)).arrangedSubviews
+        func checkSlot(_ cell: BrandSurface, _ index: Int) {
+            XCTAssertTrue(cell.superview === row)
+            let leading = row.constraints.filter { $0.firstItem === cell && $0.firstAttribute == .leading }
+            XCTAssertEqual(leading.count, 1)
+            XCTAssertTrue(leading.first?.secondItem === slots[index])
+        }
+        checkSlot(first, 0)
+        checkSlot(last, 1)
+        XCTAssertTrue(row.arrange([last, first]))
+        checkSlot(last, 0)
+        checkSlot(first, 1)
+        first.removeFromSuperview()
+        XCTAssertNil(first.superview)
+        XCTAssertTrue(row.arrange([last]))
+        checkSlot(last, 0)
+        XCTAssertTrue(row.arrange([last, first]))
+        checkSlot(first, 1)
+        last.removeFromSuperview()
+        XCTAssertTrue(row.arrange([last, first]))
+        checkSlot(last, 0)
     }
 
     private func arrange(_ root: APSKPlatformView, _ children: [APSKPlatformView], _ json: String) -> Bool {
@@ -299,6 +396,67 @@ import UIKit
         XCTAssertFalse(button.componentLayer.sublayers?.contains { $0.name == "phase" } ?? false)
     }
 
+    func testFailedSubmissionClearsTheCallbackAndCancellationFiresOnce() async {
+        let button = BrandButton("Save") {}
+        var events = [String]()
+        XCTAssertEqual(button.phase, "")
+        button.onSubmissionCanceled = { events.append("canceled:\(button.phase)") }
+        button.submit({ XCTFail("Canceled press validated"); return true }) { XCTFail("Canceled press finished") }
+        XCTAssertEqual(button.phase, "press")
+        XCTAssertTrue(events.isEmpty)
+        button.cancelSubmission()
+        XCTAssertEqual(button.phase, "")
+        XCTAssertNil(button.onSubmissionCanceled)
+        button.cancelSubmission()
+        XCTAssertEqual(events, ["canceled:"])
+        let finished = expectation(description: "error hold finished")
+        button.onSubmissionCanceled = { XCTFail("Validation failure was canceled") }
+        button.submit({
+            events.append(button.phase)
+            DispatchQueue.main.async { events.append(button.phase) }
+            return false
+        }) {
+            events.append(button.phase)
+            finished.fulfill()
+        }
+        XCTAssertEqual(button.phase, "press")
+        await fulfillment(of: [finished], timeout: 3)
+        XCTAssertEqual(events, ["canceled:", "busy", "error", ""])
+        XCTAssertNil(button.onSubmissionCanceled)
+        XCTAssertFalse(button.componentLayer.sublayers?.contains { $0.name == "phase" } ?? false)
+    }
+
+    func testReverseTransitionSupersedesRemovalAndCompletion() async {
+        let parent = BrandSurface(), list = BrandSurface(), edit = BrandSurface()
+        parent.addSubview(list)
+        parent.addSubview(edit)
+        let finished = expectation(description: "latest pop")
+        var completions = [String]()
+        BrandTransition.push.run(from: list, to: edit)
+        #if os(iOS)
+        if !ComponentStyle.reduced { XCTAssertEqual(edit.layer.shadowOpacity, 0.3) }
+        BrandTransition.control.run(from: edit, to: list) { completions.append("stale") }
+        XCTAssertEqual(edit.layer.shadowOpacity, 0)
+        #endif
+        BrandTransition.pop.run(from: edit, to: list) { completions.append("stale") }
+        BrandTransition.push.run(from: list, to: edit) { completions.append("stale") }
+        BrandTransition.pop.run(from: edit, to: list) {
+            completions.append("pop")
+            edit.removeFromSuperview()
+            finished.fulfill()
+        }
+        XCTAssertTrue(list.superview === parent)
+        XCTAssertTrue(edit.superview === parent)
+        XCTAssertTrue(completions.isEmpty)
+        await fulfillment(of: [finished], timeout: 3)
+        XCTAssertTrue(list.superview === parent)
+        XCTAssertNil(edit.superview)
+        XCTAssertEqual(completions, ["pop"])
+        #if os(iOS)
+        XCTAssertEqual(edit.layer.shadowOpacity, 0)
+        #endif
+    }
+
     #if os(macOS)
     func testOutsideClickResignsOnlyOnBackgroundAndInstallsOnce() throws {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200),
@@ -340,6 +498,7 @@ import UIKit
     #else
     func testInteractiveReturnRejectsZeroSizeAndIgnoresAnOlderCompletion() {
         let root = UIView(), front = UIView(), back = UIView()
+        back.isHidden = true
         root.addSubview(front)
         let gesture = InteractiveReturn()
         var commits = 0
@@ -352,11 +511,18 @@ import UIKit
         }
         front.frame.size = CGSize(width: 1, height: 1)
         gesture.begin()
+        XCTAssertFalse(back.isHidden)
+        gesture.complete(gesture.generation, finish: false)
+        XCTAssertTrue(back.isHidden)
+        XCTAssertNil(back.superview)
+        XCTAssertEqual(commits, 0)
+        gesture.begin()
         let old = gesture.generation
         gesture.begin()
         gesture.complete(old, finish: true)
         XCTAssertTrue(gesture.front === front)
         XCTAssertTrue(back.superview === root)
+        XCTAssertFalse(back.isHidden)
         XCTAssertEqual(commits, 0)
         gesture.complete(gesture.generation, finish: true)
         XCTAssertEqual(commits, 1)

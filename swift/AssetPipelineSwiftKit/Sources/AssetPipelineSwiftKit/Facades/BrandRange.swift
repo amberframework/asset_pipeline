@@ -342,7 +342,7 @@ final class BrandSlider: BrandNativeSlider {
                 active.interpolate("transform.translation.x", old - destination, 0, S.time("smooth"))
             }
         }
-        if let i = o.index { select(i, row, active, false) }
+        if let i = o.index { select(Int(i), row, active, false) }
         for (index, key) in buttons.enumerated() {
             key.componentID = "segment:\(index)"
             key.activate = { [weak row, weak active] in
@@ -352,7 +352,8 @@ final class BrandSlider: BrandNativeSlider {
             }
         }
         selector.applyOptions = { [weak row, weak active] options in
-            guard let row, let active, let index = options.index else { return }
+            guard let row, let active, let selected = options.index else { return }
+            let index = Int(selected)
             for (view, title) in zip(row.arrangedSubviews, options.labels ?? []) {
                 guard let button = view as? BrandButton, button.caption != title else { continue }
                 button.caption = title

@@ -41,6 +41,7 @@
                     view.findComponent(key)?.transform = .identity
                 }
             }
+            back?.isHidden = true
             back?.removeFromSuperview()
             self.front = nil
         }
@@ -96,6 +97,7 @@
             self.front = front
             back.translatesAutoresizingMaskIntoConstraints = true
             back.frame = front.frame
+            back.isHidden = false
             container.insertSubview(back, belowSubview: front)
             apply(0)
         }
