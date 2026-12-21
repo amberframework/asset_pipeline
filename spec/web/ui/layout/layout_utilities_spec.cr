@@ -356,3 +356,54 @@ describe "Layout/ Swift folder" do
     check.list_of_findings.map(&.to_s).should eq([] of String)
   end
 end
+
+describe UI::AspectRatio do
+  describe ".new" do
+    it "keeps a 16:9 ratio" do
+      ratio = UI::AspectRatio.new(16.0, 9.0)
+      {ratio.width, ratio.height}.should eq({16.0, 9.0})
+    end
+
+    context "at the boundary: the smallest positive float and Float64::MAX as either term" do
+      it "accepts each edge" do
+        UI::AspectRatio.new(0.0.next_float, 1.0).width.should eq(0.0.next_float)
+        UI::AspectRatio.new(1.0, 0.0.next_float).height.should eq(0.0.next_float)
+        UI::AspectRatio.new(Float64::MAX, 1.0).width.should eq(Float64::MAX)
+        UI::AspectRatio.new(1.0, Float64::MAX).height.should eq(Float64::MAX)
+      end
+    end
+
+    context "just past the boundary: 0, infinity and NaN" do
+      it "refuses each with ArgumentError" do
+        [{0.0, 1.0}, {1.0, 0.0}, {1.0, Float64::INFINITY}, {Float64::NAN, 1.0}].each do |(width, height)|
+          expect_raises(ArgumentError, /terms must be finite and greater than 0/) { UI::AspectRatio.new(width, height) }
+        end
+      end
+    end
+  end
+end
+
+describe UI::CounterStyle do
+  describe "#representation" do
+    it "writes a Chinese numeral" do
+      UI::CounterStyle::SimpChineseInformal.representation(3).should eq("三")
+    end
+
+    context "at the boundary: -9999 and 9999" do
+      it "writes Chinese numerals at both ends" do
+        style = UI::CounterStyle::SimpChineseInformal
+        style.representation(9_999).should eq("九千九百九十九")
+        style.representation(-9_999).should eq("负九千九百九十九")
+      end
+    end
+
+    context "just past the boundary: -10000 and 10000" do
+      it "falls back to cjk-decimal digits" do
+        style = UI::CounterStyle::SimpChineseInformal
+        style.representation(10_000).should_not contain("万")
+        style.representation(10_000).should eq("一〇〇〇〇")
+        style.representation(-10_000).should eq("-一〇〇〇〇")
+      end
+    end
+  end
+end

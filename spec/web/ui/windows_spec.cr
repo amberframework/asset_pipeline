@@ -75,3 +75,63 @@ describe UI::Windows do
     end
   end
 end
+
+describe UI::WindowSize do
+  describe "#clamp" do
+    minimum = UI::WindowSize.new(400.0, 300.0)
+    maximum = UI::WindowSize.new(1600.0, 1000.0)
+
+    it "keeps a size between the bounds" do
+      UI::WindowSize.new(800.0, 600.0).clamp(minimum, maximum).should eq(UI::WindowSize.new(800.0, 600.0))
+    end
+
+    context "at the boundary: the minimum and the maximum" do
+      it "keeps a size at the minimum and at the maximum" do
+        minimum.clamp(minimum, maximum).should eq(minimum)
+        maximum.clamp(minimum, maximum).should eq(maximum)
+      end
+
+      it "leaves a side with no bound as it is" do
+        UI::WindowSize.new(-1.0, 1.0e9).clamp.should eq(UI::WindowSize.new(-1.0, 1.0e9))
+      end
+    end
+
+    context "just past the boundary: one float step outside either bound, and crossed bounds" do
+      it "raises a size one float step under the minimum to it and lowers one over the maximum to it" do
+        UI::WindowSize.new(400.0.prev_float, 300.0.prev_float).clamp(minimum, maximum).should_not eq(UI::WindowSize.new(400.0.prev_float, 300.0.prev_float))
+        UI::WindowSize.new(400.0.prev_float, 300.0.prev_float).clamp(minimum, maximum).should eq(minimum)
+        UI::WindowSize.new(1600.0.next_float, 1000.0.next_float).clamp(minimum, maximum).should eq(maximum)
+      end
+
+      it "lets the maximum win when the bounds cross" do
+        UI::WindowSize.new(700.0, 700.0).clamp(UI::WindowSize.new(1000.0, 1000.0), UI::WindowSize.new(500.0, 500.0)).should eq(UI::WindowSize.new(500.0, 500.0))
+      end
+    end
+  end
+end
+
+describe UI::Windows do
+  describe ".configure" do
+    it "keeps a preferred size" do
+      UI::Windows.configure(title: "Main", preferred_width: 800.0, preferred_height: 600.0).preferred_size.should eq(UI::WindowSize.new(800.0, 600.0))
+    end
+
+    context "at the boundary: a width and height together, or neither" do
+      it "takes both or neither" do
+        UI::Windows.configure(title: "Both", minimum_width: 1.0, minimum_height: 1.0).minimum_size.should eq(UI::WindowSize.new(1.0, 1.0))
+        UI::Windows.configure(title: "Neither").minimum_size.should be_nil
+      end
+    end
+
+    context "just past the boundary: a width or a height alone" do
+      it "refuses either one alone with ArgumentError" do
+        expect_raises(ArgumentError, /window width and height must be provided together/) do
+          UI::Windows.configure(title: "Width only", preferred_width: 640.0)
+        end
+        expect_raises(ArgumentError, /window width and height must be provided together/) do
+          UI::Windows.configure(title: "Height only", maximum_height: 480.0)
+        end
+      end
+    end
+  end
+end
