@@ -21,6 +21,7 @@ private LIST_OF_MEDIA_ONLY_PREFIXES = [
   "docs/initiative-cross-platform-ui/handoff/",
   "docs/android-material-validation/screenshots/",
   "docs/brand/",
+  ".claude/plans/",
 ]
 
 private def list_of_tracked_paths : Array(String)
@@ -61,14 +62,14 @@ describe "asset_pipeline package tree" do
     total_bytes = list_of_tracked_paths.sum(0_u64) do |path|
       full_path = File.join(REPOSITORY_ROOT, path)
       # A path staged for deletion is tracked but no longer on disk.
-      File.exists?(full_path) ? File.size(full_path) : 0_u64
+      File.exists?(full_path) ? File.size(full_path).to_u64 : 0_u64
     end
     within_package_budget?(total_bytes).should be_true, "tracked files hold #{total_bytes} bytes; move media to amberframework/asset_pipeline-media"
   end
 
   it "tracks nothing under the folders that moved to the media repository" do
     list_of_tracked_media_paths = list_of_tracked_paths.select do |path|
-      LIST_OF_MEDIA_ONLY_PREFIXES.any? { |prefix| path.starts_with?(prefix) }
+      LIST_OF_MEDIA_ONLY_PREFIXES.any? { |prefix| path.starts_with?(prefix) } || path.includes?("/__pycache__/")
     end
     list_of_tracked_media_paths.should be_empty
   end

@@ -58,11 +58,12 @@ def main(argv):
         lines.append(f"{digest}  {image.name}\n")
     if not lines:
         sys.exit(f"pin_images: {images_dir} holds no images")
-    MANIFEST.write_text("".join(lines))
     names = {line.split("  ", 1)[1].rstrip("\n") for line in lines}
 
     base = f"https://raw.githubusercontent.com/{MEDIA_REPOSITORY}/{commit}/{IMAGE_PATH}/"
+    # Rewrite every page in memory first, so a missing image changes nothing.
     missing = set()
+    rewritten = {}
     for page in sorted(PAGES_DIR.glob("*.md")):
         text = page.read_text()
 
@@ -74,7 +75,7 @@ def main(argv):
 
         pinned = LINK.sub(pin, text)
         if pinned != text:
-            page.write_text(pinned)
+            rewritten[page] = pinned
     if missing:
         sys.exit("pin_images: pages link to images the folder lacks: " + ", ".join(sorted(missing)))
 
@@ -82,6 +83,10 @@ def main(argv):
     updated, count = re.subn(r"^MEDIA_COMMIT=[0-9a-f]{40}$", f"MEDIA_COMMIT={commit}", fetcher, flags=re.M)
     if count != 1:
         sys.exit("pin_images: fetch_image.sh has no MEDIA_COMMIT line")
+
+    MANIFEST.write_text("".join(lines))
+    for page, pinned in rewritten.items():
+        page.write_text(pinned)
     FETCHER.write_text(updated)
     print(f"pin_images: {len(lines)} images at {commit}")
 
