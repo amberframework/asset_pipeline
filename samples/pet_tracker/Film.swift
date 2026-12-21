@@ -13,12 +13,8 @@ import AVFoundation
     let profile = ProcessInfo.processInfo.environment["PET_PROFILE"] != nil
     let external = ProcessInfo.processInfo.environment["PET_WINDOW_CAPTURE"] != nil
     let folder: URL
-    let writer: AVAssetWriter
-    let input: AVAssetWriterInput
-    let output: AVAssetWriterInputPixelBufferAdaptor
+    private let movie: Movie?
     let width: Int, height: Int
-    let raw: FileHandle
-    let rawPath: URL
     var encoded = 0
     var link: CADisplayLink?
     var ticks = [Double]()
@@ -58,36 +54,50 @@ import AVFoundation
         (18.8, "save", ""), (21, "land", ""), (24, "toggle", "3"), (26.4, "filter", "2"), (28.2, "theme", ""),
     ]
 
+    @MainActor private final class Movie {
+        let writer: AVAssetWriter
+        let input: AVAssetWriterInput
+        let output: AVAssetWriterInputPixelBufferAdaptor
+        let raw: FileHandle
+        let rawPath: URL
+
+        init(_ folder: URL, _ platform: String, _ width: Int, _ height: Int) throws {
+            rawPath = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            guard FileManager.default.createFile(atPath: rawPath.path, contents: nil) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            raw = try FileHandle(forUpdating: rawPath)
+            writer = try AVAssetWriter(url: folder.appendingPathComponent(platform + ".mp4"), fileType: .mp4)
+            input = AVAssetWriterInput(
+                mediaType: .video,
+                outputSettings: [
+                    AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+                    AVVideoCompressionPropertiesKey: [
+                        AVVideoAverageBitRateKey: 5_000_000, AVVideoAllowFrameReorderingKey: false,
+                    ],
+                ])
+            input.expectsMediaDataInRealTime = false
+            output = AVAssetWriterInputPixelBufferAdaptor(
+                assetWriterInput: input,
+                sourcePixelBufferAttributes: [
+                    kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                ])
+            writer.add(input)
+            guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+            writer.startSession(atSourceTime: .zero)
+        }
+    }
+
     init(_ host: Host, folder: URL) throws {
         self.host = host
         self.folder = folder
-        rawPath = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        guard FileManager.default.createFile(atPath: rawPath.path, contents: nil) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        raw = try FileHandle(forUpdating: rawPath)
         width = Int(host.frame.bounds.width) / 2 * 2
         height = Int(host.frame.bounds.height) / 2 * 2
-        writer = try AVAssetWriter(url: folder.appendingPathComponent(platform + ".mp4"), fileType: .mp4)
-        input = AVAssetWriterInput(
-            mediaType: .video,
-            outputSettings: [
-                AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-                AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: 5_000_000, AVVideoAllowFrameReorderingKey: false,
-                ],
-            ])
-        input.expectsMediaDataInRealTime = false
-        output = AVAssetWriterInputPixelBufferAdaptor(
-            assetWriterInput: input,
-            sourcePixelBufferAttributes: [
-                kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            ])
+        // Profiling and external recording need only the clocks. They must
+        // work without an encoder, a pixel pool or a writable system temp.
+        movie = profile || external ? nil : try Movie(folder, platform, width, height)
         super.init()
-        writer.add(input)
-        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-        writer.startSession(atSourceTime: .zero)
         #if os(macOS)
             link = host.frame.window?.displayLink(target: self, selector: #selector(tick(_:)))
                 ?? (NSScreen.main ?? NSScreen.screens.first)?.displayLink(target: self, selector: #selector(tick(_:)))
@@ -226,7 +236,7 @@ import AVFoundation
             let layer = host.frame.layer
         #endif
         (layer.presentation() ?? layer).render(in: ctx)
-        guard elapsed >= 0, let bytes = ctx.data else { return }
+        guard elapsed >= 0, let bytes = ctx.data, let raw = movie?.raw else { return }
         do {
             try raw.write(contentsOf: Data(bytesNoCopy: bytes, count: width * height * 4, deallocator: .none))
             stamps.append(elapsed)
@@ -254,27 +264,25 @@ import AVFoundation
         save(platform + "-actions.csv", log)
         save(platform + "-display.csv", ticks.map { String($0) }.joined(separator: "\n"))
         save(platform + "-samples.csv", stamps.map { String($0) }.joined(separator: "\n"))
-        if profile || external {
-            writer.cancelWriting()
-            try? raw.close()
-            try? FileManager.default.removeItem(at: rawPath)
+        guard let movie else {
             save("done", ticks.isEmpty ? "No display clock available for profiling" : "ok")
             #if os(macOS)
                 NSApp.terminate(nil)
             #endif
             return
         }
-        do { try raw.seek(toOffset: 0) } catch {
+        do { try movie.raw.seek(toOffset: 0) } catch {
             save("done", error.localizedDescription)
             return
         }
         // AVFoundation may apply back pressure for many seconds on a VM.
         // Feed it only when it requests data, after the live timeline ends.
-        input.requestMediaDataWhenReady(on: .main) {
-            MainActor.assumeIsolated { self.drain() }
+        movie.input.requestMediaDataWhenReady(on: .main) {
+            MainActor.assumeIsolated { self.drain(movie) }
         }
     }
-    private func drain() {
+    private func drain(_ movie: Movie) {
+        let input = movie.input, output = movie.output, writer = movie.writer
         guard let pool = output.pixelBufferPool else {
             save("done", "No pixel pool")
             return
@@ -287,17 +295,17 @@ import AVFoundation
                     let pixel = buffer
                 else { return false }
                 let stride = width * 4
-                guard let bytes = try? raw.read(upToCount: stride * height), bytes.count == stride * height
+                guard let bytes = try? movie.raw.read(upToCount: stride * height), bytes.count == stride * height
                 else { return false }
-                CVPixelBufferLockBaseAddress(pixel, [])
-                let destination = CVPixelBufferGetBaseAddress(pixel)!
-                let row = CVPixelBufferGetBytesPerRow(pixel)
-                bytes.withUnsafeBytes { source in
-                    for y in 0..<height {
-                        memcpy(destination + y * row, source.baseAddress! + y * stride, stride)
-                    }
+                guard CVPixelBufferLockBaseAddress(pixel, []) == kCVReturnSuccess else { return false }
+                let copied = bytes.withUnsafeBytes { source -> Bool in
+                    guard let destination = CVPixelBufferGetBaseAddress(pixel), let base = source.baseAddress else { return false }
+                    let row = CVPixelBufferGetBytesPerRow(pixel)
+                    for y in 0..<height { memcpy(destination + y * row, base + y * stride, stride) }
+                    return true
                 }
                 CVPixelBufferUnlockBaseAddress(pixel, [])
+                guard copied else { return false }
                 let time = CMTime(seconds: index == 0 ? 0 : stamps[index], preferredTimescale: 60000)
                 return output.append(pixel, withPresentationTime: time)
             }
@@ -310,15 +318,15 @@ import AVFoundation
         }
         guard encoded == stamps.count else { return }
         encoded += 1
-        try? raw.close()
-        try? FileManager.default.removeItem(at: rawPath)
+        try? movie.raw.close()
+        try? FileManager.default.removeItem(at: movie.rawPath)
         writer.endSession(atSourceTime: CMTime(seconds: 30, preferredTimescale: 60000))
 
         input.markAsFinished()
         writer.finishWriting {
             DispatchQueue.main.async {
                 if let activity = self.activity { ProcessInfo.processInfo.endActivity(activity) }
-                self.save("done", self.writer.error?.localizedDescription ?? "ok")
+                self.save("done", self.movie?.writer.error?.localizedDescription ?? "ok")
                 #if os(macOS)
                     NSApp.terminate(nil)
                 #endif
