@@ -26,6 +26,10 @@ require "../../src/ui"
   end
 
   describe "control shapes on AppKit" do
+    # The motion assertions need full motion even on a reduced-motion host.
+    before_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(0) }
+    after_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(-1) }
+
     it "squeezes a button while it is pressed and lets it go after" do
       native = UI::AppKit::Renderer.new.render(UI::Button.new("Send").with_effect(UI::Effects::PressSqueeze.new(scale: 0.94)))
       layer = ControlShapesSpec.layer_of(native)
