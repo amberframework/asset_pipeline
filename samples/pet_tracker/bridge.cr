@@ -41,13 +41,15 @@ module PetTracker::Bridge
     if event.starts_with?("start")
       @@store = Store.new(event[5..], value)
     elsif event == "validate"
-      accepted = @@store.valid_submission?(value)
-      if accepted && value == "save" && @@store.page == "add"
+      @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
+      return @@output.to_unsafe
+    elsif event == "prepare_child"
+      if @@store.page == "add" && @@store.valid_submission?("save")
         if list = @@list_of_screens["list"]?
           list.prepare_child(screens.draft_card)
         end
       end
-      @@output = accepted ? "valid" : "invalid"
+      @@output = ""
       return @@output.to_unsafe
     else
       @@store.dispatch(event, value)

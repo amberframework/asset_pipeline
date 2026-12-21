@@ -35,6 +35,7 @@ cleanup() {
 trap cleanup EXIT
 for ((i=0;i<70;i++));do
   [[ -f "$dir/ready" && -f "$data/ready" ]] && break
+  kill -0 "$pid"
   sleep 1
 done
 test -f "$dir/ready" && test -f "$data/ready" || { echo "Both recorders must be ready";exit 1; }
@@ -56,7 +57,11 @@ for dest in "$dir" "$data"; do
 done
 for ((i=0;i<145;i++));do
   [[ -f "$dir/done" && -f "$data/done" ]] && break
+  [[ -f "$dir/done" ]] || kill -0 "$pid"
   sleep 1
+done
+for dest in "$dir" "$data"; do
+  grep -qx ok "$dest/done" || { echo "Recording failed or timed out in $dest" >&2; exit 1; }
 done
 sysctl -n hw.model > "$out/machine.txt"
 for dest in "$dir" "$data";do
@@ -67,7 +72,6 @@ for dest in "$dir" "$data";do
   else
     cp "$dest"/*.mp4 "$dest"/*-*.csv "$out/"
   fi
-  grep -qx ok "$dest/done"
 done
 wait "$pid"
 pid=

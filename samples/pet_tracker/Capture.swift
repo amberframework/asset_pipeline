@@ -113,6 +113,10 @@ extension Host {
         }
         write(platform + "-issues.txt", failures.joined(separator: "\n"))
         write(platform + ".csv", report)
-        write("finished", "done")
+        if failures.isEmpty {
+            write("finished", "done")
+        } else {
+            write("failure.txt", "\(failures.count) geometry violations")
+        }
     }
 }

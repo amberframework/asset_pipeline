@@ -75,7 +75,7 @@
             if let scroll = host.content.firstControl(UIScrollView.self), target.isDescendant(of: scroll) {
                 let rect = target.convert(target.bounds, to: scroll)
                 if !scroll.bounds.contains(rect) {
-                    scroll.scrollRectToVisible(rect.insetBy(dx: 0, dy: -6), animated: true)
+                    scroll.scrollRectToVisible(rect.insetBy(dx: 0, dy: -6), animated: false)
                 }
             }
         #endif

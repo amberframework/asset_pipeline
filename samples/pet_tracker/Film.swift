@@ -89,7 +89,8 @@ import AVFoundation
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
         #if os(macOS)
-            link = NSScreen.main?.displayLink(target: self, selector: #selector(tick(_:)))
+            link = host.frame.window?.displayLink(target: self, selector: #selector(tick(_:)))
+                ?? (NSScreen.main ?? NSScreen.screens.first)?.displayLink(target: self, selector: #selector(tick(_:)))
         #else
             link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         #endif
@@ -138,10 +139,10 @@ import AVFoundation
                 let absolute = Double(epoch.trimmingCharacters(in: .whitespacesAndNewlines))
             else { return }
             start = CACurrentMediaTime() + absolute - Date().timeIntervalSince1970
-            if profile || external { timer?.invalidate() }
+            if link != nil && (profile || external) { timer?.invalidate() }
             return
         }
-        if !profile && !external { advance() }
+        if link == nil || (!profile && !external) { advance() }
     }
 
     private func advance() {
@@ -257,7 +258,7 @@ import AVFoundation
             writer.cancelWriting()
             try? raw.close()
             try? FileManager.default.removeItem(at: rawPath)
-            save("done", "ok")
+            save("done", ticks.isEmpty ? "No display clock available for profiling" : "ok")
             #if os(macOS)
                 NSApp.terminate(nil)
             #endif

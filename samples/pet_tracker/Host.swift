@@ -149,19 +149,33 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     var inFlight = false
     private var savedSnapshot: Snapshot?
 
-    // Commit once at the success state. Give the hidden list a separate
-    // main-queue turn to lay out the new card before the sheet dismisses.
+    private var loadingGeneration: UInt64 = 0
+
     func validateSubmission(_ action: String) -> Bool {
-        guard String(cString: eventCrystal("validate", action)) == "valid" else { return false }
-        if action == "save", page == "add", roots["list"] != nil {
-            let saved = dispatch("save", "")
-            savedSnapshot = saved
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                guard let self, self.savedSnapshot?.revision == saved.revision else { return }
-                self.fitSavedCard()
+        String(cString: eventCrystal("validate", action)) == "valid"
+    }
+
+    func prepareSavedCard() {
+        guard page == "add", savedSnapshot == nil else { return }
+        _ = eventCrystal("prepare_child", "")
+    }
+
+    func saveDraft() {
+        guard savedSnapshot == nil, page == "add" || page == "edit" else { return }
+        savedSnapshot = dispatch("save", "")
+    }
+
+    // Leave an idle interval between mounting, persistence and layout.
+    // Each turn belongs to this press and runs during the success hold.
+    private func stageSave(for button: BrandButton) {
+        let generation = button.submissionGeneration
+        let interval = S.time("success") / 5
+        for (index, step) in [prepareSavedCard, saveDraft, fitSavedCard].enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1)) { [weak button] in
+                guard let button, button.submissionGeneration == generation, button.phase == "success" else { return }
+                step()
             }
         }
-        return true
     }
 
     func fitSavedCard() {
@@ -182,7 +196,16 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             return
         }
         inFlight = true
-        button.submit({ self.validateSubmission(action) }) {
+        button.onSubmissionCanceled = { [weak self] in
+            guard let self else { return }
+            self.inFlight = false
+            if self.savedSnapshot != nil { self.commit("save", "") }
+        }
+        button.submit({
+            guard self.validateSubmission(action) else { return false }
+            if action == "save" { self.stageSave(for: button) }
+            return true
+        }) {
             self.inFlight = false
             completion()
         }
@@ -200,7 +223,12 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         render(action, value)
 
         if page == "loading" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { self.render("loaded") }
+            loadingGeneration &+= 1
+            let generation = loadingGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
+                guard let self, self.page == "loading", self.loadingGeneration == generation else { return }
+                self.render("loaded")
+            }
         }
     }
     private func dispatch(_ action: String, _ value: String) -> Snapshot {
@@ -242,6 +270,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         }
         mountedScale = S.scale
         let previous = page
+        if previous != snap.page || action.hasPrefix("start") { loadingGeneration &+= 1 }
         page = snap.page
         let old = content
         let width = size.width / S.scale
@@ -271,7 +300,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             roots[page] = next
         }
         setVisible(next, true)
-        let parent: APSKPlatformView = signingIn ? frame : routeContainer!
+        guard let parent = signingIn ? frame : routeContainer else { return }
         if next.superview !== parent {
             if signingIn {
                 attach(next)
@@ -292,11 +321,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         for (index, constraint) in edgeConstraints.enumerated() {
             constraint.constant = index.isMultiple(of: 2) ? top : -bottom
         }
-        let switching = appearance != nil && appearance != S.dark && !preview
-        if switching {
-            appearance = S.dark
-            applyAppearance(to: frame)
-        } else if appearance != S.dark {
+        if appearance != S.dark {
             appearance = S.dark
             #if os(iOS)
                 frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
@@ -306,7 +331,12 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                 (frame as? BrandSurface)?.fill = "bar"
             #endif
             frame.componentLayer.backgroundColor = S.resolve("bar", dark: S.dark).cgColor
-            frame.refreshBrandColors()
+            for (route, root) in roots {
+                let role = route == "signin" || S.compact ? "canvas" : "sheet"
+                root.componentLayer.backgroundColor = S.resolve(role, dark: S.dark).cgColor
+                root.refreshBrandColors()
+            }
+            chrome?.refreshBrandColors()
         }
         if next !== old || action == "theme" {
             next.componentLayer.backgroundColor = S.resolve(signingIn || S.compact ? "canvas" : "sheet", dark: S.dark).cgColor
@@ -363,59 +393,6 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         change.run(from: old, to: next, source: action == "open" ? "open:" + value : nil) { [weak self, weak old] in
             if let old, self?.content !== old { self?.setVisible(old, false) }
         }
-    }
-
-    // A change of window appearance asks the system to rebuild every
-    // backing layer at once, even for inactive routes. Update the visible
-    // controls in small groups over the palette transition instead.
-    private var paletteGeneration: UInt64 = 0
-    private func applyAppearance(to root: APSKPlatformView) {
-        paletteGeneration += 1
-        let generation = paletteGeneration
-        let night = S.dark
-        var pending = [APSKPlatformView]()
-        @MainActor func collect(_ view: APSKPlatformView) {
-            #if os(macOS)
-                guard !view.isHidden && view.alphaValue > 0 else { return }
-            #else
-                guard !view.isHidden else { return }
-            #endif
-            if view is BrandEditor || view is BrandButton || view is BrandImage || view is BrandSlider
-                || view is NativeLabel || view is BrandSwitch {
-                pending.append(view)
-                return
-            }
-            if let surface = view as? BrandSurface, view !== root,
-               !surface.fill.isEmpty || !surface.line.isEmpty { pending.append(view) }
-            for child in view.subviews { collect(child) }
-        }
-        collect(root)
-        let duration = S.time("theme")
-        let span = S.reduced ? 0 : duration / Double(max(pending.count, 1))
-        for (index, view) in pending.enumerated() {
-            // Paint leaves first, then the parent surfaces behind them.
-            DispatchQueue.main.asyncAfter(deadline: .now() + span * Double(pending.count - index)) { [weak self, weak view] in
-                guard let self, let view, self.paletteGeneration == generation else { return }
-                if view is BrandSurface || view is BrandButton || view is BrandImage {
-                    #if os(macOS)
-                        if let surface = view as? BrandSurface, surface.wantsUpdateLayer {
-                            surface.updateLayer()
-                        } else {
-                            view.componentLayer.setNeedsDisplay()
-                        }
-                    #else
-                        view.redrawComponent()
-                    #endif
-                } else {
-                    #if os(macOS)
-                        view.appearance = NSAppearance(named: night ? .darkAqua : .aqua)
-                    #else
-                        view.overrideUserInterfaceStyle = night ? .dark : .light
-                    #endif
-                }
-            }
-        }
-        frame.componentLayer.backgroundColor = S.resolve("bar", dark: night).cgColor
     }
 
     // AppKit invalidates every descendant's drawing and tracking state

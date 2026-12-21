@@ -10,6 +10,7 @@ pid=$!
 trap 'if [[ -n "$pid" ]];then kill "$pid" 2>/dev/null || true;fi' EXIT
 for ((i=0;i<45;i++));do
   [[ -f "$dir/ready" ]] && break
+  kill -0 "$pid"
   sleep 1
 done
 test -f "$dir/ready"
@@ -17,6 +18,7 @@ ruby -e 'puts Time.now.to_f+3' > "$dir/start.tmp"
 mv "$dir/start.tmp" "$dir/start"
 for ((i=0;i<125;i++));do
   [[ -f "$dir/done" ]] && break
+  kill -0 "$pid"
   sleep 1
 done
 grep -qx ok "$dir/done"
