@@ -10,6 +10,8 @@ private FETCHER_SOURCE = File.expand_path("../../.claude/skills/apple-hig/fetch_
 private FETCH_ROOT     = File.expand_path("../test_output/fetch_image", __DIR__)
 private IMAGE_NAME     = "buttons-roles-alert.png"
 private IMAGE_BYTES    = "\x89PNG fixture bytes"
+private PINNED_COMMIT  = File.read(FETCHER_SOURCE)[/^MEDIA_COMMIT=([0-9a-f]{40})$/m, 1]
+private PINNED_URL     = "https://raw.githubusercontent.com/amberframework/asset_pipeline-media/#{PINNED_COMMIT}/.claude/skills/apple-hig/images/#{IMAGE_NAME}"
 
 private record FetchResult, status : Process::Status, output : String, error : String
 
@@ -38,19 +40,27 @@ private def prepare_skill(listed_sha256 : String, served_bytes : String) : Strin
 end
 
 private def run_fetcher(skill : String, argument : String) : FetchResult
+  run_fetcher(skill, [argument])
+end
+
+private def run_fetcher(skill : String, arguments : Array(String)) : FetchResult
   output = IO::Memory.new
   error = IO::Memory.new
   env = {
     "PATH"           => "#{File.join(FETCH_ROOT, "bin")}:/usr/bin:/bin",
     "XDG_CACHE_HOME" => File.join(FETCH_ROOT, "cache"),
   }
-  status = Process.run("sh", [File.join(skill, "fetch_image.sh"), argument], env: env, output: output, error: error)
+  status = Process.run("sh", [File.join(skill, "fetch_image.sh"), *arguments], env: env, output: output, error: error)
   FetchResult.new(status, output.to_s.chomp, error.to_s.chomp)
 end
 
-private def curl_call_count : UInt32
+private def curl_calls : Array(String)
   calls = File.join(FETCH_ROOT, "curl-calls")
-  File.exists?(calls) ? File.read_lines(calls).size.to_u32 : 0_u32
+  File.exists?(calls) ? File.read_lines(calls) : [] of String
+end
+
+private def curl_call_count : UInt32
+  curl_calls.size.to_u32
 end
 
 private def cached_files : Array(String)
@@ -75,6 +85,15 @@ describe "apple-hig fetch_image.sh" do
     result = run_fetcher(skill, url)
     result.status.exit_code.should eq(0)
     File.basename(result.output).should eq(IMAGE_NAME)
+    curl_calls.first.ends_with?(" #{PINNED_URL}").should be_true
+  end
+
+  it "downloads over HTTPS only, from the pinned media commit" do
+    skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
+    run_fetcher(skill, IMAGE_NAME)
+    curl_calls.size.should eq(1)
+    curl_calls.first.should contain("--proto =https ")
+    curl_calls.first.ends_with?(" #{PINNED_URL}").should be_true
   end
 
   it "serves a matching cached copy without downloading again" do
@@ -84,6 +103,17 @@ describe "apple-hig fetch_image.sh" do
     second.status.exit_code.should eq(0)
     second.output.should eq(first.output)
     curl_call_count.should eq(1)
+  end
+
+  it "downloads again when the cached copy no longer matches the list" do
+    skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
+    cached_path = run_fetcher(skill, IMAGE_NAME).output
+    File.write(cached_path, "changed on disk")
+    result = run_fetcher(skill, IMAGE_NAME)
+    result.status.exit_code.should eq(0)
+    result.output.should eq(cached_path)
+    File.read(cached_path).should eq(IMAGE_BYTES)
+    curl_call_count.should eq(2)
   end
 
   it "refuses a download whose sha256 differs, exits 1 and caches nothing" do
@@ -123,5 +153,22 @@ describe "apple-hig fetch_image.sh" do
     result = run_fetcher(skill, "images/")
     result.status.exit_code.should eq(2)
     result.error.should eq("fetch_image: not an image name: images/")
+    curl_call_count.should eq(0)
+  end
+
+  it "refuses no argument, one below the single argument it takes" do
+    skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
+    result = run_fetcher(skill, [] of String)
+    result.status.exit_code.should eq(2)
+    result.error.should eq("usage: fetch_image.sh <image name or URL>")
+    curl_call_count.should eq(0)
+  end
+
+  it "refuses two arguments, one above the single argument it takes" do
+    skill = prepare_skill(Digest::SHA256.hexdigest(IMAGE_BYTES), IMAGE_BYTES)
+    result = run_fetcher(skill, [IMAGE_NAME, IMAGE_NAME])
+    result.status.exit_code.should eq(2)
+    result.error.should eq("usage: fetch_image.sh <image name or URL>")
+    curl_call_count.should eq(0)
   end
 end
