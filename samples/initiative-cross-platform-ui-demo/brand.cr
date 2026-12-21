@@ -18,17 +18,23 @@ require "../../src/ui/design_tokens"
 # established. The brand override is the chromatic accent layer.
 
 module InitiativeDemo
-  # Deep teal primary — OKLCH(0.56, 0.13, 195). Distinct hue family
+  # Deep teal primary. Distinct hue family
   # from amber's gold (~65 deg). Picked to be Apple-friendly: enough
   # chroma to feel branded, but lightness aligned with iOS Liquid Glass
   # tint expectations so glass surfaces still read correctly.
-  BRAND_PRIMARY_LIGHT  = UI::DesignTokens::Color.oklch(0.56, 0.13, 195.0)
+  {% if flag?(:macos) || flag?(:ios) || flag?(:android) %}
+    BRAND_PRIMARY_LIGHT = UI::DesignTokens::Color.oklch(0.56, 0.13, 195.0)
+  {% else %}
+    # The web uses teal for small text on canvas and inverse text on teal.
+    # Keep both pairs above 4.5:1 in the browser's sRGB gamut.
+    BRAND_PRIMARY_LIGHT = UI::DesignTokens::Color.oklch(0.52, 0.085, 195.0)
+  {% end %}
   BRAND_PRIMARY_HOVER  = UI::DesignTokens::Color.oklch(0.50, 0.13, 195.0)
   BRAND_PRIMARY_ACTIVE = UI::DesignTokens::Color.oklch(0.44, 0.13, 195.0)
 
   # Slightly lifted lightness for dark mode so the tint reads as primary
   # against the dark surface canvas.
-  BRAND_PRIMARY_DARK   = UI::DesignTokens::Color.oklch(0.68, 0.14, 195.0)
+  BRAND_PRIMARY_DARK        = UI::DesignTokens::Color.oklch(0.68, 0.14, 195.0)
   BRAND_PRIMARY_DARK_HOVER  = UI::DesignTokens::Color.oklch(0.74, 0.14, 195.0)
   BRAND_PRIMARY_DARK_ACTIVE = UI::DesignTokens::Color.oklch(0.62, 0.14, 195.0)
 
