@@ -11,6 +11,7 @@ import AVFoundation
 @MainActor final class Film: NSObject {
     let host: Host
     let profile = ProcessInfo.processInfo.environment["PET_PROFILE"] != nil
+    let external = ProcessInfo.processInfo.environment["PET_WINDOW_CAPTURE"] != nil
     let folder: URL
     let writer: AVAssetWriter
     let input: AVAssetWriterInput
@@ -22,10 +23,14 @@ import AVFoundation
     var link: CADisplayLink?
     var ticks = [Double]()
     var stamps = [Double]()
+    private var observer: CFRunLoopObserver?
+    private var passStart: Double?
+    private var passes = [(Double, Double)]()
     var log = ""
     var start: Double = .infinity
     var timer: Timer?
     var next = 0
+    private var guide: TouchGuide?
     var motionUntil: Double = 0
     var nextRead: Double = 0
     var readCost: Double = 0
@@ -89,12 +94,31 @@ import AVFoundation
             link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         #endif
         link?.add(to: .main, forMode: .common)
+        // Keep main-thread work separate from the display-link timestamps.
+        // Include layout and the Core Animation commit before sleeping.
+        let phases = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
+        observer = CFRunLoopObserverCreateWithHandler(nil, phases, true, CFIndex.max) { [weak self] _, phase in
+            MainActor.assumeIsolated {
+                guard let self, self.start.isFinite else { return }
+                let now = CACurrentMediaTime() - self.start
+                if phase == .afterWaiting {
+                    self.passStart = now
+                } else if let begin = self.passStart, now > 0, now > begin {
+                    self.passes.append((begin, now))
+                    self.passStart = nil
+                }
+            }
+        }
+        if let observer { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
         timer = Timer.scheduledTimer(
             timeInterval: 1 / 120, target: self, selector: #selector(pulse), userInfo: nil, repeats: true)
         activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .latencyCritical], reason: "Record the live demo")
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if !self.profile { self.append(-1) }
+            if !self.profile {
+                self.guide = TouchGuide(host)
+                if !self.external { self.append(-1) }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.save("ready", self.platform) }
         }
     }
@@ -104,6 +128,7 @@ import AVFoundation
     @objc func tick(_ sender: CADisplayLink) {
         let time = sender.timestamp - start
         if time >= 0 && time < 30 { ticks.append(time) }
+        if start.isFinite && (profile || external) { advance() }
     }
     @objc func pulse() {
         guard recording else { return }
@@ -113,23 +138,27 @@ import AVFoundation
                 let absolute = Double(epoch.trimmingCharacters(in: .whitespacesAndNewlines))
             else { return }
             start = CACurrentMediaTime() + absolute - Date().timeIntervalSince1970
+            if profile || external { timer?.invalidate() }
             return
         }
+        if !profile && !external { advance() }
+    }
+
+    private func advance() {
+        guard recording else { return }
         let elapsed = CACurrentMediaTime() - start
         if elapsed < 0 { return }
         if elapsed >= 30 {
             finish()
             return
         }
+        guide?.prepare(next, time: elapsed)
         let previous = next
         while next < Self.events.count && elapsed >= Self.events[next].0 {
             let (planned, event, value) = Self.events[next]
             log += "\(planned),\(CACurrentMediaTime()-start),\(event),\(host.page)\n"
             switch event {
             case "ready", "loading", "land": break
-            case "theme":
-                host.flags |= 4
-                host.render("theme")
             case "name", "notes":
                 if let field = host.content.findComponent(event) as? BrandEditor {
                     #if os(macOS)
@@ -155,6 +184,8 @@ import AVFoundation
             next += 1
         }
         guard !profile else { return }
+        guide?.draw(elapsed, event: previous == next ? nil : previous)
+        guard !external else { return }
         // Let AppKit/UIKit commit the edit before asking for the presentation
         // layer. A synchronous read in the event handler records the old frame
         // and can delay the start of the actual animation on a software GPU.
@@ -166,13 +197,14 @@ import AVFoundation
         let deadline = next < Self.events.count ? Self.events[next].0 : 30
         // Reserve measured readback time ahead of the next input. Keep real
         // timestamps, including gaps when the VM cannot service the display.
-        let reserve = min(0.70, max(0.10, readCost * 1.6))
+        let reserve = min(0.70, max(0.018, readCost * 1.6))
         guard deadline - elapsed > reserve || (next == Self.events.count && (stamps.last ?? 0) < 29)
         else { return }
         autoreleasepool { append(elapsed) }
         let finished = CACurrentMediaTime() - start
         readCost = max(finished - elapsed, readCost * 0.8)
-        nextRead = max(finished + 1 / 60, elapsed + (elapsed <= motionUntil ? 1 / 30 : 0.65))
+        let moving = elapsed <= motionUntil || deadline - elapsed <= 0.55 || elapsed - Self.events[max(0, next - 1)].0 <= 0.48
+        nextRead = max(finished + 1 / 120, moving ? elapsed + 1 / 36 : min(deadline - 0.5, elapsed + 0.35))
     }
     func append(_ elapsed: Double) {
         guard
@@ -206,10 +238,22 @@ import AVFoundation
         recording = false
         link?.invalidate()
         timer?.invalidate()
+        if let observer { CFRunLoopObserverInvalidate(observer) }
+        save(platform + "-passes.csv", passes.map { "\($0.0),\($0.1)" }.joined(separator: "\n"))
+        if let guide {
+            save(platform + "-touches.csv", guide.log)
+            guard !guide.log.contains(",missing"), !guide.log.contains(",outside") else {
+                save("done", "unavailable touch point")
+                #if os(macOS)
+                    NSApp.terminate(nil)
+                #endif
+                return
+            }
+        }
         save(platform + "-actions.csv", log)
         save(platform + "-display.csv", ticks.map { String($0) }.joined(separator: "\n"))
         save(platform + "-samples.csv", stamps.map { String($0) }.joined(separator: "\n"))
-        if profile {
+        if profile || external {
             writer.cancelWriting()
             try? raw.close()
             try? FileManager.default.removeItem(at: rawPath)

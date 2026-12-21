@@ -817,7 +817,7 @@ class TapLatencyRowSelection
 end
 
 class CheckTapLatencyForOpenBranches
-  NATIVE_UI_PATHS = %w[src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
+  NATIVE_UI_PATHS = %w[samples/pet_tracker/ samples/cross_platform/fonts/ src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
                        scripts/build_native_bridge.rb scripts/check_tap_latency_for_open_branches.rb
                        .github/workflows/tap-latency-macos.yml].freeze
   # A branch that edits these can change its own gate or verdict; the comment
@@ -845,7 +845,7 @@ class CheckTapLatencyForOpenBranches
   # LATENCY_PROBE), and the build job's limits: an ordinary pool job, so it
   # never holds the whole Mac.
   PROBE_TARGET = "build/latency-macos/tap_latency_probe"
-  LIST_OF_LANE_UNIT_TESTS = %w[spec/native_macos/latency/tap_latency_analysis_test.rb spec/native_macos/latency/effect_rows_test.rb].freeze
+  LIST_OF_LANE_UNIT_TESTS = %w[spec/native_macos/latency/pet_tracker_latency_test.rb spec/native_macos/latency/tap_latency_analysis_test.rb spec/native_macos/latency/effect_rows_test.rb].freeze
   BUILD_DEADLINE_SECONDS = (120 + 30 + 10) * 60
   THRESHOLDS_PATH = "spec/native_macos/latency/thresholds.yml"
   # Gates the lane checks with at_least outside thresholds.yml's gates:.
@@ -2072,12 +2072,27 @@ class CheckTapLatencyForOpenBranches
     FileUtils.rm_rf(kept)
     FileUtils.mkdir_p(kept)
     FileUtils.cp(target, File.join(kept, "tap_latency_probe"))
+    bundle = File.join(File.dirname(target), "pet/PetTracker.app")
+    if File.directory?(bundle)
+      cached = File.join(kept, "PetTracker.app")
+      FileUtils.cp_r(bundle, cached)
+      File.write(File.join(kept, "pet.sha256"), pet_bundle_digest(cached))
+    end
     File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing)) if listing.is_a?(Array)
     @probe_sha256 = Digest::SHA256.file(target).hexdigest
     File.write(File.join(kept, "probe.sha256"), "#{@probe_sha256}\n")
     @effect_row_listing = listing.is_a?(Array) ? listing : nil
     log("#{sha}: built the probe (sha256 #{@probe_sha256[0, 16]}) and kept it in #{kept}")
     nil
+  end
+
+  # A kept probe is restored into a fresh checkout with make -o. Keep
+  # the story executable and resources together and verify both on reuse.
+  def pet_bundle_digest(directory)
+    paths = Dir.glob(File.join(directory, "**", "*")).sort.select { |file| File.file?(file) }
+    Digest::SHA256.hexdigest(paths.map do |file|
+      [file.delete_prefix(directory), Digest::SHA256.file(file).hexdigest].join("\0")
+    end.join("\n"))
   end
 
   # Copies a kept probe into the checkout when its bytes still match the
@@ -2091,7 +2106,16 @@ class CheckTapLatencyForOpenBranches
       FileUtils.rm_rf(kept)
       return false
     end
-    FileUtils.mkdir_p(File.dirname(target))
+    base = File.dirname(target)
+    if File.file?(File.expand_path("../../spec/native_macos/latency/pet_tracker_latency.rb", base))
+      directory = File.join(kept, "PetTracker.app")
+      manifest = File.join(kept, "pet.sha256")
+      return false unless File.file?(manifest) && File.executable?(File.join(directory, "Contents/MacOS/PetTracker"))
+      return false unless File.read(manifest).strip == pet_bundle_digest(directory)
+      FileUtils.mkdir_p(File.join(base, "pet"))
+      FileUtils.cp_r(directory, File.join(base, "pet"))
+    end
+    FileUtils.mkdir_p(base)
     FileUtils.cp(probe, target)
     FileUtils.chmod(0o755, target)
     listing = File.join(kept, "effect_rows.json")

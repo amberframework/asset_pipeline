@@ -941,3 +941,22 @@ exit 2. What each lane needs:
   `Choreographer` frame callbacks to logcat with `SystemClock.uptimeNanos`, and
   read per-frame timings from `dumpsys gfxinfo <package> framestats` for the
   stall and dropped-frame columns.
+
+## Pet Tracker
+
+The core row `pet_tracker` runs the built Mac sample on the desktop with the
+same `film.sh profile` display link as the paired recording. Use
+`make test-latency-macos LATENCY_FLAGS="--only pet_tracker"` on a logged-in
+Apple silicon Mac. The build job prepares the app alongside the probe.
+The poster verifies the saved app and resources before restoring a cached run.
+
+The row checks every event from ready through theme, including the edits
+inside Add Pip. The profile writes display ticks, run-loop passes and actual
+action dispatch times. The median tick gap sets the exact work budget in
+nanoseconds. The display gap budget rounds that refresh up to the next
+whole millisecond (12 ms at 85 Hz). Each event must sustain 58 fps or more.
+A pass or display gap spanning an input boundary counts on both sides.
+The gate includes delayed commits and checks the expected page at each cue.
+Missing, late or out-of-order actions, incomplete traces, and dispatches
+without a matching pass fail the row. This row uses absolute budgets and
+does not require a synthetic baseline or a second simulator in CI.

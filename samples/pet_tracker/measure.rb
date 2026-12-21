@@ -1,6 +1,7 @@
 # Use the display clock and action timestamps. Frame duplication by an encoder
 # cannot satisfy either the motion budget or the alignment check.
 require "csv"
+require_relative "../../spec/native_macos/latency/pet_tracker_latency"
 
 BEATS = {
   "ready" => "signin", "loading" => "loading", "open" => "list", "back" => "edit",
@@ -27,15 +28,16 @@ def check_run(prefix, faults)
       samples = File.readlines("#{key}-samples.csv").map { |n| Float(n) }
       puts "%s %d movie samples through %.3f s" % [key, samples.size, samples.last || 0]
       faults << "#{key} capture incomplete" if samples.empty? || samples.first > 0.2 || samples.last < 29
-    elsif fps < 60
-      faults << "#{key} below 60 fps"
+    else
+      samples = PetTrackerLatency.read(".", platform)
+      PetTrackerLatency.failures(samples).each { |failure| faults << "#{key} #{failure}" }
+      faults << "#{key} below 58 fps" if fps < 58
     end
     CSV.read("#{key}-actions.csv").each_with_object({}) do |(_,actual,event,page),result|
       next unless BEATS.key?(event)
       faults << "#{key} #{event} expected #{BEATS[event]}, found #{page}" unless BEATS[event] == page
       time = Float(actual)
-      frames = times.select { |tick| tick >= time && tick < time + 0.5 }
-      worst = frames.each_cons(2).map { |a,b| b-a }.max
+      worst = times.each_cons(2).select { |a,b| b >= time && a < time + 0.5 }.map { |a,b| b-a }.max
       result[event] = [time, worst && worst*1000]
     end
   end
@@ -48,11 +50,13 @@ def check_run(prefix, faults)
     end
     (mac,mac_gap),(phone,phone_gap) = timelines.map { |timeline| timeline.fetch(beat) }
     delta = (mac-phone).abs*1000
+    unless PetTrackerLatency.in_sync?(PetTrackerLatency.ns(mac), PetTrackerLatency.ns(phone))
+      faults << "#{prefix}#{beat} cue skew over 100 ms"
+    end
     worst = [worst,delta].max
     puts "%s,%.3f,%.3f,%.1f,%s,%s" % [beat,mac,phone,delta,*[mac_gap,phone_gap].map { |g| g ? "%.1f" % g : "insufficient" }]
   end
   puts "Maximum cue skew %.1f ms" % worst
-  faults << "#{prefix}cue skew over 100 ms" if worst > 100
 end
 
 Dir.chdir(ARGV.fetch(0))

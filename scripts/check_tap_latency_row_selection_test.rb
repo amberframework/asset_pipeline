@@ -429,6 +429,31 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     FileUtils.rm_rf(dir) if dir
   end
 
+  def test_kept_pet_tracker_requires_the_executable_and_unchanged_resources
+    poster = new_poster
+    kept = File.join(@work, "kept")
+    checkout = File.join(@work, "checkout")
+    target = File.join(checkout, CheckTapLatencyForOpenBranches::PROBE_TARGET)
+    row = File.join(checkout, "spec/native_macos/latency/pet_tracker_latency.rb")
+    FileUtils.mkdir_p(File.dirname(row))
+    File.write(row, "enabled")
+    directory = File.join(kept, "PetTracker.app")
+    executable = File.join(directory, "Contents/MacOS/PetTracker")
+    FileUtils.mkdir_p(File.dirname(executable))
+    File.write(File.join(kept, "tap_latency_probe"), "probe")
+    File.write(File.join(kept, "probe.sha256"), Digest::SHA256.hexdigest("probe"))
+    refute poster.send(:restore_kept_probe, kept, target)
+    File.write(executable, "app")
+    FileUtils.chmod(0o755, executable)
+    resource = File.join(directory, "Contents/Info.plist")
+    File.write(resource, "v1")
+    File.write(File.join(kept, "pet.sha256"), poster.send(:pet_bundle_digest, directory))
+    assert poster.send(:restore_kept_probe, kept, target)
+    assert File.executable?(File.join(File.dirname(target), "pet/PetTracker.app/Contents/MacOS/PetTracker"))
+    File.write(resource, "v2")
+    refute poster.send(:restore_kept_probe, kept, target)
+  end
+
   def test_a_kept_probe_is_keyed_by_commit_and_toolchain_and_checked_by_hash
     poster = new_poster
     poster.define_singleton_method(:toolchain_id) { "t" * 64 }

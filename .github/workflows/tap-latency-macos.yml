@@ -26,6 +26,8 @@ on:
   pull_request:
     paths:
       - "src/ui/**"
+      - "samples/pet_tracker/**"
+      - "samples/cross_platform/fonts/**"
       - "src/ui.cr"
       - "shard.yml"
       - "shard.lock"

@@ -12,12 +12,15 @@ Set the brand once on the renderer.
 renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
 ```
 
-Mount the same tree on each platform.
+Mount the same public tree on each platform and keep the native root between actions.
 
 ```crystal
 store = PetTracker::Store.new("03")
 screen = PetTracker::Screens.new(store, compact: false)
-renderer.render(screen.build)
+mounted = UI::MountedScreen.new(renderer, screen.build)
+store.dispatch("filter", "2")
+changes = mounted.update(screen.build)
+# When changes.root_replaced? is true, show mounted.native_view again.
 ```
 
 * `view.styled(:heading)` selects a text role. `stack.gap(:roomy)` selects a step in the spacing scale. Omitting either leaves the view's usual role or spacing in place.
@@ -41,6 +44,8 @@ ruby scripts/check_pet_tracker_views.rb
 ruby spec/pet_tracker/public_views_test.rb
 crystal-alpha spec spec/pet_tracker spec/web/ui/renderers/component_roles_spec.cr
 ```
+
+The app uses separate mounts for the shared shell and the current route. The host retains visited pages and patches the active tree after each action. Record IDs follow cards through filtering. A validated submission prepares its keyed card while the success indicator runs. The next list update consumes that candidate or releases it. The scale of the text is part of the layout, so a scale change starts a fresh set of mounts.
 
 The restart check launches the actual store and AppKit host four times with an isolated home under the temporary directory. It verifies a rejected save, a successful save, an edit, adoption, filtering, canceled removal and confirmed removal across processes.
 
@@ -69,6 +74,16 @@ Download the pet-film artifact, then run the following with Ruby and an FFmpeg b
 ```sh
 ruby samples/pet_tracker/measure.rb /path/to/pet-film
 ruby samples/pet_tracker/compose.rb /path/to/pet-film "$TMPDIR/pet-movies"
+```
+
+The Apple builds compile Swift with `-O` and Crystal with `--release`. Run `build.sh` with the optional third argument `focus` for the capture probes. With those builds installed on a fresh dedicated simulator, run `bash spec/pet_tracker/focus.sh "$device" "$mac" "$out/focus"`. It saves the resting, focused and resigned fields at device scale, compares the rows containing glyph ink, and checks responder changes through the gesture installed by SwiftKit.
+
+For the paired story, use a fresh output directory. Set `RUNNER_TEMP` to the private build folder and `device` to the UDID. Set `mac` to the executable in the Mac app bundle. On a local Mac with screen recording access, set `PET_SIMULATOR_WINDOW` to the dedicated Simulator window's exact title for the movie. That path captures only the requested simulator and the Mac window belonging to the new process. The app draws the arrow and touch marks in window coordinates. The display-link profile remains a separate pass. Omit the window variable on the hosted runner to use the original in-app layer recorder.
+
+```sh
+bash samples/pet_tracker/film.sh "$device" "$mac" "$out" profile
+PET_SIMULATOR_WINDOW=PetTrackerProof bash samples/pet_tracker/film.sh "$device" "$mac" "$out"
+ruby samples/pet_tracker/measure.rb "$out"
 ```
 
 The movies preserve elapsed time and hold samples during still periods. Inspect the CSV display times to judge pacing. An encoded frame rate does not measure the display's response.

@@ -30,6 +30,7 @@ require "time"
 require "digest"
 require_relative "tap_latency_analysis"
 require_relative "effect_frame_cost"
+require_relative "pet_tracker_latency"
 
 class RunTapLatencyLane
   LANE_DIR = File.expand_path(__dir__)
@@ -101,6 +102,7 @@ class RunTapLatencyLane
     @reports_only = false
     @baseline_path = File.join(LANE_DIR, "baseline.json")
     OptionParser.new do |options|
+      options.on("--pet-tracker PATH") { |path| @pet_tracker = File.expand_path(path) }
       options.on("--probe PATH") { |path| @probe_path = File.expand_path(path) }
       options.on("--out DIR") { |dir| @out_dir = File.expand_path(dir) }
       options.on("--only ROWS") { |rows| @list_of_selected_rows = rows.split(",") }
@@ -110,10 +112,11 @@ class RunTapLatencyLane
       options.on("--report-only") { @reports_only = true }
       options.on("--effect-thresholds PATH") { |path| @effect_thresholds_path = File.expand_path(path) }
     end.parse!(argv)
-    abort "run_tap_latency_lane.rb: --probe PATH is required" unless @probe_path && File.executable?(@probe_path)
+    story_only = @list_of_selected_rows == ["pet_tracker"] && !@records_baseline
+    abort "run_tap_latency_lane.rb: --probe PATH is required" unless story_only || (@probe_path && File.executable?(@probe_path))
     @thresholds = YAML.safe_load(File.read(File.join(LANE_DIR, "thresholds.yml")))
     merge_effect_thresholds(@effect_thresholds_path) if @effect_thresholds_path
-    @thresholds["rows"] = @thresholds.fetch("rows").merge(effect_rows(registered_effect_rows))
+    @thresholds["rows"] = @thresholds.fetch("rows").merge(effect_rows(registered_effect_rows)) unless story_only
   end
 
 # Adds the `effect_rows:` known failures of another shard's thresholds
@@ -127,16 +130,19 @@ end
     FileUtils.mkdir_p(@out_dir)
     # The probe's hash names exactly what was measured (the SwiftKit and bridge
     # archives are linked into it), so a stale build shows up in the log.
-    probe_sha256 = Digest::SHA256.file(@probe_path).hexdigest
-    File.write(File.join(@out_dir, "probe.sha256"), "#{probe_sha256}  #{@probe_path}\n")
-    puts "probe sha256: #{probe_sha256}"
-    rows = rows_to_run
+    if @probe_path
+      probe_sha256 = Digest::SHA256.file(@probe_path).hexdigest
+      File.write(File.join(@out_dir, "probe.sha256"), "#{probe_sha256}  #{@probe_path}\n")
+      puts "probe sha256: #{probe_sha256}"
+    end
+    selected = rows_to_run
+    rows = selected.reject { |name, _| name == "pet_tracker" }
     return record_baseline(rows) if @records_baseline
 
-    summaries, probe_failures = run_rows(rows, @out_dir)
+    summaries, probe_failures = rows.empty? ? [{}, []] : run_rows(rows, @out_dir)
     # What --record-baseline would write from this one run, kept with every
     # run so a new runner image can be baselined from its output.
-    write_baseline([summaries], File.join(@out_dir, "candidate_baseline.json")) if probe_failures.empty?
+    write_baseline([summaries], File.join(@out_dir, "candidate_baseline.json")) if probe_failures.empty? && !rows.empty?
 
     results = evaluate_gates(rows, summaries)
     # BUILD_PLAN 2.5: the main-thread time each effect row adds per frame.
@@ -147,6 +153,13 @@ end
                                                        baseline.fetch("rows", {}), @thresholds.fetch("tolerance"),
                                                        rows.transform_values { |row| row.fetch("known_failure_tolerance", {}) }))
     pardoned = probe_failures.empty? && !@reports_only ? pardon_single_event_misses(rows, summaries, results) : []
+    if selected.key?("pet_tracker")
+      begin
+        results.concat(PetTrackerLatency.run(@pet_tracker, @out_dir))
+      rescue SystemCallError, ArgumentError, CSV::MalformedCSVError, FloatDomainError => error
+        probe_failures << "pet_tracker: #{error.message}"
+      end
+    end
     puts gate_table(results)
     puts
     crossed = results.select { |result| result[:status] == "FAIL" }
@@ -164,7 +177,7 @@ end
     pardoned.each do |result|
       puts "pardoned: #{result[:row]} / #{result[:gate]}: #{result[:reason]}"
     end
-    puts "rows run: #{rows.keys.join(",")}"
+    puts "rows run: #{selected.keys.join(",")}"
     pardon_note = pardoned.empty? ? "" : "; #{pardoned.size} single-event #{pardoned.size == 1 ? "miss" : "misses"} pardoned after a re-run"
     if crossed.empty?
       puts "tap-latency lane: PASS (#{results.size} gates; #{results.count { |result| result[:status] == "KNOWN FAIL" }} known failures held at baseline#{pardon_note})"

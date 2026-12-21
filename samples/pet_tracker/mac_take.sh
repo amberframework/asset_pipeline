@@ -20,6 +20,10 @@ for ((i=0;i<125;i++));do
   sleep 1
 done
 grep -qx ok "$dir/done"
-for f in "$dir"/mac*.{csv,mp4}; do cp "$f" "$out/solo-${f##*/}";done
+if [[ ${PET_PROFILE:-} == 1 ]]; then
+  for f in "$dir"/mac*.csv; do cp "$f" "$out/profile-${f##*/}"; done
+else
+  for f in "$dir"/mac*.{csv,mp4}; do cp "$f" "$out/solo-${f##*/}"; done
+fi
 wait "$pid"
 pid=

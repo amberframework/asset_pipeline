@@ -275,6 +275,11 @@ gates:
   unsettled_cycles: { at_most: 0, probe_flag: settle }
 
 rows:
+  pet_tracker:
+    description: "Pet Tracker native story, one measured refresh per main-thread stretch"
+    app: pet_tracker
+    sources: [samples/pet_tracker/, samples/cross_platform/fonts/, src/ui/mounted_screen.cr,
+              src/ui/renderers/, src/ui/native/, swift/AssetPipelineSwiftKit/Sources/]
   press:
     description: "UI::Button, handler does nothing, 40-row screen"
     probe: { scenario: press, rows: 40, taps: 100, interval_ms: 300 }

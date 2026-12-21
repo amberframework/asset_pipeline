@@ -126,6 +126,10 @@ LATENCY_DIR        := spec/native_macos/latency
 LATENCY_BUILD_DIR  := build/latency-macos
 LATENCY_HELPER_OBJ := $(LATENCY_BUILD_DIR)/tap_latency_probe_helper.o
 LATENCY_PROBE      := $(LATENCY_BUILD_DIR)/tap_latency_probe
+LATENCY_PET := $(LATENCY_BUILD_DIR)/pet/PetTracker.app/Contents/MacOS/PetTracker
+$(LATENCY_PET): $(LOCKED_SHARDS_STAMP) $(NATIVE_SOURCES) $(shell find samples/pet_tracker samples/cross_platform/fonts src/ui -type f) src/ui.cr scripts/build_native_bridge.rb
+	bash samples/pet_tracker/build.sh mac "$(abspath $(LATENCY_BUILD_DIR))/pet"
+
 LATENCY_OUT        ?= $(LATENCY_BUILD_DIR)/runs/$(shell date -u +%Y%m%dT%H%M%SZ)
 LATENCY_BASELINE   ?= $(LATENCY_DIR)/baseline.json
 LATENCY_FLAGS      ?=
@@ -134,15 +138,16 @@ $(LATENCY_HELPER_OBJ): $(LATENCY_DIR)/tap_latency_probe_helper.m
 	mkdir -p $(LATENCY_BUILD_DIR)
 	clang -c $< -o $@ -fobjc-arc -mmacosx-version-min=$(MACOS_MINIMUM)
 
-$(LATENCY_PROBE): $(LOCKED_SHARDS_STAMP) $(wildcard $(LATENCY_DIR)/*.cr) $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
+$(LATENCY_PROBE): $(LOCKED_SHARDS_STAMP) $(LATENCY_PET) $(wildcard $(LATENCY_DIR)/*.cr) $(LATENCY_HELPER_OBJ) $(NATIVE_LINK_FLAGS) $(shell find src/ui -name "*.cr")
 	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) $(LATENCY_CRYSTAL) build $(LATENCY_DIR)/tap_latency_probe.cr -o $@ -Dmacos \
 		--link-flags="$(abspath $(LATENCY_HELPER_OBJ)) $$(cat $(NATIVE_LINK_FLAGS))"
 
 test-latency-macos: $(LATENCY_PROBE)
+	/usr/bin/ruby $(LATENCY_DIR)/pet_tracker_latency_test.rb
 	/usr/bin/ruby $(LATENCY_DIR)/tap_latency_analysis_test.rb
 	/usr/bin/ruby $(LATENCY_DIR)/effect_rows_test.rb
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \
-		--probe $(LATENCY_PROBE) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) $(LATENCY_FLAGS)
+		--probe $(LATENCY_PROBE) --pet-tracker $(LATENCY_PET) --out $(LATENCY_OUT) --baseline $(LATENCY_BASELINE) $(LATENCY_FLAGS)
 
 record-latency-baseline-macos: $(LATENCY_PROBE)
 	LATENCY_CRYSTAL=$(LATENCY_CRYSTAL) /usr/bin/ruby $(LATENCY_DIR)/run_tap_latency_lane.rb \

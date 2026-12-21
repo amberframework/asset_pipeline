@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 out=$PWD/pet-results
+bundle=org.amberframework.PetTracker
 mkdir -p "$out"
 if [[ ${1:-all} = build || ${1:-all} = all ]]; then
 (
@@ -17,8 +18,8 @@ if [[ ${1:-all} = build || ${1:-all} = all ]]; then
       --disable-docs --enable-large-config --enable-threads=posix --with-libatomic-ops=none
   make -j3 libgc.la
 )
-bash samples/pet_tracker/build.sh simulator "$RUNNER_TEMP/phone"
-bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac"
+bash samples/pet_tracker/build.sh simulator "$RUNNER_TEMP/phone" focus
+bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac" focus
 [[ ${1:-all} != build ]] || exit 0
 fi
 if [[ ${1:-all} = film ]];then
@@ -32,7 +33,8 @@ echo "$device" > "$RUNNER_TEMP/pet-device"
 trap 'xcrun simctl delete "$device"' EXIT
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$RUNNER_TEMP/phone/PetTracker.app"
-bundle=org.amberframework.PetTracker
+bash spec/pet_tracker/focus.sh "$device" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$out/focus"
+xcrun simctl terminate "$device" "$bundle"
 data="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 SIMCTL_CHILD_PET_CAPTURE=1 xcrun simctl launch --stderr="$RUNNER_TEMP/phone.err" "$device" "$bundle"
 for ((i=0;i<150;i++));do
