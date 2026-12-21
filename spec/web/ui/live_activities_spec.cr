@@ -93,3 +93,47 @@ describe UI::LiveActivities do
     scaffold.should eq(live_activities.export_activitykit_scaffold)
   end
 end
+
+describe UI::LiveActivityUpdateIntent do
+  describe "#initialize" do
+    it "keeps an identifier" do
+      UI::LiveActivityUpdateIntent.new("refresh-score").identifier.should eq("refresh-score")
+    end
+
+    context "at the boundary: a one-character identifier" do
+      it "accepts it" do
+        UI::LiveActivityUpdateIntent.new("a").identifier.should eq("a")
+      end
+    end
+
+    context "just past the boundary: empty and whitespace-only identifiers" do
+      it "refuses each with ArgumentError" do
+        ["", " \t\n"].each do |blank|
+          expect_raises(ArgumentError, /update intent identifier cannot be blank/) { UI::LiveActivityUpdateIntent.new(blank) }
+        end
+      end
+    end
+  end
+end
+
+describe UI::LiveActivity do
+  describe "#initialize" do
+    it "keeps an attributes type" do
+      UI::LiveActivity.new("DeliveryAttributes").attributes_type.should eq("DeliveryAttributes")
+    end
+
+    context "at the boundary: a one-character attributes type" do
+      it "accepts it" do
+        UI::LiveActivity.new("a").attributes_type.should eq("a")
+      end
+    end
+
+    context "just past the boundary: empty and whitespace-only attributes types" do
+      it "refuses each with ArgumentError" do
+        ["", " \t\n"].each do |blank|
+          expect_raises(ArgumentError, /attributes type cannot be blank/) { UI::LiveActivity.new(blank) }
+        end
+      end
+    end
+  end
+end
