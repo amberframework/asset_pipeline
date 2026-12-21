@@ -183,10 +183,12 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         let pointer = mountCrystal(S.compact, frame.bounds.width / S.scale, false)
         let updated = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
         if updated === list {
+            // Insertion invalidates the grid. Let the display cycle fit it
+            // behind the form without forcing layout of the entire window.
             #if os(macOS)
-                list.layoutSubtreeIfNeeded()
+                list.needsLayout = true
             #else
-                list.layoutIfNeeded()
+                list.setNeedsLayout()
             #endif
         }
     }
@@ -407,38 +409,47 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             paletteGeneration &+= 1
             let generation = paletteGeneration
             let look = NSAppearance(named: S.dark ? .darkAqua : .aqua)
+            // Give containers their own appearance after their children.
+            // AppKit stops propagating a change at an explicit appearance.
             var pending = [NSView]()
             func collect(_ view: NSView) {
-                if view is BrandEditor || view is NativeLabel || view is BrandButton
-                    || view is BrandImage || view is BrandSlider || view is BrandSwitch {
-                    pending.append(view)
-                    return
+                let leaf = view is BrandEditor || view is NativeLabel || view is BrandButton
+                    || view is BrandImage || view is BrandSlider || view is BrandSwitch
+                if !leaf {
+                    for child in view.subviews { collect(child) }
                 }
-                for child in view.subviews { collect(child) }
-                if let surface = view as? BrandSurface, !surface.fill.isEmpty || !surface.line.isEmpty {
-                    pending.append(surface)
+                if leaf || view === frame || view is BrandSurface || view is NativeStack || view is NSScrollView {
+                    pending.append(view)
                 }
             }
-            for child in frame.subviews { collect(child) }
-            pending.append(frame)
+            collect(frame)
             let interval = S.time("theme") / Double(pending.count)
-            for (index, view) in pending.enumerated() {
-                let paint = { [weak self, weak view] in
-                    guard let self, let view, self.paletteGeneration == generation else { return }
-                    if let surface = view as? BrandSurface, view !== self.frame {
-                        if surface.wantsUpdateLayer { surface.updateLayer() }
-                        else { surface.componentLayer.setNeedsDisplay() }
-                    } else {
-                        view.appearance = look
-                        if view is BrandButton || view is BrandImage || view is BrandSwitch { view.redrawComponent() }
+            func paint(_ view: NSView) {
+                view.appearance = look
+                if let surface = view as? BrandSurface, surface.wantsUpdateLayer,
+                   !surface.fill.isEmpty || !surface.line.isEmpty {
+                    surface.updateLayer()
+                } else if view is BrandButton || view is BrandImage || view is BrandSwitch {
+                    view.redrawComponent()
+                }
+            }
+            guard staged else {
+                for view in pending { paint(view) }
+                return
+            }
+            // Schedule from the previous batch so a busy display cannot
+            // deliver all the remaining work in a single catch-up pass.
+            func batch(_ start: Int) {
+                guard self.paletteGeneration == generation else { return }
+                let stop = min(start + 6, pending.count)
+                for view in pending[start..<stop] { paint(view) }
+                if stop < pending.count {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(stop - start)) {
+                        batch(stop)
                     }
                 }
-                if staged {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1), execute: paint)
-                } else {
-                    paint()
-                }
             }
+            batch(0)
         }
     #endif
 

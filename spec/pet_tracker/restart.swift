@@ -129,14 +129,20 @@ import AppKit
             func dark(_ view: NSView?) -> Bool {
                 view?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             }
+            func waitForPalette(_ night: Bool) {
+                let deadline = Date().addingTimeInterval(2)
+                while dark(frame) != night && Date() < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                }
+            }
             verify(!dark(frame) && !dark(search) && !dark(name), "Active and cached editors start light")
             host.send("theme")
-            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+            waitForPalette(true)
             verify(dark(frame) && dark(search) && dark(name), "The frame and both routes adopt the dark palette")
             host.send("theme")
             host.send("theme")
             host.send("theme")
-            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+            waitForPalette(false)
             verify(!dark(frame) && !dark(search) && !dark(name), "Only the last appearance change survives")
             host.render("adopt")
             host.render("name", "Pippin")
@@ -168,6 +174,18 @@ import AppKit
             let files = try FileManager.default.contentsOfDirectory(
                 atPath: host.disk.deletingLastPathComponent().path)
             verify(files == ["records.json"], "A successful replacement leaves no staging files")
+            host.render("signout")
+            host.commit("signin", "")
+            verify(host.page == "loading", "The first load is pending")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            host.render("loaded")
+            host.render("signout")
+            verify(host.page == "signin", "Leaving the first load returns to sign-in")
+            host.commit("signin", "")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.9))
+            verify(host.page == "loading", "The older timer cannot finish a newer load")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            verify(host.page == "list", "Only the current load completes")
         default:
             exit(2)
         }
