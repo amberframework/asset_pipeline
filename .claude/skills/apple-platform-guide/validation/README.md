@@ -7,6 +7,23 @@ here exist so that every claim in a component doc can be traced back to four
 rendered screenshots (macOS light/dark + iOS light/dark) and a prose verdict
 that cites concrete visual attributes in both appearances.
 
+## Where the pictures are
+
+The screenshots, the HTML galleries and the backdrop PNGs are not committed
+here, so that installing asset_pipeline stays small. The recorded set lives at
+the same paths in
+[amberframework/asset_pipeline-media](https://github.com/amberframework/asset_pipeline-media/tree/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation),
+and the reports link to it at that commit. Before a visual run, rebuild the
+backdrops, which come out byte for byte the same:
+
+```bash
+python3 .claude/skills/apple-platform-guide/validation/backdrops/generate_backdrops.py
+```
+
+`macos_visual_spec.cr` writes new screenshots into `screenshots/`, which git
+ignores. To keep a new set, commit it to the media repository and point the
+reports at that commit.
+
 ## Acceptance bar (beauty-by-default)
 
 A slug reaches `PASS` only when all six conditions hold:

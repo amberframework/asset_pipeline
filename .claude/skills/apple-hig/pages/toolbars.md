@@ -12,7 +12,7 @@ related: []
 
 A toolbar provides convenient access to frequently used commands, controls, navigation, and search.
 
-![A stylized representation of a toolbar, with a Back control on the leading edge, and Compose, Share, and the More menu on the trailing edge. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-toolbar-intro.png)
+![A stylized representation of a toolbar, with a Back control on the leading edge, and Compose, Share, and the More menu on the trailing edge. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-toolbar-intro.png)
 
 A toolbar consists of one or more sets of controls arranged horizontally along the top or bottom edge of the view, grouped into logical sections.
 
@@ -57,13 +57,13 @@ A toolbar with navigation controls appears at the top of a window, helping peopl
 
 **Use the standard Back and Close buttons.** People know that the standard Back button lets them retrace their steps through a hierarchy of information, and the standard Close button closes a modal view. Prefer the standard symbols for each, and don’t use a text label that says *Back* or *Close*. If you create a custom version of either, make sure it still looks the same, behaves as people expect, and matches the rest of your interface, and ensure you consistently implement it throughout your app or game. For guidance, see [Icons](./icons.md).
 
-![An illustration of a capsule-shape Back button that includes the Back symbol on the leading side, grouped with Back in text on the trailing side.](../images/toolbars-navigation-action-back-incorrect.png)
+![An illustration of a capsule-shape Back button that includes the Back symbol on the leading side, grouped with Back in text on the trailing side.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-navigation-action-back-incorrect.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration of the standard circular Back button that includes the standard Back symbol.](../images/toolbars-navigation-action-back-correct.png)
+![An illustration of the standard circular Back button that includes the standard Back symbol.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-navigation-action-back-correct.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 ## Actions
 
@@ -71,27 +71,27 @@ A toolbar with navigation controls appears at the top of a window, helping peopl
 
 **Make sure the meaning of each control is clear.** Don’t make people guess or experiment to figure out what a toolbar item does. Prefer simple, recognizable symbols for items instead of text, except for actions like *edit* that aren’t well-represented by symbols. For guidance on symbols that represent common actions, see [Standard icons](./icons.md).
 
-![An illustration of an item group with text button labels for Filter, Delete, and New.](../images/toolbars-prefer-symbols-incorrect.png)
+![An illustration of an item group with text button labels for Filter, Delete, and New.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-prefer-symbols-incorrect.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration of an item group with symbol button labels for Filter, Delete, and New.](../images/toolbars-prefer-symbols-correct.png)
+![An illustration of an item group with symbol button labels for Filter, Delete, and New.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-prefer-symbols-correct.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 **Prefer system-provided symbols without borders.** System-provided symbols are familiar, automatically receive appropriate coloring and vibrancy, and respond consistently to user interactions. Borders (like outlined circle symbols) aren’t necessary because the section provides a visible container, and the system defines hover and selection state appearances automatically. For guidance, see [SF Symbols](./sf-symbols.md).
 
-![An illustration of an item group with buttons for Filter and More. The buttons are labeled with symbols with circular borders.](../images/toolbars-icons-circle-outline-incorrect.png)
+![An illustration of an item group with buttons for Filter and More. The buttons are labeled with symbols with circular borders.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-icons-circle-outline-incorrect.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration of an item group with buttons for Filter and More. The buttons are labeled with symbols without borders.](../images/toolbars-icons-no-outline-correct.png)
+![An illustration of an item group with buttons for Filter and More. The buttons are labeled with symbols without borders.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-icons-no-outline-correct.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 **Use the `.prominent` style for key actions such as Done or Submit.** This separates and tints the action so there’s a clear focal point. Only specify one primary action, and put it on the trailing side of the toolbar.
 
-![An illustration of two toolbar items, with a Filter button on the leading side and a Done button on the trailing side. The buttons are ungrouped, and the Done button has the prominent style applied to indicate that it's the primary action.](../images/toolbars-prominent-action-tinted@2x.png)
+![An illustration of two toolbar items, with a Filter button on the leading side and a Done button on the trailing side. The buttons are ungrouped, and the Done button has the prominent style applied to indicate that it's the primary action.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-prominent-action-tinted@2x.png)
 
 ## Item groupings
 
@@ -101,7 +101,7 @@ You can position toolbar items in three locations: the leading edge, center area
 - **Center area.** Common, useful controls appear in the center area, and the view title can appear here if it’s not on the leading edge. In macOS and iPadOS, people can add, remove, and rearrange items here if you let them customize the toolbar, and items in this section automatically collapse into the system-managed overflow menu when the window shrinks enough in size.
 - **Trailing edge.** The trailing edge contains important items that need to remain available, buttons that open nearby inspectors, an optional search field, and the More menu that contains additional items and supports toolbar customization. It also includes a primary action like Done when one exists. Items on the trailing edge remain visible at all window sizes.
 
-![A diagram of the top toolbar in the Freeform app on iPad. Callouts indicate the location of item groupings on the leading edge, center area, and trailing edge of the toolbar.](../images/toolbars-ipad-anatomy.png)
+![A diagram of the top toolbar in the Freeform app on iPad. Callouts indicate the location of item groupings on the leading edge, center area, and trailing edge of the toolbar.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-ipad-anatomy.png)
 
 To position items in the groupings you want, pin them to the leading edge, center, or trailing edge, and insert space between buttons or other items where appropriate.
 
@@ -109,13 +109,13 @@ To position items in the groupings you want, pin them to the leading edge, cente
 
 **Group navigation controls and critical actions like Done, Close, or Save in dedicated, familiar, and visually distinct sections.** This reflects their importance and helps people discover and understand these actions.
 
-![An illustration of a top toolbar on iPhone, with controls for back, forward, tool selection, and the More menu grouped in a single section on the trailing edge.](../images/toolbars-layout-grouping-incorrect.png)
+![An illustration of a top toolbar on iPhone, with controls for back, forward, tool selection, and the More menu grouped in a single section on the trailing edge.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-layout-grouping-incorrect.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration of a top toolbar on iPhone, with controls for back and forward grouped on the leading edge, and controls for tool selection and the More menu grouped on the trailing edge.](../images/toolbars-layout-grouping-correct.png)
+![An illustration of a top toolbar on iPhone, with controls for back and forward grouped on the leading edge, and controls for tool selection and the More menu grouped on the trailing edge.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-layout-grouping-correct.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 **Keep consistent groupings and placement across platforms.** This helps people develop familiarity with your app and trust that it behaves similarly regardless of where they use it.
 
@@ -123,13 +123,13 @@ To position items in the groupings you want, pin them to the leading edge, cente
 
 **Keep actions with text labels separate.** Placing an action with a text label next to an action with a symbol can create the illusion of a single action with a combined text and symbol, leading to confusion and misinterpretation. If your toolbar includes multiple text-labeled buttons, the text of those buttons may appear to run together, making the buttons indistinguishable. Add separation by inserting fixed space between the buttons. For developer guidance, see [UIBarButtonItem.SystemItem.fixedSpace](https://developer.apple.com/documentation/UIKit/UIBarButtonItem/SystemItem/fixedSpace).
 
-![An illustration of a top toolbar on iPhone, with an Edit control with a text label and a Share control with a symbol grouped together on the trailing edge.](../images/toolbars-layout-text-action-grouping-incorrect.png)
+![An illustration of a top toolbar on iPhone, with an Edit control with a text label and a Share control with a symbol grouped together on the trailing edge.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-layout-text-action-grouping-incorrect.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration of a top toolbar on iPhone, with an Edit control with a text label and a Share control with a symbol grouped into individual sections on the trailing edge.](../images/toolbars-layout-text-action-grouping-correct.png)
+![An illustration of a top toolbar on iPhone, with an Edit control with a text label and a Share control with a symbol grouped into individual sections on the trailing edge.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-layout-text-action-grouping-correct.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 ## Platform considerations
 
@@ -149,7 +149,7 @@ To position items in the groupings you want, pin them to the leading edge, cente
 
 In a macOS app, the toolbar resides in the frame at the top of a window, either below or integrated with the title bar. Note that window titles can display inline with controls, and toolbar items don’t include a bezel.
 
-![A diagram of a Finder window in macOS with callouts showing the location of the toolbar and the window frame.](../images/toolbars-mac-window-anatomy@2x.png)
+![A diagram of a Finder window in macOS with callouts showing the location of the toolbar and the window frame.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/toolbars-mac-window-anatomy@2x.png)
 
 **Make every toolbar item available as a command in the menu bar.** Because people can customize the toolbar or hide it, it can’t be the only place that presents a command. In contrast, it doesn’t make sense to provide a toolbar item for every menu item, because not all menu commands are important enough or used often enough to warrant space in the toolbar.
 

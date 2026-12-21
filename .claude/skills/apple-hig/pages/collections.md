@@ -12,7 +12,7 @@ related: []
 
 A collection manages an ordered set of content and presents it in a customizable and highly visual layout.
 
-![A stylized representation of eight image icons, separated into two rows of four. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-collection-view-intro.png)
+![A stylized representation of eight image icons, separated into two rows of four. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-collection-view-intro.png)
 
 Generally speaking, collections are ideal for showing image-based content.
 

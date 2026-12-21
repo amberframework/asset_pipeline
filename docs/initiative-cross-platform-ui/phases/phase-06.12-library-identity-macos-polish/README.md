@@ -8,7 +8,7 @@
 
 Phase 6.11 closed PASS_WITH_NOTES with one architectural finding the owner explicitly elected to address (Option C) and several carryover items that depend on it landing first.
 
-**The library-identity finding (full doc:** [`phase-06.11-iter-5-architectural-finding.md`](../../handoff/phase-06.11-iter-5-architectural-finding.md)**):**
+**The library-identity finding (full doc:** [`phase-06.11-iter-5-architectural-finding.md`](https://github.com/amberframework/asset_pipeline-media/blob/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/initiative-cross-platform-ui/handoff/phase-06.11-iter-5-architectural-finding.md)**):**
 
 The library's iOS renderer unconditionally installs `apsk_runtime_set_brand_tint(...)` with `Tokens.default.colors_light.brand_primary` on every render. `Tokens.default.brand_primary` is the library's amber identity. `HostingHelpers.host` then applies `.tint(amber)` to every SwiftUI root, so consumer apps that didn't ask for a brand (Voyager after Phase 6.11 Item 1's `brand.cr` deletion) STILL render Cancel buttons, `.bordered` chrome, and `.borderedProminent` defaults in amber.
 

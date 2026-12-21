@@ -1,16 +1,17 @@
 ---
 name: apple-hig
 description: |
-  Full Apple Human Interface Guidelines corpus packaged offline as searchable
-  markdown. Covers iOS, iPadOS, and macOS guidance for every HIG page, with
-  cross-referenced links, downloaded illustrations, and a tag index. Use as the
-  authoritative design reference when building native UI with asset_pipeline.
+  Full Apple Human Interface Guidelines corpus as local, searchable markdown.
+  Covers iOS, iPadOS, and macOS guidance for every HIG page, with
+  cross-referenced links, illustrations fetched on demand from a pinned commit,
+  and a tag index. Use as the authoritative design reference when building
+  native UI with asset_pipeline.
 user-invocable: true
-allowed-tools: Read, Glob, Grep
+allowed-tools: Read, Glob, Grep, Bash(sh .claude/skills/apple-hig/fetch_image.sh:*), Bash(sh .claude/skills/asset_pipeline--apple-hig/fetch_image.sh:*)
 version: "1.0.0"
 ---
 
-# Apple Human Interface Guidelines (Offline Corpus)
+# Apple Human Interface Guidelines (Local Corpus)
 
 This skill ships the complete Apple HIG as local markdown so Claude and
 sub-agents can look up design guidance without network access. It is the
@@ -27,8 +28,11 @@ platforms are stripped from kept pages.
 
 - **166 markdown pages** — one per HIG article, each with YAML frontmatter
   (title, slug, role, abstract, mentioned platforms, related links).
-- **1,700+ illustrations** — every referenced image downloaded at 2x light
-  variant, saved under `images/` keyed by the original asset identifier.
+- **1,700+ illustrations** — every referenced image at its 2x light variant,
+  kept in [amberframework/asset_pipeline-media](https://github.com/amberframework/asset_pipeline-media)
+  so installing the shard stays small. Pages link to them at one pinned commit,
+  `images.sha256` lists the sha256 of each, and `fetch_image.sh` downloads one
+  and checks it before you open it.
 - **Search index** (`index.json`) — title, role, abstract, tags, and path for
   every page. Fast to grep or `jq`-query without reading every file.
 - **Tag index** (`tags.json`) — inverted map from topic tag to slugs (e.g.
@@ -45,11 +49,12 @@ apple-hig/
   tags.json           # tag → [slugs]
   pages/
     <slug>.md         # one page per HIG article (166 total)
-  images/
-    <identifier>      # all referenced illustrations (@2x light preferred)
+  images.sha256       # sha256 of every illustration, by file name
+  fetch_image.sh      # downloads one illustration and checks its sha256
   _build/
     scrape.py         # regeneration: fetch DocC JSON
     convert.py        # regeneration: JSON → markdown + images + index
+    pin_images.py     # links pages to a media commit, writes images.sha256
     .gitignore        # excludes the JSON cache from version control
     json/             # raw DocC JSON cache (gitignored)
 ```
@@ -91,8 +96,19 @@ HIG `topicSections`). Follow them for deeper detail — they are all local files
 **4. Follow inline `./<slug>.md` links** when the body cross-references another
 concept. They always point to an existing file in `pages/`.
 
-**5. For visual verification, open the images.** Image references use paths
-like `../images/foo@2x.png` (from within `pages/`); the image files are local.
+**5. For visual verification, fetch the image.** Image links in the pages are
+raw GitHub URLs at one pinned commit of `amberframework/asset_pipeline-media`.
+Pass the link (or its file name) to the fetcher, then `Read` the path it prints:
+
+```bash
+sh .claude/skills/apple-hig/fetch_image.sh buttons-roles-alert.png
+```
+
+In an app that installed this skill through Minecart, the folder is
+`.claude/skills/asset_pipeline--apple-hig/`. The script caches images under
+`~/.cache/asset_pipeline-media/` and exits 1, deleting the download, when its
+sha256 differs from `images.sha256`. The text of every page is local; only the
+pictures need the network.
 
 ## How HIG Maps to asset_pipeline
 
@@ -176,12 +192,21 @@ python3 _build/convert.py   # re-emits pages/, images/, index.json, tags.json
 
 Both scripts use only the Python 3 standard library and are idempotent —
 re-running skips files already on disk. The `_build/json/` cache is
-gitignored; the generated `pages/`, `images/`, `index.json`, and `tags.json`
-are committed so the skill works offline for every user.
+gitignored, and so is `images/`. The generated `pages/`, `index.json`, and
+`tags.json` are committed here. Commit the images to
+`amberframework/asset_pipeline-media` at `.claude/skills/apple-hig/images/`,
+then pin the pages to that commit:
+
+```bash
+python3 _build/pin_images.py <media commit> <images folder>
+```
+
+It writes `images.sha256`, rewrites each image link to the raw URL at that
+commit, and sets `MEDIA_COMMIT` in `fetch_image.sh`.
 
 ## Provenance and Licensing
 
 Content is Apple's Human Interface Guidelines, fetched from the public DocC
 JSON endpoints under `developer.apple.com/tutorials/data/design/...`. Apple
-retains copyright on the text and illustrations; this local cache is intended
+retains copyright on the text and illustrations; this corpus is intended
 for use as design reference while building asset_pipeline applications.

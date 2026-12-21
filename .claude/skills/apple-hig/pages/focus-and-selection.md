@@ -12,7 +12,7 @@ related: []
 
 Focus helps people visually confirm the object that their interaction targets.
 
-![A sketch of a frame around a circular interface element, suggesting locking focus on an object. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](../images/inputs-focus-and-selection-intro.png)
+![A sketch of a frame around a circular interface element, suggesting locking focus on an object. The image is overlaid with rectangular and circular grid lines and is tinted purple to subtly reflect the purple in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/inputs-focus-and-selection-intro.png)
 
 Focus supports simplified, component-based navigation. Using inputs like a remote, game controller, or keyboard, people bring focus to the components they want to interact with.
 
@@ -49,15 +49,15 @@ Onscreen components can indicate focus by using the halo effect or the highlight
 
 The *halo* focus effect — also known as the *focus ring* — displays a customizable outline around the component. You can apply the halo effect to custom views and to fully opaque content within a collection or list cell, such as an image.
 
-![An illustration of a collection view of photos showing the standard halo effect that outlines the focused photo.](../images/focus-and-selection-halo-focus-effect.png)
+![An illustration of a collection view of photos showing the standard halo effect that outlines the focused photo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/focus-and-selection-halo-focus-effect.png)
 
 **Customize the halo focus effect when necessary.** By default, the system uses an item’s shape to infer the shape of its halo. If the system-provided halo doesn’t give you the appearance you want, you can refine it to match contours like rounded corners or shapes defined by Bézier paths. You can also adjust a halo’s position if another component occludes or clips it. For example, you might need to ensure that a badge appears above the halo or that a parent view doesn’t clip it. For developer guidance, see [UIFocusHaloEffect](https://developer.apple.com/documentation/UIKit/UIFocusHaloEffect).
 
-![An illustration of a collection view of photos showing a rounded-rectangle halo effect that outlines the focused photo.](../images/focus-and-selection-customized-halo.png)
+![An illustration of a collection view of photos showing a rounded-rectangle halo effect that outlines the focused photo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/focus-and-selection-customized-halo.png)
 
 The *highlighted* appearance — in which the component’s text uses the app’s accent color — also indicates focus, but it’s not a focus effect. The highlight appearance occurs automatically when people select a collection view cell on which you’ve set content configurations (for developer guidance, see [UICollectionViewCell](https://developer.apple.com/documentation/UIKit/UICollectionViewCell)).
 
-![An illustration of a list of menu items with the second item highlighted. The item's title and icon are tinted with a red accent color.](../images/focus-and-selection-highlighted-appearance.png)
+![An illustration of a list of menu items with the second item highlighted. The item's title and icon are tinted with a red accent color.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/focus-and-selection-highlighted-appearance.png)
 
 **Ensure that focus moves through your custom views in ways that make sense.** As people continue pressing the Tab key, focus moves through focus groups in reading order: leading to trailing, and top to bottom. Although focus moves through system-provided views in ways that people expect, you might need to adjust the order in which the focus system visits your custom views. For example, if you want focus to move down through a vertical stack of custom views before it moves in the trailing direction to the next view, you need to identify the stack container as a single focus group. For developer guidance, see [focusGroupIdentifier](https://developer.apple.com/documentation/UIKit/UIFocusEnvironment/focusGroupIdentifier).
 

@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Rating indicators -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-rating-indicators-intro.png)
+![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-rating-indicators-intro.png)
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/rating-indicators-macos-light.png)
+![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/rating-indicators-macos-light.png)
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/rating-indicators-macos-dark.png)
+![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/rating-indicators-macos-dark.png)
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/rating-indicators-ios-light.png)
+![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/rating-indicators-ios-light.png)
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/rating-indicators-ios-dark.png)
+![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/rating-indicators-ios-dark.png)
 
 ## Verdict: PASS_WITH_NOTES
 

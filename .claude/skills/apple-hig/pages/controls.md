@@ -12,7 +12,7 @@ related: []
 
 A control provides quick access to a feature of your app from Control Center, the Lock Screen, or the Action button.
 
-![A partial screenshot of controls in Control Center, such as the Airplane Mode toggle, Wi-Fi toggle, and AirPlay button. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-controls-intro.png)
+![A partial screenshot of controls in Control Center, such as the Airplane Mode toggle, Wi-Fi toggle, and AirPlay button. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-controls-intro.png)
 
 A control is a button or toggle that provides quick access to your app’s features from other areas of the system. Control buttons perform an action, link to a specific area of your app, or launch a [Camera experiences on a locked device](./controls.md). Control toggles switch between two states, such as on and off.
 
@@ -22,7 +22,7 @@ People can add controls to Control Center by pressing and holding in an empty ar
 
 Controls contain a symbol image, a title, and, optionally, a value. The symbol visually represents what the control does and can be a symbol from [SF Symbols](./sf-symbols.md) or a custom symbol. The title describes what the control relates to, and the value represents the state of the control. For example, the title can display the name of a light in a room, while the value can display whether it’s on or off.
 
-![A diagram showing the placement of the symbol image, the title, and the value for a control toggle.](../images/control-medium-anatomy.png)
+![A diagram showing the placement of the symbol image, the title, and the value for a control toggle.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-medium-anatomy.png)
 
 Controls display their information differently depending on where they appear:
 
@@ -30,11 +30,11 @@ Controls display their information differently depending on where they appear:
 - On the Lock Screen, a control displays its symbol.
 - On iPhone devices with a control assigned to the Action button, pressing and holding it displays the control’s symbol in the Dynamic Island, as well as its value (if present).
 
-![A partial screenshot of Control Center on iPhone, highlighting that the Silent mode control is active, with a symbol of a bell with a line drawn through it and red tint.](../images/control-control-center.png)
+![A partial screenshot of Control Center on iPhone, highlighting that the Silent mode control is active, with a symbol of a bell with a line drawn through it and red tint.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-control-center.png)
 
-![A partial screenshot of the bottom of the Lock Screen on iPhone, highlighting that the Silent mode control is active on the right, with a symbol of a bell with a line drawn through it and red tint.](../images/control-lock-screen.png)
+![A partial screenshot of the bottom of the Lock Screen on iPhone, highlighting that the Silent mode control is active on the right, with a symbol of a bell with a line drawn through it and red tint.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-lock-screen.png)
 
-![A partial screenshot that displays the Dynamic Island at the top of the Home Screen on iPhone, showing that the Silent mode control is active with a red tinted symbol of a bell with a line drawn through it in the leading area and red tinted text that says Silent in the trailing area.](../images/control-dynamic-island.png)
+![A partial screenshot that displays the Dynamic Island at the top of the Home Screen on iPhone, showing that the Silent mode control is active with a red tinted symbol of a bell with a line drawn through it in the leading area and red tinted text that says Silent in the trailing area.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-dynamic-island.png)
 
 ## Best practices
 
@@ -48,27 +48,27 @@ Controls display their information differently depending on where they appear:
 
 **Select a tint color that works with your app’s brand.** The system applies this tint color to a control toggle’s symbol in its on state. When a person performs the action of a control from the Action button, the system also uses this tint color to display the value and symbol in the Dynamic Island. For guidance, see [Branding](./branding.md).
 
-![An inactive control toggle with a light bulb symbol that isn't tinted.](../images/control-lightbulb-not-tinted.png)
+![An inactive control toggle with a light bulb symbol that isn't tinted.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-lightbulb-not-tinted.png)
 
-![An active control toggle with a light bulb symbol that's tinted yellow.](../images/control-lightbulb-tinted.png)
+![An active control toggle with a light bulb symbol that's tinted yellow.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-lightbulb-tinted.png)
 
 **Help people provide additional information the system needs to perform an action.** A person may need to configure a control to perform a desired action — for example, select a specific light in a house to turn on and off. If a control requires configuration, prompt people to complete this step when they first add it. People can reconfigure the control at any time. For developer guidance, see [promptsForUserConfiguration()](https://developer.apple.com/documentation/SwiftUI/ControlWidgetConfiguration/promptsForUserConfiguration()).
 
-![A representation of a control with the ability to set an option to a value a person chooses.](../images/control-configuration-options@2x.png)
+![A representation of a control with the ability to set an option to a value a person chooses.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-configuration-options@2x.png)
 
 **Provide hint text for the Action button.** When a person presses the Action button, the system displays hint text to help them understand what happens when they press and hold. When someone presses and holds the Action button, the system performs the action configured to it. Use verbs to construct the hint text. For developer guidance, see [controlWidgetActionHint(_:)](https://developer.apple.com/documentation/SwiftUI/View/controlWidgetActionHint(_:)-5yoyh).
 
-![A partial screenshot of the Home Screen on iPhone that displays hint text for the Action button. The hint text is Hold for Silent.](../images/controls-action-button-coaching-text-on.png)
+![A partial screenshot of the Home Screen on iPhone that displays hint text for the Action button. The hint text is Hold for Silent.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/controls-action-button-coaching-text-on.png)
 
-![A partial screenshot of the Home Screen on iPhone that displays hint text for the Action button. The hint text is Hold for Ring.](../images/controls-action-button-coaching-text-off.png)
+![A partial screenshot of the Home Screen on iPhone that displays hint text for the Action button. The hint text is Hold for Ring.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/controls-action-button-coaching-text-off.png)
 
 **If your control title or value can vary, include a placeholder.** Placeholder information tells people what your control does when the title and value are situational. The system displays this information when someone brings up the controls gallery in Control Center or the Lock Screen and chooses your control, or before they assign it to the Action button.
 
 **Hide sensitive information when the device is locked.** When the device is locked, consider having the system redact the title and value to hide personal or security-related information. Specify if the system needs to redact the symbol state as well. If specified, the system redacts the title and value, and displays the symbol in its off state.
 
-![A medium-size control toggle displaying a symbol of a light bulb, a title, and value text.](../images/control-regular-text.png)
+![A medium-size control toggle displaying a symbol of a light bulb, a title, and value text.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-regular-text.png)
 
-![A medium-size control toggle with redacted text.](../images/control-redacted-text.png)
+![A medium-size control toggle with redacted text.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/control-redacted-text.png)
 
 **Require authentication for actions that affect security.** For example, require people to unlock their device to access controls to lock or unlock the door to their house or start their car. For developer guidance, see [IntentAuthenticationPolicy](https://developer.apple.com/documentation/AppIntents/IntentAuthenticationPolicy).
 

@@ -21,9 +21,10 @@ dependencies:
     github: amberframework/beryl
     version: "0.2.10"
 
-# Assistant docs Minecart installs into an application. The two Apple reference
-# corpora hold 515 MB of images, so they stay in this repository and are read here.
+# Assistant docs Minecart installs into an application. apple-hig installs as
+# text; its illustrations are fetched on demand from asset_pipeline-media.
+# apple-platform-guide stays here: its validation/ tree is this repository's
+# audit trail and holds the backdrop images the macOS visual spec reads.
 ai_docs:
   exclude:
-    - .claude/skills/apple-hig
     - .claude/skills/apple-platform-guide

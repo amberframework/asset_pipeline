@@ -13,7 +13,7 @@ verdict_per_appearance:
 # Live Activities -- Validation note
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-live-activities-intro.png)
+![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-live-activities-intro.png)
 
 ## Verdict: SKIPPED
 
