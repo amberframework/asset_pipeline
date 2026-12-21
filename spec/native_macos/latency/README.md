@@ -652,15 +652,21 @@ under `build/latency-macos/runs/<stamp>/`.
 - **Gate: our Mac minis.** `scripts/check_tap_latency_for_open_branches.rb`
   runs as a LaunchAgent in each lane host's logged-in GUI session (plist
   beside it): m4-mini-01 and m4-mini-02. Every 5 minutes it runs `make
-  test-latency-macos` for each same-repository pull request and push to main
+  test-latency-macos` for each ready same-repository pull request and each
+  head of main or a standalone release branch
   that touches the native UI, posts the commit status `tap-latency (our
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
-  `cluster-pool run --whole-mac --priority merge-gate` on the mini: the lane
-  starts once every pool job there has ended, and no pool job starts there
-  until it ends. As a merge gate it goes ahead of normal jobs waiting there
-  (a normal job waiting past cluster-pool's starvation limit, which each
-  Mac sets in `~/.config/cluster-pool/settings.json`, keeps its place); a running job is never stopped for it. It is a status check, not an
+  `cluster-pool run --whole-mac` on the mini. No other pool job can run
+  alongside it. Only main, `release/*`, ready PRs labeled `release` and
+  the ready release blockers listed in `RELEASE_BLOCKERS` use
+  `--priority merge-gate` for the build and the measurement. All other
+  jobs use normal priority. After each run the poster reads this Mac's
+  `list_of_waiting_tickets` from `cluster-pool capacity --json`. Waiting
+  work or an unreadable queue ends the pass between commits. Before a
+  retry the poster keeps the claim and tally, releases the Mac and checks
+  the queue and head every 30 seconds. After two hours it reports a check
+  error if it still cannot resume. It is a status check, not an
   Actions runner, because the repository is public and a self-hosted runner
   would run workflows edited in fork pull requests.
 - **The lane host.** m4-mini-02 runs the lanes. It hosts no GitHub Actions
@@ -775,13 +781,18 @@ under `build/latency-macos/runs/<stamp>/`.
   that owns this folder and the poster). A main run that fails, and every
   effect regression first seen on main, goes to it to fix or to re-baseline
   under the investigation procedure above.
-- **Queue order.** Each pass takes the open pull requests labeled
-  `lane-priority` first, then the rest, highest number first in each group,
-  then the head of main. The label orders the queue only: every commit runs
-  the same lane and gates. After each lane the pass reads the list again, so
-  a head replaced while a lane runs is skipped and the pull request is taken
-  at its new head, and a label added during a lane counts for the next pick.
-  If that read fails, the pass keeps its previous list.
+- **Queue order.** Main goes first, followed by standalone `release/*`
+  branches in name order, ready release PRs, then other ready PRs. Within
+  each PR group, `lane-priority` goes first, then the highest number. Each
+  branch contributes only its current Git ref. A draft on a release branch
+  also keeps that branch out of the standalone list. The poster refreshes
+  the list after each lane when continuing the pass. If the refresh fails,
+  it keeps the previous list and verifies PR heads before claiming them.
+- **Timing comparisons.** Manual runs of the hosted workflow retain the
+  numeric `rows.txt` files in `tap-latency-events` for seven days. Replaying
+  these events lets two runners score the same clicks and display ticks.
+  The lane wakes when each probe exits. The warm-up, tap spacing, settle
+  check, final observation window and repeat counts stay the same.
 - **A baseline per host.** m4-mini-01 gates against `baseline.json`; every
   other host gates against `baseline.<host>.json` beside it, recorded on that
   host with `make record-latency-baseline-macos

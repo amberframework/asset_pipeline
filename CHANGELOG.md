@@ -2,9 +2,33 @@
 
 ## Unreleased
 
+- Pet Tracker retains native routes and patches controls in place. Its Mac and iPhone captures check text focus, and the tap-latency lane exercises the real app.
 - Apple apps now get motion without opting into a brand. Hosted controls use the fast motion token for state changes. New defaults include press feedback, a moving segmented selection, check drawing, directional stepper numbers, field focus feedback and animated root replacement. An explicit transaction still takes precedence. The default stepper now shows its value next to its label.
 - Replacing a skeleton with content in a mounted screen now fades in the new rows with a short stagger. Setting `UI::NavigationLink#source_card` gives a card a matched zoom transition on iOS 18 and later.
 - The shared Reduce Motion fade changes from 100 to 150 ms, including in generated web tokens. Apple system navigation keeps its interactive gestures and system accessibility behavior.
+- #147 adds typed [WebMCP page tools](docs/webmcp.md) for Amber V2.
+  Require `asset_pipeline/web_mcp` to register tools through FrontLoader.
+- #164 makes AppKit chart colors and design tokens follow a live window
+  as it switches between light and dark appearances.
+- #178 makes the CSS parser return `nil` when `scale-N` overflows.
+- #179 treats an oversized stored page field as a cache miss, rejects a
+  Select size of zero, and accepts `method="dialog"` case-insensitively.
+  Numeric `border-N` utilities set widths. As part of #195, element
+  attribute validators and `border-` utilities now reject trailing newlines.
+- #163 clarifies how the macOS app host handles Objective-C exceptions.
+  Exit code 4 applies to setup exceptions. Window width and height must be
+  positive and finite on every platform.
+
+## 0.44.2 (2026-12-20)
+
+asset_pipeline now pins Mica 0.10.6 so that an app can resolve Amber 2.0.0-beta.23,
+Grant 0.32.1 and asset_pipeline 0.44.2 together. Beryl stays at 0.2.10.
+
+### Upgrading
+
+Update Grant and asset_pipeline together with `minecart update grant asset_pipeline`.
+If your app pins Mica directly, set it to 0.10.6 first. See
+[Amber #2331](https://github.com/amberframework/amber/issues/2331).
 
 ## 0.44.1 (2026-12-13)
 
