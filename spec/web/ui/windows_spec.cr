@@ -111,7 +111,7 @@ describe UI::WindowSize do
 end
 
 describe UI::Windows do
-  describe "#configure" do
+  describe ".configure" do
     it "keeps a preferred size" do
       UI::Windows.configure(title: "Main", preferred_width: 800.0, preferred_height: 600.0).preferred_size.should eq(UI::WindowSize.new(800.0, 600.0))
     end
