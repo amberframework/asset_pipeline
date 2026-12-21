@@ -134,6 +134,10 @@ public final class APSKActionPhaseState: ObservableObject {
     /// false while an action is pending or busy: the caller drops the tap,
     /// so a second tap never starts a second action.
     public func begin() -> Bool {
+        begin(schedulingBusyWith: arm)
+    }
+
+    func begin(schedulingBusyWith schedule: (DispatchTimeInterval, @escaping () -> Void) -> Void) -> Bool {
         guard runsActions else { return true }
         if phase == .pending || phase == .busy { return false }
         generation += 1
@@ -141,7 +145,7 @@ public final class APSKActionPhaseState: ObservableObject {
         phase = .pending
         message = nil
         progress = nil
-        arm(after: Self.busyDelay) { [weak self] in
+        schedule(Self.busyDelay) { [weak self] in
             guard let self, self.generation == armedFor, self.phase == .pending else { return }
             self.phase = .busy
             APSKAnnounce.post("Busy")
@@ -178,7 +182,7 @@ public final class APSKActionPhaseState: ObservableObject {
         case .success:
             phase = .success
             message = nil
-            let text = (newMessage?.isEmpty == false) ? newMessage! : "Done"
+            let text = newMessage.flatMap { $0.isEmpty ? nil : $0 } ?? "Done"
             APSKAnnounce.post(text)
             let armedFor = generation
             arm(after: Self.successHold) { [weak self] in
@@ -187,7 +191,7 @@ public final class APSKActionPhaseState: ObservableObject {
             }
         case .failure:
             phase = .error
-            let text = (newMessage?.isEmpty == false) ? newMessage! : "Something went wrong"
+            let text = newMessage.flatMap { $0.isEmpty ? nil : $0 } ?? "Something went wrong"
             message = text
             APSKAnnounce.post(text)
         case .changed:
