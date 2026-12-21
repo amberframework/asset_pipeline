@@ -126,6 +126,9 @@ import AppKit
             verify(sidebar != nil && sidebar === host.chrome?.findComponent("sidebar"), "Sidebar remains mounted on edit")
             let edit = host.content
             let name = edit?.findComponent("name")
+            let notes = (edit?.findComponent("notes") as? BrandEditor)?.editor as? NSTextView
+            let initialText = notes?.string
+            let selection = notes?.selectedRange()
             host.render("adopt")
             verify(name != nil && name === host.content.findComponent("name"), "Adopt preserves the name editor")
             verify(try records().last?.adopted == false, "Adoption remains a draft before save")
@@ -147,11 +150,19 @@ import AppKit
             host.send("theme")
             waitForPalette(true)
             verify(dark(frame) && dark(search) && dark(name), "The frame and both routes adopt the dark palette")
+            func hasInk(_ night: Bool) -> Bool {
+                guard let notes else { return false }
+                return notes.textColor?.usingColorSpace(.sRGB) == ComponentStyle.resolve("ink", dark: night).usingColorSpace(.sRGB)
+                    && notes.insertionPointColor.usingColorSpace(.sRGB) == ComponentStyle.resolve("link", dark: night).usingColorSpace(.sRGB)
+                    && notes.string == initialText && notes.selectedRange() == selection
+            }
+            verify(hasInk(true), "Notes and caret use the dark colors without changing text or selection")
             host.send("theme")
             host.send("theme")
             host.send("theme")
             waitForPalette(false)
             verify(!dark(frame) && !dark(search) && !dark(name), "Only the last appearance change survives")
+            verify(hasInk(false), "Light mode restores both editor colors without moving the selection")
             host.render("adopt")
             host.render("name", "Pippin")
             host.render("save")

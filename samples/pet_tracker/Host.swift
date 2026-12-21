@@ -151,8 +151,10 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             S.appearance = !S.dark
             applyAppearance(staged: false)
             layout()
+            frame.displayIfNeeded()
             S.appearance = initial
             applyAppearance(staged: false)
+            frame.displayIfNeeded()
         #endif
     }
     #if os(iOS)
@@ -451,6 +453,14 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             collect(frame)
             let interval = S.time("theme") / Double(pending.count)
             func paint(_ view: NSView) {
+                // Keep the plain, transparent text canvas out of AppKit's
+                // automatic recoloring pass. The brand supplies both colors.
+                if let field = view as? BrandEditor, let notes = field.editor as? NSTextView {
+                    if notes.appearance == nil { notes.appearance = notes.effectiveAppearance }
+                    notes.usesAdaptiveColorMappingForDarkAppearance = false
+                    notes.textColor = S.color("ink")
+                    notes.insertionPointColor = S.color("link")
+                }
                 view.appearance = look
                 if let surface = view as? BrandSurface, surface.wantsUpdateLayer,
                    !surface.fill.isEmpty || !surface.line.isEmpty {
@@ -467,8 +477,17 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             // deliver all the remaining work in a single catch-up pass.
             func batch(_ start: Int) {
                 guard self.paletteGeneration == generation else { return }
-                let stop = min(start + 6, pending.count)
-                for view in pending[start..<stop] { paint(view) }
+                var stop = start
+                while stop < min(start + 6, pending.count) {
+                    // AppKit schedules its own redraw for text and scrolling.
+                    // Give those updates a turn apart from the surrounding stack.
+                    let view = pending[stop]
+                    let separate = view is NSScrollView || (view as? BrandEditor)?.multiline == true
+                    if separate && stop > start { break }
+                    paint(view)
+                    stop += 1
+                    if separate { break }
+                }
                 if stop < pending.count {
                     DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(stop - start)) {
                         batch(stop)
