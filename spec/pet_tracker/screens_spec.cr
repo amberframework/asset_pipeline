@@ -257,8 +257,12 @@ describe PetTracker::Screens do
       it "keeps all edit rows for a missing record" do
         screen = PetTracker::Screens.new(PetTracker::Store.new("03"), false)
         renderer = UI::Web::Renderer.new
-        renderer.render(screen.pet_list(defer_actions_for: 4_u32)).should contain("edit:3")
-        renderer.render(screen.pet_list(defer_actions_for: 0_u32)).should contain("edit:1")
+        past = renderer.render(screen.pet_list(defer_actions_for: 4_u32))
+        past.should contain("edit:3")
+        past.should_not contain("edit:4")
+        before = renderer.render(screen.pet_list(defer_actions_for: 0_u32))
+        before.should contain("edit:1")
+        before.should_not contain("edit:0")
       end
     end
   end
