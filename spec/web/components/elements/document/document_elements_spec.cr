@@ -311,6 +311,14 @@ describe Components::Elements::Html do
           html["lang"].should eq("en")
         end
       end
+
+      it "keeps a four-digit variant after a region when a three-digit replacement is refused" do
+        html = Components::Elements::Html.new(lang: "en-US-1234")
+        html["lang"].should eq("en-US-1234")
+        error = expect_raises(ArgumentError) { html.set_attribute("lang", "en-US-123") }
+        error.message.should eq("Invalid language tag format: en-US-123")
+        html["lang"].should eq("en-US-1234")
+      end
     end
   end
 
