@@ -154,20 +154,20 @@ final class APSKAppKitSlider: APSKCellDrawnSlider {
         return rect.insetBy(dx: -growth, dy: -growth)
     }
 
-    func setHeld(_ held: Bool, reduced: Bool) {
+    func setHeld(_ held: Bool, reduced: Bool, clock: @escaping () -> CFTimeInterval = CACurrentMediaTime) {
         feedbackTimer?.invalidate()
         fadesKnob = reduced
         let initial = feedbackAmount
         let target: CGFloat = held ? 1 : 0
         let duration = reduced ? AssetPipelineMotion.durationReducedMotion : AssetPipelineMotion.durationInstant
-        let start = CACurrentMediaTime()
+        let start = clock()
         let rate = max(60, window?.screen?.maximumFramesPerSecond ?? 60)
         // NSSlider tracks the mouse in its own run-loop mode. A timer in
         // the default mode would miss the entire press.
         let timer = Timer(timeInterval: 1 / Double(rate), repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { timer.invalidate(); return }
-                let fraction = min(1, (CACurrentMediaTime() - start) / duration)
+                let fraction = min(1, (clock() - start) / duration)
                 let amount: Double
                 if #available(macOS 14, *) {
                     amount = AssetPipelineMotion.easeOut.unitCurve.value(at: fraction)
