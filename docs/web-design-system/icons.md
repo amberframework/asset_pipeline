@@ -8,7 +8,7 @@ catalog and demo pages.
 The catalog page, `output/icons.html`, shows every icon at 16, 24 and 32 pt,
 then filled at 24 pt, on a light panel and a dark panel. A capture of it:
 
-![Every icon at 16, 24 and 32 pt and filled, on light and dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/web-design-system/images/icons-catalog.png)
+![Every icon at 16, 24 and 32 pt and filled, on light and dark](images/icons-catalog.png)
 
 The page itself needs the repository served
 over HTTP (`/usr/bin/ruby -run -e httpd . -p 8000`, then

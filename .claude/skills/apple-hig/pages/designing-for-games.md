@@ -12,7 +12,7 @@ related: []
 
 When people play your game on an Apple device, they dive into the world you designed while relying on the platform features they love.
 
-![A stylized representation of a game controller shown on top of a grid. The image is overlaid with rectangular and circular grid lines and is tinted green to subtly reflect the green in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/platforms-games-intro.png)
+[Picture: A stylized representation of a game controller shown on top of a grid. The image is overlaid with rectangular and circular grid lines and is tinted green to subtly reflect the green in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/designing-for-games) `platforms-games-intro.png`
 
 As you create or adapt a game for Apple platforms, learn how to integrate the fundamental platform characteristics and patterns that help your game feel at home on all Apple devices. To learn what makes each platform unique, see [Designing for iOS](./designing-for-ios.md), [Designing for iPadOS](./designing-for-ipados.md), [Designing for macOS](./designing-for-macos.md), Designing for tvOS, Designing for visionOS, and Designing for watchOS. For developer guidance, see [Games Pathway](https://developer.apple.com/games/pathway/).
 

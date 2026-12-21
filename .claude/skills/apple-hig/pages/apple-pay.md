@@ -12,7 +12,7 @@ related: []
 
 Apple Pay is a secure, easy way to make payments for physical goods and services — as well as donations and subscriptions — in apps running on iPhone, iPad, Mac, Apple Vision Pro, Apple Watch, on websites, and on any browser.
 
-![A sketch of a dollar sign, suggesting Apple Pay. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/technologies-Apple-Pay-intro.png)
+[Picture: A sketch of a dollar sign, suggesting Apple Pay. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `technologies-Apple-Pay-intro.png`
 
 People authorize payments and provide shipping and contact information, using credentials that are securely stored on the device.
 
@@ -23,11 +23,11 @@ Apps and websites that accept Apple Pay display it as an available payment optio
 
 All websites that offer Apple Pay must include a privacy statement and adhere to the [Acceptable use guidelines for Apple Pay on the web](https://developer.apple.com/apple-pay/acceptable-use-guidelines-for-websites/). For developer guidance, see [Apple Pay on the Web](https://developer.apple.com/documentation/ApplePayontheWeb). For a hands-on demo of Apple Pay on the web, see [Apple Pay on the web interactive demo](https://applepaydemo.apple.com).
 
-![A screenshot of a payment sheet that displays details about a purchase, including bank information, shipping address, and the total amount.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-sheet.png)
+[Picture: A screenshot of a payment sheet that displays details about a purchase, including bank information, shipping address, and the total amount.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-sheet.png`
 
 The device performs payment authentication in most cases where the device supports Face ID, Touch ID, or Optic ID. In some cases, the system transfers payment authentication to a nearby iPhone, iPad, or Apple Watch via a secure Bluetooth connection or a scannable code.
 
-![An illustration of a MacBook Pro on the left and an iPhone on the right. The MacBook Pro displays a Safari window that shows an online store with Apple Pay buttons for checking out and adding to a bag. The iPhone displays an Apple Pay payment sheet.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-hero.png)
+[Picture: An illustration of a MacBook Pro on the left and an iPhone on the right. The MacBook Pro displays a Safari window that shows an online store with Apple Pay buttons for checking out and adding to a bag. The iPhone displays an Apple Pay payment sheet.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-hero.png`
 
 ## Offering Apple Pay
 
@@ -41,13 +41,13 @@ The device performs payment authentication in most cases where the device suppor
 
 **If you use a custom button to start the Apple Pay payment process, make sure your custom button doesn’t display “Apple Pay” or the Apple Pay logo.** In this scenario, you must let people know that you accept Apple Pay by displaying the Apple Pay mark or referencing Apple Pay in text on the same page that displays your payment button.
 
-![An illustration that shows the correct arrangement of the Apple Pay logo above a custom button titled 'Order Now'.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/custom-button-yes.png)
+[Picture: An illustration that shows the correct arrangement of the Apple Pay logo above a custom button titled 'Order Now'.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `custom-button-yes.png`
 
-![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png`
 
-![An illustration that shows the incorrect arrangement of the Apple Pay logo above a custom button titled 'Apple Pay'.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/custom-button-no.png)
+[Picture: An illustration that shows the incorrect arrangement of the Apple Pay logo above a custom button titled 'Apple Pay'.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `custom-button-no.png`
 
-![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png`
 
 **Use Apple Pay buttons only to start the Apple Pay payment process and, when appropriate, the Apple Pay set-up process.** When people choose an Apple Pay button to make a purchase, but their device doesn’t have Apple Pay set up, they’re given the opportunity to set up Apple Pay. Don’t use Apple Pay buttons in any other ways.
 
@@ -81,7 +81,7 @@ For app developer guidance, see [Apple Pay](https://developer.apple.com/document
 
 **Avoid requiring account creation prior to purchase.** If you want people to register for an account, ask them to do so on the order confirmation page. Prepopulate as many registration fields as possible using information provided by the payment sheet during checkout.
 
-![An illustration of an order confirmation screen on iPhone. The screen contains a button for creating an account and a button for signing up with Apple Pay.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/payment-sheet-before-account.png)
+[Picture: An illustration of an order confirmation screen on iPhone. The screen contains a button for creating an account and a button for signing up with Apple Pay.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `payment-sheet-before-account.png`
 
 **Report the result of the transaction so that people can view it in the payment sheet.** In failure cases, the payment sheet can display the errors that you provide, so people can take steps to fix the problem.
 
@@ -119,7 +119,7 @@ If your website supports Apple Pay, provide an icon in the following sizes for u
 | --- | --- |
 | 60x60 pt (120x120 px @2x) | 60x60 pt (180x180 px @3x) |
 
-![An illustration of an Apple Pay payment sheet on iPhone, which shows a website icon above the payment details.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/web-icon-payment.png)
+[Picture: An illustration of an Apple Pay payment sheet on iPhone, which shows a website icon above the payment details.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `web-icon-payment.png`
 
 ## Handling errors
 
@@ -188,26 +188,26 @@ Use the Apple-provided APIs to create Apple Pay buttons. When you use the system
 
 | Payment button type | Example usage |
 | --- | --- |
-| ![Buy with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-buy-with.png) | An area in an app or website where people can make a purchase, such as a product detail page or shopping cart page. |
-| ![Pay with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-pay-with.png) | An app or website that lets people pay bills or invoices, such as those for a utility — like cable or electricity — or a service like plumbing or car repair. |
-| ![Check out with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-check-out-with.png) | An app or website offering a shopping cart or purchase experience that includes other payment buttons that start with the text *Check out*. |
-| ![Continue with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-continue-with.png) | An app or website offering a shopping cart or purchase experience that includes other payment buttons that start with the text *Continue with*. |
-| ![Book with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-book-with.png) | An app or website that helps people book flights, trips, or other experiences. |
-| ![Donate with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-donate-with.png) | An app or website for an [Approved nonprofits](https://developer.apple.com/support/apple-pay-nonprofits/) that lets people make donations. |
-| ![Subscribe with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-subscribe-with.png) | An app or website that lets people purchase a subscription, such as a gym membership or a meal-kit delivery service. |
-| ![Reload with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-reload-with.png) | An app or website that uses the term *reload* to help people add money to a card, account, or payment system associated with a service, such as transit or a prepaid phone plan. |
-| ![Add Money with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-add-money-with.png) | An app or website that uses the term *add money* to help people add money to a card, account, or payment system associated with a service, such as transit or a prepaid phone plan. |
-| ![Top Up with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-top-up-with.png) | An app or website that uses the term *top up* to help people add money to a card, account, or payment system associated with a service, such as transit or a prepaid phone plan. |
-| ![Order with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-order-with.png) | An app or website that lets people place orders for items like meals or flowers. |
-| ![Rent with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-rent-with.png) | An app or website that lets people rent items like cars or scooters. |
-| ![Support with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-support-with.png) | An app or website that uses the term *support* to help people give money to projects, causes, organizations, and other entities. |
-| ![Contribute with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-contribute-with.png) | An app or website that uses the term *contribute* to help people give money to projects, causes, organizations, and other entities. |
-| ![Tip with Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-tip-with.png) | An app or website that lets people tip for goods or services. |
-| ![Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/ap-button.png) | An app or website that has stylistic reasons to use a button that can have a smaller minimum width or that doesn’t specify a call to action. If you choose a payment button type that isn’t supported on the version of the operating system your app or website is running in, the system may replace it with this button. |
+| [Picture: Buy with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-buy-with.png` | An area in an app or website where people can make a purchase, such as a product detail page or shopping cart page. |
+| [Picture: Pay with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-pay-with.png` | An app or website that lets people pay bills or invoices, such as those for a utility — like cable or electricity — or a service like plumbing or car repair. |
+| [Picture: Check out with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-check-out-with.png` | An app or website offering a shopping cart or purchase experience that includes other payment buttons that start with the text *Check out*. |
+| [Picture: Continue with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-continue-with.png` | An app or website offering a shopping cart or purchase experience that includes other payment buttons that start with the text *Continue with*. |
+| [Picture: Book with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-book-with.png` | An app or website that helps people book flights, trips, or other experiences. |
+| [Picture: Donate with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-donate-with.png` | An app or website for an [Approved nonprofits](https://developer.apple.com/support/apple-pay-nonprofits/) that lets people make donations. |
+| [Picture: Subscribe with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-subscribe-with.png` | An app or website that lets people purchase a subscription, such as a gym membership or a meal-kit delivery service. |
+| [Picture: Reload with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-reload-with.png` | An app or website that uses the term *reload* to help people add money to a card, account, or payment system associated with a service, such as transit or a prepaid phone plan. |
+| [Picture: Add Money with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-add-money-with.png` | An app or website that uses the term *add money* to help people add money to a card, account, or payment system associated with a service, such as transit or a prepaid phone plan. |
+| [Picture: Top Up with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-top-up-with.png` | An app or website that uses the term *top up* to help people add money to a card, account, or payment system associated with a service, such as transit or a prepaid phone plan. |
+| [Picture: Order with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-order-with.png` | An app or website that lets people place orders for items like meals or flowers. |
+| [Picture: Rent with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-rent-with.png` | An app or website that lets people rent items like cars or scooters. |
+| [Picture: Support with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-support-with.png` | An app or website that uses the term *support* to help people give money to projects, causes, organizations, and other entities. |
+| [Picture: Contribute with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-contribute-with.png` | An app or website that uses the term *contribute* to help people give money to projects, causes, organizations, and other entities. |
+| [Picture: Tip with Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-tip-with.png` | An app or website that lets people tip for goods or services. |
+| [Picture: Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `ap-button.png` | An app or website that has stylistic reasons to use a button that can have a smaller minimum width or that doesn’t specify a call to action. If you choose a payment button type that isn’t supported on the version of the operating system your app or website is running in, the system may replace it with this button. |
 
 When a device supports Apple Pay, but it hasn’t been set up yet, you can use the Set up Apple Pay button to show that Apple Pay is accepted and to give people an explicit opportunity to set it up.
 
-![Set up Apple Pay button](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/button-set-up.png)
+[Picture: Set up Apple Pay button](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `button-set-up.png`
 
 You can display the Set up Apple Pay button on pages such as a Settings page, a user profile screen, or an interstitial page. Tapping the button in any of these locations needs to initiate the process of adding a card.
 
@@ -219,86 +219,86 @@ You can use the  *automatic* style to let the current system appearance determin
 
 Use on white or light-color backgrounds that provide sufficient contrast. Don’t use on black or dark backgrounds.
 
-![An illustration showing the correct placement of a black Apple Pay button over a light background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-black-yes.png)
+[Picture: An illustration showing the correct placement of a black Apple Pay button over a light background.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-black-yes.png`
 
-![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png`
 
-![An illustration showing the incorrect placement of a black Apple Pay button over a dark background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-black-no.png)
+[Picture: An illustration showing the incorrect placement of a black Apple Pay button over a dark background.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-black-no.png`
 
-![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png`
 
 #### White with outline
 
 Use on white or light-color backgrounds that don’t provide sufficient contrast. Don’t place on dark or saturated backgrounds.
 
-![An illustration showing the correct placement of a white, outlined Apple Pay button over a light background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-outline-yes.png)
+[Picture: An illustration showing the correct placement of a white, outlined Apple Pay button over a light background.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-outline-yes.png`
 
-![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png`
 
-![An illustration showing the incorrect placement of a white, outlined Apple Pay button over a dark background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-outline-no.png)
+[Picture: An illustration showing the incorrect placement of a white, outlined Apple Pay button over a dark background.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-outline-no.png`
 
-![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png`
 
 #### White
 
 Use on dark-color backgrounds that provide sufficient contrast.
 
-![An illustration showing the correct placement of a white Apple Pay button over a dark background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-white-yes.png)
+[Picture: An illustration showing the correct placement of a white Apple Pay button over a dark background.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-white-yes.png`
 
-![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png`
 
-![An illustration showing the incorrect placement of a white Apple Pay button over a light background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-white-no.png)
+[Picture: An illustration showing the incorrect placement of a white Apple Pay button over a light background.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-white-no.png`
 
-![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png`
 
 ### Button size and position
 
 **Prominently display the Apple Pay button.** Make the Apple Pay button no smaller than other payment buttons, and avoid making people scroll to see it.
 
-![An illustration showing an Apple Pay button positioned correctly above a custom Add to Cart button. Both buttons are the same size.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/ap-same-size-correct.png)
+[Picture: An illustration showing an Apple Pay button positioned correctly above a custom Add to Cart button. Both buttons are the same size.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `ap-same-size-correct.png`
 
-![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png`
 
-![An illustration showing an Apple Pay button positioned incorrectly at a smaller size above a larger custom Add to Cart button.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/ap-smaller-incorrect.png)
+[Picture: An illustration showing an Apple Pay button positioned incorrectly at a smaller size above a larger custom Add to Cart button.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `ap-smaller-incorrect.png`
 
-![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png`
 
 **Position the Apple Pay button correctly in relation to an Add to Cart button.** In a side-by-side layout, place the Apple Pay button to the right of an Add to Cart button.
 
-![An illustration showing a Check Out with Apple Pay button correctly positioned to the right of a custom Add to Cart button.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/ap-right-side-correct.png)
+[Picture: An illustration showing a Check Out with Apple Pay button correctly positioned to the right of a custom Add to Cart button.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `ap-right-side-correct.png`
 
-![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png`
 
-![An illustration showing a Check Out with Apple Pay button incorrectly positioned to the left of a custom Add to Cart button.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/ap-left-side-incorrect.png)
+[Picture: An illustration showing a Check Out with Apple Pay button incorrectly positioned to the left of a custom Add to Cart button.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `ap-left-side-incorrect.png`
 
-![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png`
 
 In a stacked layout, place the Apple Pay button above an Add to Cart button.
 
-![An illustration of a Check Out with Apple Pay button correctly positioned above a custom Add to Cart button.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/ap-top-correct.png)
+[Picture: An illustration of a Check Out with Apple Pay button correctly positioned above a custom Add to Cart button.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `ap-top-correct.png`
 
-![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
+[Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png`
 
-![An illustration of a Check Out with Apple Pay button incorrectly positioned below a custom Add to Cart button.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/ap-below-incorrect.png)
+[Picture: An illustration of a Check Out with Apple Pay button incorrectly positioned below a custom Add to Cart button.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `ap-below-incorrect.png`
 
-![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
+[Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png`
 
 **Adjust the corner radius to match the appearance of other buttons.** By default, an Apple Pay button has rounded corners. You can change the corner radius to produce a button with square corners or a capsule-shape button. For developer guidance, see [cornerRadius](https://developer.apple.com/documentation/PassKit/PKPaymentButton/cornerRadius).
 
-![An illustration showing a Check Out with Apple Pay button above a custom Add to Cart button. Both buttons have 90-degree corners.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/minimum-corner-radii.png)
+[Picture: An illustration showing a Check Out with Apple Pay button above a custom Add to Cart button. Both buttons have 90-degree corners.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `minimum-corner-radii.png`
 
-![An illustration showing a Check Out with Apple Pay button above a custom Add to Cart button. Both buttons have the default corner radius.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/default-corner-radii.png)
+[Picture: An illustration showing a Check Out with Apple Pay button above a custom Add to Cart button. Both buttons have the default corner radius.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `default-corner-radii.png`
 
-![An illustration showing a Check Out with Apple Pay button above a custom Add to Cart button. Both buttons have the maximum corner radius, which results in a lozenge-like appearance.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/maximum-corner-radii.png)
+[Picture: An illustration showing a Check Out with Apple Pay button above a custom Add to Cart button. Both buttons have the maximum corner radius, which results in a lozenge-like appearance.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `maximum-corner-radii.png`
 
 **Maintain the minimum button size and margins around the button.** Be mindful that the button title may vary in length depending on the locale.
 
 > **Note:**
 > If the size you specify doesn’t accommodate the translated title for the type of payment button you’re using, the system automatically replaces it with the plain Apple Pay button shown below on the left. There is no automatic replacement for the Set up Apple Pay button.
 
-![An illustration of an Apple Pay button, labeled to indicate minimum margins of one-tenth the button’s height, a 100-point minimum width, and a 30-point minimum height.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/minimum-apple-pay.png)
+[Picture: An illustration of an Apple Pay button, labeled to indicate minimum margins of one-tenth the button’s height, a 100-point minimum width, and a 30-point minimum height.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `minimum-apple-pay.png`
 
-![An illustration of a Donate with Apple Pay button, labeled to indicate minimum margins of one-tenth the button’s height, a 140-point minimum width, and a 30-point minimum height.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/minimum-apple-pay-donate.png)
+[Picture: An illustration of a Donate with Apple Pay button, labeled to indicate minimum margins of one-tenth the button’s height, a 140-point minimum width, and a 30-point minimum height.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `minimum-apple-pay-donate.png`
 
 Use the following values for guidance.
 
@@ -316,7 +316,7 @@ Use the following values for guidance.
 
 Use the Apple Pay mark graphic to show that Apple Pay is an available payment option when showing other payment options in a similar manner. The Apple Pay mark isn’t a button; if you need an Apple Pay button, choose one of the buttons described in [Button types](./apple-pay.md). For design guidance related to showing Apple Pay as a payment option, see [Offering Apple Pay](./apple-pay.md).
 
-![A row of four credit card logos, all of which are the same size and shape. The leftmost logo is the Apple Pay mark.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/apple-pay-mark-with-payment-options.png)
+[Picture: A row of four credit card logos, all of which are the same size and shape. The leftmost logo is the Apple Pay mark.](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `apple-pay-mark-with-payment-options.png`
 
 **Use only the artwork provided by Apple, with no alterations other than height.** You can specify a height for the Apple Pay mark, but make sure that the height you use is equal to or larger than other payment brand marks in your payment flow. Don’t adjust the width, corner radius, or aspect ratio of the artwork; don’t add a trademark symbol or any other content; don’t remove the border; don’t add visual effects to the mark, such as shadows, glows, or reflections; and don’t flip, rotate, or animate the Apple Pay mark.
 
@@ -336,11 +336,11 @@ You can use plain text to promote Apple Pay and indicate that Apple Pay is a pay
 
 |  | Example text |
 | --- | --- |
-| ![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png) | Purchase with Apple Pay |
-| ![Correct usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png) | Purchase with Apple Pay® |
-| ![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | Purchase with ApplePay |
-| ![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | Purchase with  Pay |
-| ![Incorrect usage](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | Purchase with APPLE PAY |
+| [Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png` | Purchase with Apple Pay |
+| [Picture: Correct usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `checkmark.png` | Purchase with Apple Pay® |
+| [Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png` | Purchase with ApplePay |
+| [Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png` | Purchase with  Pay |
+| [Picture: Incorrect usage](https://developer.apple.com/design/human-interface-guidelines/apple-pay) `crossout.png` | Purchase with APPLE PAY |
 
 **Coordinate the font face and size with your app.** Don’t mimic Apple typography. Instead, use text attributes that are consistent with the rest of your app or website.
 

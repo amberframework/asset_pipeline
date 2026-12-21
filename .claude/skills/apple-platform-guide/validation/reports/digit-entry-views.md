@@ -8,13 +8,13 @@ iteration: 8
 # Digit entry views — Visual validation
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-digit-entry-view-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/digit-entry-views), picture `components-digit-entry-view-intro.png`
 
 ## Rendered (macOS)
-![macOS](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/digit-entry-views-macos.png)
+macOS capture: `../screenshots/digit-entry-views-macos.png`
 
 ## Rendered (iOS)
-![iOS](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/digit-entry-views-ios.png)
+iOS capture: `../screenshots/digit-entry-views-ios.png`
 
 ## Verdict: NEEDS_WORK
 

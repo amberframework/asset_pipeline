@@ -12,7 +12,7 @@ related: []
 
 A label is a static piece of text that people can read and often copy, but not edit.
 
-![A stylized representation of a text label. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-label-intro.png)
+[Picture: A stylized representation of a text label. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/labels) `components-label-intro.png`
 
 Labels display text throughout the interface, in buttons, menu items, and views, helping people understand the current context and what they can do next.
 

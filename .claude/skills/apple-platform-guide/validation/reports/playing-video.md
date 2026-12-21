@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Playing video -- Visual validation
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/patterns-playing-video-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/playing-video), picture `patterns-playing-video-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/playing-video-macos-light.png)
+macOS light capture: `../screenshots/playing-video-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/playing-video-macos-dark.png)
+macOS dark capture: `../screenshots/playing-video-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/playing-video-ios-light.png)
+iOS light capture: `../screenshots/playing-video-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/playing-video-ios-dark.png)
+iOS dark capture: `../screenshots/playing-video-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

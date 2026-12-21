@@ -13,7 +13,7 @@ verdict_per_appearance:
 # Live Activities -- Validation note
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-live-activities-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/live-activities), picture `components-live-activities-intro.png`
 
 ## Verdict: SKIPPED
 

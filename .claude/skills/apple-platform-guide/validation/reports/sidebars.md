@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Sidebars -- Visual validation
 
 ## HIG reference
-![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-sidebar-intro.png)
+[Apple's page](https://developer.apple.com/design/human-interface-guidelines/sidebars), picture `components-sidebar-intro.png`
 
 ## Rendered -- macOS (light)
-![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sidebars-macos-light.png)
+macOS light capture: `../screenshots/sidebars-macos-light.png`
 
 ## Rendered -- macOS (dark)
-![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sidebars-macos-dark.png)
+macOS dark capture: `../screenshots/sidebars-macos-dark.png`
 
 ## Rendered -- iOS (light)
-![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sidebars-ios-light.png)
+iOS light capture: `../screenshots/sidebars-ios-light.png`
 
 ## Rendered -- iOS (dark)
-![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sidebars-ios-dark.png)
+iOS dark capture: `../screenshots/sidebars-ios-dark.png`
 
 ## Verdict: PASS_WITH_NOTES
 

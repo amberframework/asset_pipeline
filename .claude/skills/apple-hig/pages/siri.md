@@ -12,7 +12,7 @@ related: []
 
 Siri makes it easy for people to accomplish everyday tasks quickly, using voice, touch, or automation.
 
-![A sketch of the Siri icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/technologies-Siri-intro.png)
+[Picture: A sketch of the Siri icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://developer.apple.com/design/human-interface-guidelines/siri) `technologies-Siri-intro.png`
 
 When you use [SiriKit](https://developer.apple.com/documentation/SiriKit) to define the tasks and actions that your app supports, people can use Siri to perform them even when your app isn’t running. If you’re an accessory maker, you can also help people use Siri to control your accessories by integrating them with [HomeKit](./homekit.md) or [AirPlay](./airplay.md). Here are some of the ways people can use Siri to interact with your app or accessory:
 
@@ -327,10 +327,10 @@ Shortcut titles and subtitles appear when the system suggests them. In Siri Sugg
 
 |  | Example title |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png) | *Order my favorite coffee* |
-| ![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | *Large latte* |
-| ![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png) | *Show today’s forecast* |
-| ![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | *Weather forecast* |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `checkmark.png` | *Order my favorite coffee* |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `crossout.png` | *Large latte* |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `checkmark.png` | *Show today’s forecast* |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `crossout.png` | *Weather forecast* |
 
 **Lead with important information.** Long titles and subtitles may be truncated in certain contexts, depending on the device’s screen size.
 
@@ -385,10 +385,10 @@ For developer guidance, see [Shortcut-Related UI](https://developer.apple.com/do
 
 |  | Example text |
 | --- | --- |
-| ![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png) | *Say Hey Siri to activate Siri.* |
-| ![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png) | *Say “Hey Siri” to activate Siri.* |
-| ![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | *Say Hey Siri… to activate Siri.* |
-| ![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png) | *Say “hey Siri” to activate Siri.* |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `checkmark.png` | *Say Hey Siri to activate Siri.* |
+| [Picture: A checkmark in a circle to indicate correct usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `checkmark.png` | *Say “Hey Siri” to activate Siri.* |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `crossout.png` | *Say Hey Siri… to activate Siri.* |
+| [Picture: An X in a circle to indicate incorrect usage.](https://developer.apple.com/design/human-interface-guidelines/siri) `crossout.png` | *Say “hey Siri” to activate Siri.* |
 
 **In a localized context, translate only the word *Hey* in the phrase *Hey Siri*.** As an Apple trademark, *Siri* is never translated. Here is a list of acceptable translations for the phrase *Hey Siri*:
 
