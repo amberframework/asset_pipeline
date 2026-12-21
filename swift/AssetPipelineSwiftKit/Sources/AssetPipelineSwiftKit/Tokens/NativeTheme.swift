@@ -59,7 +59,7 @@ struct NativeTheme: Decodable {
     }
 
     func shadows(_ level: Double) -> [Shadow] {
-        if level <= 0 { return [] }
+        guard level.isFinite, level > 0 else { return [] }
         if level <= 1 { return raised }
         return level <= 2 ? floating : overlay
     }

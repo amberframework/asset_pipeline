@@ -72,13 +72,13 @@ module PetTracker
         fields << UI::Label.new("Edit #{pet.name}").styled(:heading)
       end
       fields << name_field(pet) << species_picker(pet) << panel(adoption(pet))
-      if @store.full
-        slider = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", v.to_u8.to_s) }
+      if @store.full?
+        slider = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", rounded_count(v)) }
         slider.identified("age", "Age")
         slider.knob_icon = :crystal
         slider.step = 1
         fields << field("Age", :calendar, slider, "#{pet.age} yr")
-        fields << field("Group size", :paw, UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_u8.to_s) }.identified("group", "Group size"))
+        fields << field("Group size", :paw, UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", rounded_count(v)) }.identified("group", "Group size"))
         notes = UI::TextArea.new("Add care notes") { |v| send("notes", v) }
         notes.identified("notes", "Notes")
         notes.text = pet.notes
@@ -123,12 +123,12 @@ module PetTracker
       end
       email = UI::TextField.new("Email", text: @store.email) { |value| send("email", value) }
       email.styled(:selected)
-      password = if @store.revealed
+      password = if @store.revealed?
                    UI::TextField.new("Password", text: @store.password) { |value| send("password", value) }
                  else
                    UI::SecureField.new("Password", text: @store.password) { |value| send("password", value) }
                  end
-      reveal = UI::IconButton.new("eye") { send("eye") }.identified("reveal", @store.revealed ? "Hide password" : "Show password")
+      reveal = UI::IconButton.new("eye") { send("eye") }.identified("reveal", @store.revealed? ? "Hide password" : "Show password")
       reveal.styled(:compact)
       password_row = UI::HStack.new.gap(:tight) << password.identified("password", "Password") << reveal
       form = UI::VStack.new(alignment: :fill).gap(:roomy)
@@ -138,7 +138,7 @@ module PetTracker
       end
       form << field("Email", :mail, email.identified("email", "Email"))
       form << field("Password", :lock, password_row)
-      form << UI::Toggle.new("Keep signed in", @store.remember) { send("remember") }.identified("remember", "Keep signed in") unless @compact
+      form << UI::Toggle.new("Keep signed in", @store.remember?) { send("remember") }.identified("remember", "Keep signed in") unless @compact
       form << UI::Label.new(@store.error).styled(:warning) unless @store.error.empty?
       form << UI::Button.new("Sign in", style: :prominent) { send("signin") }.identified("signin", "Sign in")
       form << UI::Button.new("Continue with Passkey", symbol: "lock") { send("passkey") }.identified("passkey", "Continue with Passkey")

@@ -26,7 +26,7 @@ module PetTracker
     def route : UI::View
       case @store.page
       when "signin" then sign_in
-      when "add"    then @store.full ? full_form : basic_form
+      when "add"    then @store.full? ? full_form : basic_form
       when "edit"   then edit_form
       else               pet_list
       end
@@ -66,7 +66,7 @@ module PetTracker
       if @store.page == "add"
         return UI::Sheet.new(screen).tap(&.is_presented=(true))
       elsif @store.page == "edit"
-        detail = @store.full ? filters(screen) : screen
+        detail = @store.full? ? filters(screen) : screen
         return UI::NavigationStack.new(detail, @store.draft.name).tap(&.shows_navigation_bar=(false))
       end
       content = filters(screen)
@@ -105,10 +105,10 @@ module PetTracker
 
     private def counts : {UInt32, UInt32, UInt32}
       total = @store.pets.size.to_u32
-      adopted = @store.pets.count(&.adopted).to_u32
+      adopted = @store.pets.count(&.adopted?).to_u32
       if @store.page == "add" && @store.draft.valid?
         total += 1_u32
-        adopted += 1_u32 if @store.draft.adopted
+        adopted += 1_u32 if @store.draft.adopted?
       end
       {total, total - adopted, adopted}
     end
@@ -235,7 +235,7 @@ module PetTracker
 
     private def status(pet : Pet)
       badge = UI::Button.new(pet.status) { send("toggle", pet.id.to_s) }.identified("toggle:#{pet.id}", pet.status)
-      pet.adopted ? badge.styled(:positive_status) : badge.styled(:status)
+      pet.adopted? ? badge.styled(:positive_status) : badge.styled(:status)
     end
 
     private def form_heading
@@ -264,21 +264,30 @@ module PetTracker
       field("Name", :paw, input.identified("name", "Name"), hint)
     end
 
+    private def rounded_count(value : Float64) : String
+      return "" unless value.finite? && value >= 0 && value <= UInt8::MAX
+      value.round.to_u8.to_s
+    end
+
     private def species_picker(pet : Pet)
       index = SPECIES.index(pet.species) || 0
-      picker = UI::SegmentedControl.new(SPECIES, index) { |choice| send("species", SPECIES[choice]) }
+      picker = UI::SegmentedControl.new(SPECIES, index) do |choice|
+        if choice >= 0 && (species = SPECIES[choice]?)
+          send("species", species)
+        end
+      end
       picker.segment_icons = ANIMALS
       field("Species", ANIMALS[index], picker.identified("species", "Species"))
     end
 
     private def panel(content : UI::View) : UI::View
-      UI::Card.new(content).styled(:panel).tap(&.expand_vertical=(content.expand_vertical))
+      UI::Card.new(content).styled(:panel).tap(&.expand_vertical=(content.expand_vertical?))
     end
 
     private def adoption(pet : Pet) : UI::View
-      toggle = UI::Toggle.new("", pet.adopted) { send("adopt") }.identified("adopt", "Adopted")
-      if @compact && @store.full
-        row = UI::HStack.new.styled(:field) << UI::Label.new(pet.adopted ? "Yes" : "No") << UI::Spacer.new << toggle
+      toggle = UI::Toggle.new("", pet.adopted?) { send("adopt") }.identified("adopt", "Adopted")
+      if @compact && @store.full?
+        row = UI::HStack.new.styled(:field) << UI::Label.new(pet.adopted? ? "Yes" : "No") << UI::Spacer.new << toggle
         return field("Adopted", :heart, row)
       end
       copy = UI::VStack.new(alignment: :leading).gap(:tight)
@@ -292,7 +301,7 @@ module PetTracker
     private def adoption_hint(pet : Pet) : String
       return "Turn on when #{pet.name} goes home" if @store.page == "edit"
       return "Off while looking for a home" if @compact
-      @store.full ? "Looking for a home while off" : "Leave off while this pet is still looking for a home."
+      @store.full? ? "Looking for a home while off" : "Leave off while this pet is still looking for a home."
     end
 
     private def coordinator(pet : Pet) : UI::View
@@ -312,11 +321,11 @@ module PetTracker
       unless @compact
         footer << UI::Spacer.new << UI::Button.new("Cancel") { send("cancel") }.identified("cancel", "Cancel")
       end
-      icon = editing ? "check" : @store.full ? "add" : nil
+      icon = editing ? "check" : @store.full? ? "add" : nil
       save = UI::Button.new(title, style: :prominent, symbol: icon) { send("save") }
       save.fill_horizontal = @compact
       footer << save.identified("save", title)
-      content.expand_vertical = true if @store.full
+      content.expand_vertical = true if @store.full?
       if !@compact && @narrow && editing
         content << footer
       else

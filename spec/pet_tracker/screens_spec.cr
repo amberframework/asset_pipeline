@@ -284,6 +284,27 @@ end
 
 describe PetTracker::Screens do
   describe "#draft_card" do
+    it "prepares and saves the first card with no visible predecessor" do
+      empty = PetTracker::Store.new("03", "[]")
+      search = PetTracker::Store.new("03")
+      search.dispatch("search", "Ziggy")
+      filtered = PetTracker::Store.new("05b")
+      filtered.dispatch("filter", "2")
+      [PetTracker::Store.new("01"), empty, search, filtered].each do |store|
+        store.visible.should be_empty
+        count = store.pets.size
+        store.dispatch("add")
+        store.dispatch("name", "Ziggy")
+        store.valid_submission?("save").should be_true
+        card = PetTracker::Screens.new(store, false).draft_card
+        card.id.should eq("open:#{store.draft.id}")
+        store.pets.size.should eq(count)
+        store.dispatch("save")
+        store.visible.last.name.should eq("Ziggy")
+        store.pets.size.should eq(count + 1)
+      end
+    end
+
     it "mounts a named draft without its edit row" do
       screen = PetTracker::Screens.new(PetTracker::Store.new("06"), false)
       html = UI::Web::Renderer.new.render(screen.draft_card)
@@ -314,6 +335,84 @@ describe PetTracker::Screens do
         before = renderer.render(screen.pet_list(defer_actions_for: 0_u32))
         before.should contain("edit:1")
         before.should_not contain("edit:0")
+      end
+    end
+  end
+end
+
+private def form_control(view : UI::View, id : String) : UI::View?
+  return view if view.id == id
+  case view
+  when UI::VStack, UI::HStack
+    view.children.each do |child|
+      if found = form_control(child, id)
+        return found
+      end
+    end
+  when UI::ScrollView, UI::Card
+    if content = view.content
+      return form_control(content, id)
+    end
+  end
+  nil
+end
+
+describe PetTracker::Screens do
+  describe "#route" do
+    it "applies a rounded age from the visible form without saving the draft" do
+      store = PetTracker::Store.new("06")
+      form = PetTracker::Screens.new(store, true).route
+      age = form_control(form, "age").as?(UI::Slider).try(&.on_change) || fail("Missing slider")
+      age.call(2.75)
+      store.draft.age.should eq(3)
+      store.revision.should eq(0)
+    end
+
+    context "at the boundary" do
+      {"add", "edit"}.each do |page|
+        it "rounds finite inputs and ignores invalid ages and groups on #{page}" do
+          store = PetTracker::Store.new("06")
+          if page == "edit"
+            store.dispatch("back")
+            store.dispatch("open", "1")
+          end
+          form = PetTracker::Screens.new(store, true).route
+          age = form_control(form, "age").as?(UI::Slider).try(&.on_change) || fail("Missing slider")
+          group = form_control(form, "group").as?(UI::Stepper).try(&.on_change) || fail("Missing stepper")
+          age.call(11.9)
+          group.call(98.9)
+          store.draft.age.should eq(12)
+          store.draft.group.should eq(99)
+          [Float64::NAN, Float64::INFINITY, -Float64::INFINITY, Float64::MAX, -1.0, 0.0, 256.0].each do |invalid|
+            age.call(invalid)
+            group.call(invalid)
+            store.draft.age.should eq(12)
+            store.draft.group.should eq(99)
+          end
+          age.call(1.0)
+          group.call(1.0)
+          age.call(13.0)
+          group.call(100.0)
+          store.draft.age.should eq(1)
+          store.draft.group.should eq(1)
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "rejects negative and missing species without wrapping to the last choice" do
+        store = PetTracker::Store.new("06")
+        form = PetTracker::Screens.new(store, true).route
+        change = form_control(form, "species").as?(UI::SegmentedControl).try(&.on_change) || fail("Missing picker")
+        change.call(0)
+        store.draft.species.should eq("Dog")
+        [-1, 3, Int32::MAX].each do |index|
+          change.call(index)
+          store.draft.species.should_not eq("Rabbit")
+          store.draft.species.should eq("Dog")
+        end
+        change.call(2)
+        store.draft.species.should eq("Rabbit")
       end
     end
   end

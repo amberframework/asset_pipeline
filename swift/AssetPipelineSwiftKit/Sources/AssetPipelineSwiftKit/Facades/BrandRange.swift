@@ -283,7 +283,9 @@ final class BrandSlider: BrandNativeSlider {
         label.setContentHuggingPriority(.init(rawValue: 1), for: .horizontal)
         let box = wrap(row, fill: "field", x: 1, y: 1, radius: S.radius, line: "fieldLine")
         box.applyOptions = { options in
-            if let newValue = options.value { _ = update(newValue) }
+            guard let newValue = options.value else { return false }
+            _ = update(newValue)
+            return true
         }
         return box
     }
@@ -352,8 +354,7 @@ final class BrandSlider: BrandNativeSlider {
             }
         }
         selector.applyOptions = { [weak row, weak active] options in
-            guard let row, let active, let selected = options.index else { return }
-            let index = Int(selected)
+            guard let row, let active else { return false }
             for (view, title) in zip(row.arrangedSubviews, options.labels ?? []) {
                 guard let button = view as? BrandButton, button.caption != title else { continue }
                 button.caption = title
@@ -361,10 +362,14 @@ final class BrandSlider: BrandNativeSlider {
                 button.invalidateIntrinsicContentSize()
                 button.redrawComponent()
             }
-            if row.arrangedSubviews.indices.contains(index),
-               (row.arrangedSubviews[index] as? BrandButton)?.chosen == false {
-                select(index, row, active, true)
+            if let selected = options.index {
+                let index = Int(selected)
+                if row.arrangedSubviews.indices.contains(index),
+                   (row.arrangedSubviews[index] as? BrandButton)?.chosen == false {
+                    select(index, row, active, true)
+                }
             }
+            return true
         }
         return selector
 

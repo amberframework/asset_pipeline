@@ -36,6 +36,12 @@ module PetTracker::Bridge
     @@listener = listener
   end
 
+  # Keeps the returned string alive until the next host call.
+  def self.invalid_event : UInt8*
+    @@output = Snapshot.new(@@store, "Invalid event").to_json
+    @@output.to_unsafe
+  end
+
   def self.update(event : String, value : String) : UInt8*
     if event.starts_with?("start")
       chapter = event[5..]
@@ -112,17 +118,26 @@ fun pet_start(listener : (UInt8*, UInt8* ->))
   GC.init
   Crystal.init_runtime
   Crystal.main_user_code(0, Pointer(Pointer(UInt8)).null)
-  PetTracker::Bridge.connect(listener)
+  PetTracker::Bridge.connect(listener) unless listener.pointer.null?
+  rescue ex : Exception
+    Log.error { "Pet Tracker startup failed (#{ex.class})" }
 end
 
 fun pet_event(action : UInt8*, value : UInt8*) : UInt8*
+  return PetTracker::Bridge.invalid_event if action.null? || value.null?
   PetTracker::Bridge.update(String.new(action), String.new(value))
+  rescue ex : Exception
+    PetTracker::Bridge.invalid_event
 end
 
 fun pet_reset
   PetTracker::Bridge.reset
+  rescue ex : Exception
+    Log.error { "Pet Tracker reset failed (#{ex.class})" }
 end
 
 fun pet_mount(compact : Bool, measure : Float64, chrome : Bool) : Void*
   PetTracker::Bridge.mount(compact, measure, chrome)
+  rescue ex : Exception
+    Pointer(Void).null
 end

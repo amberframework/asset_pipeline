@@ -63,7 +63,7 @@ struct UI::Native::AppleControlInputs
     when UI::Skeleton
       describe_control(ComponentOptions.new(view, style: view.shape.to_s, minimum: view.width, maximum: view.displayed_height))
     when UI::Label
-      describe_control(ComponentOptions.new(view, text: view.text, icon: view.glyph.try { |icon| UI::Icon.new(icon).sprite_name }, emphasis: view.emphasis, alignment: view.text_alignment.to_s))
+      describe_control(ComponentOptions.new(view, text: view.displayed_text, icon: view.glyph.try { |icon| UI::Icon.new(icon).sprite_name }, emphasis: view.emphasis, alignment: view.text_alignment.to_s))
     when UI::Image
       describe_control(ComponentOptions.new(view, image: view.source))
     when UI::Avatar
@@ -92,7 +92,11 @@ struct UI::Native::AppleControlInputs
     when UI::SearchField
       describe_editor(view)
     when UI::SegmentedControl
-      describe_control(ComponentOptions.new(view, labels: view.segments, icons: view.segment_icons.map { |icon| UI::Icon.new(icon).sprite_name }, index: view.selected_index.to_u16))
+      unless view.segment_icons.empty?
+        raise ArgumentError.new("Expected one icon per segment") unless view.segment_icons.size == view.segments.size
+        icons = view.segment_icons.map { |icon| UI::Icon.new(icon).sprite_name }
+      end
+      describe_control(ComponentOptions.new(view, labels: view.segments, icons: icons, index: view.selected_index.to_u16))
     when UI::Slider
       describe_range(view)
     when UI::Stepper
@@ -168,9 +172,9 @@ struct UI::Native::AppleControlInputs
       @accessibility_label = view.accessibility_label
       @hint = view.accessibility_hint
       if gap = view.spacing_step
-        @gap = gap.value.to_u8
+        @gap = gap.value
       end
-      @flexible = view.expand_vertical
+      @flexible = view.expand_vertical?
       @fill = view.fill_horizontal
     end
   end
@@ -242,10 +246,16 @@ class UI::Native::AppleControlBinding < UI::ControlBinding
     end
   end
 
-  # Redirects an existing token only when both callback slots match.
-  def rebind(view : UI::View) : Bool
+  # Checks both callback slots without redirecting the live token.
+  def can_rebind?(view : UI::View) : Bool
     return false unless @view.class == view.class && interactive?(view) == !token.zero?
     return false if view.is_a?(UI::ConfirmationDialog) && view.on_cancel.nil? != secondary.zero?
+    true
+  end
+
+  # Redirects an existing token only when both callback slots match.
+  def rebind(view : UI::View) : Bool
+    return false unless can_rebind?(view)
     @view = view
     true
   end
@@ -295,6 +305,7 @@ class UI::Native::AppleControlBinding < UI::ControlBinding
     when UI::Slider, UI::Stepper
       view.on_change.try(&.call(value))
     when UI::SegmentedControl, UI::TabView
+      return unless value.finite? && value >= 0 && value <= Int32::MAX
       view.on_change.try(&.call(value.to_i))
     end
   end

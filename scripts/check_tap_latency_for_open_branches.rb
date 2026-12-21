@@ -2829,7 +2829,7 @@ class CheckTapLatencyForOpenBranches
     direction = line[/(?:gate is|allowed) (>=|<=)/, 1]
     return direction == ">=" if direction
     lane_rules.fetch("higher_is_better", []).include?(gate) || LIST_OF_LANE_HIGHER_IS_BETTER_GATES.include?(gate) ||
-      gate.end_with?("_percent")
+      gate.end_with?("_percent") || gate.end_with?("_fps")
   end
 
   def number_or_nil(text)

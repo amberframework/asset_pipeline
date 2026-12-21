@@ -100,7 +100,7 @@ module PetTrackerLatency
         ok = higher ? value >= limit : value <= limit
         { row: "pet_tracker", gate: "#{sample[:key]}_#{metric}", higher_is_better: higher,
           measured: value / divisor, limit: limit / divisor, status: ok ? "PASS" : "FAIL",
-          reason: "#{metric} #{higher ? 'minimum' : 'maximum'} #{limit / divisor}#{higher ? '' : ' ms'}" }
+          reason: "gate is #{higher ? '>=' : '<='} #{limit / divisor}#{higher ? '' : ' ms'}" }
       end
     end
   end

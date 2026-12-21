@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       swiftkit:
-        description: Run SwiftKit tests and check Pet Tracker focus and latency on Mac
+        description: Check SwiftKit, native controls, icons, layout, Pet Tracker restarts, focus and latency on Mac
         type: boolean
         default: false
       pet:

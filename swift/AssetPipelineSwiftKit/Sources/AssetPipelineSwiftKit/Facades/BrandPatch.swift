@@ -95,7 +95,7 @@ extension ComponentOptions {
             button.chosen = options.role == "Selected"
             let enabled = options.disabled != true
             if button.isEnabled != enabled { button.isEnabled = enabled }
-            button.accessible(options.name ?? text, hint: options.hint)
+            button.accessible(options.name ?? (text.isEmpty ? button.symbol : text), hint: options.hint)
             if needsSize { button.invalidateIntrinsicContentSize() }
             button.redrawComponent()
         case "Card":
@@ -144,7 +144,7 @@ extension ComponentOptions {
             }
         case "Stepper", "SegmentedControl":
             guard let apply = (self as? BrandSurface)?.applyOptions else { return false }
-            apply(options)
+            return apply(options)
         case "TabView":
             guard let bar = findComponent("TabBar") else { return false }
             for index in (options.labels ?? []).indices {

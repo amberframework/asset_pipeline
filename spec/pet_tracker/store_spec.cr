@@ -154,9 +154,9 @@ describe PetTracker::Store do
       store.pets.first.name.should eq("Pip")
       store.dispatch("open", "1")
       store.dispatch("adopt")
-      store.pets.first.adopted.should be_false
+      store.pets.first.adopted?.should be_false
       store.dispatch("save")
-      PetTracker::Store.new("03", store.archive).pets.first.adopted.should be_true
+      PetTracker::Store.new("03", store.archive).pets.first.adopted?.should be_true
     end
 
     it "filters by status and case-insensitive text and ignores missing records" do
@@ -249,6 +249,62 @@ describe PetTracker::Store do
       end
     end
 
+    it "preserves the adopted JSON key while account and adoption predicates change" do
+      store = PetTracker::Store.new
+      store.full?.should be_true
+      store.revealed?.should be_false
+      store.remember?.should be_true
+      store.dispatch("eye")
+      store.revealed?.should be_true
+      store.dispatch("remember")
+      store.remember?.should be_false
+      store.dispatch("signin")
+      store.dispatch("loaded")
+      store.pets.first.adopted?.should be_false
+      store.dispatch("toggle", "1")
+      store.archive.should contain(%("adopted":true))
+      restored = PetTracker::Store.new("03", store.archive)
+      restored.full?.should be_false
+      restored.pets.first.adopted?.should be_true
+    end
+
+    it "allocates the last UInt32 ID once and preserves the archive on exhaustion" do
+      pets = [PetTracker::Pet.new(1_u32, "Cat", "Cat"), PetTracker::Pet.new(UInt32::MAX - 1, "Max", "Dog")]
+      store = PetTracker::Store.new("03", pets.to_json)
+      store.pets.first.id.should eq(1)
+      store.dispatch("add")
+      store.page.should eq("add")
+      store.draft.id.should eq(UInt32::MAX)
+      store.dispatch("name", "Last")
+      store.dispatch("save")
+      store.revision.should eq(1)
+      saved = store.archive
+      restored = PetTracker::Store.new("03", saved)
+      restored.pets.last.id.should eq(UInt32::MAX)
+      restored.dispatch("add")
+      restored.page.should eq("list")
+      restored.archive.should eq(saved)
+      restored.revision.should eq(0)
+    end
+
+    {"filter" => ["-1", "3", ""], "open" => ["0", "999", ""], "toggle" => ["0", "999", ""]}.each do |action, values|
+      it "preserves the removal notice on refused #{action} until the next accepted action" do
+        store = PetTracker::Store.new("05b")
+        archive = store.archive
+        store.notice.should eq("Rocky was removed.")
+        values.each do |value|
+          store.dispatch(action, value)
+          store.notice.should eq("Rocky was removed.")
+          store.page.should eq("list")
+          store.filter.should eq(0)
+          store.archive.should eq(archive)
+          store.revision.should eq(1)
+        end
+        store.dispatch(action, "1")
+        store.notice.should be_empty
+      end
+    end
+
     it "cycles the coordinator on the draft and wraps after the last choice" do
       store = PetTracker::Store.new("01")
       store.dispatch("person")
@@ -265,12 +321,12 @@ describe PetTracker::Store do
       store = PetTracker::Store.new("07b")
       store.dispatch("loaded")
       store.dispatch("open", "1")
-      store.draft.adopted.should be_false
+      store.draft.adopted?.should be_false
       store.dispatch("toggle", "2")
-      store.draft.adopted.should be_false
+      store.draft.adopted?.should be_false
       store.dispatch("toggle", "1")
-      store.draft.adopted.should be_true
-      store.pets.first.adopted.should be_false
+      store.draft.adopted?.should be_true
+      store.pets.first.adopted?.should be_false
       store.dispatch("filter", "-1")
       store.page.should eq("edit")
       store.dispatch("filter", "3")
@@ -289,6 +345,41 @@ end
   require "../../samples/pet_tracker/bridge"
 
   describe PetTracker::Bridge do
+    it "prepares the first card through the mounted C bridge and releases it on reset" do
+      PetTracker::Bridge.connect(->(_action : UInt8*, _value : UInt8*) { nil })
+      before = UI::CallbackRegistry.size
+      empty = "".to_unsafe
+      String.new(pet_event("start01".to_unsafe, empty)).should contain(%("archive":"[]"))
+      pet_mount(false, 1280.0, false).null?.should be_false
+      String.new(pet_event("add".to_unsafe, empty)).should contain(%("page":"add"))
+      pet_event("name".to_unsafe, "Scout".to_unsafe)
+      String.new(pet_event("validate".to_unsafe, "save".to_unsafe)).should eq("valid")
+      String.new(pet_event("prepare_counts".to_unsafe, empty)).should be_empty
+      callbacks = UI::CallbackRegistry.size
+      String.new(pet_event("prepare_child".to_unsafe, empty)).should be_empty
+      UI::CallbackRegistry.size.should be > callbacks
+      saved = String.new(pet_event("save".to_unsafe, empty))
+      saved.should contain(%("revision":1))
+      saved.should contain("Scout")
+      String.new(pet_event("insert_card".to_unsafe, empty)).should be_empty
+      pet_reset
+      UI::CallbackRegistry.size.should eq(before)
+    end
+
+    it "returns an error snapshot for either null C string and accepts the next event" do
+      null = Pointer(UInt8).null
+      empty = "".to_unsafe
+      String.new(pet_event("start01".to_unsafe, empty)).should contain(%("archive":"[]"))
+      [{null, empty}, {empty, null}, {null, null}].each do |action, value|
+        snapshot = String.new(pet_event(action, value))
+        snapshot.should contain(%("error":"Invalid event"))
+        snapshot.should contain(%("page":"list"))
+        snapshot.should contain(%("archive":"[]"))
+      end
+      pet_reset
+      String.new(pet_event("add".to_unsafe, empty)).should contain(%("page":"add"))
+    end
+
     describe ".update" do
       it "recovers from malformed JSON and invalid records without leaking the previous store" do
         saved = [PetTracker::Pet.new(9_u32, "Scout", "Cat")].to_json

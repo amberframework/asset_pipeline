@@ -47,20 +47,161 @@ import UIKit
         #endif
     }
 
+    private func theme(durations: [String: Double]? = nil) -> NativeTheme {
+        let paint = NativeTheme.Paint(r: 0, g: 0, b: 0, a: 1)
+        let palette = NativeTheme.Palette(canvas: paint, panel: paint, raised: paint, field: paint,
+            ink: paint, secondary: paint, muted: paint, inverse: paint, link: paint, line: paint,
+            border: paint, error: paint, focus: nil, primary: nil, pressed: nil, selection: nil)
+        let shadow = NativeTheme.Shadow(x: 0, y: 1, blur: 2, color: paint)
+        return NativeTheme(light: palette, dark: palette, componentPalette: ["test": ["000000","ffffff"]],
+            durations: durations, steps: [2, 4, 8], interfaceFace: "", displayFace: "", bodySize: 14, displaySize: 24,
+            fieldRadius: 10, cardRadius: 14, surfaceRadius: 16, inset: 16, gap: 8, padding: 12,
+            raised: [shadow], floating: [shadow, shadow], overlay: [shadow, shadow, shadow])
+    }
+
+    func testShadowsRejectNonfiniteAndNonpositiveLevels() {
+        let theme = theme()
+        for level in [-Double.infinity, -1, 0, .infinity, .nan] {
+            XCTAssertTrue(theme.shadows(level).isEmpty, "Unexpected elevation for \(level)")
+        }
+        for (level, count) in [(0.5, 1), (1, 1), (1.5, 2), (2, 2), (2.5, 3), (3, 3)] {
+            XCTAssertEqual(theme.shadows(level).count, count)
+        }
+    }
+
+    func testSpacingUsesOnlyPopulatedSteps() {
+        let old = NativeTheme.current
+        defer { NativeTheme.current = old }
+        NativeTheme.current = nil
+        XCTAssertEqual(ComponentStyle.space(0), 0)
+        NativeTheme.current = theme()
+        XCTAssertEqual(ComponentStyle.space(0), 2)
+        XCTAssertEqual(ComponentStyle.space(2), 8)
+        XCTAssertEqual(ComponentStyle.space(3), 0)
+        XCTAssertEqual(ComponentStyle.space(.max), 0)
+    }
+
+    func testIconOnlyPatchRestoresSymbolWhenNameAndTextAreMissing() throws {
+        var spec = try options("IconButton", #","icon":"add""#)
+        let button = BrandButton.make(spec, token: 0)
+        func label() -> String? {
+            #if os(macOS)
+            return button.accessibilityLabel()
+            #else
+            return button.accessibilityLabel
+            #endif
+        }
+        XCTAssertEqual(label(), "add")
+        spec.name = "Add pet"
+        XCTAssertTrue(button.applyBrandUpdate(spec))
+        XCTAssertEqual(label(), "Add pet")
+        spec.name = nil
+        XCTAssertTrue(button.applyBrandUpdate(spec))
+        XCTAssertEqual(label(), "add")
+    }
+
+    func testLabelOnlySegmentPatchPreservesSelection() throws {
+        var spec = try options("SegmentedControl", #","labels":["A","B"],"index":1"#)
+        let control = BrandLayout.segments(spec, 0)
+        let last = try XCTUnwrap(control.findComponent("segment:1") as? BrandButton)
+        XCTAssertTrue(last.chosen)
+        XCTAssertEqual(last.caption, "B")
+        spec.labels = ["C", "D"]
+        spec.index = nil
+        XCTAssertTrue(control.applyBrandUpdate(spec))
+        XCTAssertEqual(last.caption, "D")
+        XCTAssertTrue(last.chosen)
+        spec.index = 0
+        XCTAssertTrue(control.applyBrandUpdate(spec))
+        XCTAssertFalse(last.chosen)
+    }
+
+    func testStepperRefusesMissingValueAndAcceptsTheNextUpdate() throws {
+        var spec = try options("Stepper", #","minimum":1,"maximum":2,"value":1"#)
+        let control = BrandLayout.stepper(spec, 0)
+        let plus = try XCTUnwrap(control.findComponent("increase") as? BrandButton)
+        XCTAssertTrue(plus.isEnabled)
+        spec.value = nil
+        XCTAssertFalse(control.applyBrandUpdate(spec))
+        XCTAssertTrue(plus.isEnabled)
+        spec.value = 2
+        XCTAssertTrue(control.applyBrandUpdate(spec))
+        XCTAssertFalse(plus.isEnabled)
+    }
+
+    func testSubmissionOrdersBothOutcomesWithNonpositiveOrMissingHolds() async {
+        let old = NativeTheme.current
+        defer { NativeTheme.current = old }
+        for current in [theme(durations: ["press": 0.02, "busy": -1]), theme(durations: ["busy": 0]), nil] {
+            NativeTheme.current = current
+            for ok in [true, false] {
+                let button = BrandButton("Save") {}
+                let finished = expectation(description: "phase reset")
+                var phases = [button.phase]
+                button.submit({
+                    phases.append(button.phase)
+                    DispatchQueue.main.async { phases.append(button.phase) }
+                    return ok
+                }) {
+                    phases.append(button.phase)
+                    finished.fulfill()
+                }
+                phases.append(button.phase)
+                await fulfillment(of: [finished], timeout: 2)
+                XCTAssertEqual(phases, ["", "press", "busy", ok ? "success" : "error", ""])
+                XCTAssertEqual(button.phase, "")
+            }
+        }
+    }
+
+    func testCacheLimitsAndReuseAfterEviction() {
+        func check<Value: AnyObject>(_ cache: NSCache<NSString, Value>, _ object: Value, limit: UInt8) {
+            defer { cache.removeAllObjects() }
+            cache.removeAllObjects()
+            XCTAssertEqual(cache.countLimit, Int(limit))
+            let keys = (0...Int(limit)).map { "entry-\($0)" as NSString }
+            func retained() -> Int { keys.filter { cache.object(forKey: $0) != nil }.count }
+            XCTAssertEqual(retained(), 0)
+            for key in keys.dropLast() { cache.setObject(object, forKey: key) }
+            XCTAssertEqual(retained(), Int(limit))
+            cache.setObject(object, forKey: keys[Int(limit)])
+            // NSCache limits are advisory. Force a known eviction after
+            // crossing the limit, then verify that the slot can be refilled.
+            cache.removeObject(forKey: keys[0])
+            XCTAssertNil(cache.object(forKey: keys[0]))
+            cache.setObject(object, forKey: keys[0])
+            XCTAssertTrue(cache.object(forKey: keys[0]) === object)
+            cache.removeAllObjects()
+            XCTAssertEqual(retained(), 0)
+        }
+        let font = ComponentStyle.font(weight: .max)
+        XCTAssertEqual(font.pointSize, ComponentStyle.font(weight: 0).pointSize)
+        XCTAssertNil(UInt16(exactly: 65_536))
+        XCTAssertNil(UInt8(exactly: 256))
+        check(ComponentStyle.colors, ControlColor.clear, limit: 96)
+        check(ComponentStyle.fonts, font, limit: 128)
+        check(ComponentStyle.faces, CTFontCopyFontDescriptor(font), limit: 12)
+        let images = ComponentStyle.images
+        XCTAssertEqual(images.totalCostLimit, 16 * 1024 * 1024)
+        let image = ControlImage()
+        check(images, image, limit: 32)
+        images.setObject(image, forKey: "full", cost: images.totalCostLimit)
+        XCTAssertNotNil(images.object(forKey: "full"))
+        images.setObject(image, forKey: "extra", cost: 1)
+        images.removeObject(forKey: "full")
+        XCTAssertNil(images.object(forKey: "full"))
+        images.setObject(image, forKey: "extra", cost: 1)
+        XCTAssertTrue(images.object(forKey: "extra") === image)
+        images.removeAllObjects()
+    }
+
     func testThemeInstallFlushesBoundedCachesAndReplacesCanvas() {
         let old = NativeTheme.current
         defer { NativeTheme.current = old }
         XCTAssertEqual(ComponentStyle.fonts.countLimit, 128)
         XCTAssertEqual(ComponentStyle.colors.countLimit, 96)
         XCTAssertEqual(ComponentStyle.faces.countLimit, 12)
-        let paint = NativeTheme.Paint(r: 0, g: 0, b: 0, a: 1)
-        let palette = NativeTheme.Palette(canvas: paint, panel: paint, raised: paint, field: paint,
-            ink: paint, secondary: paint, muted: paint, inverse: paint, link: paint, line: paint,
-            border: paint, error: paint, focus: nil, primary: nil, pressed: nil, selection: nil)
-        NativeTheme.current = NativeTheme(light: palette, dark: palette, componentPalette: ["test": ["000000","ffffff"]],
-            durations: nil, steps: nil, interfaceFace: "", displayFace: "", bodySize: 14, displaySize: 24,
-            fieldRadius: 10, cardRadius: 14, surfaceRadius: 16, inset: 16, gap: 8, padding: 12,
-            raised: [], floating: [], overlay: [])
+        NativeTheme.current = theme()
         let root = BrandSurface()
         let content = BrandSurface()
         root.addSubview(content)

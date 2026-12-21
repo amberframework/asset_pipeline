@@ -81,6 +81,7 @@ final class BrandButton: NativeButton {
                 .contains(point)
         }
         @objc func hover(_ sender: UIHoverGestureRecognizer) { setHover(sender.state != .ended) }
+        override var isEnabled: Bool { didSet { redrawComponent() } }
         override var isHighlighted: Bool { didSet { press(isHighlighted) } }
     #endif
     #if os(macOS)

@@ -142,11 +142,15 @@ import AVFoundation
         activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .latencyCritical], reason: "Record the live demo")
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard self.recording else { return }
             if !self.profile {
                 self.guide = TouchGuide(host)
                 if !self.external { self.append(-1) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.save("ready", self.platform) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                guard self.recording else { return }
+                self.save("ready", self.platform)
+            }
         }
     }
     func save(_ name: String, _ text: String) {
@@ -308,6 +312,10 @@ import AVFoundation
             else { closeAndExit("ok") }
             return
         }
+        guard !stamps.isEmpty else {
+            failAndExit("no captured frames")
+            return
+        }
         do { try movie.raw.seek(toOffset: 0) } catch {
             failAndExit(error.localizedDescription)
             return
@@ -360,11 +368,12 @@ import AVFoundation
         input.markAsFinished()
         writer.finishWriting {
             DispatchQueue.main.async {
-                if let error = self.movie?.writer.error {
-                    self.failAndExit(error.localizedDescription)
-                } else {
-                    self.closeAndExit("ok")
+                guard self.movie === movie else { return }
+                guard movie.writer.status == .completed else {
+                    self.failAndExit(movie.writer.error?.localizedDescription ?? "Movie writer did not complete")
+                    return
                 }
+                self.closeAndExit("ok")
             }
         }
     }

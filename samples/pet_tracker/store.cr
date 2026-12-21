@@ -8,7 +8,8 @@ module PetTracker
   class Pet
     include JSON::Serializable
     getter id : UInt32
-    property name : String, species : String, adopted : Bool, notes : String, coordinator : String
+    property name : String, species : String, notes : String, coordinator : String
+    property? adopted : Bool
     property age : UInt8, group : UInt8
 
     def initialize(@id : UInt32, @name : String, @species : String, @adopted : Bool = false, @age : UInt8 = 1_u8, @group : UInt8 = 1_u8, @notes : String = "", @coordinator : String = "Nora")
@@ -19,7 +20,7 @@ module PetTracker
     end
 
     def status : String
-      adopted ? "Adopted" : "Looking for a home"
+      adopted? ? "Adopted" : "Looking for a home"
     end
 
     def valid? : Bool
@@ -33,8 +34,11 @@ module PetTracker
   class Store
     getter pets : Array(Pet)
     getter page = "list", error = "", notice = "", draft = Pet.new(0_u32, "", "Cat")
-    getter search = "", filter = 0_u8, full = true
-    getter email = "nora@fosternetwork.org", password = "goodhomes123", revealed = false, remember = true
+    getter search = "", filter = 0_u8
+    getter? full : Bool = true
+    getter email = "nora@fosternetwork.org", password = "goodhomes123"
+    getter? revealed : Bool = false
+    getter? remember : Bool = true
     getter phase = ""
     getter revision = 0_u64
 
@@ -78,7 +82,7 @@ module PetTracker
 
     def visible : Array(Pet)
       pets.select do |pet|
-        (filter == 0 || pet.adopted == (filter == 2)) &&
+        (filter == 0 || pet.adopted? == (filter == 2)) &&
           (pet.name + " " + pet.species + " " + pet.tag).downcase.includes?(search.strip.downcase)
       end
     end
@@ -122,8 +126,8 @@ module PetTracker
         case action
         when "email"    then @email = value
         when "password" then @password = value
-        when "eye"      then @revealed = !revealed
-        when "remember" then @remember = !remember
+        when "eye"      then @revealed = !revealed?
+        when "remember" then @remember = !remember?
         when "signin", "passkey"
           if action == "passkey" || valid_submission?(action)
             @page = "loading"
@@ -155,18 +159,20 @@ module PetTracker
       when "signout" then @page = "signin"
       when "search"  then @search = value
       when "filter"
-        if index = value.to_u8?
-          @filter = index if index <= 2
-        end
+        index = value.to_u8?
+        return unless index && index <= 2
+        @filter = index
       when "open", "toggle"
-        if pet = @pets.find { |p| p.id == value.to_u32? }
-          if action == "toggle"
-            pet.adopted = !pet.adopted
-            @revision += 1
-          else
-            @draft = pet.dup
-            @page = "edit"
-          end
+        id = value.to_u32?
+        return unless id
+        pet = @pets.find { |record| record.id == id }
+        return unless pet
+        if action == "toggle"
+          pet.adopted = !pet.adopted?
+          @revision += 1
+        else
+          @draft = pet.dup
+          @page = "edit"
         end
       when "add"
         highest = pets.max_of?(&.id) || 0_u32
@@ -188,11 +194,11 @@ module PetTracker
         @draft.name = value
         @error = "" unless value.blank?
       when "species" then @draft.species = value if SPECIES.includes?(value)
-      when "adopt"   then @draft.adopted = !draft.adopted
+      when "adopt"   then @draft.adopted = !draft.adopted?
       when "toggle"
-        @draft.adopted = !draft.adopted if page == "edit" && value.to_u32? == draft.id
+        @draft.adopted = !draft.adopted? if page == "edit" && value.to_u32? == draft.id
       when "filter"
-        return unless full && page == "edit"
+        return unless full? && page == "edit"
         if index = value.to_u8?
           return unless index <= 2
           @page = "list"
@@ -201,10 +207,10 @@ module PetTracker
         end
       when "remove" then @page = "confirm" if page == "edit"
       when "save"   then save
-      when "notes"  then @draft.notes = value if full && value.size <= 400
+      when "notes"  then @draft.notes = value if full? && value.size <= 400
       when "person" then @draft.coordinator = PEOPLE[((PEOPLE.index(draft.coordinator) || 0) + 1) % PEOPLE.size]
       when "age", "group"
-        if full && (number = value.to_u8?)
+        if full? && (number = value.to_u8?)
           @draft.age = number if action == "age" && (1..12).includes?(number)
           @draft.group = number if action == "group" && (1..99).includes?(number)
         end

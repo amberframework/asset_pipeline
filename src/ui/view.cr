@@ -486,7 +486,7 @@ module UI
 
   # Semantic stack and grid spacing. The active design tokens resolve these
   # to logical points at render time.
-  enum Gap
+  enum Gap : UInt8
     None
     Tight
     Small
@@ -507,7 +507,7 @@ module UI
 
     # Select a semantic component treatment without specifying any visual
     # constants. Automatic preserves the platform's original appearance.
-    enum Presentation
+    enum Presentation : UInt8
       Automatic
       Display
       Heading
@@ -547,7 +547,7 @@ module UI
 
     getter presentation : Presentation = Presentation::Automatic
     getter spacing_step : Gap?
-    property expand_vertical : Bool = false
+    property? expand_vertical : Bool = false
 
     # Applies the selected role and returns this view for composition.
     def styled(@presentation : Presentation) : self

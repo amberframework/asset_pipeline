@@ -92,8 +92,8 @@ struct ComponentOptions: Decodable, Equatable {
         #endif
     }
     static func time(_ role: String) -> Double {
-        NativeTheme.current?.durations?[reduced && !["busy", "success"].contains(role) ? "reduced" : role]
-            ?? 0
+        let key = reduced && !["busy", "success"].contains(role) ? "reduced" : role
+        return max(0, NativeTheme.current?.durations?[key] ?? 0)
     }
     static func color(_ key: String) -> ControlColor {
         if let appearance { return resolve(key, dark: appearance) }
@@ -114,9 +114,9 @@ struct ComponentOptions: Decodable, Equatable {
         colors.setObject(color, forKey: key as NSString)
         return color
     }
-    private static func cache<Value: AnyObject>(_ count: Int) -> NSCache<NSString, Value> {
+    private static func cache<Value: AnyObject>(_ count: UInt8) -> NSCache<NSString, Value> {
         let cache = NSCache<NSString, Value>()
-        cache.countLimit = count
+        cache.countLimit = Int(count)
         return cache
     }
     static let colors: NSCache<NSString, ControlColor> = cache(96)
@@ -147,7 +147,7 @@ struct ComponentOptions: Decodable, Equatable {
     static var section: CGFloat { space(6) }
     static var small: CGFloat { space(2) }
     static var fieldHeight: CGFloat { max(44, ceil(24 + 18 * scale)) }
-    static func font(_ size: CGFloat = 14, face: String = "body", weight: Int = 675) -> ControlFont {
+    static func font(_ size: CGFloat = 14, face: String = "body", weight: UInt16 = 675) -> ControlFont {
         let point = size * scale
         if face == "mono" { return .monospacedSystemFont(ofSize: point, weight: .semibold) }
         let family =
@@ -228,11 +228,10 @@ struct ComponentOptions: Decodable, Equatable {
     }
     // SVG decoding and rasterization can take more than one frame. Keep a
     // bounded set of decoded bundle resources for both appearances.
-    private static let images: NSCache<NSString, ControlImage> = {
-        let cache = NSCache<NSString, ControlImage>()
-        cache.countLimit = 32
-        cache.totalCostLimit = 16 * 1024 * 1024
-        return cache
+    static let images: NSCache<NSString, ControlImage> = {
+        let images: NSCache<NSString, ControlImage> = cache(32)
+        images.totalCostLimit = 16 * 1024 * 1024
+        return images
     }()
     static func resource(_ file: String) -> ControlImage? {
         let name = (file as NSString).deletingPathExtension

@@ -25,6 +25,17 @@ jobs:
           persist-credentials: false
       - run: swift test --force-resolved-versions
         working-directory: swift/AssetPipelineSwiftKit
+      - name: Check native control icons
+        run: |
+          kit=swift/AssetPipelineSwiftKit/Sources/AssetPipelineSwiftKit
+          swiftc -parse-as-library -swift-version 5 -whole-module-optimization -target arm64-apple-macosx26.0 -module-name AssetPipelineSwiftKit \
+            $(find "$kit" -name '*.swift' | sort) spec/native_macos/control_icons.swift -o "$RUNNER_TEMP/control-icons"
+          "$RUNNER_TEMP/control-icons"
+      - name: Check Mac layout bounds
+        run: |
+          audit=samples/initiative-cross-platform-ui-demo/audit
+          swiftc -parse-as-library "$audit"/{Bounds,BoundsSpec}.swift -o "$RUNNER_TEMP/bounds"
+          "$RUNNER_TEMP/bounds"
 
   pet-tracker:
     if: github.event_name == 'workflow_dispatch'
@@ -51,6 +62,15 @@ jobs:
           echo "$installed"
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
           crystal-alpha --version
+      - name: Check branded native controls and Pet Tracker bridge
+        if: inputs.swiftkit
+        run: |
+          make build/native/macos/link_flags SWIFT_BUILD_FLAGS=--disable-sandbox
+          env -u CRYSTAL_WORKERS crystal-alpha spec spec/native_macos/{apple_controls,card_navigation,native_theme,reveal}_spec.cr \
+            spec/pet_tracker/store_spec.cr -Dmacos --link-flags="$(cat build/native/macos/link_flags)"
+      - name: Check Pet Tracker persistence across restarts
+        if: inputs.swiftkit
+        run: bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/restart" restart
       - name: Check Mac focus in a real window
         if: inputs.swiftkit
         run: |

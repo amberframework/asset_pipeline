@@ -130,6 +130,13 @@ class PetTrackerLatencyTest < Minitest::Test
     refute_includes PetTrackerLatency.failures(result), "22_theme_work"
   end
 
+  def test_gate_reasons_publish_the_comparison_used_by_the_poster
+    sample = { key: "22_theme", work: 17 * MS, interval: 16 * MS, gap: 17 * MS, fps: 50.0 }
+    gates = PetTrackerLatency.gates([sample])
+    assert_equal ["gate is <= 16.0 ms", "gate is <= 16.0 ms", "gate is >= 58.0"], gates.map { |gate| gate[:reason] }
+    assert_equal [false, false, true], gates.map { |gate| gate[:higher_is_better] }
+  end
+
   def test_whole_frame_fps_and_sync_boundaries
     at_edge = [{ key: "01_ready", work: 11_760_000, interval: 11_760_000, gap: 12 * MS, fps: 58.0 }]
     assert_empty PetTrackerLatency.failures(at_edge)

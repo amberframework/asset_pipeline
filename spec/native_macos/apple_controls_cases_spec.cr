@@ -41,6 +41,37 @@ describe "UI::Native::AppleControlInputs" do
       end
     end
 
+    it "uses the displayed label text after applying whitespace rules" do
+      label = UI::Label.new("One   two")
+      label.whitespace = UI::Whitespace::Collapse
+      UI::Native::AppleControlInputs.describe(label).properties.should contain(%("text":"One two"))
+    end
+
+    it "omits missing icons, requires one per segment and refuses short and long lists" do
+      picker = UI::SegmentedControl.new(["A", "B"])
+      UI::Native::AppleControlInputs.describe(picker).properties.should_not contain(%("icons":))
+      picker.segment_icons = [UI::Icon::Glyph::Paw, UI::Icon::Glyph::Cat]
+      UI::Native::AppleControlInputs.describe(picker).properties.should contain(%("icons":["paw","cat"]))
+      [1, 3].each do |size|
+        picker.segment_icons = Array.new(size, UI::Icon::Glyph::Cat)
+        expect_raises(ArgumentError, "Expected one icon per segment") { UI::Native::AppleControlInputs.describe(picker) }
+      end
+    end
+
+    it "projects the first and last UInt16 tab indexes and rejects either overflow" do
+      tabs = UI::TabView.new
+      [0, 65_535].each do |index|
+        tabs.selected_index = index
+        inputs = UI::Native::AppleControlInputs.describe(tabs)
+        inputs.properties.should contain(%("index":#{index}))
+        inputs.list_of_children.should be_empty
+      end
+      [-1, 65_536].each do |index|
+        tabs.selected_index = index
+        expect_raises(OverflowError, "Arithmetic overflow") { UI::Native::AppleControlInputs.describe(tabs) }
+      end
+    end
+
     it "projects each supported control and its native properties" do
       cases = {
         UI::Label.new("Hello")                              => %("text":"Hello"),
@@ -145,6 +176,49 @@ describe "UI::Native::AppleControlBinding" do
           UI::CallbackRegistry.size.should_not be > before
         end
       end
+    end
+  end
+
+  describe "#can_rebind?" do
+    it "allows two empty action slots without registering a callback" do
+      with_binding(UI::Card.new) do |binding|
+        binding.can_rebind?(UI::Card.new).should be_true
+        binding.token.should eq(0)
+      end
+    end
+
+    context "at the boundary" do
+      it "checks compatible slots without redirecting the callback" do
+        label = ""
+        with_binding(UI::Button.new("A") { label = "A" }) do |binding|
+          binding.can_rebind?(UI::Button.new("B") { label = "B" }).should be_true
+          UI::CallbackRegistry.call(binding.token)
+          label.should eq("A")
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "rejects a missing action or a different class" do
+        with_binding(UI::Button.new("A") { }) do |binding|
+          binding.can_rebind?(UI::Button.new("A")).should be_false
+          binding.can_rebind?(UI::Card.new).should be_false
+        end
+      end
+    end
+  end
+
+  it "ignores nonfinite and overflowing segment callbacks before integer conversion" do
+    index = -1
+    with_binding(UI::SegmentedControl.new(["A"]) { |value| index = value }) do |binding|
+      UI::CallbackRegistry.call_float(binding.token, 0.0)
+      index.should eq(0)
+      [Float64::NAN, Float64::INFINITY, -1.0, Int32::MAX.to_f + 1].each do |invalid|
+        UI::CallbackRegistry.call_float(binding.token, invalid)
+        index.should eq(0)
+      end
+      UI::CallbackRegistry.call_float(binding.token, Int32::MAX.to_f)
+      index.should eq(Int32::MAX)
     end
   end
 
@@ -332,6 +406,155 @@ describe UI::MountedScreen do
           screen.native_view.children.should be_empty
           screen.teardown!
           first.torn_down?.should be_true
+        end
+      end
+    end
+  end
+end
+
+private def fixed_wrappers(child : UI::View) : Array(UI::View)
+  [
+    UI::Card.new(child),
+    UI::ScrollView.new(child),
+    UI::Sheet.new(child).tap(&.is_presented=(true)),
+    UI::TabView.new([UI::TabView::Tab.new("A", content: child)]),
+    UI::NavigationStack.new(child, "Title"),
+    UI::NavigationSplitView.new(content: child),
+    UI::ZStack.new << child,
+  ] of UI::View
+end
+
+# Hold references across a failed patch to verify ownership independently of GC.
+class UI::AppKit::TrackingAppleRenderer < UI::AppKit::Renderer
+  getter mounts = [] of UI::NativeView
+
+  def render_subtree(view : UI::View) : UI::NativeView
+    super.tap { |native| mounts << native }
+  end
+end
+
+describe UI::MountedScreen do
+  describe "#update" do
+    it "keeps the retired button's original callback when SwiftKit refuses the style change" do
+      with_amber_renderer do |renderer|
+        tapped = ""
+        screen = UI::MountedScreen.new(renderer, UI::Button.new("A") { tapped = "old" })
+        old = screen.native_view
+        token = old.control_binding.try(&.token) || fail("Missing button token")
+        UI::CallbackRegistry.call(token)
+        tapped.should eq("old")
+        patch = screen.update(UI::Button.new("B", style: :prominent) { tapped = "new" })
+        patch.root_replaced?.should be_true
+        old.torn_down?.should be_false
+        tapped = ""
+        UI::CallbackRegistry.call(token)
+        tapped.should eq("old")
+        UI::CallbackRegistry.call(screen.native_view.control_binding.try(&.token) || fail("Missing replacement"))
+        tapped.should eq("new")
+        screen.release_retired_views
+        old.torn_down?.should be_true
+        screen.teardown!
+      end
+    end
+
+    context "just past the boundary" do
+      it "disposes adopted and newly mounted siblings when a later keyed insertion raises" do
+        renderer = UI::AppKit::TrackingAppleRenderer.new
+        renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+        before = UI::CallbackRegistry.size
+        screen = UI::MountedScreen.new(renderer, UI::VStack.new)
+        root = screen.native_view
+        screen.prepare_child(UI::Button.new("A") { }.identified("a"))
+        renderer.mounts.first.torn_down?.should be_false
+        UI::CallbackRegistry.size.should eq(before + 1)
+        row = UI::VStack.new << UI::Button.new("A") { }.identified("a") << UI::Button.new("B") { }.identified("b")
+        row << UI::SegmentedControl.new(["X"], -1).identified("bad")
+        expect_raises(OverflowError, "Arithmetic overflow") { screen.update(row) }
+        screen.needs_a_full_mount?.should be_true
+        root.children.should be_empty
+        renderer.mounts.size.should eq(2)
+        renderer.mounts.all?(&.torn_down?).should be_true
+        UI::CallbackRegistry.size.should eq(before)
+        screen.update(UI::VStack.new).root_replaced?.should be_true
+        screen.needs_a_full_mount?.should be_false
+        screen.teardown!
+        root.torn_down?.should be_true
+      end
+
+      it "releases an in-order replacement on failure without releasing the original child" do
+        renderer = UI::AppKit::TrackingAppleRenderer.new
+        renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+        before = UI::CallbackRegistry.size
+        screen = UI::MountedScreen.new(renderer, UI::HStack.new << UI::Label.new("A") << UI::Label.new("B"))
+        old = screen.native_view.children.first
+        row = UI::HStack.new << UI::Button.new("A") { } << UI::SegmentedControl.new(["X"], -1)
+        expect_raises(OverflowError, "Arithmetic overflow") { screen.update(row) }
+        renderer.mounts.last.torn_down?.should be_true
+        old.torn_down?.should be_false
+        UI::CallbackRegistry.size.should eq(before)
+        screen.teardown!
+        old.torn_down?.should be_true
+      end
+
+      it "mounts each fixed wrapper once without replacing its retired child" do
+        with_amber_renderer do |renderer|
+          before = UI::CallbackRegistry.size
+          original = fixed_wrappers(UI::Label.new("A"))
+          changed = fixed_wrappers(UI::Button.new("B") { }.identified("b"))
+          original.zip(changed) do |wrapper, replacement|
+            screen = UI::MountedScreen.new(renderer, wrapper)
+            root = screen.native_view
+            old = root.children.first
+            screen.prepare_child(UI::Button.new("B") { }.identified("b"))
+            UI::CallbackRegistry.size.should eq(before + 1)
+            patch = screen.update(replacement)
+            patch.root_replaced?.should be_true
+            patch.mounted_view_count.should eq(1)
+            patch.removed_view_count.should eq(0)
+            patch.patched_view_count.should eq(0)
+            root.children.first.should be(old)
+            old.torn_down?.should be_false
+            UI::CallbackRegistry.size.should eq(before + 1)
+            screen.release_retired_views
+            old.torn_down?.should be_true
+            screen.teardown!
+            UI::CallbackRegistry.size.should eq(before)
+          end
+        end
+      end
+
+      it "discards a prepared button when the final callback slot is absent" do
+        renderer = UI::AppKit::TrackingAppleRenderer.new
+        renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+        before = UI::CallbackRegistry.size
+        screen = UI::MountedScreen.new(renderer, UI::VStack.new)
+        screen.prepare_child(UI::Button.new("A") { }.identified("a"))
+        prepared = renderer.mounts.first
+        prepared.torn_down?.should be_false
+        UI::CallbackRegistry.size.should eq(before + 1)
+        patch = screen.update(UI::VStack.new << UI::Button.new("A").identified("a"))
+        patch.mounted_view_count.should eq(1)
+        prepared.torn_down?.should be_true
+        screen.native_view.children.first.should_not be(prepared)
+        UI::CallbackRegistry.size.should eq(before)
+        screen.teardown!
+      end
+    end
+
+    context "at the boundary" do
+      it "matches duplicate IDs by position when a sibling is appended" do
+        with_amber_renderer do |renderer|
+          row = UI::VStack.new << UI::Label.new("A").identified("x") << UI::Label.new("B").identified("x")
+          screen = UI::MountedScreen.new(renderer, row)
+          original = screen.native_view.children.dup
+          next_row = UI::VStack.new << UI::Label.new("B").identified("x") << UI::Label.new("A").identified("x")
+          patch = screen.update(next_row << UI::Label.new("C").identified("c"))
+          patch.mounted_view_count.should eq(1)
+          patch.patched_view_count.should eq(2)
+          patch.removed_view_count.should eq(0)
+          screen.native_view.children.first(2).should eq(original)
+          screen.teardown!
+          original.all?(&.torn_down?).should be_true
         end
       end
     end

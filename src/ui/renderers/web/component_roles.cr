@@ -8,15 +8,28 @@ class UI::Web::Renderer
         css << "@media(prefers-color-scheme:dark){" if dark
         css << ":root{"
         colors.each do |name, pair|
-          css << "--ap-ui-" << name << ":#" << (dark ? pair.last : pair.first) << ";"
+          unless name.matches?(/\A[a-zA-Z0-9-]+\z/)
+            raise ArgumentError.new("Invalid component palette key: #{name.inspect}")
+          end
+          color = dark ? pair.last : pair.first
+          unless color.matches?(/\A#?[0-9a-fA-F]{6}\z/)
+            raise ArgumentError.new("Invalid component color for #{name}: #{color.inspect}")
+          end
+          css << "--ap-ui-" << name << ":#" << color.lchop('#') << ";"
         end
         css << "}"
         css << "}" if dark
       end
+      sans = @design_tokens.type.family_sans
+      display = @design_tokens.type.family_display
+      if sans.matches?(/\A[A-Za-z0-9_-]+\z/)
+        css << "@font-face{font-family:Interface;src:url('#{sans}-Variable.woff2');font-weight:200 900}"
+      end
+      if display.matches?(/\A[A-Za-z0-9_-]+\z/)
+        css << "@font-face{font-family:Display;src:url('#{display}-Variable.woff2');font-weight:200 900}"
+        css << "@font-face{font-family:Display;src:url('#{display}-Italic.woff2');font-style:italic;font-weight:200 900}"
+      end
       css << <<-CSS
-        @font-face{font-family:Interface;src:url('#{@design_tokens.type.family_sans}-Variable.woff2');font-weight:200 900}
-        @font-face{font-family:Display;src:url('#{@design_tokens.type.family_display}-Variable.woff2');font-weight:200 900}
-        @font-face{font-family:Display;src:url('#{@design_tokens.type.family_display}-Italic.woff2');font-style:italic;font-weight:200 900}
         body{margin:0;font:600 14px Interface,sans-serif;background:var(--ap-ui-canvas);color:var(--ap-ui-ink)}
         [data-ap-view],[data-ap-view] *{box-sizing:border-box;min-width:0}
         .am-split-view{min-height:100vh}
@@ -100,7 +113,7 @@ class UI::Web::Renderer
         [data-ap-view=Slider] input{flex:auto;accent-color:var(--ap-ui-accent)}
         [data-ap-knob=crystal] input{-webkit-appearance:none;appearance:none;border:none!important;background:transparent!important}
         [data-ap-knob=crystal] input::-webkit-slider-runnable-track{height:6px;background:var(--ap-ui-rail);border-radius:6px}
-        [data-ap-knob=crystal] input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;background:url(knob.svg) center/contain no-repeat}
+        [data-ap-knob=crystal] input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;background:linear-gradient(135deg,var(--ap-ui-primary),var(--ap-ui-primaryEnd));clip-path:polygon(50% 0,95% 30%,85% 75%,50% 100%,15% 75%,5% 30%)}
         [data-ap-view=Sheet]{max-height:none!important}
         [data-ap-view=ConfirmationDialog]{backdrop-filter:blur(3px)}
         @media(prefers-color-scheme:dark){[data-ap-view=Image]{content:var(--ap-dark-source,normal)}}
@@ -134,6 +147,6 @@ class UI::Web::Renderer
 
   private def append_symbol(element : Components::Elements::ContainerElement, symbol : String) : Nil
     return unless @design_tokens.component_palette && symbol.matches?(/\A[a-z0-9-]+\z/)
-    element.add_raw_html(%(<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><use href="ap-icons.svg#ap-icon-#{symbol}"/></svg>))
+    element.add_raw_html(%(<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><use href="#{UI::Icon::DEFAULT_SPRITE_URL}#ap-icon-#{symbol}"/></svg>))
   end
 end

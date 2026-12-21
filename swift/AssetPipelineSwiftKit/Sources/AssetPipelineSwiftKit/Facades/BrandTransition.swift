@@ -26,24 +26,24 @@ extension BrandButton {
             self.phase = "busy"
             self.redrawComponent()
             self.indicator()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + press + S.time("busy")) { [weak self] in
-            guard let self, generation == self.submissionGeneration else { return }
-            let ok = success()
-            guard generation == self.submissionGeneration else { return }
-            self.phase = ok ? "success" : "error"
-            self.componentLayer.sublayers?.filter { $0.name == "phase" }.forEach { $0.removeFromSuperlayer() }
-            self.redrawComponent()
-            self.indicator()
-            DispatchQueue.main.asyncAfter(deadline: .now() + S.time(ok ? "success" : "smooth")) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + S.time("busy")) { [weak self] in
                 guard let self, generation == self.submissionGeneration else { return }
-                self.onSubmissionCanceled = nil
-                self.phase = ""
-                self.componentLayer.sublayers?.filter { $0.name == "phase" }.forEach {
-                    $0.removeFromSuperlayer()
-                }
+                let ok = success()
+                guard generation == self.submissionGeneration else { return }
+                self.phase = ok ? "success" : "error"
+                self.componentLayer.sublayers?.filter { $0.name == "phase" }.forEach { $0.removeFromSuperlayer() }
                 self.redrawComponent()
-                completion()
+                self.indicator()
+                DispatchQueue.main.asyncAfter(deadline: .now() + S.time(ok ? "success" : "smooth")) { [weak self] in
+                    guard let self, generation == self.submissionGeneration else { return }
+                    self.onSubmissionCanceled = nil
+                    self.phase = ""
+                    self.componentLayer.sublayers?.filter { $0.name == "phase" }.forEach {
+                        $0.removeFromSuperlayer()
+                    }
+                    self.redrawComponent()
+                    completion()
+                }
             }
         }
     }

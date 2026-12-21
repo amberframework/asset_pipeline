@@ -72,7 +72,7 @@ final class BrandSurface: APSKPlatformView {
     typealias S = ComponentStyle
     var fill = "", line = "", folded = false, dashed = false, focusActive = false
     var radius: CGFloat = 0
-    var applyOptions: ((ComponentOptions) -> Void)?
+    var applyOptions: ((ComponentOptions) -> Bool)?
     var onPress: (() -> Void)?
     var elevation: CGFloat = 0
     var natural = CGSize(width: -1, height: -1)
@@ -332,7 +332,7 @@ final class BrandImage: APSKPlatformView {
         var size: CGFloat = 14
         var face = "body"
         var ink = "ink"
-        var weight = 600
+        var weight: UInt16 = 600
         switch role {
         case "Display":
             size = S.compact ? 30 : 36

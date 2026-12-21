@@ -293,42 +293,72 @@
         return false if (view.is_a?(Toggle) || view.is_a?(Slider)) && view.action_builder
         before = binding.inputs
         after = Native::AppleControlInputs.describe(view)
-        return false unless binding.rebind(view)
-        if before.properties != after.properties
-          return false unless LibSwiftKitBridge.apsk_brand_patch(native.handle.ptr!, before.properties.to_unsafe, after.properties.to_unsafe)
-          summary.count_patched_view
+        return false unless binding.can_rebind?(view)
+        children = after.list_of_children
+        arrangeable = view.is_a?(Grid) || view.is_a?(VStack) || view.is_a?(HStack)
+        # A fixed wrapper can patch existing slots, but cannot install a
+        # replacement. Refuse structural changes before touching the wrapper.
+        unless arrangeable || (before.list_of_children.empty? && children.empty?)
+          return false unless children_line_up?(before.list_of_children, children)
+          children.each_with_index do |child, index|
+            return false unless before.list_of_children[index].class == child.class
+          end
         end
+        changed = before.properties != after.properties
+        if changed
+          return false unless LibSwiftKitBridge.apsk_brand_patch(native.handle.ptr!, before.properties.to_unsafe, after.properties.to_unsafe)
+        end
+        unless before.list_of_children.empty? && children.empty?
+          return false unless patch_apple_children(native, before, after, arrangeable, summary)
+        end
+        summary.count_patched_view if changed
         binding.inputs = after
-        return true if before.list_of_children.empty? && after.list_of_children.empty?
-        patch_apple_children(native, before, after, summary)
+        binding.rebind(view)
       end
 
-      private def patch_apple_children(container : NativeView, before : Native::AppleControlInputs, after : Native::AppleControlInputs, summary : PatchSummary) : Bool
+      private def patch_apple_children(container : NativeView, before : Native::AppleControlInputs, after : Native::AppleControlInputs, arrangeable : Bool, summary : PatchSummary) : Bool
         previous = before.list_of_children
         views = after.list_of_children
-        if children_line_up?(previous, views)
-          natives = views.map_with_index do |view, index|
-            patch_or_mount(previous[index], container.children[index], view, summary)
+        current = container.children
+        natives = nil
+        unless arrangeable
+          return views.each_with_index.all? do |view, index|
+            patch_in_place(previous[index], current[index], view, summary)
           end
-        else
-          natives = match_apple_children(container, previous, views, summary)
         end
-        return true if natives == container.children
+
+        # The common aligned path needs no scratch array until a slot changes.
+        if children_line_up?(previous, views)
+          views.each_with_index do |view, index|
+            native = patch_or_mount(previous[index], current[index], view, summary)
+            next if native.same?(current[index])
+            (natives ||= current.dup)[index] = native
+          end
+          return true unless natives
+        else
+          natives = Array(NativeView).new(views.size)
+          match_apple_children(container, previous, views, natives, summary)
+        end
+        pointers = natives.map(&.handle.ptr!)
+        return false unless LibSwiftKitBridge.apsk_brand_arrange(container.handle.ptr!, after.properties.to_unsafe, pointers.to_unsafe, pointers.size.to_u32)
+        container.replace_children(natives)
         survivors = Set(UInt64).new
         natives.each { |native| survivors << native.object_id }
-        container.children.each do |child|
+        current.each do |child|
           next if survivors.includes?(child.object_id)
           retire(child)
           summary.count_removed_view
         end
-        # Even an unsupported wrapper must own exactly its surviving handles
-        # until its replacement is installed and the main queue drains.
-        container.replace_children(natives)
-        pointers = natives.map(&.handle.ptr!)
-        LibSwiftKitBridge.apsk_brand_arrange(container.handle.ptr!, after.properties.to_unsafe, pointers.to_unsafe, pointers.size.to_u32)
+        true
+      ensure
+        # Until arrangement succeeds, only preexisting children belong to the
+        # container. This also covers an adopted candidate and partial matches.
+        if natives && !natives.same?(container.children)
+          natives.each { |native| native.teardown! unless container.children.includes?(native) }
+        end
       end
 
-      private def match_apple_children(container : NativeView, previous : Array(View), views : Array(View), summary : PatchSummary) : Array(NativeView)
+      private def match_apple_children(container : NativeView, previous : Array(View), views : Array(View), natives : Array(NativeView), summary : PatchSummary) : Nil
         old_keys = child_keys(previous)
         new_keys = child_keys(views)
         unless old_keys && new_keys
@@ -337,8 +367,8 @@
         end
         by_key = {} of String => {View, NativeView}
         previous.each_with_index { |child, index| by_key[old_keys[index]] = {child, container.children[index]} }
-        views.map_with_index do |child, index|
-          if entry = by_key.delete(new_keys[index])
+        views.each_with_index do |child, index|
+          natives << if entry = by_key.delete(new_keys[index])
             patch_or_mount(entry[0], entry[1], child, summary)
           else
             insert_apple_child(child, summary)

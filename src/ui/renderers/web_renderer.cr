@@ -477,12 +477,16 @@ module UI
         apply_common_styles(el, view)
         enforce_touch_target(el)
         if @design_tokens.component_palette && (message = view.error_message) && !message.empty?
+          error_id = "ap-error-#{view.object_id}"
           el.set_attribute("aria-invalid", "true")
+          el.set_attribute("aria-describedby", error_id)
           group = Components::Elements::Div.new
           group.set_attribute("data-ap-error", "")
+          group.add_style("display: none") if view.hidden
           group.add_child(el)
           error = Components::Elements::Span.new
           error.set_attribute("role", "alert")
+          error.set_attribute("id", error_id)
           error << message
           group.add_child(error)
           push_element(group)
