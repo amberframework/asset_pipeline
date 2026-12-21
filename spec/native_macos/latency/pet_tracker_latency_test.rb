@@ -63,6 +63,27 @@ class PetTrackerLatencyTest < Minitest::Test
     rejects("malformed main-thread pass") { PetTrackerLatency.measure(@ticks, @actions, @passes) }
   end
 
+  def test_gap_ending_on_a_cue_belongs_only_to_the_preceding_action
+    at = @actions[3]
+    @ticks.delete(at - 100 * MS)
+    samples = PetTrackerLatency.measure(@ticks, @actions, @passes)
+    assert_equal 200 * MS, samples[2][:gap]
+    assert_equal 100 * MS, samples[3][:gap]
+    @ticks[@ticks.index(at)] += 1
+    assert_equal 200 * MS + 1, PetTrackerLatency.measure(@ticks, @actions, @passes)[3][:gap]
+  end
+
+  def test_work_and_gap_starting_on_a_cue_belong_only_to_the_new_action
+    at = @actions[3]
+    @ticks.delete(at + 100 * MS)
+    @passes[3] = [at, at + 2 * MS]
+    samples = PetTrackerLatency.measure(@ticks, @actions, @passes)
+    assert_equal [MS, 100 * MS], samples[2].values_at(:work, :gap)
+    assert_equal [2 * MS, 200 * MS], samples[3].values_at(:work, :gap)
+    @passes[3] = [at - MS, at]
+    rejects("missing dispatch pass for 04_open") { PetTrackerLatency.measure(@ticks, @actions, @passes) }
+  end
+
   def test_missing_or_blank_csv_cells
     Dir.mktmpdir do |dir|
       base = File.join(dir, "profile-mac")

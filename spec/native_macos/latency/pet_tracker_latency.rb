@@ -76,11 +76,11 @@ module PetTrackerLatency
     actions.map.with_index do |at, index|
       stop = actions[index + 1] || END_TIME
       key = format("%02d_%s", index + 1, STORY[index][1])
-      unless passes.any? { |a, b| a <= at && b >= at }
+      unless passes.any? { |a, b| a <= at && b > at }
         raise ArgumentError, "missing dispatch pass for #{key}"
       end
-      work = spans.select { |a, b| a < stop && b >= at }.map { |a, b| b - a }.max
-      gaps = ticks.each_cons(2).select { |a, b| a < stop && b >= at }.map { |a, b| b - a }
+      work = spans.select { |a, b| a < stop && b > at }.map { |a, b| b - a }.max
+      gaps = ticks.each_cons(2).select { |a, b| a < stop && b > at }.map { |a, b| b - a }
       raise ArgumentError, "missing main-thread or display data for #{key}" if work.nil? || gaps.empty?
       { key: key, at: at, platform: platform, work: work, interval: interval, gap: gaps.max, fps: gaps.size * SECOND.to_f / gaps.sum }
     end
