@@ -561,7 +561,7 @@ module UI
         # <div> is decorative. Enforce on the input.
         enforce_touch_target(input)
 
-        apply_common_styles(el, view)
+        apply_common_styles(el, view, label_target: input, fallback_label: view.label)
 
         @element_stack.push(el)
         push_element(input)
@@ -680,7 +680,7 @@ module UI
 
         enforce_touch_target(input)
 
-        apply_common_styles(el, view)
+        apply_common_styles(el, view, label_target: input, fallback_label: view.label)
 
         @element_stack.push(el)
         push_element(input)
@@ -926,17 +926,17 @@ module UI
         end
 
         select_el = Components::Elements::Div.new
-        select_el.set_attribute("role", "combobox")
+        # All choices are visible. There is no popup to expand or control.
+        select_el.set_attribute("role", view.options.empty? ? "group" : "listbox")
         select_el.add_style("border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); padding: 8px 12px; cursor: pointer; background: var(--ap-color-surface-panel)")
 
         view.options.each_with_index do |option, index|
           opt_el = Components::Elements::Div.new
           opt_el.set_attribute("role", "option")
           opt_el.add_style("padding: 4px 8px")
-          if index == view.selected_index
-            opt_el.set_attribute("aria-selected", "true")
-            opt_el.add_style("font-weight: 600")
-          end
+          selected = index == view.selected_index
+          opt_el.set_attribute("aria-selected", selected.to_s)
+          opt_el.add_style("font-weight: 600") if selected
           opt_span = Components::Elements::Span.new
           opt_span << option
           opt_el.add_child(opt_span)
@@ -944,7 +944,7 @@ module UI
         end
 
         el.add_child(select_el)
-        apply_common_styles(el, view)
+        apply_common_styles(el, view, label_target: select_el, fallback_label: view.label)
 
         if parent = @element_stack.last?
           parent.as(Components::Elements::ContainerElement).add_child(el)
@@ -1870,7 +1870,7 @@ module UI
           host.add_child(script_block)
         end
 
-        apply_common_styles(host, view)
+        apply_common_styles(host, view, label_target: menu)
         push_element(host)
       end
 
@@ -2208,7 +2208,7 @@ module UI
         end
         enforce_touch_target(input)
         el.add_child(input)
-        apply_common_styles(el, view)
+        apply_common_styles(el, view, label_target: input, fallback_label: view.label)
         if parent = @element_stack.last?
           parent.as(Components::Elements::ContainerElement).add_child(el)
         else
@@ -2483,7 +2483,9 @@ module UI
       end
 
       # Apply common View base-class styles to any element.
-      private def apply_common_styles(el : Components::Elements::HTMLElement, view : UI::View)
+      private def apply_common_styles(el : Components::Elements::HTMLElement, view : UI::View, *,
+                                      label_target : Components::Elements::HTMLElement = el,
+                                      fallback_label : String = "") : Nil
         # Padding
         p = view.padding
         if p.top != 0.0 || p.trailing != 0.0 || p.bottom != 0.0 || p.leading != 0.0
@@ -2621,11 +2623,11 @@ module UI
           el.set_attribute("id", id)
         end
 
-        # Accessibility label -> aria-label (only if not already set)
-        if label = view.accessibility_label
-          unless el["aria-label"]
-            el.set_attribute("aria-label", label)
-          end
+        # Keep layout and test hooks on the wrapper. Only the control owns its name.
+        label = view.accessibility_label
+        label = fallback_label if label.nil? || label.blank?
+        unless label.blank? || label_target["aria-label"]
+          label_target.set_attribute("aria-label", label)
         end
 
         # Test identifier -> data-testid attribute for automated UI testing
