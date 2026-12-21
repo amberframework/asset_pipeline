@@ -3,7 +3,7 @@
 ## 0.44.3 (2026-12-21)
 
 An app that depends on asset_pipeline downloads much less. The package tree
-drops from 708 MB in 6,527 files (0.44.2) to TREE_MB MB in TREE_FILES files. The API
+drops from 708 MB in 6,527 files (0.44.2) to 29 MB in 1,997 files. The API
 is unchanged from 0.44.2, and so are Mica 0.10.6 and Beryl 0.2.10.
 
 - Apple's Human Interface Guidelines pictures, screen captures and validation
