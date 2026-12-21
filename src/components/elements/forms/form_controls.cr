@@ -147,7 +147,7 @@ module Components
         case name
         when "type"
           valid_types = ["submit", "reset", "button"]
-          unless valid_types.includes?(value.to_s)
+          unless keyword?(value.to_s, valid_types)
             raise ArgumentError.new("Invalid button type: #{value}")
           end
         when "disabled"
@@ -229,8 +229,20 @@ module Components
         super
 
         case name
-        when "value", "max"
-          # Should be numeric
+        when "max"
+          # HTML §§4.10.13 and 2.3.4.3. Require a finite, positive maximum.
+          text = value.to_s
+          unless text.matches?(/\A-?(?:[0-9]*\.)?[0-9]+(?:[eE][+-]?[0-9]+)?\z/)
+            raise ArgumentError.new("max must be a number")
+          end
+          maximum = text.to_f?
+          unless maximum && maximum.finite?
+            raise ArgumentError.new("max must be a number")
+          end
+          if maximum <= 0
+            raise ArgumentError.new("max must be greater than zero")
+          end
+        when "value"
           unless value.to_s.match(/\A\d*\.?\d+\z/)
             raise ArgumentError.new("#{name} must be a number")
           end
