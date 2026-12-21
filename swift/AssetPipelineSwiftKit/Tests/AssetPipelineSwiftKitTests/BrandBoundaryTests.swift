@@ -295,8 +295,35 @@ import UIKit
         }
         button.submit({ events.append("duplicate"); return false }) { events.append("duplicate completion") }
         await fulfillment(of: [finished], timeout: 3)
-        XCTAssertEqual(events, ["busy", ""])
+        // The completion runs with the success face showing, and the face
+        // resets as it returns when no transition carries the page away.
+        XCTAssertEqual(events, ["busy", "success"])
+        XCTAssertEqual(button.phase, "")
         XCTAssertFalse(button.componentLayer.sublayers?.contains { $0.name == "phase" } ?? false)
+    }
+
+    func testDepartingPageKeepsItsSuccessFaceUntilTheTransitionEnds() async {
+        let parent = BrandSurface()
+        let old = BrandSurface()
+        let next = BrandSurface()
+        let button = BrandButton("Sign in", role: "primary") {}
+        for page in [old, next] { parent.addSubview(page) }
+        old.addSubview(button)
+        var faces = [String]()
+        let finished = expectation(description: "transition")
+        button.submit({ true }) {
+            BrandTransition.reveal.run(from: old, to: next) {
+                faces.append(button.phase)
+                old.removeFromSuperview()
+                finished.fulfill()
+            }
+            faces.append(button.phase)
+        }
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(faces, ["success", "success"])
+        XCTAssertEqual(button.phase, "")
+        XCTAssertFalse(button.holdsFace)
+        XCTAssertNil(old.componentLayer.animation(forKey: BrandTransition.departureOpacity))
     }
 
     #if os(macOS)

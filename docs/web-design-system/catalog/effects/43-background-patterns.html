@@ -812,6 +812,7 @@
   html { scrollbar-gutter: stable; }
   button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
   input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  [contenteditable][aria-placeholder]:empty::before { content: attr(aria-placeholder); color: var(--ap-color-text-muted); pointer-events: none; }
 }
 @layer components {
   .ap-toggle input:checked+[data-ap-toggle-track] [data-ap-toggle-knob]{transform:translateX(14px)}

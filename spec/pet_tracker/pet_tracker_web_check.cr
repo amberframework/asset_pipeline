@@ -19,6 +19,7 @@ module PetTrackerWebCheck
 
     getter name : String = ""
     getter species : String = ""
+    getter notes : String = ""
     getter? adopted : Bool = false
   end
 
@@ -117,6 +118,10 @@ module PetTrackerWebCheck
       && span.getBoundingClientRect().width > 1).length === 1)
     JS
 
+  # The editable element of the notes field, and the note the story types.
+  NOTES = %(byId("notes").querySelector("[contenteditable]"))
+  NOTE  = "Bonded pair"
+
   # The story, step by step, on one viewport.
   class WalkThroughStory
     getter list_of_results = [] of String
@@ -158,6 +163,12 @@ module PetTrackerWebCheck
       wait_for("the typed name", %(!('ptBusy' in document.documentElement.dataset) && byId("name").value === "Pip" && !text().includes("Name is required.")))
       click(%(#species [role="button"]:nth-of-type(3)))
       wait_for("the Rabbit species", %(document.querySelectorAll('#species [role="button"]')[2].getAttribute("aria-pressed") === "true"))
+      # The placeholder describes the empty field. Typing replaces it.
+      check("the empty notes field shows its placeholder and holds no text",
+        %(#{NOTES}.getAttribute("aria-placeholder") === "Add care notes" && #{NOTES}.textContent === ""))
+      click("#notes [contenteditable]")
+      devtools.call("Input.insertText", %({"text":#{NOTE.to_json}}))
+      wait_for("the typed note", %(#{NOTES}.innerText.trim() === #{NOTE.to_json}))
       click("#save")
       step("06-saved", "Pip the rabbit is saved into the list", %(page() === "list" && !!byId("open:3") && byId("open:3").textContent.includes("Pip") && byId("open:3").textContent.includes("Rabbit") && byId("open:3").innerHTML.includes("rabbit.svg")))
 
@@ -257,10 +268,10 @@ PetTrackerWebCheck::VIEWPORTS.each_with_index do |viewport, index|
     end
     records = File.read(File.join(run_directory, "records.json"))
     saved_pip = Array(PetTrackerWebCheck::SavedPet).from_json(records).find { |pet| pet.name == "Pip" }
-    if saved_pip && saved_pip.adopted? && saved_pip.species == "Rabbit"
-      list_of_results << "PASS #{viewport.name}: records.json holds Pip the rabbit, adopted"
+    if saved_pip && saved_pip.adopted? && saved_pip.species == "Rabbit" && saved_pip.notes == PetTrackerWebCheck::NOTE
+      list_of_results << "PASS #{viewport.name}: records.json holds Pip the rabbit, adopted, with the typed note alone"
     else
-      raise PetTrackerWebCheck::StepFailed.new("#{viewport.name}: records.json lacks an adopted rabbit named Pip: #{records}")
+      raise PetTrackerWebCheck::StepFailed.new("#{viewport.name}: records.json lacks an adopted rabbit named Pip with the note #{PetTrackerWebCheck::NOTE.inspect}: #{records}")
     end
   rescue error : PetTrackerWebCheck::StepFailed
     failure = error.message

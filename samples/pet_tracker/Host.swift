@@ -103,8 +103,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             if environment["PET_FLICKER"] != nil {
                 flags &= 1
                 prepareRoutes()
-                render("start07b")
-                render("loaded")
+                render("start07a")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { FlickerSpec(self).run() }
                 return
             }
@@ -159,10 +158,10 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             // redraw from later changes to the surrounding chrome.
             let initial = S.appearance
             S.appearance = !S.dark
-            applyAppearance(staged: false)
+            applyAppearance()
             layout()
             S.appearance = initial
-            applyAppearance(staged: false)
+            applyAppearance()
         #endif
     }
     #if os(iOS)
@@ -358,27 +357,43 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         for (index, constraint) in edgeConstraints.enumerated() {
             constraint.constant = index.isMultiple(of: 2) ? top : -bottom
         }
+        func paintCurrentPage() {
+            if next !== old || action == "theme" { paintCanvas(next, signingIn || S.compact ? "canvas" : "sheet") }
+        }
         if appearance != S.dark {
             let switching = appearance != nil && !preview
             appearance = S.dark
-            #if os(iOS)
-                frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
-                frame.backgroundColor = S.color("bar")
-            #else
-                (frame as? BrandSurface)?.fill = "bar"
-                applyAppearance(staged: switching)
-            #endif
-            frame.componentLayer.backgroundColor = S.resolve("bar", dark: S.dark).cgColor
-            for (route, root) in roots {
-                let role = route == "signin" || S.compact ? "canvas" : "sheet"
-                root.componentLayer.backgroundColor = S.resolve(role, dark: S.dark).cgColor
+            // Every surface, control and route changes in the same commit.
+            // A switch cross-fades the window from its last displayed frame.
+            let repaint = { [self] in
+                #if os(iOS)
+                    frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
+                    frame.backgroundColor = S.color("bar")
+                #else
+                    (frame as? BrandSurface)?.fill = "bar"
+                    applyAppearance()
+                #endif
+                frame.componentLayer.backgroundColor = S.resolve("bar", dark: S.dark).cgColor
+                for (route, root) in roots {
+                    paintCanvas(root, route == "signin" || S.compact ? "canvas" : "sheet")
+                }
+                #if os(iOS)
+                    frame.refreshBrandColors()
+                #endif
+                paintCurrentPage()
+                // Run the display pass for the new appearance now. AppKit
+                // otherwise redraws the views whose effective appearance
+                // changed in a later display cycle, after the fade began.
+                layout()
+                #if os(macOS)
+                    frame.displayIfNeeded()
+                #else
+                    frame.layer.displayIfNeeded()
+                #endif
             }
-            #if os(iOS)
-                frame.refreshBrandColors()
-            #endif
-        }
-        if next !== old || action == "theme" {
-            next.componentLayer.backgroundColor = S.resolve(signingIn || S.compact ? "canvas" : "sheet", dark: S.dark).cgColor
+            if switching { BrandTransition.changeAppearance(of: frame, repaint) } else { repaint() }
+        } else {
+            paintCurrentPage()
         }
         if next === old && !preview && !action.isEmpty { return }
         if preview || busy || action.isEmpty || action.hasPrefix("start") {
@@ -435,60 +450,38 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     }
 
     #if os(macOS)
-        private var paletteGeneration: UInt64 = 0
-
-        // Change the costly controls first, then let their containers inherit
-        // the frame appearance. Include transparent and hidden routes so that
-        // returning to a mounted page never restores the previous palette.
-        private func applyAppearance(staged: Bool) {
-            paletteGeneration &+= 1
-            let generation = paletteGeneration
+        // Give every control and container its explicit appearance in one
+        // pass, children before their containers, because AppKit stops
+        // propagating a change at an explicit appearance. Include transparent
+        // and hidden routes so that returning to a mounted page never
+        // restores the previous palette.
+        private func applyAppearance() {
             let look = NSAppearance(named: S.dark ? .darkAqua : .aqua)
-            // Give containers their own appearance after their children.
-            // AppKit stops propagating a change at an explicit appearance.
-            var pending = [NSView]()
-            func collect(_ view: NSView) {
+            func paint(_ view: NSView) {
                 let leaf = view is BrandEditor || view is NativeLabel || view is BrandButton
                     || view is BrandImage || view is BrandSlider || view is BrandSwitch
-                if !leaf {
-                    // Paint the active page before transparent routes.
-                    for child in view.subviews where child.alphaValue > 0 { collect(child) }
-                    for child in view.subviews where child.alphaValue <= 0 { collect(child) }
-                }
-                if leaf || view === frame || view is BrandSurface || view is NativeStack || view is NSScrollView {
-                    pending.append(view)
-                }
-            }
-            collect(frame)
-            let interval = S.time("theme") / Double(pending.count)
-            func paint(_ view: NSView) {
+                // Surfaces inside a control, such as a field's border, also
+                // take the new palette in this pass.
+                for child in view.subviews { paint(child) }
+                guard leaf || view === frame || view is BrandSurface || view is NativeStack || view is NSScrollView
+                else { return }
                 view.appearance = look
                 if let surface = view as? BrandSurface, surface.wantsUpdateLayer,
-                   !surface.fill.isEmpty || !surface.line.isEmpty {
+                    !surface.fill.isEmpty || !surface.line.isEmpty
+                {
                     surface.updateLayer()
                 } else if view is BrandButton || view is BrandImage || view is BrandSwitch {
                     view.redrawComponent()
                 }
             }
-            guard staged else {
-                for view in pending { paint(view) }
-                return
-            }
-            // Schedule from the previous batch so a busy display cannot
-            // deliver all the remaining work in a single catch-up pass.
-            func batch(_ start: Int) {
-                guard self.paletteGeneration == generation else { return }
-                let stop = min(start + 6, pending.count)
-                for view in pending[start..<stop] { paint(view) }
-                if stop < pending.count {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(stop - start)) {
-                        batch(stop)
-                    }
-                }
-            }
-            batch(0)
+            paint(frame)
         }
     #endif
+
+    // Give a route its opaque canvas.
+    private func paintCanvas(_ root: APSKPlatformView, _ role: String) {
+        root.componentLayer.backgroundColor = S.resolve(role, dark: S.dark).cgColor
+    }
 
     // AppKit invalidates every descendant's drawing and tracking state
     // when a hidden ancestor appears. Keep the laid-out layers resident.

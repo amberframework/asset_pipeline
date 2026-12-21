@@ -72,7 +72,7 @@ if [[ $1 != mac ]];then platform=ios-simulator;fi
 ruby scripts/build_native_bridge.rb --platform "$platform" --minimum-os 26.0 --output "$dest/objc"
 sources=("$app"/*.swift)
 if [[ ${3:-} == focus ]]; then sources+=(-D PET_FOCUS_SPEC spec/pet_tracker/focus.swift); fi
-if [[ $1 != mac && ${3:-} == flicker ]]; then sources+=(-D PET_FLICKER_SPEC spec/pet_tracker/flicker.swift); fi
+if [[ ${3:-} == flicker ]]; then sources+=(-D PET_FLICKER_SPEC spec/pet_tracker/flicker.swift); fi
 if [[ $1 == mac && ${3:-} == restart ]]; then
   # A command-line host can run without a WindowServer session.
   bin=$dest/probe

@@ -70,7 +70,9 @@ module UI
       #   drag handle with `data-ap-drag-handle`), while text inputs inside
       #   a label stay selectable;
       # - the page reserves its scrollbar's width, so content does not move
-      #   sideways when the page grows long enough to scroll.
+      #   sideways when the page grows long enough to scroll;
+      # - an empty editable text area shows its `aria-placeholder` in the
+      #   muted text color, outside the field's value.
       # They sit in `@layer base`, so any utility class (`select-text`,
       # `scrollbar-gutter-auto`) or component rule overrides them.
       CONTROL_BASE_CSS = <<-CSS
@@ -79,6 +81,7 @@ module UI
     html { scrollbar-gutter: stable; }
     button, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], summary, label, [data-ap-drag-handle] { -webkit-user-select: none; user-select: none; }
     input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+    [contenteditable][aria-placeholder]:empty::before { content: attr(aria-placeholder); color: var(--ap-color-text-muted); pointer-events: none; }
   }
 
   CSS
@@ -1291,12 +1294,11 @@ module UI
         textarea.add_style("border: 1px solid var(--ap-color-border-default); border-radius: var(--ap-radius-control); padding: 8px; min-height: 80px; background: var(--ap-color-surface-panel); color: var(--ap-color-text-primary)")
         enforce_touch_target(textarea)
 
-        if view.text.empty? && !view.placeholder.empty?
-          textarea << view.placeholder
-          textarea.add_style("color: var(--ap-color-text-muted)")
-        else
-          textarea << view.text
-        end
+        # The field holds only the value. The placeholder is an attribute
+        # that `CONTROL_BASE_CSS` draws while the field is empty, so typing
+        # never extends it and an event never reports it as the value.
+        textarea.set_attribute("aria-placeholder", view.placeholder) unless view.placeholder.empty?
+        textarea << view.text
 
         if !view.is_scrollable
           textarea.add_style("overflow: hidden")
@@ -2036,12 +2038,8 @@ module UI
         c = view.text_color
         editor.add_style("color: #{color_css(c, default_token: "var(--ap-color-text-primary)")}")
 
-        if view.text.empty? && !view.placeholder.empty?
-          editor << view.placeholder
-          editor.add_style("color: var(--ap-color-text-muted)")
-        else
-          editor << view.text
-        end
+        editor.set_attribute("aria-placeholder", view.placeholder) unless view.placeholder.empty?
+        editor << view.text
 
         el.add_child(editor)
         apply_common_styles(el, view)

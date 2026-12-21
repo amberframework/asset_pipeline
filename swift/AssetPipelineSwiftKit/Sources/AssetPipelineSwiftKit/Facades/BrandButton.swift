@@ -14,6 +14,9 @@ final class BrandButton: NativeButton {
     var phase = ""
     var submissionGeneration: UInt64 = 0
     var onSubmissionCanceled: (() -> Void)?
+    /// True while a transition carries this button's page away with its
+    /// success face showing. The transition resets the face when it ends.
+    var holdsFace = false
     var response: CGFloat = 0
     var tint: String {
         // The hover orange is an icon color. Small text needs the higher

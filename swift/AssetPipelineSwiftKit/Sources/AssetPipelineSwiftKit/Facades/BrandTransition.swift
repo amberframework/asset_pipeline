@@ -5,6 +5,10 @@
 #endif
 
 extension BrandButton {
+    /// Runs a press, busy and result cycle. On success, `completion` runs
+    /// while the button still shows its success face. When `completion`
+    /// starts a transition that takes the button's page away, the face stays
+    /// until that page is hidden. Otherwise it resets as `completion` returns.
     func submit(_ success: @escaping () -> Bool, completion: @escaping () -> Void) {
         guard phase.isEmpty else { return }
         phase = "press"
@@ -38,16 +42,22 @@ extension BrandButton {
             DispatchQueue.main.asyncAfter(deadline: .now() + S.time(ok ? "success" : "smooth")) { [weak self] in
                 guard let self, generation == self.submissionGeneration else { return }
                 self.onSubmissionCanceled = nil
-                self.phase = ""
-                self.componentLayer.sublayers?.filter { $0.name == "phase" }.forEach {
-                    $0.removeFromSuperlayer()
-                }
-                self.redrawComponent()
                 completion()
+                guard generation == self.submissionGeneration, !self.holdsFace else { return }
+                self.resetFace()
             }
         }
     }
+    /// Returns the button to its resting face after a submission.
+    func resetFace() {
+        holdsFace = false
+        guard !phase.isEmpty else { return }
+        phase = ""
+        componentLayer.sublayers?.filter { $0.name == "phase" }.forEach { $0.removeFromSuperlayer() }
+        redrawComponent()
+    }
     func cancelSubmission() {
+        holdsFace = false
         guard !phase.isEmpty else { return }
         submissionGeneration &+= 1
         phase = ""
@@ -139,6 +149,11 @@ extension APSKPlatformView {
     func components(_ key: String) -> [APSKPlatformView] {
         (componentID == key ? [self] : []) + subviews.flatMap { $0.components(key) }
     }
+    /// Buttons in this subtree that are showing a submission result.
+    func submittedButtons() -> [BrandButton] {
+        if let button = self as? BrandButton { return button.phase.isEmpty ? [] : [button] }
+        return subviews.flatMap { $0.submittedButtons() }
+    }
 }
 
 // The incoming view has its own opaque canvas throughout a push.
@@ -147,11 +162,15 @@ extension APSKPlatformView {
     typealias S = ComponentStyle
     func run(from old: APSKPlatformView, to next: APSKPlatformView, source: String? = nil, completion: (() -> Void)? = nil) {
         var span = S.time("fast")
-        // A departing page that slides out stays at its final offset until
-        // the completion hides it. Core Animation removes a finished
+        // A departing page that slides or fades out stays at its final value
+        // until the completion hides it. Core Animation removes a finished
         // animation in its own commit, which can come before the completion
         // and would show the page at rest above the destination.
-        var departing: APSKPlatformView?
+        var departing = [(APSKPlatformView, String)]()
+        // A submit button on the departing page keeps its success face until
+        // the page is hidden, so the page never shows its resting button.
+        let submitted = old.submittedButtons()
+        for button in submitted { button.holdsFace = true }
         if S.reduced {
             next.interpolate("opacity", 0, 1, span)
         } else {
@@ -162,8 +181,10 @@ extension APSKPlatformView {
             case .reveal:
                 let time = S.time("resolve")
                 span = time * 1.5
-                old.interpolate("transform.translation.y", 0, -S.inset, time)
-                old.interpolate("opacity", 1, 0, time)
+                old.interpolate(
+                    "transform.translation.y", 0, -S.inset, time, key: Self.departure, hold: true)
+                old.interpolate("opacity", 1, 0, time, key: Self.departureOpacity, hold: true)
+                departing = [(old, Self.departure), (old, Self.departureOpacity)]
                 next.interpolate("transform.translation.y", S.inset, 0, time, delay: time / 2)
                 next.interpolate("opacity", 0, 1, time, delay: time / 2)
             case .resolve:
@@ -189,7 +210,7 @@ extension APSKPlatformView {
                     front.layer.shadowPath = UIBezierPath(rect: front.bounds).cgPath
                     DispatchQueue.main.asyncAfter(deadline: .now() + span) { front.layer.shadowOpacity = 0 }
                     let distance = sheet ? next.bounds.height : next.bounds.width
-                    if !forward { departing = front }
+                    if !forward { departing = [(front, Self.departure)] }
                     front.interpolate(
                         sheet ? "transform.translation.y" : "transform.translation.x", forward ? distance : 0,
                         forward ? 0 : distance, span, key: forward ? nil : Self.departure, hold: !forward)
@@ -271,9 +292,28 @@ extension APSKPlatformView {
         DispatchQueue.main.asyncAfter(deadline: .now() + span) {
             if let completion { completion() } else { old.removeFromSuperview() }
             // The page is hidden or removed in this same commit.
-            departing?.componentLayer.removeAnimation(forKey: Self.departure)
+            for (view, key) in departing { view.componentLayer.removeAnimation(forKey: key) }
+            for button in submitted where button.holdsFace { button.resetFace() }
         }
     }
 
+    /// Changes the colors of a whole window in one cross-fade. `repaint`
+    /// gives every view its new colors in a single pass. The render server
+    /// fades from the last displayed frame to the repainted one, so no
+    /// surface shows its previous color after the change starts.
+    static func changeAppearance(of root: APSKPlatformView, _ repaint: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        repaint()
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = S.time("theme")
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        root.componentLayer.add(fade, forKey: appearanceKey)
+        CATransaction.commit()
+    }
+
+    static let appearanceKey = "appearance"
     static let departure = "departure"
+    static let departureOpacity = "departure.opacity"
 }
