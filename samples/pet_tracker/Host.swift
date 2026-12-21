@@ -111,9 +111,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             flags &= 1
             prepareRoutes()
             render("start07a")
-            do { film = try Film(self, folder: directory) } catch {
-                NSLog("Could not initialize recorder %@", error.localizedDescription)
-            }
+            film = Film(self, folder: directory)
             return
         }
 
@@ -218,10 +216,12 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     }
 
     func submit(_ action: String, completion: @escaping () -> Void) {
-        guard !inFlight, let button = content.findComponent(action) as? BrandButton else {
+        guard !inFlight else { return }
+        guard let button = content.findComponent(action) as? BrandButton else {
             completion()
             return
         }
+        guard button.phase.isEmpty else { return }
         inFlight = true
         button.onSubmissionCanceled = { [weak self] in
             guard let self else { return }
@@ -247,10 +247,10 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         }
     }
     func commit(_ action: String, _ value: String) {
+        let previous = page
         render(action, value)
 
-        if page == "loading" {
-            loadingGeneration &+= 1
+        if previous != "loading" && page == "loading" {
             let generation = loadingGeneration
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
                 guard let self, self.page == "loading", self.loadingGeneration == generation else { return }
@@ -294,6 +294,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             content = nil
             chrome = nil
             routeContainer = nil
+            appearance = nil
             resetCrystal()
         }
         mountedScale = S.scale

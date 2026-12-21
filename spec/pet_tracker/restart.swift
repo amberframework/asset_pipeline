@@ -194,6 +194,16 @@ import AppKit
                 atPath: host.disk.deletingLastPathComponent().path)
             verify(files == ["records.json"], "A successful replacement leaves no staging files")
             host.render("signout")
+            guard let button = host.content.findComponent("signin") as? BrandButton else {
+                verify(false, "Missing sign-in button")
+                return
+            }
+            verify(!host.inFlight && button.phase.isEmpty, "The sign-in button starts idle")
+            button.submit({ true }) {}
+            host.submit("signin") { verify(false, "A refused press cannot commit") }
+            verify(!host.inFlight && button.phase == "press", "A busy button cannot claim a second submission")
+            button.cancelSubmission()
+            verify(!host.inFlight && button.phase.isEmpty, "Canceling the original press leaves the host idle")
             host.commit("signin", "")
             verify(host.page == "loading", "The first load is pending")
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
@@ -203,8 +213,17 @@ import AppKit
             host.commit("signin", "")
             RunLoop.main.run(until: Date().addingTimeInterval(0.9))
             verify(host.page == "loading", "The older timer cannot finish a newer load")
+            host.send("theme")
+            verify(host.page == "loading", "Changing appearance preserves the pending load")
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
-            verify(host.page == "list", "Only the current load completes")
+            verify(host.page == "list", "The original deadline survives an in-page action")
+            let search = host.content.findComponent("search") as? BrandEditor
+            verify(search?.appearance?.name == .darkAqua, "The editor uses the dark palette before a scale change")
+            host.flags ^= 2
+            host.render()
+            let replacement = host.content.findComponent("search") as? BrandEditor
+            verify(replacement !== search && replacement?.appearance?.name == .darkAqua,
+                   "A scale change reapplies the dark palette to the new editor")
         default:
             exit(2)
         }

@@ -14,6 +14,8 @@ module Recording
     native = renderer.render(InitiativeDemo.build_screen(slug))
     @@scenes << native
     native.handle.ptr!
+  rescue JSON::ParseException | ArgumentError
+    Pointer(Void).null
   end
 end
 

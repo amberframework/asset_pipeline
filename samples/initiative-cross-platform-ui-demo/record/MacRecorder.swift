@@ -36,8 +36,9 @@ private final class Recorder {
 
     // Build and lay out the real trees before either clock starts. The
     // simulator and SwiftUI can take seconds to warm up on a hosted Mac.
-    func prepare(_ beat: Story.Beat, render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer) {
-        let view = Unmanaged<NSView>.fromOpaque(beat.slug.withCString(render)).takeUnretainedValue()
+    func prepare(_ beat: Story.Beat, render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer?) throws {
+        guard let pointer = beat.slug.withCString(render) else { throw CocoaError(.fileReadCorruptFile) }
+        let view = Unmanaged<NSView>.fromOpaque(pointer).takeUnretainedValue()
         view.frame = NSRect(x: 0, y: 40, width: width, height: height - 40)
         view.translatesAutoresizingMaskIntoConstraints = true
         scenes[beat] = view
@@ -82,11 +83,11 @@ private final class Recorder {
 
 @_cdecl("record_demo")
 @MainActor func recordDemo(_ directory: UnsafePointer<CChar>, _ file: UnsafePointer<CChar>,
-                          _ render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer) -> Bool {
+                          _ render: @convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer?) -> Bool {
     do {
         let recorder = try Recorder(url: URL(fileURLWithPath: String(cString: file)))
         for beat in Story.beats {
-            autoreleasepool { recorder.prepare(beat, render: render) }
+            try autoreleasepool { try recorder.prepare(beat, render: render) }
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
         recorder.show(Story.beats[0])

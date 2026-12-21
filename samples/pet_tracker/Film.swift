@@ -13,7 +13,7 @@ import AVFoundation
     let profile = ProcessInfo.processInfo.environment["PET_PROFILE"] != nil
     let external = ProcessInfo.processInfo.environment["PET_WINDOW_CAPTURE"] != nil
     let folder: URL
-    private let movie: Movie?
+    private var movie: Movie?
     let width: Int, height: Int
     var encoded = 0
     var link: CADisplayLink?
@@ -62,11 +62,6 @@ import AVFoundation
         let rawPath: URL
 
         init(_ folder: URL, _ platform: String, _ width: Int, _ height: Int) throws {
-            rawPath = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            guard FileManager.default.createFile(atPath: rawPath.path, contents: nil) else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            raw = try FileHandle(forUpdating: rawPath)
             writer = try AVAssetWriter(url: folder.appendingPathComponent(platform + ".mp4"), fileType: .mp4)
             input = AVAssetWriterInput(
                 mediaType: .video,
@@ -84,20 +79,41 @@ import AVFoundation
                     kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
                 ])
             writer.add(input)
-            guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-            writer.startSession(atSourceTime: .zero)
+            rawPath = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            guard FileManager.default.createFile(atPath: rawPath.path, contents: nil) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            do {
+                raw = try FileHandle(forUpdating: rawPath)
+            } catch {
+                try? FileManager.default.removeItem(at: rawPath)
+                throw error
+            }
         }
     }
 
-    init(_ host: Host, folder: URL) throws {
+    init(_ host: Host, folder: URL) {
         self.host = host
         self.folder = folder
         width = Int(host.frame.bounds.width) / 2 * 2
         height = Int(host.frame.bounds.height) / 2 * 2
         // Profiling and external recording need only the clocks. They must
         // work without an encoder, a pixel pool or a writable system temp.
-        movie = profile || external ? nil : try Movie(folder, platform, width, height)
         super.init()
+        if !profile && !external {
+            do {
+                let movie = try Movie(folder, platform, width, height)
+                self.movie = movie
+                guard movie.writer.startWriting() else {
+                    failAndExit(movie.writer.error?.localizedDescription ?? "Could not start recording")
+                    return
+                }
+                movie.writer.startSession(atSourceTime: .zero)
+            } catch {
+                failAndExit(error.localizedDescription)
+                return
+            }
+        }
         #if os(macOS)
             link = host.frame.window?.displayLink(target: self, selector: #selector(tick(_:)))
                 ?? (NSScreen.main ?? NSScreen.screens.first)?.displayLink(target: self, selector: #selector(tick(_:)))
@@ -241,23 +257,46 @@ import AVFoundation
             try raw.write(contentsOf: Data(bytesNoCopy: bytes, count: width * height * 4, deallocator: .none))
             stamps.append(elapsed)
         } catch {
-            save("done", error.localizedDescription)
-            recording = false
+            failAndExit(error.localizedDescription)
         }
     }
-    func finish() {
+
+    private func stopCapture() {
         recording = false
         link?.invalidate()
         timer?.invalidate()
         if let observer { CFRunLoopObserverInvalidate(observer) }
+    }
+
+    private func failAndExit(_ message: String) {
+        stopCapture()
+        if let movie, movie.writer.status == .writing { movie.writer.cancelWriting() }
+        closeAndExit(message)
+    }
+
+    private func closeAndExit(_ status: String) {
+        if let activity {
+            ProcessInfo.processInfo.endActivity(activity)
+            self.activity = nil
+        }
+        if let movie {
+            try? movie.raw.close()
+            try? FileManager.default.removeItem(at: movie.rawPath)
+            self.movie = nil
+        }
+        save("done", status)
+        #if os(macOS)
+            NSApp.terminate(nil)
+        #endif
+    }
+
+    func finish() {
+        stopCapture()
         save(platform + "-passes.csv", passes.map { "\($0.0),\($0.1)" }.joined(separator: "\n"))
         if let guide {
             save(platform + "-touches.csv", guide.log)
             guard !guide.log.contains(",missing"), !guide.log.contains(",outside") else {
-                save("done", "unavailable touch point")
-                #if os(macOS)
-                    NSApp.terminate(nil)
-                #endif
+                failAndExit("unavailable touch point")
                 return
             }
         }
@@ -265,14 +304,12 @@ import AVFoundation
         save(platform + "-display.csv", ticks.map { String($0) }.joined(separator: "\n"))
         save(platform + "-samples.csv", stamps.map { String($0) }.joined(separator: "\n"))
         guard let movie else {
-            save("done", ticks.isEmpty ? "No display clock available for profiling" : "ok")
-            #if os(macOS)
-                NSApp.terminate(nil)
-            #endif
+            if ticks.isEmpty { failAndExit("No display clock available for profiling") }
+            else { closeAndExit("ok") }
             return
         }
         do { try movie.raw.seek(toOffset: 0) } catch {
-            save("done", error.localizedDescription)
+            failAndExit(error.localizedDescription)
             return
         }
         // AVFoundation may apply back pressure for many seconds on a VM.
@@ -282,9 +319,10 @@ import AVFoundation
         }
     }
     private func drain(_ movie: Movie) {
+        guard movie === self.movie else { return }
         let input = movie.input, output = movie.output, writer = movie.writer
         guard let pool = output.pixelBufferPool else {
-            save("done", "No pixel pool")
+            failAndExit("No pixel pool")
             return
         }
         while encoded < stamps.count && input.isReadyForMoreMediaData {
@@ -310,26 +348,23 @@ import AVFoundation
                 return output.append(pixel, withPresentationTime: time)
             }
             if !ok {
-                input.markAsFinished()
-                save("done", "Could not encode a captured frame")
+                failAndExit("Could not encode a captured frame")
                 return
             }
             encoded += 1
         }
         guard encoded == stamps.count else { return }
         encoded += 1
-        try? movie.raw.close()
-        try? FileManager.default.removeItem(at: movie.rawPath)
         writer.endSession(atSourceTime: CMTime(seconds: 30, preferredTimescale: 60000))
 
         input.markAsFinished()
         writer.finishWriting {
             DispatchQueue.main.async {
-                if let activity = self.activity { ProcessInfo.processInfo.endActivity(activity) }
-                self.save("done", self.movie?.writer.error?.localizedDescription ?? "ok")
-                #if os(macOS)
-                    NSApp.terminate(nil)
-                #endif
+                if let error = self.movie?.writer.error {
+                    self.failAndExit(error.localizedDescription)
+                } else {
+                    self.closeAndExit("ok")
+                }
             }
         }
     }
