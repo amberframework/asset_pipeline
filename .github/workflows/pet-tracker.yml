@@ -58,16 +58,24 @@ jobs:
           PET_FOCUS="$RUNNER_TEMP/focus" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker"
           cat "$RUNNER_TEMP/focus/focus.txt"
           grep -qx ok "$RUNNER_TEMP/focus/done"
-      - name: Measure the isolated Pet Tracker row twice
+      # Hosted VMs report timing like tap-latency-macos.yml. The dedicated
+      # hardware enforces the same limits on every PR.
+      - name: Report both isolated Pet Tracker trials
         if: inputs.swiftkit
         run: |
           status=0
           for trial in 1 2; do
-            ruby spec/native_macos/latency/run_tap_latency_lane.rb --only pet_tracker \
+            ruby spec/native_macos/latency/run_tap_latency_lane.rb --only pet_tracker --report-only \
               --pet-tracker "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" \
               --out "$RUNNER_TEMP/latency-$trial" || status=1
           done
           exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && inputs.swiftkit
+        with:
+          name: pet-clock
+          path: ${{ runner.temp }}/latency-*/pet_tracker-*/profile-mac-*.csv
+          if-no-files-found: warn
       - run: bash samples/pet_tracker/capture.sh build
         if: "!inputs.swiftkit"
         timeout-minutes: 6

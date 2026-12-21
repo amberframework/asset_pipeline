@@ -322,21 +322,23 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             constraint.constant = index.isMultiple(of: 2) ? top : -bottom
         }
         if appearance != S.dark {
+            let switching = appearance != nil && !preview
             appearance = S.dark
             #if os(iOS)
                 frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
                 frame.backgroundColor = S.color("bar")
             #else
-                frame.appearance = NSAppearance(named: S.dark ? .darkAqua : .aqua)
                 (frame as? BrandSurface)?.fill = "bar"
+                applyAppearance(staged: switching)
             #endif
             frame.componentLayer.backgroundColor = S.resolve("bar", dark: S.dark).cgColor
             for (route, root) in roots {
                 let role = route == "signin" || S.compact ? "canvas" : "sheet"
                 root.componentLayer.backgroundColor = S.resolve(role, dark: S.dark).cgColor
-                root.refreshBrandColors()
             }
-            chrome?.refreshBrandColors()
+            #if os(iOS)
+                frame.refreshBrandColors()
+            #endif
         }
         if next !== old || action == "theme" {
             next.componentLayer.backgroundColor = S.resolve(signingIn || S.compact ? "canvas" : "sheet", dark: S.dark).cgColor
@@ -394,6 +396,51 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             if let old, self?.content !== old { self?.setVisible(old, false) }
         }
     }
+
+    #if os(macOS)
+        private var paletteGeneration: UInt64 = 0
+
+        // Change the costly controls first, then let their containers inherit
+        // the frame appearance. Include transparent and hidden routes so that
+        // returning to a mounted page never restores the previous palette.
+        private func applyAppearance(staged: Bool) {
+            paletteGeneration &+= 1
+            let generation = paletteGeneration
+            let look = NSAppearance(named: S.dark ? .darkAqua : .aqua)
+            var pending = [NSView]()
+            func collect(_ view: NSView) {
+                if view is BrandEditor || view is NativeLabel || view is BrandButton
+                    || view is BrandImage || view is BrandSlider || view is BrandSwitch {
+                    pending.append(view)
+                    return
+                }
+                for child in view.subviews { collect(child) }
+                if let surface = view as? BrandSurface, !surface.fill.isEmpty || !surface.line.isEmpty {
+                    pending.append(surface)
+                }
+            }
+            for child in frame.subviews { collect(child) }
+            pending.append(frame)
+            let interval = S.time("theme") / Double(pending.count)
+            for (index, view) in pending.enumerated() {
+                let paint = { [weak self, weak view] in
+                    guard let self, let view, self.paletteGeneration == generation else { return }
+                    if let surface = view as? BrandSurface, view !== self.frame {
+                        if surface.wantsUpdateLayer { surface.updateLayer() }
+                        else { surface.componentLayer.setNeedsDisplay() }
+                    } else {
+                        view.appearance = look
+                        if view is BrandButton || view is BrandImage || view is BrandSwitch { view.redrawComponent() }
+                    }
+                }
+                if staged {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1), execute: paint)
+                } else {
+                    paint()
+                }
+            }
+        }
+    #endif
 
     // AppKit invalidates every descendant's drawing and tracking state
     // when a hidden ancestor appears. Keep the laid-out layers resident.

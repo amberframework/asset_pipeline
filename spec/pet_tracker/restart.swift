@@ -126,6 +126,18 @@ import AppKit
             verify(host.content === list && pip === host.content.findComponent("open:3"), "Back restores the original list and record")
             host.render("open", "3")
             verify(host.content === edit && name === host.content.findComponent("name"), "Reopening reuses the mounted edit route")
+            func dark(_ view: NSView?) -> Bool {
+                view?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            }
+            verify(!dark(frame) && !dark(search) && !dark(name), "Active and cached editors start light")
+            host.send("theme")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+            verify(dark(frame) && dark(search) && dark(name), "The frame and both routes adopt the dark palette")
+            host.send("theme")
+            host.send("theme")
+            host.send("theme")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
+            verify(!dark(frame) && !dark(search) && !dark(name), "Only the last appearance change survives")
             host.render("adopt")
             host.render("name", "Pippin")
             host.render("save")
