@@ -104,3 +104,44 @@ describe UI::Web::Renderer, "surface style" do
       "box-shadow: inset 0px 1px 0px rgba(255, 255, 255, 0.2), 0px 2px 6px rgba(0, 0, 0, 0.4)")
   end
 end
+
+describe UI::LinearGradient do
+  describe "#initialize" do
+    panel = UI::ColorRole::SurfacePanel
+
+    it "keeps three ascending stops" do
+      UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 1.0)]).list_of_stops.size.should eq(3)
+    end
+
+    context "at the boundary: two stops at positions 0 and 1, and equal neighboring positions" do
+      it "accepts each" do
+        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.0), UI::GradientStop.new(panel, 1.0)]).list_of_stops.size.should eq(2)
+        UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5)]).list_of_stops.size.should eq(2)
+      end
+    end
+
+    context "just past the boundary: positions outside 0 to 1, out of order, and too few stops" do
+      it "refuses a position one float step below 0 or above 1, or not finite" do
+        [0.0.prev_float, 1.0.next_float, Float64::NAN, Float64::INFINITY, -Float64::INFINITY].each do |position|
+          expect_raises(UI::SurfaceCraftError, /\AGradient stop positions must be between 0 and 1\z/) do
+            UI::LinearGradient.new([UI::GradientStop.new(panel, position), UI::GradientStop.new(panel, 1.0)])
+          end
+        end
+      end
+
+      it "refuses a stop one float step before the stop ahead of it" do
+        expect_raises(UI::SurfaceCraftError, /\AGradient stop positions must be in ascending order\z/) do
+          UI::LinearGradient.new([UI::GradientStop.new(panel, 0.5), UI::GradientStop.new(panel, 0.5.prev_float)])
+        end
+      end
+
+      it "refuses zero stops and one stop" do
+        [[] of UI::GradientStop, [UI::GradientStop.new(panel, 0.0)]].each do |list_of_stops|
+          expect_raises(UI::SurfaceCraftError, /\AA linear gradient requires at least two stops\z/) do
+            UI::LinearGradient.new(list_of_stops)
+          end
+        end
+      end
+    end
+  end
+end
