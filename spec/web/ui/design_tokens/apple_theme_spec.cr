@@ -24,7 +24,7 @@ describe UI::DesignTokens::AppleTheme do
       it "refuses a mix outside the color space" do
         tokens = DT::Tokens.default.with_brand(DT::Amber.new)
         {0.0.prev_float, 1.0.next_float}.each do |fraction|
-          expect_raises(ArgumentError) do
+          expect_raises(ArgumentError, "StateTint fractions are shares of a mix, from 0.0 to 1.0; got #{fraction}") do
             UI::DesignTokens::AppleTheme.for(tokens.copy_with(state_tint: DT::StateTint.new(selection_fraction: fraction)))
           end
         end
@@ -58,7 +58,8 @@ describe UI::DesignTokens::AppleTheme::Palette do
         palette = UI::DesignTokens::AppleTheme::Palette.new(DT::ThemeColors.for(DT::Tokens.default, :light))
         palette.primary.should be_nil
         palette.selection.should be_nil
-        expect_raises(ArgumentError) do
+        fraction = 1.0.next_float
+        expect_raises(ArgumentError, "StateTint fractions are shares of a mix, from 0.0 to 1.0; got #{fraction}") do
           tokens = DT::Tokens.default.copy_with(state_tint: DT::StateTint.new(selection_fraction: 1.0.next_float))
           UI::DesignTokens::AppleTheme::Palette.new(DT::ThemeColors.for(tokens, :dark))
         end

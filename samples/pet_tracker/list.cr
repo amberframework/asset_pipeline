@@ -43,9 +43,9 @@ module PetTracker
         body << portrait(pet) << info
       end
       body << UI::Divider.new
-      edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id) }.identified("edit:#{pet.id}", "Edit #{pet.name}")
+      edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id.to_s) }.identified("edit:#{pet.id}", "Edit #{pet.name}")
       body << (UI::HStack.new << identifier(pet) << UI::Spacer.new << edit)
-      card = UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id) }
+      card = UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id.to_s) }
       selected = @store.page == "list" && @store.notice.empty? && pet == @store.visible.first
       selected ? card.styled(:selected) : card
     end

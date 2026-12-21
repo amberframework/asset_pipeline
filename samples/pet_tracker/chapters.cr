@@ -73,12 +73,12 @@ module PetTracker
       end
       fields << name_field(pet) << species_picker(pet) << panel(adoption(pet))
       if @store.full
-        slider = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", v.to_i) }
+        slider = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", v.to_u8.to_s) }
         slider.identified("age", "Age")
         slider.knob_icon = :crystal
         slider.step = 1
         fields << field("Age", :calendar, slider, "#{pet.age} yr")
-        fields << field("Group size", :paw, UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_i) }.identified("group", "Group size"))
+        fields << field("Group size", :paw, UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_u8.to_s) }.identified("group", "Group size"))
         notes = UI::TextArea.new("Add care notes") { |v| send("notes", v) }
         notes.identified("notes", "Notes")
         notes.text = pet.notes

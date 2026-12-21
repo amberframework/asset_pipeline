@@ -6,7 +6,7 @@ module PetTracker
       form << form_heading unless @compact
       name = name_field(pet)
       species = species_picker(pet)
-      age = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", v.to_i) }
+      age = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", v.to_u8.to_s) }
       age.knob_icon = :crystal
       age.step = 1
       age.label = "Age"
@@ -14,7 +14,7 @@ module PetTracker
       age.tick_labels = ["<1 yr", "2 yrs", "5 yrs", "8 yrs", "12+ yrs"] unless @compact
       years = pet.age == 1 ? "1 yr" : "#{pet.age} yrs"
       age_panel = field("Age", :calendar, age, years)
-      group = UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_i) }
+      group = UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_u8.to_s) }
       group.label = "Group size"
       group.identified("group", "Group size")
       group_panel = field("Group size", :paw, group)

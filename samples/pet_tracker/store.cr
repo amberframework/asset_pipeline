@@ -11,7 +11,7 @@ module PetTracker
     property name : String, species : String, adopted : Bool, notes : String, coordinator : String
     property age : UInt8, group : UInt8
 
-    def initialize(@id, @name, @species, @adopted = false, @age = 1_u8, @group = 1_u8, @notes = "", @coordinator = "Nora")
+    def initialize(@id : UInt32, @name : String, @species : String, @adopted : Bool = false, @age : UInt8 = 1_u8, @group : UInt8 = 1_u8, @notes : String = "", @coordinator : String = "Nora")
     end
 
     def tag : String
@@ -38,7 +38,7 @@ module PetTracker
     getter phase = ""
     getter revision = 0_u64
 
-    def initialize(chapter = "07a", saved : String = "")
+    def initialize(chapter : String = "07a", saved : String = "")
       @pets = [Pet.new(1_u32, "Mochi", "Cat"), Pet.new(2_u32, "Rocky", "Dog", true)]
       @full = chapter.starts_with?("0") && {"06", "07a", "07b"}.includes?(chapter)
       case chapter
@@ -114,7 +114,7 @@ module PetTracker
     end
 
     # Unknown events and actions for a different page are ignored.
-    def dispatch(action : String, value = "") : Nil
+    def dispatch(action : String, value : String = "") : Nil
       case page
       when "signin"
         case action

@@ -77,7 +77,11 @@ describe UI::View do
     state = false
     card = UI::Card.new(UI::Label.new("Open"), folded: true).identified("tap", "Open") { state = true }
     state.should be_false
-    card.on_tap.not_nil!.call
+    if tap = card.on_tap
+      tap.call
+    else
+      fail("Expected a tappable card")
+    end
     state.should be_true
     card.folded?.should be_true
   end
@@ -87,7 +91,7 @@ describe UI::View do
     area.character_limit.should be_nil
     area.character_limit = UInt16::MAX
     area.character_limit.should eq(65_535)
-    expect_raises(OverflowError) { area.character_limit = 65_536.to_u16 }
+    expect_raises(OverflowError, "Arithmetic overflow") { area.character_limit = 65_536.to_u16 }
     area.helper_text = "Optional"
     area.helper_text.should eq("Optional")
   end
@@ -152,7 +156,12 @@ describe PetTracker::Screens do
       list = screen.pet_list.as(UI::ScrollView).content.as(UI::VStack)
       grid = list.children.find(&.is_a?(UI::Grid)).as(UI::Grid)
       store.page.should eq("list")
-      grid.children[1].first.as(UI::Card).on_tap.not_nil!.call
+      card = grid.children[1].first.as?(UI::Card) || fail("Missing second card")
+      if tap = card.on_tap
+        tap.call
+      else
+        fail("Expected a tappable card")
+      end
       store.draft.name.should eq("Rocky")
       screen.build.should be_a(UI::NavigationStack)
       store.dispatch("back")

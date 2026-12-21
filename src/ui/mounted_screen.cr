@@ -314,8 +314,10 @@
           natives = match_apple_children(container, previous, views, summary)
         end
         return true if natives == container.children
+        survivors = Set(UInt64).new
+        natives.each { |native| survivors << native.object_id }
         container.children.each do |child|
-          next if natives.includes?(child)
+          next if survivors.includes?(child.object_id)
           retire(child)
           summary.count_removed_view
         end

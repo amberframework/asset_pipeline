@@ -547,7 +547,7 @@ module UI
 
     getter presentation : Presentation = Presentation::Automatic
     getter spacing_step : Gap?
-    property expand_vertical = false
+    property expand_vertical : Bool = false
 
     # Applies the selected role and returns this view for composition.
     def styled(@presentation : Presentation) : self

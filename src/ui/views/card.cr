@@ -32,10 +32,10 @@ module UI
     property content_padding : EdgeInsets = EdgeInsets.new(top: 21.0, trailing: 21.0, bottom: 21.0, leading: 21.0)
 
     # A decorative fold inside the card outline. The content keeps its padding.
-    property? folded = false
+    property? folded : Bool = false
     property on_tap : Proc(Nil)?
 
-    def initialize(@content : View? = nil, *, @folded = false)
+    def initialize(@content : View? = nil, *, @folded : Bool = false)
       # Default container-query root name: enables descendant
       # `@container card (...)` rules and lets `render(Card.new)` emit
       # `container-type: inline-size; container-name: card;` inline so

@@ -46,7 +46,6 @@ module UI::Native::AppleControls
   end
 end
 
-# :nodoc:
 # Both visitors and the mounted diff use the exact same projection. A grid
 # mounts flat cells, a tab mounts just its current body, and hidden children
 # occupy no native slot.
@@ -54,7 +53,7 @@ struct UI::Native::AppleControlInputs
   getter properties : String
   getter list_of_children : Array(UI::View)
 
-  def initialize(@properties, @list_of_children)
+  def initialize(@properties : String, @list_of_children : Array(UI::View))
   end
 
   # Projects the native properties and visible children of one node.
@@ -183,7 +182,6 @@ struct UI::Native::AppleControlInputs
   end
 end
 
-# :nodoc:
 # Swift keeps one token for the control's lifetime. Each patch redirects it
 # to the newest closure, including a card moved by a filter.
 class UI::Native::AppleControlBinding < UI::ControlBinding
@@ -200,9 +198,9 @@ class UI::Native::AppleControlBinding < UI::ControlBinding
         @secondary = UI::CallbackRegistry.register { cancel }
       end
     when UI::TextField, UI::SecureField, UI::TextArea, UI::SearchField
-      @token = UI::CallbackRegistry.register_string(->edit(String)) if view.on_change
+      @token = UI::CallbackRegistry.register_string(Proc(String, Nil).new { |value| edit(value) }) if view.on_change
     when UI::Slider, UI::Stepper, UI::Toggle, UI::TabView, UI::SegmentedControl
-      @token = UI::CallbackRegistry.register_float(->change(Float64)) if view.on_change
+      @token = UI::CallbackRegistry.register_float(Proc(Float64, Nil).new { |value| change(value) }) if view.on_change
     end
   end
 

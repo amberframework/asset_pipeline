@@ -14,11 +14,11 @@ module PetTracker
     def initialize(@store : Store, @compact : Bool, @notify : Proc(String, String, Nil)? = nil, *, @narrow : Bool = false, @separate_chrome : Bool = false)
     end
 
-    private def send(action : String, value : String | UInt32 | Int32 = "") : Nil
+    private def send(action : String, value : String = "") : Nil
       if notify = @notify
-        notify.call(action, value.to_s)
+        notify.call(action, value)
       else
-        @store.dispatch(action, value.to_s)
+        @store.dispatch(action, value)
       end
     end
 
@@ -100,7 +100,7 @@ module PetTracker
       tabs = ["All pets", "Looking", "Adopted"].map_with_index do |label, i|
         UI::TabView::Tab.new(label, UI::Icon.new(SYMBOLS[i]).sprite_name, screen)
       end
-      UI::TabView.new(tabs, @store.filter.to_i) { |index| send("filter", index) }.identified("tabs")
+      UI::TabView.new(tabs, @store.filter.to_i) { |index| send("filter", index.to_s) }.identified("tabs")
     end
 
     private def counts
@@ -119,7 +119,7 @@ module PetTracker
       side << brand << UI::Divider.new
       list_of_counts = counts
       FILTERS.each_with_index do |text, index|
-        filter_button = UI::Button.new(text, style: :borderless, symbol: UI::Icon.new(SYMBOLS[index]).sprite_name) { send("filter", index) }
+        filter_button = UI::Button.new(text, style: :borderless, symbol: UI::Icon.new(SYMBOLS[index]).sprite_name) { send("filter", index.to_s) }
         filter_button.badge = @store.page == "loading" ? "…" : list_of_counts[index].to_s
         filter_button.styled(:selected) if @store.filter == index
         side << filter_button.identified("filter:#{index}", text)
@@ -175,7 +175,7 @@ module PetTracker
         tools << (UI::HStack.new << UI::Skeleton.new(:block) << UI::Skeleton.new(:block) << UI::Skeleton.new(:block))
       else
         labels = filter_labels
-        picker = UI::SegmentedControl.new(labels, @store.filter.to_i) { |index| send("filter", index) }
+        picker = UI::SegmentedControl.new(labels, @store.filter.to_i) { |index| send("filter", index.to_s) }
         picker.segment_icons = SYMBOLS unless @compact
         tools << picker.identified("filter", "Filter pets")
       end
@@ -225,7 +225,7 @@ module PetTracker
     end
 
     private def status(pet : Pet)
-      badge = UI::Button.new(pet.status) { send("toggle", pet.id) }.identified("toggle:#{pet.id}", pet.status)
+      badge = UI::Button.new(pet.status) { send("toggle", pet.id.to_s) }.identified("toggle:#{pet.id}", pet.status)
       pet.adopted ? badge.styled(:positive_status) : badge.styled(:status)
     end
 

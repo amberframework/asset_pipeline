@@ -130,7 +130,7 @@ describe UI::Motion do
 
     context "just past the boundary" do
       it "rejects one more millisecond and omits unknown gestures" do
-        expect_raises(OverflowError) { UI::Motion.default.scale.copy_with(duration_sheet_ms: 65536.to_u16) }
+        expect_raises(OverflowError, "Arithmetic overflow") { UI::Motion.default.scale.copy_with(duration_sheet_ms: 65536.to_u16) }
         UI::Motion.default.native_seconds["missing"]?.should be_nil
       end
     end

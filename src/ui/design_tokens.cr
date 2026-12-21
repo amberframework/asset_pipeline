@@ -725,6 +725,8 @@ module UI
       # Opts in to token-backed Apple chrome. A tint-only brand keeps
       # native materials and system fonts unless it explicitly opts in.
       getter? native_surfaces : Bool
+
+      # Maps each component role to its pair of colors as `role => {light_hex, dark_hex}`. Nil keeps system styling.
       getter component_palette : Hash(String, Tuple(String, String))?
 
       def initialize(

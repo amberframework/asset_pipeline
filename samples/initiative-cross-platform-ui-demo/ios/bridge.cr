@@ -39,7 +39,7 @@
       @@initialized = true
     end
 
-    def self.last_native=(nv : UI::NativeView)
+    def self.last_native=(nv : UI::NativeView) : UI::NativeView
       @@last_native = nv
     end
 

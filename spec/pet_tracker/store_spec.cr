@@ -8,7 +8,7 @@ describe PetTracker::Store do
       store.dispatch("password", "")
       store.dispatch("signin")
       store.page.should eq("signin")
-      store.error.should_not be_empty
+      store.error.should eq("Check your email and password.")
       store.dispatch("password", "goodhomes123")
       store.dispatch("signin")
       store.page.should eq("loading")
@@ -64,6 +64,20 @@ describe PetTracker::Store do
     end
 
     context "at the boundary" do
+      it "accepts age and group one and clears the last note" do
+        store = PetTracker::Store.new("06")
+        store.dispatch("age", "2")
+        store.draft.age.should eq(2)
+        store.draft.group.should eq(2)
+        store.draft.notes.should_not be_empty
+        store.dispatch("age", "1")
+        store.dispatch("group", "1")
+        store.dispatch("notes", "")
+        store.draft.age.should eq(1)
+        store.draft.group.should eq(1)
+        store.draft.notes.should eq("")
+      end
+
       it "allows the last note, group, age and ID" do
         store = PetTracker::Store.new("06")
         store.dispatch("notes", "é" * 400)
@@ -77,18 +91,35 @@ describe PetTracker::Store do
     end
 
     context "just past the boundary" do
-      it "rejects missing and out-of-range inputs without mutating the record" do
-        store = PetTracker::Store.new("06")
-        before = store.draft.to_json
-        store.dispatch("notes", "x" * 401)
-        store.dispatch("group", "100")
-        store.dispatch("age", "13")
-        store.dispatch("species", "Other")
-        %w[group age].each do |key|
-          ["", "-1", "0"].each { |value| store.dispatch(key, value) }
+      {"age" => ["", "-1", "0", "13"], "group" => ["", "-1", "0", "100"], "notes" => ["x" * 401], "species" => ["", "Other"]}.each do |field, values|
+        it "ignores invalid #{field} without changing the draft" do
+          store = PetTracker::Store.new("06")
+          before = store.draft.to_json
+          values.each do |value|
+            store.dispatch(field, value)
+            store.draft.to_json.should eq(before)
+          end
         end
-        store.draft.to_json.should eq(before)
-        expect_raises(JSON::ParseException) { PetTracker::Pet.from_json(before.sub("\"id\":3", "\"id\":4294967296")) }
+      end
+
+      it "rejects an ID one above UInt32::MAX" do
+        before = PetTracker::Store.new("06").draft.to_json
+        expect_raises(JSON::ParseException, "Can't read UInt32 at line 1, column 7\n  parsing PetTracker::Pet#id at line 1, column 2") do
+          PetTracker::Pet.from_json(before.sub("\"id\":3", "\"id\":4294967296"))
+        end
+      end
+
+      it "refuses a zero ID in storage" do
+        expect_raises(ArgumentError, "Invalid archive") do
+          PetTracker::Store.new("03", [PetTracker::Pet.new(0_u32, "Max", "Cat")].to_json)
+        end
+      end
+
+      it "cannot allocate another ID after the last legal ID" do
+        store = PetTracker::Store.new("03", [PetTracker::Pet.new(UInt32::MAX, "Max", "Cat")].to_json)
+        store.dispatch("add")
+        store.page.should eq("list")
+        store.pets.map(&.id).should eq([UInt32::MAX])
       end
     end
 
