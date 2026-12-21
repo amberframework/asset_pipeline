@@ -12,7 +12,7 @@ related: []
 
 A notification gives people timely, high-value information they can understand at a glance.
 
-![A stylized representation of a notification mockup. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-notification-intro.png)
+![A stylized representation of a notification mockup. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-notification-intro.png)
 
 Before you can send any notifications to people, you have to get their consent (for developer guidance, see [Asking permission to use notifications](https://developer.apple.com/documentation/UserNotifications/asking-permission-to-use-notifications)). After agreeing, people generally use settings to specify the styles of notification they want to receive, and to specify delivery times for notifications that have different levels of urgency. To learn more about the ways people can customize the notification experience, see [Managing notifications](./managing-notifications.md).
 

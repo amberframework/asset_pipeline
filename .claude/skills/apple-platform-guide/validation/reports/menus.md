@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Menus -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-menus-intro.png)
+![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-menus-intro.png)
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/menus-macos-light.png)
+![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/menus-macos-light.png)
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/menus-macos-dark.png)
+![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/menus-macos-dark.png)
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/menus-ios-light.png)
+![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/menus-ios-light.png)
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/menus-ios-dark.png)
+![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/menus-ios-dark.png)
 
 ## Verdict: PASS_WITH_NOTES
 

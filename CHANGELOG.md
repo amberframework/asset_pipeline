@@ -11,6 +11,13 @@
   Select size of zero, and accepts `method="dialog"` case-insensitively.
   Numeric `border-N` utilities set widths. As part of #195, element
   attribute validators and `border-` utilities now reject trailing newlines.
+- #244 cuts the package tree from 691 MB to 27 MB. Images, screen
+  captures and validation records moved to
+  [asset_pipeline-media](https://github.com/amberframework/asset_pipeline-media),
+  and links name one commit of it. The `apple-hig` skill now installs into apps
+  as text. Its `fetch_image.sh` downloads an illustration and checks its
+  sha256. The validation backdrops are rebuilt by `generate_backdrops.py`. A web
+  spec fails when the tracked files exceed 30 MB.
 - #163 clarifies how the macOS app host handles Objective-C exceptions.
   Exit code 4 applies to setup exceptions. Window width and height must be
   positive and finite on every platform.

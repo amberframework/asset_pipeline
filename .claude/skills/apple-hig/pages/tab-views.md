@@ -12,7 +12,7 @@ related: []
 
 A tab view presents multiple mutually exclusive panes of content in the same area, which people can switch between using a tabbed control.
 
-![A stylized representation of a view with three labeled tabs, the first of which is selected. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-tab-view-intro.png)
+![A stylized representation of a view with three labeled tabs, the first of which is selected. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-tab-view-intro.png)
 
 ## Best practices
 
@@ -32,7 +32,7 @@ For developer guidance, see [NSTabView](https://developer.apple.com/documentatio
 
 The tabbed control appears on the top edge of the content area. You can choose to hide the control, which is appropriate for an app that switches between panes programmatically.
 
-![An illustration of a window in which a three-tab tabbed control is centered on the top edge of the content view.](../images/tab-views-top.png)
+![An illustration of a window in which a three-tab tabbed control is centered on the top edge of the content view.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/tab-views-top.png)
 
 When you hide the tabbed control, the content area can be borderless, bezeled, or bordered with a line. A borderless view can be solid or transparent.
 

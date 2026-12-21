@@ -12,7 +12,7 @@ related: []
 
 To make sure your artwork looks great on all devices you support, learn how the system displays content and how to deliver art at the appropriate scale factors.
 
-![A sketch of a photo, suggesting imagery. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](../images/foundations-images-intro.png)
+![A sketch of a photo, suggesting imagery. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/foundations-images-intro.png)
 
 ## Resolution
 
@@ -22,11 +22,11 @@ A *point* is an abstract unit of measurement that helps visual content remain co
 
 When creating bitmap images, you specify a *scale factor* which determines the resolution of an image. You can visualize scale factor by considering the density of pixels per point in 2D displays of various resolutions. For example, a scale factor of 1 (also called @1x) describes a 1:1 pixel density, where one pixel is equal to one point. High-resolution 2D displays have higher pixel densities, such as 2:1 or 3:1. A 2:1 density (called @2x) has a scale factor of 2, and a 3:1 density (called @3x) has a scale factor of 3. Because of higher pixel densities, high-resolution displays demand images with more pixels.
 
-![Image of a circle that's in standard resolution at scale factor of @1x, and is 10 by 10 pixels.](../images/image-resolution-1x.png)
+![Image of a circle that's in standard resolution at scale factor of @1x, and is 10 by 10 pixels.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/image-resolution-1x.png)
 
-![Image of a circle that's in high resolution at a scale factor of @2x, and is 20 by 20 pixels.](../images/image-resolution-2x.png)
+![Image of a circle that's in high resolution at a scale factor of @2x, and is 20 by 20 pixels.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/image-resolution-2x.png)
 
-![Image of a circle that's in high resolution at a scale factor of @3x, and is 30 by 30 pixels.](../images/image-resolution-3x.png)
+![Image of a circle that's in high resolution at a scale factor of @3x, and is 30 by 30 pixels.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/image-resolution-3x.png)
 
 **Provide high-resolution assets for all bitmap images in your app, for every device you support.** As you add each image to your project’s asset catalog, identify its scale factor by appending “@1x,” “@2x,” or “@3x” to its filename. Use the following values for guidance; for additional scale factors, see [Layout](./layout.md).
 

@@ -12,7 +12,7 @@ related: []
 
 Photo-editing extensions let people modify photos and videos within the Photos app by applying filters or making other changes.
 
-![A sketch of crop marks surrounded by two arrows, suggesting photo editing. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-photo-editing-intro.png)
+![A sketch of crop marks surrounded by two arrows, suggesting photo editing. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/technologies-photo-editing-intro.png)
 
 Edits are always saved in the Photos app as new files, safely preserving the original versions.
 

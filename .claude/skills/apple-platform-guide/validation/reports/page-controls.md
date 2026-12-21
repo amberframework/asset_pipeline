@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Page controls -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-page-dots-intro.png)
+![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-page-dots-intro.png)
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/page-controls-macos-light.png)
+![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/page-controls-macos-light.png)
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/page-controls-macos-dark.png)
+![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/page-controls-macos-dark.png)
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/page-controls-ios-light.png)
+![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/page-controls-ios-light.png)
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/page-controls-ios-dark.png)
+![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/page-controls-ios-dark.png)
 
 ## Verdict: PASS_WITH_NOTES
 

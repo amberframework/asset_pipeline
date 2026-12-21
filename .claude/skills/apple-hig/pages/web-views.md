@@ -12,7 +12,7 @@ related: []
 
 A web view loads and displays rich web content, such as embedded HTML and websites, directly within your app.
 
-![A stylized representation of a compass icon. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-web-view-intro.png)
+![A stylized representation of a compass icon. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-web-view-intro.png)
 
 For example, Mail uses a web view to show HTML content in messages.
 

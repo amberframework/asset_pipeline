@@ -16,16 +16,16 @@ verdict_per_appearance:
 ![HIG ref](../../../apple-hig/images/components-sliders-intro.png)
 
 ## Rendered — macOS (light)
-![macOS light](../screenshots/sliders-macos-light.png)
+![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sliders-macos-light.png)
 
 ## Rendered — macOS (dark)
-![macOS dark](../screenshots/sliders-macos-dark.png)
+![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sliders-macos-dark.png)
 
 ## Rendered — iOS (light)
-![iOS light](../screenshots/sliders-ios-light.png)
+![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sliders-ios-light.png)
 
 ## Rendered — iOS (dark)
-![iOS dark](../screenshots/sliders-ios-dark.png)
+![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/sliders-ios-dark.png)
 
 ## Verdict: PASS_WITH_NOTES
 
