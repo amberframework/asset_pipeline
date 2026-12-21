@@ -21,15 +21,16 @@ case "${1:-}" in
     "$bin/xcodegen" --version | grep -Fx "Version: $version"
     ;;
   ffmpeg)
-    version=b6.1.1
-    base="https://github.com/eugeneware/ffmpeg-static/releases/download/$version"
+    # The b6.1.1 release packages version 6.0 on Apple silicon.
+    version=6.0
+    base="https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1"
     download "$base/ffmpeg-darwin-arm64" a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584
     download "$base/ffprobe-darwin-arm64" bb2db6f5d8cef919da12fbf592119a987202a8c060a886f3cab091f9cab90b64
     bin="$root"
     for tool in ffmpeg ffprobe; do
       mv "$root/$tool-darwin-arm64" "$bin/$tool"
       chmod +x "$bin/$tool"
-      "$bin/$tool" -version | grep -F "$tool version"
+      "$bin/$tool" -version | grep -F "$tool version $version "
     done
     ;;
   imagemagick)

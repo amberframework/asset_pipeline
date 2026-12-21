@@ -23,7 +23,7 @@ echo "Version: ImageMagick 7.1.2-38 Q16-HDRI"
 MAGICK
 chmod +x xcodegen/bin/xcodegen "$bundle/bin/magick"
 for tool in ffmpeg ffprobe; do
-  printf '#!/bin/bash\necho "%s version 6.1.1"\n' "$tool" > "$tool-darwin-arm64"
+  printf '#!/bin/bash\necho "%s version 6.0 fixture"\n' "$tool" > "$tool-darwin-arm64"
 done
 touch usr/local/lib/libomp.dylib
 zip -qr xcodegen.zip xcodegen
