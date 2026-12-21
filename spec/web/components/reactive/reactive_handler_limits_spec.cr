@@ -7,6 +7,7 @@ require "../../../../src/components/reactive/reactive_component"
 
 private alias LimitHandler = Components::Reactive::ReactiveHandler
 private alias Wire = HTTP::WebSocket::Protocol
+private INCOMING = "Components::Reactive::ReactiveHandler::IncomingMessage"
 
 private class LimitComponent < Components::Component
   def render_content : String
@@ -15,6 +16,20 @@ private class LimitComponent < Components::Component
 
   def increment(_event : JSON::Any) : Nil
     raise "Counter unavailable"
+  end
+end
+
+private class LimitCounter < Components::StatefulComponent
+  protected def initialize_state : Nil
+    set_state("count", 0_i64)
+  end
+
+  def render_content : String
+    "count #{get_state("count")}"
+  end
+
+  def increment(_event : JSON::Any) : Nil
+    set_state("count", (get_state("count").try(&.as_i64?) || 0_i64) + 1_i64)
   end
 end
 
@@ -47,6 +62,14 @@ private def post_reply(handler : LimitHandler, body : IO?, headers : HTTP::Heade
   ActionResult.new(response.status, response.headers, output.to_s.split("\r\n\r\n", 2).last)
 end
 
+# Asserts a 413 with Connection: close and the exact error body.
+private def expect_body_refused(handler : LimitHandler, body : IO?, limit : UInt32, headers : HTTP::Headers = HTTP::Headers.new) : Nil
+  reply = post_reply(handler, body, headers)
+  reply.status.should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
+  reply.headers["Connection"].should eq("close")
+  reply.body.should eq(%({"success":false,"error":"HTTP action body exceeds #{limit} bytes"}))
+end
+
 private def failure_json(message : String) : String
   %({"success":false,"error":#{message.to_json}})
 end
@@ -55,9 +78,9 @@ private def error_reply(message : String) : String
   %({"type":"error","message":#{message.to_json}})
 end
 
-private def padded_action(component : LimitComponent, bytes : Int32) : IO::Memory
+private def padded_action(component : LimitComponent, bytes : UInt32) : IO::Memory
   action = %({"componentId":"#{component.component_id}","method":"refresh","event":"é"})
-  IO::Memory.new(action + " " * (bytes - action.bytesize))
+  IO::Memory.new(action + " " * (bytes - action.bytesize.to_u32))
 end
 
 private def upgrade_socket(handler : LimitHandler, io : IO) : Nil
@@ -103,13 +126,9 @@ private def close_frame(wire : Wire) : {UInt16, String}
   {reason.read_bytes(UInt16, IO::ByteFormat::NetworkEndian), reason.gets_to_end}
 end
 
-private def close_code(wire : Wire) : UInt16
-  close_frame(wire)[0]
-end
-
-private def padded_ping(bytes : Int32) : String
+private def padded_ping(bytes : UInt32) : String
   ping = %({"type":"ping","note":"é"})
-  ping + " " * (bytes - ping.bytesize)
+  ping + " " * (bytes - ping.bytesize.to_u32)
 end
 
 describe Components::Reactive::ReactiveHandler do
@@ -124,10 +143,12 @@ describe Components::Reactive::ReactiveHandler do
     context "at the boundary: representable byte limits" do
       it "allows a zero budget and the largest IO::Memory payload without preallocation" do
         empty = LimitHandler.new(max_body_bytes: 0_u32, max_message_bytes: 0_u32)
-        post_action(empty, IO::Memory.new("0")).should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
-        close_code(exchange_frames(empty, &.send("0"))).should eq(1009_u16)
+        expect_body_refused(empty, IO::Memory.new("0"), 0_u32)
+        close_frame(exchange_frames(empty, &.send("0"))).should eq({1009_u16, "WebSocket message exceeds 0 bytes"})
         largest = LimitHandler.new(max_body_bytes: 2_147_483_646_u32, max_message_bytes: 2_147_483_646_u32)
-        post_action(largest, IO::Memory.new("{}")).should eq(HTTP::Status::BAD_REQUEST)
+        rejected = post_reply(largest, IO::Memory.new("{}"))
+        rejected.status.should eq(HTTP::Status::BAD_REQUEST)
+        rejected.body.should eq(failure_json("componentId must be nonempty"))
         read_reply(exchange_frames(largest, &.send(%({"type":"ping"})))).should eq(%({"type":"pong"}))
       end
 
@@ -202,13 +223,34 @@ describe Components::Reactive::ReactiveHandler do
       read_reply(wire).should eq(%({"type":"pong"}))
     end
 
+    it "replies with an update after a WebSocket action and names an unknown method" do
+      counter = LimitCounter.new
+      LimitHandler.register_component(counter)
+      begin
+        target = counter.component_id.to_json
+        wire = exchange_frames(LimitHandler.new) do |client|
+          client.send(%({"type":"action","componentId":#{target},"method":"increment","event":{}}))
+          client.send(%({"type":"action","componentId":#{target},"method":"vanish","event":{}}))
+        end
+        update = JSON.parse(read_reply(wire))
+        update["type"].should eq("update")
+        update["componentId"].should eq(counter.component_id)
+        update["state"]["count"].should eq(1)
+        read_reply(wire).should eq(error_reply("Method not found: vanish"))
+      ensure
+        LimitHandler.unregister_component(counter.component_id)
+      end
+    end
+
     it "preserves action errors on both transports and leaves the socket usable" do
       component = LimitComponent.new
       LimitHandler.register_component(component)
       begin
         action = %({"type":"action","componentId":#{component.component_id.to_json},"method":"increment","event":{}})
         handler = LimitHandler.new
-        post_action(handler, IO::Memory.new(action)).should eq(HTTP::Status::BAD_REQUEST)
+        failed = post_reply(handler, IO::Memory.new(action))
+        failed.status.should eq(HTTP::Status::BAD_REQUEST)
+        failed.body.should eq(failure_json("Counter unavailable"))
         wire = exchange_frames(handler) do |client|
           client.send(action)
           client.send(%({"type":"ping"}))
@@ -225,14 +267,14 @@ describe Components::Reactive::ReactiveHandler do
         action = %({"componentId":"a","method":"b"})
         handler = LimitHandler.new(max_body_bytes: action.bytesize.to_u32)
         post_action(handler, IO::Memory.new(action)).should eq(HTTP::Status::NOT_FOUND)
-        post_action(handler, IO::Memory.new(action + " ")).should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
+        expect_body_refused(handler, IO::Memory.new(action + " "), action.bytesize.to_u32)
       end
 
       it "dispatches a 65,536-byte action" do
         component = LimitComponent.new
         LimitHandler.register_component(component)
         begin
-          post_action(LimitHandler.new, padded_action(component, 65_536)).should eq(HTTP::Status::OK)
+          post_action(LimitHandler.new, padded_action(component, 65_536_u32)).should eq(HTTP::Status::OK)
         ensure
           LimitHandler.unregister_component(component.component_id)
         end
@@ -243,7 +285,7 @@ describe Components::Reactive::ReactiveHandler do
         LimitHandler.register_component(component)
         begin
           headers = HTTP::Headers{"Content-Length" => "65536"}
-          post_action(LimitHandler.new, padded_action(component, 65_536), headers).should eq(HTTP::Status::OK)
+          post_action(LimitHandler.new, padded_action(component, 65_536_u32), headers).should eq(HTTP::Status::OK)
         ensure
           LimitHandler.unregister_component(component.component_id)
         end
@@ -260,7 +302,7 @@ describe Components::Reactive::ReactiveHandler do
       end
 
       it "refuses the first extra byte even without a content length" do
-        body = padded_action(LimitComponent.new, 65_537)
+        body = padded_action(LimitComponent.new, 65_537_u32)
         reply = post_reply(LimitHandler.new, body)
         reply.status.should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
         reply.headers["Connection"].should eq("close")
@@ -269,16 +311,16 @@ describe Components::Reactive::ReactiveHandler do
       end
 
       it "refuses a declared 65,537-byte body before reading it" do
-        body = padded_action(LimitComponent.new, 65_537)
+        body = padded_action(LimitComponent.new, 65_537_u32)
         headers = HTTP::Headers{"Content-Length" => "65537"}
-        post_action(LimitHandler.new, body, headers).should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
+        expect_body_refused(LimitHandler.new, body, 65_536_u32, headers)
         body.pos.should eq(0)
       end
 
       it "refuses a body longer than its declared length once it passes the limit" do
-        body = padded_action(LimitComponent.new, 65_537)
+        body = padded_action(LimitComponent.new, 65_537_u32)
         headers = HTTP::Headers{"Content-Length" => "10"}
-        post_action(LimitHandler.new, body, headers).should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
+        expect_body_refused(LimitHandler.new, body, 65_536_u32, headers)
         body.pos.should eq(65_537)
       end
 
@@ -287,6 +329,7 @@ describe Components::Reactive::ReactiveHandler do
           body = IO::Memory.new("x")
           reply = post_reply(LimitHandler.new, body, HTTP::Headers{"Content-Length" => length})
           reply.status.should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
+          reply.headers["Connection"].should eq("close")
           reply.body.should eq(failure_json("HTTP action body exceeds 65536 bytes"))
           body.pos.should eq(0)
         end
@@ -307,23 +350,26 @@ describe Components::Reactive::ReactiveHandler do
       end
 
       it "rejects malformed JSON and invalid UTF-8 with 400" do
-        {IO::Memory.new("{"), IO::Memory.new(Bytes[0xff, 0xfe])}.each do |body|
+        {
+          IO::Memory.new("{")               => "Unexpected token: <EOF> at line 1, column 2",
+          IO::Memory.new(Bytes[0xff, 0xfe]) => "Unexpected char '\uFFFD' at line 1, column 1",
+        }.each do |body, message|
           reply = post_reply(LimitHandler.new, body)
           reply.status.should eq(HTTP::Status::BAD_REQUEST)
-          reply.body.should match(/\A\{"success":false,"error":"[^"]+/)
+          reply.body.should eq(failure_json(message))
         end
       end
 
       it "stops reading an unbounded stream after a single extra byte" do
         body = IO::Memory.new("x" * 100_000)
-        post_action(LimitHandler.new(max_body_bytes: 1_u32), body).should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
+        expect_body_refused(LimitHandler.new(max_body_bytes: 1_u32), body, 1_u32)
         body.pos.should eq(2)
       end
 
       it "refuses a huge declared body before reading it" do
         body = IO::Memory.new("x")
         headers = HTTP::Headers{"Content-Length" => "9223372036854775807"}
-        post_action(LimitHandler.new, body, headers).should eq(HTTP::Status::PAYLOAD_TOO_LARGE)
+        expect_body_refused(LimitHandler.new, body, 65_536_u32, headers)
         body.pos.should eq(0)
       end
 
@@ -383,7 +429,7 @@ describe Components::Reactive::ReactiveHandler do
           end
           wire.receive(Bytes.new(125)).opcode.should eq(Wire::Opcode::PONG)
           read_reply(wire).should eq(%({"type":"pong"}))
-          close_code(wire).should eq(1009_u16)
+          close_frame(wire).should eq({1009_u16, "WebSocket message exceeds 15 bytes"})
         end
       {% else %}
         pending "accepts a 15-byte ping split over two fragments at a custom limit (needs Crystal 1.22.0+)"
@@ -392,7 +438,7 @@ describe Components::Reactive::ReactiveHandler do
 
       it "accepts exactly 65,536 bytes and resets the budget before the next message" do
         wire = exchange_frames(LimitHandler.new) do |client|
-          client.send(padded_ping(65_536))
+          client.send(padded_ping(65_536_u32))
           client.send(%({"type":"ping"}))
         end
         read_reply(wire).should eq(%({"type":"pong"}))
@@ -414,7 +460,12 @@ describe Components::Reactive::ReactiveHandler do
           client.send(Bytes[0xff, 0xfe], :text)
           client.send(%({"type":"ping"}))
         end
-        4.times { read_reply(wire).should match(/\A\{"type":"error","message":"Failed to process message: [^"]+/) }
+        {"Unexpected token: <EOF> at line 1, column 2",
+         "Expected BeginObject but was BeginArray at line 1, column 2\n  parsing #{INCOMING} at line 1, column 1",
+         "Expected BeginObject but was Null at line 1, column 1\n  parsing #{INCOMING} at line 0, column 0",
+         "Unexpected char '\uFFFD' at line 1, column 1"}.each do |message|
+          read_reply(wire).should eq(error_reply("Failed to process message: #{message}"))
+        end
         read_reply(wire).should eq(%({"type":"pong"}))
       end
 
@@ -456,21 +507,21 @@ describe Components::Reactive::ReactiveHandler do
 
       it "refuses a 126-byte or fragmented control frame" do
         oversized = exchange_frames(LimitHandler.new, &.ping("p" * 126))
-        close_code(oversized).should eq(1002_u16)
+        close_frame(oversized).should eq({1002_u16, ""})
         unfinished = exchange_frames(LimitHandler.new) do |client|
           client.send("p".to_slice, :ping, Wire::Flags::None)
         end
-        close_code(unfinished).should eq(1002_u16)
+        close_frame(unfinished).should eq({1002_u16, ""})
       end
 
       it "refuses a 4,097-byte ping and 126-byte or fragmented pong and close frames" do
-        close_code(exchange_frames(LimitHandler.new, &.ping("p" * 4_097))).should eq(1002_u16)
-        close_code(exchange_frames(LimitHandler.new, &.pong("p" * 126))).should eq(1002_u16)
-        close_code(exchange_frames(LimitHandler.new, &.send(Bytes.new(126), :close))).should eq(1002_u16)
+        close_frame(exchange_frames(LimitHandler.new, &.ping("p" * 4_097))).should eq({1002_u16, ""})
+        close_frame(exchange_frames(LimitHandler.new, &.pong("p" * 126))).should eq({1002_u16, ""})
+        close_frame(exchange_frames(LimitHandler.new, &.send(Bytes.new(126), :close))).should eq({1002_u16, ""})
         unfinished = exchange_frames(LimitHandler.new) do |client|
           client.send("p".to_slice, :pong, Wire::Flags::None)
         end
-        close_code(unfinished).should eq(1002_u16)
+        close_frame(unfinished).should eq({1002_u16, ""})
       end
 
       it "counts binary messages against the same budget" do
@@ -480,20 +531,20 @@ describe Components::Reactive::ReactiveHandler do
           client.send(Bytes.new(2))
         end
         wire.receive(Bytes.new(125)).opcode.should eq(Wire::Opcode::PONG)
-        close_code(wire).should eq(1009_u16)
+        close_frame(wire).should eq({1009_u16, "WebSocket message exceeds 1 bytes"})
       end
 
       it "closes on 65,537 bytes of UTF-8 text" do
-        wire = exchange_frames(LimitHandler.new) { |client| client.send(padded_ping(65_537)) }
+        wire = exchange_frames(LimitHandler.new) { |client| client.send(padded_ping(65_537_u32)) }
         close_frame(wire).should eq({1009_u16, "WebSocket message exceeds 65536 bytes"})
       end
 
       it "counts continuation bytes even before a final fragment arrives" do
         wire = exchange_frames(LimitHandler.new) do |client|
-          client.send(padded_ping(65_536).to_slice, :text, Wire::Flags::None)
+          client.send(padded_ping(65_536_u32).to_slice, :text, Wire::Flags::None)
           client.send(" ".to_slice, :continuation, Wire::Flags::None)
         end
-        close_code(wire).should eq(1009_u16)
+        close_frame(wire).should eq({1009_u16, "WebSocket message exceeds 65536 bytes"})
       end
     end
   end
@@ -504,7 +555,7 @@ end
 private class OpenSessionInput < IO::Memory
   getter? waiting = false
 
-  def initialize(index : Int32, @ready : Channel(Bool), @release : Channel(Nil))
+  def initialize(index : UInt16, @ready : Channel(Bool), @release : Channel(Nil))
     super()
     Wire.new(self, masked: true, sync_close: false).send(%({"type":"register","sessionId":"slot-#{index}","components":[]}))
     rewind
@@ -631,7 +682,7 @@ describe Components::Reactive::ReactiveHandler do
         ready = Channel(Bool).new(1_024)
         release = Channel(Nil).new
         finished = Channel(Nil).new(1_024)
-        1_024.times do |index|
+        1_024_u16.times do |index|
           input = OpenSessionInput.new(index, ready, release)
           spawn(name: "Open reactive session #{index}") do
             upgrade_socket(handler, IO::Stapled.new(input, IO::Memory.new))
@@ -662,7 +713,7 @@ describe Components::Reactive::ReactiveHandler do
             register_session(second, "two").should contain(%("type":"registered"))
             LimitHandler.active_sessions.should eq(2)
             refused = exchange_frames(handler, &.send(%({"type":"ping"})))
-            close_code(refused).should eq(1013_u16)
+            close_frame(refused).should eq({1013_u16, "Open sessions cannot exceed 2"})
             LimitHandler.active_sessions.should eq(2)
           end
           LimitHandler.active_sessions.should eq(1)
@@ -697,9 +748,9 @@ describe Components::Reactive::ReactiveHandler do
         with_live_socket(handler) do |first|
           first.send(%({"type":"ping"}))
           read_reply(first).should eq(%({"type":"pong"}))
-          close_code(exchange_frames(handler, &.send(""))).should eq(1013_u16)
+          close_frame(exchange_frames(handler, &.send(""))).should eq({1013_u16, "Open sessions cannot exceed 1"})
           first.send(%({"type":"ping"} ))
-          close_code(first).should eq(1009_u16)
+          close_frame(first).should eq({1009_u16, "WebSocket message exceeds 15 bytes"})
         end
         read_reply(exchange_frames(handler, &.send(%({"type":"ping"})))).should eq(%({"type":"pong"}))
       end
@@ -709,9 +760,9 @@ describe Components::Reactive::ReactiveHandler do
           client.send(%({"type":"register","sessionId":"a"}))
           read_reply(client).should eq(error_reply("Failed to process message: Missing components"))
           client.send(%({"type":"register","sessionId":null,"components":[]}))
-          read_reply(client).should match(/\A\{"type":"error","message":"Failed to process message: [^"]+/)
+          read_reply(client).should eq(error_reply("Failed to process message: sessionId must be nonempty"))
           client.send(%({"type":"register","sessionId":1,"components":[]}))
-          read_reply(client).should match(/\A\{"type":"error","message":"Failed to process message: [^"]+/)
+          read_reply(client).should eq(error_reply("Failed to process message: Expected String but was Int at line 1, column 33\n  parsing #{INCOMING}#sessionId at line 1, column 20"))
           LimitHandler.active_sessions.should eq(0)
         end
       end
@@ -734,11 +785,11 @@ describe Components::Reactive::ReactiveHandler do
       component = LimitComponent.new
       LimitHandler.register_component(component)
       begin
-        post_action(LimitHandler.new, padded_action(component, 256)).should eq(HTTP::Status::OK)
+        post_action(LimitHandler.new, padded_action(component, 256_u32)).should eq(HTTP::Status::OK)
       ensure
         LimitHandler.unregister_component(component.component_id)
       end
-      post_action(LimitHandler.new, padded_action(component, 256)).should eq(HTTP::Status::NOT_FOUND)
+      post_action(LimitHandler.new, padded_action(component, 256_u32)).should eq(HTTP::Status::NOT_FOUND)
     end
 
     context "at the boundary: default component capacity" do
