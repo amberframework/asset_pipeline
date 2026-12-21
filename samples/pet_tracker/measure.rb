@@ -11,7 +11,7 @@ BEATS = {
 
 def pacing(file, key)
   times = File.readlines(file).map { |n| Float(n) }
-  abort "No display clock on #{key}" if times.size < 2
+  abort "No display clock on #{key}" if times.size < 2 || times.last <= times.first
   gaps = times.each_cons(2).map { |a,b| (b-a)*1000 }.sort
   fps = (times.length-1)/(times.last-times.first)
   puts "%s %.2f fps, p50 %.2f ms, p95 %.2f ms, max %.2f ms, %d display callbacks" % [

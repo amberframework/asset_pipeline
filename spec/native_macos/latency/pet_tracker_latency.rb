@@ -31,13 +31,26 @@ module PetTrackerLatency
     (mac - phone).abs <= 100 * MS
   end
 
+  def rows(path, name, width)
+    CSV.read("#{path}-#{name}.csv").map.with_index do |row, index|
+      width.times do |column|
+        value = row[column]
+        unless value.is_a?(String) && !value.strip.empty?
+          raise ArgumentError, "missing #{name} value at row #{index + 1}, column #{column + 1}"
+        end
+      end
+      raise ArgumentError, "extra #{name} value at row #{index + 1}" unless row.size == width
+      row
+    end
+  end
+
   def read(folder, platform = "mac")
     path = File.join(folder, "profile-#{platform}")
-    ticks = File.readlines("#{path}-display.csv").map { |time| ns(time) }
-    passes = CSV.read("#{path}-passes.csv").map { |pair| pair.map { |time| ns(time) } }
-    actions = CSV.read("#{path}-actions.csv").map.with_index do |row, index|
+    ticks = rows(path, "display", 1).map { |row| ns(row.first) }
+    passes = rows(path, "passes", 2).map { |pair| pair.map { |time| ns(time) } }
+    actions = rows(path, "actions", 4).map.with_index do |row, index|
       planned, actual, action, page = row
-      unless row.size == 4 && STORY[index] == [Float(planned), action, page]
+      unless STORY[index] == [Float(planned), action, page]
         raise ArgumentError, "unexpected action or page at #{index + 1}"
       end
       ns(actual)

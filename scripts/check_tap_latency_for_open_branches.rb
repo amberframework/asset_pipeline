@@ -1987,6 +1987,7 @@ class CheckTapLatencyForOpenBranches
     @lane_rows = nil
     @effect_row_listing = nil
     @probe_sha256 = nil
+    @pet_sha256 = nil
     @every_row_needed = nil
     @candidate = nil
   end
@@ -2175,7 +2176,8 @@ class CheckTapLatencyForOpenBranches
     if File.directory?(bundle)
       cached = File.join(kept, "PetTracker.app")
       FileUtils.cp_r(bundle, cached)
-      File.write(File.join(kept, "pet.sha256"), pet_bundle_digest(cached))
+      @pet_sha256 = pet_bundle_digest(cached)
+      File.write(File.join(kept, "pet.sha256"), @pet_sha256)
     end
     File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing)) if listing.is_a?(Array)
     @probe_sha256 = Digest::SHA256.file(target).hexdigest
@@ -2209,10 +2211,17 @@ class CheckTapLatencyForOpenBranches
     if File.file?(File.expand_path("../../spec/native_macos/latency/pet_tracker_latency.rb", base))
       directory = File.join(kept, "PetTracker.app")
       manifest = File.join(kept, "pet.sha256")
-      return false unless File.file?(manifest) && File.executable?(File.join(directory, "Contents/MacOS/PetTracker"))
-      return false unless File.read(manifest).strip == pet_bundle_digest(directory)
+      return false unless File.file?(manifest)
+      digest = File.read(manifest).strip
+      unless File.file?(File.join(directory, "Contents/MacOS/PetTracker")) && digest == pet_bundle_digest(directory)
+        log("#{kept}: the kept Pet Tracker no longer matches its hash; building again")
+        FileUtils.rm_rf(kept)
+        return false
+      end
+      @pet_sha256 = digest
       FileUtils.mkdir_p(File.join(base, "pet"))
       FileUtils.cp_r(directory, File.join(base, "pet"))
+      File.chmod(0o755, File.join(base, "pet/PetTracker.app/Contents/MacOS/PetTracker"))
     end
     FileUtils.mkdir_p(base)
     FileUtils.cp(probe, target)
@@ -2272,7 +2281,7 @@ class CheckTapLatencyForOpenBranches
   # and kind of Mac, so a pull request's verdict on fewer rows never stands
   # in for main's full one.
   def verdict_cache_key(sha)
-    [sha, @probe_sha256, rows_digest, toolchain_id, machine_class].join("|")
+    [sha, @probe_sha256, @pet_sha256, rows_digest, toolchain_id, machine_class].compact.join("|")
   end
 
   def verdict_cache_path

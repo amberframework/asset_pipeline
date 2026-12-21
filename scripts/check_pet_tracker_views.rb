@@ -16,7 +16,17 @@ module PetTrackerViews
     "positional coordinates" => /(?:\d+(?:\.\d+)?,\s*){3}\d+|\b(?:VStack|HStack|Spacer|Grid|Skeleton)\.new\(\s*\d/
   }.freeze
 
-  def self.errors(source)
+  TREE = /\bUI::(?:VStack|HStack|Grid|Card|NavigationStack)\.new/
+
+  def self.check_files(sources)
+    failures = sources.flat_map do |file, source|
+      errors(source, require_tree: false).map { |message| "#{file}:#{message}" }
+    end
+    failures << "#{sources.keys.join(', ')}: build a public UI::View tree" unless sources.values.any? { |source| TREE.match?(source) }
+    failures
+  end
+
+  def self.errors(source, require_tree: true)
     failures = []
     source.lines.each_with_index do |line, index|
       next if line.strip.start_with?("#")
@@ -26,7 +36,7 @@ module PetTrackerViews
       end
       RULES.each { |message, pattern| failures << "#{index+1} #{message}" if pattern.match?(line) }
     end
-    failures << "build a public UI::View tree" unless /\bUI::(?:VStack|HStack|Grid|Card|NavigationStack)\.new/.match?(source)
+    failures << "build a public UI::View tree" if require_tree && !TREE.match?(source)
     failures
   end
 end
@@ -34,8 +44,8 @@ end
 if $PROGRAM_NAME == __FILE__
   files = ARGV.empty? ? Dir["samples/pet_tracker/**/*.cr"].sort : ARGV
   abort "No Pet Tracker sources" if files.empty?
-  app = files.map { |file| file == "-" ? STDIN.read : File.read(file) }.join("\n")
-  errors = PetTrackerViews.errors(app)
+  sources = files.map { |file| [file, file == "-" ? STDIN.read : File.read(file)] }.to_h
+  errors = PetTrackerViews.check_files(sources)
   abort errors.join("\n") unless errors.empty?
   puts "Pet Tracker public UI check passed (#{files.size} files)"
 end

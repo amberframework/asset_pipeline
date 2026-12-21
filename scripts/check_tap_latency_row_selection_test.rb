@@ -375,6 +375,9 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.define_singleton_method(:machine_class) { @fake_machine || "Mac16,10 / Apple M4 / 10 / 17179869184" }
     poster.instance_variable_set(:@probe_sha256, "p" * 64)
     full = poster.send(:verdict_cache_key, SHA)
+    poster.instance_variable_set(:@pet_sha256, "a" * 64)
+    refute_equal full, poster.send(:verdict_cache_key, SHA)
+    poster.instance_variable_set(:@pet_sha256, nil)
     assert_equal [SHA, "p" * 64, "every-row", "t" * 64, "Mac16,10 / Apple M4 / 10 / 17179869184"].join("|"), full
     poster.instance_variable_set(:@row_selection, select(["src/ui/views/marquee.cr"]))
     poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
@@ -444,14 +447,26 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     File.write(File.join(kept, "probe.sha256"), Digest::SHA256.hexdigest("probe"))
     refute poster.send(:restore_kept_probe, kept, target)
     File.write(executable, "app")
-    FileUtils.chmod(0o755, executable)
+    FileUtils.chmod(0o644, executable)
     resource = File.join(directory, "Contents/Info.plist")
     File.write(resource, "v1")
     File.write(File.join(kept, "pet.sha256"), poster.send(:pet_bundle_digest, directory))
     assert poster.send(:restore_kept_probe, kept, target)
     assert File.executable?(File.join(File.dirname(target), "pet/PetTracker.app/Contents/MacOS/PetTracker"))
+    poster.define_singleton_method(:toolchain_id) { "t" * 64 }
+    poster.define_singleton_method(:machine_class) { "mini" }
+    key = poster.send(:verdict_cache_key, SHA)
     File.write(resource, "v2")
     refute poster.send(:restore_kept_probe, kept, target)
+    refute File.exist?(kept)
+    FileUtils.mkdir_p(File.dirname(executable))
+    File.write(executable, "app")
+    File.write(resource, "v2")
+    File.write(File.join(kept, "tap_latency_probe"), "probe")
+    File.write(File.join(kept, "probe.sha256"), Digest::SHA256.hexdigest("probe"))
+    File.write(File.join(kept, "pet.sha256"), poster.send(:pet_bundle_digest, directory))
+    assert poster.send(:restore_kept_probe, kept, target)
+    refute_equal key, poster.send(:verdict_cache_key, SHA)
   end
 
   def test_a_kept_probe_is_keyed_by_commit_and_toolchain_and_checked_by_hash

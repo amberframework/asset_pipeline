@@ -124,9 +124,16 @@ private final class Recorder {
         }
         recorder.input.markAsFinished()
         recorder.writer.endSession(atSourceTime: CMTime(seconds: Story.duration, preferredTimescale: 60000))
-        let done = DispatchSemaphore(value: 0)
-        recorder.writer.finishWriting { done.signal() }
-        _ = done.wait(timeout: .now() + 15)
+        // Keep the run loop available while the C caller awaits the result.
+        var finished = false
+        Task { @MainActor in
+            await recorder.writer.finishWriting()
+            finished = true
+        }
+        let timeout = Date().addingTimeInterval(15)
+        while !finished && Date() < timeout {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
         recorder.window.close()
         print("frames", frames)
         return recorder.writer.status == .completed && frames > 0
