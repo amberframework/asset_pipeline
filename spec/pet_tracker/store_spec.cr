@@ -123,6 +123,18 @@ describe PetTracker::Store do
       end
     end
 
+    it "cycles the coordinator on the draft and wraps after the last choice" do
+      store = PetTracker::Store.new("01")
+      store.dispatch("person")
+      store.dispatch("add")
+      store.draft.coordinator.should eq("Nora")
+      %w[Rosa Eli Nora].each do |name|
+        store.dispatch("person")
+        store.draft.coordinator.should eq(name)
+      end
+      store.pets.should be_empty
+    end
+
     it "changes the draft status only and discards edits on a valid tab change" do
       store = PetTracker::Store.new("07b")
       store.dispatch("loaded")
@@ -133,7 +145,10 @@ describe PetTracker::Store do
       store.dispatch("toggle", "1")
       store.draft.adopted.should be_true
       store.pets.first.adopted.should be_false
+      store.dispatch("filter", "-1")
+      store.page.should eq("edit")
       store.dispatch("filter", "3")
+      store.page.should eq("edit")
       store.dispatch("filter")
       store.page.should eq("edit")
       store.dispatch("filter", "2")

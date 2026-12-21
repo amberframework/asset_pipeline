@@ -78,6 +78,8 @@ class PetTrackerLatencyTest < Minitest::Test
             rejects("missing #{name} value at row 1, column #{index + 1}") { PetTrackerLatency.read(dir) }
           end
         end
+        File.write(path, (row + ["extra"]).to_csv)
+        rejects("extra #{name} value at row 1") { PetTrackerLatency.read(dir) }
         File.write(path, row.to_csv)
       end
     end
