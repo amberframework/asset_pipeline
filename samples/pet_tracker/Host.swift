@@ -69,6 +69,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     }
     var film: Film?
     private(set) var chrome: APSKPlatformView?
+    private var chromeGeneration: UInt64 = 0
     private var mountedScale: CGFloat?
     private var appearance: Bool?
     private var edgeConstraints = [NSLayoutConstraint]()
@@ -285,6 +286,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     }
 
     func render(_ action: String = "", _ value: String = "", interactiveFinish: Bool = false) {
+        chromeGeneration &+= 1
         let size = frame.bounds.size
         guard size.width > 0 && size.height > 0 else { return }
         let snap: Snapshot
@@ -317,8 +319,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         func mounted(_ shell: Bool) -> APSKPlatformView {
             Unmanaged<APSKPlatformView>.fromOpaque(mountCrystal(S.compact, width, shell)).takeUnretainedValue()
         }
-        let signingIn = page == "signin"
-        if !signingIn {
+        func syncChrome() {
             let shell = mounted(true)
             if chrome !== shell {
                 chrome?.removeFromSuperview()
@@ -332,8 +333,20 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                 }
             #endif
         }
+        let signingIn = page == "signin"
+        let deferChrome = !preview && !busy && chrome != nil && previous == "list" && page == "list"
+            && (action == "filter" || action == "toggle")
+        if !signingIn && !deferChrome { syncChrome() }
         if let chrome { setVisible(chrome, !signingIn) }
         let next = mounted(false)
+        if deferChrome {
+            // Let the grid settle before patching the sidebar or tabs.
+            let generation = chromeGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+                guard self.chromeGeneration == generation else { return }
+                syncChrome()
+            }
+        }
         content = next
         if roots[page] !== next {
             roots[page]?.removeFromSuperview()
@@ -527,8 +540,13 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                         batch(0)
                     }
                 } else {
-                    paint(self.frame)
-                    self.palettePending = false
+                    // Changing the frame's appearance invalidates descendants.
+                    // Give the final route its own display turn first.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+                        guard self.paletteGeneration == generation else { return }
+                        paint(self.frame)
+                        self.palettePending = false
+                    }
                 }
             }
             batch(0)

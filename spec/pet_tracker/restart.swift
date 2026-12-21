@@ -49,7 +49,12 @@ import AppKit
         case "write":
             verify(!FileManager.default.fileExists(atPath: host.disk.path), "Fresh profile has no file")
             let originalList = host.content
-            guard let segments = host.content.findComponent("filter"),
+            func settleChrome() {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+            }
+            guard let sideAll = host.chrome?.findComponent("filter:0") as? BrandButton,
+                  let sideAdopted = host.chrome?.findComponent("filter:2") as? BrandButton,
+                  let segments = host.content.findComponent("filter"),
                   let all = segments.findComponent("segment:0") as? BrandButton,
                   let adopted = segments.findComponent("segment:2") as? BrandButton,
                   let selection = segments.findComponent("selection") else {
@@ -57,18 +62,43 @@ import AppKit
                 return
             }
             verify(all.chosen && !adopted.chosen, "All starts selected")
+            verify(sideAll.chosen && !sideAdopted.chosen && host.content.findComponent("open:1") != nil,
+                "The sidebar and list start with all pets")
             host.render("filter", "2")
             frame.layoutSubtreeIfNeeded()
             verify(host.content.findComponent("filter") === segments && !all.chosen && adopted.chosen,
                 "The last filter reuses the same buttons and transfers selection")
+            verify(host.content.findComponent("open:1") == nil && sideAll.chosen && !sideAdopted.chosen,
+                "Filtering removes Mochi before the sidebar changes")
+            settleChrome()
+            verify(adopted.chosen && sideAdopted.chosen && !sideAll.chosen,
+                "The sidebar catches up with the adopted list")
             let center = adopted.convert(adopted.bounds, to: selection.superview).midX
             verify(abs(selection.frame.midX - center) < 0.5, "Indicator lands on the selected button")
             host.render("filter", "3")
             host.render("filter")
             verify(!all.chosen && adopted.chosen, "Missing and out-of-range indices preserve selection")
+            host.render("filter", "1")
+            // Observe the main queue between the two sidebar deadlines.
+            var keptSelection = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { keptSelection = sideAdopted.chosen }
             host.render("filter", "0")
+            verify(sideAdopted.chosen && all.chosen, "The newest filter updates only the list on input")
+            settleChrome()
+            verify(keptSelection && sideAll.chosen, "Only the latest filter can sync the sidebar")
             verify(all.chosen && !adopted.chosen, "The first filter reclaims the same indicator")
+            host.preview = true
+            host.render("filter", "1")
+            verify((host.chrome?.findComponent("filter:1") as? BrandButton)?.chosen == true,
+                "Preview updates the sidebar immediately")
+            host.preview = false
+            host.busy = true
+            host.render("filter", "2")
+            verify(sideAdopted.chosen && adopted.chosen, "Route preparation renders both selections together")
+            host.busy = false
+            host.render("filter", "0")
             host.render("add")
+            verify(sideAll.chosen, "Navigation synchronizes the sidebar immediately")
             verify(!host.validateSubmission("save"), "Missing name cannot prepare a list insertion")
             host.render("save")
             verify(
@@ -107,6 +137,20 @@ import AppKit
             verify(
                 items.count == 3 && items.last?.name == "Pip" && items.last?.species == "Rabbit",
                 "Commit created the new record")
+            let status = host.content.findComponent("toggle:3") as? BrandButton
+            verify(status?.caption == "Looking for a home" && sideAdopted.badge == "1",
+                "Pip starts out looking for a home")
+            host.render("toggle", "3")
+            verify(status?.caption == "Adopted" && adopted.caption == "Adopted (2)" && sideAdopted.badge == "1",
+                "Toggling Pip updates the card and list count before the sidebar badge")
+            settleChrome()
+            verify(sideAdopted.badge == "2" && status?.caption == "Adopted",
+                "The sidebar catches up with Pip's adoption")
+            host.render("toggle", "3")
+            host.render("signout")
+            settleChrome()
+            verify(host.page == "signin" && sideAdopted.badge == "2",
+                "Sign-out cancels the pending update to the hidden sidebar")
         case "edit":
             verify(host.content.findComponent("open:3") != nil, "New record survived restart")
             let sidebar = host.chrome?.findComponent("sidebar")
@@ -157,6 +201,12 @@ import AppKit
             }
             verify(dark(name) && !dark(search) && list?.componentLayer.backgroundColor == cachedColor,
                 "The visible form changes before the cached list")
+            let routes = frame.subviews.filter { $0 !== host.chrome } + (edit?.superview?.subviews ?? [])
+            let routeDeadline = Date().addingTimeInterval(2)
+            while !routes.allSatisfy(dark) && Date() < routeDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+            }
+            verify(routes.allSatisfy(dark) && !dark(frame), "The last route paints before the frame")
             waitForPalette(true)
             verify(dark(frame) && dark(search) && dark(name), "The frame and both routes adopt the dark palette")
             func hasInk(_ night: Bool) -> Bool {
@@ -228,8 +278,14 @@ import AppKit
             verify(host.page == "list", "The original deadline survives an in-page action")
             let search = host.content.findComponent("search") as? BrandEditor
             verify(search?.appearance?.name == .darkAqua, "The editor uses the dark palette before a scale change")
+            let sidebar = host.chrome
+            host.render("filter", "2")
+            verify((sidebar?.findComponent("filter:0") as? BrandButton)?.chosen == true,
+                "The original sidebar has a pending selection before rescaling")
             host.flags ^= 2
             host.render()
+            verify(host.chrome !== sidebar && (host.chrome?.findComponent("filter:2") as? BrandButton)?.chosen == true,
+                "A scale change mounts the current selection immediately")
             let replacement = host.content.findComponent("search") as? BrandEditor
             verify(replacement !== search && replacement?.appearance?.name == .darkAqua,
                    "A scale change reapplies the dark palette to the new editor")
