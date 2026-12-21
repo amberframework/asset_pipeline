@@ -295,6 +295,14 @@ module Components
         end
       end
       
+      # Whether a component with *component_id* is registered now. Specs use
+      # it to check their own components without counting everyone else's.
+      def self.component_registered?(component_id : String) : Bool
+        @@components_mutex.synchronize do
+          @@components.has_key?(component_id)
+        end
+      end
+
       def self.unregister_component(component_id : String) : Nil
         @@components_mutex.synchronize do
           @@components.delete(component_id)

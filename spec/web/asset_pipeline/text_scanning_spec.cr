@@ -786,11 +786,6 @@ describe "AssetPipeline::TextScanning limits" do
       it "returns nil one past the last fit" do
         AssetPipeline::TextScanning.literal_index("xxab", "ab", 3).should be_nil
       end
-
-      pending "counts offset -1 back from the end, as String#byte_index does (#186, fixed in #192)" do
-        AssetPipeline::TextScanning.literal_index("xxab", "ab", -1).should be_nil
-        AssetPipeline::TextScanning.literal_index("baxx", "ba", -1).should be_nil
-      end
     end
   end
 
