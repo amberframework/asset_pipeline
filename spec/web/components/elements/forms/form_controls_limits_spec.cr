@@ -116,6 +116,11 @@ describe Components::Elements::Progress do
           Components::Elements::Progress.new(max: value)["max"].should eq(value)
         end
       end
+
+      it "preserves the spelling of the smallest positive Float64 maximum" do
+        minimum = Float64::MIN_SUBNORMAL.to_s
+        Components::Elements::Progress.new.set_attribute("max", minimum)["max"].should eq(minimum)
+      end
     end
 
     context "just past the boundary of a positive maximum" do
@@ -131,6 +136,14 @@ describe Components::Elements::Progress do
         {"", "1.", "1\n", "+1", "1e", "1_0", "2#{"0" * 308}", "NaN", "Infinity"}.each do |value|
           expect_raises(ArgumentError, /\Amax must be a number\z/) { Components::Elements::Progress.new(max: value) }
         end
+      end
+
+      it "keeps the largest finite Float64 maximum when the replacement overflows" do
+        progress = Components::Elements::Progress.new
+        maximum = Float64::MAX.to_s
+        progress.set_attribute("max", maximum)["max"].should eq(maximum)
+        expect_raises(ArgumentError, /\Amax must be a number\z/) { progress.set_attribute("max", "1.7976931348623159e308") }
+        progress["max"].should eq(maximum)
       end
     end
   end
