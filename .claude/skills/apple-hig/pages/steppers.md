@@ -12,7 +12,7 @@ related: []
 
 A stepper is a two-segment control that people use to increase or decrease an incremental value.
 
-![A stylized representation of a stepper control. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-stepper-intro.png)
+![A stylized representation of a stepper control. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-stepper-intro.png)
 
 A stepper sits next to a field that displays its current value, because the stepper itself doesn’t display a value.
 

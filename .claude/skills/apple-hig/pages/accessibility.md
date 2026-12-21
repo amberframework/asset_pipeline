@@ -12,7 +12,7 @@ related: []
 
 Accessible user interfaces empower everyone to have a great experience with your app or game.
 
-![A sketch of the Accessibility icon. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](../images/foundations-accessibility-intro.png)
+![A sketch of the Accessibility icon. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/foundations-accessibility-intro.png)
 
 When you design for accessibility, you reach a larger audience and create a more inclusive experience. An accessible interface allows people to experience your app or game regardless of their capabilities or how they use their devices. Accessibility makes information and interactions available to everyone. An accessible interface is:
 
@@ -24,7 +24,7 @@ As you design your app, audit the accessibility of your interface. Use [Accessib
 
 ## Vision
 
-![An illustration containing five symbols associated with the topic of vision, including symbols representing text size, magnification, VoiceOver, and spoken dialogue.](../images/accessibility-vision-section-hero.png)
+![An illustration containing five symbols associated with the topic of vision, including symbols representing text size, magnification, VoiceOver, and spoken dialogue.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-vision-section-hero.png)
 
 The people who use your interface may be blind, color blind, or have low vision or light sensitivity. They may also be in situations where lighting conditions and screen brightness affect their ability to interact with your interface.
 
@@ -42,9 +42,9 @@ The people who use your interface may be blind, color blind, or have low vision 
 
 **Bear in mind that font weight can also impact how easy text is to read.** If you’re using a custom font with a thin weight, aim for larger than the recommended sizes to increase legibility. For more guidance, see [Typography](./typography.md).
 
-![An illustration of a rectangular view containing the word 'Hello,' formatted bold, at a small font size.](../images/accessibility-font-weight-small-bold.png)
+![An illustration of a rectangular view containing the word 'Hello,' formatted bold, at a small font size.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-font-weight-small-bold.png)
 
-![An illustration of a rectangular view containing the word 'Hello,' formatted thin, at a large font size.](../images/accessibility-font-weight-large-thin.png)
+![An illustration of a rectangular view containing the word 'Hello,' formatted thin, at a large font size.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-font-weight-large-thin.png)
 
 **Strive to meet color contrast minimum standards.** To ensure all information in your app is legible, it’s important that there’s enough contrast between foreground text and icons and background colors. Two popular standards of measure for color contrast are the [Web Content Accessibility Guidelines (WCAG)](https://www.w3.org/TR/WCAG/) and the Accessible Perceptual Contrast Algorithm (APCA). Use standard contrast calculators to ensure your UI meets acceptable levels. [Accessibility Inspector](https://developer.apple.com/documentation/Accessibility/accessibility-inspector) uses the following values from WCAG Level AA as guidance in determining whether your app’s colors have an acceptable contrast.
 
@@ -56,35 +56,35 @@ The people who use your interface may be blind, color blind, or have low vision 
 
 If your app doesn’t provide this minimum contrast by default, ensure it at least provides a higher contrast color scheme when the system setting Increase Contrast is turned on. If your app supports [Dark Mode](./dark-mode.md), make sure to check the minimum contrast in both light and dark appearances.
 
-![An illustration of a button that has insufficient contrast between the button's title and background.](../images/accessibilty-button-poor-color-contrast.png)
+![An illustration of a button that has insufficient contrast between the button's title and background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibilty-button-poor-color-contrast.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration of a button that has sufficient contrast between the button's title and background.](../images/accessibilty-button-good-color-contrast.png)
+![An illustration of a button that has sufficient contrast between the button's title and background.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibilty-button-good-color-contrast.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 **Prefer system-defined colors.** These colors have their own accessible variants that automatically adapt when people adjust their color preferences, such as enabling Increase Contrast or toggling between the light and dark appearances. For guidance, see [Color](./color.md).
 
-![An illustration demonstrating how the system-defined color red appears above a light and dark background. In the illustration, a circle is positioned above a rounded rectangle. The left side of the rounded rectangle is light in color, and the right side is dark. The left side of the circle is slightly darker than the right side.](../images/accessibility-system-red-ios-default.png)
+![An illustration demonstrating how the system-defined color red appears above a light and dark background. In the illustration, a circle is positioned above a rounded rectangle. The left side of the rounded rectangle is light in color, and the right side is dark. The left side of the circle is slightly darker than the right side.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-system-red-ios-default.png)
 
-![An illustration demonstrating how the system-defined accessibility-specific color red appears above a light and dark background. In the illustration, a circle is positioned above a rounded rectangle. The left side of the rounded rectangle is light in color, and the right side is dark. The left side of the circle is considerably darker than the right side.](../images/accessibility-system-red-ios-accessible.png)
+![An illustration demonstrating how the system-defined accessibility-specific color red appears above a light and dark background. In the illustration, a circle is positioned above a rounded rectangle. The left side of the rounded rectangle is light in color, and the right side is dark. The left side of the circle is considerably darker than the right side.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-system-red-ios-accessible.png)
 
 **Convey information with more than color alone.** Some people have trouble differentiating between certain colors and shades. For example, people who are color blind may have particular difficulty with pairings such as red-green and blue-orange. Offer visual indicators, like distinct shapes or icons, in addition to color to help people perceive differences in function and changes in state. Consider allowing people to customize color schemes such as chart colors or game characters so they can personalize your interface in a way that’s comfortable for them.
 
-![An illustration of a green circle to the left of a red circle.](../images/accessibility-differentiate-with-shapes-incorrect.png)
+![An illustration of a green circle to the left of a red circle.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-differentiate-with-shapes-incorrect.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration of a green circle containing a checkmark to the left of a red octagon containing an X.](../images/accessibility-differentiate-with-shapes-correct.png)
+![An illustration of a green circle containing a checkmark to the left of a red octagon containing an X.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-differentiate-with-shapes-correct.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 **Describe your app’s interface and content for VoiceOver.** VoiceOver is a screen reader that lets people experience your app’s interface without needing to see the screen. For more guidance, see [VoiceOver](./voiceover.md).
 
 ## Hearing
 
-![An illustration containing five symbols associated with the topic of hearing, including symbols representing sound, waveforms, and closed captioning.](../images/accessibility-hearing-section-hero.png)
+![An illustration containing five symbols associated with the topic of hearing, including symbols representing sound, waveforms, and closed captioning.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-hearing-section-hero.png)
 
 The people who use your interface may be deaf or hard of hearing. They may also be in noisy or public environments.
 
@@ -99,13 +99,13 @@ For developer guidance, see [Selecting subtitles and alternative audio tracks](h
 
 **Use haptics in addition to audio cues.** If your interface conveys information through audio cues — such as a success chime, error sound, or game feedback — consider pairing that sound with matching haptics for people who can’t perceive the audio or have their audio turned off. In iOS and iPadOS, you can also use [Music Haptics](https://developer.apple.com/documentation/MediaAccessibility/music-haptics) and [Audio graphs](https://developer.apple.com/documentation/Accessibility/audio-graphs) to let people experience music and infographics through vibration and texture. For guidance, see [Playing haptics](./playing-haptics.md).
 
-![An illustration of an iPhone device vibrating as music plays from the device.](../images/accessibility-haptic-audio-combo.png)
+![An illustration of an iPhone device vibrating as music plays from the device.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-haptic-audio-combo.png)
 
 **Augment audio cues with visual cues.** This is especially important for games and spatial apps where important content might be taking place off screen. When using audio to guide people towards a specific action, also add in visual indicators that point to where you want people to interact.
 
 ## Mobility
 
-![An illustration containing five symbols associated with the topic of mobility, including symbols representing the keyboard, movement, and touch.](../images/accessibility-mobility-section-hero.png)
+![An illustration containing five symbols associated with the topic of mobility, including symbols representing the keyboard, movement, and touch.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-mobility-section-hero.png)
 
 Ensure your interface offers a comfortable experience for people with limited dexterity or mobility.
 
@@ -121,21 +121,21 @@ Ensure your interface offers a comfortable experience for people with limited de
 
 **Consider spacing between controls as important as size.** Include enough padding between elements to reduce the chance that someone taps the wrong control. In general, it works well to add about 12 points of padding around elements that include a bezel. For elements without a bezel, about 24 points of padding works well around the element’s visible edges.
 
-![An illustration showing three buttons: rewind, play, and fast forward. The buttons have insufficient padding between them.](../images/accessibility-controls-spacing-incorrect.png)
+![An illustration showing three buttons: rewind, play, and fast forward. The buttons have insufficient padding between them.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-controls-spacing-incorrect.png)
 
-![An X in a circle to indicate incorrect usage.](../images/crossout.png)
+![An X in a circle to indicate incorrect usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/crossout.png)
 
-![An illustration showing three buttons: rewind, play, and fast forward. The buttons are spaced apart, with sufficient padding between them.](../images/accessibility-controls-spacing-correct.png)
+![An illustration showing three buttons: rewind, play, and fast forward. The buttons are spaced apart, with sufficient padding between them.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-controls-spacing-correct.png)
 
-![A checkmark in a circle to indicate correct usage.](../images/checkmark.png)
+![A checkmark in a circle to indicate correct usage.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/checkmark.png)
 
 **Support simple gestures for common interactions.** For many people, with or without disabilities, complex gestures can be challenging. For interactions people do frequently in your app or game, use the simplest gesture possible — avoid custom multifinger and multihand gestures — so repetitive actions are both comfortable and easy to remember.
 
 **Offer alternatives to gestures.** Make sure your UI’s core functionality is accessible through more than one type of physical interaction. Gestures can be less comfortable for people who have limited dexterity, so offer onscreen ways to achieve the same outcome. For example, if you use a swipe gesture to dismiss a view, also make a button available so people can tap or use an assistive device.
 
-![An illustration of a table view in edit mode. The rows of the table include delete buttons.](../images/accessibility-tap-to-delete.png)
+![An illustration of a table view in edit mode. The rows of the table include delete buttons.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-tap-to-delete.png)
 
-![An illustration of a table view. One of the rows in the table is swiped to the left to reveal a delete button.](../images/accessibility-swipe-to-delete.png)
+![An illustration of a table view. One of the rows in the table is swiped to the left to reveal a delete button.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-swipe-to-delete.png)
 
 **Let people use Voice Control to give guidance and enter information verbally.** With Voice Control, people can interact with their devices entirely by speaking commands. They can perform gestures, interact with screen elements, dictate and edit text, and more. To ensure a smooth experience, label interface elements appropriately. For developer guidance, see [Voice Control](https://developer.apple.com/documentation/Accessibility/voice-control).
 
@@ -145,7 +145,7 @@ Ensure your interface offers a comfortable experience for people with limited de
 
 ## Speech
 
-![An illustration containing five symbols associated with the topic of speech, including symbols representing waveforms and speech.](../images/accessibility-speech-section-hero.png)
+![An illustration containing five symbols associated with the topic of speech, including symbols representing waveforms and speech.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-speech-section-hero.png)
 
 Apple’s accessibility features help people with speech disabilities and people who prefer text-based interactions to communicate effectively using their devices.
 
@@ -155,7 +155,7 @@ Apple’s accessibility features help people with speech disabilities and people
 
 ## Cognitive
 
-![An illustration containing five symbols associated with the topic of cognition, including symbols representing music, security, and information hierarchy.](../images/accessibility-cognitive-section-hero.png)
+![An illustration containing five symbols associated with the topic of cognition, including symbols representing music, security, and information hierarchy.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-cognitive-section-hero.png)
 
 When you minimize complexity in your app or game, all people benefit.
 
@@ -179,9 +179,9 @@ When you minimize complexity in your app or game, all people benefit.
 
 **Optimize your app’s UI for Assistive Access.** Assistive Access is an accessibility feature in iOS and iPadOS that allows people with cognitive disabilities to use a streamlined version of your app. Assistive Access sets a default layout and control presentation for apps that reduces cognitive load, such as the following layout of the Camera app.
 
-![A screenshot of the Camera app in Assistive Access, showing an interface with three large buttons: Photo, Video, and Back.](../images/accessibility-assistive-access-camera@2x.png)
+![A screenshot of the Camera app in Assistive Access, showing an interface with three large buttons: Photo, Video, and Back.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-assistive-access-camera@2x.png)
 
-![A screenshot of the Camera app open to the photo screen in Assistive Access, showing an interface with two large buttons: Take Photo and Back.](../images/accessibility-assistive-access-camera-photo-mode@2x.png)
+![A screenshot of the Camera app open to the photo screen in Assistive Access, showing an interface with two large buttons: Take Photo and Back.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/accessibility-assistive-access-camera-photo-mode@2x.png)
 
 To optimize your app for this mode, use the following guidelines when Assistive Access is turned on:
 

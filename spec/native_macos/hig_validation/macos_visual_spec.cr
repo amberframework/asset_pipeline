@@ -44,9 +44,16 @@ end
 # Each slug produces TWO captures: light and dark.
 APPEARANCES = ["light", "dark"]
 
+# The backdrop PNGs are build output, not committed: generate_backdrops.py
+# writes them byte for byte. A page that names a backdrop fails until they
+# exist. Some backdrops have only one appearance (lock-screen-amber is dark
+# only), so a missing appearance of a generated set still means no backdrop.
 def backdrop_path_for(page : JSON::Any, appearance : String) : String?
   stem = page["backdrop"]?.try(&.as_s?)
   return nil unless stem
+  if Dir.glob(File.join(BACKDROPS_DIR, "*.png")).empty?
+    fail "no backdrops in #{BACKDROPS_DIR}; run: python3 #{File.join(BACKDROPS_DIR, "generate_backdrops.py")}"
+  end
   candidate = File.join(BACKDROPS_DIR, "#{stem}-#{appearance}.png")
   File.exists?(candidate) ? candidate : nil
 end

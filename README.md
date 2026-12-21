@@ -1,16 +1,16 @@
 <p align="center">
 <a href="#install">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-dark.svg">
-  <img alt="Asset Pipeline: a window of ultra-thin frosted glass and a window of regular frosted glass float over drifting colored shapes, which blur differently behind each material" src="docs/brand/hero-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/hero-dark.svg">
+  <img alt="Asset Pipeline: a window of ultra-thin frosted glass and a window of regular frosted glass float over drifting colored shapes, which blur differently behind each material" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/hero-light.svg" width="100%">
 </picture>
 </a>
 </p>
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
-  <img alt="Crystal shard for web assets and a design system, with AppKit and UIKit renderers, MIT license" src="docs/brand/badges-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/badges-dark.svg">
+  <img alt="Crystal shard for web assets and a design system, with AppKit and UIKit renderers, MIT license" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/badges-light.svg">
 </picture>
 </p>
 
@@ -43,8 +43,8 @@ any of them differs from `shard.yml`.
 ## What is in the shard
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/features-dark.svg">
-  <img alt="Six tiles: static assets, import maps, native Apple UI, materials, the design system and validation" src="docs/brand/features-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/features-dark.svg">
+  <img alt="Six tiles: static assets, import maps, native Apple UI, materials, the design system and validation" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/features-light.svg" width="100%">
 </picture>
 
 ## Materials
@@ -52,8 +52,8 @@ any of them differs from `shard.yml`.
 A material is what sits behind a surface: it blurs, saturates and lifts whatever is behind it. Asset Pipeline models it on two axes, so each platform gets what it draws best: a **role** on Apple platforms (a menu, a sidebar, a sheet) and a **thickness** on the web and Android.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/materials-dark.svg">
-  <img alt="Five frosted tiles from ultra thin to chrome blur the same colored shapes more as the step grows, with blur 10 to 50 and opacity .20 to .87. Below, eight Apple roles with their NSVisualEffectMaterial numbers" src="docs/brand/materials-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/materials-dark.svg">
+  <img alt="Five frosted tiles from ultra thin to chrome blur the same colored shapes more as the step grows, with blur 10 to 50 and opacity .20 to .87. Below, eight Apple roles with their NSVisualEffectMaterial numbers" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/materials-light.svg" width="100%">
 </picture>
 
 On the web, macOS and iOS, apply a frosted material to a view with `with_effect`. On Android, use `UI::GlassBackground` instead. The Android renderer skips `with_effect`.
@@ -81,15 +81,15 @@ These are real captures of the AppKit renderer: `UI::ValidationScenes::SurfacesS
 <tr>
 <td width="50%" align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/native-frosted-dark.png">
-  <img alt="Two frosted panels over an orange circle and yellow and green pills on navy: the left one is Liquid Glass, the right one the classic frosted material" src="docs/brand/screenshots/native-frosted-light.png" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/native-frosted-dark.png">
+  <img alt="Two frosted panels over an orange circle and yellow and green pills on navy: the left one is Liquid Glass, the right one the classic frosted material" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/native-frosted-light.png" width="400">
 </picture>
 <br><sub>Frosted material, settled. Dark and light follow your theme.</sub>
 </td>
 <td width="50%" align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/native-frosted-appearing-dark.png">
-  <img alt="The same two frosted panels caught mid-fade as they appear" src="docs/brand/screenshots/native-frosted-appearing-light.png" width="400">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/native-frosted-appearing-dark.png">
+  <img alt="The same two frosted panels caught mid-fade as they appear" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/native-frosted-appearing-light.png" width="400">
 </picture>
 <br><sub>The same panels caught mid-fade.</sub>
 </td>
@@ -97,8 +97,8 @@ These are real captures of the AppKit renderer: `UI::ValidationScenes::SurfacesS
 </table>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/native-surfaces-dark.png">
-  <img alt="A macOS window titled Surfaces holding the frosted material panels, round and squircle corners, four background patterns and three circular avatars showing initials" src="docs/brand/screenshots/native-surfaces-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/native-surfaces-dark.png">
+  <img alt="A macOS window titled Surfaces holding the frosted material panels, round and squircle corners, four background patterns and three circular avatars showing initials" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/native-surfaces-light.png" width="100%">
 </picture>
 
 <sub>Captured on a Mac mini (macOS 27.2.1) at 1x by `scripts/surfaces_capture/capture_surfaces_scene.cr`. Reproduce them with the command in that file's header; they need a logged-in GUI session.</sub>
@@ -113,15 +113,15 @@ A vanilla-JS, token-driven design system that ships from the same shard as the n
 <tr>
 <td width="50%">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/web-dashboard-dark.png">
-  <img alt="The dashboard demo page: a sidebar, four summary cards and a table of launch work" src="docs/brand/screenshots/web-dashboard-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/web-dashboard-dark.png">
+  <img alt="The dashboard demo page: a sidebar, four summary cards and a table of launch work" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/web-dashboard-light.png" width="100%">
 </picture>
 <br><sub>Dashboard: tables, filters, charts, a command palette.</sub>
 </td>
 <td width="50%">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/screenshots/web-pricing-dark.png">
-  <img alt="The pricing demo page: an order summary with a seats slider and add-on checkboxes above three plan cards" src="docs/brand/screenshots/web-pricing-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/web-pricing-dark.png">
+  <img alt="The pricing demo page: an order summary with a seats slider and add-on checkboxes above three plan cards" src="https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/docs/brand/screenshots/web-pricing-light.png" width="100%">
 </picture>
 <br><sub>Pricing: real form states, validation and a live total.</sub>
 </td>
@@ -241,6 +241,7 @@ probe that uses `Regex` must show it.
 - iOS host showcase: [`samples/cross_platform/ios_host/hig_bridge.cr`](samples/cross_platform/ios_host/hig_bridge.cr)
 - Web design system: [`docs/web-design-system/README.md`](docs/web-design-system/README.md)
 - Web and FrontLoader docs: [`docs/FRAMEWORK_INTEGRATION.md`](docs/FRAMEWORK_INTEGRATION.md), [`docs/USAGE_EXAMPLES.md`](docs/USAGE_EXAMPLES.md), [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md)
+- Images, screen captures and validation records: [amberframework/asset_pipeline-media](https://github.com/amberframework/asset_pipeline-media/tree/3e39e8285992fd6202c6699a3380d21c32a9552f), at the same paths they had here. Links into it name one commit, and its `SHA256SUMS` lists the sha256 of every file. Keeping them there holds this shard's package under 30 MB.
 
 <details>
 <summary>For agents: read these first, in order</summary>

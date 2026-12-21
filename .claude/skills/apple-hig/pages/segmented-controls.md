@@ -12,15 +12,15 @@ related: []
 
 A segmented control is a linear set of two or more segments, each of which functions as a button.
 
-![A stylized representation of a selected segment in a segmented control. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](../images/components-segmented-control-intro.png)
+![A stylized representation of a selected segment in a segmented control. The image is tinted red to subtly reflect the red in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-segmented-control-intro.png)
 
 Within a segmented control, all segments are usually equal in width. Like [Buttons](./buttons.md), segments can contain text or images. Segments can also have text labels beneath them (or beneath the control as a whole).
 
 A segmented control offers a single choice from among a set of options, or in macOS, either a single choice or multiple choices. For example, in macOS Keynote people can select only one segment in the alignment options control to align selected text. In contrast, people can choose multiple segments in the font attributes control to combine styles like bold, italics, and underline. The toolbar of a Keynote window also uses a segmented control to let people show and hide various editing panes within the main window area.
 
-![A partial screenshot of a segmented control that consists of four text-alignment options. The center alignment option is selected.](../images/segmented-control-one-choice.png)
+![A partial screenshot of a segmented control that consists of four text-alignment options. The center alignment option is selected.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/segmented-control-one-choice.png)
 
-![A partial screenshot of a segmented control that consists of four font types. Three of the four options are selected.](../images/segmented-control-multiple-choices.png)
+![A partial screenshot of a segmented control that consists of four font types. Three of the four options are selected.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/segmented-control-multiple-choices.png)
 
 In addition to representing the state of a single or multiple-choice selection, a segmented control can function as a set of buttons that perform actions without showing a selection state. For example, the Reply, Reply all, and Forward buttons in macOS Mail. For developer guidance, see [isMomentary](https://developer.apple.com/documentation/UIKit/UISegmentedControl/isMomentary) and [NSSegmentedControl.SwitchTracking.momentary](https://developer.apple.com/documentation/AppKit/NSSegmentedControl/SwitchTracking/momentary).
 
@@ -28,7 +28,7 @@ In addition to representing the state of a single or multiple-choice selection, 
 
 **Use a segmented control to provide closely related choices that affect an object, state, or view.** For example, a segmented control in an inspector could let people choose one or more attributes to apply to a selection, or a segmented control in a toolbar could offer a set of actions to perform on the current view.
 
-![A screenshot of the top half of the Activity screen in the iOS Health app, showing graphs of Move and Exercise activity. The segmented control above the graphs has D selected, indicating that the graphs show one day of activity.](../images/segmented-controls-activity-charts.png)
+![A screenshot of the top half of the Activity screen in the iOS Health app, showing graphs of Move and Exercise activity. The segmented control above the graphs has D selected, indicating that the graphs show one day of activity.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/segmented-controls-activity-charts.png)
 
 **Consider a segmented control when it’s important to group functions together, or to clearly show their selection state.** Unlike other button styles, segmented controls preserve their grouping regardless of the view size or where they appear. This grouping can also help people understand at a glance which controls are currently selected.
 
@@ -54,7 +54,7 @@ In addition to representing the state of a single or multiple-choice selection, 
 
 **Consider a segmented control to switch between closely related subviews.** A segmented control can be useful as a way to quickly switch between related subviews. For example, the segmented control in Calendar’s New Event sheet switches between the subviews for creating a new event and a new reminder. For switching between completely separate sections of an app, use a [Tab bars](./tab-bars.md) instead.
 
-![A screenshot of the top half of the iOS Calendar app, showing the New Event sheet. A segmented control provides the ability to switch between adding a new event and a new reminder.](../images/segmented-controls-calendar-new-event.png)
+![A screenshot of the top half of the iOS Calendar app, showing the New Event sheet. A segmented control provides the ability to switch between adding a new event and a new reminder.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/segmented-controls-calendar-new-event.png)
 
 ### macOS
 
@@ -62,7 +62,7 @@ In addition to representing the state of a single or multiple-choice selection, 
 
 **Use a tab view in the main window area — instead of a segmented control — for view switching.** A [Tab views](./tab-views.md) supports efficient view switching and is similar in appearance to a [Boxes](./boxes.md) combined with a segmented control. Consider using a segmented control to help people switch views in a toolbar or inspector pane.
 
-![A screenshot of the macOS Calendar app. The main window area shows a tab view that contains four tabs: Day, Week, Month, and Year. The sidebar shows a segmented control that contains two segments: New and Replied.](../images/macos-calendar-tab-view-segmented-control-comparison.png)
+![A screenshot of the macOS Calendar app. The main window area shows a tab view that contains four tabs: Day, Week, Month, and Year. The sidebar shows a segmented control that contains two segments: New and Replied.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/macos-calendar-tab-view-segmented-control-comparison.png)
 
 **Consider supporting spring loading.** On a Mac equipped with a Magic Trackpad, spring loading lets people activate a segment by dragging selected items over it and force clicking without dropping the selected items. People can also continue dragging the items after a segment activates.
 

@@ -12,7 +12,7 @@ related: []
 
 Game Center is Apple’s social gaming network, which lets players track their progress and connect with friends across Apple platforms, and boosts the discovery of your game across players’ devices.
 
-![A sketch of the Game Center icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](../images/technologies-Game-Center-intro.png)
+![A sketch of the Game Center icon. The image is overlaid with rectangular and circular grid lines and is tinted blue to subtly reflect the blue in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/technologies-Game-Center-intro.png)
 
 Supporting Game Center in your game allows players to:
 
@@ -32,11 +32,11 @@ To provide the best Game Center experience for your players, begin by determinin
 
 The Game Center *access point* is an Apple-designed UI element that lets players view their Game Center profile and information without leaving your game. For developer guidance, see [Adding an access point to your game](https://developer.apple.com/documentation/GameKit/adding-an-access-point-to-your-game).
 
-![An iPhone screenshot of the game The Coast, on the title screen. The access point control, a circular button with a diagonal rocket symbol, sits in the upper corner on the leading edge.](../images/games-access-point-collapsed.png)
+![An iPhone screenshot of the game The Coast, on the title screen. The access point control, a circular button with a diagonal rocket symbol, sits in the upper corner on the leading edge.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-access-point-collapsed.png)
 
 In iOS, iPadOS, and macOS the access point leads players to the Game Overlay, a system overlay that allows players to view their progress and start game activities.
 
-![An illustration composed of an iPhone screenshot and an iPad screenshot, both of the game The Coast, with the Game Overlay appearing over the top of each. In the iPhone screenshot the overlay covers the entire screen, while in the iPad screenshot the overlay appears vertically on the trailing edge.](../images/games-game-overlay.png)
+![An illustration composed of an iPhone screenshot and an iPad screenshot, both of the game The Coast, with the Game Overlay appearing over the top of each. In the iPhone screenshot the overlay covers the entire screen, while in the iPad screenshot the overlay appears vertically on the trailing edge.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-game-overlay.png)
 
 In visionOS and tvOS, the access point leads players to the in-game dashboard, a full-screen view of a player’s Game Center activity that appears on top of your game.
 
@@ -70,9 +70,9 @@ Your game can include custom links into the Game Overlay (in iOS, iPadOS, macOS)
 
 Achievements give players an added incentive to stay engaged with your game. Game Center achievements appear in a collectible card format that highlights the player’s progress and showcases your artwork. For developer guidance, see [Rewarding players with achievements](https://developer.apple.com/documentation/GameKit/rewarding-players-with-achievements).
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Achievements overview screen.](../images/games-achievement-overlay.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Achievements overview screen.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-achievement-overlay.png)
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single achievement.](../images/games-achievement-overlay-detail.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single achievement.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-achievement-overlay-detail.png)
 
 ### Integrating achievements into your game
 
@@ -82,7 +82,7 @@ Achievements give players an added incentive to stay engaged with your game. Gam
 
 **Be succinct when describing achievements.** The achievement card limits the title and description to two lines each. If your title or description wraps beyond two lines, the card truncates the text. Use title-style capitalization for the achievement title and sentence-style capitalization for the description.
 
-![A diagram of an achievement card, with callouts indicating the achievement image, title, and description.](../images/games-achievement-anatomy.png)
+![A diagram of an achievement card, with callouts indicating the achievement image, title, and description.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-achievement-anatomy.png)
 
 **Give players a sense of progress.** When you use progressive achievements, the system displays player progress and provides encouraging messages like “Youʼre more than halfway to completing Great Lakes Freighter in The Coast. Keep going!” to help motivate players to complete them.
 
@@ -96,9 +96,9 @@ Achievements give players an added incentive to stay engaged with your game. Gam
 
 Leaderboards are a great way to encourage friendly competition within your game. When you adopt Game Center, players can easily check their ranking against friends and global players as well as receive notifications when their friends challenge them or pass their score on a leaderboard. You can take advantage of the system-designed UI or present leaderboard information within custom UI. For developer guidance, see [Encourage progress and competition with leaderboards](https://developer.apple.com/documentation/GameKit/encourage-progress-and-competition-with-leaderboards).
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Leaderboards overview screen.](../images/games-leaderboards-overlay.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Leaderboards overview screen.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-leaderboards-overlay.png)
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single leaderboard.](../images/games-leaderboards-detail.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single leaderboard.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-leaderboards-detail.png)
 
 **Choose a leaderboard type.** Game Center supports two types of leaderboards: *classic* and *recurring*.
 
@@ -130,9 +130,9 @@ For games that run in iOS, iPadOS, and macOS, use a single image for your leader
 
 Challenges turn single player activities into multiplayer experiences with friends. Challenges are built on top of leaderboards and allow players to connect with their friends and participate in competitions with time limits. For developer documentation, see [Creating engaging challenges from leaderboards](https://developer.apple.com/documentation/GameKit/creating-engaging-challenges-from-leaderboards).
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Challenges overview screen.](../images/games-challenges-overlay.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Challenges overview screen.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-challenges-overlay.png)
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single challenge.](../images/games-challenges-overlay-detail.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single challenge.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-challenges-overlay-detail.png)
 
 **Create engaging challenges.** Challenges are great for short, skill-based gameplay activities that have a clear way of gauging players’ accomplishments. Create challenges that take 1-5 minutes to play, with gameplay that players can complete individually. Examples of compelling challenges are:
 
@@ -144,11 +144,11 @@ Challenges turn single player activities into multiplayer experiences with frien
 
 **Make it easy to jump into your challenge.** Players can access challenges through invitation links, the Game Overlay, or in the Games app in iOS, iPadOS, and macOS. Always deep-link to the exact mode or level where your challenge begins, and help first-time players complete any initial onboarding before beginning the challenge. For example, if your game requires a tutorial level to understand basic controls, launch the player into the tutorial first and present UI that lets them know your game automatically jumps into the challenge afterward.
 
-![A diagram of a challenge card, with callouts indicating the challenge title, artwork, and number of players, and the system-provided gradient at the bottom of the card.](../images/games-challenge-anatomy.png)
+![A diagram of a challenge card, with callouts indicating the challenge title, artwork, and number of players, and the system-provided gradient at the bottom of the card.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-challenge-anatomy.png)
 
 **Create high-quality artwork that encourages players to engage with your challenges.** The system shows your challenge’s artwork in the Game Overlay, Games app, and in the preview of an invitation link. Avoid placing the primary content of your artwork in an area where the challenge’s title and description might cover it. If you need to use text in your challenge image, provide the appropriate localized versions through App Store Connect or Xcode. Use the following specifications to create challenge artwork.
 
-![A diagram of the layout for a challenge image, with callouts indicating the image size and cropped area.](../images/games-challenge-image-specs.png)
+![A diagram of the layout for a challenge image, with callouts indicating the image size and cropped area.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-challenge-image-specs.png)
 
 | Attribute | Value |
 | --- | --- |
@@ -162,9 +162,9 @@ Challenges turn single player activities into multiplayer experiences with frien
 
 Game Center supports both real-time and turn-based multiplayer activities that make it easy to connect players with friends or other players. Players can access multiplayer gameplay through party codes, the Game Overlay, the dashboard, or in the Games app. For developer documentation, see [Creating activities for your game](https://developer.apple.com/documentation/GameKit/creating-activities-for-your-game).
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Multiplayer levels overview screen.](../images/games-multiplayer-overlay.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the Multiplayer levels overview screen.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-multiplayer-overlay.png)
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single multiplayer level.](../images/games-multiplayer-overlay-detail.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the detail view of a single multiplayer level.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-multiplayer-overlay-detail.png)
 
 **Use party codes to invite players to multiplayer activities.** Game Center party codes are a great way to coordinate real-time multiplayer sessions whether you use Game Center matchmaking and networking facilities or provide your own. Game Center generates alpha-numeric party codes that are typically eight characters long, such as “2MP4-9CMF.”  When integrating party codes into your multiplayer games, consider the following guidelines for the best player experience:
 
@@ -172,17 +172,17 @@ Game Center supports both real-time and turn-based multiplayer activities that m
 - Provide a way for players to view the current party code in your game.
 - Allow players to enter a party code manually.
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the in-game UI for setting up or joining a multiplayer activity using a custom code.](../images/games-multiplayer-custom-code.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the in-game UI for setting up or joining a multiplayer activity using a custom code.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-multiplayer-custom-code.png)
 
 **Support multiplayer activities through in-game UI.** The Game Overlay and Game Center dashboard help players find other people for a multiplayer match without leaving your game. Game Center’s default multiplayer interface lets a player invite nearby or recent players, Game Center friends, and contacts. You can also choose to present multiplayer functionality within your custom UI. For developer guidance, see [Finding multiple players for a game](https://developer.apple.com/documentation/GameKit/finding-multiple-players-for-a-game).
 
-![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the in-game UI starting a multiplayer activity.](../images/games-multiplayer-in-game-ui.png)
+![An iPhone screenshot of the game The Coast with the Game Overlay open, showing the in-game UI starting a multiplayer activity.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-multiplayer-in-game-ui.png)
 
 **Provide engaging activity artwork.** Players see the preview image for a multiplayer activity throughout the system, such as in a party code, the Games app, or in-game UI. Use the following specifications to create your artwork.
 
-![A diagram of a multiplayer activity card, with callouts indicating the activity title, artwork, and number of players, and the system-provided gradient at the bottom of the card.](../images/games-multiplayer-anatomy.png)
+![A diagram of a multiplayer activity card, with callouts indicating the activity title, artwork, and number of players, and the system-provided gradient at the bottom of the card.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-multiplayer-anatomy.png)
 
-![A diagram of the layout for a multiplayer activity image, with callouts indicating the image size and cropped area.](../images/games-multiplayer-image-specs.png)
+![A diagram of the layout for a multiplayer activity image, with callouts indicating the image size and cropped area.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/games-multiplayer-image-specs.png)
 
 | Attribute | Value |
 | --- | --- |

@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Segmented controls -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-segmented-control-intro.png)
+![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-segmented-control-intro.png)
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/segmented-controls-macos-light.png)
+![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/segmented-controls-macos-light.png)
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/segmented-controls-macos-dark.png)
+![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/segmented-controls-macos-dark.png)
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/segmented-controls-ios-light.png)
+![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/segmented-controls-ios-light.png)
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/segmented-controls-ios-dark.png)
+![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/segmented-controls-ios-dark.png)
 
 ## Verdict: PASS_WITH_NOTES
 

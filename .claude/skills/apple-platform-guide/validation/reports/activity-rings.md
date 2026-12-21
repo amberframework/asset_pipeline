@@ -13,19 +13,19 @@ verdict_per_appearance:
 # Activity Rings -- Visual validation
 
 ## HIG reference
-![HIG ref](../../../apple-hig/images/components-activity-ring-intro.png)
+![HIG ref](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/components-activity-ring-intro.png)
 
 ## Rendered -- macOS (light)
-![macOS light](../screenshots/activity-rings-macos-light.png)
+![macOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/activity-rings-macos-light.png)
 
 ## Rendered -- macOS (dark)
-![macOS dark](../screenshots/activity-rings-macos-dark.png)
+![macOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/activity-rings-macos-dark.png)
 
 ## Rendered -- iOS (light)
-![iOS light](../screenshots/activity-rings-ios-light.png)
+![iOS light](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/activity-rings-ios-light.png)
 
 ## Rendered -- iOS (dark)
-![iOS dark](../screenshots/activity-rings-ios-dark.png)
+![iOS dark](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-platform-guide/validation/screenshots/activity-rings-ios-dark.png)
 
 ## Verdict: PASS_WITH_NOTES
 

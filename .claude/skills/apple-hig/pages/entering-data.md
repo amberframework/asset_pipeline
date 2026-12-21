@@ -12,7 +12,7 @@ related: []
 
 When you need information from people, design ways that make it easy for them to provide it without making mistakes.
 
-![A sketch of a pencil writing within a field, suggesting data entry. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](../images/patterns-entering-data-intro.png)
+![A sketch of a pencil writing within a field, suggesting data entry. The image is overlaid with rectangular and circular grid lines and is tinted orange to subtly reflect the orange in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/patterns-entering-data-intro.png)
 
 Entering information can be a tedious process regardless of the interaction methods people use. Improve the experience by:
 

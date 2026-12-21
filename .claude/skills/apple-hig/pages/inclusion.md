@@ -12,7 +12,7 @@ related: []
 
 Inclusive apps and games put people first by prioritizing respectful communication and presenting content and functionality in ways that everyone can access and understand.
 
-![A sketch of two people, suggesting inclusion. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](../images/foundations-inclusion-intro.png)
+![A sketch of two people, suggesting inclusion. The image is overlaid with rectangular and circular grid lines and is tinted yellow to subtly reflect the yellow in the original six-color Apple logo.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/foundations-inclusion-intro.png)
 
 To help you design an inclusive app or game, consider the following goals as you review the words and images you use and the experiences you offer.
 
@@ -72,11 +72,11 @@ In addition, you can often avoid referencing a specific gender in an avatar, emo
 
 If you need to depict a generic person or people, use a nongendered human image to reinforce the message that *generic person* means *human*, not *man* or *woman*. SF Symbols provides many nongendered glyphs you can use, such as the figure and person symbols shown here:
 
-![A solid silhouette of a person from the shoulders up, within a circle.](../images/person-crop-circle.png)
+![A solid silhouette of a person from the shoulders up, within a circle.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/person-crop-circle.png)
 
-![Solid silhouettes of three people, with the left silhouette in the foreground and the other two in the background, all from the shoulders up.](../images/person-3-fill.png)
+![Solid silhouettes of three people, with the left silhouette in the foreground and the other two in the background, all from the shoulders up.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/person-3-fill.png)
 
-![A solid silhouette of a person standing with an arm raised high on the left side of the image.](../images/figure-wave.png)
+![A solid silhouette of a person standing with an arm raised high on the left side of the image.](https://raw.githubusercontent.com/amberframework/asset_pipeline-media/3e39e8285992fd6202c6699a3380d21c32a9552f/.claude/skills/apple-hig/images/figure-wave.png)
 
 Most apps and games don’t need to know a person’s gender, but if you require this information — such as for health or legal reasons — consider providing inclusive options, such as *nonbinary*, *self-identify*, and *decline to state*. In this situation, you could also let people specify the pronouns they use so you can address them properly when necessary.
 
