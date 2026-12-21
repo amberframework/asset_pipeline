@@ -135,13 +135,13 @@ describe Components::Reactive::ReactiveHandler do
         empty = LimitHandler.new(max_body_bytes: 0_u32, max_message_bytes: 0_u32)
         reply = post_reply(empty, IO::Memory.new)
         reply.status.should eq(HTTP::Status::BAD_REQUEST)
-        reply.body.should match(/\A\{"success":false,"error":"Unexpected EOF/)
+        reply.body.should match(/\A\{"success":false,"error":"Expected BeginObject but was EOF at line 1, column 1\\n/)
         wire = exchange_frames(empty) do |client|
           client.send("")
           client.send(Bytes.empty)
           client.ping("after")
         end
-        read_reply(wire).should match(/\A\{"type":"error","message":"Failed to process message: Unexpected EOF/)
+        read_reply(wire).should match(/\A\{"type":"error","message":"Failed to process message: Expected BeginObject but was EOF at line 1, column 1\\n/)
         buffer = Bytes.new(125)
         pong = wire.receive(buffer)
         pong.opcode.should eq(Wire::Opcode::PONG)
@@ -255,7 +255,7 @@ describe Components::Reactive::ReactiveHandler do
         post_action(LimitHandler.new, nil).should eq(HTTP::Status::BAD_REQUEST)
         post_action(LimitHandler.new, IO::Memory.new).should eq(HTTP::Status::BAD_REQUEST)
         {nil, IO::Memory.new}.each do |body|
-          post_reply(LimitHandler.new, body).body.should match(/\A\{"success":false,"error":"Unexpected EOF/)
+          post_reply(LimitHandler.new, body).body.should match(/\A\{"success":false,"error":"Expected BeginObject but was EOF at line 1, column 1\\n/)
         end
       end
 
@@ -403,7 +403,7 @@ describe Components::Reactive::ReactiveHandler do
     context "just past the boundary: WebSocket messages" do
       it "reports an empty text message as a processing error" do
         wire = exchange_frames(LimitHandler.new, &.send(""))
-        read_reply(wire).should match(/\A\{"type":"error","message":"Failed to process message: Unexpected EOF/)
+        read_reply(wire).should match(/\A\{"type":"error","message":"Failed to process message: Expected BeginObject but was EOF at line 1, column 1\\n/)
       end
 
       it "reports malformed JSON and invalid UTF-8 and keeps the socket usable" do
@@ -571,7 +571,7 @@ describe Components::Reactive::ReactiveHandler do
           LimitHandler.active_sessions.should eq(1)
           register_session(client, "second").should contain(%("sessionId":"second"))
           LimitHandler.active_sessions.should eq(1)
-          register_session(client, "a").should eq(%({"type":"registered","sessionId":"a","components":[]}))
+          register_session(client, "a").should eq(%({"sessionId":"a","type":"registered","components":[]}))
           LimitHandler.active_sessions.should eq(1)
         end
         LimitHandler.active_sessions.should eq(0)
