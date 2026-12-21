@@ -48,6 +48,7 @@ final class ShapeTransformationTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        APSKEffectEnvironment.reduceMotionOverride = false
         savedAppearance = APSKShapeTransformation.isDarkAppearance
         // The light appearance, whatever this Mac shows.
         APSKShapeTransformation.isDarkAppearance = { false }
@@ -355,6 +356,7 @@ final class ShapeTransformationRenderedLookTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        APSKEffectEnvironment.reduceMotionOverride = false
         savedAppearance = APSKShapeTransformation.isDarkAppearance
         savedAccent = APSKShapeTransformation.accentColor
         APSKShapeTransformation.isDarkAppearance = { false }

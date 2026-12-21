@@ -12,6 +12,12 @@ import AppKit
 
 final class BusyIndicatorTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        // Motion cases must not depend on the runner's accessibility settings.
+        APSKEffectEnvironment.reduceMotionOverride = false
+    }
+
     override func tearDown() {
         APSKEffectEnvironment.reduceMotionOverride = nil
         super.tearDown()

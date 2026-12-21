@@ -56,6 +56,7 @@ public final class APSKTabOutline: NSObject {
     /// The outline for a tab of `size`, in a layer whose +y points down when
     /// `yDown`.
     public static func path(kind: Kind, size: CGSize, yDown: Bool) -> CGPath {
+        guard size.width > 0, size.height > 0 else { return CGMutablePath() }
         let rect = CGRect(origin: .zero, size: size)
         // Top and bottom as seen on screen.
         let top = yDown ? rect.minY : rect.maxY
