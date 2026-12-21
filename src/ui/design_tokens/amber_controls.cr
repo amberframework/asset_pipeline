@@ -4,6 +4,7 @@ require "../motion"
 # Additional native roles for the two Amber appearances. Keys are the
 # semantic references in the control renderers, never screen names.
 module UI::DesignTokens
+  # Maps native control roles to light and dark colors.
   class Amber
     NATIVE = {
       "canvas" => {"fff9ef", "14100e"}, "window" => {"fff9ef", "161210"},

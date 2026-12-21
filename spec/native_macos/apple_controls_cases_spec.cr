@@ -9,6 +9,38 @@ end
 
 describe "UI::Native::AppleControlInputs" do
   describe ".describe" do
+    it "omits absent options and preserves empty and populated badges" do
+      button = UI::Button.new("Pets")
+      properties = UI::Native::AppleControlInputs.describe(button).properties
+      properties.should_not contain(%("badge":))
+      properties.should_not contain(":null")
+      button.badge = ""
+      UI::Native::AppleControlInputs.describe(button).properties.should contain(%("badge":""))
+      button.badge = "3"
+      UI::Native::AppleControlInputs.describe(button).properties.should contain(%("badge":"3"))
+    end
+
+    it "encodes unsigned grid and selection edges with the Swift wire keys" do
+      grid = UI::Grid.new.gap(:section)
+      grid.row_spacing = 9.0
+      UI::Native::AppleControlInputs.describe(grid).properties.should contain(%("columns":0))
+      grid.columns = Array.new(255) { UI::Grid::Column.new }
+      json = UI::Native::AppleControlInputs.describe(grid).properties
+      json.should contain(%("columns":255))
+      json.should contain(%("rowSpacing":9))
+      json.should contain(%("gap":6))
+      grid.columns << UI::Grid::Column.new
+      expect_raises(OverflowError, "Arithmetic overflow") { UI::Native::AppleControlInputs.describe(grid) }
+      picker = UI::SegmentedControl.new
+      UI::Native::AppleControlInputs.describe(picker).properties.should contain(%("index":0))
+      picker.selected_index = 65_535
+      UI::Native::AppleControlInputs.describe(picker).properties.should contain(%("index":65535))
+      [-1, 65_536].each do |index|
+        picker.selected_index = index
+        expect_raises(OverflowError, "Arithmetic overflow") { UI::Native::AppleControlInputs.describe(picker) }
+      end
+    end
+
     it "projects each supported control and its native properties" do
       cases = {
         UI::Label.new("Hello")                              => %("text":"Hello"),

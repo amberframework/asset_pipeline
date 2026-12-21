@@ -238,6 +238,7 @@ module UI
     property glyph : Icon::Glyph?
     property emphasis : String?
 
+    # Creates a label with an optional leading glyph and trailing emphasis.
     def initialize(@text : String, *, @glyph : Icon::Glyph? = nil, @emphasis : String? = nil)
     end
 

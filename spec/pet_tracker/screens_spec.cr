@@ -69,6 +69,40 @@ describe PetTracker::Screens do
   end
 end
 
+describe UI::Button do
+  describe "#badge" do
+    it "escapes the badge without changing the button label" do
+      button = UI::Button.new("Pets")
+      button.badge = "<3"
+      button.label.should eq("Pets")
+      UI::Web::Renderer.new.render(button).should contain("Pets<span>&lt;3</span>")
+    end
+
+    context "at the boundary" do
+      it "renders a span for empty and populated badges" do
+        renderer = UI::Web::Renderer.new
+        button = UI::Button.new("Pets")
+        button.badge = ""
+        button.badge.should eq("")
+        renderer.render(button).should contain("Pets<span></span>")
+        button.badge = "3"
+        button.badge.should eq("3")
+        renderer.render(button).should contain("Pets<span>3</span>")
+      end
+    end
+
+    context "just past the boundary" do
+      it "omits the badge span when absent or cleared" do
+        button = UI::Button.new("Pets")
+        button.badge.should be_nil
+        button.badge = "3"
+        button.badge = nil
+        UI::Web::Renderer.new.render(button).should contain("Pets</button>")
+      end
+    end
+  end
+end
+
 describe UI::View do
   it "leaves ordinary cards undecorated and accepts a folded actionable card" do
     plain = UI::Card.new
@@ -84,6 +118,23 @@ describe UI::View do
     end
     state.should be_true
     card.folded?.should be_true
+  end
+
+  it "renders a zero or maximum character limit only beside helper text" do
+    area = UI::TextArea.new
+    renderer = UI::Web::Renderer.new
+    renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+    area.character_limit = 0_u16
+    area.character_limit.should eq(0_u16)
+    renderer.render(area).should_not contain("0 / 0")
+    area.helper_text = "Optional"
+    renderer.render(area).should contain("Optional<span>0 / 0</span>")
+    area.character_limit = UInt16::MAX
+    area.text = "é"
+    renderer.render(area).should contain("Optional<span>1 / 65535</span>")
+    area.character_limit = nil
+    renderer.render(area).should_not contain("1 /")
+    expect_raises(OverflowError, "Arithmetic overflow") { area.character_limit = -1.to_u16 }
   end
 
   it "keeps limits unsigned, allows the last character and rejects an oversized count" do

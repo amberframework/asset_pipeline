@@ -10,6 +10,7 @@ module UI::DesignTokens
     record Paint, r : Float64, g : Float64, b : Float64, a : Float64 do
       include JSON::Serializable
 
+      # Copies the color’s sRGB channels and opacity.
       def initialize(color : Color)
         initialize(color.r, color.g, color.b, color.alpha)
       end
@@ -18,6 +19,7 @@ module UI::DesignTokens
     record Shadow, x : Float64, y : Float64, blur : Float64, color : Paint do
       include JSON::Serializable
 
+      # Converts shadow offsets and blur to native points.
       def initialize(layer : ShadowLevel)
         initialize(layer.offset_x * 16, layer.offset_y * 16, layer.blur * 16, Paint.new(layer.color))
       end
@@ -43,6 +45,7 @@ module UI::DesignTokens
       getter pressed : Paint?
       getter selection : Paint?
 
+      # Projects one appearance and leaves system accents unset.
       def initialize(theme : ThemeColors)
         palette = theme.palette
         @canvas = Paint.new(palette.surface_canvas)

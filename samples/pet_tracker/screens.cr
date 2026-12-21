@@ -103,11 +103,14 @@ module PetTracker
       UI::TabView.new(tabs, @store.filter.to_i) { |index| send("filter", index.to_s) }.identified("tabs")
     end
 
-    private def counts
-      pets = @store.pets
-      pets = pets + [@store.draft] if @store.page == "add" && @store.draft.valid?
-      adopted = pets.count(&.adopted)
-      [pets.size, pets.size - adopted, adopted]
+    private def counts : {UInt32, UInt32, UInt32}
+      total = @store.pets.size.to_u32
+      adopted = @store.pets.count(&.adopted).to_u32
+      if @store.page == "add" && @store.draft.valid?
+        total += 1_u32
+        adopted += 1_u32 if @store.draft.adopted
+      end
+      {total, total - adopted, adopted}
     end
 
     private def sidebar
@@ -151,8 +154,19 @@ module PetTracker
       UI::Button.new("Add a pet", style: :prominent, symbol: "add") { send("add") }.identified("add", "Add a pet")
     end
 
-    private def list_tools
-      (@compact || @narrow) ? fill_tools(UI::VStack.new(alignment: :fill)) : fill_tools(UI::HStack.new)
+    private def responsive_stack(vertical : Bool, *, equal : Bool = false, & : Array(UI::View) -> Nil) : UI::View
+      if vertical
+        UI::VStack.new(alignment: :fill).tap { |column| yield column.children }
+      else
+        row = UI::HStack.new
+        row.fill_equally = equal
+        yield row.children
+        row
+      end
+    end
+
+    private def list_tools : UI::View
+      responsive_stack(@compact || @narrow) { |tools| fill_tools(tools) }.identified("tools")
     end
 
     private def filter_labels : Array(String)
@@ -162,12 +176,11 @@ module PetTracker
       end
     end
 
-    private def fill_tools(tools : UI::HStack | UI::VStack) : UI::View
+    private def fill_tools(tools : Array(UI::View)) : Nil
       if @compact && @store.pets.empty?
         tools << UI::Label.new("Small records. ", emphasis: "Good homes.").styled(:brand)
         tools << UI::Label.new("Track the animals moving through the foster network.").styled(:subtitle)
       end
-      tools.identified("tools")
       search = UI::SearchField.new("Search pets…") { |text| send("search", text) }.identified("search", "Search pets")
       search.text = @store.search
       tools << search if @compact && !@store.pets.empty?
@@ -183,29 +196,25 @@ module PetTracker
         tools << UI::Spacer.new unless @narrow
         tools << search unless @store.pets.empty?
       end
-      tools
     end
 
-    private def totals
-      return summaries(UI::VStack.new(alignment: :fill)) if @narrow
-      row = UI::HStack.new
-      row.fill_equally = true
-      summaries(row)
+    private def totals : UI::View
+      responsive_stack(@narrow, equal: true) { |cards| summaries(cards) }
     end
 
-    private def summaries(row)
+    private def summaries(cards : Array(UI::View)) : Nil
+      list_of_counts = counts
+      roles = {UI::View::Presentation::Title, UI::View::Presentation::Status, UI::View::Presentation::PositiveStatus}
       FILTERS.each_with_index do |label, i|
         stat = UI::HStack.new
         if @store.page == "loading"
           stat << UI::Skeleton.new << UI::Spacer.new << UI::Skeleton.new.styled(:compact)
         else
           stat << UI::Label.new(label, glyph: SYMBOLS[i]) << UI::Spacer.new
-          role = [UI::View::Presentation::Title, UI::View::Presentation::Status, UI::View::Presentation::PositiveStatus][i]
-          stat << UI::Label.new(counts[i].to_s).styled(role)
+          stat << UI::Label.new(list_of_counts[i].to_s).styled(roles[i])
         end
-        row << UI::Card.new(stat).styled(:summary).identified("total:#{i}")
+        cards << UI::Card.new(stat).styled(:summary).identified("total:#{i}")
       end
-      row
     end
 
     private def portrait(pet : Pet)

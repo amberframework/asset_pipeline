@@ -53,6 +53,7 @@ struct UI::Native::AppleControlInputs
   getter properties : String
   getter list_of_children : Array(UI::View)
 
+  # Pairs the encoded options with the visible children in mount order.
   def initialize(@properties : String, @list_of_children : Array(UI::View))
   end
 
@@ -60,21 +61,21 @@ struct UI::Native::AppleControlInputs
   def self.describe(view : UI::View) : self
     case view
     when UI::Skeleton
-      describe_control(view, {style: view.shape.to_s, minimum: view.width, maximum: view.displayed_height})
+      describe_control(ComponentOptions.new(view, style: view.shape.to_s, minimum: view.width, maximum: view.displayed_height))
     when UI::Label
-      describe_control(view, {text: view.text, icon: view.glyph.try { |icon| UI::Icon.new(icon).sprite_name }, emphasis: view.emphasis, alignment: view.text_alignment.to_s})
+      describe_control(ComponentOptions.new(view, text: view.text, icon: view.glyph.try { |icon| UI::Icon.new(icon).sprite_name }, emphasis: view.emphasis, alignment: view.text_alignment.to_s))
     when UI::Image
-      describe_control(view, {image: view.source})
+      describe_control(ComponentOptions.new(view, image: view.source))
     when UI::Avatar
-      describe_control(view, {image: view.image_source, text: view.initials, minimum: view.diameter})
+      describe_control(ComponentOptions.new(view, image: view.image_source, text: view.initials, minimum: view.diameter))
     when UI::Spacer
-      describe_control(view, {minimum: view.min_length})
+      describe_control(ComponentOptions.new(view, minimum: view.min_length))
     when UI::Divider
-      describe_control(view, {vertical: view.orientation == :vertical})
+      describe_control(ComponentOptions.new(view, vertical: view.orientation == :vertical))
     when UI::Button
-      describe_control(view, {text: view.label, icon: view.symbol, style: view.style.to_s, destructive: view.role == :destructive, disabled: view.disabled, badge: view.badge})
+      describe_control(ComponentOptions.new(view, text: view.label, icon: view.symbol, style: view.style.to_s, destructive: view.role == :destructive, disabled: view.disabled, badge: view.badge))
     when UI::IconButton
-      describe_control(view, {text: view.label, icon: view.icon, disabled: view.disabled})
+      describe_control(ComponentOptions.new(view, text: view.label, icon: view.icon, disabled: view.disabled))
     else
       describe_input(view)
     end
@@ -91,7 +92,7 @@ struct UI::Native::AppleControlInputs
     when UI::SearchField
       describe_editor(view)
     when UI::SegmentedControl
-      describe_control(view, {labels: view.segments, icons: view.segment_icons.map { |icon| UI::Icon.new(icon).sprite_name }, index: view.selected_index})
+      describe_control(ComponentOptions.new(view, labels: view.segments, icons: view.segment_icons.map { |icon| UI::Icon.new(icon).sprite_name }, index: view.selected_index.to_u16))
     when UI::Slider
       describe_range(view)
     when UI::Stepper
@@ -99,7 +100,7 @@ struct UI::Native::AppleControlInputs
     when UI::Toggle
       describe_toggle(view)
     when UI::ConfirmationDialog
-      describe_control(view, {visible: view.is_presented, text: view.title, message: view.message, destructive: view.confirm_style == :destructive, labels: [view.cancel_label, view.confirm_label]})
+      describe_control(ComponentOptions.new(view, visible: view.is_presented, text: view.title, message: view.message, destructive: view.confirm_style == :destructive, labels: [view.cancel_label, view.confirm_label]))
     else
       describe_container(view)
     end
@@ -114,32 +115,68 @@ struct UI::Native::AppleControlInputs
     when UI::ZStack
       describe_stack(view)
     when UI::ScrollView
-      describe_control(view, {vertical: view.scroll_vertical}, children_of(view.content))
+      describe_control(ComponentOptions.new(view, vertical: view.scroll_vertical), children_of(view.content))
     when UI::Sheet
-      describe_control(view, {visible: view.is_presented}, children_of(view.content))
+      describe_control(ComponentOptions.new(view, visible: view.is_presented), children_of(view.content))
     when UI::TabView
       describe_tabs(view)
     when UI::NavigationStack
-      describe_control(view, {text: view.title, bar: view.shows_navigation_bar}, children_of(view.current_view))
+      describe_control(ComponentOptions.new(view, text: view.title, bar: view.shows_navigation_bar), children_of(view.current_view))
     when UI::NavigationSplitView
-      describe_control(view, {sidebar: view.shows_sidebar, minimum: view.sidebar_width}, [view.shows_sidebar ? view.sidebar : nil, view.content, view.detail].compact)
+      describe_control(ComponentOptions.new(view, sidebar: view.shows_sidebar, minimum: view.sidebar_width), [view.shows_sidebar ? view.sidebar : nil, view.content, view.detail].compact)
     when UI::Grid
-      describe_control(view, {columns: view.column_count, spacing: view.column_spacing, rowSpacing: view.row_spacing}, view.children.flatten)
+      describe_control(ComponentOptions.new(view, columns: view.column_count.to_u8, spacing: view.column_spacing, row_spacing: view.row_spacing), view.children.flatten)
     when UI::Card
-      describe_control(view, {folded: view.folded?, text: view.title}, children_of(view.content))
+      describe_control(ComponentOptions.new(view, folded: view.folded?, text: view.title), children_of(view.content))
     else
       raise UI::RenderError.new("Unsupported Apple control #{view.class}")
     end
   end
 
-  private def self.describe_control(view : UI::View, properties : NamedTuple, children : Array(UI::View) = [] of UI::View) : self
-    description = {
-      kind: view.class.name.split("::").last, role: view.presentation.to_s,
-      identity: view.id, name: view.accessibility_label, hint: view.accessibility_hint,
-      gap: view.spacing_step.try(&.value), flexible: view.expand_vertical,
-      fill: view.fill_horizontal,
-    }.merge(properties).to_json
-    new(description, children.reject(&.hidden))
+  # Keeps one wire format for every native control. Missing optional fields
+  # let Swift distinguish an unset value from an empty string or false.
+  @[JSON::Serializable::Options(emit_null: false)]
+  private struct ComponentOptions
+    include JSON::Serializable
+
+    @kind : String
+    @role : String
+    @identity : String?
+    @[JSON::Field(key: "name")]
+    @accessibility_label : String?
+    @hint : String?
+    @gap : UInt8?
+    @flexible : Bool
+    @fill : Bool
+    @[JSON::Field(key: "rowSpacing")]
+    @row_spacing : Float64?
+
+    def initialize(view : UI::View, *,
+                   @text : String? = nil, @icon : String? = nil, @image : String? = nil,
+                   @badge : String? = nil, @emphasis : String? = nil, @style : String? = nil,
+                   @placeholder : String? = nil, @error : String? = nil, @message : String? = nil,
+                   @alignment : String? = nil, @labels : Array(String)? = nil, @icons : Array(String)? = nil,
+                   @columns : UInt8? = nil, @index : UInt16? = nil, @limit : UInt16? = nil,
+                   @folded : Bool? = nil, @checked : Bool? = nil, @equal : Bool? = nil,
+                   @visible : Bool? = nil, @bar : Bool? = nil, @vertical : Bool? = nil,
+                   @sidebar : Bool? = nil, @disabled : Bool? = nil, @destructive : Bool? = nil,
+                   @minimum : Float64? = nil, @maximum : Float64? = nil, @step : Float64? = nil,
+                   @value : Float64? = nil, @spacing : Float64? = nil, @row_spacing : Float64? = nil)
+      @kind = view.class.name.split("::").last
+      @role = view.presentation.to_s
+      @identity = view.id
+      @accessibility_label = view.accessibility_label
+      @hint = view.accessibility_hint
+      if gap = view.spacing_step
+        @gap = gap.value.to_u8
+      end
+      @flexible = view.expand_vertical
+      @fill = view.fill_horizontal
+    end
+  end
+
+  private def self.describe_control(properties : ComponentOptions, children : Array(UI::View) = [] of UI::View) : self
+    new(properties.to_json, children.reject(&.hidden))
   end
 
   private def self.children_of(content : UI::View?) : Array(UI::View)
@@ -148,7 +185,7 @@ struct UI::Native::AppleControlInputs
 
   private def self.describe_stack(view : UI::HStack | UI::VStack | UI::ZStack) : self
     spacing = view.is_a?(UI::ZStack) ? 0.0 : view.spacing
-    describe_control(view, {alignment: view.alignment.to_s, spacing: spacing, equal: view.is_a?(UI::HStack) && view.fill_equally?}, view.children)
+    describe_control(ComponentOptions.new(view, alignment: view.alignment.to_s, spacing: spacing, equal: view.is_a?(UI::HStack) && view.fill_equally?), view.children)
   end
 
   private def self.describe_editor(view : UI::TextField | UI::SecureField | UI::SearchField | UI::TextArea) : self
@@ -157,7 +194,7 @@ struct UI::Native::AppleControlInputs
       helper = view.helper_text
     end
     error = view.error_message if view.is_a?(UI::TextField)
-    describe_control(view, {text: view.text, placeholder: view.placeholder, limit: limit, message: helper, error: error})
+    describe_control(ComponentOptions.new(view, text: view.text, placeholder: view.placeholder, limit: limit, message: helper, error: error))
   end
 
   private def self.describe_range(view : UI::Stepper | UI::Slider) : self
@@ -168,17 +205,17 @@ struct UI::Native::AppleControlInputs
     else
       step = view.step_value
     end
-    describe_control(view, {text: view.label, value: view.value, minimum: view.minimum, maximum: view.maximum, step: step, icon: knob, labels: ticks})
+    describe_control(ComponentOptions.new(view, text: view.label, value: view.value, minimum: view.minimum, maximum: view.maximum, step: step, icon: knob, labels: ticks))
   end
 
   private def self.describe_tabs(view : UI::TabView) : self
     labels = view.tabs.map(&.label)
     icons = view.tabs.map { |tab| tab.icon || "" }
-    describe_control(view, {labels: labels, icons: icons, index: view.selected_index}, children_of(view.current_content))
+    describe_control(ComponentOptions.new(view, labels: labels, icons: icons, index: view.selected_index.to_u16), children_of(view.current_content))
   end
 
   private def self.describe_toggle(view : UI::Toggle) : self
-    describe_control(view, {text: view.label, checked: view.is_on, disabled: view.disabled})
+    describe_control(ComponentOptions.new(view, text: view.label, checked: view.is_on, disabled: view.disabled))
   end
 end
 
@@ -189,6 +226,7 @@ class UI::Native::AppleControlBinding < UI::ControlBinding
   getter secondary : UInt64 = 0_u64
   property inputs : UI::Native::AppleControlInputs
 
+  # Binds the control’s active callbacks to native tokens.
   def initialize(@view : UI::View, @inputs : UI::Native::AppleControlInputs)
     view = @view
     case view

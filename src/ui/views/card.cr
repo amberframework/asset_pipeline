@@ -35,6 +35,7 @@ module UI
     property? folded : Bool = false
     property on_tap : Proc(Nil)?
 
+    # Creates a card with optional content and a decorative fold.
     def initialize(@content : View? = nil, *, @folded : Bool = false)
       # Default container-query root name: enables descendant
       # `@container card (...)` rules and lets `render(Card.new)` emit
