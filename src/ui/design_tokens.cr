@@ -209,7 +209,8 @@ module UI
       # Constructs from a CSS-style oklch() string: "oklch(0.52 0.16 50)" or
       # "oklch(0.66 0.15 50 / 0.58)". Whitespace-tolerant. Raises
       # `ArgumentError` "Invalid oklch() literal: <css>" unless the literal
-      # holds exactly three numbers and, after a `/`, one more (#198).
+      # holds exactly three finite numbers and, after a `/`, one more (#198);
+      # `nan` and `inf`, which `String#to_f?` reads, are refused.
       def self.parse_oklch(css : String) : Color
         text = css.strip
         inner = text.sub(/\Aoklch\(/i, "").sub(/\)\z/, "").strip
@@ -220,7 +221,7 @@ module UI
         end
         list_of_words = inner.split(/\s+/, remove_empty: true)
         list_of_components = list_of_words.compact_map(&.to_f?)
-        unless list_of_words.size == 3 && list_of_components.size == 3
+        unless list_of_words.size == 3 && list_of_components.size == 3 && list_of_components.all?(&.finite?) && alpha.finite?
           raise ArgumentError.new("Invalid oklch() literal: #{css}")
         end
         oklch(list_of_components[0], list_of_components[1], list_of_components[2], alpha)
