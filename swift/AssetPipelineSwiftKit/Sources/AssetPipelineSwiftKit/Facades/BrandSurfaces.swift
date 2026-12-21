@@ -245,7 +245,7 @@ final class BrandSurface: APSKPlatformView {
 #endif
 
 final class BrandImage: APSKPlatformView {
-    let resource: String
+    var resource: String
     let glyph: Bool
     let natural: CGSize
     var round: Bool

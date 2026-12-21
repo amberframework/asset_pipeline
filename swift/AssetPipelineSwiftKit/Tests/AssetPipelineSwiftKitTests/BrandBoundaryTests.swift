@@ -370,4 +370,20 @@ import UIKit
         XCTAssertEqual(commits, 1)
     }
     #endif
+
+    func testChangingOnlyTheLabelGlyphKeepsTheCaptionAndItsConstraints() throws {
+        let old = try options("Label", #","text":"Species","icon":"cat""#)
+        let next = try options("Label", #","text":"Species","icon":"rabbit""#)
+        let label = BrandTypography.label("Species", icon: "cat")
+        let glyph = try XCTUnwrap(label.firstControl(BrandImage.self))
+        let caption = try XCTUnwrap(label.firstControl(NativeLabel.self))
+        XCTAssertTrue(old.accepts(next))
+        XCTAssertTrue(label.applyBrandUpdate(next))
+        XCTAssertTrue(label.firstControl(BrandImage.self) === glyph)
+        XCTAssertTrue(label.firstControl(NativeLabel.self) === caption)
+        XCTAssertEqual(glyph.resource, "rabbit")
+        XCTAssertFalse(old.accepts(try options("Label", #","text":"Species","icon":"""#)))
+        XCTAssertFalse(old.accepts(try options("Label", #","text":"Species""#)))
+        XCTAssertFalse(old.accepts(try options("Label", #","text":"Name","icon":"rabbit""#)))
+    }
 }

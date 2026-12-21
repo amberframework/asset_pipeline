@@ -22,8 +22,12 @@ extension ComponentOptions {
             }
             updated.name = next.name
         case "Label":
-            guard icon == nil && emphasis == nil else { return false }
-            updated.text = next.text
+            if let icon, !icon.isEmpty, let replacement = next.icon, !replacement.isEmpty {
+                updated.icon = replacement
+            } else {
+                guard icon == nil && emphasis == nil else { return false }
+                updated.text = next.text
+            }
         case "TextField", "SecureField", "SearchField", "TextArea":
             updated.text = next.text
         case "Stepper", "Slider": updated.value = next.value
@@ -101,6 +105,12 @@ extension ComponentOptions {
             card.effects()
             card.redrawComponent()
         case "Label":
+            if let icon = options.icon, !icon.isEmpty {
+                guard let image = firstControl(BrandImage.self), image.glyph else { return false }
+                image.resource = icon
+                image.redrawComponent()
+                return true
+            }
             guard let label = self as? NativeLabel else { return false }
             #if os(macOS)
                 let value = NSMutableAttributedString(attributedString: label.attributedStringValue)
