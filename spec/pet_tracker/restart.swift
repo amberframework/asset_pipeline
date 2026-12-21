@@ -49,6 +49,25 @@ import AppKit
         case "write":
             verify(!FileManager.default.fileExists(atPath: host.disk.path), "Fresh profile has no file")
             let originalList = host.content
+            guard let segments = host.content.findComponent("filter"),
+                  let all = segments.findComponent("segment:0") as? BrandButton,
+                  let adopted = segments.findComponent("segment:2") as? BrandButton,
+                  let selection = segments.findComponent("selection") else {
+                verify(false, "Missing mounted filter controls")
+                return
+            }
+            verify(all.chosen && !adopted.chosen, "All starts selected")
+            host.render("filter", "2")
+            frame.layoutSubtreeIfNeeded()
+            verify(host.content.findComponent("filter") === segments && !all.chosen && adopted.chosen,
+                "The last filter reuses the same buttons and transfers selection")
+            let center = adopted.convert(adopted.bounds, to: selection.superview).midX
+            verify(abs(selection.frame.midX - center) < 0.5, "Indicator lands on the selected button")
+            host.render("filter", "3")
+            host.render("filter")
+            verify(!all.chosen && adopted.chosen, "Missing and out-of-range indices preserve selection")
+            host.render("filter", "0")
+            verify(all.chosen && !adopted.chosen, "The first filter reclaims the same indicator")
             host.render("add")
             verify(!host.validateSubmission("save"), "Missing name cannot prepare a list insertion")
             host.render("save")

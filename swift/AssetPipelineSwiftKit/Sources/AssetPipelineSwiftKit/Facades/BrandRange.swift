@@ -309,6 +309,7 @@ final class BrandSlider: BrandNativeSlider {
             let old = active.frame.midX
             for (i, button) in row.arrangedSubviews.enumerated() {
                 guard let key = button as? BrandButton else { continue }
+                if animate && key.chosen == (i == index) { continue }
                 key.chosen = i == index
                 #if os(macOS)
                     key.setAccessibilitySelected(key.chosen)
@@ -330,15 +331,14 @@ final class BrandSlider: BrandNativeSlider {
             ]
             NSLayoutConstraint.activate(anchors)
             guard animate else { return }
-            #if os(macOS)
-                active.superview?.layoutSubtreeIfNeeded()
-            #else
-                active.superview?.layoutIfNeeded()
-            #endif
+            // The button already has the destination geometry. The next
+            // layout pass can move the indicator along with the rest of
+            // the patch, including any changed grid cells.
+            let destination = selected.convert(selected.bounds, to: active.superview).midX
             if S.reduced {
                 active.interpolate("opacity", 0, 1, S.time("fast"))
             } else {
-                active.interpolate("transform.translation.x", old - active.frame.midX, 0, S.time("smooth"))
+                active.interpolate("transform.translation.x", old - destination, 0, S.time("smooth"))
             }
         }
         if let i = o.index { select(i, row, active, false) }

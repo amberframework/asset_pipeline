@@ -65,13 +65,16 @@ extension ComponentOptions {
         switch options.kind {
         case "Button", "IconButton":
             guard let button = self as? BrandButton else { return false }
-            button.caption = text
-            button.faceRole = BrandButton.role(for: options)
-            button.badge = options.badge ?? ""
+            let role = BrandButton.role(for: options)
+            let needsSize = button.caption != text || button.faceRole != role
+            if button.caption != text { button.caption = text }
+            if button.faceRole != role { button.faceRole = role }
+            if button.badge != options.badge { button.badge = options.badge ?? "" }
             button.chosen = options.role == "Selected"
-            button.isEnabled = options.disabled != true
+            let enabled = options.disabled != true
+            if button.isEnabled != enabled { button.isEnabled = enabled }
             button.accessible(options.name ?? text, hint: options.hint)
-            button.invalidateIntrinsicContentSize()
+            if needsSize { button.invalidateIntrinsicContentSize() }
             button.redrawComponent()
         case "Card":
             guard let card = self as? BrandSurface else { return false }
