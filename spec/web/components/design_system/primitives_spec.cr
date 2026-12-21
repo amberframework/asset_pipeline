@@ -993,14 +993,39 @@ private def skeleton_item_count(count : String?) : UInt8
 end
 
 describe Components::DesignSystem::Skeleton do
-  describe "#count" do
+  describe "#render_content" do
     it "renders 3 items by default and for a value that is not an integer" do
       skeleton_item_count(nil).should eq(3_u8)
       skeleton_item_count("many").should eq(3_u8)
       skeleton_item_count("").should eq(3_u8)
     end
 
-    # No upper bound today: a large count renders that many items (#197).
+    # Skeleton policy (#197) bounds the number of placeholder spans.
+    context "at the boundary of the placeholder count" do
+      it "renders 99 and 100 items and shortens only the final text line" do
+        skeleton_item_count("99").should eq(99_u8)
+        skeleton_item_count("100").should eq(100_u8)
+        html = Components::DesignSystem::Skeleton.new(count: "100").render_content
+        html.scan("am-skeleton__item--short").size.should eq(1)
+        html.should contain(%(am-skeleton__item--short" aria-hidden="true"></span></div>))
+        html.bytesize.should be < 8192
+      end
+    end
+
+    context "just past the boundary of the placeholder count" do
+      it "clamps the 101st placeholder and preserves the capped markup" do
+        skeleton_item_count("101").should eq(100_u8)
+        capped = Components::DesignSystem::Skeleton.new(count: "100", shape: "block").render_content
+        overflow = Components::DesignSystem::Skeleton.new(count: "101", shape: "block").render_content
+        overflow.scan(%(aria-hidden="true"></span>))[100]?.should be_nil
+        overflow.should eq(capped)
+        # The default wrapper costs 139 bytes and each block costs 83.
+        capped.bytesize.should eq(139 + 100 * 83)
+        # Exercise the largest parsed count after proving the first overflow clamps.
+        skeleton_item_count(Int32::MAX.to_s).should eq(100_u8)
+      end
+    end
+
     context "at the boundary: 1, and Int32::MIN clamped up to 1" do
       it "renders 1 item for 1" do
         skeleton_item_count("1").should eq(1_u8)
