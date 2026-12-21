@@ -43,10 +43,16 @@ module PetTracker::Bridge
     elsif event == "validate"
       @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
       return @@output.to_unsafe
-    elsif event == "prepare_child"
+    elsif event == "prepare_counts" || event == "prepare_child"
       if @@store.page == "add" && @@store.valid_submission?("save")
         if list = @@list_of_screens["list"]?
-          list.prepare_child(screens.draft_card)
+          if event == "prepare_counts"
+            # The covered list can fit the projected totals while the
+            # saved records and the grid still have their original size.
+            list.update(screens.pet_list)
+          else
+            list.prepare_child(screens.draft_card)
+          end
         end
       end
       @@output = ""

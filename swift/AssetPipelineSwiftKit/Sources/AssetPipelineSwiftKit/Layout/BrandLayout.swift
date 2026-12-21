@@ -333,28 +333,57 @@ final class BrandGridRow: APSKPlatformView {
     }
     required init?(coder: NSCoder) { nil }
 
+    // A covered row can attach a cell at the measured slot size first.
+    // Join the row's constraint system on the following layout turn.
+    private var staging = false
+    private var pending = [(APSKPlatformView, [NSLayoutConstraint])]()
+
+    func stageInsertion(_ update: () -> Void) {
+        staging = true
+        defer { staging = false }
+        update()
+    }
+
+    func finishInsertion() {
+        for (view, anchors) in pending where view.superview === self {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate(anchors)
+        }
+        pending.removeAll()
+    }
+
     func arrange(_ cells: [APSKPlatformView]) -> Bool {
         guard cells.count <= slots.count else { return false }
+        finishInsertion()
         for view in subviews where placements[ObjectIdentifier(view)] != nil && !cells.contains(view) {
             placements.removeValue(forKey: ObjectIdentifier(view))
             view.removeFromSuperview()
         }
         for (index, view) in cells.enumerated() {
             let key = ObjectIdentifier(view)
-            if let (position, anchor) = placements[key] {
+            let slot = slots[index]
+            let anchor = view.leadingAnchor.constraint(equalTo: slot.leadingAnchor)
+            if let (position, previous) = placements[key] {
                 if position == index { continue }
-                anchor.isActive = false
+                previous.isActive = false
+                anchor.isActive = true
             } else {
-                view.translatesAutoresizingMaskIntoConstraints = false
-                addSubview(view)
-                NSLayoutConstraint.activate([
-                    view.widthAnchor.constraint(equalTo: slots[0].widthAnchor),
+                let anchors = [
+                    anchor, view.widthAnchor.constraint(equalTo: slots[0].widthAnchor),
                     view.topAnchor.constraint(equalTo: topAnchor),
                     view.bottomAnchor.constraint(equalTo: bottomAnchor),
-                ])
+                ]
+                if staging && !slot.bounds.isEmpty {
+                    view.translatesAutoresizingMaskIntoConstraints = true
+                    view.frame = slot.convert(slot.bounds, to: self)
+                    addSubview(view)
+                    pending.append((view, anchors))
+                } else {
+                    view.translatesAutoresizingMaskIntoConstraints = false
+                    addSubview(view)
+                    NSLayoutConstraint.activate(anchors)
+                }
             }
-            let anchor = view.leadingAnchor.constraint(equalTo: slots[index].leadingAnchor)
-            anchor.isActive = true
             placements[key] = (index, anchor)
         }
         return true

@@ -155,6 +155,11 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         String(cString: eventCrystal("validate", action)) == "valid"
     }
 
+    func prepareCounts() {
+        guard page == "add", savedSnapshot == nil else { return }
+        _ = eventCrystal("prepare_counts", "")
+    }
+
     func prepareSavedCard() {
         guard page == "add", savedSnapshot == nil else { return }
         _ = eventCrystal("prepare_child", "")
@@ -169,8 +174,9 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     // Each turn belongs to this press and runs during the success hold.
     private func stageSave(for button: BrandButton) {
         let generation = button.submissionGeneration
-        let interval = S.time("success") / 5
-        for (index, step) in [prepareSavedCard, saveDraft, fitSavedCard].enumerated() {
+        let steps = [prepareCounts, prepareSavedCard, saveDraft, fitSavedCard, finishSavedCard]
+        let interval = S.time("success") / Double(steps.count + 1)
+        for (index, step) in steps.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + interval * Double(index + 1)) { [weak button] in
                 guard let button, button.submissionGeneration == generation, button.phase == "success" else { return }
                 step()
@@ -178,20 +184,26 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         }
     }
 
+    private weak var stagedRow: BrandGridRow?
+
     func fitSavedCard() {
         guard savedSnapshot != nil, let list = roots["list"] else { return }
-        let pointer = mountCrystal(S.compact, frame.bounds.width / S.scale, false)
-        let updated = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
-        if updated === list {
-            // Insertion invalidates the grid. Let the display cycle fit it
-            // behind the form without forcing layout of the entire window.
-            #if os(macOS)
-                list.needsLayout = true
-            #else
-                list.setNeedsLayout()
-            #endif
+        func mountList() {
+            _ = mountCrystal(S.compact, frame.bounds.width / S.scale, false)
+        }
+        if page == "add", let row = list.findComponent("cards") as? BrandGridRow {
+            stagedRow = row
+            row.stageInsertion(mountList)
+        } else {
+            mountList()
         }
     }
+
+    func finishSavedCard() {
+        stagedRow?.finishInsertion()
+        stagedRow = nil
+    }
+
     func submit(_ action: String, completion: @escaping () -> Void) {
         guard !inFlight, let button = content.findComponent(action) as? BrandButton else {
             completion()
@@ -254,6 +266,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         let snap: Snapshot
         if let savedSnapshot {
             guard action == "save" else { return }
+            finishSavedCard()
             snap = savedSnapshot
             self.savedSnapshot = nil
         } else {

@@ -386,4 +386,34 @@ import UIKit
         XCTAssertFalse(old.accepts(try options("Label", #","text":"Species""#)))
         XCTAssertFalse(old.accepts(try options("Label", #","text":"Name","icon":"rabbit""#)))
     }
+
+    #if os(macOS)
+    func testAnInsertedGridCellFitsBeforeJoiningTheRowConstraints() {
+        let first = BrandSurface(), last = BrandSurface()
+        let row = BrandGridRow(cells: [first], columns: 2, gap: 10)
+        row.frame = CGRect(x: 0, y: 0, width: 210, height: 80)
+        row.layoutSubtreeIfNeeded()
+        XCTAssertNil(last.superview)
+        row.stageInsertion {
+            XCTAssertFalse(row.arrange([first, last, BrandSurface()]))
+            XCTAssertTrue(row.arrange([first, last]))
+        }
+        XCTAssertTrue(last.superview === row)
+        XCTAssertTrue(last.translatesAutoresizingMaskIntoConstraints)
+        XCTAssertEqual(last.frame, CGRect(x: 110, y: 0, width: 100, height: 80))
+        row.finishInsertion()
+        row.finishInsertion()
+        XCTAssertFalse(last.translatesAutoresizingMaskIntoConstraints)
+        row.frame.size.width = 310
+        row.layoutSubtreeIfNeeded()
+        XCTAssertEqual(last.frame.width, 150)
+        XCTAssertEqual(row.constraints.filter { $0.firstItem === last && $0.firstAttribute == .width }.count, 1)
+        XCTAssertTrue(row.arrange([first]))
+        XCTAssertNil(last.superview)
+        row.stageInsertion { XCTAssertTrue(row.arrange([first, last])) }
+        XCTAssertTrue(row.arrange([]))
+        row.finishInsertion()
+        XCTAssertNil(last.superview)
+    }
+    #endif
 }
