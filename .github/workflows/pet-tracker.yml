@@ -2,12 +2,30 @@ name: Pet Tracker proof
 
 on:
   workflow_call:
+    inputs:
+      swiftkit:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
 jobs:
+  swiftkit:
+    if: inputs.swiftkit && github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: swift test --force-resolved-versions
+        working-directory: swift/AssetPipelineSwiftKit
+
   pet-tracker:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
@@ -33,23 +51,44 @@ jobs:
           echo "$installed"
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
           crystal-alpha --version
+      - name: Check Mac focus in a real window
+        if: inputs.swiftkit
+        run: |
+          bash samples/pet_tracker/build.sh mac "$RUNNER_TEMP/mac" focus
+          PET_FOCUS="$RUNNER_TEMP/focus" "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker"
+          cat "$RUNNER_TEMP/focus/focus.txt"
+          grep -qx ok "$RUNNER_TEMP/focus/done"
+      - name: Measure the isolated Pet Tracker row twice
+        if: inputs.swiftkit
+        run: |
+          status=0
+          for trial in 1 2; do
+            ruby spec/native_macos/latency/run_tap_latency_lane.rb --only pet_tracker \
+              --pet-tracker "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" \
+              --out "$RUNNER_TEMP/latency-$trial" || status=1
+          done
+          exit "$status"
       - run: bash samples/pet_tracker/capture.sh build
+        if: "!inputs.swiftkit"
         timeout-minutes: 6
       - name: Record the standalone Mac movie
+        if: "!inputs.swiftkit"
         run: bash samples/pet_tracker/mac_take.sh "$RUNNER_TEMP/mac/PetTracker.app/Contents/MacOS/PetTracker" "$PWD/pet-results"
         timeout-minutes: 3
       - run: bash samples/pet_tracker/capture.sh capture
+        if: "!inputs.swiftkit"
         timeout-minutes: 6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && !inputs.swiftkit
         with:
           name: pet-tracker
           path: pet-results
           if-no-files-found: error
       - run: bash samples/pet_tracker/capture.sh film
+        if: "!inputs.swiftkit"
         timeout-minutes: 6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && !inputs.swiftkit
         with:
           name: pet-film
           path: |
@@ -58,7 +97,7 @@ jobs:
             pet-results/machine.txt
           if-no-files-found: warn
       - name: Remove the private Pet Tracker simulator
-        if: always()
+        if: always() && !inputs.swiftkit
         run: |
           if [[ -s "$RUNNER_TEMP/pet-device" ]]; then
             xcrun simctl delete "$(cat "$RUNNER_TEMP/pet-device")" || true

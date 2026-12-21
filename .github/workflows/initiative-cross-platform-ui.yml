@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       swiftkit:
-        description: Run the SwiftKit unit and snapshot tests only
+        description: Run SwiftKit tests and check Pet Tracker focus and latency on Mac
         type: boolean
         default: false
       pet:
@@ -47,14 +47,9 @@ env:
 jobs:
   swiftkit:
     if: inputs.swiftkit && github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - run: swift test --force-resolved-versions
-        working-directory: swift/AssetPipelineSwiftKit
+    uses: ./.github/workflows/pet-tracker.yml
+    with:
+      swiftkit: true
 
   pet-tracker:
     if: inputs.pet && github.event_name == 'workflow_dispatch'

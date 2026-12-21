@@ -22,12 +22,17 @@ cat > "$bundle/bin/magick" <<'MAGICK'
 echo "Version: ImageMagick 7.1.2-38 Q16-HDRI"
 MAGICK
 chmod +x xcodegen/bin/xcodegen "$bundle/bin/magick"
+for tool in ffmpeg ffprobe; do
+  printf '#!/bin/bash\necho "%s version 6.1.1"\n' "$tool" > "$tool-darwin-arm64"
+done
 touch usr/local/lib/libomp.dylib
 zip -qr xcodegen.zip xcodegen
 tar cJf "$bundle.tar.xz" "$bundle"
 tar czf openmp-19.1.5-darwin20-Release.tar.gz usr
 digest() { shasum -a 256 "$1" | cut -d' ' -f1; }
 sed -E "/xcodegen_sha=/s/[a-f0-9]{64}/$(digest xcodegen.zip)/
+        /ffmpeg-darwin-arm64/s/[a-f0-9]{64}/$(digest ffmpeg-darwin-arm64)/
+        /ffprobe-darwin-arm64/s/[a-f0-9]{64}/$(digest ffprobe-darwin-arm64)/
         /magick_sha=/s/[a-f0-9]{64}/$(digest "$bundle.tar.xz")/
         /openmp_sha=/s/[a-f0-9]{64}/$(digest openmp-*.tar.gz)/" "$installer" > install
 reject() {
@@ -39,17 +44,18 @@ reject() {
   test ! -s "$GITHUB_PATH"
   test -z "$(find ui-tool.* -mindepth 1 -type d -print -quit)"
 }
-reject '' 'Expected xcodegen or imagemagick'
-reject unknown 'Expected xcodegen or imagemagick'
-for archive in xcodegen.zip "$bundle.tar.xz" openmp-*.tar.gz; do
+reject '' 'Expected xcodegen, ffmpeg or imagemagick'
+reject unknown 'Expected xcodegen, ffmpeg or imagemagick'
+for archive in xcodegen.zip "$bundle.tar.xz" openmp-*.tar.gz ff*-darwin-arm64; do
   tool=imagemagick
   if [[ "$archive" = xcodegen.zip ]]; then tool=xcodegen; fi
+  if [[ "$archive" = ff* ]]; then tool=ffmpeg; fi
   cp "$archive" original
   printf x | dd of="$archive" bs=1 count=1 conv=notrunc 2>/dev/null
   reject "$tool" "Checksum mismatch for $archive"
   mv original "$archive"
 done
-for tool in xcodegen imagemagick; do
+for tool in xcodegen imagemagick ffmpeg; do
   : > "$GITHUB_PATH"
   bash install "$tool"
   test -d "$(cat "$GITHUB_PATH")"

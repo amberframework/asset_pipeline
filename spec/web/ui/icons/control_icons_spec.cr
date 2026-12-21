@@ -50,7 +50,7 @@ describe UI::Native::Populator do
         sender = ControlIconSender.new
         {1, 3}.each do |count|
           view.segment_icons = Array.new(count, UI::Icon::Glyph::Search)
-          expect_raises(ArgumentError, /one icon/) do
+          expect_raises(ArgumentError, "Expected one icon per segment") do
             UI::Native::Populator.populate_segmented_control("type", view, sender)
           end
           sender.icons.should be_empty
