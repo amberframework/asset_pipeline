@@ -20,6 +20,18 @@ case "${1:-}" in
     bin="$root/xcodegen/bin"
     "$bin/xcodegen" --version | grep -Fx "Version: $version"
     ;;
+  ffmpeg)
+    version=b6.1.1
+    base="https://github.com/eugeneware/ffmpeg-static/releases/download/$version"
+    download "$base/ffmpeg-darwin-arm64" a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584
+    download "$base/ffprobe-darwin-arm64" bb2db6f5d8cef919da12fbf592119a987202a8c060a886f3cab091f9cab90b64
+    bin="$root"
+    for tool in ffmpeg ffprobe; do
+      mv "$root/$tool-darwin-arm64" "$bin/$tool"
+      chmod +x "$bin/$tool"
+      "$bin/$tool" -version | grep -F "$tool version"
+    done
+    ;;
   imagemagick)
     version=7.1.2-38
     bundle="ImageMagick-$version-portable-Q16-HDRI-macos-arm64"
@@ -42,6 +54,6 @@ EOF
     chmod +x "$bin/magick"
     "$bin/magick" -version | grep -F "Version: ImageMagick $version "
     ;;
-  *) echo "Expected xcodegen or imagemagick" >&2; exit 1 ;;
+  *) echo "Expected xcodegen, ffmpeg or imagemagick" >&2; exit 1 ;;
 esac
 echo "$bin" >> "$GITHUB_PATH"

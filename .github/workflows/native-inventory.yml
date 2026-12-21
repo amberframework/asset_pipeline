@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
 jobs:
   native-inventory:
     if: github.event_name == 'workflow_dispatch'
@@ -49,7 +52,7 @@ jobs:
           echo "$installed"
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
           crystal-alpha --version
-      - run: brew install xcodegen
+      - run: bash scripts/ci_ui_tools.sh xcodegen
       - name: Build the selected simulator host
         run: |
           host=samples/cross_platform/ios_host

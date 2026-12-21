@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
 jobs:
   native-layout:
     if: github.event_name == 'workflow_dispatch'
@@ -16,7 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      # Use the same pinned cross-build as the release check in #216.
+      # Use this checkout’s scripts for UI tools and the pinned release cross-build for Crystal.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: 6b9592bde4c66e7bc21ace13b1a1e79cca705aa1
@@ -40,7 +43,7 @@ jobs:
           echo "$installed"
           test "$installed" = "agent-crystal $AGENT_CRYSTAL_VERSION"
           crystal-alpha --version
-      - run: brew install xcodegen
+      - run: bash scripts/ci_ui_tools.sh xcodegen
       - run: |
           export DEMO=samples/initiative-cross-platform-ui-demo
           ln -s "$GITHUB_WORKSPACE/lib" "$DEMO/lib"

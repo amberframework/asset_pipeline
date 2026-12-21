@@ -23,6 +23,7 @@ jobs:
       - run: ruby scripts/check_pet_tracker_views.rb
       - run: bash scripts/ci_crystal.sh
       - run: shards install --frozen
+      - run: crystal spec spec/pet_tracker/
       - name: Capture the shared screens with the web renderer
         env:
           CRYSTAL: crystal

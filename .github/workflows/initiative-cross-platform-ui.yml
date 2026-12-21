@@ -13,6 +13,10 @@ on:
       - '**'
   workflow_dispatch:
     inputs:
+      swiftkit:
+        description: Run the SwiftKit unit and snapshot tests only
+        type: boolean
+        default: false
       pet:
         description: Capture Pet Tracker on the simulator
         type: boolean
@@ -41,6 +45,17 @@ env:
   DEMO: samples/initiative-cross-platform-ui-demo
 
 jobs:
+  swiftkit:
+    if: inputs.swiftkit && github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: swift test --force-resolved-versions
+        working-directory: swift/AssetPipelineSwiftKit
+
   pet-tracker:
     if: inputs.pet && github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/pet-tracker.yml
@@ -66,7 +81,7 @@ jobs:
       - name: Test the macOS decision
         run: bash scripts/ci_macos_decision_test.sh
       - name: Decide
-        if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
+        if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
         id: decide
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -82,7 +97,7 @@ jobs:
           esac
 
   lint:
-    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
     name: Lint (convention rules)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -109,7 +124,7 @@ jobs:
       - run: make lint CRYSTAL=crystal SHARDS=shards
 
   test-web-linux:
-    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
     name: Spec lane (web, Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -182,7 +197,7 @@ jobs:
       - run: echo "iOS native specs are a placeholder. No examples run." >> "$GITHUB_STEP_SUMMARY"
 
   test-android:
-    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet }}
+    if: ${{ !inputs.inventory && !inputs.theme && !inputs.pet && !inputs.swiftkit }}
     name: Android native specs (placeholder, 0 examples)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
