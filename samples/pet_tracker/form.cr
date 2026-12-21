@@ -10,11 +10,13 @@ module PetTracker
       age.knob_icon = :crystal
       age.step = 1
       age.label = "Age"
+      age.identified("age", "Age")
       age.tick_labels = ["<1 yr", "2 yrs", "5 yrs", "8 yrs", "12+ yrs"] unless @compact
       years = pet.age == 1 ? "1 yr" : "#{pet.age} yrs"
       age_panel = field("Age", :calendar, age, years)
       group = UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_i) }
       group.label = "Group size"
+      group.identified("group", "Group size")
       group_panel = field("Group size", :paw, group)
       adopted = adoption(pet)
       if @compact
@@ -22,6 +24,7 @@ module PetTracker
         pair = UI::HStack.new(alignment: :top)
         pair.fill_equally = true
         form << (pair << group_panel << adopted)
+        form << coordinator(pet)
       elsif @narrow
         [name, species, age_panel, group_panel, adopted, coordinator(pet)].each { |control| form << panel(control) }
       else

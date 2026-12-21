@@ -58,6 +58,7 @@ final class BrandEditor: APSKPlatformView {
                 text.textContainerInset = .zero
                 text.textContainer.lineFragmentPadding = 0
                 text.adjustsFontForContentSizeCategory = true
+                text.layoutManager.ensureLayout(for: text.textContainer)
                 editor = text
             } else {
                 let field = UITextField()

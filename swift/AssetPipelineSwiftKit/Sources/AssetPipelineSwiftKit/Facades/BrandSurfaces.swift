@@ -79,6 +79,39 @@ final class BrandSurface: APSKPlatformView {
     override var intrinsicContentSize: CGSize { natural }
     #if os(macOS)
         override var isFlipped: Bool { true }
+        // A flat surface uses layer properties. Repainting the entire
+        // sidebar or sheet also repaints all of its descendants on AppKit.
+        override var wantsUpdateLayer: Bool {
+            !dashed && S.color(fill + "End").cgColor.alpha == 0
+        }
+        private var cornerFold: CAShapeLayer?
+        private func layoutFold() {
+            guard folded else {
+                cornerFold?.removeFromSuperlayer()
+                cornerFold = nil
+                return
+            }
+            let shape = cornerFold ?? CAShapeLayer()
+            if cornerFold == nil {
+                layer?.addSublayer(shape)
+                cornerFold = shape
+            }
+            shape.frame = bounds
+            shape.path = foldPath()
+            shape.fillColor = S.color("flap").cgColor
+            shape.strokeColor = S.color("crease").cgColor
+            shape.lineWidth = 0.8
+        }
+        override func updateLayer() {
+            guard let layer else { return }
+            layer.backgroundColor = S.color(fill).cgColor
+            layoutFold()
+            layer.cornerRadius = radius
+            let focused = focusActive && line != "error"
+            layer.borderColor = S.color(focused ? "accent" : line).cgColor
+            layer.borderWidth = focused ? 1.5 : line.isEmpty ? 0 : 1
+            effects()
+        }
         override var acceptsFirstResponder: Bool { onPress != nil }
         override func mouseUp(with event: NSEvent) {
             if let onPress { onPress() } else { super.mouseUp(with: event) }
@@ -96,6 +129,7 @@ final class BrandSurface: APSKPlatformView {
         }
         override func layout() {
             super.layout()
+            if folded { layoutFold() }
             effects()
         }
     #else
@@ -167,21 +201,27 @@ final class BrandSurface: APSKPlatformView {
             roundedRect: bounds.insetBy(dx: focusActive ? -3 : 0, dy: focusActive ? -3 : 0),
             cornerWidth: radius + 2, cornerHeight: radius + 2, transform: nil)
     }
+    private func foldPath() -> CGPath {
+        let size: CGFloat = fill == "sheet" ? S.section + 2 : S.space(5) - 2
+        let right = bounds.maxX
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: right - size, y: 0))
+        path.addLine(to: CGPoint(x: right - size, y: size - 5))
+        path.addQuadCurve(to: CGPoint(x: right - size + 5, y: size), control: CGPoint(x: right - size, y: size))
+        path.addLine(to: CGPoint(x: right, y: size))
+        path.closeSubpath()
+        return path
+    }
+
     override func draw(_ rect: CGRect) {
         S.shape(
             bounds, fill: fill, radius: radius, line: line, focused: focusActive && line != "error",
             dashed: dashed)
         guard folded, let ctx = S.context else { return }
-        let f: CGFloat = fill == "sheet" ? S.section + 2 : S.space(5) - 2
-        let right = bounds.maxX
         ctx.saveGState()
         ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.clip()
-        ctx.move(to: CGPoint(x: right - f, y: 0))
-        ctx.addLine(to: CGPoint(x: right - f, y: f - 5))
-        ctx.addQuadCurve(to: CGPoint(x: right - f + 5, y: f), control: CGPoint(x: right - f, y: f))
-        ctx.addLine(to: CGPoint(x: right, y: f))
-        ctx.closePath()
+        ctx.addPath(foldPath())
         ctx.setFillColor(S.color("flap").cgColor)
         ctx.setStrokeColor(S.color("crease").cgColor)
         ctx.setLineWidth(0.8)

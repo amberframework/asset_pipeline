@@ -121,6 +121,27 @@
         end
       end
 
+      # One detached candidate, scoped to the next update. This lets a
+      # validated submission build a new card during its success animation.
+      @prepared_child : Tuple(View, NativeView)?
+
+      # Prepares one keyed child for insertion by the next branded patch.
+      # A superseded or unused candidate releases all its callback tokens.
+      def prepare_child(child : View) : Nil
+        UI::MainThread.assert!("UI::MountedScreen#prepare_child")
+        identity = child.id
+        raise ArgumentError.new("A prepared child needs an id") unless identity && !identity.empty?
+        discard_prepared_child
+        @prepared_child = {child, @renderer.render_subtree(child)}
+      end
+
+      private def discard_prepared_child : Nil
+        if prepared = @prepared_child
+          @prepared_child = nil
+          prepared[1].teardown!
+        end
+      end
+
       # The mounted root native view; after an update that reports
       # `root_replaced?`, a new one.
       getter native_view : NativeView
@@ -150,6 +171,10 @@
       # patching it.
       def update(new_view : View) : PatchSummary
         UI::MainThread.assert!("UI::MountedScreen#update")
+        update_on_main_thread(new_view)
+      end
+
+      private def update_on_main_thread(new_view : View) : PatchSummary
         summary = PatchSummary.new
         previous_root = @native_view
         if needs_a_full_mount?
@@ -174,6 +199,8 @@
         hand_row_mounters_the_patcher if summary.mounted_view_count > 0
         release_retired_views_later
         summary
+      ensure
+        discard_prepared_child
       end
 
       # Patches *native*, which shows *previous*, to show *view* (a row a
@@ -194,6 +221,7 @@
 
       # Releases every native view of the screen.
       def teardown! : Nil
+        discard_prepared_child
         release_retired_views
         @native_view.teardown!
       end
@@ -311,10 +339,19 @@
           if entry = by_key.delete(new_keys[index])
             patch_or_mount(entry[0], entry[1], child, summary)
           else
-            summary.count_mounted_view
-            @renderer.render_subtree(child)
+            insert_apple_child(child, summary)
           end
         end
+      end
+
+      private def insert_apple_child(child : View, summary : PatchSummary) : NativeView
+        if (prepared = @prepared_child) && prepared[0].id == child.id && prepared[0].class == child.class
+          native = patch_or_mount(prepared[0], prepared[1], child, summary)
+          @prepared_child = nil if native.same?(prepared[1])
+          return native
+        end
+        summary.count_mounted_view
+        @renderer.render_subtree(child)
       end
 
       # Whether a control with an interaction look was enabled or disabled

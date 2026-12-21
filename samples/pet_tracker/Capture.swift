@@ -84,7 +84,7 @@ extension Host {
         var report = "platform,size,large,dark,screen,nodes,violations\n"
         var failures = [String]()
         for (w, h, t, b) in sizes {
-            content?.removeFromSuperview()
+            content?.isHidden = true
             content = nil
             top = CGFloat(t)
             bottom = CGFloat(b)

@@ -1,8 +1,24 @@
 require "./screens"
 
-# The host mounts the public view and retains it until the next event. The
-# Swift window owns the returned platform view for the duration of a transition.
+# Main-thread host. The six routes and one shared shell each own their
+# native tree and callback bindings, independent of the active transition.
 module PetTracker::Bridge
+  # Only the snapshot crosses into the host. Controls stay native.
+  private struct Snapshot
+    include JSON::Serializable
+    getter page : String
+    getter revision : UInt64
+    getter archive : String
+    getter error : String
+
+    def initialize(store : Store)
+      @page = store.page
+      @revision = store.revision
+      @archive = store.archive
+      @error = store.error
+    end
+  end
+
   {% if flag?(:ios) %}
     @@renderer = UI::UIKit::Renderer.new
   {% else %}
@@ -10,7 +26,9 @@ module PetTracker::Bridge
   {% end %}
 
   @@store = Store.new
-  @@mounted = false
+  @@list_of_screens = {} of String => UI::MountedScreen
+  @@compact = false
+  @@narrow = false
   @@output = ""
   @@listener : Proc(UInt8*, UInt8*, Nil)? = nil
 
@@ -23,29 +41,53 @@ module PetTracker::Bridge
     if event.starts_with?("start")
       @@store = Store.new(event[5..], value)
     elsif event == "validate"
-      @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
+      accepted = @@store.valid_submission?(value)
+      if accepted && value == "save" && @@store.page == "add"
+        if list = @@list_of_screens["list"]?
+          list.prepare_child(screens.draft_card)
+        end
+      end
+      @@output = accepted ? "valid" : "invalid"
       return @@output.to_unsafe
     else
       @@store.dispatch(event, value)
     end
-    @@output = {page: @@store.page, revision: @@store.revision, archive: @@store.archive, error: @@store.error}.to_json
+    @@output = Snapshot.new(@@store).to_json
     @@output.to_unsafe
   end
 
-  def self.mount(compact : Bool, measure : Float64) : Void*
+  private def self.screens : Screens
     notify = ->(action : String, value : String) do
       @@listener.try(&.call(action.to_unsafe, value.to_unsafe))
       nil
     end
-    view = Screens.new(@@store, compact, notify, narrow: measure < @@renderer.design_tokens.breakpoints.lg).build
-    @@renderer.result.teardown! if @@mounted
-    native = @@renderer.render(view)
-    @@mounted = true
-    native.handle.ptr!
+    Screens.new(@@store, @@compact, notify, narrow: @@narrow, separate_chrome: true)
+  end
+
+  def self.mount(compact : Bool, measure : Float64, chrome : Bool) : Void*
+    @@compact = compact
+    @@narrow = measure < @@renderer.design_tokens.breakpoints.lg
+    chrome ? show("chrome", screens.chrome) : show(@@store.page, screens.build)
+  end
+
+  # A new text scale changes intrinsic metrics throughout the tree.
+  def self.reset : Nil
+    @@list_of_screens.each_value(&.teardown!)
+    @@list_of_screens.clear
+  end
+
+  private def self.show(route : String, view : UI::View) : Void*
+    if screen = @@list_of_screens[route]?
+      screen.update(view)
+    else
+      screen = UI::MountedScreen.new(@@renderer, view)
+      @@list_of_screens[route] = screen
+    end
+    screen.native_view.handle.ptr!
   end
 end
 
-fun pet_start(listener : (UInt8*, UInt8* ->)) : Void
+fun pet_start(listener : (UInt8*, UInt8* ->))
   GC.init
   Crystal.init_runtime
   Crystal.main_user_code(0, Pointer(Pointer(UInt8)).null)
@@ -56,6 +98,10 @@ fun pet_event(action : UInt8*, value : UInt8*) : UInt8*
   PetTracker::Bridge.update(String.new(action), String.new(value))
 end
 
-fun pet_mount(compact : Bool, measure : Float64) : Void*
-  PetTracker::Bridge.mount(compact, measure)
+fun pet_reset
+  PetTracker::Bridge.reset
+end
+
+fun pet_mount(compact : Bool, measure : Float64, chrome : Bool) : Void*
+  PetTracker::Bridge.mount(compact, measure, chrome)
 end

@@ -6,7 +6,7 @@ module PetTrackerViews
               Stepper NavigationStack NavigationSplitView TabView Sheet ConfirmationDialog
               Alert Skeleton Avatar Image Divider Icon Alignment
               Grid::Column TabView::Tab Icon::Glyph DesignTokens::Tokens DesignTokens::Amber
-              Web::Renderer AppKit::Renderer UIKit::Renderer].freeze
+              MountedScreen Web::Renderer AppKit::Renderer UIKit::Renderer].freeze
   ENUM_VALUE = /\A(?:Icon::Glyph|View::Presentation|Alignment|Gap)::[A-Z]\w*\z/
   RULES = {
     "use layout and spacing roles" => /\b(?:x|y|w|h|width|height|frame|bounds|offset|insets?|padding|spacing|minimum_width|minimum_height|maximum_width|maximum_height)\s*(?:=|:)|\.(?:box|frame|offset|position|set_frame|move_to)\b/,

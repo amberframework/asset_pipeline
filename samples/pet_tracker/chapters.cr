@@ -6,11 +6,11 @@ module PetTracker
       empty << UI::Label.new("", glyph: :paw).styled(:emblem)
       empty << UI::Label.new("Add your first pet").styled(:heading)
       message = @compact ? "Start your foster list with a pet’s name, species, and adoption status." : "Start your foster list with a pet’s name, species, and whether they have found a home yet."
-      empty << UI::Label.new(message).styled(:subtitle).tap { |label| label.text_alignment = :center }
+      empty << UI::Label.new(message).styled(:subtitle).tap(&.text_alignment=(:center))
       action = add_button
       action.fill_horizontal = @compact
       empty << action << UI::Spacer.new
-      UI::Card.new(empty, folded: @compact).styled(:empty).tap { |c| c.expand_vertical = true }
+      UI::Card.new(empty, folded: @compact).styled(:empty).tap(&.expand_vertical=(true))
     end
 
     private def placeholders
@@ -49,7 +49,7 @@ module PetTracker
     end
 
     private def back
-      UI::Button.new("←  All pets", style: :borderless) { send("back") }
+      UI::Button.new("←  All pets", style: :borderless) { send("back") }.identified("back", "All pets")
     end
 
     private def edit_form
@@ -61,7 +61,7 @@ module PetTracker
       else
         info << (UI::HStack.new << species_label(pet) << UI::Spacer.new << status(pet))
         info << UI::Label.new(pet.name).styled(:display) << identifier(pet) << UI::Divider.new
-        remove = UI::Button.new("Remove pet", style: :prominent, role: :destructive, symbol: "trash") { send("remove") }
+        remove = UI::Button.new("Remove pet", style: :prominent, role: :destructive, symbol: "trash") { send("remove") }.identified("remove", "Remove pet")
         info << (UI::HStack.new << remove << UI::Spacer.new)
       end
       fields = UI::VStack.new(alignment: :fill).gap(:roomy)
@@ -74,11 +74,13 @@ module PetTracker
       fields << name_field(pet) << species_picker(pet) << panel(adoption(pet))
       if @store.full
         slider = UI::Slider.new(1, 12, pet.age.to_f) { |v| send("age", v.to_i) }
+        slider.identified("age", "Age")
         slider.knob_icon = :crystal
         slider.step = 1
         fields << field("Age", :calendar, slider, "#{pet.age} yr")
-        fields << field("Group size", :paw, UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_i) })
+        fields << field("Group size", :paw, UI::Stepper.new(1, 99, pet.group.to_f) { |v| send("group", v.to_i) }.identified("group", "Group size"))
         notes = UI::TextArea.new("Add care notes") { |v| send("notes", v) }
+        notes.identified("notes", "Notes")
         notes.text = pet.notes
         notes.character_limit = 400
         fields << field("Notes", :note, notes)
@@ -136,10 +138,10 @@ module PetTracker
       end
       form << field("Email", :mail, email.identified("email", "Email"))
       form << field("Password", :lock, password_row)
-      form << UI::Toggle.new("Keep signed in", @store.remember) { send("remember") } unless @compact
+      form << UI::Toggle.new("Keep signed in", @store.remember) { send("remember") }.identified("remember", "Keep signed in") unless @compact
       form << UI::Label.new(@store.error).styled(:warning) unless @store.error.empty?
       form << UI::Button.new("Sign in", style: :prominent) { send("signin") }.identified("signin", "Sign in")
-      form << UI::Button.new("Continue with Passkey", symbol: "lock") { send("passkey") }
+      form << UI::Button.new("Continue with Passkey", symbol: "lock") { send("passkey") }.identified("passkey", "Continue with Passkey")
       if @compact
         stack = UI::VStack.new(alignment: :fill).gap(:wide) << brand << UI::Card.new(form, folded: true)
         UI::ScrollView.new(stack).styled(:sign_in)

@@ -166,6 +166,20 @@ func apsk_brand_arrange(_ ptr: UnsafeMutableRawPointer, _ data: UnsafePointer<CC
         items.append(Unmanaged<APSKPlatformView>.fromOpaque(child).takeUnretainedValue())
     }
     if let row = view as? BrandGridRow { return row.arrange(items) }
+    if spec.kind == "Grid" && spec.columns == 1 {
+        for child in stack.arrangedSubviews where !items.contains(child) {
+            stack.removeArrangedSubview(child)
+            child.removeFromSuperview()
+        }
+        for (index, child) in items.enumerated() {
+            if index < stack.arrangedSubviews.count && stack.arrangedSubviews[index] === child { continue }
+            if child.superview === stack { stack.removeArrangedSubview(child) }
+            child.translatesAutoresizingMaskIntoConstraints = false
+            stack.insertArrangedSubview(child, at: index)
+            child.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        return true
+    }
     for child in stack.arrangedSubviews {
         stack.removeArrangedSubview(child)
         child.removeFromSuperview()

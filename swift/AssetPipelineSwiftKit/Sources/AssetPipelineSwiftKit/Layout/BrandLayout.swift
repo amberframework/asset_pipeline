@@ -73,6 +73,7 @@
     }
     static func grid(_ cells: [V], columns: Int, horizontal: CGFloat, vertical: CGFloat) -> V {
         guard columns > 0 else { return BrandSurface() }
+        if columns == 1 { return stack(cells, vertical: true, gap: vertical, alignment: "Fill") }
         if cells.count <= columns && columns > 1 && columns <= 16 {
             return BrandGridRow(cells: cells, columns: columns, gap: horizontal)
         }

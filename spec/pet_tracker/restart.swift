@@ -48,7 +48,9 @@ import AppKit
         switch CommandLine.arguments[1] {
         case "write":
             verify(!FileManager.default.fileExists(atPath: host.disk.path), "Fresh profile has no file")
+            let originalList = host.content
             host.render("add")
+            verify(!host.validateSubmission("save"), "Missing name cannot prepare a list insertion")
             host.render("save")
             verify(
                 !FileManager.default.fileExists(atPath: host.disk.path), "Missing name made no disk change")
@@ -56,20 +58,49 @@ import AppKit
             host.render("species", "Rabbit")
             host.render("group", "2")
             host.render("notes", "Indoor pen")
+            verify(originalList?.findComponent("open:3") == nil, "The live draft has no card")
+            verify(host.validateSubmission("save"), "A valid save starts the success state")
+            verify(host.page == "add" && host.revision == 1, "Commit precedes dismissal")
+            host.fitSavedCard()
+            let inserted = originalList?.findComponent("open:3")
+            verify(inserted != nil && host.page == "add", "The prepared card fits behind the form")
+            host.render()
+            verify(host.page == "add", "Resize preserves the pending dismissal")
             host.render("save")
+            verify(host.revision == 1 && host.page == "list" && inserted === host.content.findComponent("open:3"),
+                "Dismissal reuses the prepared card without a second commit")
             let items = try records()
             verify(
                 items.count == 3 && items.last?.name == "Pip" && items.last?.species == "Rabbit",
                 "Commit created the new record")
         case "edit":
             verify(host.content.findComponent("open:3") != nil, "New record survived restart")
+            let sidebar = host.chrome?.findComponent("sidebar")
+            let list = host.content
+            let pip = list?.findComponent("open:3")
+            let search = list?.findComponent("search")
             host.render("search", "pip")
+            verify(host.content === list, "Search patches the mounted list")
+            verify(pip != nil && pip === host.content.findComponent("open:3"), "Pip survives a move to first place")
+            verify(search != nil && search === host.content.findComponent("search"), "Search keeps its editor")
+            host.render("filter", "3")
+            verify(pip === host.content.findComponent("open:3"), "Invalid filter preserves the matching card")
             verify(
                 host.content.findComponent("open:3") != nil && host.content.findComponent("open:1") == nil,
                 "Search matches Pip alone")
             host.render("open", "3")
+            verify(sidebar != nil && sidebar === host.chrome?.findComponent("sidebar"), "Sidebar remains mounted on edit")
+            let edit = host.content
+            let name = edit?.findComponent("name")
             host.render("adopt")
+            verify(name != nil && name === host.content.findComponent("name"), "Adopt preserves the name editor")
             verify(try records().last?.adopted == false, "Adoption remains a draft before save")
+            host.render("back")
+            verify(sidebar === host.chrome?.findComponent("sidebar"), "Sidebar remains mounted after return")
+            verify(host.content === list && pip === host.content.findComponent("open:3"), "Back restores the original list and record")
+            host.render("open", "3")
+            verify(host.content === edit && name === host.content.findComponent("name"), "Reopening reuses the mounted edit route")
+            host.render("adopt")
             host.render("name", "Pippin")
             host.render("save")
             let pet = try records().last

@@ -110,6 +110,37 @@ end
         end
       end
 
+      it "consumes one prepared card at the matching insertion and releases stale or unused bindings" do
+        with_amber_renderer do |renderer|
+          before = UI::CallbackRegistry.size
+          screen = UI::MountedScreen.new(renderer, UI::VStack.new)
+          root = screen.native_view
+          action = ""
+          expect_raises(ArgumentError, "A prepared child needs an id") { screen.prepare_child(UI::Button.new("Missing")) }
+          expect_raises(ArgumentError, "A prepared child needs an id") { screen.prepare_child(UI::Button.new("Empty").identified("")) }
+          screen.prepare_child(UI::Button.new("Old") { }.identified("old"))
+          UI::CallbackRegistry.size.should eq(before + 1)
+          screen.prepare_child(UI::Button.new("New") { action = "draft" }.identified("a"))
+          root.children.should be_empty
+          UI::CallbackRegistry.size.should eq(before + 1)
+          patch = screen.update(UI::VStack.new << UI::Button.new("New") { action = "saved" }.identified("a"))
+          patch.mounted_view_count.should eq(0)
+          root.children.size.should eq(1)
+          saved = root.children.first
+          token = saved.control_binding.try(&.token) || fail("missing saved binding")
+          UI::CallbackRegistry.call(token)
+          action.should eq("saved")
+          screen.prepare_child(UI::Button.new("Unused") { }.identified("other"))
+          UI::CallbackRegistry.size.should eq(before + 2)
+          screen.update(UI::VStack.new << UI::Button.new("New") { }.identified("a"))
+          UI::CallbackRegistry.size.should eq(before + 1)
+          root.children.first.same?(saved).should be_true
+          screen.prepare_child(UI::Button.new("Last") { }.identified("last"))
+          screen.teardown!
+          UI::CallbackRegistry.size.should eq(before)
+        end
+      end
+
       it "replaces a button when the callback disappears and skips a hidden replacement" do
         with_amber_renderer do |renderer|
           original = UI::Button.new("Continue") { }

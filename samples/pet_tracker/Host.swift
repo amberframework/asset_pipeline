@@ -8,7 +8,8 @@ typealias PetEvent = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>)
 @_silgen_name("pet_start") func startCrystal(_ callback: PetEvent)
 @_silgen_name("pet_event") func eventCrystal(_ action: UnsafePointer<CChar>, _ value: UnsafePointer<CChar>)
     -> UnsafePointer<CChar>
-@_silgen_name("pet_mount") func mountCrystal(_ compact: Bool, _ measure: Double) -> UnsafeMutableRawPointer
+@_silgen_name("pet_mount") func mountCrystal(_ compact: Bool, _ measure: Double, _ chrome: Bool) -> UnsafeMutableRawPointer
+@_silgen_name("pet_reset") func resetCrystal()
 
 struct Snapshot: Decodable {
     let page, archive, error: String
@@ -67,21 +68,49 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         #endif
     }
     var film: Film?
-    var sizeConstraints = [NSLayoutConstraint]()
+    private(set) var chrome: APSKPlatformView?
+    private var mountedScale: CGFloat?
+    private var appearance: Bool?
+    private var edgeConstraints = [NSLayoutConstraint]()
+    private var routeContainer: APSKPlatformView?
+    private var roots = [String: APSKPlatformView]()
     func start() {
+        #if os(macOS)
+            // The first scheduled check otherwise initializes the system
+            // spelling service on the main thread while the notes are live.
+            _ = NSSpellChecker.shared
+            // Load the two system palettes before the first appearance change.
+            for style in [NSAppearance.Name.darkAqua, .aqua] {
+                NSAppearance(named: style)?.performAsCurrentDrawingAppearance {
+                    _ = NSColor.labelColor.cgColor
+                    _ = NSColor.textBackgroundColor.cgColor
+                }
+            }
+        #endif
+        for resource in ["cat", "dog", "rabbit", "cat-dark", "dog-dark", "rabbit-dark", "mark", "knob"] {
+            _ = S.load(resource)
+        }
+        #if PET_FOCUS_SPEC
+            if environment["PET_FOCUS"] != nil {
+                preview = true
+                flags &= 1
+                render("start07a")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { FocusSpec(self).run() }
+                return
+            }
+        #endif
         if let path = environment["PET_FILM"] {
             #if os(macOS)
                 let directory = URL(fileURLWithPath: path)
                 frame.wantsLayer = true
             #else
                 var directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                if environment["PET_PROFILE"] != nil {
-                    directory.appendPathComponent("profile")
-                    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                }
+                directory.appendPathComponent(URL(fileURLWithPath: path).lastPathComponent)
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             #endif
             flags &= 1
-            for chapter in ["03", "04", "06", "07a"] { render("start" + chapter) }
+            prepareRoutes()
+            render("start07a")
             do { film = try Film(self, folder: directory) } catch {
                 NSLog("Could not initialize recorder %@", error.localizedDescription)
             }
@@ -95,25 +124,72 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         }
         let archive = (try? String(contentsOf: disk, encoding: .utf8)) ?? ""
         let chapter = environment["PET_CHAPTER"] ?? "07a"
+        if chapter == "07a" { prepareRoutes() }
         render("start" + chapter, archive)
+    }
+
+    // Prime common route layouts and the native multiline text engine
+    // before the first interaction. Only read-only chapter fixtures are
+    // mounted here. The host loads the real archive after preparation.
+    private func prepareRoutes() {
+        busy = true
+        defer { busy = false }
+        render("start06")
+        render("start07b")
+        render("loaded")
+        render("open", "1")
+        render("back")
+        render("add")
+        render("cancel")
+        render("signout")
     }
     #if os(iOS)
         let interactive = InteractiveReturn()
     #endif
     var inFlight = false
+    private var savedSnapshot: Snapshot?
+
+    // Commit once at the success state. Give the hidden list a separate
+    // main-queue turn to lay out the new card before the sheet dismisses.
+    func validateSubmission(_ action: String) -> Bool {
+        guard String(cString: eventCrystal("validate", action)) == "valid" else { return false }
+        if action == "save", page == "add", roots["list"] != nil {
+            let saved = dispatch("save", "")
+            savedSnapshot = saved
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                guard let self, self.savedSnapshot?.revision == saved.revision else { return }
+                self.fitSavedCard()
+            }
+        }
+        return true
+    }
+
+    func fitSavedCard() {
+        guard savedSnapshot != nil, let list = roots["list"] else { return }
+        let pointer = mountCrystal(S.compact, frame.bounds.width / S.scale, false)
+        let updated = Unmanaged<APSKPlatformView>.fromOpaque(pointer).takeUnretainedValue()
+        if updated === list {
+            #if os(macOS)
+                list.layoutSubtreeIfNeeded()
+            #else
+                list.layoutIfNeeded()
+            #endif
+        }
+    }
     func submit(_ action: String, completion: @escaping () -> Void) {
         guard !inFlight, let button = content.findComponent(action) as? BrandButton else {
             completion()
             return
         }
         inFlight = true
-        button.submit({ String(cString: eventCrystal("validate", action)) == "valid" }) {
+        button.submit({ self.validateSubmission(action) }) {
             self.inFlight = false
             completion()
         }
     }
     func send(_ action: String, _ value: String = "") {
         guard !busy && !inFlight else { return }
+        if action == "theme" { flags ^= 4 }
         if action == "save" || action == "signin" {
             submit(action) { self.commit(action, value) }
         } else {
@@ -127,74 +203,136 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { self.render("loaded") }
         }
     }
-    func render(_ action: String = "", _ value: String = "", interactiveFinish: Bool = false) {
-        let size = frame.bounds.size
-        guard size.width > 0 && size.height > 0 else { return }
+    private func dispatch(_ action: String, _ value: String) -> Snapshot {
         let ptr = eventCrystal(action, value)
         let data = Data(bytes: ptr, count: strlen(ptr))
         let snap: Snapshot
         do { snap = try JSONDecoder().decode(Snapshot.self, from: data) } catch {
             fatalError("Could not decode the Crystal view tree: \(error)")
         }
-        if film == nil && !preview && snap.revision != revision {
+        if film == nil && !preview && !busy && snap.revision != revision {
             do { try saveRecords(snap.archive) }
             catch { NSLog("Unable to save foster records: %@", error.localizedDescription) }
         }
         revision = snap.revision
-        if ["email", "password", "name", "notes"].contains(action) { return }
+        return snap
+    }
+
+    func render(_ action: String = "", _ value: String = "", interactiveFinish: Bool = false) {
+        let size = frame.bounds.size
+        guard size.width > 0 && size.height > 0 else { return }
+        let snap: Snapshot
+        if let savedSnapshot {
+            guard action == "save" else { return }
+            snap = savedSnapshot
+            self.savedSnapshot = nil
+        } else {
+            snap = dispatch(action, value)
+        }
         S.appearance = flags & 4 != 0
         S.typeScale = flags & 2 != 0 ? 1.35 : preview ? 1 : nil
-        let next = Unmanaged<APSKPlatformView>.fromOpaque(mountCrystal(S.compact, size.width / S.scale))
-            .takeUnretainedValue()
-        let old = content
-        content = next
+        if let mountedScale, mountedScale != S.scale {
+            for root in roots.values { root.removeFromSuperview() }
+            roots.removeAll()
+            chrome?.removeFromSuperview()
+            content = nil
+            chrome = nil
+            routeContainer = nil
+            resetCrystal()
+        }
+        mountedScale = S.scale
         let previous = page
         page = snap.page
-        if preview { old?.removeFromSuperview() }
-        #if os(iOS)
-            frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
-            next.backgroundColor = S.color("canvas")
-            frame.backgroundColor = S.color("bar")
-        #else
-            frame.appearance = NSAppearance(named: S.dark ? .darkAqua : .aqua)
-            (frame as? BrandSurface)?.fill = "bar"
-            frame.redrawComponent()
-        #endif
-        frame.componentLayer.backgroundColor = S.color("bar").cgColor
-        next.componentLayer.backgroundColor = S.color("canvas").cgColor
-        frame.addSubview(next)
-        next.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            next.leadingAnchor.constraint(equalTo: frame.leadingAnchor),
-            next.trailingAnchor.constraint(equalTo: frame.trailingAnchor),
-            next.topAnchor.constraint(equalTo: frame.topAnchor, constant: top),
-            next.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -bottom),
-        ])
-        #if os(macOS)
-            NSLayoutConstraint.deactivate(sizeConstraints)
-            sizeConstraints = [
-                next.widthAnchor.constraint(equalToConstant: size.width),
-                next.heightAnchor.constraint(equalToConstant: size.height - top - bottom),
-            ]
-            NSLayoutConstraint.activate(sizeConstraints)
-            frame.layoutSubtreeIfNeeded()
-        #else
-            frame.layoutIfNeeded()
-        #endif
-        if action == "search", let field = next.findComponent("search") as? BrandEditor {
-            #if os(macOS)
-                frame.window?.makeFirstResponder(field.editor)
-                (field.editor as? NSTextField)?.currentEditor()?.selectedRange = NSRange(
-                    location: value.utf16.count, length: 0)
-            #else
-                field.editor.becomeFirstResponder()
+        let old = content
+        let width = size.width / S.scale
+        func mounted(_ shell: Bool) -> APSKPlatformView {
+            Unmanaged<APSKPlatformView>.fromOpaque(mountCrystal(S.compact, width, shell)).takeUnretainedValue()
+        }
+        let signingIn = page == "signin"
+        if !signingIn {
+            let shell = mounted(true)
+            if chrome !== shell {
+                chrome?.removeFromSuperview()
+                chrome = shell
+                attach(shell)
+                routeContainer = shell.findComponent("route")
+            }
+            #if os(iOS)
+                if let tabs = shell.findComponent("tabs") as? NativeStack {
+                    for child in tabs.arrangedSubviews.dropFirst() { child.isHidden = page == "add" }
+                }
             #endif
         }
-        guard let old else { return }
-        guard !preview && !action.isEmpty && !action.hasPrefix("start") else {
-            old.removeFromSuperview()
+        if let chrome { setVisible(chrome, !signingIn) }
+        let next = mounted(false)
+        content = next
+        if roots[page] !== next {
+            roots[page]?.removeFromSuperview()
+            roots[page] = next
+        }
+        setVisible(next, true)
+        let parent: APSKPlatformView = signingIn ? frame : routeContainer!
+        if next.superview !== parent {
+            if signingIn {
+                attach(next)
+            } else {
+                // An inactive page's form constraints should not participate
+                // in fitting every new card. Let the outlet size each root.
+                layout()
+                next.frame = parent.bounds
+                next.translatesAutoresizingMaskIntoConstraints = true
+                #if os(macOS)
+                    next.autoresizingMask = [.width, .height]
+                #else
+                    next.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                #endif
+                parent.addSubview(next)
+            }
+        }
+        for (index, constraint) in edgeConstraints.enumerated() {
+            constraint.constant = index.isMultiple(of: 2) ? top : -bottom
+        }
+        let switching = appearance != nil && appearance != S.dark && !preview
+        if switching {
+            appearance = S.dark
+            applyAppearance(to: frame)
+        } else if appearance != S.dark {
+            appearance = S.dark
+            #if os(iOS)
+                frame.overrideUserInterfaceStyle = S.dark ? .dark : .light
+                frame.backgroundColor = S.color("bar")
+            #else
+                frame.appearance = NSAppearance(named: S.dark ? .darkAqua : .aqua)
+                (frame as? BrandSurface)?.fill = "bar"
+            #endif
+            frame.componentLayer.backgroundColor = S.resolve("bar", dark: S.dark).cgColor
+            frame.refreshBrandColors()
+        }
+        if next !== old || action == "theme" {
+            next.componentLayer.backgroundColor = S.resolve(signingIn || S.compact ? "canvas" : "sheet", dark: S.dark).cgColor
+        }
+        if next === old && !preview && !action.isEmpty { return }
+        if preview || busy || action.isEmpty || action.hasPrefix("start") {
+            if let old, next !== old { setVisible(old, false) }
+            layout()
+            if busy {
+                #if os(macOS)
+                    frame.displayIfNeeded()
+                #else
+                    frame.layer.displayIfNeeded()
+                #endif
+            }
             return
         }
+        guard let old, old !== next else { return }
+        next.componentLayer.removeAllAnimations()
+        #if os(iOS)
+            parent.bringSubviewToFront(next)
+        #else
+            old.componentLayer.zPosition = 0
+            next.componentLayer.zPosition = 1
+        #endif
+        if next.bounds.isEmpty { layout() }
         let change: BrandTransition
         switch (previous, page) {
         case ("signin", "loading"): change = .reveal
@@ -207,7 +345,7 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
         }
         #if os(iOS)
             if change == .push || change == .present {
-                interactive.install(in: frame, behind: old, sheet: change == .present) { [weak self] in
+                interactive.install(in: parent, behind: old, sheet: change == .present) { [weak self] in
                     self?.render("cancel", interactiveFinish: true)
                 }
             } else if page == "list" || page == "signin" || page == "confirm" {
@@ -215,10 +353,106 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
             }
         #endif
         if interactiveFinish {
-            old.removeFromSuperview()
+            setVisible(old, false)
+            #if os(iOS)
+                old.transform = .identity
+                old.alpha = 1
+            #endif
             return
         }
-        change.run(from: old, to: next, source: action == "open" ? "open:" + value : nil)
+        change.run(from: old, to: next, source: action == "open" ? "open:" + value : nil) { [weak self, weak old] in
+            if let old, self?.content !== old { self?.setVisible(old, false) }
+        }
+    }
+
+    // A change of window appearance asks the system to rebuild every
+    // backing layer at once, even for inactive routes. Update the visible
+    // controls in small groups over the palette transition instead.
+    private var paletteGeneration: UInt64 = 0
+    private func applyAppearance(to root: APSKPlatformView) {
+        paletteGeneration += 1
+        let generation = paletteGeneration
+        let night = S.dark
+        var pending = [APSKPlatformView]()
+        @MainActor func collect(_ view: APSKPlatformView) {
+            #if os(macOS)
+                guard !view.isHidden && view.alphaValue > 0 else { return }
+            #else
+                guard !view.isHidden else { return }
+            #endif
+            if view is BrandEditor || view is BrandButton || view is BrandImage || view is BrandSlider
+                || view is NativeLabel || view is BrandSwitch {
+                pending.append(view)
+                return
+            }
+            if let surface = view as? BrandSurface, view !== root,
+               !surface.fill.isEmpty || !surface.line.isEmpty { pending.append(view) }
+            for child in view.subviews { collect(child) }
+        }
+        collect(root)
+        let duration = S.time("theme")
+        let span = S.reduced ? 0 : duration / Double(max(pending.count, 1))
+        for (index, view) in pending.enumerated() {
+            // Paint leaves first, then the parent surfaces behind them.
+            DispatchQueue.main.asyncAfter(deadline: .now() + span * Double(pending.count - index)) { [weak self, weak view] in
+                guard let self, let view, self.paletteGeneration == generation else { return }
+                if view is BrandSurface || view is BrandButton || view is BrandImage {
+                    #if os(macOS)
+                        if let surface = view as? BrandSurface, surface.wantsUpdateLayer {
+                            surface.updateLayer()
+                        } else {
+                            view.componentLayer.setNeedsDisplay()
+                        }
+                    #else
+                        view.redrawComponent()
+                    #endif
+                } else {
+                    #if os(macOS)
+                        view.appearance = NSAppearance(named: night ? .darkAqua : .aqua)
+                    #else
+                        view.overrideUserInterfaceStyle = night ? .dark : .light
+                    #endif
+                }
+            }
+        }
+        frame.componentLayer.backgroundColor = S.resolve("bar", dark: night).cgColor
+    }
+
+    // AppKit invalidates every descendant's drawing and tracking state
+    // when a hidden ancestor appears. Keep the laid-out layers resident.
+    private func setVisible(_ view: APSKPlatformView, _ visible: Bool) {
+        #if os(macOS)
+            if !preview {
+                let opacity: CGFloat = visible ? 1 : 0
+                if view.alphaValue != opacity {
+                    view.alphaValue = opacity
+                    view.setAccessibilityHidden(!visible)
+                }
+                return
+            }
+        #endif
+        if view.isHidden == visible { view.isHidden = !visible }
+    }
+
+    private func layout() {
+        #if os(macOS)
+            frame.layoutSubtreeIfNeeded()
+        #else
+            frame.layoutIfNeeded()
+        #endif
+    }
+
+    private func attach(_ root: APSKPlatformView) {
+        frame.addSubview(root)
+        root.translatesAutoresizingMaskIntoConstraints = false
+        let upper = root.topAnchor.constraint(equalTo: frame.topAnchor, constant: top)
+        let lower = root.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -bottom)
+        edgeConstraints.removeAll { !$0.isActive }
+        edgeConstraints += [upper, lower]
+        NSLayoutConstraint.activate([
+            root.leadingAnchor.constraint(equalTo: frame.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: frame.trailingAnchor), upper, lower,
+        ])
     }
     func write(_ filename: String, _ text: String) {
         guard let target else { return }
@@ -265,8 +499,16 @@ func receive(_ event: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
                 window.titlebarAppearsTransparent = true
                 window.titleVisibility = .visible
                 window.title = "Pet Tracker"
-                window.contentMinSize = NSSize(width: 900, height: 640)
+                window.contentMinSize = recording ? bounds.size : NSSize(width: 900, height: 640)
                 window.contentView = root
+                if recording {
+                    window.isRestorable = false
+                    NSLayoutConstraint.activate([
+                        root.widthAnchor.constraint(equalToConstant: bounds.width),
+                        root.heightAnchor.constraint(equalToConstant: bounds.height),
+                    ])
+                    window.setContentSize(bounds.size)
+                }
                 window.delegate = self
                 window.center()
                 window.makeKeyAndOrderFront(nil)

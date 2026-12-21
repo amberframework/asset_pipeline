@@ -12,7 +12,7 @@ module PetTracker
       elsif @store.visible.empty?
         list << UI::Label.new("No matching pets").styled(:heading)
       else
-        cards = UI::Grid.new.gap(@compact ? UI::Gap::Regular : UI::Gap::Roomy)
+        cards = UI::Grid.new.identified("cards").gap(@compact ? UI::Gap::Regular : UI::Gap::Roomy)
         columns = @compact || @narrow ? 1 : 3
         cards.columns = Array.new(columns) { UI::Grid::Column.new }
         @store.visible.each_slice(columns) do |row|
@@ -24,6 +24,11 @@ module PetTracker
         list << UI::Spacer.new << totals
       end
       UI::ScrollView.new(list).styled(:content)
+    end
+
+    # Builds the validated draft for a detached grid insertion.
+    def draft_card : UI::View
+      pet_card(@store.draft)
     end
 
     private def pet_card(pet : Pet) : UI::View
@@ -38,7 +43,7 @@ module PetTracker
         body << portrait(pet) << info
       end
       body << UI::Divider.new
-      edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id) }
+      edit = UI::Button.new("Edit record →", style: :borderless) { send("open", pet.id) }.identified("edit:#{pet.id}", "Edit #{pet.name}")
       body << (UI::HStack.new << identifier(pet) << UI::Spacer.new << edit)
       card = UI::Card.new(body, folded: true).identified("open:#{pet.id}", pet.name) { send("open", pet.id) }
       selected = @store.page == "list" && @store.notice.empty? && pet == @store.visible.first
