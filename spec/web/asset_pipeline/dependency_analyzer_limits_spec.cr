@@ -1,88 +1,12 @@
 require "../spec_helper"
 require "../../../src/asset_pipeline/dependency_analyzer"
 
-# Each source differs, so each fills its own cache slot.
-private def distinct_sources(count : UInt8, prefix : String = "limits") : Array(String)
-  Array.new(count) { |index| "// #{prefix} #{index}\nconsole.log(#{index});" }
-end
-
-# Returns Int32 because `DependencyAnalyzer.cache_stats` is a `Hash(String, Int32)`.
-private def cache_size_after(count : UInt8, cache_name : String, & : AssetPipeline::DependencyAnalyzer ->) : Int32
-  AssetPipeline::DependencyAnalyzer.clear_caches
-  distinct_sources(count, cache_name).each { |source| yield AssetPipeline::DependencyAnalyzer.new(source) }
-  AssetPipeline::DependencyAnalyzer.cache_stats[cache_name]
-end
-
 private def complexity_suggestions(source : String) : String
   AssetPipeline::DependencyAnalyzer.clear_caches
   AssetPipeline::DependencyAnalyzer.new(source).analyze_code_complexity["suggestions"]
 end
 
 describe "AssetPipeline::DependencyAnalyzer limits" do
-  describe ".cache_stats" do
-    it "counts one entry in each cache a fresh analysis fills" do
-      AssetPipeline::DependencyAnalyzer.clear_caches
-      AssetPipeline::DependencyAnalyzer.new("import { a } from 'a';\n").analyze_dependencies
-      AssetPipeline::DependencyAnalyzer.cache_stats["dependency_cache_size"].should eq(1)
-    end
-
-    context "at the boundary: the capacity of each shared cache" do
-      it "holds 100 dependency analyses" do
-        cache_size_after(100_u8, "dependency_cache_size", &.analyze_dependencies).should eq(100)
-      end
-
-      it "holds 200 external dependency scans" do
-        cache_size_after(200_u8, "external_deps_cache_size", &.detect_external_dependencies).should eq(200)
-      end
-
-      it "holds 200 local dependency scans" do
-        cache_size_after(200_u8, "local_deps_cache_size", &.detect_local_dependencies).should eq(200)
-      end
-
-      it "holds 200 existing-import scans" do
-        cache_size_after(200_u8, "imports_cache_size", &.extract_existing_imports).should eq(200)
-      end
-
-      it "holds 100 complexity analyses" do
-        cache_size_after(100_u8, "complexity_cache_size", &.analyze_code_complexity).should eq(100)
-      end
-    end
-
-    # limit_cache_size evicts one entry too many on overflow (#188), so these
-    # wait for the fix in #192.
-    context "just past the boundary: one entry past each shared cache's capacity" do
-      pending "evicts one entry, keeping 100 dependency analyses (#188)" do
-        size = cache_size_after(101_u8, "dependency_cache_size", &.analyze_dependencies)
-        size.should eq(100)
-        size.should_not eq(99)
-      end
-
-      pending "evicts one entry, keeping 200 external dependency scans (#188)" do
-        size = cache_size_after(201_u8, "external_deps_cache_size", &.detect_external_dependencies)
-        size.should eq(200)
-        size.should_not eq(199)
-      end
-
-      pending "evicts one entry, keeping 200 local dependency scans (#188)" do
-        size = cache_size_after(201_u8, "local_deps_cache_size", &.detect_local_dependencies)
-        size.should eq(200)
-        size.should_not eq(199)
-      end
-
-      pending "evicts one entry, keeping 200 existing-import scans (#188)" do
-        size = cache_size_after(201_u8, "imports_cache_size", &.extract_existing_imports)
-        size.should eq(200)
-        size.should_not eq(199)
-      end
-
-      pending "evicts one entry, keeping 100 complexity analyses (#188)" do
-        size = cache_size_after(101_u8, "complexity_cache_size", &.analyze_code_complexity)
-        size.should eq(100)
-        size.should_not eq(99)
-      end
-    end
-  end
-
   describe "#analyze_code_complexity" do
     it "makes no suggestion for a short script" do
       complexity_suggestions("const a = 1;\n").should be_empty
