@@ -1,5 +1,5 @@
 name: asset_pipeline
-version: 0.44.1
+version: 0.44.2
 description: |
   Web assets, a design system and native UI for Crystal: materials, AppKit and
   UIKit renderers, import maps and hashed static assets.
@@ -16,7 +16,7 @@ repository: https://github.com/amberframework/asset_pipeline
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.10.4"
+    version: "0.10.6"
   beryl:
     github: amberframework/beryl
     version: "0.2.10"
