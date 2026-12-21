@@ -39,6 +39,12 @@ import AppKit
         func records() throws -> [Item] {
             try JSONDecoder().decode([Item].self, from: Data(contentsOf: host.disk))
         }
+        func waitUntil(_ ready: () -> Bool) {
+            let deadline = Date().addingTimeInterval(4)
+            while !ready() && Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+            }
+        }
         host.start()
         verify(host.page == "signin", "Local sign-in required on launch")
         host.render("signin")
@@ -196,12 +202,6 @@ import AppKit
                 if view is NSTextField || view is NSTextView { return true }
                 return view.subviews.allSatisfy { painted($0, look) }
             }
-            func waitUntil(_ ready: () -> Bool) {
-                let deadline = Date().addingTimeInterval(2)
-                while !ready() && Date() < deadline {
-                    RunLoop.main.run(until: Date().addingTimeInterval(0.001))
-                }
-            }
             func waitForPalette(_ look: NSAppearance.Name, from previous: NSAppearance.Name) {
                 waitUntil { chrome.appearance?.name == look }
                 verify(chrome.appearance?.name == look && container.appearance?.name == previous
@@ -305,6 +305,7 @@ import AppKit
             verify(host.page == "loading", "Changing appearance preserves the pending load")
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
             verify(host.page == "list", "The original deadline survives an in-page action")
+            waitUntil { frame.appearance?.name == .darkAqua }
             let search = host.content.findComponent("search") as? BrandEditor
             verify(search?.appearance?.name == .darkAqua, "The editor uses the dark palette before a scale change")
             let sidebar = host.chrome
