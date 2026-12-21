@@ -189,22 +189,37 @@ describe "the expressive slider on the web" do
 end
 
 describe "UI::Web::Renderer expressive slider position" do
-  it "places the handle at 0% and 100% at the ends and holds a value one unit past either end there" do
-    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(0.0)).should contain("--ap-slider-value: 0.0%")
-    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(100.0)).should contain("--ap-slider-value: 100.0%")
-    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(-1.0)).should contain("--ap-slider-value: 0.0%")
-    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(101.0)).should contain("--ap-slider-value: 100.0%")
+  it "places the handle at the value's share of the range" do
+    ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(50.0)).should contain("--ap-slider-value: 50.0%")
   end
 
-  it "places the handle at 0% when the maximum is not above the minimum" do
-    slider = UI::Slider.new(5.0, 5.0, 5.0)
-    slider.style = UI::SliderStyle::Expressive
-    ExpressiveSliderWebSpec.render(slider).should contain("--ap-slider-value: 0%")
+  context "at the boundary: the minimum and the maximum" do
+    it "places the handle at 0% and 100%" do
+      ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(0.0)).should contain("--ap-slider-value: 0.0%")
+      ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(100.0)).should contain("--ap-slider-value: 100.0%")
+    end
   end
 
-  it "places the handle at 0% when the maximum is below the minimum" do
-    slider = UI::Slider.new(10.0, 5.0, 7.0)
-    slider.style = UI::SliderStyle::Expressive
-    ExpressiveSliderWebSpec.render(slider).should contain("--ap-slider-value: 0%")
+  context "just past the boundary: the smallest written step outside either end, a whole unit outside, and an empty or reversed range" do
+    it "holds the handle at 0% and 100%" do
+      [-0.001, -1.0].each do |value|
+        ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(value)).should contain("--ap-slider-value: 0.0%")
+      end
+      [100.001, 101.0].each do |value|
+        ExpressiveSliderWebSpec.render(ExpressiveSliderWebSpec.expressive(value)).should contain("--ap-slider-value: 100.0%")
+      end
+    end
+
+    it "places the handle at 0% when the maximum is not above the minimum" do
+      slider = UI::Slider.new(5.0, 5.0, 5.0)
+      slider.style = UI::SliderStyle::Expressive
+      ExpressiveSliderWebSpec.render(slider).should contain("--ap-slider-value: 0%")
+    end
+
+    it "places the handle at 0% when the maximum is below the minimum" do
+      slider = UI::Slider.new(10.0, 5.0, 7.0)
+      slider.style = UI::SliderStyle::Expressive
+      ExpressiveSliderWebSpec.render(slider).should contain("--ap-slider-value: 0%")
+    end
   end
 end
