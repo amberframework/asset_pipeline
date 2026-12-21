@@ -200,17 +200,24 @@ describe Components::Reactive::ReactiveHandler do
         String.new(buffer).should eq("p" * 125)
       end
 
-      it "accepts a split 15-byte ping across a control frame at a custom limit" do
-        wire = exchange_frames(LimitHandler.new(max_message_bytes: 15_u32)) do |client|
-          client.send(%({"type":).to_slice, :text, Wire::Flags::None)
-          client.ping("echo")
-          client.send(%("ping"}).to_slice, :continuation)
-          client.send(%({"type":"ping"} ))
+      # Before Crystal 1.22.0, HTTP::WebSocket#run wrote a ping into the same buffer as a
+      # fragmented message and cleared both, so the first fragment was lost (crystal-lang/crystal,
+      # src/http/web_socket.cr at 1.21.1). The handler cannot repair that, so this edge runs on 1.22.0+.
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        it "accepts a split 15-byte ping across a control frame at a custom limit" do
+          wire = exchange_frames(LimitHandler.new(max_message_bytes: 15_u32)) do |client|
+            client.send(%({"type":).to_slice, :text, Wire::Flags::None)
+            client.ping("echo")
+            client.send(%("ping"}).to_slice, :continuation)
+            client.send(%({"type":"ping"} ))
+          end
+          wire.receive(Bytes.new(125)).opcode.should eq(Wire::Opcode::PONG)
+          read_reply(wire).should eq(%({"type":"pong"}))
+          close_code(wire).should eq(1009_u16)
         end
-        wire.receive(Bytes.new(125)).opcode.should eq(Wire::Opcode::PONG)
-        read_reply(wire).should eq(%({"type":"pong"}))
-        close_code(wire).should eq(1009_u16)
-      end
+      {% else %}
+        pending "accepts a split 15-byte ping across a control frame at a custom limit (needs Crystal 1.22.0+)"
+      {% end %}
 
       it "accepts exactly 65,536 bytes and resets the budget before the next message" do
         wire = exchange_frames(LimitHandler.new) do |client|
