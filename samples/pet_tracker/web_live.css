@@ -1,0 +1,35 @@
+/* Pet Tracker live page: pointer shapes and motion on top of the renderer's
+   own styles. Durations and curves come from the brand's motion tokens.
+   Under Reduce Motion nothing moves; the page changes in one frame. */
+[data-live="tap"]:not(button), [data-live="segments"] [role="button"], [data-live="tabs"] [role="tab"] { cursor: pointer; }
+[data-live="tap"][data-ap-view="Card"]:focus-visible { outline: 2px solid var(--ap-ui-accent); outline-offset: 3px; }
+html[data-pt-busy] { cursor: progress; }
+
+/* Presses during a route change reach the page under the transition. */
+::view-transition { pointer-events: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) {
+    animation: pt-leave var(--ap-motion-duration-fast, 150ms) var(--ap-motion-ease-standard, ease) both;
+  }
+  ::view-transition-new(root) {
+    animation: pt-arrive var(--ap-motion-duration-base, 250ms) var(--ap-motion-ease-standard, ease) both;
+  }
+  [data-pt-entering]:is([data-ap-view="Card"], [data-ap-role="Success"], [data-ap-role="Warning"], [data-ap-error]) {
+    animation: pt-enter var(--ap-motion-duration-slow, 350ms) var(--ap-motion-ease-standard, ease) both;
+  }
+  button[data-ap-view], [data-ap-view="SegmentedControl"] > div, [data-ap-view="Card"] {
+    transition: background-color var(--ap-motion-duration-fast, 150ms) ease, border-color var(--ap-motion-duration-fast, 150ms) ease,
+      color var(--ap-motion-duration-fast, 150ms) ease, transform 100ms ease;
+  }
+  button[data-ap-view]:active { transform: translateY(1px); }
+  [data-ap-view="Toggle"] input::after { transition: transform var(--ap-motion-duration-fast, 150ms) var(--ap-motion-ease-standard, ease); }
+}
+
+@keyframes pt-leave { to { opacity: 0; } }
+@keyframes pt-arrive { from { opacity: 0; transform: translateY(6px); } }
+@keyframes pt-enter { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

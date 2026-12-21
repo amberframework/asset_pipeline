@@ -57,6 +57,13 @@ module UI
       # swapped (with a brand override applied) by the host app before render.
       property design_tokens : UI::DesignTokens::Tokens = UI::DesignTokens::Tokens.default
 
+      # Called with each view and the element that renders it, once the
+      # element carries the view's common attributes (`id`, ARIA, effects).
+      # A live host uses it to find the view a browser event names and to
+      # mark the element its page script listens on. nil by default, which
+      # leaves the output unchanged.
+      property on_view_rendered : Proc(UI::View, Components::Elements::HTMLElement, Nil)? = nil
+
       # Base rules every rendered page gets with its tokens (BUILD_PLAN C2):
       # - control labels and drag handles do not select when a person drags
       #   across them, as native control labels never do (an app marks its own
@@ -2735,6 +2742,9 @@ module UI
         apply_accessibility_attributes(el, view)
 
         UI::Effect::WebHost.apply_effects(el, view)
+        if hook = @on_view_rendered
+          hook.call(view, el)
+        end
       end
 
       # Writes an image's `fetchpriority` and `loading` attributes.

@@ -98,6 +98,65 @@ describe UI::Web::Renderer do
         UI::Web::Renderer.new.inject_theme_css.should_not contain("--ap-ui-card")
       end
     end
+
+    it "lets an explicit appearance on the root override the system's" do
+      renderer = UI::Web::Renderer.new
+      renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+      css = renderer.inject_theme_css
+      css.should contain(":root[data-ap-theme=light]{--ap-ui-canvas:#")
+      dark = css.split(":root[data-ap-theme=dark]{").last
+      dark.should contain("--ap-ui-card:#231c18")
+      css.should contain(":root[data-ap-theme=dark] [data-ap-view=Image]{content:var(--ap-dark-source,normal)}")
+    end
+    context "at the boundary" do
+      it "writes both appearances for a one-role palette" do
+        renderer = UI::Web::Renderer.new
+        renderer.design_tokens = UI::DesignTokens::Tokens.default.copy_with(component_palette: {"ink" => {"111111", "ffffff"}})
+        css = renderer.inject_theme_css
+        css.should contain(":root[data-ap-theme=light]{--ap-ui-ink:#111111;}")
+        css.should contain(":root[data-ap-theme=dark]{--ap-ui-ink:#ffffff;}")
+      end
+    end
+    context "just past the boundary" do
+      it "writes no appearance rules without component roles" do
+        UI::Web::Renderer.new.inject_theme_css.should_not contain(":root[data-ap-theme=")
+      end
+    end
+  end
+
+  describe "#on_view_rendered" do
+    it "hands each view its element after the element has its id" do
+      renderer = UI::Web::Renderer.new
+      list_of_ids = [] of String
+      renderer.on_view_rendered = ->(view : UI::View, element : Components::Elements::HTMLElement) do
+        if id = view.id
+          list_of_ids << id if element["id"] == id
+          element.set_attribute("data-live", "tap")
+        end
+        nil
+      end
+      stack = UI::VStack.new << UI::Button.new("Save") { }.identified("save", "Save") << UI::Label.new("Mochi")
+      html = renderer.render(stack.identified("form"))
+      list_of_ids.sort.should eq(["form", "save"])
+      html.should contain(%(id="save"))
+      html.should contain(%(data-live="tap"))
+    end
+    context "at the boundary" do
+      it "calls the hook for a view without an id" do
+        renderer = UI::Web::Renderer.new
+        count = 0_u8
+        renderer.on_view_rendered = ->(_view : UI::View, _element : Components::Elements::HTMLElement) { count += 1; nil }
+        renderer.render(UI::Label.new("Mochi"))
+        count.should eq(1_u8)
+      end
+    end
+    context "just past the boundary" do
+      it "leaves the output unchanged without a hook" do
+        renderer = UI::Web::Renderer.new
+        html = renderer.render(UI::Button.new("Save") { }.identified("save"))
+        html.should_not contain("data-live")
+      end
+    end
   end
 end
 

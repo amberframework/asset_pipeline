@@ -51,15 +51,42 @@ The restart check launches the actual store and AppKit host four times with an i
 
 On a fresh profile, `PET_CHAPTER` can start at 01, 02, 03, 04, 05a, 05b, 06, 07a or 07b. The default 07a opens the demo sign-in. Chapters 01–05 teach the shorter form. The full app adds age, group size and notes. Saved records take precedence over chapter fixtures. The dedicated capture and film modes use isolated state.
 
-## Web output
+## Web
+
+### Live web app
+
+```sh
+crystal-alpha run samples/pet_tracker/web_server.cr -- --port 4180
+open http://127.0.0.1:4180/
+```
+
+[The web server](web_server.cr) serves the same `PetTracker::Screens` tree the Mac and iPhone apps mount, through `UI::Web::Renderer` with the Amber brand. Sign in with the demo account, open a record, add a pet, adopt, filter and switch the theme. `--port` selects the port (default 4180), `--bind` the address (default 127.0.0.1) and `--data` the directory for `records.json` (default `pet-tracker-web` under the temporary directory). The file is the same archive the Apple hosts keep and is replaced atomically after each committed change, so records survive a restart. Each browser receives its own sign-in, page and draft through a session cookie; the server keeps the 64 most recently used sessions.
+
+[The host](web_host.cr) connects events to the store with no web code in the screens:
+
+1. While rendering, the renderer's `on_view_rendered` hook gives the host each view and its element. The host keeps every view that has an id and a callback (a button, card, field, toggle, segmented control, tab bar, slider, stepper or confirmation dialog), and it marks the element with `data-live` and `data-live-key`.
+2. [The page script](web_live.js) posts `{target, control_value}` for each click, keystroke, toggle change, segment, tab or step to `/events`. It sends events one at a time and in order. Consecutive values for the same field are merged.
+3. The host finds the named view from the last render and calls the callback that the screen gave it, the same block a native control calls. That block passes the action to `PetTracker::Store#dispatch`. The theme button is the exception, because on Apple platforms the host owns appearance. On the web it sets `data-ap-theme` on the root, which selects Paper or Ember over the system appearance.
+4. The host builds the tree again and returns the new body. The script patches that body into the page. Unchanged elements stay where they are. Elements with ids are matched by id, so cards follow their records through filtering. A field keeps its focus and caret while the person types.
+
+The host selects the compact layout below the brand's `md` breakpoint and the narrow layout below `lg`, and changes layout when the window crosses either. Route, layout and theme changes use a view transition. New cards and notices animate in, and [the page styles](web_live.css) take their durations and curves from the brand's motion tokens. With Reduce Motion, the page changes in one frame. After sign-in the host shows the loading page, then the list, as the native host does.
+
+The headless Chrome check drives the whole story at 1440×900 and 390×844, asserts each step and saves a screenshot of every step:
+
+```sh
+crystal-alpha build samples/pet_tracker/web_server.cr -o "$TMPDIR/pet-web"
+crystal-alpha run spec/pet_tracker/pet_tracker_web_check.cr -- --server "$TMPDIR/pet-web" --out pet-results/web-live
+```
+
+### Static export
 
 ```sh
 bash samples/pet_tracker/web.sh "$TMPDIR/pet-web"
 ```
 
-Serve that directory as static files and open `03.html` or `06-compact.html`. The export includes both layout variants of all nine chapters, with the appearance selected by the browser. It calls `UI::Web::Renderer#render_document` with the same screen tree. It is a static tutorial preview. To persist a browser edit or change screens, a web host must connect events to the store.
+Serve that directory as static files and open `03.html` or `06-compact.html`. The export includes both layout variants of all nine chapters, with the appearance selected by the browser. It calls `UI::Web::Renderer#render_document` with the same screen tree. It is a static tutorial preview, and nothing in it persists.
 
-Browser controls differ from the native visitors. Slider uses the crystal on WebKit and Chromium with a static legend. Stepper, Toggle and SegmentedControl use the web renderer's own controls. TextArea displays its helper and the initial character count. The web preview does not recalculate the count while typing. SecureField uses the browser's password presentation. Avatar, icon tint, focus rings, shadows and the folded edge vary. NavigationStack, NavigationSplitView, TabView, Sheet and ConfirmationDialog cannot demonstrate Apple interactive transitions or modal focus in a static document. Skeleton uses CSS animation. Local SVG portraits resolve a matching -dark.svg resource in dark mode.
+Browser controls differ from the native visitors. Slider uses the crystal on WebKit and Chromium with a static legend. Stepper, Toggle and SegmentedControl use the web renderer's own controls. TextArea displays its helper and the character count from the last render. SecureField uses the browser's password presentation. Avatar, icon tint, focus rings, shadows and the folded edge vary. NavigationStack, NavigationSplitView, TabView, Sheet and ConfirmationDialog do not reproduce Apple's interactive transitions or modal focus. Skeleton uses CSS animation. Local SVG portraits resolve a matching -dark.svg resource in dark mode.
 
 ## Capture and measure
 

@@ -13,6 +13,15 @@ class UI::Web::Renderer
         css << "}"
         css << "}" if dark
       end
+      # An explicit appearance (`data-ap-theme` on the root, as the token
+      # rules already read) wins over the system's.
+      {"light", "dark"}.each_with_index do |scheme, index|
+        css << ":root[data-ap-theme=" << scheme << "]{"
+        colors.each do |name, pair|
+          css << "--ap-ui-" << name << ":#" << (index == 0 ? pair.first : pair.last) << ";"
+        end
+        css << "}"
+      end
       css << <<-CSS
         @font-face{font-family:Interface;src:url('#{@design_tokens.type.family_sans}-Variable.woff2');font-weight:200 900}
         @font-face{font-family:Display;src:url('#{@design_tokens.type.family_display}-Variable.woff2');font-weight:200 900}
@@ -104,6 +113,8 @@ class UI::Web::Renderer
         [data-ap-view=Sheet]{max-height:none!important}
         [data-ap-view=ConfirmationDialog]{backdrop-filter:blur(3px)}
         @media(prefers-color-scheme:dark){[data-ap-view=Image]{content:var(--ap-dark-source,normal)}}
+        :root[data-ap-theme=dark] [data-ap-view=Image]{content:var(--ap-dark-source,normal)}
+        :root[data-ap-theme=light] [data-ap-view=Image]{content:normal}
         [data-ap-view=ConfirmationDialog]>div{position:relative;background:var(--ap-ui-card)!important;border-radius:16px!important;border:1px solid var(--ap-ui-border);width:min(420px,94vw);max-width:94vw!important}
         [data-ap-view=ConfirmationDialog]>div>span{text-align:left!important;color:var(--ap-ui-ink)!important}
         [data-ap-view=ConfirmationDialog]>div>span:first-child{font:700 22px Display,serif!important;display:flow-root!important;margin-bottom:16px!important}
