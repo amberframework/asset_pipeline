@@ -38,6 +38,8 @@ module UI
   #   counter.value = 1
   #   adapter.render  # => updated HTML with "Count: 1"
   class ViewAdapter < Components::StatefulComponent
+    include Web::ReactiveView
+
     @view_builder : Proc(View)
 
     # Takes a block that builds the view tree.
@@ -51,10 +53,7 @@ module UI
     # Builds a fresh view tree from the builder block, then renders it
     # to HTML through Web::Renderer.
     def render_content : String
-      view = @view_builder.call
-      renderer = Web::Renderer.new
-      view.accept(renderer)
-      renderer.output
+      render_view(@view_builder.call)
     end
 
     # Convenience: mark the component as changed and return the fresh HTML.

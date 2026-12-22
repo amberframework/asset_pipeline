@@ -19,6 +19,12 @@ jobs:
       - run: ruby scripts/check_pet_tracker_views.rb
       - run: ruby spec/pet_tracker/mounted_screen_default_test.rb
       - run: ruby scripts/check_mounted_screen_default.rb
+      - name: Check reactive DOM changes and brand motion
+        run: |
+          google-chrome --headless --disable-gpu --no-first-run --disable-background-networking \
+            --user-data-dir="$RUNNER_TEMP/patch-dom" --dump-dom \
+            "file://$PWD/spec/web/components/reactive/patch_events.html" > "$RUNNER_TEMP/patch-dom.html"
+          grep -Fq '<title>PASS</title>' "$RUNNER_TEMP/patch-dom.html"
       - run: bash scripts/ci_crystal.sh
       - run: shards install --frozen
       - run: crystal spec spec/pet_tracker/

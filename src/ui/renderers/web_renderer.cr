@@ -177,6 +177,9 @@ module UI
       end
 
       # Returns the rendered HTML string for the view tree.
+      # Patch keys are local to siblings. HTML ids must be unique in the document.
+      @rendered_ids = Set(String).new
+
       def output : String
         @root.try(&.render) || ""
       end
@@ -191,6 +194,7 @@ module UI
       def render(view : UI::View, *, render_context : UI::RenderContext = UI::RenderContext.empty) : String
         @render_context = render_context
         @generated_id_count = 0
+        @rendered_ids.clear
         view.accept(self)
         output
       ensure
@@ -2768,7 +2772,7 @@ module UI
         end
 
         # View ID -> HTML id
-        if id = view.id
+        if (id = view.id) && @rendered_ids.add?(id)
           el.set_attribute("id", id)
         end
 
@@ -3942,3 +3946,5 @@ require "./web/surfaces"
 require "./web/floating_label_field"
 
 require "./web/component_roles"
+
+require "../web/reactive_view"

@@ -171,6 +171,7 @@ describe "UI::SegmentedControl styles" do
     html = ControlShapesWebSpec.render(build.call)
     html.should eq(ControlShapesWebSpec.render(build.call))
     html.scan(/name="([^"]+)"/).map(&.[1]).uniq.size.should eq(2)
+    html.scan(/id="segments"/).size.should eq(1)
     reused = UI::Web::Renderer.new
     reused.render(build.call).should eq(reused.render(build.call))
   end

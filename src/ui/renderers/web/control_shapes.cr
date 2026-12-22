@@ -30,7 +30,7 @@ module UI
         if label = view.accessibility_label
           el.set_attribute("aria-label", label)
         end
-        group_name = view.id || next_generated_id("ap-segments")
+        group_name = view.id.try { |id| id unless @rendered_ids.includes?(id) } || next_generated_id("ap-segments")
         if view.style.gliding?
           indicator = Components::Elements::Span.new
           indicator.set_attribute("data-ap-segment-indicator", "")
