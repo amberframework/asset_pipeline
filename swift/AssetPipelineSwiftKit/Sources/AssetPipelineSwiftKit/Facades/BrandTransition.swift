@@ -305,3 +305,59 @@ extension APSKPlatformView {
         }
     }
 }
+
+// The raw values cross the Crystal boundary as UI::PatchEvent::Kind.
+enum PatchMotion: UInt8, CaseIterable {
+    case inserted, removed, moved, propertyChanged, rootReplaced
+
+    @MainActor func animate(_ view: APSKPlatformView, in root: APSKPlatformView,
+                            from frame: CGRect, seconds: Double, reduced: Bool,
+                            completion: (() -> Void)? = nil) {
+        guard seconds.isFinite, seconds > 0 else { completion?(); return }
+        if self == .removed {
+            // The stack already gave up its slot. Keep the detached control
+            // outside layout and hit testing until the fade actually finishes.
+            let overlay = RetiringOverlay(frame: frame)
+            _ = overlay.componentLayer
+            #if os(macOS)
+                overlay.setAccessibilityElement(false)
+            #else
+                overlay.isUserInteractionEnabled = false
+                overlay.accessibilityElementsHidden = true
+            #endif
+            view.removeFromSuperview()
+            view.translatesAutoresizingMaskIntoConstraints = true
+            view.frame = overlay.bounds
+            overlay.addSubview(view)
+            root.addSubview(overlay)
+            CATransaction.begin()
+            CATransaction.setCompletionBlock {
+                view.removeFromSuperview()
+                overlay.removeFromSuperview()
+                completion?()
+            }
+            view.interpolate("opacity", 1, 0, seconds)
+            CATransaction.commit()
+        } else if reduced || self == .propertyChanged {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = seconds
+            view.componentLayer.add(fade, forKey: kCATransition)
+        } else if self == .moved {
+            let destination = view.convert(view.bounds, to: root)
+            view.interpolate("transform.translation.x", frame.midX - destination.midX, 0, seconds)
+            view.interpolate("transform.translation.y", frame.midY - destination.midY, 0, seconds)
+        } else {
+            let axis = self == .inserted ? "transform.translation.y" : "transform.translation.x"
+            let distance = self == .inserted ? ComponentStyle.inset : max(ComponentStyle.inset, view.bounds.width)
+            view.interpolate(axis, distance, 0, seconds)
+            view.interpolate("opacity", 0, 1, seconds)
+        }
+    }
+}
+
+private final class RetiringOverlay: APSKPlatformView {
+    #if os(macOS)
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    #endif
+}

@@ -4,6 +4,7 @@
 
 {% if flag?(:macos) || flag?(:ios) %}
   require "./view"
+  require "./patch_diff"
   require "./native/main_thread"
   require "./native/native_view"
   require "./native/action_wiring"
@@ -45,13 +46,71 @@
     # Main thread only, like the renderer.
     #
     # ```
-    # screen = UI::MountedScreen.new(renderer, build_screen)
+    # screen = renderer.mount(build_screen)
     # window.content_view = screen.native_view
     # # ... after a state change:
     # summary = screen.update(build_screen)
     # window.content_view = screen.native_view if summary.root_replaced?
     # ```
     class MountedScreen
+      include PatchSource
+
+      # Keeps the chrome and each visited page mounted independently.
+      class Routes
+        include PatchSource
+
+        @pages = {} of String => MountedScreen
+        @chrome : MountedScreen?
+        @current : String?
+
+        # Starts with no active route and no shared chrome.
+        def initialize(@renderer : NativeRenderer)
+        end
+
+        # Finds a previously mounted route without navigating.
+        def []?(route : String) : MountedScreen?
+          @pages[route]?
+        end
+
+        # Patches shared chrome without changing the active route.
+        def chrome(view : View) : MountedScreen
+          if screen = @chrome
+            screen.update(view)
+            screen
+          else
+            @chrome = @renderer.mount(view)
+          end
+        end
+
+        # Visits a nonblank route. Only the first visit mounts a new page.
+        def show(route : String, view : View) : MountedScreen
+          raise ArgumentError.new("A route cannot be blank") if route.blank?
+          previous = @current
+          if screen = @pages[route]?
+            summary = screen.update(view)
+          else
+            screen = @pages[route] = @renderer.mount(view)
+          end
+          @current = route
+          if previous && previous != route && !summary.try(&.root_replaced?)
+            event = PatchEvent.new(:root_replaced, view.id.presence || route, [] of UInt32)
+            screen.dispatch_patch(event)
+            dispatch_patch(event) unless event.propagation_stopped?
+            screen.transition_root(event)
+          end
+          screen
+        end
+
+        # Releases every route and the chrome on a window or text-scale reset.
+        def reset : Nil
+          @pages.each_value(&.teardown!)
+          @pages.clear
+          @chrome.try(&.teardown!)
+          @chrome = nil
+          @current = nil
+        end
+      end
+
       {% if flag?(:ios) %}
         alias NativeRenderer = UIKit::Renderer
       {% else %}
@@ -91,29 +150,32 @@
 
       # What one `update` changed.
       class PatchSummary
+        # Ordered logical changes, including canceled transitions.
+        getter events = [] of PatchEvent
+
         # Views whose mounted native control got a new property value.
-        getter patched_view_count : Int32 = 0
+        getter patched_view_count : UInt32 = 0_u32
 
         # Subtrees mounted again, or mounted for the first time.
-        getter mounted_view_count : Int32 = 0
+        getter mounted_view_count : UInt32 = 0_u32
 
         # Native subtrees taken out of the screen.
-        getter removed_view_count : Int32 = 0
+        getter removed_view_count : UInt32 = 0_u32
 
         # The root itself was mounted again: show `MountedScreen#native_view`
         # in place of the old root.
         getter? root_replaced : Bool = false
 
         protected def count_patched_view : Nil
-          @patched_view_count += 1
+          @patched_view_count += 1_u32
         end
 
         protected def count_mounted_view : Nil
-          @mounted_view_count += 1
+          @mounted_view_count += 1_u32
         end
 
         protected def count_removed_view : Nil
-          @removed_view_count += 1
+          @removed_view_count += 1_u32
         end
 
         protected def mark_root_replaced : Nil
@@ -158,7 +220,7 @@
       getter? needs_a_full_mount = false
 
       def initialize(@renderer : NativeRenderer, @view : View)
-        @native_view = @renderer.render(@view)
+        @native_view = @renderer.full_remount(@view)
         hand_row_mounters_the_patcher
       end
 
@@ -177,15 +239,16 @@
       private def update_on_main_thread(new_view : View) : PatchSummary
         summary = PatchSummary.new
         previous_root = @native_view
-        if needs_a_full_mount?
-          @native_view = @renderer.render(new_view)
+        events = PatchDiff.new(@view, new_view).events
+        origins = capture_origins(events)
+        if needs_a_full_mount? || @view.id != new_view.id
+          @native_view = @renderer.full_remount(new_view)
           summary.count_mounted_view
         else
           begin
             @native_view = patch_or_mount(@view, previous_root, new_view, summary)
           rescue error
             @needs_a_full_mount = true
-            release_retired_views_later
             raise error
           end
         end
@@ -193,14 +256,71 @@
         @view = new_view
         unless @native_view.same?(previous_root)
           summary.mark_root_replaced
+          unless events.any?(&.kind.root_replaced?)
+            events << PatchEvent.new(:root_replaced, new_view.id.presence || "root/", [] of UInt32)
+          end
           # The window keeps its own reference until the new root replaces it.
           retire(previous_root)
         end
         hand_row_mounters_the_patcher if summary.mounted_view_count > 0
-        release_retired_views_later
+        summary.events.concat(events)
+        events.each do |event|
+          dispatch_patch(event)
+          transition(event, origins[event]?) unless event.default_prevented?
+        end
         summary
       ensure
+        release_retired_views_later
         discard_prepared_child
+      end
+
+      private alias Frame = StaticArray(Float64, 4)
+      private record Origin, native : NativeView, frame : Frame
+
+      private def native_at(path : Array(UInt32)) : NativeView?
+        target = @native_view
+        path.each do |index|
+          target = target.children[index]? || return
+        end
+        target if target.handle.valid?
+      end
+
+      private def capture_origins(events : Array(PatchEvent)) : Hash(PatchEvent, Origin)
+        origins = {} of PatchEvent => Origin
+        events.each do |event|
+          next unless event.kind.moved? || event.kind.removed?
+          next unless native = native_at(event.previous_path || event.path)
+          frame = Frame.new(0.0)
+          if LibSwiftKitBridge.apsk_patch_frame(@native_view.handle.ptr!, native.handle.ptr!, frame.to_unsafe)
+            origins[event] = Origin.new(native, frame)
+          end
+        end
+        origins
+      end
+
+      protected def transition_root(event : PatchEvent) : Nil
+        transition(event, nil) unless event.default_prevented?
+      end
+
+      private def transition(event : PatchEvent, origin : Origin?) : Nil
+        token = 0_u64
+        frame = origin ? origin.frame : Frame.new(0.0)
+        if event.kind.removed?
+          # Only the actual retired subtree may leave the next-drain list.
+          return unless origin && @list_of_retired_views.delete(origin.native)
+          target = origin.native
+          token = CallbackRegistry.register { MainQueue.post { target.teardown! } }
+        else
+          return if event.kind.moved? && !origin
+          target = native_at(event.path) || return
+        end
+        reduced = LibSwiftKitBridge.apsk_patch_reduced
+        time = event.duration(Motion.for(@renderer.design_tokens), reduced: reduced)
+        LibSwiftKitBridge.apsk_patch_transition(@native_view.handle.ptr!, target.handle.ptr!, event.kind.value,
+          frame.to_unsafe, time.total_seconds, reduced, token, ->(id : UInt64) {
+            CallbackRegistry.call(id)
+            CallbackRegistry.unregister(id)
+          })
       end
 
       # Patches *native*, which shows *previous*, to show *view* (a row a
@@ -261,7 +381,7 @@
       # Whether *native* now shows *view* (it showed *previous*). False when
       # it must be mounted again; then nothing of *native* has changed.
       private def patch_in_place(previous : View, native : NativeView, view : View, summary : PatchSummary) : Bool
-        return false unless previous.class == view.class
+        return false unless previous.class == view.class && previous.id == view.id
         if (binding = native.control_binding).is_a?(Native::AppleControlBinding)
           return patch_apple_control(native, binding, view, summary)
         end
@@ -893,18 +1013,12 @@
       # Each child's key: its `id`, or its position. Nil when two children
       # share an id, so the caller matches by position instead.
       private def child_keys(list_of_children : Array(View)) : Array(String)?
-        list_of_keys = list_of_children.map_with_index do |child, index|
-          if child_id = child.id
-            "id:#{child_id}"
-          else
-            "at:#{index}"
-          end
-        end
+        list_of_keys = PatchDiff.keys(list_of_children)
         list_of_keys.uniq.size == list_of_keys.size ? list_of_keys : nil
       end
 
       private def positional_keys(list_of_children : Array(View)) : Array(String)
-        Array.new(list_of_children.size) { |index| "at:#{index}" }
+        PatchDiff.positions(list_of_children)
       end
     end
   end

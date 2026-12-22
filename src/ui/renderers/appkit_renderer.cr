@@ -4,6 +4,7 @@
 {% if flag?(:macos) %}
   require "../platform_visitor"
   require "./apple_controls"
+  require "../mounted_screen"
   require "../native/main_thread"
   require "../native/native_handle"
   require "../native/native_view"
@@ -285,8 +286,21 @@
         @result.not_nil!
       end
 
-      # Convenience: visit a view and return its NativeView.
+      # Mounts one screen. Retain the result and call `screen.update(tree)`
+      # after each state change on the main thread.
+      def mount(view : UI::View) : UI::MountedScreen
+        UI::MountedScreen.new(self, view)
+      end
+
+      # :nodoc:
+      # Low-level compatibility for single-frame capture tools.
       def render(view : UI::View) : NativeView
+        full_remount(view)
+      end
+
+      # Rebuilds every control and callback. Use only for a fresh window
+      # or a complete metric reset. The caller owns the entire native tree.
+      def full_remount(view : UI::View) : NativeView
         UI::MainThread.assert!("UI::AppKit::Renderer#render")
         # Initialise the SwiftKit runtime and propagate the active brand
         # tint before traversing the tree. Re-applying the brand tint on

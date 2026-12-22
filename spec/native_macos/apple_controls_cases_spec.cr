@@ -560,3 +560,32 @@ describe UI::MountedScreen do
     end
   end
 end
+
+describe UI::MountedScreen do
+  describe "#update" do
+    it "dispatches branded grid changes using flat cell paths before deferred retirement" do
+      with_amber_renderer do |renderer|
+        grid = UI::Grid.new.identified("cards")
+        grid.add_row([UI::Label.new("A").identified("a"), UI::Label.new("B").identified("b")] of UI::View)
+        screen = renderer.mount(grid)
+        removed, kept = screen.native_view.children
+        calls = [] of String
+        screen.on_patch("a") do |event|
+          removed.torn_down?.should be_false
+          event.stop_propagation
+        end
+        screen.on_patch("cards") { |event| calls << event.view_id }
+        next_grid = UI::Grid.new.identified("cards")
+        next_grid.add_row([UI::Label.new("New").identified("b"), UI::Label.new("C").identified("c")] of UI::View)
+        summary = screen.update(next_grid)
+        summary.events.map(&.kind).should eq([UI::PatchEvent::Kind::Removed, UI::PatchEvent::Kind::Moved, UI::PatchEvent::Kind::PropertyChanged, UI::PatchEvent::Kind::Inserted])
+        calls.should eq(%w(b b c))
+        screen.native_view.children.first.should be(kept)
+        removed.torn_down?.should be_false
+        UI::MainQueue.drain
+        removed.torn_down?.should be_true
+        screen.teardown!
+      end
+    end
+  end
+end

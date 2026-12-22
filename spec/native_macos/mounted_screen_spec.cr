@@ -600,3 +600,63 @@ require "../../src/ui"
     end
   end
 {% end %}
+
+{% if flag?(:macos) %}
+  describe UI::MountedScreen::Routes do
+    describe "#show" do
+      context "at the boundary" do
+        it "keeps chrome and visited routes, dispatches once on return and resets explicitly" do
+          routes = UI::MountedScreen::Routes.new(UI::AppKit::Renderer.new)
+          routes["list"]?.should be_nil
+          chrome = routes.chrome(UI::Label.new("Pets"))
+          list = routes.show("list", UI::Label.new("One"))
+          original = list.native_view
+          events = [] of UI::PatchEvent::Kind
+          list.on_patch { |event| events << event.kind }
+          routes.show("list", UI::Label.new("Two")).should be(list)
+          events.should eq([UI::PatchEvent::Kind::PropertyChanged])
+          detail = routes.show("detail", UI::Label.new("Mochi"))
+          routes.chrome(UI::Label.new("More")).should be(chrome)
+          routes.show("list", UI::Label.new("Two")).should be(list)
+          list.native_view.should be(original)
+          events.last.root_replaced?.should be_true
+          routes["detail"]?.should be(detail)
+          routes.reset
+          routes["list"]?.should be_nil
+          original.torn_down?.should be_true
+          detail.native_view.torn_down?.should be_true
+          chrome.native_view.torn_down?.should be_true
+        end
+      end
+
+      context "just past the boundary" do
+        it "rejects an empty route before mounting" do
+          routes = UI::MountedScreen::Routes.new(UI::AppKit::Renderer.new)
+          expect_raises(ArgumentError, "A route cannot be blank") { routes.show("", UI::Label.new("")) }
+          routes[""]?.should be_nil
+        end
+      end
+    end
+  end
+
+  describe UI::MountedScreen do
+    describe "#update" do
+      it "bubbles a property before default motion and replaces a changed root ID" do
+        renderer = UI::AppKit::Renderer.new
+        screen = renderer.mount((UI::VStack.new << UI::Label.new("One").identified("title")).identified("page"))
+        calls = [] of String
+        screen.on_patch("title") { |event| calls << "title"; event.prevent_default }
+        screen.on_patch("page") { calls << "page" }
+        screen.on_patch { calls << "screen" }
+        summary = screen.update((UI::VStack.new << UI::Label.new("Two").identified("title")).identified("page"))
+        summary.events.size.should eq(1)
+        summary.events.first.default_prevented?.should be_true
+        calls.should eq(%w(title page screen))
+        summary = screen.update(UI::VStack.new.identified("next"))
+        summary.root_replaced?.should be_true
+        summary.events.map(&.kind).should eq([UI::PatchEvent::Kind::RootReplaced])
+        screen.teardown!
+      end
+    end
+  end
+{% end %}

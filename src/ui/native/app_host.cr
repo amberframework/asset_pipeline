@@ -139,7 +139,7 @@
         view = @build_view.call
         # Before the renderer's AppKit work, so a migrated fiber never lays out views.
         AppHost.abort_unless_on_main_thread("running the view block")
-        mounted_screen = UI::MountedScreen.new(new_renderer, view)
+        mounted_screen = new_renderer.mount(view)
         @mounted_screen = mounted_screen
         mounted_screen.native_view.handle.ptr!
       rescue error
