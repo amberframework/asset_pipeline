@@ -100,11 +100,11 @@ class RunTapLatencyShardsByHand
     run_dir = "#{@remote}/runs/#{name}"
     flags = "--only #{shard.list_of_rows.join(",")} --shard #{shard.number}/#{count}"
     flags += " --reference-dir #{@reference_dir}" if @reference_dir
-    busiest = "echo \"busiest programs at $(date -u +%FT%TZ) (% of a core): $(#{TapLatencyShardResults::BUSIEST_PROGRAMS_COMMAND} | tr -s ' ' | tr '\n' ',')\""
+    busiest = "echo \"busiest programs at $(date -u +%FT%TZ) (% of a core): $(#{TapLatencyShardResults::BUSIEST_PROGRAMS_COMMAND} | tr -s ' ' | tr '\\n' ',')\""
     script = "cd \"#{@remote}/checkout\" && echo \"by-hand gate files: $(#{GATE_FILES_COMMAND})\"\n" \
              "(while :; do #{busiest}; sleep #{TapLatencyShardResults::BUSIEST_PROGRAMS_SECONDS} > /dev/null 2>&1; done) &\nnotes=$!\n" \
              "LATENCY_SOURCE_COMMIT=#{@commit} make -o #{PROBE} test-latency-macos LATENCY_OUT=\"#{run_dir}\" " \
-             "LATENCY_BASELINE=#{baseline} LATENCY_FLAGS=\"#{flags}\"\nstatus=$?\npkill -P $notes; kill $notes\n#{busiest}\n" \
+             "LATENCY_BASELINE=#{baseline} LATENCY_FLAGS=\"#{flags}\"\nstatus=$?\npkill -P $notes; kill $notes; wait $notes 2> /dev/null\n#{busiest}\n" \
              "mkdir -p \"$job/out\" && cp \"#{run_dir}/lane_summary.json\" \"$job/out/#{name}.json\"\nexit $status"
     label = "tap-latency by-hand #{@commit[0, 8]} #{name} (#{SecureRandom.hex(4)})"
     log_path, record_path = %w[lane.log pool.json].map { |suffix| File.join(@out_dir, "#{name}.#{suffix}") }
