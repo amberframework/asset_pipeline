@@ -23,6 +23,22 @@ module UI
     property material_semantic : Symbol? = nil
 
     def initialize(@title : String? = nil)
+      @id = "toolbar"
+    end
+
+    # Assigns an action key when a caller supplies only the label.
+    def add_item(label : String, &block : -> Nil) : Nil
+      add_item(action_id(label), label, &block)
+    end
+
+    # Assigns the same key to a toolbar item without a callback.
+    def add_item(label : String) : Nil
+      add_item(action_id(label), label)
+    end
+
+    private def action_id(label : String) : String
+      raise ArgumentError.new("A toolbar action needs a label") if label.blank?
+      "action:#{label}"
     end
 
     def add_item(id : String, label : String, icon : String? = nil, &block : -> Nil)

@@ -204,7 +204,7 @@ module UI
 
       @patch_paths : Hash(UInt64, String)?
 
-      # :nodoc:
+      # Renders path attributes for a live component in this request context.
       def render_mounted(view : View, context : RenderContext) : String
         paths = {} of UInt64 => String
         index_paths(view, paths, [] of UInt32)

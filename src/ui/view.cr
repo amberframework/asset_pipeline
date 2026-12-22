@@ -552,6 +552,11 @@ module UI
 
     # Applies the selected role and returns this view for composition.
     def styled(@presentation : Presentation) : self
+      case presentation
+      when .navigation? then @id ||= "navigation"
+      when .sidebar?    then @id ||= "sidebar"
+      when .toolbar?    then @id ||= "toolbar"
+      end
       self
     end
 
@@ -1034,7 +1039,6 @@ module UI
       self
     end
 
-    # :nodoc:
     # Compares public display inputs only. Never send callbacks, private
     # runtime state, form tokens or password values over the wire.
     def patch_changes(previous : View) : Array(PatchEvent::Change)?

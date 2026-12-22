@@ -1023,3 +1023,7 @@
     end
   end
 {% end %}
+
+{% if flag?(:android) %}
+  require "./renderers/android/mounted_screen"
+{% end %}

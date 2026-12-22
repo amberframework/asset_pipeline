@@ -26,9 +26,11 @@ module UI
     property style : SegmentedControlStyle = SegmentedControlStyle::Automatic
 
     def initialize(@segments : Array(String) = [] of String, @selected_index : Int32 = 0)
+      @id = "segments"
     end
 
     def initialize(@segments : Array(String), @selected_index : Int32 = 0, &block : Int32 -> Nil)
+      @id = "segments"
       @on_change = block
     end
 

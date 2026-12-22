@@ -587,5 +587,31 @@ describe UI::MountedScreen do
         screen.teardown!
       end
     end
+
+    context "at the boundary" do
+      it "emits one insertion when a prepared slot is adopted" do
+        with_amber_renderer do |renderer|
+          screen = renderer.mount(UI::VStack.new)
+          screen.prepare_child(UI::Label.new("New").identified("card"))
+          patch = screen.update(UI::VStack.new << UI::Label.new("New").identified("card"))
+          patch.events.map(&.view_id).should eq(["card"])
+          patch.mounted_view_count.should eq(0)
+          screen.teardown!
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "keeps the old tree and emits nothing on invalid selection" do
+        with_amber_renderer do |renderer|
+          screen = renderer.mount(UI::SegmentedControl.new)
+          calls = [] of String
+          screen.on_patch { |event| calls << event.view_id }
+          expect_raises(OverflowError, "Arithmetic overflow") { screen.update(UI::SegmentedControl.new(["a"], -1)) }
+          calls.should be_empty
+          screen.teardown!
+        end
+      end
+    end
   end
 end

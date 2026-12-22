@@ -121,22 +121,22 @@ module PetTracker
         brand << title("FOSTER NETWORK", "Small records. ", "Good homes.", "Track the animals moving through the foster network.")
         brand << UI::Spacer.new << profile
       end
-      email = UI::TextField.new("Email", text: @store.email) { |value| send("email", value) }
+      email = UI::TextField.new("Email", name: "email", text: @store.email) { |value| send("email", value) }
       email.styled(:selected)
       password = if @store.revealed?
-                   UI::TextField.new("Password", text: @store.password) { |value| send("password", value) }
+                   UI::TextField.new("Password", name: "password", text: @store.password) { |value| send("password", value) }
                  else
-                   UI::SecureField.new("Password", text: @store.password) { |value| send("password", value) }
+                   UI::SecureField.new("Password", name: "password", text: @store.password) { |value| send("password", value) }
                  end
       reveal = UI::IconButton.new("eye") { send("eye") }.identified("reveal", @store.revealed? ? "Hide password" : "Show password")
       reveal.styled(:compact)
-      password_row = UI::HStack.new.gap(:tight) << password.identified("password", "Password") << reveal
+      password_row = UI::HStack.new.gap(:tight) << password.tap(&.accessibility_label=("Password")) << reveal
       form = UI::VStack.new(alignment: :fill).gap(:roomy)
       unless @compact
         form << UI::Label.new("Sign in").styled(:heading)
         form << UI::Label.new("Sign in with your coordinator account.").styled(:subtitle)
       end
-      form << field("Email", :mail, email.identified("email", "Email"))
+      form << field("Email", :mail, email.tap(&.accessibility_label=("Email")))
       form << field("Password", :lock, password_row)
       form << UI::Toggle.new("Keep signed in", @store.remember?) { send("remember") }.identified("remember", "Keep signed in") unless @compact
       form << UI::Label.new(@store.error).styled(:warning) unless @store.error.empty?

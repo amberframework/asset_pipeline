@@ -40,6 +40,13 @@ module UI
 
     # Append a child view. Returns self for chaining.
     def <<(child : View) : self
+      if !child.id && (presentation.toolbar? || presentation.navigation?)
+        if child.is_a?(IconButton)
+          child.id = "action:#{child.icon}"
+        elsif child.is_a?(Button)
+          child.id = "action:#{child.symbol || child.label}"
+        end
+      end
       @children << child
       self
     end

@@ -25,7 +25,7 @@ module PetTracker::Bridge
   {% end %}
 
   @@store = Store.new
-  @@list_of_screens = {} of String => UI::MountedScreen
+  @@routes = UI::MountedScreen::Routes.new(@@renderer)
   @@compact = false
   @@narrow = false
   @@output = ""
@@ -33,6 +33,9 @@ module PetTracker::Bridge
 
   def self.connect(listener : Proc(UInt8*, UInt8*, Nil)) : Nil
     @@renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
+    # The Swift host chooses push, pop and sheet transitions from the
+    # action and the two live pages, including interactive gestures.
+    @@routes.on_patch { |event| event.prevent_default if event.kind.root_replaced? }
     @@listener = listener
   end
 
@@ -57,14 +60,14 @@ module PetTracker::Bridge
       @@output = @@store.valid_submission?(value) ? "valid" : "invalid"
       return @@output.to_unsafe
     elsif event == "insert_card"
-      if @@store.page == "list" && (list = @@list_of_screens["list"]?)
+      if @@store.page == "list" && (list = @@routes["list"]?)
         list.update(screens.pet_list(defer_actions_for: @@store.draft.id))
       end
       @@output = ""
       return @@output.to_unsafe
     elsif event == "prepare_counts" || event == "prepare_child"
       if @@store.page == "add" && @@store.valid_submission?("save")
-        if list = @@list_of_screens["list"]?
+        if list = @@routes["list"]?
           if event == "prepare_counts"
             # The covered list can fit the projected totals while the
             # saved records and the grid still have their original size.
@@ -94,23 +97,13 @@ module PetTracker::Bridge
   def self.mount(compact : Bool, measure : Float64, chrome : Bool) : Void*
     @@compact = compact
     @@narrow = measure < @@renderer.design_tokens.breakpoints.lg
-    chrome ? show("chrome", screens.chrome) : show(@@store.page, screens.build)
+    screen = chrome ? @@routes.chrome(screens.chrome) : @@routes.show(@@store.page, screens.build)
+    screen.native_view.handle.ptr!
   end
 
   # A new text scale changes intrinsic metrics throughout the tree.
   def self.reset : Nil
-    @@list_of_screens.each_value(&.teardown!)
-    @@list_of_screens.clear
-  end
-
-  private def self.show(route : String, view : UI::View) : Void*
-    if screen = @@list_of_screens[route]?
-      screen.update(view)
-    else
-      screen = UI::MountedScreen.new(@@renderer, view)
-      @@list_of_screens[route] = screen
-    end
-    screen.native_view.handle.ptr!
+    @@routes.reset
   end
 end
 

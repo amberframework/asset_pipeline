@@ -2,7 +2,6 @@ require "./patch_event"
 require "./view"
 
 module UI
-  # :nodoc:
   # Logical children in display order. Wrapper views and grid rows created
   # by a renderer never become event targets.
   class PatchDiff
@@ -11,7 +10,7 @@ module UI
     @old_path = [] of UInt32
     @ancestors = [] of String
 
-    # :nodoc:
+    # Returns visible content without synthetic platform wrappers.
     def self.children(view : View) : Array(View)
       case view
       when VStack, HStack, ZStack  then view.children
@@ -32,7 +31,7 @@ module UI
 
     private EMPTY = [] of View
 
-    # :nodoc:
+    # Matches two successive view trees. A new root has a single event.
     def initialize(previous : View, view : View)
       if previous.class != view.class || previous.id != view.id
         emit(:root_replaced, view)
@@ -88,7 +87,7 @@ module UI
       end
     end
 
-    # :nodoc:
+    # Distinguishes an explicit ID from a positional key.
     def self.keys(children : Array(View)) : Array(String)
       children.map_with_index { |child, i| child.id ? "id:#{child.id}" : "at:#{i}" }
     end

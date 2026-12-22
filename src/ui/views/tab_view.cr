@@ -54,9 +54,11 @@ module UI
     property material_semantic : Symbol? = nil
 
     def initialize(@tabs : Array(Tab) = [] of Tab, @selected_index : Int32 = 0)
+      @id = "tabs"
     end
 
     def initialize(@tabs : Array(Tab), @selected_index : Int32 = 0, &block : Int32 -> Nil)
+      @id = "tabs"
       @on_change = block
     end
 

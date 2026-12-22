@@ -112,7 +112,7 @@ module UI
       @listeners.size.to_u16
     end
 
-    # :nodoc:
+    # Delivers an event to the registered target, ancestors and screen.
     def dispatch_patch(event : PatchEvent) : Nil
       return if @listeners.empty?
       # Capture once. New registrations wait for the next event, while
