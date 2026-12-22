@@ -52,6 +52,7 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     File.chmod(0o755, pool)
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
     %i[@cache_dir @lane_tmp @checkout_dir].each { |name| poster.instance_variable_set(name, @work) }
+    poster.instance_variable_set(:@shard, TapLatencyShardPlan::Shard.new(1, %w[press], 33.4))
     # Drafts are filtered from the queue. Check their command directly too.
     candidates = candidates_for(list_of_pulls)
     list_of_pulls.select { |pull| pull["draft"] }.each do |draft|

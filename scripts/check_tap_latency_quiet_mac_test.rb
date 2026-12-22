@@ -22,10 +22,14 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
     poster.instance_variable_set(:@candidate, { pull_number: nil, release_gate: true }) # main
     poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
+    give_a_shard(poster)
     command = poster.send(:lane_command, "0123456789abcdef")
     pool_words = command.take_while { |word| word != "--" }
     assert_equal [pool, "run"], pool_words.first(2)
     assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--isolate timing], pool_words[pool_words.index("--isolate"), 2]
+    assert_equal %w[--time 720s], pool_words[pool_words.index("--time"), 2]
+    assert_includes pool_words, "--exact"
     assert_equal %w[--priority merge-gate], pool_words[pool_words.index("--priority"), 2]
     assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
     assert_equal %w[--ram 4], pool_words[pool_words.index("--ram"), 2]
@@ -51,15 +55,26 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
     poster.instance_variable_set(:@candidate, { pull_number: nil, release_gate: true }) # main
     poster.instance_variable_set(:@cache_dir, File.join(@work, "cache"))
+    give_a_shard(poster)
     pool_words = poster.send(:lane_command, "0123456789abcdef").take_while { |word| word != "--" }
     assert_equal %w[--card job-tap-latency], pool_words[pool_words.index("--card"), 2]
     refute_includes pool_words, "--ram"
     assert_includes pool_words, "--whole-mac"
+    assert_equal %w[--isolate timing], pool_words[pool_words.index("--isolate"), 2]
+    assert_equal %w[--time 720s], pool_words[pool_words.index("--time"), 2]
+    assert_includes pool_words, "--exact"
     assert_equal %w[--priority merge-gate], pool_words[pool_words.index("--priority"), 2]
     assert_equal %w[--cores 8], pool_words[pool_words.index("--cores"), 2]
   ensure
     ENV["HOME"] = saved_home
     FileUtils.rm_rf(home) if home
+  end
+
+  # lane_command runs one shard of a run.
+  def give_a_shard(poster)
+    poster.instance_variable_set(:@lane_tmp, File.join(@work, "tmp"))
+    poster.instance_variable_set(:@shard, TapLatencyShardPlan::Shard.new(1, %w[press], 33.4))
+    poster.instance_variable_set(:@shard_count, 1)
   end
 
   def setup
@@ -359,7 +374,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     TapLatencyQuietMac.define_singleton_method(:list_processes, original) if original
   end
 
-  # run_lane resumes when capture_lane raises, and a watcher that tries to
+  # run_shard resumes when capture_lane raises, and a watcher that tries to
   # pause after that point pauses nothing.
   def test_run_lane_resumes_when_the_lane_raises_and_no_pause_lands_after
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
@@ -380,7 +395,7 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
       test.assert @quiet.paused?
       raise Interrupt
     end
-    assert_raises(Interrupt) { poster.send(:run_lane, "a" * 40) }
+    assert_raises(Interrupt) { poster.send(:run_shard, "a" * 40, "shard.lane.log") }
     refute @quiet.paused?
     assert_includes @signals, ["CONT", "ci", [103, 102]]
     @signals.clear

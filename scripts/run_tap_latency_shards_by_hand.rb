@@ -1,0 +1,145 @@
+# Runs the sharded tap-latency lane once by hand, for the commit checked out
+# here, on a lane host through `cluster-pool dispatch`: the same plan, lane
+# flags, limits and collecting step as the poster
+# (check_tap_latency_for_open_branches.rb), with no GitHub status, no pardon
+# history and nothing read from or written to the poster's folder.
+#
+#   /usr/bin/ruby scripts/run_tap_latency_shards_by_hand.rb --on m4-mini-02 --out DIR
+#
+# The probe names its fixtures by the path it was built at, so the build job
+# puts the tree in one folder on the host (~/build/tap-latency-by-hand/<commit>)
+# and every shard runs there. The folder is removed at the end. DIR gets each
+# job's log, each shard's lane_summary.json, the plan and the merged output.
+require "tmpdir"
+require_relative "check_tap_latency_for_open_branches"
+
+class RunTapLatencyShardsByHand
+  REPO_ROOT = File.expand_path("..", __dir__)
+  PROBE = CheckTapLatencyForOpenBranches::PROBE_TARGET
+  LANE_DIR = CheckTapLatencyForOpenBranches::LANE_BASELINE_DIR
+  # One line per file, hashed: the gate files as this shard found them.
+  GATE_FILES_COMMAND = "find #{LANE_DIR} Makefile -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-64".freeze
+
+  def initialize(argv)
+    OptionParser.new do |options|
+      options.on("--on HOST") { |host| @host = host }
+      options.on("--out DIR") { |dir| @out_dir = File.expand_path(dir) }
+    end.parse!(argv)
+    abort "--on HOST and --out DIR are required" unless @host && @out_dir
+    abort "commit first: the run measures the commit, not the working tree" unless git("status", "--porcelain", "--untracked-files=no").empty?
+    @commit = git("rev-parse", "HEAD")
+    @remote = "$HOME/build/tap-latency-by-hand/#{@commit[0, 12]}"
+  end
+
+  def perform
+    FileUtils.mkdir_p(@out_dir)
+    built = build
+    plan = TapLatencyShardPlan.new(TapLatencyShardPlan.rows_to_measure(built.fetch("rows"), nil),
+                                   TapLatencyShardPlan.row_seconds(File.read(File.join(REPO_ROOT, TapLatencyShardPlan::ROW_SECONDS_PATH))))
+    File.write(File.join(@out_dir, "plan.json"), JSON.pretty_generate(plan.list_of_shards.map(&:to_h)))
+    results = TapLatencyShardResults.new(plan, "commit" => @commit, "probe_sha256" => built.fetch("probe_sha256"),
+                                               "gate_files" => built.fetch("gate_files"), "host" => @host)
+    plan.list_of_shards.each do |shard|
+      dispatch = 0
+      while results.dispatch_again?(shard)
+        dispatch += 1
+        result = run_shard(plan, shard, dispatch)
+        reason = results.add(result)
+        say "shard #{shard.number} of #{plan.list_of_shards.size}, dispatch #{dispatch}: #{reason ? "not run (#{reason})" : "complete"}; " \
+            "expected #{(shard.expected_seconds / 60).round(1)} min, held the Mac #{(result[:held_seconds] / 60).round(1)} min"
+      end
+      break if results.probe_unfinished? || !results.complete?(shard)
+    end
+    state, verdict, output = results.verdict
+    File.write(File.join(@out_dir, "merged.lane.log"), output)
+    say "#{state}: #{verdict}"
+    state == "success" ? 0 : 1
+  ensure
+    system("ssh", @host, "rm -rf \"#{@remote}\"") if @remote && @host
+  end
+
+  private
+
+  def say(text)
+    puts "#{Time.now.utc.iso8601} #{text}"
+    $stdout.flush
+  end
+
+  def git(*arguments)
+    output, status = Open3.capture2("git", "-C", REPO_ROOT, *arguments)
+    raise "git #{arguments.first} failed" unless status.success?
+    output.strip
+  end
+
+  # Builds the probe once and returns its hash, the gate files' hash and the rows.
+  def build
+    in_job_folder("mkdir -p \"#{@remote}\" && cp -R . \"#{@remote}/checkout\" && cd \"#{@remote}/checkout\" && make #{PROBE} && " \
+                  "echo \"by-hand probe: $(shasum -a 256 #{PROBE} | cut -c1-64)\" && echo \"by-hand gate files: $(#{GATE_FILES_COMMAND})\" && " \
+                  "/usr/bin/ruby #{CheckTapLatencyForOpenBranches::LANE_SCRIPT} --probe #{PROBE} --list-rows") do |folder|
+      archive, status = Open3.capture2("git", "-C", REPO_ROOT, "archive", "--format=tar", @commit, "Makefile", "shard.yml", "shard.lock", "src", "swift", "spec",
+                                       "scripts", binmode: true)
+      raise "git archive failed" unless status.success?
+      _output, status = Open3.capture2e("/usr/bin/tar", "-x", "-C", folder, stdin_data: archive, binmode: true)
+      raise "unpacking failed" unless status.success?
+      output, status = dispatch(folder, "tap-latency by-hand build #{@commit[0, 8]}", "build.log", %w[--cores 4 --ram 4 --storage 3 --time 30m])
+      raise "the build failed; see #{@out_dir}/build.log" unless status.success?
+      return { "probe_sha256" => output[/^by-hand probe: (\h{64})$/, 1], "gate_files" => output[/^by-hand gate files: (\h{64})$/, 1],
+               "rows" => JSON.parse(output.lines.reverse.find { |line| line.start_with?("[{") }) }
+    end
+  end
+
+  def run_shard(plan, shard, dispatch)
+    count = plan.list_of_shards.size
+    name = "shard#{shard.number}.dispatch#{dispatch}"
+    run_dir = "#{@remote}/runs/#{name}"
+    flags = "--only #{shard.list_of_rows.join(",")} --shard #{shard.number}/#{count}"
+    flags += " --reference-dir #{@reference_dir}" if @reference_dir
+    script = "cd \"#{@remote}/checkout\" && echo \"by-hand gate files: $(#{GATE_FILES_COMMAND})\"\n" \
+             "LATENCY_SOURCE_COMMIT=#{@commit} make -o #{PROBE} test-latency-macos LATENCY_OUT=\"#{run_dir}\" " \
+             "LATENCY_BASELINE=#{baseline} LATENCY_FLAGS=\"#{flags}\"\nstatus=$?\n" \
+             "mkdir -p \"$job/out\" && cp \"#{run_dir}/lane_summary.json\" \"$job/out/#{name}.json\"\nexit $status"
+    label = "tap-latency by-hand #{@commit[0, 8]} #{name} (#{SecureRandom.hex(4)})"
+    output, status = in_job_folder(script) do |folder|
+      result = dispatch(folder, label, "#{name}.lane.log",
+                        ["--kind", "tap-latency shard by hand", "--cores", "8", "--ram", "1", "--storage", "3", "--time", "#{TapLatencyShardPlan::LIMIT_SECONDS}s",
+                         "--whole-mac", "--isolate", "timing", "--exact", "--result", "out"])
+      FileUtils.cp(Dir.glob(File.join(folder, "out", "*.json")), @out_dir)
+      result
+    end
+    record = pool_record(label)
+    File.write(File.join(@out_dir, "#{name}.pool.json"), JSON.pretty_generate(record))
+    lost_the_mac = TapLatencyShardResults.loss_of_the_mac(record)
+    @reference_dir = run_dir if shard.number == 1 && lost_the_mac.nil?
+    { shard: shard.number, lost_the_mac: lost_the_mac, exit_ok: status.success?, output: output, held_seconds: record ? record["wall_seconds"].to_f : 0.0,
+      identity: { "commit" => @commit, "probe_sha256" => output[/^probe sha256: (\h{64})$/, 1],
+                  "gate_files" => output[/^by-hand gate files: (\h{64})$/, 1], "host" => record && record["host"] } }
+  end
+
+  def baseline
+    "#{LANE_DIR}/#{@host == CheckTapLatencyForOpenBranches::DEFAULT_BASELINE_HOST ? "baseline.json" : "baseline.#{@host}.json"}"
+  end
+
+  def in_job_folder(script)
+    Dir.mktmpdir("tap-latency-by-hand") do |folder|
+      File.write(File.join(folder, "job.sh"), "job=$PWD\n#{script}\n")
+      yield folder
+    end
+  end
+
+  def dispatch(folder, label, log_name, sizes)
+    say "dispatching #{label} to #{@host}"
+    output, status = Open3.capture2e("cluster-pool", "dispatch", "--on", @host, "--label", label, "--wait", "2h", *sizes, "--", "/bin/sh", "job.sh", chdir: folder)
+    File.write(File.join(@out_dir, log_name), output)
+    [output, status]
+  end
+
+  # The host's own record of the finished job.
+  def pool_record(label)
+    line, _status = Open3.capture2("ssh", @host, "grep -F #{Shellwords.escape(label)} ~/.local/state/cluster-pool/history.jsonl | tail -1")
+    JSON.parse(line)
+  rescue JSON::ParserError
+    nil
+  end
+end
+
+exit(RunTapLatencyShardsByHand.new(ARGV).perform) if $PROGRAM_NAME == __FILE__

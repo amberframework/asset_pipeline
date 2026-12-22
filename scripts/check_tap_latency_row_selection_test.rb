@@ -409,7 +409,8 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     poster.instance_variable_set(:@cache_dir, dir)
     poster.instance_variable_set(:@sandbox_profile, File.join(dir, "lane.sb"))
     poster.instance_variable_set(:@run_id, "aaaaaaaaaaaa-1")
-    poster.instance_variable_set(:@lane_rows, %w[press rerender effect_05_marquee])
+    poster.instance_variable_set(:@shard, TapLatencyShardPlan::Shard.new(1, %w[press rerender effect_05_marquee], 87.7))
+    poster.instance_variable_set(:@shard_count, 2)
     build = poster.send(:build_command, SHA)
     measure = poster.send(:lane_command, SHA)
     if build.first.end_with?("cluster-pool")
@@ -424,7 +425,7 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     refute status.success?, "a failed build must fail the build job"
     assert_includes measure, "-o"
     assert_equal CheckTapLatencyForOpenBranches::PROBE_TARGET, measure[measure.index("-o") + 1]
-    assert_includes measure, "LATENCY_FLAGS=--only press,rerender,effect_05_marquee"
+    assert_includes measure, "LATENCY_FLAGS=--only press,rerender,effect_05_marquee --shard 1/2"
   ensure
     FileUtils.rm_rf(dir) if dir
   end
@@ -438,6 +439,8 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     File.write(File.join(kept, "tap_latency_probe"), "probe bytes")
     File.write(File.join(kept, "probe.sha256"), Digest::SHA256.hexdigest("probe bytes") + "\n")
     File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing))
+    refute poster.send(:restore_kept_probe, kept, File.join(@work, "checkout", CheckTapLatencyForOpenBranches::PROBE_TARGET)), "a probe kept without the row list is built again"
+    File.write(File.join(kept, "lane_rows.json"), JSON.generate([{ "name" => "press" }]))
     target = File.join(@work, "checkout", CheckTapLatencyForOpenBranches::PROBE_TARGET)
     assert poster.send(:restore_kept_probe, kept, target)
     assert_equal "probe bytes", File.read(target)

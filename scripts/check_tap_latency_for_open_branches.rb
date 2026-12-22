@@ -151,6 +151,11 @@
 #     probe in WORK/probes.noindex/<commit>-<toolchain> with its sha256; the
 #     whole-Mac job runs only `make -o PROBE test-latency-macos`. Runs 2 and
 #     3 copy the kept probe back.
+#   * Shards: a run is several whole-Mac jobs of at most 12 minutes each
+#     (TapLatencyShardPlan), since the queue takes an isolated Mac back from a
+#     job that uses under half its cores for 15 minutes. Their results are
+#     one run's result (TapLatencyShardResults, run_lane). Each dispatch logs
+#     to logs/<sha>.shard<N>.dispatch<K>.lane.log and state/lane_shards.jsonl.
 #   * Superseded heads: while a pull request's build or lane runs, its head
 #     is read every HEAD_POLL_SECONDS; once it moved, cluster-pool's runner
 #     gets TERM (it stops the job and drops its lease), the lane's groups
@@ -440,8 +445,8 @@ end
 #
 # Every row runs when the diff touches
 #   * the probe app, the probe helper, the lane runner or the analysis code
-#     (every file of the latency folder except README.md, the *_test.rb
-#     files, the baselines, thresholds.yml and effect_rows.cr, which have
+#     (every file of the latency folder except README.md, row_seconds.json,
+#     the *_test.rb files, the baselines, thresholds.yml and effect_rows.cr, which have
 #     rules of their own below), or what builds them (Makefile,
 #     scripts/build_native_bridge.rb);
 #   * shared rendering code every row depends on (SHARED_RENDERING_PATHS,
@@ -457,7 +462,8 @@ end
 # row without a list uses the files that define the views and effects its
 # entry in effect_rows.cr names), its entry in effect_rows.cr, its entry in
 # thresholds.yml, or its entry in a baseline file.
-# README.md and the *_test.rb files of the latency folder change no row.
+# README.md, row_seconds.json and the *_test.rb files of the latency folder
+# change no row.
 # Every other path changes no row either: the core rows still run.
 class TapLatencyRowSelection
   LANE_DIR = "spec/native_macos/latency/"
@@ -474,7 +480,8 @@ class TapLatencyRowSelection
                               shard.yml shard.lock].freeze
   # The probe and the lane, and what builds them.
   EVERY_ROW_PATHS = [LANE_DIR, "Makefile", "scripts/build_native_bridge.rb"].freeze
-  NO_ROW_PATTERN = %r{\Aspec/native_macos/latency/(README\.md|[^/]+_test\.rb)\z}
+  # row_seconds.json only shapes the split into shards (TapLatencyShardPlan).
+  NO_ROW_PATTERN = %r{\Aspec/native_macos/latency/(README\.md|row_seconds\.json|[^/]+_test\.rb)\z}
   BASELINE_PATTERN = %r{\Aspec/native_macos/latency/baseline(\.[a-z0-9-]+)?\.json\z}
   ROW_NAME_PATTERN = /\A[a-z0-9_]{1,64}\z/
   ENTRY_PATTERN = /\ATapLatencyProbe::EffectRows\.add_[a-z_]+\s+(\d+),\s*"([a-z0-9_]+)"/
@@ -817,6 +824,244 @@ class TapLatencyRowSelection
   end
 end
 
+# Splits one run of the lane into shards: short cluster-pool jobs that each
+# hold the whole Mac. The queue takes an isolated Mac back once a job stayed
+# under half its reserved cores for 15 minutes, and the probe never uses half,
+# so every shard ends within LIMIT_SECONDS.
+#
+# The plan depends only on the commit: its rows in lane order, the row each
+# effect row is compared with, and spec/native_macos/latency/row_seconds.json.
+#   * Every row is in exactly one shard.
+#   * A shard's rows are budgeted twice: once for the first pass, once for the
+#     one re-run a single-event miss gets, so every row may be re-run.
+#   * The rows that effect rows are compared with (`press` and others) lead
+#     the plan. Later shards compare with that one measurement, as the rows of
+#     a single job do.
+#   * The longest rows are placed first, each in the emptiest shard, and a
+#     shard measures its rows in lane order.
+class TapLatencyShardPlan
+  class Refused < StandardError; end
+  Shard = Struct.new(:number, :list_of_rows, :expected_seconds)
+
+  ROW_SECONDS_PATH = "spec/native_macos/latency/row_seconds.json"
+  LIMIT_SECONDS = 12 * 60
+  # The longest wait for a settled Mac (run_tap_latency_lane.rb,
+  # SETTLED_WAIT_CAP_SECONDS), then the lane's unit tests, the warm-up run,
+  # the tables, and the queue's own start and stop.
+  SETTLE_SECONDS = 30
+  FIXED_SECONDS = 30
+  PASSES_PER_ROW = 2
+  ROOM_FOR_ROWS_SECONDS = LIMIT_SECONDS - SETTLE_SECONDS - FIXED_SECONDS
+  # A row with no measured duration: longer than any row but the soak.
+  UNKNOWN_ROW_SECONDS = 125.0
+
+  attr_reader :list_of_shards
+
+  # The rows one run measures, from the lane's `--list-rows`: the selected
+  # ones (nil: every row that is not only a reference) and the rows they are
+  # compared with, in lane order, as run_tap_latency_lane.rb picks them.
+  def self.rows_to_measure(list_of_listings, list_of_selected_rows)
+    selected = list_of_listings.select do |listing|
+      list_of_selected_rows ? list_of_selected_rows.include?(listing["name"]) : !listing["reference_only"]
+    end
+    needed = selected.map { |listing| listing["baseline_row"] }.compact
+    list_of_listings.select { |listing| selected.include?(listing) || needed.include?(listing["name"]) }
+  end
+
+  def self.row_seconds(text)
+    document = text ? JSON.parse(text) : {}
+    rows = document.is_a?(Hash) ? document["rows"] : nil
+    rows.is_a?(Hash) ? rows.select { |_name, seconds| seconds.is_a?(Numeric) && seconds.positive? } : {}
+  rescue JSON::ParserError
+    {}
+  end
+
+  def initialize(list_of_listings, row_seconds)
+    @list_of_names = list_of_listings.map { |listing| listing.fetch("name") }
+    raise Refused, "the lane listed no rows" if @list_of_names.empty?
+    raise Refused, "the lane listed a row twice" unless @list_of_names.uniq.size == @list_of_names.size
+    references = list_of_listings.map { |listing| listing["baseline_row"] }.compact.uniq
+    @list_of_reference_rows = @list_of_names & references
+    # Whole milliseconds, so a sum of rows is exact at the limit.
+    @cost = @list_of_names.map { |name| [name, (row_seconds.fetch(name, UNKNOWN_ROW_SECONDS) * 1000).round * PASSES_PER_ROW] }.to_h
+    @room = ROOM_FOR_ROWS_SECONDS * 1000
+    @list_of_shards = split
+  end
+
+  def list_of_rows_for_reference
+    @list_of_reference_rows
+  end
+
+  def digest
+    Digest::SHA256.hexdigest(@list_of_shards.map { |shard| shard.list_of_rows.join(",") }.join("|"))
+  end
+
+  private
+
+  def split
+    too_long = @list_of_names.find { |name| @cost[name] > @room }
+    raise Refused, "row #{too_long} needs #{@cost[too_long] / 1000} s with its re-run; a shard has room for #{@room / 1000} s" if too_long
+    if total(@list_of_reference_rows) > @room
+      raise Refused, "the rows others are compared with (#{@list_of_reference_rows.join(", ")}) do not fit in one shard"
+    end
+    count = [(total(@list_of_names) / @room.to_f).ceil, 1].max
+    count += 1 until (groups = groups_for(count))
+    groups.each_with_index.map do |names, index|
+      Shard.new(index + 1, @list_of_names & names, total(names) / 1000.0 / PASSES_PER_ROW)
+    end
+  end
+
+  # *count* groups that each fit, or nil. The first holds the reference rows.
+  def groups_for(count)
+    groups = Array.new(count) { [] }
+    groups.first.concat(@list_of_reference_rows)
+    rest = @list_of_names - @list_of_reference_rows
+    rest.each_with_index.sort_by { |name, index| [-@cost[name], index] }.each do |name, _index|
+      group = groups.each_with_index.min_by { |names, index| [total(names), index] }.first
+      return nil if total(group) + @cost[name] > @room
+      group << name
+    end
+    groups
+  end
+
+  def total(names)
+    names.sum { |name| @cost[name] }
+  end
+end
+
+# The results of one run's shards, and the one verdict they give together.
+# A shard counts only with a complete result: it held the Mac to its end by
+# cluster-pool's own record, ran the plan's rows on the plan's commit, probe,
+# gate files and host, and printed the lane's verdict. Anything else is "not
+# run", with the reason; it never reaches the pardon history or the verdict.
+# The first complete result of a shard stands: a later one never replaces it.
+class TapLatencyShardResults
+  DISPATCH_LIMIT = 3
+  PROBE_UNFINISHED = "tap-latency lane: FAIL (probe did not finish)"
+  VERDICT_PATTERN = /\Atap-latency lane: (?:PASS \((?<passed>\d+) gates; (?<known>\d+) known failures held at baseline|FAIL \((?<crossed>\d+) of (?<gates>\d+) gates crossed)(?:; (?<pardoned>\d+) single-event miss(?:es)? pardoned after a re-run)?\)\z/
+  # A lane's own words for a run; the merged output carries one of each.
+  LIST_OF_MERGED_LINES = ["rows run:", "tap-latency lane:", "probe sha256:"].freeze
+
+  # What cluster-pool's record of a finished job (a line of its
+  # history.jsonl) says about the Mac: nil when the job held the whole Mac to
+  # its own end, else how it lost it.
+  def self.loss_of_the_mac(pool_record)
+    return "cluster-pool has no record of it" unless pool_record.is_a?(Hash)
+    return "released from isolation" if pool_record["isolation_released"]
+    outcome = pool_record["outcome"].to_s
+    return outcome.tr("_", " ") unless %w[succeeded failed].include?(outcome)
+    return "it did not hold the whole Mac" unless pool_record["whole_mac"] == true
+    return "cluster-pool did not say whether it held the Mac" unless pool_record["isolation_released"] == false
+    nil
+  end
+
+  # identity: what every shard must share: { "commit", "probe_sha256",
+  # "gate_files", "host" }.
+  def initialize(plan, identity)
+    @plan = plan
+    @identity = identity
+    @complete = {}
+    @list_of_refusals = Hash.new { |hash, number| hash[number] = [] }
+  end
+
+  # result: { shard:, identity:, lost_the_mac: nil or how, exit_ok:, output: }.
+  # Returns nil when the result counts, or why it does not.
+  def add(result)
+    shard = @plan.list_of_shards.find { |planned| planned.number == result[:shard] }
+    return "the plan has no shard #{result[:shard]}" unless shard
+    return "shard #{shard.number} already has a complete result" if @complete.key?(shard.number)
+    reason = reason_not_run(shard, result)
+    reason ? @list_of_refusals[shard.number] << reason : @complete[shard.number] = result
+    reason
+  end
+
+  def complete?(shard)
+    @complete.key?(shard.number)
+  end
+
+  def dispatch_again?(shard)
+    !complete?(shard) && @list_of_refusals[shard.number].size < DISPATCH_LIMIT
+  end
+
+  # A probe that did not finish decides the run, as it does in one job.
+  def probe_unfinished?
+    @complete.values.any? { |result| verdict_of(result) == PROBE_UNFINISHED }
+  end
+
+  # [state, verdict, output]. The output reads like that of one job: each
+  # kind of table once with every shard's rows, one `rows run:` line, one
+  # verdict line with the counts added up.
+  def verdict
+    return merged("failure", PROBE_UNFINISHED, names_rows: false) if probe_unfinished?
+    missing = @plan.list_of_shards.reject { |shard| complete?(shard) }
+    unless missing.empty?
+      shard = missing.first
+      reasons = @list_of_refusals[shard.number]
+      why = reasons.empty? ? "no result" : "#{reasons.last}; dispatched #{reasons.size} of #{DISPATCH_LIMIT} times"
+      return ["error", "shard #{shard.number} of #{@plan.list_of_shards.size} did not run: #{why}", ""]
+    end
+    counts = Hash.new(0)
+    @complete.values.map { |result| VERDICT_PATTERN.match(verdict_of(result)) }.each do |match|
+      match.names.each { |name| counts[name] += match[name].to_i }
+    end
+    gates = counts["passed"] + counts["gates"]
+    pardoned = counts["pardoned"]
+    note = pardoned.zero? ? "" : "; #{pardoned} single-event #{pardoned == 1 ? "miss" : "misses"} pardoned after a re-run"
+    if @complete.values.all? { |result| result[:exit_ok] }
+      merged("success", "tap-latency lane: PASS (#{gates} gates; #{counts["known"]} known failures held at baseline#{note})")
+    else
+      merged("failure", "tap-latency lane: FAIL (#{counts["crossed"]} of #{gates} gates crossed#{note})")
+    end
+  end
+
+  private
+
+  def reason_not_run(shard, result)
+    return result[:lost_the_mac] if result[:lost_the_mac]
+    @identity.each do |name, planned|
+      measured = result[:identity][name]
+      return "it ran with another #{name.tr("_", " ")} (#{measured.inspect[0, 20]})" unless measured == planned
+    end
+    verdict = verdict_of(result)
+    return nil if verdict == PROBE_UNFINISHED && !result[:exit_ok]
+    match = VERDICT_PATTERN.match(verdict)
+    return "it left no complete result" unless match && (match["passed"] ? result[:exit_ok] : !result[:exit_ok])
+    rows = result[:output].lines.map { |line| line[/\Arows run: *(.*)$/, 1] }.compact.last.to_s.split(",").map(&:strip)
+    rows == shard.list_of_rows ? nil : "it did not measure the plan's rows"
+  end
+
+  def verdict_of(result)
+    result[:output].lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
+  end
+
+  # names_rows: false leaves out the lines about single rows, which one job
+  # does not print when a probe did not finish.
+  def merged(state, verdict, names_rows: true)
+    tables = {}
+    text = +""
+    @complete.sort.each do |number, result|
+      text << "--- shard #{number} of #{@plan.list_of_shards.size}\n"
+      header = nil
+      lines = result[:output].lines
+      lines.each_with_index do |line, index|
+        if line.start_with?("|")
+          next if line.start_with?("|---")
+          header = line if lines[index + 1].to_s.start_with?("|---")
+          (tables[header] ||= []) << line unless line.equal?(header)
+          tables[header] ||= []
+        elsif LIST_OF_MERGED_LINES.none? { |start| line.start_with?(start) }
+          text << line unless !names_rows && line.start_with?("pardoned:", "gate crossed:", "re-run of ")
+        end
+      end
+      text << "\n" unless text.end_with?("\n")
+    end
+    tables.each { |header, rows| text << "\n#{header}|#{"---|" * (header.to_s.count("|") - 1)}\n#{rows.join}" }
+    text << "\nprobe sha256: #{@identity["probe_sha256"]}\n"
+    text << "rows run: #{@plan.list_of_shards.flat_map(&:list_of_rows).join(",")}\n" if names_rows
+    [state, verdict, text << "#{verdict}\n"]
+  end
+end
+
 class CheckTapLatencyForOpenBranches
   NATIVE_UI_PATHS = %w[src/ui/ src/ui.cr swift/ spec/native_macos/latency/ Makefile shard.yml shard.lock
                        scripts/build_native_bridge.rb scripts/check_tap_latency_for_open_branches.rb
@@ -849,6 +1094,7 @@ class CheckTapLatencyForOpenBranches
   # never holds the whole Mac.
   PROBE_TARGET = "build/latency-macos/tap_latency_probe"
   LIST_OF_LANE_UNIT_TESTS = %w[spec/native_macos/latency/tap_latency_analysis_test.rb spec/native_macos/latency/effect_rows_test.rb].freeze
+  LANE_SCRIPT = "spec/native_macos/latency/run_tap_latency_lane.rb"
   BUILD_DEADLINE_SECONDS = (120 + 30 + 10) * 60
   THRESHOLDS_PATH = "spec/native_macos/latency/thresholds.yml"
   # Gates the lane checks with at_least outside thresholds.yml's gates:.
@@ -911,12 +1157,14 @@ class CheckTapLatencyForOpenBranches
   SWEEP_LIMIT_SECONDS = 30
   SWEEP_RECHECK_ROUNDS = 50
   PID_BUFFER_COUNT = 16_384
-  # A lane run without cluster-pool gets an hour; through it, the pool's own
-  # 2-hour wait and 45-minute limit plus ten minutes.
+  # A shard run without cluster-pool gets an hour. Through it the poster
+  # gives up long after the pool's own 2-hour wait and
+  # TapLatencyShardPlan::LIMIT_SECONDS.
   LANE_DEADLINE_SECONDS = 3600
   POOLED_LANE_DEADLINE_SECONDS = (120 + 45 + 10) * 60
   # A pending status older than this was left by a pass that died. It
-  # outlasts a pooled lane's whole deadline, so a second host never takes a
+  # outlasts a pooled shard's whole deadline (each shard's dispatch posts a
+  # fresh one), so a second host never takes a
   # commit that is still waiting in the first host's pool queue.
   STALE_PENDING_SECONDS = POOLED_LANE_DEADLINE_SECONDS + 15 * 60
   KEYCHAIN_CANARY_SERVICE = "consulting.agentc.tap-latency-canary"
@@ -1296,7 +1544,7 @@ class CheckTapLatencyForOpenBranches
       unless @quiet_started
         @quiet_started = true
         @measure_started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, @lane_deadline_seconds + 600)
+        @quiet.start_guardian(File.expand_path(__FILE__), @work_dir, @run_id, TapLatencyShardPlan::LIMIT_SECONDS + 600)
       end
       count = @quiet.pause(@run_id, list_of_rows)
       @quiet_paused_count += count
@@ -1986,6 +2234,8 @@ class CheckTapLatencyForOpenBranches
     @row_selection = nil
     @lane_rows = nil
     @effect_row_listing = nil
+    @lane_row_listing = nil
+    @shard = nil
     @probe_sha256 = nil
     @every_row_needed = nil
     @candidate = nil
@@ -2045,17 +2295,24 @@ class CheckTapLatencyForOpenBranches
     summary = list_of_runs.map { |run| "run #{run[:number]} #{run_summary(run)}" }.join(", ")
     post_status(sha, "pending", "Run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (a gate fails only in #{RUNS_A_GATE_MUST_FAIL} runs); #{summary}")
     log("#{sha}: run #{@run_number} of up to #{MAXIMUM_SAME_TREE_RUNS} (#{summary})")
+    unless renew_folders(sha)
+      @head_moved = true
+      return false
+    end
+    true
+  end
+
+  # Fresh folders for the next job of the same commit: the same tree, probe
+  # and baseline. Returns false when the pull request got a newer head.
+  def renew_folders(sha)
     baseline_copy = @baseline_override && !@baseline_override.start_with?(@checkout_dir) ? File.read(@baseline_override) : nil
     finish_run
     start_run(sha[0, 12])
     prepare_checkout(sha, fetch: false)
-    # Run 1's probe, kept for this commit and toolchain, measures this run.
+    # The commit's one probe, kept for it and its toolchain, measures every job.
     stopped = prepare_probe(sha)
     raise "the kept probe could not be restored for run #{@run_number}: #{stopped[1]}" if stopped && !@superseded_by
-    if @superseded_by
-      @head_moved = true
-      return false
-    end
+    return false if @superseded_by
     if baseline_copy
       @baseline_override = File.join(@lane_tmp, File.basename(@baseline_override))
       File.write(@baseline_override, baseline_copy)
@@ -2162,29 +2419,37 @@ class CheckTapLatencyForOpenBranches
     File.write(File.join(@log_dir, log_name), output.to_s)
     return nil if @superseded_by
     return ["error", "the probe did not build or its tests failed; see logs/#{log_name}"] unless status && status.success? && File.file?(target)
-    listing_text = File.file?(listing_path) ? File.read(listing_path) : ""
-    listing = begin
-      JSON.parse(listing_text.lines.last.to_s)
-    rescue JSON::ParserError
-      nil
-    end
+    listing = read_listing(listing_path)
+    @lane_row_listing = read_listing(lane_rows_path)
     FileUtils.rm_rf(kept)
     FileUtils.mkdir_p(kept)
     FileUtils.cp(target, File.join(kept, "tap_latency_probe"))
-    File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing)) if listing.is_a?(Array)
+    File.write(File.join(kept, "effect_rows.json"), JSON.generate(listing)) if listing
+    File.write(File.join(kept, "lane_rows.json"), JSON.generate(@lane_row_listing)) if @lane_row_listing
     @probe_sha256 = Digest::SHA256.file(target).hexdigest
     File.write(File.join(kept, "probe.sha256"), "#{@probe_sha256}\n")
-    @effect_row_listing = listing.is_a?(Array) ? listing : nil
+    @effect_row_listing = listing
     log("#{sha}: built the probe (sha256 #{@probe_sha256[0, 16]}) and kept it in #{kept}")
     nil
   end
 
+  # The JSON array on the last line a listing step wrote, or nil.
+  def read_listing(path)
+    listing = File.file?(path) ? JSON.parse(File.read(path).lines.last.to_s) : nil
+    listing.is_a?(Array) ? listing : nil
+  rescue JSON::ParserError
+    nil
+  end
+
   # Copies a kept probe into the checkout when its bytes still match the
-  # recorded hash; a mismatch removes the kept copy.
+  # recorded hash; a mismatch removes the kept copy. A probe kept without the
+  # lane's row list (by a poster from before the shards) is built again.
   def restore_kept_probe(kept, target)
     probe = File.join(kept, "tap_latency_probe")
     recorded = File.file?(File.join(kept, "probe.sha256")) ? File.read(File.join(kept, "probe.sha256")).strip : ""
     return false unless File.file?(probe) && !recorded.empty?
+    @lane_row_listing = read_listing(File.join(kept, "lane_rows.json"))
+    return false unless @lane_row_listing
     unless Digest::SHA256.file(probe).hexdigest == recorded
       log("#{kept}: the kept probe no longer matches its hash; building again")
       FileUtils.rm_rf(kept)
@@ -2193,12 +2458,7 @@ class CheckTapLatencyForOpenBranches
     FileUtils.mkdir_p(File.dirname(target))
     FileUtils.cp(probe, target)
     FileUtils.chmod(0o755, target)
-    listing = File.join(kept, "effect_rows.json")
-    @effect_row_listing = File.file?(listing) ? JSON.parse(File.read(listing)) : nil
-    @probe_sha256 = recorded
-    true
-  rescue JSON::ParserError
-    @effect_row_listing = nil
+    @effect_row_listing = read_listing(File.join(kept, "effect_rows.json"))
     @probe_sha256 = recorded
     true
   end
@@ -2207,8 +2467,12 @@ class CheckTapLatencyForOpenBranches
     File.join(@lane_tmp, "effect_rows.json")
   end
 
+  def lane_rows_path
+    File.join(@lane_tmp, "lane_rows.json")
+  end
+
   # The build job: the probe, the lane's two unit-test files, and the
-  # effect rows the probe lists, in the lane's sandbox, as an ordinary pool
+  # effect rows the probe lists and every row the lane has, in the lane's sandbox, as an ordinary pool
   # job (4 cores, never the whole Mac).
   def build_command(sha)
     flags = Shellwords.escape("SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}")
@@ -2217,6 +2481,8 @@ class CheckTapLatencyForOpenBranches
     # The listing may fail (an old probe without it): then every row runs.
     # Grouped, so its "|| true" never hides a failed build or test.
     steps << "{ PROBE_LIST_EFFECT_ROWS=1 ./#{PROBE_TARGET} > #{Shellwords.escape(listing_path)} 2>/dev/null || true; }"
+    # A lane from before the shards does not know --list-rows: run_lane says so.
+    steps << "{ /usr/bin/ruby #{LANE_SCRIPT} --probe #{PROBE_TARGET} --list-rows > #{Shellwords.escape(lane_rows_path)} 2>/dev/null || true; }"
     build = ["/usr/bin/sandbox-exec", "-f", @sandbox_profile, "/usr/bin/env", "TMPDIR=#{@lane_tmp}", "/bin/sh", "-c", steps.join(" && ")]
     pool = lane_pool_path
     return build unless pool
@@ -2292,11 +2558,11 @@ class CheckTapLatencyForOpenBranches
   end
 
   # One record per measured run, for the week report: how long it held the
-  # whole Mac (from the moment make ran in its tree) and its rows.
+  # whole Mac (every shard's hold, from the moment make ran in its tree) and
+  # its rows.
   def record_lane_run(sha, candidate, state)
-    held = @measure_started_at ? Process.clock_gettime(Process::CLOCK_MONOTONIC) - @measure_started_at : 0.0
     append_record("lane_runs.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "pull" => candidate[:pull_number], "run" => @run_number,
-                                     "row_set" => row_set_name, "rows" => @lane_rows ? @lane_rows.size : nil, "held_seconds" => held.round(1),
+                                     "row_set" => row_set_name, "rows" => @lane_rows ? @lane_rows.size : nil, "held_seconds" => @held_seconds.to_f.round(1),
                                      "state" => @superseded_by ? "superseded" : state, "host" => @host_label)
   end
 
@@ -2440,8 +2706,8 @@ class CheckTapLatencyForOpenBranches
     environment
   end
 
-  # Runs the lane through cluster-pool when this user has it, so the run is
-  # accounted on this Mac. It asks for eight of the ten cores, so the load
+  # Runs one shard (@shard) through cluster-pool when this user has it, so the
+  # run is accounted on this Mac. It asks for eight of the ten cores, so the load
   # outside the pool (about 1-3 cores) still fits; cluster-pool counts that
   # load, so a 10-core request would never be granted. --whole-mac holds the
   # whole Mac: the lane starts only once every pool job here has ended, and no
@@ -2449,6 +2715,11 @@ class CheckTapLatencyForOpenBranches
   # Only release gates go ahead of normal jobs waiting here.
   # On 2026-12-04 a pool job admitted beside the 8-core reservation crossed
   # 84 gates of one run. Otherwise it runs make directly.
+  #
+  # --isolate timing keeps the hold while the probe uses a fraction of a core
+  # (the queue lets go after 15 minutes of that; a shard ends within 12).
+  # --exact and the shards' own --kind keep the eight cores: the queue sizes a
+  # kind whose past runs lost the Mac down to the cores they used.
   #
   # RAM comes from cluster-pool's resource card for this lane (measured peak
   # under 0.5 GB) when the Mac has that card installed, so the reservation
@@ -2464,7 +2735,9 @@ class CheckTapLatencyForOpenBranches
             "make", "-C", @checkout_dir, "-o", PROBE_TARGET, "test-latency-macos", "LATENCY_OUT=#{@lane_output}",
             "SWIFT_BUILD_FLAGS=#{swift_build_flags.join(" ")}"]
     make << "LATENCY_BASELINE=#{@baseline_override}" if @baseline_override
-    make << "LATENCY_FLAGS=--only #{@lane_rows.join(",")}" if @lane_rows
+    flags = "--only #{@shard.list_of_rows.join(",")} --shard #{@shard.number}/#{@shard_count}"
+    flags += " --reference-dir #{references_dir}" if File.directory?(references_dir)
+    make << "LATENCY_FLAGS=#{flags}"
     pool = lane_pool_path
     unless pool
       @lane_deadline_seconds = LANE_DEADLINE_SECONDS
@@ -2474,11 +2747,24 @@ class CheckTapLatencyForOpenBranches
     # `run` queues and reserves on this Mac itself; `dispatch` would look the
     # Macs up over ssh, which this Mac's own session has no aliases for.
     sizes = pool_card_installed? ? ["--card", POOL_CARD] : ["--ram", "4"]
-    [pool, "run", "--label", "tap-latency #{sha[0, 8]} (#{@run_id})"] + sizes +
-      ["--cores", "8", "--storage", "3", "--time", "45m", "--wait", "2h", "--whole-mac", "--priority", pool_priority, "--"] + make
+    [pool, "run", "--label", shard_label(sha), "--kind", "tap-latency shard"] + sizes +
+      ["--cores", "8", "--storage", "3", "--time", "#{TapLatencyShardPlan::LIMIT_SECONDS}s", "--wait", "2h", "--whole-mac", "--isolate", "timing",
+       "--exact", "--priority", pool_priority, "--"] + make
+  end
+
+  def shard_label(sha)
+    "tap-latency #{sha[0, 8]} shard #{@shard.number} of #{@shard_count} (#{@run_id})"
+  end
+
+  # The reference rows an earlier shard of this run measured, copied into the
+  # shard's own temp folder.
+  def references_dir
+    File.join(@lane_tmp, "references")
   end
 
   POOL_CARD = "job-tap-latency"
+  # Enough of cluster-pool's job history to hold a job that just ended.
+  POOL_HISTORY_TAIL_BYTES = 4 * 1024 * 1024
 
   # True when this Mac's cluster-pool card file has the lane's card. A missing
   # or unreadable file means no: the lane then sizes its RAM itself.
@@ -2569,17 +2855,115 @@ class CheckTapLatencyForOpenBranches
     end
   end
 
-  # Success needs both a zero exit and the lane's own PASS line; a run with
-  # no verdict line (a pool timeout, a build failure) is an error, not a
-  # failure of the gates.
+  # One run of the lane: its rows split into shards (TapLatencyShardPlan),
+  # each a cluster-pool job of its own that holds the whole Mac, one after the
+  # other. Between two shards the Mac goes back to the queue, and the next
+  # shard lines up behind the jobs that waited. A shard with no complete
+  # result (it lost the Mac, was canceled or timed out) is dispatched again,
+  # up to TapLatencyShardResults::DISPATCH_LIMIT times in all; then the run
+  # ends as an error naming the shard and the reason. Returns the merged
+  # [state, verdict, tables, output], which read like those of one job, so
+  # the pardon history, main's record and the 2-of-3 rule see one run.
   #
-  # Each run starts after a sweep, in its own folders (start_run), so nothing
-  # an earlier branch left behind can change this commit's result.
+  # Every dispatch starts after a sweep, in its own folders (start_run), so
+  # nothing an earlier branch left behind can change this commit's result.
   def run_lane(sha)
-    log_name = lane_log_name(sha, @run_number)
-    log_path = File.join(@log_dir, log_name)
+    @held_seconds = 0.0
+    begin
+      plan = shard_plan
+    rescue TapLatencyShardPlan::Refused => error
+      return ["error", "no shard plan: #{error.message}", "", ""]
+    end
+    return ["error", "this commit's lane cannot run in shards; merge main into the branch", "", ""] unless plan
+    @shard_count = plan.list_of_shards.size
+    log("#{sha}: run #{@run_number.to_i} in #{@shard_count} shards (plan #{plan.digest[0, 12]}), expected minutes " \
+        "#{plan.list_of_shards.map { |shard| (shard.expected_seconds / 60.0).round(1) }.join(", ")}")
+    results = TapLatencyShardResults.new(plan, shard_identity(sha))
+    list_of_reference_folders = {}
+    list_of_logs = []
+    plan.list_of_shards.each do |shard|
+      @shard = shard
+      dispatch = 0
+      while results.dispatch_again?(shard)
+        dispatch += 1
+        return superseded_run unless prepare_shard(sha, fresh: list_of_logs.empty?)
+        copy_references(list_of_reference_folders)
+        post_status(sha, "pending", "Run #{@run_number.to_i}, shard #{shard.number} of #{@shard_count}#{dispatch > 1 ? ", dispatch #{dispatch} of #{TapLatencyShardResults::DISPATCH_LIMIT}" : ""}")
+        list_of_logs << shard_log_name(sha, @run_number, shard.number, dispatch)
+        run_id = @run_id
+        result = run_shard(sha, list_of_logs.last)
+        return superseded_run(result[:output]) if @superseded_by
+        reason = results.add(result)
+        record_shard(sha, shard, dispatch, reason, result)
+        next if reason
+        plan.list_of_rows_for_reference.each { |row| list_of_reference_folders[row] = File.join(@runs_dir, run_id, row) } if shard.number == 1
+      end
+      break if results.probe_unfinished? || !results.complete?(shard)
+    end
+    state, verdict, output = results.verdict
+    File.write(File.join(@log_dir, lane_log_name(sha, @run_number)), "#{output}poster: merged from #{list_of_logs.join(", ")}\n")
+    verdict = "#{verdict}; see logs/#{list_of_logs.last}" if state == "error"
+    tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join
+    [state, verdict, tables, output]
+  end
+
+  # The run's plan, or nil for a commit whose lane does not list its rows.
+  def shard_plan
+    return nil unless @lane_row_listing
+    path = File.join(@checkout_dir, TapLatencyShardPlan::ROW_SECONDS_PATH)
+    row_seconds = TapLatencyShardPlan.row_seconds(File.file?(path) ? File.read(path) : nil)
+    TapLatencyShardPlan.new(TapLatencyShardPlan.rows_to_measure(@lane_row_listing, @lane_rows), row_seconds)
+  end
+
+  def superseded_run(output = "")
+    ["superseded", "#{SUPERSEDED_TEXT} (#{@superseded_by.to_s[0, 12]})", "", output]
+  end
+
+  # Readies the next dispatch: waits out a job that is never paused, and gives
+  # every dispatch after the run's first its own folders. Returns false when
+  # the head moved.
+  def prepare_shard(sha, fresh:)
+    return true if fresh
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + POOL_YIELD_LIMIT_SECONDS
+    loop do
+      @superseded_by = newer_head(@candidate)
+      return false if @superseded_by
+      break unless lane_waits_for_unpausable_job
+      raise CheckRefused, "Mac still busy after yielding for 2 hours" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+      sleep HEAD_POLL_SECONDS
+    end
+    renew_folders(sha)
+  end
+
+  def copy_references(list_of_reference_folders)
+    list_of_reference_folders.each do |row, folder|
+      next unless File.directory?(folder)
+      FileUtils.mkdir_p(references_dir)
+      FileUtils.cp_r(folder, File.join(references_dir, row))
+    end
+  end
+
+  # What every shard of a run must share. The probe's hash is the kept one
+  # here, and the one the lane printed for a result (run_shard).
+  def shard_identity(sha)
+    { "commit" => sha, "probe_sha256" => @probe_sha256, "gate_files" => gate_files_digest, "host" => @host_label }
+  end
+
+  # The gate files of the tree about to run, and the baseline it is measured
+  # against.
+  def gate_files_digest
+    files = Dir.glob(File.join(@checkout_dir, LANE_BASELINE_DIR, "**", "*")).select { |path| File.file?(path) }.sort
+    files << File.join(@checkout_dir, "Makefile")
+    files << @baseline_override if @baseline_override
+    Digest::SHA256.hexdigest(files.select { |path| File.file?(path) }.map { |path| "#{File.basename(path)} #{Digest::SHA256.file(path).hexdigest}" }.join("\n"))
+  end
+
+  # Runs one shard and returns its result for TapLatencyShardResults.
+  def run_shard(sha, log_name)
     sweep_lane_processes
     command = lane_command(sha)
+    pooled = File.basename(command.first.to_s) == "cluster-pool"
+    identity = shard_identity(sha)
     @quiet_started = false
     @quiet_closed = false
     @quiet_paused_count = 0
@@ -2594,24 +2978,53 @@ class CheckTapLatencyForOpenBranches
         log("quiet: resumed #{resumed} process(es) after the lane (#{@run_id})") if @quiet_started
       end
     end
-    # The poster's own line, after the lane's output: whether this run was quiet.
-    File.write(log_path, output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n")
-    return ["superseded", "#{SUPERSEDED_TEXT} (#{@superseded_by[0, 12]})", "", output] if @superseded_by
-    return ["error", "the lane passed its #{@lane_deadline_seconds / 60}-minute deadline and was stopped; see logs/#{log_name}", "", output] if status.nil?
-    verdict = output.lines.reverse.find { |line| line.start_with?("tap-latency lane:") }.to_s.strip
-    tables = output.lines.select { |line| line.start_with?("|") || line.start_with?("gate crossed:", "notice:", "probe sha256:", "re-running ", "pardoned:") }.join
-    return ["error", "the lane did not finish; see logs/#{log_name}", tables, output] if verdict.empty?
-    state = if status.success? && verdict.start_with?("tap-latency lane: PASS") then "success"
-            elsif verdict.start_with?("tap-latency lane: FAIL") then "failure"
-            else "error"
-            end
-    [state, verdict, tables, output]
+    held_seconds = @measure_started_at ? Process.clock_gettime(Process::CLOCK_MONOTONIC) - @measure_started_at : 0.0
+    @held_seconds = @held_seconds.to_f + held_seconds
+    lost_the_mac = pooled ? TapLatencyShardResults.loss_of_the_mac(pool_record(shard_label(sha))) : nil
+    lost_the_mac ||= "timed out" if status.nil?
+    # The poster's own lines, after the lane's output: whether this shard was
+    # quiet, and whether it held the Mac to its end.
+    File.write(File.join(@log_dir, log_name), output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n" \
+                                                       "poster: isolation: #{lost_the_mac || (pooled ? "held to the end" : "no cluster-pool on this Mac")}\n")
+    identity["probe_sha256"] = output[/^probe sha256: (\h{64})$/, 1]
+    { shard: @shard.number, identity: identity, lost_the_mac: lost_the_mac, exit_ok: !status.nil? && status.success?, output: output, held_seconds: held_seconds }
+  end
+
+  # cluster-pool's record of the finished job with this label (each dispatch
+  # has its own run id in it), from the end of this Mac's job history; nil
+  # when there is none.
+  def pool_record(label)
+    path = File.expand_path("~/.local/state/cluster-pool/history.jsonl")
+    return nil unless File.file?(path)
+    text = File.open(path, "rb") do |file|
+      file.seek([file.size - POOL_HISTORY_TAIL_BYTES, 0].max)
+      file.read
+    end
+    text.force_encoding("UTF-8").scrub("").lines.reverse_each do |line|
+      next unless line.include?(label)
+      record = JSON.parse(line) rescue nil
+      return record if record.is_a?(Hash) && record["label"] == label
+    end
+    nil
+  end
+
+  def record_shard(sha, shard, dispatch, reason, result)
+    append_record("lane_shards.jsonl", "at" => Time.now.utc.iso8601, "sha" => sha, "run" => @run_number, "shard" => shard.number, "of" => @shard_count,
+                                       "dispatch" => dispatch, "expected_seconds" => shard.expected_seconds.round(1), "held_seconds" => result[:held_seconds].to_f.round(1),
+                                       "isolation" => result[:lost_the_mac] || "held", "not_run" => reason, "host" => @host_label)
+    log("#{sha}: shard #{shard.number} of #{@shard_count}, dispatch #{dispatch}: #{reason ? "not run (#{reason})" : "complete"}, " \
+        "#{(result[:held_seconds].to_f / 60).round(1)} min of #{(shard.expected_seconds / 60.0).round(1)} expected")
   end
 
   # Run 1 keeps the name it always had; runs 2 and 3 of the same commit get
   # their own (still *.lane.log, so they age out with the rest).
   def lane_log_name(sha, run_number)
     run_number.to_i > 1 ? "#{sha}.run#{run_number}.lane.log" : "#{sha}.lane.log"
+  end
+
+  # One dispatch of one shard, beside the run's merged log.
+  def shard_log_name(sha, run_number, shard_number, dispatch)
+    lane_log_name(sha, run_number).sub(/\.lane\.log\z/, ".shard#{shard_number}.dispatch#{dispatch}.lane.log")
   end
 
   # Records, for every row the lane ran, whether this run pardoned it, keeping

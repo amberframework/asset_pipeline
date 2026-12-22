@@ -11,6 +11,14 @@
 #     --baseline-runs N    runs to take the worst value from when recording (default 3)
 #     --effect-thresholds PATH  another shard's own `effect_rows:` known failures
 #                          (its probe's rows), merged over this file's
+#     --list-rows          print every row as JSON (name, the row it is compared with,
+#                          whether it runs only as a reference) and exit
+#     --shard N/M          this is shard N of M of one run (the CI poster splits a
+#                          run into short jobs): wait for a settled Mac first, and
+#                          from shard 2 on warm the probe up, as the row before did
+#     --reference-dir DIR  compare effect rows with the reference rows an earlier
+#                          shard of the same run measured into DIR, and do not
+#                          measure those rows again
 #     --report-only        print both tables and never fail on timing; still exit 2
 #                          when a probe does not finish (hosts whose timing is not
 #                          steady enough to gate)
@@ -51,6 +59,14 @@ class RunTapLatencyLane
   # The longest a cycle waits for the main run loop to settle before its first
   # event (SETTLE_CAP_MS in tap_latency_probe_helper.m).
   SETTLE_CAP_S = 1.5
+
+  # Between two shards other jobs use the Mac, so a shard first waits until
+  # the processors were at least this idle for this many seconds in a row,
+  # and measures anyway at the cap.
+  SETTLED_IDLE_PERCENT = 85
+  SETTLED_SECONDS = 3
+  SETTLED_WAIT_CAP_SECONDS = 30
+  WARM_UP_TAPS = 5
 
   GATE_LABELS = {
     "effect_added_p95_ms" => "main-thread time the effect adds per frame over its baseline row, p95 (ms)",
@@ -107,6 +123,9 @@ class RunTapLatencyLane
       options.on("--record-baseline") { @records_baseline = true }
       options.on("--baseline-runs N", Integer) { |count| @baseline_run_count = count }
       options.on("--baseline PATH") { |path| @baseline_path = File.expand_path(path) }
+      options.on("--list-rows") { @lists_rows = true }
+      options.on("--shard N/M", %r{\A\d+/\d+\z}) { |shard| @shard = shard }
+      options.on("--reference-dir DIR") { |dir| @reference_dir = File.expand_path(dir) }
       options.on("--report-only") { @reports_only = true }
       options.on("--effect-thresholds PATH") { |path| @effect_thresholds_path = File.expand_path(path) }
     end.parse!(argv)
@@ -124,6 +143,7 @@ def merge_effect_thresholds(path)
 end
 
   def perform
+    return list_rows if @lists_rows
     FileUtils.mkdir_p(@out_dir)
     # The probe's hash names exactly what was measured (the SwiftKit and bridge
     # archives are linked into it), so a stale build shows up in the log.
@@ -133,6 +153,7 @@ end
     rows = rows_to_run
     return record_baseline(rows) if @records_baseline
 
+    start_shard if @shard
     summaries, probe_failures = run_rows(rows, @out_dir)
     # What --record-baseline would write from this one run, kept with every
     # run so a new runner image can be baselined from its output.
@@ -142,7 +163,7 @@ end
     # BUILD_PLAN 2.5: the main-thread time each effect row adds per frame.
     # A row may hold a frame-cost gate as a known failure at its baseline,
     # as the contract gates do (thresholds.yml `effect_rows:`).
-    frame_costs = EffectFrameCost.gate_results(@out_dir, effect_reference_rows(rows), summaries.keys)
+    frame_costs = first_pass_frame_costs(rows, summaries.keys)
     results.concat(EffectFrameCost.band_known_failures(frame_costs, rows.transform_values { |row| row.fetch("known_failures", []) },
                                                        baseline.fetch("rows", {}), @thresholds.fetch("tolerance"),
                                                        rows.transform_values { |row| row.fetch("known_failure_tolerance", {}) }))
@@ -180,6 +201,47 @@ end
 
   private
 
+  def list_rows
+    puts JSON.generate(@thresholds.fetch("rows").map do |name, row|
+      { "name" => name, "baseline_row" => row["effect"] ? row.fetch("baseline_row") : nil, "reference_only" => row["reference_only"] ? true : false }
+    end)
+    0
+  end
+
+  # The start of a shard. In a run that is one job, only the first row follows
+  # other work on the Mac; every other row follows a probe run. The wait and
+  # the warm-up run (measured by no gate) keep it so for every shard.
+  def start_shard
+    puts "shard #{@shard}: #{wait_for_a_settled_mac}"
+    return if @shard.start_with?("1/")
+    row = @thresholds.fetch("rows").fetch("press")
+    warm_up = row.merge("probe" => row.fetch("probe").merge("taps" => WARM_UP_TAPS))
+    environment = probe_environment(warm_up, File.join(@out_dir, "warm_up"))
+    FileUtils.mkdir_p(environment.fetch("PROBE_OUT"))
+    pid = Process.spawn(environment, @probe_path, out: File::NULL, err: File::NULL)
+    status = wait_for(pid, Time.now + SETTLED_WAIT_CAP_SECONDS)
+    puts "shard #{@shard}: warm-up run of #{WARM_UP_TAPS} taps #{status && status.success? ? "finished" : "did not finish"}"
+  end
+
+  def wait_for_a_settled_mac
+    started = Time.now
+    idle_seconds = 0
+    while Time.now - started < SETTLED_WAIT_CAP_SECONDS
+      idle = idle_percent
+      return "the processors' idle share cannot be read; measuring now" if idle.nil?
+      idle_seconds = idle >= SETTLED_IDLE_PERCENT ? idle_seconds + 1 : 0
+      return format("the Mac settled after %.0f s (%d%% idle)", Time.now - started, idle) if idle_seconds >= SETTLED_SECONDS
+    end
+    "the Mac had not settled after #{SETTLED_WAIT_CAP_SECONDS} s; measuring now"
+  end
+
+  # The processors' idle share over the next second, from iostat's second
+  # report (its first covers the time since the Mac started).
+  def idle_percent
+    columns = command_output("/usr/sbin/iostat", "-n", "0", "-w", "1", "-c", "2").lines.last.to_s.split
+    columns.size >= 3 && columns[2].match?(/\A\d+\z/) ? columns[2].to_i : nil
+  end
+
   # The rows this run measures: every row of thresholds.yml and every effect
   # row, less the reference-only rows no selected effect row is built on;
   # with --only, the named rows and the rows their effect rows are built on.
@@ -196,6 +258,7 @@ end
       selected = all_rows.reject { |_, row| row["reference_only"] }
     end
     needed = selected.select { |_, row| row["effect"] }.map { |_, row| row.fetch("baseline_row") }
+    needed = needed.reject { |name| measured_by_an_earlier_shard?(name) }
     all_rows.select { |name, _| selected.key?(name) || needed.include?(name) }
   end
 
@@ -260,6 +323,30 @@ end
     rows.select { |_, row| row["effect"] }.map { |name, row| [name, row.fetch("baseline_row")] }.to_h
   end
 
+  def measured_by_an_earlier_shard?(name)
+    !@reference_dir.nil? && File.file?(File.join(@reference_dir, name, "rows.txt"))
+  end
+
+  # The frame-cost gates of the first pass. An effect row is compared with
+  # the reference row this run measured, or else with the one an earlier
+  # shard of the same run did (--reference-dir), so every shard shares one
+  # measurement of each reference row, as the rows of one job do.
+  def first_pass_frame_costs(rows, list_of_measured_rows)
+    effect_reference_rows(rows).flat_map do |name, reference_name|
+      frame_costs_against(@out_dir, name, reference_name, list_of_measured_rows)
+    end
+  end
+
+  def frame_costs_against(row_dir, name, reference_name, first_pass_rows)
+    if first_pass_rows.include?(reference_name)
+      EffectFrameCost.gate_results(row_dir, { name => reference_name }, [name, reference_name], reference_dir: @out_dir)
+    elsif measured_by_an_earlier_shard?(reference_name)
+      EffectFrameCost.gate_results(row_dir, { name => reference_name }, [name, reference_name], reference_dir: @reference_dir)
+    else
+      EffectFrameCost.gate_results(row_dir, { name => reference_name }, [name])
+    end
+  end
+
   # Gives each crossed gate one event explains one re-run of its row, in
   # OUT/rerun; the gate becomes PARDONED when the re-run does not cross it,
   # and stays FAIL (with the re-run's value) when it does. Returns the
@@ -306,10 +393,7 @@ end
   # is not pardoned and is not reported as newly crossed.
   def rerun_frame_cost_results(name, row, rerun_dir, first_pass_rows)
     return [] unless row["effect"]
-    reference_name = row.fetch("baseline_row")
-    run_rows = [name] + (first_pass_rows.include?(reference_name) ? [reference_name] : [])
-    EffectFrameCost.gate_results(rerun_dir, { name => reference_name }, run_rows, reference_dir: @out_dir)
-                   .reject { |result| result[:measured].nil? }
+    frame_costs_against(rerun_dir, name, row.fetch("baseline_row"), first_pass_rows).reject { |result| result[:measured].nil? }
   end
 
   # True when the gate would hold with one event taken out: one late tap in a
