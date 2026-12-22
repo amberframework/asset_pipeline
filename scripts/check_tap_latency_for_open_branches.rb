@@ -934,11 +934,18 @@ end
 # cluster-pool's own record, ran the plan's rows on the plan's commit, probe,
 # gate files and host, and printed the lane's verdict. Anything else is "not
 # run", with the reason; it never reaches the pardon history or the verdict.
+# So is a shard whose lane says that work outside the pool kept the Mac busy
+# while every gate it crossed was measured (outside_load.rb).
 # The first complete result of a shard stands: a later one never replaces it.
 class TapLatencyShardResults
   DISPATCH_LIMIT = 3
   PROBE_UNFINISHED = "tap-latency lane: FAIL (probe did not finish)"
   VERDICT_PATTERN = /\Atap-latency lane: (?:PASS \((?<passed>\d+) gates; (?<known>\d+) known failures held at baseline|FAIL \((?<crossed>\d+) of (?<gates>\d+) gates crossed)(?:; (?<pardoned>\d+) single-event miss(?:es)? pardoned after a re-run)?\)\z/
+  MAC_BUSY_PATTERN = /\Atap-latency lane: MAC BUSY \((?<cores>\d+(?:\.\d+)?) cores in use by other work; \d+ of \d+ gates crossed\)\z/
+  # The five busiest programs by name, without the probe; run beside a shard,
+  # outside the lane sandbox (macOS refuses ps inside it).
+  BUSIEST_PROGRAMS_COMMAND = "/bin/ps -Aco pcpu=,command= -r | grep -v tap_latency_probe | head -5".freeze
+  BUSIEST_PROGRAMS_SECONDS = 60
   # A lane's own words for a run; the merged output carries one of each.
   LIST_OF_MERGED_LINES = ["rows run:", "tap-latency lane:", "probe sha256:"].freeze
 
@@ -1026,6 +1033,8 @@ class TapLatencyShardResults
     end
     verdict = verdict_of(result)
     return nil if verdict == PROBE_UNFINISHED && !result[:exit_ok]
+    busy = MAC_BUSY_PATTERN.match(verdict)
+    return "the Mac was busy (#{busy["cores"]} cores in use by other work)" if busy && !result[:exit_ok]
     match = VERDICT_PATTERN.match(verdict)
     return "it left no complete result" unless match && (match["passed"] ? result[:exit_ok] : !result[:exit_ok])
     rows = result[:output].lines.map { |line| line[/\Arows run: *(.*)$/, 1] }.compact.last.to_s.split(",").map(&:strip)
@@ -1552,6 +1561,16 @@ class CheckTapLatencyForOpenBranches
       @quiet_paused_count += count
       log("quiet: paused #{count} process(es) beside the lane (#{@run_id})") if count.positive?
     end
+  end
+
+  # Names what kept the Mac busy beside a shard, for its log: at the start,
+  # every BUSIEST_PROGRAMS_SECONDS, and once more at the end (*last*).
+  def note_the_busiest_programs(last: false)
+    now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    return if !last && @busiest_noted_at && now - @busiest_noted_at < TapLatencyShardResults::BUSIEST_PROGRAMS_SECONDS
+    @busiest_noted_at = now
+    output, _status = Open3.capture2("/bin/sh", "-c", TapLatencyShardResults::BUSIEST_PROGRAMS_COMMAND)
+    @list_of_busiest_programs << "poster: busiest programs at #{Time.now.utc.iso8601} (% of a core): #{output.lines.map { |line| line.strip.squeeze(" ") }.join(", ")}\n"
   end
 
   # TERM to the job's own runner (cluster-pool cancels the job and removes
@@ -2815,6 +2834,7 @@ class CheckTapLatencyForOpenBranches
             list_of_rows = TapLatencyQuietMac.list_processes
             lane_groups.concat(pool_runner_groups(list_of_rows))
             keep_the_mac_quiet(list_of_rows) if quiet
+            note_the_busiest_programs if quiet && @quiet_started
             if candidate && !@superseded_by && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= next_head_check
               next_head_check = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HEAD_POLL_SECONDS
               if (newer = newer_head(candidate))
@@ -2971,8 +2991,11 @@ class CheckTapLatencyForOpenBranches
     @quiet_closed = false
     @quiet_paused_count = 0
     @measure_started_at = nil
+    @busiest_noted_at = nil
+    @list_of_busiest_programs = []
     begin
       output, status = capture_lane(lane_environment(sha), command, @lane_deadline_seconds, quiet: true, candidate: @candidate)
+      note_the_busiest_programs(last: true) if @quiet_started
     ensure
       # No pause after this point, even from a watcher still running.
       @quiet_mutex.synchronize do
@@ -2986,7 +3009,8 @@ class CheckTapLatencyForOpenBranches
     lost_the_mac ||= "timed out" if status.nil?
     # The poster's own lines, after the lane's output: whether this shard was
     # quiet, and whether it held the Mac to its end.
-    File.write(File.join(@log_dir, log_name), output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n" \
+    File.write(File.join(@log_dir, log_name), output + "poster: paused #{@quiet_paused_count} process(es) beside the lane (runner jobs, wallpaper)\n" +
+                                                       @list_of_busiest_programs.join +
                                                        "poster: isolation: #{lost_the_mac || (pooled ? "held to the end" : "no cluster-pool on this Mac")}\n")
     identity["probe_sha256"] = output[/^probe sha256: (\h{64})$/, 1]
     { shard: @shard.number, identity: identity, lost_the_mac: lost_the_mac, exit_ok: !status.nil? && status.success?, output: output, held_seconds: held_seconds }

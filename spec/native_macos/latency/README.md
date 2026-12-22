@@ -18,6 +18,7 @@ It needs a Mac with a logged-in GUI session (AppKit opens a real window).
 | `effect_frame_cost.rb` | The per-frame cost check for effect rows: main-thread time per refresh interval against the row each one is built on, and the stretches of work longer than one refresh interval. |
 | `frame_gate.rb` | The dropped-frame rule shared by `effect_frame_cost.rb` and `tap_latency_analysis.rb`: the measured refresh interval and the stretches of main-thread work; see "The dropped-frame rule" below. |
 | `effect_rows_test.rb` | Unit tests for the effect rows, their gates and measures (standard-library minitest); `make test-latency-macos` runs them first. |
+| `outside_load.rb` | How many cores other work kept busy while a row of a shard ran, from iostat (CI, below). |
 | `row_seconds.json` | How long one pass of each row takes, from the lane logs named in it. Only the split of a run into shards reads it (CI, below); no gate does. Add a new row here with the seconds its lane log prints; until then it is planned at 125 s. |
 | `tap_latency_probe_app.cr` | The probe app: renders a `UI::Button`, a label and N rows of (Label, Button, Toggle) through `UI::AppKit::Renderer` and keeps the screen mounted (`UI::MountedScreen`); the rows sit in a 760-point scroll view, which mounts only the rows on screen (phase 3, `UI::AppKit::VisibleRows`). Before the measured screen it mounts a one-row warm-up screen, so the first mount does not carry AppKit's and SwiftUI's one-time start-up. A tap that changes the screen builds the tree again and patches the mounted native views (`PROBE_UPDATE=rebuild` mounts a new tree instead, as apps did before phase 2). In the action rows the button has an `action:` that runs off the main thread, and its outcome patches the label in place. |
 | `tap_latency_probe_helper.m` | Records every timestamp on one monotonic clock: run-loop pass start and end (ordered after Core Animation's commit), display-link ticks (from a display link on its own thread, see below), synthetic mouse-down and mouse-up (stamped by a background thread at fixed times with 0 to 17 ms of jitter, or, on `settle:` rows, one interval after the previous cycle's start, then posted from the main queue) and their dispatch, on the rows that set `settle:` the wait for the main run loop to settle before each cycle, the end of the first mount's forced layout and draw, the first pass after which the target button's pixels show the press, and, in the action rows, the first pass after mouse-up whose button label ink has fallen under 40% of its rest amount (busy) and whose result label changed. |
@@ -732,9 +733,18 @@ under `build/latency-macos/runs/<stamp>/`.
     processors were 85% idle for 3 s in a row (30 s at most), and from shard 2
     on runs five discarded taps, so its first row follows a probe run as it
     does within one job.
+  - **Work outside the pool** can still start beside a shard (a test suite
+    in a shell, say). The lane reads iostat every 5 s and prints how many
+    cores other work kept busy during each row, over the busiest 15 s and
+    without the probe (`outside_load.rb`). When every crossed gate was
+    measured with more than 2 cores in use that way, the verdict is
+    `MAC BUSY` (exit code 3) and the shard counts as "not run". One gate
+    crossed on a quiet Mac is a failure as always, and a shard that passed
+    on a busy Mac passed. The poster's log names the five busiest programs
+    at the start, every minute and at the end.
   - **One verdict** (`TapLatencyShardResults`). A shard counts when
     cluster-pool's own record says it held the whole Mac to its end and was
-    neither canceled nor timed out, and it measured the plan's rows on the
+    neither canceled nor timed out, its verdict is not `MAC BUSY`, and it measured the plan's rows on the
     run's commit, probe hash, gate files (with the baseline) and host.
     Anything else is "not run": the shard is dispatched again, three times in
     all, and then the status is an error that names the shard and the reason.

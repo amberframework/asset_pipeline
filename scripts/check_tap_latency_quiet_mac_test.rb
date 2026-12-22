@@ -404,6 +404,27 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     refute @quiet.paused?
   end
 
+  # The busiest programs beside a shard: at its start, once a minute, and at
+  # its end.
+  def test_the_busiest_programs_are_noted_at_the_start_each_minute_and_the_end
+    poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
+    poster.instance_variable_set(:@list_of_busiest_programs, notes = [])
+    now = 1000.0
+    Process.stub(:clock_gettime, ->(_clock) { now }) do
+      poster.send(:note_the_busiest_programs)
+      assert_equal 1, notes.size
+      now += 59.9
+      poster.send(:note_the_busiest_programs)
+      assert_equal 1, notes.size
+      now += 0.1
+      poster.send(:note_the_busiest_programs)
+      assert_equal 2, notes.size
+      poster.send(:note_the_busiest_programs, last: true)
+      assert_equal 3, notes.size
+    end
+    assert_match(/\Aposter: busiest programs at \d{4}-\S+Z \(% of a core\): \d+\.\d \S+.*, \d+\.\d /, notes.first)
+  end
+
   def test_no_pause_outside_the_pass_lock
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
     poster.instance_variable_set(:@quiet, @quiet)

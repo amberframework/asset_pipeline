@@ -598,6 +598,84 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  # Other work beside a shard (outside_load.rb), read from iostat as
+  # m4-mini-02 prints it: 10 cores, 5 s a reading.
+  def test_busy_cores_are_read_from_iostat
+    assert_equal 1.4, OutsideLoad.busy_cores("  9  5 86  5.61 6.37 11.9\n", 10)
+    assert_equal 0.0, OutsideLoad.busy_cores("  0  0 100  5.61 6.37 11.9\n", 10)
+    assert_nil OutsideLoad.busy_cores("      cpu    load average\n", 10)
+    assert_nil OutsideLoad.busy_cores(" us sy id   1m   5m   15m\n", 10)
+  end
+
+  def outside_load(*readings)
+    OutsideLoad.new(10).tap { |load| readings.each_with_index { |cores, index| load.add(Time.at((index + 1) * 5), cores) } }
+  end
+
+  def test_two_cores_of_other_work_are_allowed_and_more_is_too_busy
+    assert_equal 2.0, outside_load(2.0, 2.0, 2.0).between(Time.at(0), Time.at(15), 0)
+    refute OutsideLoad.too_busy?(2.0)
+    assert OutsideLoad.too_busy?(2.1)
+    refute OutsideLoad.too_busy?(nil), "a Mac nobody measured excuses nothing"
+  end
+
+  def test_the_load_of_a_row_is_its_busiest_stretch_less_the_probe
+    load = outside_load(9.0, 1.0, 1.0, 1.0, 7.0, 1.0, 9.0)
+    assert_equal 3.0, load.between(Time.at(5), Time.at(30), 0), "15 s of 1, 7 and 1; the readings outside the row do not count"
+    assert_equal 2.5, load.between(Time.at(5), Time.at(30), 12.5), "the probe used half a core itself"
+    assert_equal 4.0, load.between(Time.at(20), Time.at(30), 0), "a short row takes the readings it has"
+    assert_equal 0.0, load.between(Time.at(5), Time.at(20), 60)
+    assert_nil load.between(Time.at(6), Time.at(10), 0), "no whole reading fell in the row"
+  end
+
+  def test_a_reading_loop_that_runs_iostat_ends_when_told
+    load = OutsideLoad.new
+    assert_operator OutsideLoad.processor_count, :>, 0
+    load.start
+    load.stop
+    assert_nil load.between(Time.at(0), Time.now, 0), "the first line covers the time since the Mac started"
+  end
+
+  # perform with the measuring stubbed: press crossed a gate, on a Mac with
+  # these many busy cores in its first run and its re-run.
+  def lane_verdict(shard: "2/7", first: 5.6, rerun: nil, quiet_row_crossed: false)
+    Dir.mktmpdir do |out_dir|
+      lane = lane([], %w[press gc])
+      crossings = [{ row: "press", gate: "first_mount_ms", status: "FAIL", measured: 90.1, limit: 50.0, reason: "gate is <= 50.0" }]
+      crossings << crossings.first.merge(row: "gc") if quiet_row_crossed
+      cores = { [out_dir, "press"] => first, [out_dir, "gc"] => 2.0, [File.join(out_dir, "rerun"), "press"] => rerun }
+      { :@out_dir => out_dir, :@probe_path => "/usr/bin/true", :@shard => shard, :@outside_cores => cores }.each { |name, value| lane.instance_variable_set(name, value) }
+      lane.define_singleton_method(:start_shard) { @outside_load = OutsideLoad.new(10).tap { |load| load.define_singleton_method(:start) { nil } } }
+      lane.define_singleton_method(:run_rows) { |rows, _dir| [rows.transform_values { {} }, []] }
+      lane.define_singleton_method(:write_baseline) { |_summaries, _path| nil }
+      lane.define_singleton_method(:first_pass_frame_costs) { |_rows, _names| [] }
+      lane.define_singleton_method(:baseline) { {} }
+      lane.define_singleton_method(:single_event_miss?) { |_result, _summary| !rerun.nil? }
+      lane.define_singleton_method(:run_repeated_row) { |_name, _row, _dir| [{}, nil] }
+      lane.define_singleton_method(:evaluate_gates) { |rows, _summaries| crossings.select { |result| rows.key?(result[:row]) }.map(&:dup) }
+      status = nil
+      output, = capture_io { status = lane.perform }
+      return [status, output.lines.last.strip, output]
+    end
+  end
+
+  def test_a_shard_that_crossed_its_gates_on_a_busy_mac_says_so
+    status, verdict, output = lane_verdict
+    assert_equal [3, "tap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 1 gates crossed)"], [status, verdict]
+    assert_includes output, "cores other work kept busy during each row: press 5.6, gc 2.0\n"
+    assert_includes output, "gate crossed: press / first_mount_ms: measured 90.1"
+    assert_equal 3, lane_verdict(first: 2.1).first
+  end
+
+  def test_a_gate_crossed_on_a_quiet_mac_still_fails
+    { "at the limit" => { first: 2.0 }, "not measured" => { first: nil }, "one of two gates crossed on a quiet Mac" => { quiet_row_crossed: true },
+      "its re-run was quiet" => { rerun: 1.2 }, "a run that is not a shard has no such verdict" => { shard: nil } }.each do |why, options|
+      status, verdict, = lane_verdict(**options)
+      assert_equal 1, status, why
+      assert_match(/\Atap-latency lane: FAIL \(\d of \d gates crossed\)\z/, verdict, why)
+    end
+    assert_equal 3, lane_verdict(first: 1.2, rerun: 5.0).first, "the re-run that decided the gate was not quiet"
+  end
+
   # A re-run that left no rows.txt, or a first pass without the reference
   # row, measures nothing, so the lane has no re-run value to pardon with.
   def test_a_re_run_with_nothing_to_measure_gives_no_frame_results

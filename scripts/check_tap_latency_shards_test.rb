@@ -247,6 +247,15 @@ class TapLatencyShardResultsTest < Minitest::Test
     assert_includes output, "probe failed: slow: exit 1"
   end
 
+  # The lane's own verdict (run_tap_latency_lane.rb, outside_load.rb): the
+  # pool kept its jobs away, a program outside the pool did not stay away.
+  def test_a_shard_that_failed_on_a_busy_mac_is_not_run
+    busy = shard_output(["slow"], crossed: ["slow / first_mount_ms"]).sub(/^tap-latency lane: .*$/, "tap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 10 gates crossed)")
+    assert_not_run "the Mac was busy (5.6 cores in use by other work)", result(@shards[1], exit_ok: false, output: busy)
+    setup
+    assert_not_run "it left no complete result", result(@shards[1], exit_ok: true, output: busy)
+  end
+
   def test_the_mac_was_held_only_by_cluster_pool_s_own_word
     assert_nil TapLatencyShardResults.loss_of_the_mac(pool_record)
     assert_nil TapLatencyShardResults.loss_of_the_mac(pool_record(outcome: "failed")), "a crossed gate exits 1 with the Mac held"
@@ -375,6 +384,19 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     records = File.readlines(File.join(@work, "state", "lane_shards.jsonl")).map { |line| JSON.parse(line) }
     assert_equal ["held", "released from isolation", "held", "held"], records.map { |record| record["isolation"] }
     assert_includes @statuses.map { |status| status[1] }, "Run 1, shard 2 of 3, dispatch 2 of 3"
+  end
+
+  def test_a_shard_that_failed_on_a_busy_mac_is_dispatched_again
+    busy = { exit_ok: false, output: "gate crossed: slow / first_mount_ms: measured 90.1\ntap-latency lane: MAC BUSY (5.6 cores in use by other work; 1 of 10 gates crossed)\n" }
+    @scripted[[1, 2]] = [busy]
+    assert_equal "success", check.first
+    assert_equal [1, 2, 2, 3], @shard_runs.map { |run| run[1] }
+    refute_includes File.read(File.join(@work, "logs", "#{SHA}.lane.log")), "measured 90.1"
+    setup
+    @scripted[[1, 2]] = [busy, busy, busy]
+    state, description = check
+    assert_equal "error", state
+    assert_includes description, "shard 2 of 3 did not run: the Mac was busy (5.6 cores in use by other work); dispatched 3 of 3 times"
   end
 
   def test_the_last_allowed_dispatch_may_complete_the_run
