@@ -21,14 +21,18 @@ describe "UI::Native::AppleControlInputs" do
     context "at the boundary" do
       it "keeps the only child" do
         child = UI::Label.new("First")
-        UI::Native::AppleControlInputs.new("{}", [child] of UI::View).list_of_children.should eq([child])
+        inputs = UI::Native::AppleControlInputs.new("{}", [child] of UI::View)
+        inputs.list_of_children.should eq([child])
+        inputs.native_index(0_u32).should eq(0_u32)
       end
     end
 
     context "just past the boundary" do
       it "drops the last child when hidden" do
         hidden = UI::Label.new("Hidden").tap(&.hidden=(true))
-        UI::Native::AppleControlInputs.new("{}", [hidden] of UI::View).list_of_children.should be_empty
+        inputs = UI::Native::AppleControlInputs.new("{}", [hidden] of UI::View)
+        inputs.list_of_children.should be_empty
+        inputs.native_index(0_u32).should be_nil
       end
     end
   end

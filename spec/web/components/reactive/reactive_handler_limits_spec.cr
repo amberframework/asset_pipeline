@@ -1103,8 +1103,17 @@ describe Components::Reactive::ReactiveSession do
     it "returns the retained component and its registrations" do
       session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(IO::Memory.new))
       pet = ReactivePet.new
+      pet.render
+      seen = [] of String
+      pet.on_patch { |event| seen << event.view_id }
       session.register_component("pet", pet)
-      session.get_component("pet").should be(pet)
+      retained = session.get_component("pet")
+      retained.should be(pet)
+      if retained.is_a?(ReactivePet)
+        retained.increment(JSON::Any.new(nil))
+        retained.render
+      end
+      seen.should eq(["status"])
       session.cleanup
       session.get_component("pet").should be_nil
     end
@@ -1114,13 +1123,22 @@ describe Components::Reactive::ReactiveSession do
         session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(IO::Memory.new))
         session.register_component("pet")
         session.get_component("pet").should be_nil
+        pet = ReactivePet.new
+        pet.on_patch("status") { }
+        session.set_component("pet", pet)
+        retained = session.get_component("pet").as?(ReactivePet)
+        retained.try(&.listener_count).should eq(1)
       end
     end
 
     context "just past the boundary" do
       it "cannot find an unregistered ID" do
         session = Components::Reactive::ReactiveSession.new(HTTP::WebSocket.new(IO::Memory.new))
+        pet = ReactivePet.new
+        pet.on_patch { }
+        session.register_component("pet", pet)
         session.get_component("missing").should be_nil
+        pet.listener_count.should eq(1)
       end
     end
   end

@@ -100,7 +100,9 @@ end
 describe UI::View do
   describe "#id" do
     it "keeps explicit IDs when assigning chrome roles" do
-      UI::VStack.new.identified("contacts").styled(:sidebar).id.should eq("contacts")
+      sidebar = UI::VStack.new.styled(:sidebar)
+      sidebar.id.should eq("sidebar")
+      sidebar.identified("contacts").styled(:sidebar).id.should eq("contacts")
     end
 
     context "at the boundary" do
@@ -417,7 +419,7 @@ describe UI::Card do
 
     context "just past the boundary" do
       it "leaves a missing record key positional" do
-        UI::Card.new.id.should be_nil
+        UI::Card.new(record_id: nil).id.should be_nil
       end
     end
   end
@@ -433,13 +435,17 @@ describe UI::HStack do
     context "at the boundary" do
       it "honors explicit action IDs" do
         bar = UI::HStack.new.styled(:toolbar) << UI::IconButton.new("pen").identified("edit")
-        bar.children.first.id.should eq("edit")
+        bar << UI::IconButton.new("pen")
+        bar.children.map(&.id).should eq(["edit", "action:pen"])
       end
     end
 
     context "just past the boundary" do
       it "leaves ordinary buttons positional" do
-        (UI::HStack.new << UI::Button.new("Add")).children.first.id.should be_nil
+        row = UI::HStack.new << UI::Button.new("Add")
+        row.styled(:toolbar) << UI::Button.new("Save")
+        row.children.first.id.should be_nil
+        row.children.last.id.should eq("action:Save")
       end
     end
   end
