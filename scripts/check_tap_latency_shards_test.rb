@@ -74,7 +74,7 @@ class TapLatencyShardPlanTest < Minitest::Test
   def test_a_single_row_may_fill_a_shard_and_not_pass_it
     assert_equal [["soak"]], rows_of(plan("soak" => FULL))
     error = assert_raises(TapLatencyShardPlan::Refused) { plan("soak" => FULL + 0.001) }
-    assert_equal "row soak needs 660 s with its re-run; a shard has room for 660 s", error.message
+    assert_equal "row soak needs 660.002 s with its re-run; a shard has room for 660 s", error.message
   end
 
   def test_the_rows_others_are_compared_with_lead_the_plan_and_must_fit_one_shard
@@ -99,6 +99,20 @@ class TapLatencyShardPlanTest < Minitest::Test
     assert_equal({}, TapLatencyShardPlan.row_seconds(nil))
     assert_equal({}, TapLatencyShardPlan.row_seconds("not json"))
     assert_equal({ "a" => 1 }, TapLatencyShardPlan.row_seconds('{"rows":{"a":1,"b":0,"c":"2"}}'))
+  end
+
+  def test_only_a_positive_finite_number_is_a_duration
+    { "0.0004" => 0.0004, "0.001" => 0.001, "0" => nil, "-0.001" => nil, "-1" => nil, "1e400" => nil }.each do |text, seconds|
+      assert_equal seconds, TapLatencyShardPlan.row_seconds(%({"rows":{"a":#{text}}}))["a"], text
+    end
+    ["[]", '{"rows":[]}', '{"rows":null}', "{}", "1"].each { |text| assert_equal({}, TapLatencyShardPlan.row_seconds(text), text) }
+  end
+
+  # The shortest row costs a millisecond, so it never slips into a full shard.
+  def test_no_row_is_free
+    assert_equal 1, plan("long" => FULL - 0.001, "short" => 0.0004).list_of_shards.size
+    assert_equal 2, plan("long" => FULL, "short" => 0.0004).list_of_shards.size
+    assert_equal 2, plan("long" => FULL, "short" => 0.001).list_of_shards.size
   end
 
   # The rows of this tree: thresholds.yml, and the effect rows with their
@@ -477,6 +491,33 @@ class CheckTapLatencyAcrossShardsTest < Minitest::Test
     assert_nil @poster.send(:pool_record, "tap-latency aaaaaaaa shard 1 of 3 (r-4)")
   ensure
     ENV["HOME"] = saved
+  end
+
+  # Only the end of the history is read: a record that fills it exactly is
+  # found, and one that starts a byte earlier is not.
+  def test_the_pool_s_record_is_looked_for_in_the_end_of_the_history
+    saved = ENV["HOME"]
+    ENV["HOME"] = @work
+    label = "tap-latency aaaaaaaa shard 1 of 3 (r-2)"
+    line = JSON.generate(pool_record(label: label)) + "\n"
+    FileUtils.mkdir_p(File.join(@work, ".local/state/cluster-pool"))
+    File.write(File.join(@work, ".local/state/cluster-pool/history.jsonl"), "{}\n" + line)
+    { line.bytesize => label, line.bytesize - 1 => nil }.each do |limit, found|
+      with_history_limit(limit) { assert_equal found, (@poster.send(:pool_record, label) || {})["label"], "#{limit} bytes" }
+    end
+    assert_equal 4 * 1024 * 1024, CheckTapLatencyForOpenBranches::POOL_HISTORY_TAIL_BYTES
+  ensure
+    ENV["HOME"] = saved
+  end
+
+  def with_history_limit(bytes)
+    poster = CheckTapLatencyForOpenBranches
+    saved = poster.send(:remove_const, :POOL_HISTORY_TAIL_BYTES)
+    poster.const_set(:POOL_HISTORY_TAIL_BYTES, bytes)
+    yield
+  ensure
+    poster.send(:remove_const, :POOL_HISTORY_TAIL_BYTES)
+    poster.const_set(:POOL_HISTORY_TAIL_BYTES, saved)
   end
 
   def test_the_gate_files_digest_changes_with_a_gate_file_and_the_baseline

@@ -49,6 +49,7 @@ class RunTapLatencyShardsByHand
         dispatch += 1
         result = run_shard(plan, shard, dispatch)
         reason = results.add(result)
+        @reference_dir = result[:run_dir] if reason.nil? && shard.number == 1
         say "shard #{shard.number} of #{plan.list_of_shards.size}, dispatch #{dispatch}: #{reason ? "not run (#{reason})" : "complete"}; " \
             "expected #{(shard.expected_seconds / 60).round(1)} min, held the Mac #{(result[:held_seconds] / 60).round(1)} min"
       end
@@ -125,8 +126,7 @@ class RunTapLatencyShardsByHand
 
   def read_shard(shard, run_dir, output, record)
     lost_the_mac = TapLatencyShardResults.loss_of_the_mac(record)
-    @reference_dir = run_dir if shard.number == 1 && lost_the_mac.nil?
-    { shard: shard.number, lost_the_mac: lost_the_mac, exit_ok: !record.nil? && record["exit_code"] == 0, output: output, held_seconds: record ? record["wall_seconds"].to_f : 0.0,
+    { shard: shard.number, run_dir: run_dir, lost_the_mac: lost_the_mac, exit_ok: !record.nil? && record["exit_code"] == 0, output: output, held_seconds: record ? record["wall_seconds"].to_f : 0.0,
       identity: { "commit" => @commit, "probe_sha256" => output[/^probe sha256: (\h{64})$/, 1],
                   "gate_files" => output[/^by-hand gate files: (\h{64})$/, 1], "host" => record && record["host"] } }
   end

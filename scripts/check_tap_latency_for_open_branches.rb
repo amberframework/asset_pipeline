@@ -871,7 +871,7 @@ class TapLatencyShardPlan
   def self.row_seconds(text)
     document = text ? JSON.parse(text) : {}
     rows = document.is_a?(Hash) ? document["rows"] : nil
-    rows.is_a?(Hash) ? rows.select { |_name, seconds| seconds.is_a?(Numeric) && seconds.positive? } : {}
+    rows.is_a?(Hash) ? rows.select { |_name, seconds| seconds.is_a?(Numeric) && seconds.positive? && seconds.to_f.finite? } : {}
   rescue JSON::ParserError
     {}
   end
@@ -882,8 +882,9 @@ class TapLatencyShardPlan
     raise Refused, "the lane listed a row twice" unless @list_of_names.uniq.size == @list_of_names.size
     references = list_of_listings.map { |listing| listing["baseline_row"] }.compact.uniq
     @list_of_reference_rows = @list_of_names & references
-    # Whole milliseconds, so a sum of rows is exact at the limit.
-    @cost = @list_of_names.map { |name| [name, (row_seconds.fetch(name, UNKNOWN_ROW_SECONDS) * 1000).round * PASSES_PER_ROW] }.to_h
+    # Whole milliseconds, so a sum of rows is exact at the limit, and no row
+    # is free.
+    @cost = @list_of_names.map { |name| [name, [(row_seconds.fetch(name, UNKNOWN_ROW_SECONDS) * 1000).round, 1].max * PASSES_PER_ROW] }.to_h
     @room = ROOM_FOR_ROWS_SECONDS * 1000
     @list_of_shards = split
   end
@@ -900,7 +901,7 @@ class TapLatencyShardPlan
 
   def split
     too_long = @list_of_names.find { |name| @cost[name] > @room }
-    raise Refused, "row #{too_long} needs #{@cost[too_long] / 1000} s with its re-run; a shard has room for #{@room / 1000} s" if too_long
+    raise Refused, "row #{too_long} needs #{@cost[too_long] / 1000.0} s with its re-run; a shard has room for #{@room / 1000} s" if too_long
     if total(@list_of_reference_rows) > @room
       raise Refused, "the rows others are compared with (#{@list_of_reference_rows.join(", ")}) do not fit in one shard"
     end

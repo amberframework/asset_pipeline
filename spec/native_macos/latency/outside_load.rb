@@ -25,6 +25,7 @@ class OutsideLoad
   def initialize(processor_count = Etc.nprocessors)
     @processor_count = processor_count
     @list_of_readings = []
+    @mutex = Mutex.new
   end
 
   # Reads iostat until `stop`. Its first line covers the time since the Mac
@@ -45,23 +46,25 @@ class OutsideLoad
 
   def stop
     return unless @iostat
-    Process.kill("TERM", @iostat.pid)
+    begin
+      Process.kill("TERM", @iostat.pid)
+    rescue Errno::ESRCH
+      nil # it ended on its own
+    end
     @reader.join
     @iostat.close
-  rescue Errno::ESRCH, IOError
-    nil
   end
 
   # One reading: the cores busy over the READING_SECONDS before *at*.
   def add(at, cores)
-    @list_of_readings << [at, cores]
+    @mutex.synchronize { @list_of_readings << [at, cores] }
   end
 
   # The most cores other work kept busy between *from* and *to*, over
   # READINGS_TOGETHER readings in a row (or all of them, for a shorter run),
   # less what the probe used itself; nil when no reading fell between.
   def between(from, to, probe_cpu_seconds)
-    cores = @list_of_readings.select { |at, _| at - READING_SECONDS >= from && at <= to }.map(&:last)
+    cores = @mutex.synchronize { @list_of_readings.dup }.select { |at, _| at - READING_SECONDS >= from && at <= to }.map(&:last)
     return nil if cores.empty?
     most = cores.each_cons([READINGS_TOGETHER, cores.size].min).map { |together| together.sum / together.size }.max
     [most - probe_cpu_seconds / (to - from), 0.0].max.round(1)

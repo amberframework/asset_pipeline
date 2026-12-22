@@ -55,7 +55,7 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
     poster.instance_variable_set(:@shard, TapLatencyShardPlan::Shard.new(1, %w[press], 33.4))
     # Drafts are filtered from the queue. Check their command directly too.
     candidates = candidates_for(list_of_pulls)
-    list_of_pulls.select { |pull| pull["draft"] }.each do |draft|
+    list_of_pulls.reject { |pull| pull["draft"] == false }.each do |draft|
       candidates << poster.send(:pull_candidate, draft) unless candidates.any? { |head| head[:pull_number] == draft["number"] }
     end
     candidates.map do |candidate|
@@ -85,7 +85,7 @@ class CheckTapLatencyLaneOrderTest < Minitest::Test
 
   def test_pool_priority_never_elevates_a_draft_even_on_a_release_branch
     priorities = priorities_for([pull(224, ref: "release/1", draft: true, labels: %w[release]), pull(238, draft: true), pull(239, draft: nil)])
-    [224, 238].each { |number| assert_equal %w[normal normal], priorities[number] }
+    [224, 238, 239].each { |number| assert_equal %w[normal normal], priorities[number] }
   end
 
   def test_release_heads_precede_lane_priority_then_other_ready_pulls

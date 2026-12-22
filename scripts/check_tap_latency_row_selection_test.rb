@@ -97,9 +97,9 @@ class CheckTapLatencyRowSelectionTest < Minitest::Test
     assert select(nil).every_row?
   end
 
-  def test_readme_and_test_files_change_no_row_and_need_no_lane
+  def test_readme_test_files_and_row_seconds_change_no_row_and_need_no_lane
     paths = ["spec/native_macos/latency/README.md", "spec/native_macos/latency/tap_latency_analysis_test.rb",
-             "spec/native_macos/latency/effect_rows_test.rb"]
+             "spec/native_macos/latency/effect_rows_test.rb", "spec/native_macos/latency/row_seconds.json"]
     selection = select(paths)
     refute selection.every_row?
     assert_equal [], selection.list_of_selected_rows

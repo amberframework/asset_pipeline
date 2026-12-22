@@ -132,7 +132,7 @@ class RunTapLatencyLane
       options.on("--baseline-runs N", Integer) { |count| @baseline_run_count = count }
       options.on("--baseline PATH") { |path| @baseline_path = File.expand_path(path) }
       options.on("--list-rows") { @lists_rows = true }
-      options.on("--shard N/M", %r{\A\d+/\d+\z}) { |shard| @shard = shard }
+      options.on("--shard N/M", %r{\A\d+/\d+\z}) { |shard| @shard = checked_shard(shard) }
       options.on("--reference-dir DIR") { |dir| @reference_dir = File.expand_path(dir) }
       options.on("--report-only") { @reports_only = true }
       options.on("--effect-thresholds PATH") { |path| @effect_thresholds_path = File.expand_path(path) }
@@ -234,6 +234,13 @@ end
 
   def outside_cores(name, row_dir = nil)
     (@outside_cores || {})[[row_dir || @out_dir, name]]
+  end
+
+  # --shard N/M: M is at least 1 and N one of its shards.
+  def checked_shard(shard)
+    number, count = shard.split("/").map(&:to_i)
+    abort "run_tap_latency_lane.rb: --shard #{shard}: N must be from 1 to M" unless number.between?(1, count)
+    "#{number}/#{count}"
   end
 
   # The start of a shard. In a run that is one job, only the first row follows

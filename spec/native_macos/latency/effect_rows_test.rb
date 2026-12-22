@@ -580,6 +580,28 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  def lane_from_options(*arguments)
+    Dir.mktmpdir do |dir|
+      probe = File.join(dir, "probe")
+      File.write(probe, "#!/bin/sh\necho '[]'\n")
+      File.chmod(0o755, probe)
+      return RunTapLatencyLane.new(["--probe", probe, *arguments]).instance_variable_get(:@shard)
+    end
+  end
+
+  def test_the_shard_option_takes_1_to_m_and_nothing_outside
+    assert_nil lane_from_options
+    { "1/1" => "1/1", "1/7" => "1/7", "7/7" => "7/7", "01/7" => "1/7" }.each { |given, shard| assert_equal shard, lane_from_options("--shard", given) }
+    %w[0/7 8/7 1/0 0/0].each do |given|
+      _output, error = capture_io { assert_equal 1, assert_raises(SystemExit) { lane_from_options("--shard", given) }.status }
+      assert_equal "run_tap_latency_lane.rb: --shard #{given}: N must be from 1 to M\n", error
+    end
+    ["-1/7", "1", "1/", "/7", "a/7", "1/7/7", "1.5/7"].each do |given|
+      error = assert_raises(OptionParser::InvalidArgument) { lane_from_options("--shard=#{given}") }
+      assert_equal "invalid argument: --shard=#{given}", error.message
+    end
+  end
+
   def test_only_a_shard_after_the_first_warms_the_probe_up
     Dir.mktmpdir do |out_dir|
       probe = File.join(out_dir, "probe")
@@ -633,6 +655,15 @@ class EffectRowsTest < Minitest::Test
     load.start
     load.stop
     assert_nil load.between(Time.at(0), Time.now, 0), "the first line covers the time since the Mac started"
+  end
+
+  # iostat may end before it is told to; the pipe is closed all the same.
+  def test_a_reading_loop_whose_iostat_already_ended_is_closed
+    load = OutsideLoad.new(10)
+    ended = IO.popen(["true"])
+    { :@iostat => ended, :@reader => Thread.new { ended.read } }.each { |name, value| load.instance_variable_set(name, value) }
+    Process.stub(:kill, ->(*_arguments) { raise Errno::ESRCH }) { load.stop }
+    assert ended.closed?
   end
 
   # perform with the measuring stubbed: press crossed a gate, on a Mac with
