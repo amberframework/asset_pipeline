@@ -114,7 +114,7 @@ require "../../src/ui"
       renderer.renders_for_a_live_window = true
       label = UI::Label.new("Inbox")
       label.background_fill_color = role
-      native = renderer.render(label)
+      native = renderer.full_remount(label)
       cg_rgba(Bridge.objc_send(fill_layer(native.handle.ptr!), sel("backgroundColor")))
     end
 
@@ -133,7 +133,7 @@ require "../../src/ui"
       it "fills a live window's chart for the view's appearance, and again when it changes" do
         renderer = UI::AppKit::Renderer.new
         renderer.renders_for_a_live_window = true
-        native = renderer.render(LiveAppearanceColorsSpec.chart)
+        native = renderer.full_remount(LiveAppearanceColorsSpec.chart)
         chart = native.handle.ptr!
         plot = LiveAppearanceColorsSpec.plot_area(chart)
 
@@ -153,7 +153,7 @@ require "../../src/ui"
         previous = ENV["HIG_APPEARANCE"]?
         ENV["HIG_APPEARANCE"] = "dark"
         begin
-          native = UI::AppKit::Renderer.new.render(LiveAppearanceColorsSpec.chart)
+          native = UI::AppKit::Renderer.new.full_remount(LiveAppearanceColorsSpec.chart)
           chart = native.handle.ptr!
           LiveAppearanceColorsSpec.set_appearance(chart, "NSAppearanceNameAqua")
           LiveAppearanceColorsSpec.red_of(chart).should be_close(0.12, 0.005)

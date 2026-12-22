@@ -17,7 +17,7 @@ require "../../src/ui"
     end
 
     def self.render(effect : UI::Effects::ShapeTransformation) : UI::NativeView
-      UI::AppKit::Renderer.new.render(UI::Button.new("Save changes") { }.with_effect(effect))
+      UI::AppKit::Renderer.new.full_remount(UI::Button.new("Save changes") { }.with_effect(effect))
     end
   end
 

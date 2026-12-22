@@ -28,6 +28,15 @@ class MountedScreenDefaultTest < Minitest::Test
     refute_empty errors("screen = renderer.mount(tree)\nscreen = renderer.mount(next_tree)")
   end
 
+  def test_checks_helpers_without_a_renderer_constructor
+    refute_empty errors("def save\n  @renderer\n    .render(tree)\nend")
+    refute_empty errors("def commit_action\n  @renderer.render(next_view)\nend")
+    refute_empty errors("def update\n  @renderer\n    .mount(next_view)\nend")
+    refute_empty errors("def redraw\n  @screen = UI::AppKit::Renderer.new.mount(next_view)\nend")
+    assert_empty errors("def new_window\n  @screen = renderer.mount(tree)\nend")
+    assert_empty errors("def update\n  component.render(tree)\nend")
+  end
+
   private
 
   def errors(text)

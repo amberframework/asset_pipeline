@@ -14,7 +14,7 @@ require "../../src/ui"
       box.minimum_height = 40.0
       column = UI::VStack.new(spacing: 0.0)
       column << box
-      native = UI::AppKit::Renderer.new.render(column)
+      native = UI::AppKit::Renderer.new.full_remount(column)
       column_pointer = native.handle.ptr!
 
       UI::AppKit::LibObjCBridge.objc_layout_now(column_pointer)
@@ -24,7 +24,7 @@ require "../../src/ui"
     end
 
     it "reports no focus for a view that is in no window" do
-      native = UI::AppKit::Renderer.new.render(UI::TextField.new("Name"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::TextField.new("Name"))
       UI::AppKit::LibObjCBridge.ap_view_become_first_responder(native.handle.ptr!).should be_false
     end
   end
@@ -32,7 +32,7 @@ require "../../src/ui"
   describe "LibSwiftKitBridge fixed hosting leaf sizing" do
     it "switches a picker with both axes fixed to intrinsic sizing and puts it back" do
       picker = UI::Picker.new(["Blue", "Brass"], 0)
-      native = UI::AppKit::Renderer.new.render(picker)
+      native = UI::AppKit::Renderer.new.full_remount(picker)
       host = native.handle.ptr!
 
       previous_options = LibSwiftKitBridge.apsk_apply_intrinsic_size_to_fixed_host(host, 180.0, 30.0)
@@ -44,13 +44,13 @@ require "../../src/ui"
     end
 
     it "leaves a view that is not a SwiftUI hosting leaf alone" do
-      native = UI::AppKit::Renderer.new.render(UI::VStack.new)
+      native = UI::AppKit::Renderer.new.full_remount(UI::VStack.new)
       LibSwiftKitBridge.apsk_apply_intrinsic_size_to_fixed_host(native.handle.ptr!, 180.0, 30.0).should eq(-1_i64)
       LibSwiftKitBridge.apsk_restore_fixed_host_sizing(native.handle.ptr!, 7_i64).should be_false
     end
 
     it "refuses a size that is not positive" do
-      native = UI::AppKit::Renderer.new.render(UI::Picker.new(["Blue"], 0))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Picker.new(["Blue"], 0))
       LibSwiftKitBridge.apsk_apply_intrinsic_size_to_fixed_host(native.handle.ptr!, 0.0, 30.0).should eq(-1_i64)
       LibSwiftKitBridge.apsk_restore_fixed_host_sizing(native.handle.ptr!, 8_i64).should be_false
     end

@@ -59,7 +59,7 @@ module LayoutUtilitiesCapture
     {"light" => 0, "dark" => 1}.each do |theme, dark|
       LibLayoutUtilitiesCapture.capture_set_appearance(dark)
       UI::ValidationScenes::EffectsScene::LIST_OF_LAYOUT_UTILITY_CARDS.each do |spec|
-        native = renderer.render(framed_card(spec))
+        native = renderer.full_remount(framed_card(spec))
         LibLayoutUtilitiesCapture.capture_set_content(native.handle.ptr!)
         LibLayoutUtilitiesCapture.capture_pump(SETTLE_SECONDS)
         path = File.join(out_dir, "macos-#{spec.row}-#{theme}#{scale_suffix}.png")

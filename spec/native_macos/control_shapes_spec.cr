@@ -31,7 +31,7 @@ require "../../src/ui"
     after_all { UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(-1) }
 
     it "squeezes a button while it is pressed and lets it go after" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Send").with_effect(UI::Effects::PressSqueeze.new(scale: 0.94)))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Send").with_effect(UI::Effects::PressSqueeze.new(scale: 0.94)))
       layer = ControlShapesSpec.layer_of(native)
       ControlShapesSpec::Shapes.apsk_effect_press_squeeze_scale(layer).should eq(1.0)
       UI::Effect::NativeHost.send_state(native, :pressed)
@@ -41,7 +41,7 @@ require "../../src/ui"
     end
 
     it "flips the lit button's light on press" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Get started").with_effect(UI::Effects::LitButton.new))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Get started").with_effect(UI::Effects::LitButton.new))
       layer = ControlShapesSpec.layer_of(native)
       ControlShapesSpec::Shapes.apsk_effect_lit_button_is_pressed(layer).should eq(0)
       UI::Effect::NativeHost.send_state(native, :pressed)
@@ -51,7 +51,7 @@ require "../../src/ui"
     end
 
     it "passes the motion tokens' timings to the native lit button, in the attach call's order" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Get started").with_effect(UI::Effects::LitButton.new))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Get started").with_effect(UI::Effects::LitButton.new))
       values = Array(Float64).new(ControlShapesSpec::Shapes::LIT_BUTTON_TIMING_VALUE_COUNT, -1.0)
       ControlShapesSpec::Shapes.apsk_effect_lit_button_timing(ControlShapesSpec.layer_of(native), values.to_unsafe)
         .should eq(ControlShapesSpec::Shapes::LIT_BUTTON_TIMING_VALUE_COUNT)
@@ -70,7 +70,7 @@ require "../../src/ui"
     end
 
     it "passes the scale and the motion tokens' timings to the native press squeeze, in the attach call's order" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Send").with_effect(UI::Effects::PressSqueeze.new(scale: 0.94)))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Send").with_effect(UI::Effects::PressSqueeze.new(scale: 0.94)))
       values = Array(Float64).new(ControlShapesSpec::Shapes::PRESS_SQUEEZE_TIMING_VALUE_COUNT, -1.0)
       ControlShapesSpec::Shapes.apsk_effect_press_squeeze_timing(ControlShapesSpec.layer_of(native), values.to_unsafe)
         .should eq(ControlShapesSpec::Shapes::PRESS_SQUEEZE_TIMING_VALUE_COUNT)
@@ -83,7 +83,7 @@ require "../../src/ui"
     end
 
     it "reads back no timings from a layer with no effect attached" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Plain"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Plain"))
       values = Array(Float64).new(ControlShapesSpec::Shapes::LIT_BUTTON_TIMING_VALUE_COUNT, -1.0)
       ControlShapesSpec::Shapes.apsk_effect_lit_button_timing(ControlShapesSpec.layer_of(native), values.to_unsafe).should eq(0)
       ControlShapesSpec::Shapes.apsk_effect_press_squeeze_timing(ControlShapesSpec.layer_of(native), values.to_unsafe).should eq(0)
@@ -94,17 +94,17 @@ require "../../src/ui"
       {UI::SegmentedControlStyle::Connected, UI::SegmentedControlStyle::Gliding}.each do |style|
         control = UI::SegmentedControl.new(["Day", "Week", "Month"], 1) { |_| }
         control.style = style
-        native = UI::AppKit::Renderer.new.render(control)
+        native = UI::AppKit::Renderer.new.full_remount(control)
         ControlShapesSpec.class_name(native).should contain("APSKAppKitSegmentedControl")
       end
-      plain = UI::AppKit::Renderer.new.render(UI::SegmentedControl.new(["Day", "Week"]))
+      plain = UI::AppKit::Renderer.new.full_remount(UI::SegmentedControl.new(["Day", "Week"]))
       ControlShapesSpec.class_name(plain).should_not contain("APSKAppKitSegmentedControl")
     end
 
     it "draws the split button with layers" do
       split = UI::SplitButton.new("Save") { }
       split.add_item("Save as…") { }
-      native = UI::AppKit::Renderer.new.render(split)
+      native = UI::AppKit::Renderer.new.full_remount(split)
       ControlShapesSpec.class_name(native).should contain("APSKAppKitSplitButton")
     end
 
@@ -115,14 +115,14 @@ require "../../src/ui"
       split.add_item("Duplicate", icon: "plus.square.on.square") { }
       split.add_item("Delete", icon: "trash", is_destructive: true) { }
       split.add_item("Rename") { }
-      native = UI::AppKit::Renderer.new.render(split)
+      native = UI::AppKit::Renderer.new.full_remount(split)
       ControlShapesSpec.class_name(native).should contain("APSKAppKitSplitButton")
     end
 
     it "draws the expressive switch as an AppKit leaf, as it does the default switch" do
       toggle = UI::Toggle.new("Wi-Fi", true)
       toggle.style = UI::ToggleStyle::Expressive
-      native = UI::AppKit::Renderer.new.render(toggle)
+      native = UI::AppKit::Renderer.new.full_remount(toggle)
       LibSwiftKitAppKitLeaves.apsk_view_is_appkit_leaf(native.handle.ptr!).should eq(1)
     end
   end

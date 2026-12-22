@@ -60,7 +60,7 @@ require "./support/objc_rect_message"
       column = UI::VStack.new
       column << UI::Label.new("Footer").grow!
       column << UI::Label.new("Short")
-      native = UI::AppKit::Renderer.new.render(column)
+      native = UI::AppKit::Renderer.new.full_remount(column)
       LayoutFillSpec.lay_out(native, 400.0)
       LayoutFillSpec.width(native.children[0]).should be_close(400.0, 0.5)
       LayoutFillSpec.width(native.children[1]).should be < 200.0
@@ -70,7 +70,7 @@ require "./support/objc_rect_message"
       column = UI::VStack.new
       column.padding = UI::EdgeInsets.new(top: 0.0, trailing: 20.0, bottom: 0.0, leading: 20.0)
       column << UI::Label.new("Footer").grow!
-      native = UI::AppKit::Renderer.new.render(column)
+      native = UI::AppKit::Renderer.new.full_remount(column)
       LayoutFillSpec.lay_out(native, 400.0)
       LayoutFillSpec.width(native.children[0]).should be_close(360.0, 0.5)
     end
@@ -81,7 +81,7 @@ require "./support/objc_rect_message"
       badge.minimum_width = 80.0
       badge.maximum_width = 80.0
       column << badge
-      native = UI::AppKit::Renderer.new.render(column)
+      native = UI::AppKit::Renderer.new.full_remount(column)
       LayoutFillSpec.lay_out(native, 400.0)
       LayoutFillSpec.width(native.children[0]).should be_close(80.0, 0.5)
     end
@@ -90,7 +90,7 @@ require "./support/objc_rect_message"
       row = UI::HStack.new(spacing: 0.0)
       row << UI::Label.new("Search").grow!
       row << UI::Label.new("Go")
-      native = UI::AppKit::Renderer.new.render(row)
+      native = UI::AppKit::Renderer.new.full_remount(row)
       LayoutFillSpec.distribution(native).should eq(LayoutFillSpec::FILL_DISTRIBUTION)
       LayoutFillSpec.lay_out(native, 400.0)
       sibling_width = LayoutFillSpec.width(native.children[1])
@@ -116,7 +116,7 @@ require "./support/objc_rect_message"
       search.background_fill_color = UI::ColorRole::SurfacePanel
       row << search
       row << UI::Label.new("Go")
-      native = UI::AppKit::Renderer.new.render(row)
+      native = UI::AppKit::Renderer.new.full_remount(row)
       LayoutFillSpec.distribution(native).should eq(LayoutFillSpec::FILL_DISTRIBUTION)
       LayoutFillSpec.lay_out(native, 400.0)
       sibling_width = LayoutFillSpec.width(native.children[1])
@@ -128,7 +128,7 @@ require "./support/objc_rect_message"
       row = UI::HStack.new(spacing: 0.0)
       row << UI::Label.new("Go")
       row << UI::Label.new("Search").grow!
-      native = UI::AppKit::Renderer.new.render(row)
+      native = UI::AppKit::Renderer.new.full_remount(row)
       LayoutFillSpec.lay_out(native, 400.0)
       sibling_width = LayoutFillSpec.width(native.children[0])
       sibling_width.should be < 100.0
@@ -142,11 +142,11 @@ require "./support/objc_rect_message"
         row << UI::Label.new("Go")
         row
       end
-      short_row = UI::AppKit::Renderer.new.render(build_row.call("Search"))
+      short_row = UI::AppKit::Renderer.new.full_remount(build_row.call("Search"))
       LayoutFillSpec.lay_out(short_row, 400.0)
       sibling_width = LayoutFillSpec.width(short_row.children[1])
 
-      long_row = UI::AppKit::Renderer.new.render(build_row.call("A subject line far wider than the row it sits in " * 6))
+      long_row = UI::AppKit::Renderer.new.full_remount(build_row.call("A subject line far wider than the row it sits in " * 6))
       LayoutFillSpec.lay_out(long_row, 400.0)
       LayoutFillSpec.width(long_row.children[1]).should be_close(sibling_width, 0.5)
       LayoutFillSpec.frame(long_row).width.should be_close(400.0, 0.5)
@@ -156,7 +156,7 @@ require "./support/objc_rect_message"
     it "holds a column's width when a filling child's text is wider than the column" do
       column = UI::VStack.new
       column << UI::Label.new("A footer line far wider than the column it sits in " * 6).grow!
-      native = UI::AppKit::Renderer.new.render(column)
+      native = UI::AppKit::Renderer.new.full_remount(column)
       LayoutFillSpec.lay_out(native, 400.0)
       LayoutFillSpec.frame(native).width.should be_close(400.0, 0.5)
       LayoutFillSpec.width(native.children[0]).should be_close(400.0, 0.5)
@@ -166,7 +166,7 @@ require "./support/objc_rect_message"
       row = UI::HStack.new
       row << UI::Label.new("One")
       row << UI::Label.new("Two")
-      LayoutFillSpec.distribution(UI::AppKit::Renderer.new.render(row)).should eq(LayoutFillSpec::GRAVITY_AREAS_DISTRIBUTION)
+      LayoutFillSpec.distribution(UI::AppKit::Renderer.new.full_remount(row)).should eq(LayoutFillSpec::GRAVITY_AREAS_DISTRIBUTION)
     end
 
     it "gives the children of a fill_equally row the same width" do
@@ -174,7 +174,7 @@ require "./support/objc_rect_message"
       row.fill_equally = true
       row << UI::Label.new("One")
       row << UI::Label.new("A much longer title")
-      native = UI::AppKit::Renderer.new.render(row)
+      native = UI::AppKit::Renderer.new.full_remount(row)
       LayoutFillSpec.distribution(native).should eq(LayoutFillSpec::FILL_EQUALLY_DISTRIBUTION)
       LayoutFillSpec.lay_out(native, 400.0)
       LayoutFillSpec.width(native.children[0]).should be_close(200.0, 0.5)

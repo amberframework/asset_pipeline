@@ -34,7 +34,7 @@ require "./support/objc_rect_message"
 
   describe "UI::Checkbox on AppKit" do
     it "mounts the toggle's AppKit view with a checkbox, not a hosting view" do
-      native = UI::AppKit::Renderer.new.render(UI::Checkbox.new("Option", true))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Checkbox.new("Option", true))
       AppKitCheckboxSliderSpec.class_name(native).should contain("APSKAppKitToggleView")
       native.handle.label.should eq("NSView[Checkbox]")
       native.handle.state_handle.should_not be_nil
@@ -43,7 +43,7 @@ require "./support/objc_rect_message"
     it "keeps the SwiftUI facade for an override the AppKit checkbox cannot draw" do
       checkbox = UI::Checkbox.new("Option", false)
       checkbox.background = UI::Color.new(r: 1.0, g: 0.0, b: 0.0)
-      native = UI::AppKit::Renderer.new.render(checkbox)
+      native = UI::AppKit::Renderer.new.full_remount(checkbox)
       AppKitCheckboxSliderSpec.class_name(native).should contain("HostingView")
       native.handle.state_handle.should be_nil
     end
@@ -51,7 +51,7 @@ require "./support/objc_rect_message"
 
   describe "UI::Slider on AppKit" do
     it "mounts an NSSlider at its value, not a hosting view" do
-      native = UI::AppKit::Renderer.new.render(UI::Slider.new(0.0, 1.0, 0.6))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Slider.new(0.0, 1.0, 0.6))
       AppKitCheckboxSliderSpec.class_name(native).should contain("APSKAppKitSlider")
       native.handle.label.should eq("NSView[Slider]")
       AppKitCheckboxSliderSpec.double_value(native).should be_close(0.6, 1e-9)
@@ -59,7 +59,7 @@ require "./support/objc_rect_message"
 
     it "moves the knob when Crystal sets the value" do
       slider = UI::Slider.new(0.0, 100.0, 20.0)
-      native = UI::AppKit::Renderer.new.render(slider)
+      native = UI::AppKit::Renderer.new.full_remount(slider)
       slider.value = 75.0
       AppKitCheckboxSliderSpec.pump_main_run_loop
       AppKitCheckboxSliderSpec.double_value(native).should be_close(75.0, 1e-9)
@@ -68,7 +68,7 @@ require "./support/objc_rect_message"
     it "keeps the SwiftUI facade and its state for an override the NSSlider cannot draw" do
       slider = UI::Slider.new(0.0, 1.0, 0.5)
       slider.padding = UI::EdgeInsets.new(top: 4.0, trailing: 4.0, bottom: 4.0, leading: 4.0)
-      native = UI::AppKit::Renderer.new.render(slider)
+      native = UI::AppKit::Renderer.new.full_remount(slider)
       AppKitCheckboxSliderSpec.class_name(native).should contain("HostingView")
       # The facade storage answers apsk_slider_set_value too
       # (AppKitCheckboxSliderTests#testASliderWithAnOverrideItCannotDrawKeepsSwiftUI).

@@ -8,25 +8,25 @@ require "../../src/ui"
         link = UI::NavigationLink.new("Details", UI::Label.new("Job"))
         renderer = UI::AppKit::Renderer.new
         link.source_card.should be_nil
-        renderer.render(link).children.size.should eq(1)
+        renderer.full_remount(link).children.size.should eq(1)
         link.source_card = UI::Card.new(UI::Label.new("Job details"))
-        renderer.render(link).children.size.should eq(2)
+        renderer.full_remount(link).children.size.should eq(2)
         link.source_card = nil
-        renderer.render(link).children.size.should eq(1)
+        renderer.full_remount(link).children.size.should eq(1)
       end
 
       context "at the boundary" do
         it "keeps an empty label when a card provides the source" do
           link = UI::NavigationLink.new("", UI::Label.new("Job"))
           link.source_card = UI::Card.new(UI::Label.new("Job details"))
-          UI::AppKit::Renderer.new.render(link).children.size.should eq(2)
+          UI::AppKit::Renderer.new.full_remount(link).children.size.should eq(2)
         end
       end
 
       context "just past the boundary" do
         it "does not reuse a missing card" do
           link = UI::NavigationLink.new("", UI::Label.new("Job"))
-          UI::AppKit::Renderer.new.render(link).children.size.should_not eq(2)
+          UI::AppKit::Renderer.new.full_remount(link).children.size.should_not eq(2)
         end
       end
     end

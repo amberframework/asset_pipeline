@@ -69,7 +69,7 @@ module SurfacesSceneCapture
     {"light" => 0, "dark" => 1}.each do |theme, dark|
       LibSurfacesCapture.capture_set_appearance(dark)
       UI::Native::AvatarPhoto.clear_crops
-      native = renderer.render(scene.build)
+      native = renderer.full_remount(scene.build)
       LibSurfacesCapture.capture_set_content(native.handle.ptr!)
       # Mid-fade: the material is half way through its 150 ms appear.
       pump(0.06)

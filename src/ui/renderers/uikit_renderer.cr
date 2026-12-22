@@ -272,19 +272,13 @@
         UI::MountedScreen.new(self, view)
       end
 
-      # :nodoc:
-      # Low-level compatibility for single-frame capture tools.
-      def render(view : UI::View) : NativeView
-        full_remount(view)
-      end
-
       # Rebuilds every control and callback. Use only for a fresh window
       # or a complete metric reset. The caller owns the entire native tree.
       def full_remount(view : UI::View) : NativeView
-        UI::MainThread.assert!("UI::UIKit::Renderer#render")
+        UI::MainThread.assert!("UI::UIKit::Renderer#full_remount")
         # Initialise the SwiftKit runtime and propagate the active brand
         # tint before traversing the tree. Mirrors the AppKit renderer's
-        # cascade contract — see appkit_renderer.cr#render for the design
+        # cascade contract — see appkit_renderer.cr#full_remount for the design
         # context.
         ensure_swiftkit_runtime!
         UI::Native::LibSwiftKitSurfaces.apsk_set_corner_shape(@design_tokens.corner_shape.value)
@@ -338,7 +332,7 @@
       # through AssetPipelineSwiftKit's `APSKButtonFacade`, which emits a
       # raw SwiftUI `Button(role:action:)` and inherits brand identity via
       # the `.tint()` cascade installed by `apsk_runtime_set_brand_tint`
-      # (see `render(...)` / `ensure_swiftkit_runtime!`).
+      # (see `mount(...)` / `ensure_swiftkit_runtime!`).
       #
       # Default behaviour is now whatever SwiftUI gives us:
       #   - System tint (resolved to `brand_primary` via the tint cascade)
@@ -4332,7 +4326,7 @@
       # Idempotently install the SwiftKit action trampoline and (re)apply
       # the brand-tint cascade from the active `design_tokens`. Mirrors
       # `UI::AppKit::Renderer#ensure_swiftkit_runtime!` — see that method
-      # for the Option B design context. Tied to `render(...)` so a brand
+      # for the Option B design context. Tied to `mount(...)` so a brand
       # swap mid-session takes effect on the next render.
       private def ensure_swiftkit_runtime! : Nil
         unless @swiftkit_action_trampoline_installed

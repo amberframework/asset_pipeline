@@ -278,7 +278,7 @@ describe "UI::Native::AppleControls" do
         form << UI::IconButton.new("add") { }
         form << UI::Skeleton.new
         sheet = UI::Card.new(form, folded: true).identified("form", "Test") { }
-        native = renderer.render(sheet)
+        native = renderer.full_remount(sheet)
         native.handle.label.should eq("UI::Card")
         native.children.first.children.size.should eq(form.children.size)
         UI::CallbackRegistry.size.should eq(before + 11)
@@ -293,7 +293,7 @@ describe "UI::Native::AppleControls" do
     context "at the boundary" do
       it "renders one visible child without requiring an action" do
         with_amber_renderer do |renderer|
-          native = renderer.render(UI::VStack.new << UI::Label.new("Only child"))
+          native = renderer.full_remount(UI::VStack.new << UI::Label.new("Only child"))
           native.children.map(&.handle.label).should eq(["UI::Label"])
           native.teardown!
         end
@@ -306,7 +306,7 @@ describe "UI::Native::AppleControls" do
           before = UI::CallbackRegistry.size
           button = UI::Button.new("Hidden") { }
           button.hidden = true
-          native = renderer.render(UI::HStack.new << button)
+          native = renderer.full_remount(UI::HStack.new << button)
           native.children.should be_empty
           UI::CallbackRegistry.size.should_not be > before
           native.teardown!

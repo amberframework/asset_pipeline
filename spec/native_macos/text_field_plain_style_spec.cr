@@ -8,7 +8,7 @@ require "../../src/ui"
     alias Bridge = UI::AppKit::LibObjCBridge
 
     def self.field_pointer(view : UI::TextField) : Void*
-      UI::AppKit::Renderer.new.render(view).handle.ptr!
+      UI::AppKit::Renderer.new.full_remount(view).handle.ptr!
     end
   end
 

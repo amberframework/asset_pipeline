@@ -43,14 +43,14 @@ require "./latency/effect_row_registry"
       button = UI::Button.new("Save") { }
       button.disabled = true
       button.with_effect(EffectStateHooksSpec::ProbeEffect.new)
-      native = UI::AppKit::Renderer.new.render(button)
+      native = UI::AppKit::Renderer.new.full_remount(button)
       UI::Effect::NativeHost.delivered_state(native).should eq(UI::Effect::ControlState::Disabled)
     end
 
     it "sends the button's disabled changes to its effects" do
       button = UI::Button.new("Save") { }
       button.with_effect(EffectStateHooksSpec::ProbeEffect.new)
-      native = UI::AppKit::Renderer.new.render(button)
+      native = UI::AppKit::Renderer.new.full_remount(button)
       UI::Effect::NativeHost.delivered_state(native).should eq(UI::Effect::ControlState::Rest)
       button.disabled = true
       UI::Effect::NativeHost.delivered_state(native).should eq(UI::Effect::ControlState::Disabled)
@@ -61,13 +61,13 @@ require "./latency/effect_row_registry"
     it "lets the app send a state the control does not report" do
       label = UI::Label.new("Syncing")
       label.with_effect(EffectStateHooksSpec::ProbeEffect.new)
-      native = UI::AppKit::Renderer.new.render(label)
+      native = UI::AppKit::Renderer.new.full_remount(label)
       UI::Effect::NativeHost.send_state(native, UI::Effect::ControlState::Busy)
       UI::Effect::NativeHost.delivered_state(native).should eq(UI::Effect::ControlState::Busy)
     end
 
     it "reads Rest for a view with no effects" do
-      native = UI::AppKit::Renderer.new.render(UI::Label.new("Plain"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Label.new("Plain"))
       UI::Effect::NativeHost.delivered_state(native).should eq(UI::Effect::ControlState::Rest)
     end
   end

@@ -98,7 +98,7 @@ require "../../src/ui"
       button = UI::Button.new("Save")
         .with_effect(EffectSeamSpec::ProbeEffect.new("first-probe"))
         .with_effect(EffectSeamSpec::SecondProbeEffect.new("second-probe"))
-      native = UI::AppKit::Renderer.new.render(button)
+      native = UI::AppKit::Renderer.new.full_remount(button)
       layer = EffectSeamSpec.layer_of(native)
       layer.null?.should be_false
       UI::Effect::LibSwiftKitEffects.apsk_effect_count(layer).should eq(2)
@@ -109,7 +109,7 @@ require "../../src/ui"
     it "attaches to containers and leaves their children alone" do
       stack = UI::VStack.new.with_effect(EffectSeamSpec::ProbeEffect.new)
       stack << UI::Label.new("Inbox")
-      native = UI::AppKit::Renderer.new.render(stack)
+      native = UI::AppKit::Renderer.new.full_remount(stack)
       EffectSeamSpec.attached?(EffectSeamSpec.layer_of(native), "probe").should be_true
       native.children.each do |child|
         child_layer = EffectSeamSpec.layer_of(child)
@@ -120,14 +120,14 @@ require "../../src/ui"
     it "attaches each visit shape's effect to its own native view, at the top level and in a stack" do
       EffectSeamSpec.list_of_visit_shapes.each do |view|
         view.with_effect(EffectSeamSpec::ProbeEffect.new)
-        top_level = UI::AppKit::Renderer.new.render(view)
+        top_level = UI::AppKit::Renderer.new.full_remount(view)
         fail "#{view.class} at the top level has no effect" unless EffectSeamSpec.attached?(EffectSeamSpec.layer_of(top_level), "probe")
         UI::Effect::LibSwiftKitEffects.apsk_effect_count(EffectSeamSpec.layer_of(top_level)).should eq(1)
 
         stack = UI::VStack.new
         stack << UI::Label.new("Before")
         stack << view
-        in_stack = UI::AppKit::Renderer.new.render(stack)
+        in_stack = UI::AppKit::Renderer.new.full_remount(stack)
         fail "#{view.class} in a stack has no effect" unless EffectSeamSpec.attached?(EffectSeamSpec.layer_of(in_stack.children.last), "probe")
         EffectSeamSpec.attached?(EffectSeamSpec.layer_of(in_stack.children.first), "probe").should be_false
         EffectSeamSpec.attached?(EffectSeamSpec.layer_of(in_stack), "probe").should be_false
@@ -135,7 +135,7 @@ require "../../src/ui"
     end
 
     it "attaches nothing to a view with no effects" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Save"))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Save"))
       layer = EffectSeamSpec.layer_of(native)
       UI::Effect::LibSwiftKitEffects.apsk_effect_count(layer).should eq(0) unless layer.null?
     end
@@ -161,7 +161,7 @@ require "../../src/ui"
     end
 
     it "detaches every effect through the shared entry point" do
-      native = UI::AppKit::Renderer.new.render(UI::Button.new("Save").with_effect(EffectSeamSpec::ProbeEffect.new))
+      native = UI::AppKit::Renderer.new.full_remount(UI::Button.new("Save").with_effect(EffectSeamSpec::ProbeEffect.new))
       layer = EffectSeamSpec.layer_of(native)
       UI::Effect::LibSwiftKitEffects.apsk_effect_detach_all(layer)
       UI::Effect::LibSwiftKitEffects.apsk_effect_count(layer).should eq(0)

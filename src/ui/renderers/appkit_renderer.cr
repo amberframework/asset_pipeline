@@ -292,16 +292,10 @@
         UI::MountedScreen.new(self, view)
       end
 
-      # :nodoc:
-      # Low-level compatibility for single-frame capture tools.
-      def render(view : UI::View) : NativeView
-        full_remount(view)
-      end
-
       # Rebuilds every control and callback. Use only for a fresh window
       # or a complete metric reset. The caller owns the entire native tree.
       def full_remount(view : UI::View) : NativeView
-        UI::MainThread.assert!("UI::AppKit::Renderer#render")
+        UI::MainThread.assert!("UI::AppKit::Renderer#full_remount")
         # Initialise the SwiftKit runtime and propagate the active brand
         # tint before traversing the tree. Re-applying the brand tint on
         # every render entry is what makes
@@ -405,7 +399,7 @@
       # AssetPipelineSwiftKit's `APSKButtonFacade`, which emits a raw
       # SwiftUI `Button(role:action:)` and inherits brand identity via the
       # `.tint()` cascade installed by `apsk_runtime_set_brand_tint` (see
-      # `render(...)` / `ensure_swiftkit_runtime!`).
+      # `mount(...)` / `ensure_swiftkit_runtime!`).
       #
       # Default behaviour is now whatever SwiftUI gives us:
       #   - System tint (resolved to `brand_primary` via the tint cascade)
@@ -4709,7 +4703,7 @@
 
       # Idempotently install the SwiftKit action trampoline and (re)apply
       # the brand-tint cascade from the active `design_tokens`. Called from
-      # `render(...)` so every top-level render observes the current brand,
+      # `mount(...)` so every top-level render observes the current brand,
       # which is what makes `renderer.design_tokens = Tokens.default.with_brand(...)`
       # a hot swap.
       #

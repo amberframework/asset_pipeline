@@ -136,7 +136,7 @@ module ControlShapesCapture
     {"light" => 0, "dark" => 1}.each do |theme, dark|
       LibControlShapesCapture.capture_set_appearance(dark)
       UI::Effects::LibSwiftKitBusyIndicators.apsk_effect_override_reduce_motion(0)
-      native = renderer.render(UI::ValidationScenes::ControlShapesScene.new.build)
+      native = renderer.full_remount(UI::ValidationScenes::ControlShapesScene.new.build)
       LibControlShapesCapture.capture_set_content(native.handle.ptr!)
       LibControlShapesCapture.capture_pump(0.6)
       capture_all(out_dir, "#{theme}_rest")
