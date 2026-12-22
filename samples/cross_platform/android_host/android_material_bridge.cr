@@ -4,7 +4,7 @@ require "../../../src/ui"
 module AndroidMaterialHost
   module Bridge
     @@runtime_initialized = false
-    @@screens = {} of UInt64 => UI::MountedScreen
+    @@screens : Hash(UInt64, UI::MountedScreen)?
     @@interaction_fired : Bool? = nil
     @@interaction_toggle_on : Bool? = nil
     @@interaction_checkbox_checked : Bool? = nil
@@ -203,16 +203,17 @@ module AndroidMaterialHost
       initialize_runtime
       renderer = UI::Android::Renderer.new(env, context)
       view = build_component(slug)
-      if screen = @@screens[key]?
+      screens = @@screens ||= {} of UInt64 => UI::MountedScreen
+      if screen = screens[key]?
         screen.update(view, renderer)
       else
-        screen = @@screens[key] = renderer.mount(view)
+        screen = screens[key] = renderer.mount(view)
       end
       screen.native_view.handle.ptr!
     end
 
     def self.release(env : Void*, context : Void*, key : UInt64) : Nil
-      if screen = @@screens.delete(key)
+      if screen = @@screens.try(&.delete(key))
         UI::Android::Renderer.new(env, context).release_tree(screen.native_view)
       end
     end
