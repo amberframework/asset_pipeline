@@ -103,25 +103,25 @@ require "../../../src/ui/probes"
     # Iter B -- dashboard scene additions
     "activity-views" => "dashboard",
     # Iter B -- ambient scene
-    "text-fields"   => "ambient",
-    "text-views"    => "ambient",
-    "search-fields" => "ambient",
-    "labels"        => "ambient",
-    "column-views"  => "ambient",
-    "token-fields"  => "ambient",
-    "image-wells"   => "ambient",
-    "gauges"        => "ambient",
+    "text-fields"    => "ambient",
+    "text-views"     => "ambient",
+    "search-fields"  => "ambient",
+    "labels"         => "ambient",
+    "column-views"   => "ambient",
+    "token-fields"   => "ambient",
+    "image-wells"    => "ambient",
+    "gauges"         => "ambient",
     "activity-rings" => "ambient",
-    "boxes"         => "ambient",
-    "outline-views" => "ambient",
-    "panels"        => "ambient",
-    "path-controls" => "ambient",
-    "maps"          => "ambient",
-    "playing-video" => "ambient",
-    "scroll-views"  => "ambient",
-    "toolbars"      => "ambient",
-    "tab-bars"      => "ambient",
-    "tab-views"     => "ambient",
+    "boxes"          => "ambient",
+    "outline-views"  => "ambient",
+    "panels"         => "ambient",
+    "path-controls"  => "ambient",
+    "maps"           => "ambient",
+    "playing-video"  => "ambient",
+    "scroll-views"   => "ambient",
+    "toolbars"       => "ambient",
+    "tab-bars"       => "ambient",
+    "tab-views"      => "ambient",
   } of String => String
 
   def scene_for_slug(slug : String) : String?
@@ -3778,15 +3778,15 @@ HTML
       rating_card.material = :secondary
       rating_card.accessibility_label = "Rating indicators study card"
       rating_card.as(UI::View)
-    # -------------------------------------------------------------------------
-    # Phase 3 Remediation 3 — Validation probe scenes.
-    #
-    # These slugs back the BX and V groups of
-    # docs/initiative-cross-platform-ui/phases/phase-03-swiftui-native-bridge/validation.md.
-    # Identifier strings (test_id) are fixed by the rubric and MUST NOT change
-    # without an explicit Architect adjudication — XCUITest / AXTest assertions
-    # bind to them literally.
-    # -------------------------------------------------------------------------
+      # -------------------------------------------------------------------------
+      # Phase 3 Remediation 3 — Validation probe scenes.
+      #
+      # These slugs back the BX and V groups of
+      # docs/initiative-cross-platform-ui/phases/phase-03-swiftui-native-bridge/validation.md.
+      # Identifier strings (test_id) are fixed by the rubric and MUST NOT change
+      # without an explicit Architect adjudication — XCUITest / AXTest assertions
+      # bind to them literally.
+      # -------------------------------------------------------------------------
     when "phase-03-action-tap-probe"
       # BX1 / BX2: Button tap fires bound Crystal proc. The trigger Button is
       # tagged test_id="tap-probe-button"; its on_tap increments TapProbe
@@ -4125,35 +4125,28 @@ HTML
 
   # For dashboard :center_modal slugs, build chrome and focal as separate native views.
   # `native_chrome` fills the window; `native_focal` is centered over it.
-  native_chrome : UI::NativeView? = nil
-  native_focal : UI::NativeView? = nil
-  native : UI::NativeView
+  native_chrome : UI::MountedScreen? = nil
+  native_focal : UI::MountedScreen? = nil
+  native : UI::MountedScreen
 
   scene_name = SLUG_SCENES[SLUG]?
   if scene_name == "dashboard"
     dash_scene = UI::ValidationScenes::DashboardScene.new(focal: focal, focal_position: :center_modal)
     chrome_view = dash_scene.build_chrome
-    native_chrome = renderer.render(chrome_view)
+    native_chrome = renderer.mount(chrome_view)
     # Focal rendered separately so it can be centered independently.
     focal_renderer = UI::AppKit::Renderer.new
-    native_focal = focal_renderer.render(focal)
+    native_focal = focal_renderer.mount(focal)
     # native still needs a value for the interactive path below; use native_chrome.
-    native = native_chrome.not_nil!
-  elsif scene_name == "ambient" || SLUG == "collections"
-    # Isolation plates: render the focal component directly and let the capture
-    # installer center it. Fake app chrome makes simple component studies look
-    # like unfinished app screens instead of default component taste examples.
-    native = renderer.render(focal)
-  elsif sn = scene_name
-    # Document / dock scenes: single tree, full-stretch.
-    top_view = wrap_in_scene(SLUG, focal)
-    native = renderer.render(top_view)
+    native = native_chrome
   else
-    # No scene wrapper: render focal directly as the root view.
-    # Debug labels (previously "HIG: <slug>") are NOT added here —
-    # such strings would appear as visible text in validation captures,
-    # which is a hard blocker per design-critic rules (R9 / R16).
-    native = renderer.render(focal)
+    # The ambient and collection studies show just the focal control.
+    tree = if scene_name && scene_name != "ambient" && SLUG != "collections"
+             wrap_in_scene(SLUG, focal)
+           else
+             focal
+           end
+    native = renderer.mount(tree)
   end
 
   screenshot_path = ENV["HIG_SCREENSHOT_PATH"]?
@@ -4197,7 +4190,7 @@ HTML
     if scene_name == "dashboard"
       # Split install: chrome fills the window, focal is overlaid.
       if nc = native_chrome
-        LibWindowHelper.objc_install_content_view(cap_window, nc.handle.ptr!)
+        LibWindowHelper.objc_install_content_view(cap_window, nc.native_view.handle.ptr!)
       end
       if nf = native_focal
         if SLUG == "sheets"
@@ -4210,7 +4203,7 @@ HTML
           LibWindowHelper.objc_install_dimming_overlay(cap_window, dim_alpha)
           # Step 2: install sheet card top-anchored at 44pt (titlebar height).
           # Width: 540pt matching HIG "reasonable default size" for macOS sheets.
-          LibWindowHelper.objc_install_sheet_top_anchored(cap_window, nf.handle.ptr!, 44.0, 540.0)
+          LibWindowHelper.objc_install_sheet_top_anchored(cap_window, nf.native_view.handle.ptr!, 44.0, 540.0)
         else
           # Alerts, popovers, and other centered-modal slugs.
           # activity-views: 540pt matches the HIG ActivityView maxWidth and the
@@ -4232,7 +4225,7 @@ HTML
             dim_alpha = (appearance == "dark") ? 0.45 : 0.30
             LibWindowHelper.objc_install_dimming_overlay(cap_window, dim_alpha)
           end
-          LibWindowHelper.objc_install_content_view_centered(cap_window, nf.handle.ptr!, focal_max_w, 0.0)
+          LibWindowHelper.objc_install_content_view_centered(cap_window, nf.native_view.handle.ptr!, focal_max_w, 0.0)
         end
       end
     elsif scene_name == "ambient" || SLUG == "collections"
@@ -4265,14 +4258,14 @@ HTML
                     when "outline-views"       then 492.0
                     else                            420.0
                     end
-      LibWindowHelper.objc_install_content_view_centered(cap_window, native.handle.ptr!, focal_max_w, 0.0)
+      LibWindowHelper.objc_install_content_view_centered(cap_window, native.native_view.handle.ptr!, focal_max_w, 0.0)
     elsif scene_name
       # Document / dock: single tree, full-stretch.
-      LibWindowHelper.objc_install_content_view(cap_window, native.handle.ptr!)
+      LibWindowHelper.objc_install_content_view(cap_window, native.native_view.handle.ptr!)
     else
       # No scene wrapper: render focal directly, full-stretch.
       # (activity-views is in SLUG_SCENES["dashboard"] and handled above.)
-      LibWindowHelper.objc_install_content_view(cap_window, native.handle.ptr!)
+      LibWindowHelper.objc_install_content_view(cap_window, native.native_view.handle.ptr!)
     end
 
     # Pump the AppKit run loop so NSVisualEffectView can render its blur.
@@ -4340,7 +4333,7 @@ HTML
     # ---------------------------------------------------------------------------
     title = "HIG: #{SLUG}"
     window = LibWindowHelper.hig_create_window(0.0, 0.0, 1200.0, 900.0, title.to_unsafe)
-    LibObjCBridge.objc_send_void_id(window, sel("setContentView:"), native.handle.ptr!)
+    LibObjCBridge.objc_send_void_id(window, sel("setContentView:"), native.native_view.handle.ptr!)
     LibWindowHelper.hig_run_app(window)
   end
 {% else %}

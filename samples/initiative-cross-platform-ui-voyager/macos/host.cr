@@ -67,7 +67,7 @@ require "../../../src/ui/renderers/appkit_renderer"
     # hosts (macOS doesn't suffer the gap; we keep the discipline so the
     # iOS bridge can lift this pattern in Phase 8D.2 unchanged).
     @@coord : UI::NavigationCoordinator? = nil
-    @@renderer : UI::AppKit::Renderer? = nil
+    @@routes : UI::MountedScreen::Routes? = nil
     @@dispatcher : UI::ActionDispatcher? = nil
     @@window_ptr : Void* = Pointer(Void).null
     @@set_content_sel : Void* = Pointer(Void).null
@@ -77,9 +77,10 @@ require "../../../src/ui/renderers/appkit_renderer"
     # Set in `run!` once the window is created.
     @@is_capture_path : Bool = false
 
-    def self.install_view(view : UI::View) : Nil
-      renderer = @@renderer.not_nil!
-      native = renderer.render(view)
+    def self.install_view(route : UI::NavigationCoordinator::Route, view : UI::View) : Nil
+      routes = @@routes || raise "No mounted routes"
+      native = routes.show(route.id.to_s, view).native_view
+      return if native.same?(@@active_native)
       @@active_native = native
       if @@is_capture_path
         LibWindowHelper.objc_install_content_view(@@window_ptr, native.handle.ptr!)
@@ -99,7 +100,7 @@ require "../../../src/ui/renderers/appkit_renderer"
       if screen_class.nil?
         placeholder = UI::Label.new("Unknown screen for route: #{route.id}")
         placeholder.accessibility_label = "Unknown route"
-        install_view(placeholder.as(UI::View))
+        install_view(route, placeholder)
         return
       end
 
@@ -118,7 +119,7 @@ require "../../../src/ui/renderers/appkit_renderer"
         action_params: {} of String => String,
       )
       view = screen_class.new.build(ctx)
-      install_view(view)
+      install_view(route, view)
     end
 
     def self.run!
@@ -151,7 +152,7 @@ require "../../../src/ui/renderers/appkit_renderer"
       dispatcher.mount_screen(coord.current)
 
       @@coord = coord
-      @@renderer = renderer
+      @@routes = UI::MountedScreen::Routes.new(renderer)
       @@dispatcher = dispatcher
 
       # Phase 8D.1 — wire screens to dispatch through this host's

@@ -2,7 +2,7 @@ require "../app"
 require "../../../src/ui/renderers/appkit_renderer"
 
 module Recording
-  @@scenes = [] of UI::NativeView
+  @@scenes = [] of UI::MountedScreen
 
   def self.mount(slug : String) : Void*
     raise ArgumentError.new("Unknown recording scene") unless InitiativeDemo::SLUGS.includes?(slug)
@@ -11,9 +11,9 @@ module Recording
     # snapshot fills would leave white stacks under light text in dark mode.
     renderer.renders_for_a_live_window = true
     renderer.design_tokens = InitiativeDemo.brand_tokens
-    native = renderer.render(InitiativeDemo.build_screen(slug))
-    @@scenes << native
-    native.handle.ptr!
+    screen = renderer.mount(InitiativeDemo.build_screen(slug))
+    @@scenes << screen
+    screen.native_view.handle.ptr!
   rescue JSON::ParseException | ArgumentError
     Pointer(Void).null
   end

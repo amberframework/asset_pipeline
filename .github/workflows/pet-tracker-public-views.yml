@@ -17,6 +17,8 @@ jobs:
       - run: ruby samples/initiative-cross-platform-ui-demo/record/alignment_test.rb
       - run: ruby spec/pet_tracker/public_views_test.rb
       - run: ruby scripts/check_pet_tracker_views.rb
+      - run: ruby spec/pet_tracker/mounted_screen_default_test.rb
+      - run: ruby scripts/check_mounted_screen_default.rb
       - run: bash scripts/ci_crystal.sh
       - run: shards install --frozen
       - run: crystal spec spec/pet_tracker/

@@ -12,6 +12,8 @@ import com.google.android.material.chip.Chip
 import dev.assetpipeline.androidhost.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
+    private val mountKey = nextKey++
+    private var mounted = false
     private lateinit var binding: ActivityMainBinding
     private lateinit var study: StudySpec
     private var storyText: String = DEFAULT_STORY
@@ -64,6 +66,7 @@ class MainActivity : AppCompatActivity() {
         if (CrystalBridge.callbackObserver != null) {
             CrystalBridge.callbackObserver = null
         }
+        if (mounted) CrystalBridge.releaseStudy(this, mountKey)
         super.onDestroy()
     }
 
@@ -87,14 +90,15 @@ class MainActivity : AppCompatActivity() {
             radius = resources.displayMetrics.density.times(28f)
         }
 
-        binding.rendererMount.removeAllViews()
-
         val renderedView = runCatching {
             CrystalBridge.initialize()
-            CrystalBridge.renderStudy(this, study.slug)
+            CrystalBridge.renderStudy(this, mountKey, study.slug)
         }.getOrNull()
 
         if (renderedView != null) {
+            mounted = true
+            if (renderedView.parent === binding.rendererMount) return
+            binding.rendererMount.removeAllViews()
             binding.mountSummary.text =
                 "Renderer mount live. This study is being drawn by the Crystal Android renderer for ${study.slug}."
             binding.footnote.text =
@@ -107,6 +111,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (binding.rendererMount.childCount != 0) return
         val placeholder = TextView(this).apply {
             text = "Renderer mount pending native attach"
             textAlignment = View.TEXT_ALIGNMENT_CENTER
@@ -116,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private var nextKey = 1L
         const val EXTRA_STUDY_SLUG = "study_slug"
         const val EXTRA_STUDY_APPEARANCE = "study_appearance"
         const val EXTRA_STUDY_STORY = "study_story"

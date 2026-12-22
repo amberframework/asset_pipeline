@@ -96,7 +96,7 @@ require "../../../src/ui/design_tokens"
 
   renderer = UI::AppKit::Renderer.new
   renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(SentinelBrand.new)
-  native = renderer.render(view)
+  screen = renderer.mount(view)
 
   appearance = ENV["HIG_APPEARANCE"]? || "light"
   output_path = ENV["HIG_SCREENSHOT_PATH"]? || "/tmp/brand_cascade_macos.png"
@@ -107,7 +107,7 @@ require "../../../src/ui/design_tokens"
     exit(1)
   end
 
-  LibWindowHelper.objc_install_content_view_centered(cap_window, native.handle.ptr!, 400.0, 0.0)
+  LibWindowHelper.objc_install_content_view_centered(cap_window, screen.native_view.handle.ptr!, 400.0, 0.0)
   LibWindowHelper.objc_run_loop_for(0.6)
 
   # Try live compositor capture first (requires Screen Recording permission).

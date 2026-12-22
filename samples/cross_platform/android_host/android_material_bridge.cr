@@ -4,7 +4,7 @@ require "../../../src/ui"
 module AndroidMaterialHost
   module Bridge
     @@runtime_initialized = false
-    @@last_native : UI::NativeView? = nil
+    @@screens = {} of UInt64 => UI::MountedScreen
     @@interaction_fired : Bool? = nil
     @@interaction_toggle_on : Bool? = nil
     @@interaction_checkbox_checked : Bool? = nil
@@ -198,33 +198,40 @@ module AndroidMaterialHost
       @@activity_note_value = value
     end
 
-    def self.render_slug(env : Void*, context : Void*, slug : String) : Void*
+    # The activity owns one mount. JNI local references expire on return.
+    def self.render_slug(env : Void*, context : Void*, key : UInt64, slug : String) : Void*
       initialize_runtime
-
-      # Keep the most recent native tree strongly reachable while the Android
-      # host owns the mounted view hierarchy.
-      view = build_component(slug)
       renderer = UI::Android::Renderer.new(env, context)
-      native = renderer.render(view)
-      @@last_native = native
-      native.handle.ptr!
+      view = build_component(slug)
+      if screen = @@screens[key]?
+        screen.update(view, renderer)
+      else
+        screen = @@screens[key] = renderer.mount(view)
+      end
+      screen.native_view.handle.ptr!
+    end
+
+    def self.release(env : Void*, context : Void*, key : UInt64) : Nil
+      if screen = @@screens.delete(key)
+        UI::Android::Renderer.new(env, context).release_tree(screen.native_view)
+      end
     end
 
     def self.build_component(slug : String) : UI::View
       case slug
-      when "buttons"      then build_buttons
-      when "text-fields"  then build_text_fields
-      when "cards"        then build_cards
-      when "dialogs"      then build_dialogs
-      when "app-bars"     then build_app_bars
-      when "interaction-smoke" then build_interaction_smoke
+      when "buttons"            then build_buttons
+      when "text-fields"        then build_text_fields
+      when "cards"              then build_cards
+      when "dialogs"            then build_dialogs
+      when "app-bars"           then build_app_bars
+      when "interaction-smoke"  then build_interaction_smoke
       when "selection-controls" then build_selection_controls
       when "transient-surfaces" then build_transient_surfaces
-      when "share-color" then build_share_color
-      when "webview"      then build_webview
-      when "map-view"     then build_map_view
-      when "video-player" then build_video_player
-      when "chart-view"   then build_chart_view
+      when "share-color"        then build_share_color
+      when "webview"            then build_webview
+      when "map-view"           then build_map_view
+      when "video-player"       then build_video_player
+      when "chart-view"         then build_chart_view
       else
         build_fallback(slug)
       end
@@ -656,7 +663,7 @@ module AndroidMaterialHost
       map.zoom_level = 11.5
       map.annotations = [
         UI::MapAnnotation.new(latitude: 40.741, longitude: -73.989, title: "Capture site"),
-        UI::MapAnnotation.new(latitude: 40.729, longitude: -73.996, title: "Validation lab")
+        UI::MapAnnotation.new(latitude: 40.729, longitude: -73.996, title: "Validation lab"),
       ]
       map.shows_user_location = true
       stack << map
@@ -686,7 +693,7 @@ module AndroidMaterialHost
         UI::ChartDataPoint.new(label: "Buttons", value: 4.0),
         UI::ChartDataPoint.new(label: "Dialogs", value: 3.0),
         UI::ChartDataPoint.new(label: "Media", value: 4.0),
-        UI::ChartDataPoint.new(label: "Host", value: 2.0)
+        UI::ChartDataPoint.new(label: "Host", value: 2.0),
       ]
       stack << chart
 
@@ -696,7 +703,7 @@ module AndroidMaterialHost
       trend.data_points = [
         UI::ChartDataPoint.new(label: "Shell", value: 1.0),
         UI::ChartDataPoint.new(label: "Renderer", value: 2.0),
-        UI::ChartDataPoint.new(label: "Accepted", value: 3.0)
+        UI::ChartDataPoint.new(label: "Accepted", value: 3.0),
       ]
       trend.show_legend = false
       stack << trend
@@ -712,7 +719,11 @@ module AndroidMaterialHost
   end
 end
 
-fun crystal_android_host_render_slug(env : Void*, context : Void*, slug_ptr : UInt8*) : Void*
+fun crystal_android_host_render_slug(env : Void*, context : Void*, key : UInt64, slug_ptr : UInt8*) : Void*
   slug = slug_ptr.null? ? "buttons" : String.new(slug_ptr)
-  AndroidMaterialHost::Bridge.render_slug(env, context, slug)
+  AndroidMaterialHost::Bridge.render_slug(env, context, key, slug)
+end
+
+fun crystal_android_release_study(env : Void*, context : Void*, key : UInt64) : Void
+  AndroidMaterialHost::Bridge.release(env, context, key)
 end

@@ -6,21 +6,17 @@
 # Exposes C-ABI functions callable from Swift through the bridging header.
 #
 # Pattern mirrors happy_coach/mobile/shared/bridge.cr -- guarded by
-# {% if flag?(:ios) %} so the file also compiles for host tooling without
+# {% skip_file unless flag?(:ios) %} so the file also compiles for host tooling without
 # pulling in UIKit renderer code.
 
-{% if flag?(:ios) %}
-
+{% skip_file unless flag?(:ios) %}
 require "../../../src/ui"
 require "../../../src/ui/validation_scenes"
 require "../../../src/ui/probes"
 
 module CrystalHIGHost::Bridge
   @@initialized = false
-  # Keep the NativeView tree alive so the NSObject retain counts don't
-  # drop to zero after Swift takes the pointer. One slot per render is
-  # enough for this validation host.
-  @@last_native : UI::NativeView? = nil
+  @@routes : UI::MountedScreen::Routes? = nil
 
   def self.initialize_runtime
     return if @@initialized
@@ -50,8 +46,10 @@ module CrystalHIGHost::Bridge
     @@initialized = true
   end
 
-  def self.last_native=(nv : UI::NativeView)
-    @@last_native = nv
+  def self.mount(slug : String) : Void*
+    routes = @@routes ||= UI::MountedScreen::Routes.new(UI::UIKit::Renderer.new)
+    screen = routes.show(slug, build_component(slug))
+    LibObjCRuntime.objc_retain(screen.native_view.handle.ptr!)
   end
 
   # Map a slug to its scene name without using a Hash constant.
@@ -65,11 +63,11 @@ module CrystalHIGHost::Bridge
   # branches and is safe to call from any thread at any time.
   private def self.scene_for_slug(slug : String) : String?
     case slug
-    when "sheets"        then "dashboard"
-    when "action-sheets"   then "dashboard"
-    when "activity-views"  then "dashboard"
-    when "dock-menus"    then "dock"
-    else                      nil
+    when "sheets"         then "dashboard"
+    when "action-sheets"  then "dashboard"
+    when "activity-views" then "dashboard"
+    when "dock-menus"     then "dock"
+    else                       nil
     end
   end
 
@@ -79,42 +77,42 @@ module CrystalHIGHost::Bridge
   # harness can confirm the app launched and rendered content.
   def self.wrap_in_scene(slug : String, focal : UI::View) : UI::View
     scene_view = case scene_for_slug(slug)
-    when "dashboard"
-      if slug == "sheets"
-        # iOS sheet: return the glass directly so SwiftUI's UIViewRepresentable
-        # proposes the full safe area to it. The HIGBackdropController gradient
-        # (installed in the window at index 0) provides the dimmed backdrop.
-        # Bypassing the DashboardScene avoids UIStackView distribution ambiguity
-        # that was clipping the sheet at the Weight field (ios_sh_actions invisible).
-        # The glass has minimum_height == maximum_height == 400pt so SwiftUI sizes
-        # it correctly via systemLayoutSizeFitting.
-        focal
-      elsif slug == "action-sheets"
-        # iOS action sheet: bottom-anchored layout per HIG.
-        # HIG iOS: "On iPhone, action sheets always appear at the bottom of the screen."
-        # Use :bottom_sheet focal position to place the glass at the bottom of a
-        # compact single-column iOS backdrop (no sidebar, no 3-col chrome).
-        UI::ValidationScenes::DashboardScene.new(focal: focal, focal_position: :bottom_sheet).build
-      elsif slug == "activity-views"
-        # iOS activity view (share sheet): appears as a bottom-anchored modal per HIG.
-        # HIG: "An activity view can appear as a sheet or a popover, depending on the
-        # device and orientation." On iPhone it is always a sheet from the bottom.
-        # Use :bottom_sheet focal position — same compact single-column iOS backdrop
-        # as action-sheets — so the glass card is visible in the capture viewport.
-        # The 1200pt minimum_width of the 3-column :center_modal chrome overflows the
-        # iPhone display and pushes the focal off-screen.
-        UI::ValidationScenes::DashboardScene.new(focal: focal, focal_position: :bottom_sheet).build
-      else
-        # Remaining dashboard-backed surfaces use :center_modal.
-        UI::ValidationScenes::DashboardScene.new(focal: focal, focal_position: :center_modal).build
-      end
-    when "document"
-      UI::ValidationScenes::DocumentScene.new(focal: focal, focal_position: :adjacent_to_selection).build
-    when "dock"
-      UI::ValidationScenes::DockScene.new(focal: focal, focal_position: :above_dock_icon).build
-    else
-      focal
-    end
+                 when "dashboard"
+                   if slug == "sheets"
+                     # iOS sheet: return the glass directly so SwiftUI's UIViewRepresentable
+                     # proposes the full safe area to it. The HIGBackdropController gradient
+                     # (installed in the window at index 0) provides the dimmed backdrop.
+                     # Bypassing the DashboardScene avoids UIStackView distribution ambiguity
+                     # that was clipping the sheet at the Weight field (ios_sh_actions invisible).
+                     # The glass has minimum_height == maximum_height == 400pt so SwiftUI sizes
+                     # it correctly via systemLayoutSizeFitting.
+                     focal
+                   elsif slug == "action-sheets"
+                     # iOS action sheet: bottom-anchored layout per HIG.
+                     # HIG iOS: "On iPhone, action sheets always appear at the bottom of the screen."
+                     # Use :bottom_sheet focal position to place the glass at the bottom of a
+                     # compact single-column iOS backdrop (no sidebar, no 3-col chrome).
+                     UI::ValidationScenes::DashboardScene.new(focal: focal, focal_position: :bottom_sheet).build
+                   elsif slug == "activity-views"
+                     # iOS activity view (share sheet): appears as a bottom-anchored modal per HIG.
+                     # HIG: "An activity view can appear as a sheet or a popover, depending on the
+                     # device and orientation." On iPhone it is always a sheet from the bottom.
+                     # Use :bottom_sheet focal position — same compact single-column iOS backdrop
+                     # as action-sheets — so the glass card is visible in the capture viewport.
+                     # The 1200pt minimum_width of the 3-column :center_modal chrome overflows the
+                     # iPhone display and pushes the focal off-screen.
+                     UI::ValidationScenes::DashboardScene.new(focal: focal, focal_position: :bottom_sheet).build
+                   else
+                     # Remaining dashboard-backed surfaces use :center_modal.
+                     UI::ValidationScenes::DashboardScene.new(focal: focal, focal_position: :center_modal).build
+                   end
+                 when "document"
+                   UI::ValidationScenes::DocumentScene.new(focal: focal, focal_position: :adjacent_to_selection).build
+                 when "dock"
+                   UI::ValidationScenes::DockScene.new(focal: focal, focal_position: :above_dock_icon).build
+                 else
+                   focal
+                 end
     # Tag the root view so the iOS XCUITest accessibility probe can find it.
     scene_view.accessibility_label = "hig-component-root"
     scene_view.test_id = "hig-component-root"
@@ -366,17 +364,17 @@ module CrystalHIGHost::Bridge
                 subtitle: "12 photos · 3.4 MB",
                 thumbnail: UI::Image.new("photo"),
                 destinations: [
-                  UI::ActivityDestination.new(icon_symbol: "envelope",  label: "Mail"),
-                  UI::ActivityDestination.new(icon_symbol: "message",   label: "Messages"),
-                  UI::ActivityDestination.new(icon_symbol: "wifi",      label: "AirDrop"),
+                  UI::ActivityDestination.new(icon_symbol: "envelope", label: "Mail"),
+                  UI::ActivityDestination.new(icon_symbol: "message", label: "Messages"),
+                  UI::ActivityDestination.new(icon_symbol: "wifi", label: "AirDrop"),
                   UI::ActivityDestination.new(icon_symbol: "note.text", label: "Notes"),
                   UI::ActivityDestination.new(icon_symbol: "archivebox", label: "Vault"),
                 ],
                 actions: [
-                  UI::ActivityAction.new(icon_symbol: "folder",     label: "Save to Files"),
+                  UI::ActivityAction.new(icon_symbol: "folder", label: "Save to Files"),
                   UI::ActivityAction.new(icon_symbol: "wand.and.stars", label: "Conjure copy"),
                   UI::ActivityAction.new(icon_symbol: "doc.on.doc", label: "Copy"),
-                  UI::ActivityAction.new(icon_symbol: "printer",    label: "Print"),
+                  UI::ActivityAction.new(icon_symbol: "printer", label: "Print"),
                 ],
                 on_cancel: -> { }
               )
@@ -1893,12 +1891,12 @@ module CrystalHIGHost::Bridge
               ios_tb.maximum_width = 296.0
               ios_tb.accessibility_label = "Mail action toolbar"
 
-              ios_tb.add_item("compose",  "Compose",  "square.and.pencil")
-              ios_tb.add_item("archive",  "Archive",  "archivebox")
-              ios_tb.add_item("sep1",     "---",      nil)
-              ios_tb.add_item("flag",     "Flag",     "flag")
-              ios_tb.add_item("trash",    "Delete",   "trash")
-              ios_tb.add_item("reply",    "Reply",    "arrowshape.turn.up.left")
+              ios_tb.add_item("compose", "Compose", "square.and.pencil")
+              ios_tb.add_item("archive", "Archive", "archivebox")
+              ios_tb.add_item("sep1", "---", nil)
+              ios_tb.add_item("flag", "Flag", "flag")
+              ios_tb.add_item("trash", "Delete", "trash")
+              ios_tb.add_item("reply", "Reply", "arrowshape.turn.up.left")
 
               ios_tb_outer = UI::VStack.new(spacing: 12.0)
               ios_tb_outer.minimum_width = 296.0
@@ -1980,7 +1978,7 @@ module CrystalHIGHost::Bridge
               # sidebar on iPhone." On iPhone, replace the sidebar with a bottom
               # tab bar (UITabBarController) per HIG guidance.
               ios_amber_gold = UI::Color.new(r: 1.0, g: 0.678, b: 0.2)
-              ios_gray_sec   = UI::Color.new(r: 0.55, g: 0.55, b: 0.55)
+              ios_gray_sec = UI::Color.new(r: 0.55, g: 0.55, b: 0.55)
 
               sidebar_shell = UI::VStack.new(spacing: 10.0)
               sidebar_shell.alignment = UI::Alignment::Leading
@@ -2051,7 +2049,6 @@ module CrystalHIGHost::Bridge
               sidebar_shell << preview_body.as(UI::View)
 
               sidebar_shell.as(UI::View)
-
             when "split-views"
               # HIG: "A split view manages the presentation of multiple adjacent
               # panes of content." Distinct from sidebars (iter 41) — this slug
@@ -2163,7 +2160,6 @@ module CrystalHIGHost::Bridge
               ios_sv_outer << detail_stack.as(UI::View)
 
               ios_sv_outer.as(UI::View)
-
             when "sheets"
               # Amber sheet: "Conjure Reminder" — Amber-voice scoped task sheet.
               # HIG: "A sheet helps people perform a scoped task that's closely
@@ -2411,11 +2407,11 @@ module CrystalHIGHost::Bridge
               ios_search_content << ios_search_desc
 
               ios_tabs = [
-                UI::TabView::Tab.new(label: "Home",       icon: "house",           content: ios_home_content.as(UI::View)),
-                UI::TabView::Tab.new(label: "Search",     icon: "magnifyingglass", content: ios_search_content.as(UI::View)),
-                UI::TabView::Tab.new(label: "Favorites",  icon: "heart",           content: UI::Label.new("Favorites").as(UI::View)),
-                UI::TabView::Tab.new(label: "Activity",   icon: "bell",            content: UI::Label.new("Activity").as(UI::View)),
-                UI::TabView::Tab.new(label: "Profile",    icon: "person",          content: UI::Label.new("Profile").as(UI::View)),
+                UI::TabView::Tab.new(label: "Home", icon: "house", content: ios_home_content.as(UI::View)),
+                UI::TabView::Tab.new(label: "Search", icon: "magnifyingglass", content: ios_search_content.as(UI::View)),
+                UI::TabView::Tab.new(label: "Favorites", icon: "heart", content: UI::Label.new("Favorites").as(UI::View)),
+                UI::TabView::Tab.new(label: "Activity", icon: "bell", content: UI::Label.new("Activity").as(UI::View)),
+                UI::TabView::Tab.new(label: "Profile", icon: "person", content: UI::Label.new("Profile").as(UI::View)),
               ]
 
               ios_tab_view = UI::TabView.new(ios_tabs, 1)
@@ -2470,10 +2466,10 @@ module CrystalHIGHost::Bridge
               ios_general_content << ios_general_note
 
               ios_tv_tabs = [
-                UI::TabView::Tab.new(label: "General",  content: ios_general_content.as(UI::View)),
+                UI::TabView::Tab.new(label: "General", content: ios_general_content.as(UI::View)),
                 UI::TabView::Tab.new(label: "Advanced", content: UI::Label.new("Advanced").as(UI::View)),
-                UI::TabView::Tab.new(label: "Access.",  content: UI::Label.new("Accessibility").as(UI::View)),
-                UI::TabView::Tab.new(label: "Updates",  content: UI::Label.new("Updates").as(UI::View)),
+                UI::TabView::Tab.new(label: "Access.", content: UI::Label.new("Accessibility").as(UI::View)),
+                UI::TabView::Tab.new(label: "Updates", content: UI::Label.new("Updates").as(UI::View)),
               ]
 
               ios_tv = UI::TabView.new(ios_tv_tabs, 0)
@@ -2517,13 +2513,13 @@ module CrystalHIGHost::Bridge
               ios_chart.chart_type = :bar
               ios_chart.title = "Focus minutes this week"
               ios_chart.data_points = [
-                UI::ChartDataPoint.new(label: "Mon", value: 94.0,  color: ios_plum),
+                UI::ChartDataPoint.new(label: "Mon", value: 94.0, color: ios_plum),
                 UI::ChartDataPoint.new(label: "Tue", value: 120.0, color: ios_plum),
-                UI::ChartDataPoint.new(label: "Wed", value: 45.0,  color: ios_plum),
+                UI::ChartDataPoint.new(label: "Wed", value: 45.0, color: ios_plum),
                 UI::ChartDataPoint.new(label: "Thu", value: 138.0, color: ios_plum),
-                UI::ChartDataPoint.new(label: "Fri", value: 82.0,  color: ios_plum),
+                UI::ChartDataPoint.new(label: "Fri", value: 82.0, color: ios_plum),
                 UI::ChartDataPoint.new(label: "Sat", value: 157.0, color: ios_plum),
-                UI::ChartDataPoint.new(label: "Sun", value: 63.0,  color: ios_plum),
+                UI::ChartDataPoint.new(label: "Sun", value: 63.0, color: ios_plum),
               ]
               ios_chart.show_grid = true
               ios_chart.accessibility_label = "Focus minutes this week bar chart, Mon through Sun"
@@ -3013,11 +3009,11 @@ HTML
               ios_ri_outer << ios_ri_row4.as(UI::View)
 
               centered_study_card(ios_ri_outer.as(UI::View), card_width: 320.0, content_padding: UI::EdgeInsets.new(top: 16.0, trailing: 16.0, bottom: 16.0, leading: 16.0))
-            # -----------------------------------------------------------------
-            # Phase 3 Remediation 3 — validation probe scenes.
-            # Identifiers track docs/initiative-cross-platform-ui/phases/
-            # phase-03-swiftui-native-bridge/validation.md §BX and §V exactly.
-            # -----------------------------------------------------------------
+              # -----------------------------------------------------------------
+              # Phase 3 Remediation 3 — validation probe scenes.
+              # Identifiers track docs/initiative-cross-platform-ui/phases/
+              # phase-03-swiftui-native-bridge/validation.md §BX and §V exactly.
+              # -----------------------------------------------------------------
             when "phase-03-action-tap-probe"
               ios_probe = UI::VStack.new(spacing: 16.0)
               ios_probe.alignment = UI::Alignment::Center
@@ -3295,7 +3291,7 @@ HTML
               ios_def_form.accessibility_label = "default-form"
               ios_def_form.minimum_width = 360.0
               ios_def_form.as(UI::View)
-            else                            UI::Label.new("Unknown slug: #{slug}").as(UI::View)
+            else UI::Label.new("Unknown slug: #{slug}").as(UI::View)
             end
     # For scene-wrapped slugs, return just the focal component (child) so the
     # scene composer gets a clean component without a wrapper VStack.
@@ -3325,24 +3321,8 @@ end
 # Build and render one component by slug. Returns a raw UIView* that Swift
 # takes ownership of via Unmanaged.fromOpaque(..).takeRetainedValue().
 #
-# NOTE on pointer ownership: the asset_pipeline UIKit renderer allocates
-# its native objects with "owned" semantics (+1 retain). The produced
-# NativeHandle.ptr is that +1 pointer. We do NOT call release! here --
-# ownership transfers to Swift. We keep @@last_native as a weak
-# "don't-GC-the-tree-before-Swift-reads-it" anchor; Swift's takeRetainedValue
-# bumps the retain count enough that Crystal GC tearing down NativeView
-# later is safe (ObjC retain keeps UIKit object alive regardless).
+# The mount owns its reference and Swift receives a separate retain.
 fun crystal_render_slug(slug_ptr : LibC::Char*) : Void*
   CrystalHIGHost::Bridge.initialize_runtime
-  slug = String.new(slug_ptr)
-  view = CrystalHIGHost::Bridge.build_component(slug)
-  renderer = UI::UIKit::Renderer.new
-  native = renderer.render(view)
-  CrystalHIGHost::Bridge.last_native = native
-
-  # UI::NativeView exposes its native pointer via `handle.ptr!` (NativeHandle#ptr!).
-  # See src/ui/native/native_handle.cr -- the documented retained-pointer API.
-  native.handle.ptr!
+  CrystalHIGHost::Bridge.mount(String.new(slug_ptr))
 end
-
-{% end %}
