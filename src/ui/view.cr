@@ -1039,6 +1039,21 @@ module UI
       self
     end
 
+    # Returns true when any public display input differs from *previous*,
+    # without allocating change records or stringified values.
+    def has_patch_changes?(previous : View) : Bool
+      {% begin %}
+        prior = previous.as?({{@type}})
+        return false unless prior
+        {% for key in %w(text label value is_on selected_index title disabled badge error_message url source image_source placeholder message segments presentation hidden background foreground_color corner_radius text_color background_fill_color accessibility_label accessibility_hint accessibility_traits spacing_step spacing alignment style glyph emphasis icon symbol folded is_presented shows_sidebar shows_navigation_bar) %}
+          {% if @type.instance_vars.map(&.name.stringify).includes?(key) %}
+            return true if @{{key.id}} != prior.@{{key.id}}
+          {% end %}
+        {% end %}
+        false
+      {% end %}
+    end
+
     # Compares public display inputs only. Never send callbacks, private
     # runtime state, form tokens or password values over the wire.
     def patch_changes(previous : View) : Array(PatchEvent::Change)?

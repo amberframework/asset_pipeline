@@ -26,6 +26,56 @@ require "../../src/ui"
       container.children.map(&.handle.ptr!)
     end
 
+    def self.layer_has_transition?(native : UI::NativeView) : Bool
+      layer = Bridge.objc_send(native.handle.ptr!, sel("layer"))
+      return false if layer.null?
+      key = Bridge.nsstring_from_cstr("transition")
+      !Bridge.objc_send_id(layer, sel("animationForKey:"), key).null?
+    end
+
+    def self.probe_screen(row_count : UInt32, tap_count : UInt32, changed_rows : UInt32, *, scrollable : Bool) : UI::View
+      root = UI::VStack.new(spacing: 6.0)
+      root << UI::Button.new("Tap me (rerender)") { }
+      root << UI::Label.new("Taps: #{tap_count}")
+      list = UI::VStack.new(spacing: 6.0)
+      row_count.times do |index|
+        row = UI::HStack.new(spacing: 8.0)
+        changes = index < changed_rows ? tap_count : 0_u32
+        row << UI::Label.new("Row #{index} · item #{index * 7_u32 + changes}")
+        row << UI::Button.new("Edit #{index}") { }
+        row << UI::Toggle.new("On", index.even?)
+        list << row
+      end
+      if scrollable
+        scroller = UI::ScrollView.new(list)
+        scroller.frame_height = 760.0
+        root << scroller
+      else
+        root << list
+      end
+      root
+    end
+
+    class CountingLabel < UI::Label
+      class_property native_inputs_match_calls : UInt32 = 0_u32
+      class_property patch_changes_calls : UInt32 = 0_u32
+
+      def self.reset_counts : Nil
+        @@native_inputs_match_calls = 0_u32
+        @@patch_changes_calls = 0_u32
+      end
+
+      def native_inputs_match?(other : UI::View, except list_of_skipped_inputs : Tuple = UI::View::NO_SKIPPED_INPUTS) : Bool
+        @@native_inputs_match_calls += 1_u32
+        super
+      end
+
+      def patch_changes(previous : UI::View) : Array(UI::PatchEvent::Change)?
+        @@patch_changes_calls += 1_u32
+        super
+      end
+    end
+
     # The callback token a native control fires.
     def self.token_of(native : UI::NativeView) : UInt64
       binding = native.control_binding
@@ -671,6 +721,265 @@ require "../../src/ui"
         summary.root_replaced?.should be_true
         summary.events.map(&.kind).should eq([UI::PatchEvent::Kind::RootReplaced])
         screen.teardown!
+      end
+
+      it "walks the tree once per update and skips event-string work when listener_count is zero" do
+        build_counting = ->(row_count : UInt32, tap : UInt32, scrollable : Bool) : UI::View {
+          root = UI::VStack.new(spacing: 6.0)
+          root << UI::Button.new("Tap me") { }
+          root << UI::Label.new("Taps: #{tap}")
+          list = UI::VStack.new(spacing: 6.0)
+          row_count.times do |index|
+            row = UI::HStack.new(spacing: 8.0)
+            row << MountedScreenSpec::CountingLabel.new("Row #{index} · #{tap}")
+            row << UI::Button.new("Edit #{index}") { }
+            row << UI::Toggle.new("On", index.even?)
+            list << row
+          end
+          if scrollable
+            scroller = UI::ScrollView.new(list)
+            scroller.frame_height = 760.0
+            root << scroller
+          else
+            root << list
+          end
+          root
+        }
+
+        [40_u32, 120_u32].each do |rows|
+          expected_views = 4_u32 + rows * 4_u32
+          screen = UI::AppKit::Renderer.new.mount(build_counting.call(rows, 0_u32, false))
+          MountedScreenSpec::CountingLabel.reset_counts
+          summary = screen.update(build_counting.call(rows, 1_u32, false))
+          # Every node in the tree is visited strictly once (never 2x).
+          summary.visited_view_count.should eq(expected_views)
+          MountedScreenSpec::CountingLabel.native_inputs_match_calls.should eq(rows)
+          # With listener_count == 0, patch_changes is never called during update.
+          MountedScreenSpec::CountingLabel.patch_changes_calls.should eq(0_u32)
+
+          # Calling summary.events lazily materializes events once and caches them.
+          first_events = summary.events
+          first_events.size.should eq(rows + 1_u32)
+          after_lazy = MountedScreenSpec::CountingLabel.patch_changes_calls
+          after_lazy.should eq(rows)
+          summary.events.should be(first_events)
+          MountedScreenSpec::CountingLabel.patch_changes_calls.should eq(after_lazy)
+
+          # With a listener attached, the tree is still walked strictly once.
+          received = 0_u32
+          screen.on_patch { |_event| received += 1_u32 }
+          MountedScreenSpec::CountingLabel.reset_counts
+          with_listener_summary = screen.update(build_counting.call(rows, 2_u32, false))
+          with_listener_summary.visited_view_count.should eq(expected_views)
+          MountedScreenSpec::CountingLabel.native_inputs_match_calls.should eq(rows)
+          MountedScreenSpec::CountingLabel.patch_changes_calls.should eq(rows)
+          received.should eq(rows + 1_u32)
+          screen.teardown!
+        end
+
+        # Scrolling 120-row list without a listener visits only mounted rows.
+        scroll_screen = UI::AppKit::Renderer.new.mount(build_counting.call(120_u32, 0_u32, true))
+        MountedScreenSpec::CountingLabel.reset_counts
+        scroll_summary = scroll_screen.update(build_counting.call(120_u32, 1_u32, true))
+        scroll_summary.visited_view_count.should be < 485_u32
+        MountedScreenSpec::CountingLabel.patch_changes_calls.should eq(0_u32)
+        scroll_screen.teardown!
+        UI::MainQueue.drain
+      end
+
+      it "keeps per-update allocations within budget for 40 and 120 rows with and without a listener" do
+        # Baselines recorded before this change:
+        #   3a992f0c no_listener: 40r 5.7-8.9 KB, 120r 6.6-25.7 KB
+        #   ec51af8b no_listener: 40r 21.0-48.8 KB, 120r 44.2-143.9 KB
+        #   ec51af8b listener:    40r 21.3-51.7 KB, 120r 45.5-151.0 KB
+        measure_bytes = ->(rows : UInt32, changed : UInt32, scrollable : Bool, with_listener : Bool) {
+          renderer = UI::AppKit::Renderer.new
+          screen = renderer.mount(MountedScreenSpec.probe_screen(rows, 0_u32, changed, scrollable: scrollable))
+          received = 0_u64
+          screen.on_patch { |_event| received &+= 1_u64 } if with_listener
+          warmup = Array(UI::View).new(3) { |i| MountedScreenSpec.probe_screen(rows, (i + 1).to_u32, changed, scrollable: scrollable) }
+          measured = Array(UI::View).new(40) { |i| MountedScreenSpec.probe_screen(rows, (i + 4).to_u32, changed, scrollable: scrollable) }
+          warmup.each { |v| screen.update(v); UI::MainQueue.drain }
+          GC.collect
+          before = GC.stats.total_bytes
+          measured.each { |v| screen.update(v) }
+          after = GC.stats.total_bytes
+          UI::MainQueue.drain
+          screen.teardown!
+          UI::MainQueue.drain
+          (after >= before ? after - before : 0_u64) // measured.size.to_u64
+        }
+
+        [false, true].each do |scrollable|
+          [40_u32, 120_u32].each do |rows|
+            measure_bytes.call(rows, rows, scrollable, false).should be <= 4_096_u64
+            measure_bytes.call(rows, 1_u32, scrollable, false).should be <= 4_096_u64
+            measure_bytes.call(rows, 1_u32, scrollable, true).should be <= 8_192_u64
+          end
+          measure_bytes.call(40_u32, 40_u32, scrollable, true).should be <= 45_000_u64
+          measure_bytes.call(120_u32, 120_u32, scrollable, true).should be <= 125_000_u64
+        end
+      end
+
+      it "delivers the exact same event order and content as PatchDiff across mixed updates" do
+        snapshot = ->(list : Array(UI::PatchEvent)) {
+          list.map do |event|
+            {
+              event.kind,
+              event.view_id,
+              event.path,
+              event.previous_path,
+              event.ancestors,
+              event.changes.map { |c| {c.property_name, c.old_value, c.new_value} },
+            }
+          end
+        }
+
+        build_initial = -> : UI::View {
+          root = UI::VStack.new.identified("root")
+          btn = UI::Button.new("Save").identified("save")
+          root << btn
+          list = UI::VStack.new.identified("list")
+          list << UI::Label.new("A").identified("a")
+          list << UI::Label.new("B").identified("b")
+          list << UI::Label.new("Swap").identified("swap")
+          root << UI::ScrollView.new(list).identified("scroll")
+          root
+        }
+
+        build_next = -> : UI::View {
+          root = UI::VStack.new.identified("root")
+          btn = UI::Button.new("Saved").identified("save")
+          btn.disabled = true
+          root << btn
+          list = UI::VStack.new.identified("list")
+          list << UI::Label.new("B2").identified("b")
+          list << UI::Button.new("Swapped").identified("swap")
+          list << UI::Label.new("C").identified("c")
+          root << UI::ScrollView.new(list).identified("scroll")
+          root
+        }
+
+        first_tree = build_initial.call
+        next_tree = build_next.call
+        expected = snapshot.call(UI::PatchDiff.new(first_tree, next_tree).events)
+
+        screen = UI::AppKit::Renderer.new.mount(first_tree)
+        delivered = [] of UI::PatchEvent
+        bubbled = [] of String
+        screen.on_patch("b") { |e| bubbled << "b:#{e.kind}" }
+        screen.on_patch("list") { |e| bubbled << "list:#{e.view_id}:#{e.kind}" }
+        screen.on_patch { |e| delivered << e }
+
+        summary = screen.update(next_tree)
+        snapshot.call(delivered).should eq(expected)
+        snapshot.call(summary.events).should eq(expected)
+        bubbled.should eq([
+          "list:a:Removed",
+          "b:Moved",
+          "list:b:Moved",
+          "b:PropertyChanged",
+          "list:b:PropertyChanged",
+          "list:swap:Removed",
+          "list:swap:Inserted",
+          "list:c:Inserted",
+        ])
+
+        # Also verify offscreen unmounted rows in a 120-row ScrollView emit identical events.
+        first_scroll = MountedScreenSpec.probe_screen(120_u32, 0_u32, 120_u32, scrollable: true)
+        next_scroll = MountedScreenSpec.probe_screen(120_u32, 1_u32, 120_u32, scrollable: true)
+        scroll_expected = snapshot.call(UI::PatchDiff.new(first_scroll, next_scroll).events)
+        scroll_screen = UI::AppKit::Renderer.new.mount(first_scroll)
+        scroll_delivered = [] of UI::PatchEvent
+        scroll_screen.on_patch { |e| scroll_delivered << e }
+        scroll_summary = scroll_screen.update(next_scroll)
+        snapshot.call(scroll_delivered).should eq(scroll_expected)
+        snapshot.call(scroll_summary.events).should eq(scroll_expected)
+
+        screen.teardown!
+        scroll_screen.teardown!
+        UI::MainQueue.drain
+      end
+
+      context "bulk property-change transition coalescing" do
+        it "animates individual controls up to the threshold and coalesces the nearest container past it" do
+          build_labels = ->(count : UInt32, version : UInt32) : UI::View {
+            stack = UI::VStack.new.identified("box")
+            count.times { |i| stack << UI::Label.new("Item #{i} v#{version}").identified("item:#{i}") }
+            stack
+          }
+
+          # At the boundary: BULK_PROPERTY_TRANSITION_LIMIT (4) individual transitions.
+          at_limit = UI::AppKit::Renderer.new.mount(build_labels.call(UI::MountedScreen::BULK_PROPERTY_TRANSITION_LIMIT, 0_u32))
+          at_summary = at_limit.update(build_labels.call(UI::MountedScreen::BULK_PROPERTY_TRANSITION_LIMIT, 1_u32))
+          at_summary.transition_count.should eq(UI::MountedScreen::BULK_PROPERTY_TRANSITION_LIMIT)
+          MountedScreenSpec.layer_has_transition?(at_limit.native_view).should be_false
+          at_limit.native_view.children.all? { |child| MountedScreenSpec.layer_has_transition?(child) }.should be_true
+          at_limit.teardown!
+
+          # Just past the boundary (5): coalesces to 1 transition on the nearest changed container.
+          past_limit = UI::AppKit::Renderer.new.mount(build_labels.call(UI::MountedScreen::BULK_PROPERTY_TRANSITION_LIMIT + 1_u32, 0_u32))
+          past_summary = past_limit.update(build_labels.call(UI::MountedScreen::BULK_PROPERTY_TRANSITION_LIMIT + 1_u32, 1_u32))
+          past_summary.transition_count.should eq(1_u32)
+          MountedScreenSpec.layer_has_transition?(past_limit.native_view).should be_true
+          past_limit.native_view.children.none? { |child| MountedScreenSpec.layer_has_transition?(child) }.should be_true
+          past_limit.teardown!
+
+          # Scrollable 40-row screen changing <= limit (1 row + 1 header): individual transitions,
+          # without promoting to the ScrollView viewport.
+          small_scroll = UI::AppKit::Renderer.new.mount(MountedScreenSpec.probe_screen(40_u32, 0_u32, 1_u32, scrollable: true))
+          small_summary = small_scroll.update(MountedScreenSpec.probe_screen(40_u32, 1_u32, 1_u32, scrollable: true))
+          small_summary.transition_count.should eq(2_u32)
+          small_scroll_native = small_scroll.native_view.children[2]
+          small_first_label = small_scroll_native.children[0].children[0].children[0]
+          MountedScreenSpec.layer_has_transition?(small_scroll_native).should be_false
+          MountedScreenSpec.layer_has_transition?(small_first_label).should be_true
+          small_scroll.teardown!
+
+          # Scrollable 40-row screen changing > limit (40 rows): 1 transition on header label +
+          # 1 on ScrollView viewport; untouched button and individual row labels carry no transition.
+          scroll_screen = UI::AppKit::Renderer.new.mount(MountedScreenSpec.probe_screen(40_u32, 0_u32, 40_u32, scrollable: true))
+          scroll_summary = scroll_screen.update(MountedScreenSpec.probe_screen(40_u32, 1_u32, 40_u32, scrollable: true))
+          scroll_summary.transition_count.should eq(2_u32)
+          button_native = scroll_screen.native_view.children[0]
+          header_label = scroll_screen.native_view.children[1]
+          scroll_native = scroll_screen.native_view.children[2]
+          first_row_label = scroll_native.children[0].children[0].children[0]
+          MountedScreenSpec.layer_has_transition?(button_native).should be_false
+          MountedScreenSpec.layer_has_transition?(header_label).should be_true
+          MountedScreenSpec.layer_has_transition?(scroll_native).should be_true
+          MountedScreenSpec.layer_has_transition?(first_row_label).should be_false
+          scroll_screen.teardown!
+          UI::MainQueue.drain
+        end
+
+        it "honors prevent_default on all or one item without coalescing over a canceled target" do
+          build_labels = ->(count : UInt32, version : UInt32) : UI::View {
+            stack = UI::VStack.new.identified("box")
+            count.times { |i| stack << UI::Label.new("Item #{i} v#{version}").identified("item:#{i}") }
+            stack
+          }
+
+          # Canceling every event runs zero transitions.
+          all_canceled = UI::AppKit::Renderer.new.mount(build_labels.call(6_u32, 0_u32))
+          all_canceled.on_patch { |event| event.prevent_default }
+          canceled_summary = all_canceled.update(build_labels.call(6_u32, 1_u32))
+          canceled_summary.transition_count.should eq(0_u32)
+          MountedScreenSpec.layer_has_transition?(all_canceled.native_view).should be_false
+          all_canceled.native_view.children.none? { |child| MountedScreenSpec.layer_has_transition?(child) }.should be_true
+          all_canceled.teardown!
+
+          # Canceling one child (item:0) suppresses its transition and avoids coalescing the container over it.
+          one_canceled = UI::AppKit::Renderer.new.mount(build_labels.call(6_u32, 0_u32))
+          one_canceled.on_patch("item:0") { |event| event.prevent_default }
+          partial_summary = one_canceled.update(build_labels.call(6_u32, 1_u32))
+          partial_summary.transition_count.should eq(5_u32)
+          MountedScreenSpec.layer_has_transition?(one_canceled.native_view).should be_false
+          MountedScreenSpec.layer_has_transition?(one_canceled.native_view.children[0]).should be_false
+          one_canceled.native_view.children[1..].all? { |child| MountedScreenSpec.layer_has_transition?(child) }.should be_true
+          one_canceled.teardown!
+          UI::MainQueue.drain
+        end
       end
     end
   end

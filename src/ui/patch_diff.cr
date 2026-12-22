@@ -40,6 +40,41 @@ module UI
       end
     end
 
+    # :nodoc:
+    # Appends logical events for a matched same-class subtree into *events*,
+    # starting at *path*, *old_path*, and *ancestors*.
+    def self.append_subtree(previous : View, view : View, path : Array(UInt32), old_path : Array(UInt32),
+                            ancestors : Array(String), events : Array(PatchEvent)) : Nil
+      allocate_for(path, old_path, ancestors, events).compare_subtree(previous, view)
+    end
+
+    # :nodoc:
+    # Appends logical child events for a matched container into *events*,
+    # starting after its own property check.
+    def self.append_children(previous : View, view : View, path : Array(UInt32), old_path : Array(UInt32),
+                             ancestors : Array(String), events : Array(PatchEvent)) : Nil
+      allocate_for(path, old_path, ancestors, events).compare_children_of(previous, view)
+    end
+
+    private def self.allocate_for(path : Array(UInt32), old_path : Array(UInt32),
+                                  ancestors : Array(String), events : Array(PatchEvent)) : self
+      diff = allocate
+      diff.setup_context(path, old_path, ancestors, events)
+      diff
+    end
+
+    protected def setup_context(@path : Array(UInt32), @old_path : Array(UInt32),
+                                @ancestors : Array(String), @events : Array(PatchEvent)) : Nil
+    end
+
+    protected def compare_subtree(previous : View, view : View) : Nil
+      compare(previous, view)
+    end
+
+    protected def compare_children_of(previous : View, view : View) : Nil
+      compare_children(previous, view)
+    end
+
     private def identity(view : View, path : Array(UInt32)) : String
       view.id.presence || "root/#{path.join('/')}"
     end
@@ -53,17 +88,36 @@ module UI
     private def compare(previous : View, view : View) : Nil
       changes = view.patch_changes(previous)
       emit(:property_changed, view, changes) if changes
+      compare_children(previous, view)
+    end
+
+    private def compare_children(previous : View, view : View) : Nil
       before = PatchDiff.children(previous)
       after = PatchDiff.children(view)
       return if before.empty? && after.empty?
       raise ArgumentError.new("Patch depth exceeds 255") if @path.size == UInt8::MAX
       @ancestors << identity(view, @path)
-      if before.size == after.size && after.each_with_index.all? { |child, i| child.id == before[i].id }
-        after.each_with_index { |child, i| compare_at(before[i], child, i.to_u32, i.to_u32) }
+      if aligned_ids?(before, after)
+        index = 0
+        while index < after.size
+          child_index = index.to_u32
+          compare_at(before[index], after[index], child_index, child_index)
+          index += 1
+        end
       else
         compare_keys(before, after)
       end
       @ancestors.pop
+    end
+
+    private def aligned_ids?(before : Array(View), after : Array(View)) : Bool
+      return false unless before.size == after.size
+      index = 0
+      while index < after.size
+        return false unless after[index].id == before[index].id
+        index += 1
+      end
+      true
     end
 
     private def compare_keys(before : Array(View), after : Array(View)) : Nil

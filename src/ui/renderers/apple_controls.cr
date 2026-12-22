@@ -70,6 +70,11 @@ struct UI::Native::AppleControlInputs
     end
   end
 
+  # True when one or more logical children were omitted as hidden slots.
+  def has_hidden_children? : Bool
+    !@native_slots.nil?
+  end
+
   # Maps a logical patch path to a mounted child. Hidden slots have no handle.
   def native_index(index : UInt32) : UInt32?
     if slots = @native_slots

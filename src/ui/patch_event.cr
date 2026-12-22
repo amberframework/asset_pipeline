@@ -69,15 +69,20 @@ module UI
       @default_prevented = true
     end
 
-    # Resolves the brand duration, including the minimal opacity-only form.
-    def duration(motion : Motion, *, reduced : Bool) : Time::Span
-      return Time::Span.zero if default_prevented?
+    # Resolves the brand duration for *kind*, including the minimal opacity-only form.
+    def self.duration_for(kind : Kind, motion : Motion, *, reduced : Bool) : Time::Span
       return motion.duration_reduced_motion if reduced
       case kind
       when .property_changed?, .removed? then motion.duration_fast
       when .root_replaced?               then motion.duration_slow
       else                                    motion.duration_base
       end
+    end
+
+    # Resolves the brand duration, including the minimal opacity-only form.
+    def duration(motion : Motion, *, reduced : Bool) : Time::Span
+      return Time::Span.zero if default_prevented?
+      PatchEvent.duration_for(kind, motion, reduced: reduced)
     end
   end
 

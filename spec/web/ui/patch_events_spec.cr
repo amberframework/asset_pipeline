@@ -203,6 +203,47 @@ describe UI::PatchEvent do
       end
     end
   end
+
+  describe ".duration_for" do
+    it "matches instance #duration across every kind for full and reduced motion" do
+      motion = UI::Motion.default
+      change = UI::PatchEvent::Change.new("text", "A", "B")
+      UI::PatchEvent::Kind.each do |kind|
+        event = UI::PatchEvent.new(kind, "a", [0_u32], [change])
+        UI::PatchEvent.duration_for(kind, motion, reduced: false).should eq(event.duration(motion, reduced: false))
+        UI::PatchEvent.duration_for(kind, motion, reduced: true).should eq(event.duration(motion, reduced: true))
+      end
+    end
+
+    context "at the boundary" do
+      it "returns zero spans when a brand scale configures 0 ms durations" do
+        zero_scale = UI::DesignTokens::Defaults.motion_scale.copy_with(
+          duration_instant_ms: 0,
+          duration_fast_ms: 0,
+          duration_base_ms: 0,
+          duration_slow_ms: 0,
+          duration_reduced_motion_ms: 0,
+        )
+        motion = UI::Motion.new(zero_scale)
+        UI::PatchEvent::Kind.each do |kind|
+          UI::PatchEvent.duration_for(kind, motion, reduced: false).should eq(Time::Span.zero)
+          UI::PatchEvent.duration_for(kind, motion, reduced: true).should eq(Time::Span.zero)
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "ignores event cancellation while instance #duration drops to zero" do
+        motion = UI::Motion.default
+        event = UI::PatchEvent.new(:root_replaced, "page", [] of UInt32)
+        event.prevent_default
+        event.duration(motion, reduced: false).should eq(Time::Span.zero)
+        UI::PatchEvent.duration_for(:root_replaced, motion, reduced: false).should eq(motion.duration_slow)
+        UI::PatchEvent.duration_for(:root_replaced, motion, reduced: false).should_not eq(Time::Span.zero)
+        UI::PatchEvent.duration_for(:root_replaced, motion, reduced: true).should eq(motion.duration_reduced_motion)
+      end
+    end
+  end
 end
 
 describe UI::PatchSource do
@@ -376,6 +417,35 @@ describe UI::View do
         changes = UI::SecureField.new(text: "b").patch_changes(first) || fail("Missing change")
         changes.first.new_value.should be_nil
         changes.first.old_value.should be_nil
+      end
+    end
+  end
+
+  describe "#has_patch_changes?" do
+    it "matches patch_changes presence without ignoring display changes or counting callbacks" do
+      UI::Label.new("A").has_patch_changes?(UI::Label.new("A")).should be_false
+      UI::Label.new("B").has_patch_changes?(UI::Label.new("A")).should be_true
+      first_button = UI::Button.new("Save") { }
+      second_button = UI::Button.new("Save") { }
+      second_button.has_patch_changes?(first_button).should be_false
+      disabled_button = UI::Button.new("Save") { }
+      disabled_button.disabled = true
+      disabled_button.has_patch_changes?(first_button).should be_true
+      UI::Toggle.new("On", true).has_patch_changes?(UI::Toggle.new("On", false)).should be_true
+    end
+
+    context "at the boundary" do
+      it "detects empty-string and secure-field changes" do
+        UI::Label.new("").has_patch_changes?(UI::Label.new("A")).should be_true
+        UI::Label.new("").has_patch_changes?(UI::Label.new("")).should be_false
+        UI::SecureField.new(text: "b").has_patch_changes?(UI::SecureField.new(text: "a")).should be_true
+        UI::SecureField.new(text: "a").has_patch_changes?(UI::SecureField.new(text: "a")).should be_false
+      end
+    end
+
+    context "just past the boundary" do
+      it "returns false when compared with a different view subclass" do
+        UI::Label.new("A").has_patch_changes?(UI::Button.new("A")).should be_false
       end
     end
   end
