@@ -2892,6 +2892,7 @@ class CheckTapLatencyForOpenBranches
         list_of_logs << shard_log_name(sha, @run_number, shard.number, dispatch)
         run_id = @run_id
         result = run_shard(sha, list_of_logs.last)
+        @held_seconds += result[:held_seconds]
         return superseded_run(result[:output]) if @superseded_by
         reason = results.add(result)
         record_shard(sha, shard, dispatch, reason, result)
@@ -2979,7 +2980,6 @@ class CheckTapLatencyForOpenBranches
       end
     end
     held_seconds = @measure_started_at ? Process.clock_gettime(Process::CLOCK_MONOTONIC) - @measure_started_at : 0.0
-    @held_seconds = @held_seconds.to_f + held_seconds
     lost_the_mac = pooled ? TapLatencyShardResults.loss_of_the_mac(pool_record(shard_label(sha))) : nil
     lost_the_mac ||= "timed out" if status.nil?
     # The poster's own lines, after the lane's output: whether this shard was

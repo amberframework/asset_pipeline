@@ -76,8 +76,7 @@ class RunTapLatencyShardsByHand
     in_job_folder("mkdir -p \"#{@remote}\" && cp -R . \"#{@remote}/checkout\" && cd \"#{@remote}/checkout\" && make #{PROBE} && " \
                   "echo \"by-hand probe: $(shasum -a 256 #{PROBE} | cut -c1-64)\" && echo \"by-hand gate files: $(#{GATE_FILES_COMMAND})\" && " \
                   "/usr/bin/ruby #{CheckTapLatencyForOpenBranches::LANE_SCRIPT} --probe #{PROBE} --list-rows") do |folder|
-      archive, status = Open3.capture2("git", "-C", REPO_ROOT, "archive", "--format=tar", @commit, "Makefile", "shard.yml", "shard.lock", "src", "swift", "spec",
-                                       "scripts", binmode: true)
+      archive, status = Open3.capture2("git", "-C", REPO_ROOT, "archive", "--format=tar", @commit, binmode: true)
       raise "git archive failed" unless status.success?
       _output, status = Open3.capture2e("/usr/bin/tar", "-x", "-C", folder, stdin_data: archive, binmode: true)
       raise "unpacking failed" unless status.success?

@@ -526,6 +526,78 @@ class EffectRowsTest < Minitest::Test
     end
   end
 
+  # Shards (the poster splits a run into short jobs): an effect row whose
+  # reference row an earlier shard measured is compared with that one
+  # measurement, first pass and re-run alike, with the numbers of one job.
+  def test_a_shard_compares_with_the_reference_row_an_earlier_shard_measured
+    Dir.mktmpdir do |dir|
+      whole, earlier, shard = %w[whole earlier shard].map { |name| File.join(dir, name) }
+      [whole, earlier].each { |out_dir| write_row(out_dir, "press", 1.0) }
+      [whole, shard].each { |out_dir| write_row(out_dir, "effect_18_skeleton", 3.0) }
+      write_row(File.join(shard, "rerun"), "effect_18_skeleton", 3.0)
+      row = { "effect" => { "number" => 18 }, "baseline_row" => "press" }
+      one_job = RunTapLatencyLane.allocate
+      one_job.instance_variable_set(:@out_dir, whole)
+      expected = one_job.send(:first_pass_frame_costs, { "press" => {}, "effect_18_skeleton" => row }, %w[press effect_18_skeleton])
+      sharded = RunTapLatencyLane.allocate
+      sharded.instance_variable_set(:@out_dir, shard)
+      sharded.instance_variable_set(:@reference_dir, earlier)
+      assert_equal expected, sharded.send(:first_pass_frame_costs, { "effect_18_skeleton" => row }, %w[effect_18_skeleton])
+      assert_equal expected, sharded.send(:rerun_frame_cost_results, "effect_18_skeleton", row, File.join(shard, "rerun"), %w[effect_18_skeleton])
+      FileUtils.rm_rf(File.join(earlier, "press"))
+      missing = sharded.send(:first_pass_frame_costs, { "effect_18_skeleton" => row }, %w[effect_18_skeleton])
+      assert_equal [["FAIL", "the run has no press row to compare with"]], missing.map { |result| [result[:status], result[:reason]] }
+    end
+  end
+
+  def test_a_shard_measures_a_reference_row_only_when_no_earlier_shard_did
+    Dir.mktmpdir do |earlier|
+      shard = lane([listing], ["effect_18_skeleton"])
+      shard.instance_variable_set(:@reference_dir, earlier)
+      assert_equal %w[press effect_18_skeleton], shard.send(:rows_to_run).keys
+      write_row(earlier, "press", 1.0)
+      assert_equal %w[effect_18_skeleton], shard.send(:rows_to_run).keys
+    end
+  end
+
+  def test_the_row_list_names_each_row_and_what_it_is_compared_with
+    listed = JSON.parse(capture_io { assert_equal 0, lane([listing("used_in_lists" => true)]).send(:list_rows) }.first).map { |row| [row["name"], row] }.to_h
+    assert_equal rows_of(lane([listing("used_in_lists" => true)])).keys, listed.keys
+    assert_equal({ "name" => "effect_18_skeleton_120", "baseline_row" => "press_120", "reference_only" => false }, listed["effect_18_skeleton_120"])
+    assert_equal({ "name" => "press_120", "baseline_row" => nil, "reference_only" => true }, listed["press_120"])
+  end
+
+  # The wait ends after SETTLED_SECONDS idle seconds in a row, one busy
+  # second starts the count again, and the cap ends it on a busy Mac.
+  def test_a_shard_waits_for_a_settled_mac_up_to_the_cap
+    { [85, 85, 85] => [3, /settled after/], [85, 85, 84, 85, 85, 85] => [6, /settled after/], [84] * 40 => [30, /had not settled after 30 s/],
+      [nil] => [1, /cannot be read/] }.each do |readings, (seconds, text)|
+      shard = lane([listing])
+      now = Time.at(0)
+      shard.define_singleton_method(:idle_percent) { now += 1; readings.shift }
+      Time.stub(:now, -> { now }) { assert_match text, shard.send(:wait_for_a_settled_mac) }
+      assert_equal seconds, now.to_i
+    end
+  end
+
+  def test_only_a_shard_after_the_first_warms_the_probe_up
+    Dir.mktmpdir do |out_dir|
+      probe = File.join(out_dir, "probe")
+      File.write(probe, "#!/bin/sh\necho \"$PROBE_SCENARIO $PROBE_TAPS\" > \"$PROBE_OUT/ran\"\n")
+      File.chmod(0o755, probe)
+      { "1/3" => false, "2/3" => true, "10/12" => true }.each do |number, warms_up|
+        shard = lane([listing])
+        shard.define_singleton_method(:wait_for_a_settled_mac) { "settled" }
+        { :@shard => number, :@probe_path => probe, :@out_dir => File.join(out_dir, number.tr("/", "-")) }.each { |name, value| shard.instance_variable_set(name, value) }
+        output, = capture_io { shard.send(:start_shard) }
+        assert_equal warms_up, output.include?("warm-up run of 5 taps finished")
+        ran = File.join(out_dir, number.tr("/", "-"), "warm_up", "ran")
+        assert_equal warms_up, File.file?(ran)
+        assert_equal "press 5\n", File.read(ran) if warms_up
+      end
+    end
+  end
+
   # A re-run that left no rows.txt, or a first pass without the reference
   # row, measures nothing, so the lane has no re-run value to pardon with.
   def test_a_re_run_with_nothing_to_measure_gives_no_frame_results
