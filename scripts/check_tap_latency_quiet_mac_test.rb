@@ -410,19 +410,22 @@ class CheckTapLatencyQuietMacTest < Minitest::Test
     poster = CheckTapLatencyForOpenBranches.new(["--work", @work])
     poster.instance_variable_set(:@list_of_busiest_programs, notes = [])
     now = 1000.0
-    Process.stub(:clock_gettime, ->(_clock) { now }) do
-      poster.send(:note_the_busiest_programs)
-      assert_equal 1, notes.size
-      now += 59.9
-      poster.send(:note_the_busiest_programs)
-      assert_equal 1, notes.size
-      now += 0.1
-      poster.send(:note_the_busiest_programs)
-      assert_equal 2, notes.size
-      poster.send(:note_the_busiest_programs, last: true)
-      assert_equal 3, notes.size
+    # As macOS prints it; ps takes other flags on the Linux CI host.
+    Open3.stub(:capture2, ["100.0 fseventsd\n  1.4 WindowServer\n", nil]) do
+      Process.stub(:clock_gettime, ->(_clock) { now }) do
+        poster.send(:note_the_busiest_programs)
+        assert_equal 1, notes.size
+        now += 59.9
+        poster.send(:note_the_busiest_programs)
+        assert_equal 1, notes.size
+        now += 0.1
+        poster.send(:note_the_busiest_programs)
+        assert_equal 2, notes.size
+        poster.send(:note_the_busiest_programs, last: true)
+        assert_equal 3, notes.size
+      end
     end
-    assert_match(/\Aposter: busiest programs at \d{4}-\S+Z \(% of a core\): \d+\.\d \S+.*, \d+\.\d /, notes.first)
+    assert_match(/\Aposter: busiest programs at \d{4}-\S+Z \(% of a core\): 100\.0 fseventsd, 1\.4 WindowServer\n\z/, notes.first)
   end
 
   def test_no_pause_outside_the_pass_lock
