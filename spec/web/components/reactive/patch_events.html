@@ -12,11 +12,11 @@
   const calls = [];
   const animations = [];
   let reduced = false;
-  let complete;
+  const completions = [];
   window.matchMedia = () => ({ matches: reduced });
   Element.prototype.animate = function (frames, options) {
     animations.push({ frames, options });
-    return { finished: new Promise(resolve => { complete = resolve; }) };
+    return { finished: new Promise(resolve => completions.push(resolve)) };
   };
   const component = document.querySelector('[data-component-id]');
   const row = document.getElementById('b');
@@ -58,5 +58,17 @@
   assert(!animations[3].frames[0].transform, 'Reduced motion moved the screen');
   client._updateComponent('pets', next, null, [{ kind: 'root_replaced', path: [], default_prevented: true }]);
   assert(animations.length === 4, 'Server cancellation ignored');
-  document.title = 'PASS';
+  const oldFrame = { left: 0, top: 0, width: 10, height: 10 };
+  for (const kind of ['inserted', 'removed', 'moved', 'property_changed', 'root_replaced']) {
+    client._transition(component.firstElementChild, kind, oldFrame);
+    const last = animations.at(-1);
+    assert(last.options.duration === 15 && !last.frames[0].transform, 'Reduced motion for ' + kind);
+  }
+  const ghosts = () => document.querySelectorAll('body > [aria-hidden="true"]');
+  assert(ghosts().length === 2, 'Missing fade-out snapshots');
+  for (const resolve of completions) resolve();
+  queueMicrotask(() => {
+    assert(ghosts().length === 0, 'Fade-out left a snapshot in the document');
+    document.title = 'PASS';
+  });
 </script>

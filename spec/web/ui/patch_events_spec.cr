@@ -157,6 +157,13 @@ describe UI::PatchEvent do
     end
 
     context "just past the boundary" do
+      it "applies the same ID and depth limits to a decoded event" do
+        event = UI::PatchEvent.new(:inserted, "a", [0_u32])
+        expect_raises(ArgumentError, "A patch needs a view ID") { UI::PatchEvent.from_json(event.to_json.sub(%("a"), %(""))) }
+        event.path.concat(Array.new(255, 0_u32))
+        expect_raises(ArgumentError, "Patch depth exceeds 255") { UI::PatchEvent.from_json(event.to_json) }
+      end
+
       it "refuses a missing property name and an oversized old path" do
         change = UI::PatchEvent::Change.new("", nil, "New")
         expect_raises(ArgumentError, "A property change needs a property") { UI::PatchEvent.new(:property_changed, "a", [] of UInt32, [change]) }

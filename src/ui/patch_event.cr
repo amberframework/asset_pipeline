@@ -36,6 +36,10 @@ module UI
     def initialize(@kind : Kind, @view_id : String, @path : Array(UInt32),
                    @changes = [] of Change, @previous_path : Array(UInt32)? = nil,
                    @ancestors = [] of String)
+      after_initialize
+    end
+
+    protected def after_initialize : Nil
       raise ArgumentError.new("A patch needs a view ID") if view_id.blank?
       raise ArgumentError.new("Patch depth exceeds 255") if path.size > UInt8::MAX || (@previous_path.try(&.size) || 0) > UInt8::MAX
       if kind.property_changed? && (changes.empty? || changes.any?(&.property_name.blank?))

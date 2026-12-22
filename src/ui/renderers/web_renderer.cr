@@ -2768,7 +2768,6 @@ module UI
 
         if (paths = @patch_paths) && (path = paths[view.object_id]?)
           el.set_attribute("data-ap-patch-path", path)
-          el.set_attribute("data-amber-patch-path", path)
         end
 
         # View ID -> HTML id
