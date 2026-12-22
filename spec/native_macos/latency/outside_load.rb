@@ -6,6 +6,8 @@
 # iostat gives the busy share of all processors every READING_SECONDS, for the
 # whole shard. iostat runs inside the CI poster's lane sandbox, where macOS
 # refuses ps; the poster names the programs itself.
+require "etc"
+
 class OutsideLoad
   # More busy cores than this beside the lane make a Mac too busy to judge a
   # crossed gate on.
@@ -14,19 +16,13 @@ class OutsideLoad
   # A short burst counts by its share of this many readings in a row.
   READINGS_TOGETHER = 3
 
-  def self.processor_count
-    IO.popen(["/usr/sbin/sysctl", "-n", "hw.logicalcpu"], err: File::NULL, &:read).to_i
-  rescue SystemCallError
-    0
-  end
-
   # The busy cores in one line of `iostat -n 0 -w N`, or nil for a heading.
   def self.busy_cores(line, processor_count)
     idle = line[/\A\s*\d+\s+\d+\s+(\d+)\s/, 1]
     idle && ((100 - idle.to_i) * processor_count / 100.0)
   end
 
-  def initialize(processor_count = self.class.processor_count)
+  def initialize(processor_count = Etc.nprocessors)
     @processor_count = processor_count
     @list_of_readings = []
   end

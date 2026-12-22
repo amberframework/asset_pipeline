@@ -627,9 +627,9 @@ class EffectRowsTest < Minitest::Test
     assert_nil load.between(Time.at(6), Time.at(10), 0), "no whole reading fell in the row"
   end
 
+  # On a host without macOS's iostat nothing is read, which excuses nothing.
   def test_a_reading_loop_that_runs_iostat_ends_when_told
     load = OutsideLoad.new
-    assert_operator OutsideLoad.processor_count, :>, 0
     load.start
     load.stop
     assert_nil load.between(Time.at(0), Time.now, 0), "the first line covers the time since the Mac started"
