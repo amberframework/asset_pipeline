@@ -660,10 +660,10 @@ under `build/latency-macos/runs/<stamp>/`.
   runner)` with the host at the start of its description, and comments both
   tables on the pull request. Each run goes through
   `cluster-pool run --whole-mac --isolate timing` on the mini as several
-  short jobs ("Shards", below). No other pool job can run beside one. Only main, `release/*`, ready PRs labeled `release` and
-  the ready release blockers listed in `RELEASE_BLOCKERS` use
-  `--priority merge-gate` for the build and the measurement. All other
-  jobs use normal priority. After each run the poster reads this Mac's
+  short jobs ("Shards", below). No other pool job can run beside one. The build
+  and every shard use `--priority merge-gate`, because a merge waits for
+  this status: on main, on `release/*` and on every PR that is ready for
+  review. The pool then starts them before its normal jobs. After each run the poster reads this Mac's
   `list_of_waiting_tickets` from `cluster-pool capacity --json`. Waiting
   work or an unreadable queue ends the pass between commits. Before a
   retry the poster keeps the claim and tally, releases the Mac and checks

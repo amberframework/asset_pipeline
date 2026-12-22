@@ -1808,7 +1808,7 @@ class CheckTapLatencyForOpenBranches
 
   def pull_candidate(pull)
     { sha: pull.dig("head", "sha"), pull_number: pull["number"].to_i, base_ref: pull.dig("base", "ref"),
-      head_ref: pull.dig("head", "ref"), release_gate: release_gate?(pull) }
+      head_ref: pull.dig("head", "ref"), release_gate: release_gate?(pull), merge_waits: pull["draft"] == false }
   end
 
   def release_gate?(pull)
@@ -1817,10 +1817,12 @@ class CheckTapLatencyForOpenBranches
       (pull["labels"] || []).any? { |label| label["name"] == "release" }
   end
 
-  # lane-priority orders this poster's queue only. Both pool reservations
-  # use normal priority unless this head gates the release.
+  # The pool's merge gates go before its other jobs. Both pool reservations
+  # (the build and each shard) are one when a merge waits for this status: on
+  # a head that gates a release, and on any pull request that is ready for
+  # review. release_gate and lane-priority order this poster's queue only.
   def pool_priority
-    @candidate && @candidate[:release_gate] ? "merge-gate" : "normal"
+    @candidate && (@candidate[:release_gate] || @candidate[:merge_waits]) ? "merge-gate" : "normal"
   end
 
   def lane_pool_path
