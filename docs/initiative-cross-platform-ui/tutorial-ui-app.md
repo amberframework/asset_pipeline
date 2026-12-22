@@ -15,7 +15,7 @@ You will end with a working mental model of the four-piece app architecture and 
 - `UI::App` declares routes once. The same declaration drives every target.
 - **Three target paths**, all proven:
   - **macOS / iOS native** — `UI::ActionDispatcher` constructed in a host bootstrap, driven by callback closures from your screens. Voyager (`samples/initiative-cross-platform-ui-voyager/`) is the reference.
-  - **Amber full-server web** — `UI::AmberIntegration.routes_for(YourApp)` inside Amber's `routes :web do ... end` block. The Phase 8 Amber spike (`samples/phase-08-amber-spike/`) is the reference.
+  - **Amber full-server web** — `UI::AmberIntegration.routes_for(YourApp)` inside Amber's `routes :web do ... end` block. See Chapter 10, `.claude/skills/ui-app/SKILL.md` Section 8, and `spec/web/asset_pipeline/phase_08c_routes_for_spec.cr` (the retired Phase 8 Amber 1.x spike was last held in commit `1ad6aed6481243df8599cbfea0f64c4e2a421d56`).
   - **Voyager static-site web** — `Voyager.build_route` at build time, no live dispatcher. This is **permanent static-site infrastructure**, not a failed migration. See `docs/initiative-cross-platform-ui/architecture/web-target-position.md`.
 
 By the end you should be able to: declare a `UI::App`, write a screen with action closures, write a controller that handles them and returns the right `UI::ActionResult`, bootstrap a native host, and wire the same app into Amber. You should also know exactly when the static-site path applies and why it is intentionally separate.
@@ -309,7 +309,7 @@ Amber::Server.configure do
 end
 ```
 
-`routes_for` walks `YourApp` at compile time and emits one Amber route per `web_actions` entry on every registered screen. The screen registration declares its web side via additional kwargs (lifted from `samples/phase-08-amber-spike/config/application.cr`):
+`routes_for` walks `YourApp` at compile time and emits one Amber route per `web_actions` entry on every registered screen. The screen registration declares its web side via additional kwargs (from the retired Phase 8 Amber spike, last held in commit `1ad6aed6481243df8599cbfea0f64c4e2a421d56`):
 
 ```crystal
 class SpikeApp < UI::App
@@ -379,7 +379,7 @@ These hold across every `UI::App` deployment. Same five rules as the `ui-app` sk
 - **`samples/initiative-cross-platform-ui-voyager/host_bootstrap.cr`** — canonical native bootstrap.
 - **`samples/initiative-cross-platform-ui-voyager/controllers/sign_in_controller.cr`** — canonical controller with flash + session + result helpers.
 - **`samples/initiative-cross-platform-ui-voyager/screens/todos.cr`** — realistic screen with action_params payloads.
-- **`samples/phase-08-amber-spike/config/routes.cr` + `config/application.cr`** — `UI::AmberIntegration.routes_for` and `web_actions:` in context.
+- **`src/asset_pipeline/amber_integration.cr` + `spec/web/asset_pipeline/phase_08c_routes_for_spec.cr`** — `UI::AmberIntegration.routes_for`, `UI::ScreenHelpers`, and `web_actions:` contract (inline Amber wiring is also in `.claude/skills/ui-app/SKILL.md` Section 8).
 - **`docs/initiative-cross-platform-ui/phases/phase-08-ergonomic-mvc-api/`** — Phase 8 briefs and reflections (the authoritative supplement to this tutorial; design intent + reflections + Codex critiques).
 - **`src/asset_pipeline/action_dispatcher.cr`** — read `translate_result` for the mount-before-publish invariant in source.
 - **`src/asset_pipeline/native_app.cr`** — read the `screen` macro and `bootstrap!` to understand the iOS class-init gap recovery hatch.
