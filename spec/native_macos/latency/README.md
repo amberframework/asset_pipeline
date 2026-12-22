@@ -725,9 +725,9 @@ under `build/latency-macos/runs/<stamp>/`.
     unit tests, the warm-up and the tables, and 660 s for its rows, each
     counted twice so that every row may take its one re-run.
   - **One measurement of each reference row.** The rows effect rows are
-    compared with (`press`, `press_120`) are in shard 1. Later shards read
-    what shard 1 measured (`--reference-dir`), so the comparison is the one
-    a single job makes.
+    compared with (`press`, `press_120`, `rerender` and others) are in
+    shard 1. Later shards read what shard 1 measured (`--reference-dir`), so
+    the comparison is the one a single job makes.
   - **Between shards** other jobs use the Mac. A shard first waits until the
     processors were 85% idle for 3 s in a row (30 s at most), and from shard 2
     on runs five discarded taps, so its first row follows a probe run as it

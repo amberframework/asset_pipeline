@@ -4,12 +4,14 @@
 # (check_tap_latency_for_open_branches.rb), with no GitHub status, no pardon
 # history and nothing read from or written to the poster's folder.
 #
-#   /usr/bin/ruby scripts/run_tap_latency_shards_by_hand.rb --on m4-mini-02 --out DIR
+#   /usr/bin/ruby scripts/run_tap_latency_shards_by_hand.rb --on m4-mini-02 --out DIR [--commit SHA] [--resume]
 #
 # The probe names its fixtures by the path it was built at, so the build job
 # puts the tree in one folder on the host (~/build/tap-latency-by-hand/<commit>)
-# and every shard runs there. The folder is removed at the end. DIR gets each
-# job's log, each shard's lane_summary.json, the plan and the merged output.
+# and every shard runs there. The folder is removed once the run has its
+# verdict. DIR gets each job's log, each shard's lane_summary.json, the plan
+# and the merged output. --resume goes on with an interrupted run: it takes the
+# build and the finished shards from DIR, and that folder as it was left.
 require "tmpdir"
 require_relative "check_tap_latency_for_open_branches"
 
@@ -24,18 +26,20 @@ class RunTapLatencyShardsByHand
     OptionParser.new do |options|
       options.on("--on HOST") { |host| @host = host }
       options.on("--out DIR") { |dir| @out_dir = File.expand_path(dir) }
+      options.on("--commit SHA") { |sha| @commit = sha }
+      options.on("--resume") { @resumes = true }
     end.parse!(argv)
     abort "--on HOST and --out DIR are required" unless @host && @out_dir
     abort "commit first: the run measures the commit, not the working tree" unless git("status", "--porcelain", "--untracked-files=no").empty?
-    @commit = git("rev-parse", "HEAD")
+    @commit = git("rev-parse", @commit || "HEAD")
     @remote = "$HOME/build/tap-latency-by-hand/#{@commit[0, 12]}"
   end
 
   def perform
     FileUtils.mkdir_p(@out_dir)
-    built = build
+    built = @resumes ? read_build(File.read(File.join(@out_dir, "build.log"))) : build
     plan = TapLatencyShardPlan.new(TapLatencyShardPlan.rows_to_measure(built.fetch("rows"), nil),
-                                   TapLatencyShardPlan.row_seconds(File.read(File.join(REPO_ROOT, TapLatencyShardPlan::ROW_SECONDS_PATH))))
+                                   TapLatencyShardPlan.row_seconds(git("show", "#{@commit}:#{TapLatencyShardPlan::ROW_SECONDS_PATH}")))
     File.write(File.join(@out_dir, "plan.json"), JSON.pretty_generate(plan.list_of_shards.map(&:to_h)))
     results = TapLatencyShardResults.new(plan, "commit" => @commit, "probe_sha256" => built.fetch("probe_sha256"),
                                                "gate_files" => built.fetch("gate_files"), "host" => @host)
@@ -53,9 +57,8 @@ class RunTapLatencyShardsByHand
     state, verdict, output = results.verdict
     File.write(File.join(@out_dir, "merged.lane.log"), output)
     say "#{state}: #{verdict}"
+    system("ssh", @host, "rm -rf \"#{@remote}\"")
     state == "success" ? 0 : 1
-  ensure
-    system("ssh", @host, "rm -rf \"#{@remote}\"") if @remote && @host
   end
 
   private
@@ -82,9 +85,13 @@ class RunTapLatencyShardsByHand
       raise "unpacking failed" unless status.success?
       output, status = dispatch(folder, "tap-latency by-hand build #{@commit[0, 8]}", "build.log", %w[--cores 4 --ram 4 --storage 3 --time 30m])
       raise "the build failed; see #{@out_dir}/build.log" unless status.success?
-      return { "probe_sha256" => output[/^by-hand probe: (\h{64})$/, 1], "gate_files" => output[/^by-hand gate files: (\h{64})$/, 1],
-               "rows" => JSON.parse(output.lines.reverse.find { |line| line.start_with?("[{") }) }
+      return read_build(output)
     end
+  end
+
+  def read_build(output)
+    { "probe_sha256" => output[/^by-hand probe: (\h{64})$/, 1], "gate_files" => output[/^by-hand gate files: (\h{64})$/, 1],
+      "rows" => JSON.parse(output.lines.reverse.find { |line| line.start_with?("[{") }) }
   end
 
   def run_shard(plan, shard, dispatch)
@@ -98,18 +105,26 @@ class RunTapLatencyShardsByHand
              "LATENCY_BASELINE=#{baseline} LATENCY_FLAGS=\"#{flags}\"\nstatus=$?\n" \
              "mkdir -p \"$job/out\" && cp \"#{run_dir}/lane_summary.json\" \"$job/out/#{name}.json\"\nexit $status"
     label = "tap-latency by-hand #{@commit[0, 8]} #{name} (#{SecureRandom.hex(4)})"
-    output, status = in_job_folder(script) do |folder|
-      result = dispatch(folder, label, "#{name}.lane.log",
+    log_path, record_path = %w[lane.log pool.json].map { |suffix| File.join(@out_dir, "#{name}.#{suffix}") }
+    if @resumes && File.file?(log_path) && File.file?(record_path)
+      return read_shard(shard, run_dir, File.read(log_path), JSON.parse(File.read(record_path)))
+    end
+    output = in_job_folder(script) do |folder|
+      printed, _status = dispatch(folder, label, "#{name}.lane.log",
                         ["--kind", "tap-latency shard by hand", "--cores", "8", "--ram", "1", "--storage", "3", "--time", "#{TapLatencyShardPlan::LIMIT_SECONDS}s",
                          "--whole-mac", "--isolate", "timing", "--exact", "--result", "out"])
       FileUtils.cp(Dir.glob(File.join(folder, "out", "*.json")), @out_dir)
-      result
+      printed
     end
     record = pool_record(label)
-    File.write(File.join(@out_dir, "#{name}.pool.json"), JSON.pretty_generate(record))
+    File.write(record_path, JSON.pretty_generate(record))
+    read_shard(shard, run_dir, output, record)
+  end
+
+  def read_shard(shard, run_dir, output, record)
     lost_the_mac = TapLatencyShardResults.loss_of_the_mac(record)
     @reference_dir = run_dir if shard.number == 1 && lost_the_mac.nil?
-    { shard: shard.number, lost_the_mac: lost_the_mac, exit_ok: status.success?, output: output, held_seconds: record ? record["wall_seconds"].to_f : 0.0,
+    { shard: shard.number, lost_the_mac: lost_the_mac, exit_ok: !record.nil? && record["exit_code"] == 0, output: output, held_seconds: record ? record["wall_seconds"].to_f : 0.0,
       identity: { "commit" => @commit, "probe_sha256" => output[/^probe sha256: (\h{64})$/, 1],
                   "gate_files" => output[/^by-hand gate files: (\h{64})$/, 1], "host" => record && record["host"] } }
   end

@@ -949,6 +949,8 @@ class TapLatencyShardResults
     return "cluster-pool has no record of it" unless pool_record.is_a?(Hash)
     return "released from isolation" if pool_record["isolation_released"]
     outcome = pool_record["outcome"].to_s
+    # The queue calls a waiting job that someone took out of its line refused.
+    return "withdrawn while waiting" if outcome == "refused" && Array(pool_record["list_of_reasons"]).first.to_s.start_with?("withdrawn while waiting")
     return outcome.tr("_", " ") unless %w[succeeded failed].include?(outcome)
     return "it did not hold the whole Mac" unless pool_record["whole_mac"] == true
     return "cluster-pool did not say whether it held the Mac" unless pool_record["isolation_released"] == false

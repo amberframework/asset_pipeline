@@ -197,6 +197,13 @@ class TapLatencyShardResultsTest < Minitest::Test
     assert_not_run "timed out", result(@shards[1], lost: TapLatencyShardResults.loss_of_the_mac(pool_record(outcome: "timed_out")), exit_ok: false, output: "")
   end
 
+  # The queue records a job taken out of its line as refused, not canceled
+  # (m4-mini-02, job 20261222T005858-ae9f55).
+  def test_a_withdrawn_shard_is_not_run
+    record = pool_record(outcome: "refused").merge("list_of_reasons" => ["withdrawn while waiting: moved"])
+    assert_not_run "withdrawn while waiting", result(@shards[1], lost: TapLatencyShardResults.loss_of_the_mac(record), exit_ok: false, output: "")
+  end
+
   def test_a_shard_on_another_commit_probe_gate_files_or_host_is_not_run
     { "commit" => "d" * 40, "probe_sha256" => "e" * 64, "gate_files" => "f" * 64, "host" => "m4-mini-01" }.each do |name, other|
       setup
