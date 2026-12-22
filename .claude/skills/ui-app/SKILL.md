@@ -295,11 +295,22 @@ end
 
 **What `routes_for` does:**
 
-For every screen in `SpikeApp` with `web_actions`, it emits the matching Amber `get` / `post` / `put` / `patch` / `delete` calls inline (compile-time macro expansion). See `src/asset_pipeline/amber_integration.cr` and `samples/phase-08-amber-spike/` for the proven shape.
+For every screen in `SpikeApp` with `web_actions`, it emits the matching Amber `get` / `post` / `put` / `patch` / `delete` calls inline (compile-time macro expansion). See `src/asset_pipeline/amber_integration.cr` and `spec/web/asset_pipeline/phase_08c_routes_for_spec.cr` for the macro contract.
 
-**Declaring web routes on a screen registration:**
+**Declaring web routes and boot order (`config/application.cr`):**
+
+Require `asset_pipeline/amber_integration`, `asset_pipeline/native_app`, your controllers, and your screens before defining the `UI::App` subclass, and require `./routes` last so `routes_for` sees every `screen` registration:
 
 ```crystal
+# config/application.cr
+require "amber"
+require "asset_pipeline/amber_integration"
+require "asset_pipeline/native_app"
+
+require "../src/controllers/application_controller"
+require "../src/controllers/sign_in_controller"
+require "../src/screens/sign_in_screen"
+
 class SpikeApp < UI::App
   screen :sign_in,
          web_controller: SignInController,
@@ -308,6 +319,30 @@ class SpikeApp < UI::App
            {verb: :get,  action: :index},
            {verb: :post, action: :submit, path: "/sign_in/submit"},
          ]
+end
+
+require "./routes"
+```
+
+**Controller and shim template wiring:**
+
+Include `UI::ScreenHelpers` in `ApplicationController`, call `compute_screen_html` before Amber's `render`, and check in a one-line shim `.ecr` template (`src/views/sign_in/index.ecr` containing `<%= @screen_html %>`):
+
+```crystal
+# src/controllers/application_controller.cr
+class ApplicationController < Amber::Controller::Base
+  include UI::ScreenHelpers
+  LAYOUT = "application.ecr"
+end
+
+# src/controllers/sign_in_controller.cr
+class SignInController < ApplicationController
+  @screen_html : String = ""
+
+  def index
+    compute_screen_html SignInScreen
+    render("index.ecr")
+  end
 end
 ```
 
@@ -402,8 +437,7 @@ Samples (the canonical realistic examples):
 - `samples/initiative-cross-platform-ui-voyager/controllers/sign_in_controller.cr` — `SignInController#submit` (flash + session + ReplaceRoot).
 - `samples/initiative-cross-platform-ui-voyager/screens/sign_in.cr` — closure-on-on_tap shipping pattern.
 - `samples/initiative-cross-platform-ui-voyager/screens/todos.cr` — `Voyager.dispatch(:edit_row, {"todo_id" => ...})` action_params pattern.
-- `samples/phase-08-amber-spike/config/routes.cr` — `UI::AmberIntegration.routes_for(SpikeApp)` Amber wiring.
-- `samples/phase-08-amber-spike/config/application.cr` — `SpikeApp` declaration with `web_actions:`.
+- `spec/web/asset_pipeline/phase_08c_routes_for_spec.cr` — compile-time `UI::AmberIntegration.routes_for` and `web_actions:` contract specs (see Section 8 above for the inline Amber web wiring).
 
 Architecture and tutorial:
 
