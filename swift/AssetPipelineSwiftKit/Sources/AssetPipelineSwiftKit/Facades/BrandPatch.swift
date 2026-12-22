@@ -140,7 +140,8 @@ extension ComponentOptions {
             guard let toggle = firstControl(BrandSwitch.self) else { return false }
             if let checked = options.checked, toggle.active != checked {
                 toggle.active = checked
-                toggle.update(true)
+                // The dispatched patch event owns the transition and its cancellation.
+                toggle.update(false)
             }
         case "Stepper", "SegmentedControl":
             guard let apply = (self as? BrandSurface)?.applyOptions else { return false }

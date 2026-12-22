@@ -1,4 +1,5 @@
 require "../design_tokens/apple_theme"
+require "../patch_diff"
 require "../native/native_view"
 require "../native/swiftkit_bridge"
 
@@ -53,8 +54,29 @@ struct UI::Native::AppleControlInputs
   getter properties : String
   getter list_of_children : Array(UI::View)
 
+  @native_slots : Array(UInt32?)?
+
   # Pairs the encoded options with the visible children in mount order.
   def initialize(@properties : String, @list_of_children : Array(UI::View))
+    if @list_of_children.any?(&.hidden)
+      visible = [] of UI::View
+      @native_slots = @list_of_children.map do |child|
+        next if child.hidden
+        slot = visible.size.to_u32
+        visible << child
+        slot
+      end
+      @list_of_children = visible
+    end
+  end
+
+  # Maps a logical patch path to a mounted child. Hidden slots have no handle.
+  def native_index(index : UInt32) : UInt32?
+    if slots = @native_slots
+      slots[index]? if index < slots.size
+    elsif index < @list_of_children.size
+      index
+    end
   end
 
   # Projects the native properties and visible children of one node.
@@ -119,19 +141,19 @@ struct UI::Native::AppleControlInputs
     when UI::ZStack
       describe_stack(view)
     when UI::ScrollView
-      describe_control(ComponentOptions.new(view, vertical: view.scroll_vertical), children_of(view.content))
+      describe_control(ComponentOptions.new(view, vertical: view.scroll_vertical), UI::PatchDiff.children(view))
     when UI::Sheet
-      describe_control(ComponentOptions.new(view, visible: view.is_presented), children_of(view.content))
+      describe_control(ComponentOptions.new(view, visible: view.is_presented), UI::PatchDiff.children(view))
     when UI::TabView
       describe_tabs(view)
     when UI::NavigationStack
-      describe_control(ComponentOptions.new(view, text: view.title, bar: view.shows_navigation_bar), children_of(view.current_view))
+      describe_control(ComponentOptions.new(view, text: view.title, bar: view.shows_navigation_bar), UI::PatchDiff.children(view))
     when UI::NavigationSplitView
-      describe_control(ComponentOptions.new(view, sidebar: view.shows_sidebar, minimum: view.sidebar_width), [view.shows_sidebar ? view.sidebar : nil, view.content, view.detail].compact)
+      describe_control(ComponentOptions.new(view, sidebar: view.shows_sidebar, minimum: view.sidebar_width), UI::PatchDiff.children(view))
     when UI::Grid
-      describe_control(ComponentOptions.new(view, columns: view.column_count.to_u8, spacing: view.column_spacing, row_spacing: view.row_spacing), view.children.flatten)
+      describe_control(ComponentOptions.new(view, columns: view.column_count.to_u8, spacing: view.column_spacing, row_spacing: view.row_spacing), UI::PatchDiff.children(view))
     when UI::Card
-      describe_control(ComponentOptions.new(view, folded: view.folded?, text: view.title), children_of(view.content))
+      describe_control(ComponentOptions.new(view, folded: view.folded?, text: view.title), UI::PatchDiff.children(view))
     else
       raise UI::RenderError.new("Unsupported Apple control #{view.class}")
     end
@@ -180,16 +202,12 @@ struct UI::Native::AppleControlInputs
   end
 
   private def self.describe_control(properties : ComponentOptions, children : Array(UI::View) = [] of UI::View) : self
-    new(properties.to_json, children.reject(&.hidden))
-  end
-
-  private def self.children_of(content : UI::View?) : Array(UI::View)
-    content ? [content] of UI::View : [] of UI::View
+    new(properties.to_json, children)
   end
 
   private def self.describe_stack(view : UI::HStack | UI::VStack | UI::ZStack) : self
     spacing = view.is_a?(UI::ZStack) ? 0.0 : view.spacing
-    describe_control(ComponentOptions.new(view, alignment: view.alignment.to_s, spacing: spacing, equal: view.is_a?(UI::HStack) && view.fill_equally?), view.children)
+    describe_control(ComponentOptions.new(view, alignment: view.alignment.to_s, spacing: spacing, equal: view.is_a?(UI::HStack) && view.fill_equally?), UI::PatchDiff.children(view))
   end
 
   private def self.describe_editor(view : UI::TextField | UI::SecureField | UI::SearchField | UI::TextArea) : self
@@ -215,7 +233,7 @@ struct UI::Native::AppleControlInputs
   private def self.describe_tabs(view : UI::TabView) : self
     labels = view.tabs.map(&.label)
     icons = view.tabs.map { |tab| tab.icon || "" }
-    describe_control(ComponentOptions.new(view, labels: labels, icons: icons, index: view.selected_index.to_u16), children_of(view.current_content))
+    describe_control(ComponentOptions.new(view, labels: labels, icons: icons, index: view.selected_index.to_u16), UI::PatchDiff.children(view))
   end
 
   private def self.describe_toggle(view : UI::Toggle) : self

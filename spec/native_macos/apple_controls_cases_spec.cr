@@ -8,6 +8,57 @@ private def with_amber_renderer(&) : Nil
 end
 
 describe "UI::Native::AppleControlInputs" do
+  describe ".new" do
+    it "keeps the projected children in display order" do
+      children = [UI::Label.new("A"), UI::Label.new("B"), UI::Label.new("C")] of UI::View
+      children[1].hidden = true
+      inputs = UI::Native::AppleControlInputs.new("{}", children)
+      inputs.list_of_children.should eq([children.first, children.last])
+      inputs.native_index(2_u32).should eq(1_u32)
+      children.size.should eq(3)
+    end
+
+    context "at the boundary" do
+      it "keeps the only child" do
+        child = UI::Label.new("First")
+        UI::Native::AppleControlInputs.new("{}", [child] of UI::View).list_of_children.should eq([child])
+      end
+    end
+
+    context "just past the boundary" do
+      it "drops the last child when hidden" do
+        hidden = UI::Label.new("Hidden").tap(&.hidden=(true))
+        UI::Native::AppleControlInputs.new("{}", [hidden] of UI::View).list_of_children.should be_empty
+      end
+    end
+  end
+
+  describe "#native_index" do
+    it "translates logical positions past a hidden sibling" do
+      hidden = UI::Label.new("Hidden").tap(&.hidden=(true))
+      visible = UI::Label.new("Visible")
+      inputs = UI::Native::AppleControlInputs.describe(UI::VStack.new << hidden << visible)
+      inputs.native_index(0_u32).should be_nil
+      inputs.native_index(1_u32).should eq(0_u32)
+      inputs.list_of_children.should eq([visible])
+    end
+
+    context "at the boundary" do
+      it "maps the last visible slot directly" do
+        inputs = UI::Native::AppleControlInputs.describe(UI::VStack.new << UI::Label.new("A"))
+        inputs.native_index(0_u32).should eq(0_u32)
+      end
+    end
+
+    context "just past the boundary" do
+      it "skips missing slots and out-of-range paths" do
+        inputs = UI::Native::AppleControlInputs.describe(UI::VStack.new)
+        inputs.native_index(0_u32).should be_nil
+        inputs.native_index(UInt32::MAX).should be_nil
+      end
+    end
+  end
+
   describe ".describe" do
     it "omits absent options and preserves empty and populated badges" do
       button = UI::Button.new("Pets")

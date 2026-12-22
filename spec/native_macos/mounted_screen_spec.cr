@@ -630,6 +630,21 @@ require "../../src/ui"
       end
 
       context "just past the boundary" do
+        it "lets the host cancel a root replacement on return without a second route event" do
+          routes = UI::MountedScreen::Routes.new(UI::AppKit::Renderer.new)
+          page = routes.show("a", UI::Label.new("First"))
+          routes.show("b", UI::Label.new("Second"))
+          events = [] of UI::PatchEvent
+          routes.on_patch do |event|
+            event.prevent_default
+            events << event
+          end
+          routes.show("a", UI::VStack.new).should be(page)
+          events.map(&.kind).should eq([UI::PatchEvent::Kind::RootReplaced])
+          events.first.default_prevented?.should be_true
+          routes.reset
+        end
+
         it "rejects an empty route before mounting" do
           routes = UI::MountedScreen::Routes.new(UI::AppKit::Renderer.new)
           expect_raises(ArgumentError, "A route cannot be blank") { routes.show("", UI::Label.new("")) }

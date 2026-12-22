@@ -87,7 +87,7 @@
           raise ArgumentError.new("A route cannot be blank") if route.blank?
           previous = @current
           if screen = @pages[route]?
-            summary = screen.update(view)
+            summary = screen.update_on_main_thread(view, self)
           else
             screen = @pages[route] = @renderer.mount(view)
           end
@@ -232,11 +232,11 @@
       # and the next `update` mounts the whole screen again instead of
       # patching it.
       def update(new_view : View) : PatchSummary
-        UI::MainThread.assert!("UI::MountedScreen#update")
         update_on_main_thread(new_view)
       end
 
-      private def update_on_main_thread(new_view : View) : PatchSummary
+      protected def update_on_main_thread(new_view : View, routes : Routes? = nil) : PatchSummary
+        UI::MainThread.assert!("UI::MountedScreen#update")
         summary = PatchSummary.new
         previous_root = @native_view
         events = PatchDiff.new(@view, new_view).events
@@ -266,6 +266,9 @@
         summary.events.concat(events)
         events.each do |event|
           dispatch_patch(event)
+          if event.kind.root_replaced? && !event.propagation_stopped?
+            routes.try(&.dispatch_patch(event))
+          end
           transition(event, origins[event]?) unless event.default_prevented?
         end
         summary
@@ -280,6 +283,9 @@
       private def native_at(path : Array(UInt32)) : NativeView?
         target = @native_view
         path.each do |index|
+          if binding = target.control_binding.as?(Native::AppleControlBinding)
+            index = binding.inputs.native_index(index) || return
+          end
           target = target.children[index]? || return
         end
         target if target.handle.valid?
