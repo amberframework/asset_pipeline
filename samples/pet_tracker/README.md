@@ -12,16 +12,38 @@ Set the brand once on the renderer.
 renderer.design_tokens = UI::DesignTokens::Tokens.default.with_brand(UI::DesignTokens::Amber.new)
 ```
 
-Mount the same public tree on each platform and keep the native root between actions.
+Keep one `UI::MountedScreen` for the list. Display `screen.native_view` on first mount and again when `screen.update(tree)` reports `root_replaced?`. The chapter 03 fixture demonstrates three changes.
 
 ```crystal
 store = PetTracker::Store.new("03")
-screen = PetTracker::Screens.new(store, compact: false)
-mounted = UI::MountedScreen.new(renderer, screen.build)
-store.dispatch("filter", "2")
-changes = mounted.update(screen.build)
-# When changes.root_replaced? is true, show mounted.native_view again.
+screens = PetTracker::Screens.new(store, compact: false)
+screen = renderer.mount(screens.pet_list)
+
+statuses = [] of String
+listener = screen.on_patch("toggle:1") do |event|
+  if event.kind.property_changed? && event.property_name == "label"
+    statuses << event.new_value.to_s
+  end
+end
+
+store.dispatch("toggle", "1")
+adoption = screen.update(screens.pet_list) # Looking for a home → Adopted
+screen.remove_patch_listener(listener)
+
+store.dispatch("filter", "1")
+filtered = screen.update(screens.pet_list) # open:1 leaves, other cards move
+
+store.dispatch("add")
+store.dispatch("name", "Olive")
+store.dispatch("save")
+saved = screen.update(screens.pet_list) # open:4 enters
 ```
+
+Read each summary's `events` in order. Adopting Mochi cross-fades the status label. Filtering fades out the removed card before native release on `UI::MainQueue` and moves the remaining cards into place. Saving slides and fades in Olive's new card. Root and route changes use the screen transition. Reduce Motion uses the brand's short opacity-only transition for every kind.
+
+A listener on `"toggle:1"` runs before `screen.on_patch("cards")`, then `screen.on_patch` sees the event at the screen. Call `event.stop_propagation` to skip the remaining ancestors, or `event.prevent_default` to supply your own animation while keeping the update. For example, [the bridge](bridge.cr) prevents the default route transition while the host handles a push or pop. It uses `UI::MountedScreen::Routes` to keep the chrome and each page mounted.
+
+The [tutorial](../../docs/initiative-cross-platform-ui/tutorial-ui-app.md#follow-a-pet-tracker-patch) covers property values, tree paths, listener removal and the same events on reactive web screens.
 
 * `view.styled(:heading)` selects a text role. `stack.gap(:roomy)` selects a step in the spacing scale. Omitting either leaves the view's usual role or spacing in place.
 * `UI::Card.new(content, folded: true)` adds a corner fold. Use `card.identified(id, label) { ... }` to give it an accessible name and a primary action. A plain card has no action.
